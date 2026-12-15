@@ -118,9 +118,9 @@ class V2WordsTest {
     @Test
     fun trashSaysTheServersRealLengthNever30Days() {
         val en = V2Testing.text(EchoLanguage.English)
-        assertEquals("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.", en.trashKeeps(48))
+        assertEquals("Deleted recordings stay here for 2 days, then their audio and transcripts are erased.", en.trashKeeps(48))
         assertEquals(
-            "حذف کی ہوئی ریکارڈنگز یہاں 48 گھنٹے رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹ مٹا دیے جاتے ہیں۔",
+            "حذف کی ہوئی ریکارڈنگز یہاں 2 دن رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹ مٹا دیے جاتے ہیں۔",
             V2Testing.text(EchoLanguage.Urdu).trashKeeps(48)
         )
         val everything = (strings("values").values + strings("values-ur").values).joinToString("\n") +
@@ -131,12 +131,12 @@ class V2WordsTest {
     }
 
     @Test
-    fun trashLengthComesFromTheConfigThenTheServersDatesThen48() {
+    fun trashLengthComesFromTheConfigThenTheServersDatesThenTheDefaultSevenDays() {
         val bin = listOf(BinItemDto("01JX", "Karachi Cargo Services", deletedAt = "2026-11-17T05:00:00Z", eraseAt = "2026-11-20T05:00:00Z"))
         assertEquals(24, trashKeepHours(24, bin))
         assertEquals(72, trashKeepHours(null, bin))
-        assertEquals(48, trashKeepHours(null, emptyList()))
-        assertEquals(48, trashKeepHours(null, listOf(BinItemDto("01JY", "Voice note"))))
+        assertEquals(168, trashKeepHours(null, emptyList()))
+        assertEquals(168, trashKeepHours(null, listOf(BinItemDto("01JY", "Voice note"))))
     }
 
     /**
@@ -255,8 +255,8 @@ class V2WordsTest {
     fun theServersCountOfRecordingsMovedToTheTrashIsAPlural() {
         val en = V2Testing.resources(EchoLanguage.English)
         val ur = V2Testing.resources(EchoLanguage.Urdu)
-        assertEquals("1 recording moved to trash", VmMessages.localize(en, "1 deleted"))
-        assertEquals("3 recordings moved to trash", VmMessages.localize(en, "3 deleted"))
+        assertEquals("1 recording moved to Trash", VmMessages.localize(en, "1 deleted"))
+        assertEquals("3 recordings moved to Trash", VmMessages.localize(en, "3 deleted"))
         assertEquals("1 ریکارڈنگ ردی میں چلی گئی", VmMessages.localize(ur, "1 deleted"))
         assertEquals("3 ریکارڈنگز ردی میں چلی گئیں", VmMessages.localize(ur, "3 deleted"))
     }

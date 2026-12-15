@@ -48,7 +48,7 @@ final class StorageAdmin
             'reason' => Str::limit($reason, 500, ''),
             'granted_by' => $staff->id,
         ]);
-        $this->audit->record('storage_bonus_given', $staff->id, $user, 'Gave '.Formats::bytes($bonus->bytes).' of bonus storage to '.Str::limit($user->email, 120, '')
+        $this->audit->record('storage_bonus_given', $staff->id, $user, 'Gave '.Formats::size($bonus->bytes).' of bonus storage to '.Str::limit($user->email, 120, '')
             .($until !== null ? ' until '.$until->toDateString() : ''), ['bytes' => $bonus->bytes, 'expires_at' => $until?->toIso8601String(), 'reason' => $bonus->reason]);
         $this->meter->refresh($user->id);
 
@@ -59,7 +59,7 @@ final class StorageAdmin
     public function endBonus(StorageBonus $bonus, User $staff): void
     {
         $bonus->forceFill(['expires_at' => now()])->save();
-        $this->audit->record('storage_bonus_ended', $staff->id, User::query()->find($bonus->user_id), 'Ended a bonus of '.Formats::bytes($bonus->bytes), ['bonus_id' => $bonus->id, 'user_id' => $bonus->user_id]);
+        $this->audit->record('storage_bonus_ended', $staff->id, User::query()->find($bonus->user_id), 'Ended a bonus of '.Formats::size($bonus->bytes), ['bonus_id' => $bonus->id, 'user_id' => $bonus->user_id]);
         $this->meter->refresh($bonus->user_id);
     }
 
@@ -80,7 +80,7 @@ final class StorageAdmin
             $words = 'Unlimited';
         } elseif (is_numeric($value) && (float) $value >= 0 && (float) $value <= 1_000_000) {
             $limits['storage_bytes'] = (int) round((float) $value * self::GB);
-            $words = Formats::bytes($limits['storage_bytes']);
+            $words = Formats::size($limits['storage_bytes']);
         } else {
             throw new InvalidArgumentException('Write a number of GB, "none" for Unlimited, or leave it empty.');
         }

@@ -52,7 +52,8 @@ describe("the recording page (parity batch 1)", () => {
   it("DT-REC-144: Details has the file size", async () => {
     await open(item());
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
-    expect(screen.getByText("File size").nextElementSibling).toHaveTextContent("4 MB");
+    // 4,404,019 bytes, 1024-based as Storage counts them.
+    expect(screen.getByText("File size").nextElementSibling).toHaveTextContent("4.2 MB");
     expect(primarySize({ recordings: [{ role: "channel_1", size_bytes: 9 }, { role: "primary", size_bytes: 12 }] })).toBe(12);
     expect(primarySize({})).toBeNull();
   });

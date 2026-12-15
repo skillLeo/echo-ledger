@@ -432,3 +432,10 @@ fn the_relay_is_reached_only_with_its_pinned_key() {
     }
     assert_eq!(relay_tls_config(&[pin(c.leaf_pin)]).unwrap().alpn_protocols, vec![b"http/1.1".to_vec()], "HTTP/1.1 for the upgrade");
 }
+
+#[test]
+fn every_client_says_this_app_s_version() {
+    let headers = super::app_headers();
+    assert_eq!(headers.get("x-app-version").and_then(|v| v.to_str().ok()), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(headers.len(), 1);
+}

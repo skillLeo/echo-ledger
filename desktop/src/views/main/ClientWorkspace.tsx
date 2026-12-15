@@ -6,7 +6,7 @@
 // Anything the server is still writing or reading is asked for again every few seconds until it is done.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type BriefSections, type ClientAnswer, type ClientFile, type ClientFolder, type ClientWorkspace as Workspace, type LibraryItem, type MemoryKind, type MemoryLine, type ProjectScreensPage, type SearchResult } from "../../lib/ipc";
-import { formatDuration, formatWhen, timestamp, whenPart, whenParts } from "../../lib/format";
+import { fileSize, formatDuration, formatWhen, timestamp, whenPart, whenParts } from "../../lib/format";
 import { usePoll } from "../../lib/usePoll";
 import { notifyWhenAway } from "../../lib/notify";
 import { claimFileDrops } from "../../lib/dropTarget";
@@ -57,11 +57,8 @@ export function workspaceBusy(ws: Workspace | null): boolean {
 
 export const fileExtension = (path: string): string => (/\.([^.\\/]+)$/.exec(path)?.[1] ?? "").toLowerCase();
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
-function fileSize(bytes: number | null): string {
-  if (!bytes) return "";
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
+/** A file's size as every app writes it (lib/format's fileSize); nothing for a file with no size. */
+const sizeOf = (bytes: number | null): string => (bytes ? fileSize(bytes) : "");
 function fileKind(file: ClientFile): string {
   if (file.instructions) return "Pasted instructions";
   const ext = fileExtension(file.name);
@@ -774,7 +771,7 @@ function Files({ ws, clientId, notify, onChange }: { ws: Workspace; clientId: st
               <span className="file-sub">
                 {file.status === "extracting" ? <><span className="spinner" aria-hidden="true" />Reading…</>
                   : file.status === "failed" ? <span className="error-text"><AlertIcon size={13} /> Couldn't read it{file.error ? `: ${file.error}` : ""}</span>
-                    : [fileKind(file), file.pages ? `${file.pages} page${file.pages === 1 ? "" : "s"}` : null, fileSize(file.size_bytes)].filter(Boolean).join(" · ")}
+                    : [fileKind(file), file.pages ? `${file.pages} page${file.pages === 1 ? "" : "s"}` : null, sizeOf(file.size_bytes)].filter(Boolean).join(" · ")}
               </span>
             </span>
             <button type="button" className="btn ghost compact icon-only" aria-label={`Remove ${file.name}`} onClick={() => void remove(file)}><TrashIcon size={15} /></button>

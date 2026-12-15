@@ -143,8 +143,9 @@ describe("Settings' home in Urdu", () => {
     render(<div className="el-root"><SettingsV2 available={() => true} renderPage={() => null} /></div>);
     await act(flushAsync);
     const privacy = screen.getByRole("region", { name: "پرائیویسی اور ڈیٹا" });
-    expect(within(privacy).getByRole("button", { name: /^اسٹوریج/ })).toBeInTheDocument();
     expect(within(privacy).getByRole("button", { name: /^ایپ لاک/ })).toBeInTheDocument();
+    // Storage is its own group, after Privacy & data.
+    expect(within(screen.getByRole("region", { name: "اسٹوریج" })).getByRole("button", { name: /^اسٹوریج/ })).toBeInTheDocument();
   });
 
   it("a search: its results and a help result in Urdu, with their Urdu breadcrumbs", async () => {

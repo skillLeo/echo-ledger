@@ -4,14 +4,14 @@
 // line along its foot runs its 8 s and stops while the mouse is over it; Esc, a sideways drag or doing nothing save the
 // audio only and the card goes. Delete turns the same card into "Deleted · Undo" for 8 s. The core decides what shows
 // and for how long (after_call_card.rs) and applies every choice as the larger card's (`call_card_answer`, `call_undo`);
-// this draws it and sends the answers. It speaks the main window's language (Urdu: Nastaliq, right to left), as the Live
-// Translate window does; the rest of the after-call window stays as it was.
+// this draws it and sends the answers. It speaks the main window's language (Urdu: Nastaliq, right to left), as the whole
+// after-call window does (ReviewApp).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage, type AfterCallState, type AfterEachCall, type CallChoice, type CallDone, type PendingItem } from "../../lib/ipc";
 import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, groupHeadline, progressStyle, ruleOfferText, useEscape, useSwipeAway } from "../../lib/callChoice";
 import { reviewDuration } from "../../lib/controls";
-import { setLanguage, t, withParts } from "../../i18n";
+import { t, withParts } from "../../i18n";
 import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { Button } from "../components";
@@ -230,10 +230,9 @@ export function AfterCallMini({ state, onGone, now, status }: {
    * as it comes, in the card's language. */
   status?: HTMLElement | null;
 }) {
-  // The main window's language, drawn only once it is in place (never a moment of English first); the window is
-  // English again when the card goes, as it was before it.
+  // The main window's language, drawn only once it is in place (never a moment of English first); the window keeps it
+  // when the card goes (ReviewApp follows it for the whole window).
   const lang = useKeptLanguage();
-  useEffect(() => () => void setLanguage("en"), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stack, setStack] = useState<HTMLDivElement | null>(null);

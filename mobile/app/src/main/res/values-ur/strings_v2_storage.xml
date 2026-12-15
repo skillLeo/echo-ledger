@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Storage (STO-C): Settings › Storage, the storage banners, Free up space, the full sheet, recordings kept on this phone
+     and audio in the Trash. values/ is English, values-ur/ Urdu: keep the keys the same. Sizes are "1.8 GB" / "512 MB". -->
+<resources>
+    <!-- Settings › Storage -->
+    <string name="sto_used_of">⁦%2$s⁩ میں سے ⁦%1$s⁩ استعمال شدہ</string>
+    <string name="sto_used">⁦%1$s⁩ استعمال شدہ</string>
+    <string name="sto_unlimited">لامحدود</string>
+    <string name="sto_line">%1$s · %2$s</string>
+    <plurals name="sto_hours_left">
+        <item quantity="one">تقریباً %d گھنٹے کی کالز باقی</item>
+        <item quantity="other">تقریباً %d گھنٹے کی کالز باقی</item>
+    </plurals>
+    <string name="sto_under_an_hour">ایک گھنٹے سے کم کی کالز باقی</string>
+    <string name="sto_notice">آپ اپنی اسٹوریج کا %1$d%% استعمال کر چکے ہیں</string>
+    <string name="sto_meter">استعمال شدہ اسٹوریج</string>
+    <string name="sto_whats_using">جگہ کہاں استعمال ہو رہی ہے</string>
+    <string name="sto_audio">آڈیو</string>
+    <string name="sto_screens">اسکرین لمحات</string>
+    <string name="sto_files">فائلیں</string>
+    <string name="sto_trash">ردی</string>
+    <string name="sto_plan">پلان</string>
+    <string name="sto_plan_value">%1$s · %2$s</string>
+    <string name="sto_bonus">بونس اسٹوریج</string>
+    <string name="sto_addon">اضافی اسٹوریج</string>
+    <string name="sto_addon_until">⁦%1$s⁩ تک</string>
+    <string name="sto_row_kept">%1$s · %2$s تک رکھی جاتی ہیں</string>
+    <string name="sto_row_kept_forever">%1$s · ہمیشہ رکھی جاتی ہیں</string>
+    <string name="sto_change_plan">پلان تبدیل کریں</string>
+    <string name="sto_addon_starts">⁦%1$s⁩ سے شروع</string>
+    <string name="sto_plus">⁦+%1$s⁩</string>
+    <string name="sto_free_up">جگہ خالی کریں</string>
+    <string name="sto_get_more">مزید اسٹوریج لیں</string>
+    <string name="sto_upgrade">اپ گریڈ کریں</string>
+    <plurals name="sto_safety_days">
+        <item quantity="one">اسٹوریج بھر جانے پر نئی ریکارڈنگز زیادہ سے زیادہ %d دن اس فون پر رہتی ہیں اور جگہ بنتے ہی اپ لوڈ ہو جاتی ہیں۔</item>
+        <item quantity="other">اسٹوریج بھر جانے پر نئی ریکارڈنگز زیادہ سے زیادہ %d دن اس فون پر رہتی ہیں اور جگہ بنتے ہی اپ لوڈ ہو جاتی ہیں۔</item>
+    </plurals>
+    <string name="sto_safety_wait">اسٹوریج بھر جانے پر جگہ بننے تک نئی کالز ریکارڈ نہیں ہوتیں۔</string>
+    <string name="sto_waiting_title">اس فون پر انتظار میں</string>
+    <plurals name="sto_waiting_count">
+        <item quantity="one">%1$d ریکارڈنگ · ⁦%2$s⁩</item>
+        <item quantity="other">%1$d ریکارڈنگز · ⁦%2$s⁩</item>
+    </plurals>
+    <string name="sto_waiting_line">جگہ بنتے ہی یہ اپ لوڈ ہو جائیں گی۔</string>
+
+    <!-- The banner under the header, and the full sheet -->
+    <string name="sto_banner_almost">اسٹوریج تقریباً بھر گئی ہے: ⁦%2$s⁩ میں سے ⁦%1$s⁩۔ بھر جانے پر نئی ریکارڈنگز آپ کے اکاؤنٹ میں محفوظ نہیں ہوں گی۔</string>
+    <string name="sto_banner_full">اسٹوریج بھر گئی ہے: نئی ریکارڈنگز آپ کے اکاؤنٹ میں محفوظ نہیں ہو سکتیں۔ وہ اس فون پر رہتی ہیں۔</string>
+    <string name="sto_banner_hide">ایک دن کے لیے چھپائیں</string>
+    <string name="sto_full_title">اسٹوریج بھر گئی ہے</string>
+    <string name="sto_full_body">نئی ریکارڈنگز اس فون پر رہتی ہیں اور جگہ خالی کرنے یا مزید اسٹوریج لینے پر اپ لوڈ ہو جاتی ہیں۔</string>
+    <string name="sto_not_now">ابھی نہیں</string>
+
+    <!-- Free up space -->
+    <string name="sto_fu_old">ٹرانسکرائب شدہ ریکارڈنگز کی پرانی آڈیو مٹائیں</string>
+    <string name="sto_fu_older_than">اس سے پرانی</string>
+    <plurals name="sto_days">
+        <item quantity="one">%d دن</item>
+        <item quantity="other">%d دن</item>
+    </plurals>
+    <string name="sto_fu_large">بڑی امپورٹ شدہ فائلوں کی آڈیو مٹائیں جو ٹرانسکرائب ہو چکی ہیں</string>
+    <string name="sto_fu_trash">ردی خالی کریں</string>
+    <plurals name="sto_fu_recordings">
+        <item quantity="one">%1$d ریکارڈنگ · ⁦%2$s⁩</item>
+        <item quantity="other">%1$d ریکارڈنگز · ⁦%2$s⁩</item>
+    </plurals>
+    <plurals name="sto_fu_items">
+        <item quantity="one">%1$d چیز · ⁦%2$s⁩</item>
+        <item quantity="other">%1$d چیزیں · ⁦%2$s⁩</item>
+    </plurals>
+    <string name="sto_fu_none">خالی کرنے کو کچھ نہیں</string>
+    <string name="sto_fu_permanent">واپس نہیں لایا جا سکتا</string>
+    <string name="sto_fu_note">آڈیو ردی میں جاتی ہے۔ ٹرانسکرپٹس، نوٹس اور اسکرینز رہتی ہیں۔</string>
+    <string name="sto_fu_later">ردی خالی ہونے پر جگہ واپس ملتی ہے۔</string>
+    <string name="sto_fu_free">⁦%1$s⁩ خالی کریں</string>
+    <string name="sto_fu_free_none">خالی کریں</string>
+    <string name="sto_fu_nothing_title">ابھی خالی کرنے کو کچھ نہیں</string>
+    <string name="sto_fu_nothing_body">پرانی آڈیو اور ردی پہلے ہی صاف ہیں۔</string>
+    <string name="sto_fu_error">پتا نہیں چل سکا کہ کیا خالی ہو سکتا ہے۔</string>
+    <string name="sto_try_again">دوبارہ کوشش کریں</string>
+    <string name="sto_fu_confirm_title">ردی خالی کریں؟</string>
+    <string name="sto_fu_confirm_body">ردی میں موجود سب کچھ ہمیشہ کے لیے مٹ جائے گا۔ اسے واپس نہیں لایا جا سکتا۔</string>
+    <string name="sto_cancel">منسوخ کریں</string>
+    <string name="sto_fu_freed">⁦%1$s⁩ جگہ خالی ہو گئی</string>
+    <plurals name="sto_fu_moved">
+        <item quantity="one">%1$d ریکارڈنگ کی آڈیو ردی میں چلی گئی</item>
+        <item quantity="other">%1$d ریکارڈنگز کی آڈیو ردی میں چلی گئی</item>
+    </plurals>
+    <string name="sto_fu_both">%1$s۔ %2$s۔</string>
+    <string name="sto_fu_failed">جگہ خالی نہیں ہو سکی۔ دوبارہ کوشش کریں۔</string>
+
+    <!-- A recording kept on this phone -->
+    <string name="sto_row_held">صرف اس فون پر · اسٹوریج بھر گئی ہے</string>
+    <string name="sto_row_overdue">اسٹوریج اب بھی بھری ہے۔ اپ لوڈ کے لیے جگہ خالی کریں۔</string>
+
+    <!-- Audio in the Trash, on the recording page -->
+    <string name="sto_audio_trash">آڈیو ردی میں ہے۔ ٹرانسکرپٹ موجود ہے۔</string>
+    <string name="sto_restore">آڈیو واپس لائیں</string>
+    <string name="sto_audio_gone">یہ آڈیو ہمیشہ کے لیے مٹ چکی ہے۔ ٹرانسکرپٹ موجود ہے۔</string>
+    <string name="sto_restored">آڈیو واپس آ گئی</string>
+    <string name="sto_restore_failed">آڈیو واپس نہیں لائی جا سکی۔ دوبارہ کوشش کریں۔</string>
+
+    <!-- Notifications -->
+    <string name="sto_n_not_saved">اکاؤنٹ میں محفوظ نہیں ہوئی: اسٹوریج بھر گئی ہے</string>
+    <string name="sto_n_kept">یہ اس فون پر رکھی گئی ہے۔</string>
+    <string name="c_storage">اسٹوریج</string>
+    <string name="c_storage_d">اسٹوریج تقریباً یا پوری بھر جانا، اور اس فون پر رکھی گئی کالز</string>
+    <string name="c_storage_t">اسٹوریج تقریباً بھر گئی ہے</string>
+    <string name="c_storage_b">⁦2 GB⁩ میں سے ⁦1.9 GB⁩ استعمال شدہ</string>
+    <string name="v2_ntf_storage">اسٹوریج</string>
+    <string name="v2_ntf_storage_help">تقریباً یا پوری بھر جانا، اور اس فون پر رکھی گئی کالز</string>
+
+    <!-- Second round: the safety net off (full_device_days 0), its reminders, Record and the pill -->
+    <string name="sto_banner_full_off">اسٹوریج بھر گئی ہے: جگہ بننے تک نئی کالز ریکارڈ نہیں ہوتیں۔</string>
+    <string name="sto_full_body_off">جگہ خالی کرنے یا مزید اسٹوریج لینے تک نئی کالز ریکارڈ نہیں ہوتیں۔</string>
+    <string name="sto_n_still_full">اسٹوریج اب بھی بھری ہوئی ہے</string>
+    <plurals name="sto_n_waited">
+        <item quantity="one">%1$d ریکارڈنگ %2$s سے اس فون پر انتظار میں ہے۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+        <item quantity="other">%1$d ریکارڈنگز %2$s سے اس فون پر انتظار میں ہیں۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+    </plurals>
+    <plurals name="sto_n_over">
+        <item quantity="one">%1$d ریکارڈنگ %2$s سے زیادہ انتظار کر چکی ہے۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+        <item quantity="other">%1$d ریکارڈنگز %2$s سے زیادہ انتظار کر چکی ہیں۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+    </plurals>
+    <string name="sto_not_recorded">ریکارڈ نہیں ہوئی · اسٹوریج بھر گئی ہے</string>
+    <string name="sto_not_recorded_body">کالز دوبارہ ریکارڈ کرنے کے لیے جگہ خالی کریں۔</string>
+    <string name="sto_note_almost">اسٹوریج تقریباً بھر گئی ہے</string>
+    <string name="sto_note_full">اسٹوریج بھر گئی ہے</string>
+</resources>

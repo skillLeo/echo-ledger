@@ -2,7 +2,7 @@
 // views, the WhatsApp-style row and the day groups. Pure functions, so the rules are tested without a window.
 import type { BinItem, LibraryItem, ViewsSummary } from "../../lib/ipc";
 import { rowViewsLine } from "../../lib/progress";
-import { TRASH_KEEP_HOURS_FALLBACK } from "../../lib/trash";
+import { TRASH_KEEP_HOURS_FALLBACK, hoursWords } from "../../lib/trash";
 import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
 import { formatTime, rowDate } from "../../lib/format";
@@ -216,8 +216,10 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   const converting = state === null ? rowViewsLine(views) : null;
   // Transcribing says which part it is on (classic's step line).
   const parts = state?.key === "transcribing" ? partsText(item.transcript?.final_progress) : null;
+  // Retention moved its audio to Trash (STO-A): said before its first words; the transcript stays.
+  const audioGone = item.audio_deleted_at ? t("Audio in Trash") : null;
   const meta = converting?.state === "making" ? converting.text
-    : state === null ? [converting?.text, preview ?? ""].filter(Boolean).join(" · ")
+    : state === null ? [audioGone, converting?.text, preview ?? ""].filter(Boolean).join(" · ")
       : parts ? `${state.text} ${parts}` : state.text;
   const { title, fallback } = titleOf(item, kind);
   // From the caller's name, never from the app's words for none: an unknown caller shows the person, in any language.
@@ -238,7 +240,7 @@ export const BIN_HOURS = TRASH_KEEP_HOURS_FALLBACK;
 
 /**
  * The bin's length: the server's setting (trash_keep_hours) when the core says it; else what the items show
- * (erase_at less deleted_at); else the server's 48 hours.
+ * (erase_at less deleted_at); else the server's default (lib/trash.ts).
  */
 export function binHours(items: readonly Pick<BinItem, "deleted_at" | "erase_at">[], serverHours: number | null = null): number {
   if (serverHours !== null && serverHours > 0) return serverHours;
@@ -260,15 +262,8 @@ export function eraseInWords(eraseAt: string, now: number = Date.now()): string 
   return hours >= 1 ? tc("erased in :count hour|erased in :count hours", hours) : t("erased soon");
 }
 
-/**
- * How long Trash keeps a recording, in the window's language: "48 hours", "1 hour", whole days above 48 hours ("30 days"),
- * as lib/trash.ts hoursWords says it (which stays English for the pages not in Urdu yet).
- */
-export function trashTime(hours: number | null | undefined): string {
-  const h = hours ?? TRASH_KEEP_HOURS_FALLBACK;
-  if (h > 48 && h % 24 === 0) return t(":days days", { days: h / 24 });
-  return h === 1 ? t("1 hour") : t(":hours hours", { hours: h });
-}
+/** How long Trash keeps a recording, in the window's language: lib/trash.ts hoursWords ("1 day", "7 days", "36 hours"). */
+export const trashTime = hoursWords;
 
 /**
  * A group's heading (lib/libraryGroups' English) in the window's language when it is the app's own word (a day, a state,

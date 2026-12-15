@@ -16,6 +16,7 @@ use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAddons;
 use App\Support\Formats;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -81,6 +82,21 @@ final class UpgradeFlow
     }
 
     /**
+     * What the request is for, in the console's language: the plan's name, or since STO-D "+5 GB storage" for a storage
+     * add-on.
+     */
+    public static function requestName(UpgradeRequest $request): string
+    {
+        return $request->isStorage() ? __(':size storage', ['size' => self::addonSize($request)]) : self::planName($request->plan);
+    }
+
+    /** A storage request's size, "+5 GB". */
+    public static function addonSize(UpgradeRequest $request): string
+    {
+        return StorageAddons::size($request->addonBytes());
+    }
+
+    /**
      * The names of several plans in one query (a list of requests), each as planName() gives it.
      *
      * @param  list<string|null>  $keys
@@ -106,7 +122,7 @@ final class UpgradeFlow
             return Formats::rupees($payload['amount_due_pkr']);
         }
 
-        return trim(str_replace([' a month', ' / month'], '', (string) ($payload['amount_due'] ?? '')));
+        return trim(str_replace([' a month', ' / month', ' a year', ' / year'], '', (string) ($payload['amount_due'] ?? '')));
     }
 
     /** The amount as digits only, for the copy button ("2999"). */
@@ -188,7 +204,7 @@ final class UpgradeFlow
         $stage = self::stage($request);
         $payload = self::payload($request);
         $payment = is_array($payload['payment'] ?? null) ? $payload['payment'] : [];
-        $plan = (string) ($payload['plan_name'] ?? self::planName($request->plan));
+        $plan = (string) ($payload['plan_name'] ?? self::requestName($request));
         $reference = self::reference($request);
         $reply = is_string($payload['reply'] ?? null) && trim((string) $payload['reply']) !== '' ? trim((string) $payload['reply']) : null;
 
@@ -207,12 +223,25 @@ final class UpgradeFlow
                 'primary' => ['label' => 'Add receipt', 'url' => self::receiptUrl($request)], 'secondary' => ['label' => 'Payment details', 'url' => self::payUrl($request)]],
             'declined' => ['stage' => $stage, 'title' => __("We couldn't confirm your payment"), 'tag' => __('Not approved'), 'tone' => 'neutral',
                 'body' => array_values(array_filter([$reply, __("If you've paid, reply to our email with your transaction ID and we'll look again.")])),
-                'primary' => ['label' => 'Request again', 'url' => self::chooseUrl($request->plan)], 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
-            'approved' => ['stage' => $stage, 'title' => __("You're on :plan", ['plan' => $plan]), 'tag' => __('Approved'), 'tone' => 'success',
+                'primary' => ['label' => 'Request again', 'url' => $request->isStorage() ? StorageAddons::packsUrl() : self::chooseUrl($request->plan)], 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
+            'approved' => ['stage' => $stage, 'title' => match (true) {
+                $request->isStorage() => __(':size storage added', ['size' => self::addonSize($request)]),
+                // Since 2.0.0-ap: a lower plan approved while the paid one runs starts when it ends.
+                UpgradeRequests::waitsToStart($request) => __('You move to :plan on :date', ['plan' => $plan, 'date' => self::longDay($request->starts_at)]),
+                default => __("You're on :plan", ['plan' => $plan]),
+            }, 'tag' => __('Approved'), 'tone' => 'success',
                 'body' => [self::approvedLine($request, $plan)],
                 'primary' => null, 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
-            'cancelled' => ['stage' => $stage, 'title' => __('You cancelled your :plan request', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
-                'body' => [__('You can start again any time.')], 'primary' => null, 'secondary' => null],
+            // Since 2.0.0-ap: a plan change approved to start later, then cancelled (by the workspace or by our team).
+            'cancelled' => $request->starts_at !== null && $request->started_at === null && $request->approved_plan !== null
+                ? ['stage' => $stage, 'title' => __('Your move to :plan is cancelled', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
+                    'body' => [match (true) {
+                        $request->reply === UpgradeRequests::TEAM_CHANGED => __(UpgradeRequests::TEAM_CHANGED),
+                        $request->decided_by !== null && filled($request->reply) => (string) $request->reply,
+                        default => __('You stay on your plan. Nothing is deleted.'),
+                    }], 'primary' => null, 'secondary' => null]
+                : ['stage' => $stage, 'title' => __('You cancelled your :plan request', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
+                    'body' => [__('You can start again any time.')], 'primary' => null, 'secondary' => null],
             default => ['stage' => 'awaiting_payment', 'title' => __(':plan requested', ['plan' => $plan]), 'tag' => __('Waiting for payment'), 'tone' => 'neutral',
                 'body' => [$reference !== null
                     ? __('Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.', ['amount' => self::amount($request), 'reference' => $reference])
@@ -257,6 +286,10 @@ final class UpgradeFlow
 
     public static function approvedLine(UpgradeRequest $request, string $plan): string
     {
+        if (UpgradeRequests::waitsToStart($request)) {
+            return __('Your plan stays as it is until then. Nothing is deleted.');
+        }
+
         return $request->approved_until !== null
             ? __('Thank you. :plan is on until :date.', ['plan' => $plan, 'date' => self::longDay($request->approved_until)])
             : __('Thank you. :plan is on.', ['plan' => $plan]);
@@ -272,7 +305,7 @@ final class UpgradeFlow
     {
         $payload = self::payload($request);
         $stage = self::stage($request);
-        $plan = (string) ($payload['plan_name'] ?? self::planName($request->plan));
+        $plan = (string) ($payload['plan_name'] ?? self::requestName($request));
         $times = [];
         foreach ((array) ($payload['timeline'] ?? []) as $step) {
             if (is_array($step) && is_string($step['step'] ?? null)) {
@@ -298,7 +331,9 @@ final class UpgradeFlow
             'cancelled' => [...$steps, ['label' => __('Cancelled by you'), 'state' => 'done', 'at' => $when($times['cancelled'] ?? $decided), 'note' => null]],
             'approved' => [...$steps,
                 ['label' => __('Checked by our team'), 'state' => 'done', 'at' => $when($decided), 'note' => null],
-                ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'done', 'at' => $request->approved_until !== null ? __('until :date', ['date' => self::day($request->approved_until, year: true)]) : null, 'note' => null]],
+                UpgradeRequests::waitsToStart($request)
+                    ? ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'upcoming', 'at' => self::day($request->starts_at, year: true), 'note' => null]
+                    : ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'done', 'at' => $request->approved_until !== null ? __('until :date', ['date' => self::day($request->approved_until, year: true)]) : null, 'note' => null]],
             default => [...$steps,
                 ['label' => __('Checked by our team'), 'state' => $stage === 'in_review' ? 'current' : 'upcoming', 'at' => null, 'note' => null],
                 ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'upcoming', 'at' => null, 'note' => null]],
@@ -396,7 +431,7 @@ final class UpgradeFlow
 
         $storage = (array) ($limits['storage_bytes'] ?? []);
         $meter = self::meter((int) ($storage['used'] ?? 0), isset($storage['limit']) ? (int) $storage['limit'] : null);
-        $value = self::ofLimit(Formats::bytes((int) ($storage['used'] ?? 0)), isset($storage['limit']) ? Formats::bytes((int) $storage['limit']) : null);
+        $value = self::ofLimit(Formats::size((int) ($storage['used'] ?? 0)), isset($storage['limit']) ? Formats::size((int) $storage['limit']) : null);
         $out[] = ['id' => 'plan.usage.storage', 'title' => 'Storage', 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
             'line' => $meter['percent'] !== null && $meter['percent'] >= 100 ? ($buyer ? __("New recordings can't upload until you free up space or upgrade.") : __("New recordings can't upload until you free up space.")) : null,
             'link' => null, 'after' => null, 'label' => __('Storage, :value used', ['value' => $value])];

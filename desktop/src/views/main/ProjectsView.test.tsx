@@ -595,7 +595,7 @@ describe("Files", () => {
     await renderProjects({ ws: workspace({ files: [...workspace().files, { id: "f3", name: "brief.md", mime: "text/markdown", size_bytes: 400, pages: null, status: "extracting", error: null, instructions: false, created_at: null }] }) });
     tab("Files");
     const files = screen.getByRole("list", { name: "Files" });
-    expect(within(files).getByText("PDF · 4 pages · 178 KB")).toBeInTheDocument();
+    expect(within(files).getByText("PDF · 4 pages · 0.2 MB")).toBeInTheDocument();
     expect(within(files).getByText(/Couldn't read it: The file is password protected\./)).toBeInTheDocument();
     expect(within(files).getByText("Reading…")).toBeInTheDocument();
   });
@@ -640,7 +640,7 @@ describe("Files", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Instructions" }), { target: { value: "Always reply in English." } });
     fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
     await waitFor(() => expect(callsOf("client_instructions_add")).toEqual([{ id: "c1", name: "House rules", text: "Always reply in English." }]));
-    expect(await screen.findByText("Pasted instructions · 1 KB")).toBeInTheDocument();
+    expect(await screen.findByText("Pasted instructions · 0.1 MB")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove scope.pdf" }));
     await waitFor(() => expect(callsOf("client_file_delete")).toEqual([{ id: "c1", file: "f1" }]));
     await waitFor(() => expect(screen.queryByText("scope.pdf")).not.toBeInTheDocument());

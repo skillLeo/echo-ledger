@@ -5,9 +5,9 @@
 // is the window's own; a Mac shows it as its native menu). In English and in Urdu (right to left), on a Mac, light and
 // dark, at 1280 × 800, in the screens fixture with &callrules=1. Contract 2.0.0-x adds Settings › Calls' "Show these
 // offers again" row ("offers") and the after-call confirmation's offer of a rule, for a contact ("offer") and for an app
-// ("offer-app"), the confirmation's window alone, in both looks. The after-call window speaks English in this release
-// (it doesn't follow the main window's language yet, and the confirmation is marked lang="en"), so its "-ur" pictures
-// show what an Urdu reader sees today; its Urdu lines wait in src/i18n/ur.json. Each picture is
+// ("offer-app"), the confirmation's window alone, in both looks. The after-call window speaks the main window's language
+// (what it keeps on this computer, set here before the page loads), so its "-ur" pictures are in Urdu, right to left.
+// Each picture is
 // docs/design/screens/desktop/call-rules/<scene>-<lang>-<theme>.png. The run fails when a scene doesn't show.
 //   node scripts/callRulesPage.mjs            (ONLY=rules,rules-classic takes those scenes only)
 import { createServer } from "vite";
@@ -50,7 +50,12 @@ try {
         // The window's own menu is the one off a Mac (on a Mac it is the system's, which a picture of the page can't show).
         if (library) await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "Win32" }));
         const fixture = confirmation ? (scene.startsWith("offer-app") ? "controls-offer-app" : "controls-offer") : library ? "library" : "settings";
-        await page.goto(`${base}scripts/screens/index.html?screen=${fixture}&callrules=1&uiflags=${flags}&platform=${library ? "windows" : "macos"}&lights=1&theme=${theme}`);
+        // The after-call window speaks what the main window keeps on this computer, set before the page loads; its own
+        // window is right to left ("&lang=ur": the fixture's floating windows share one page, the pill's beside it).
+        if (confirmation && lang === "ur") {
+          await page.addInitScript(() => window.localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" })));
+        }
+        await page.goto(`${base}scripts/screens/index.html?screen=${fixture}&callrules=1${confirmation && lang === "ur" ? "&lang=ur" : ""}&uiflags=${flags}&platform=${library ? "windows" : "macos"}&lights=1&theme=${theme}`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         let shown;
         if (confirmation) {

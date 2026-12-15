@@ -155,11 +155,39 @@ pub struct AfterCallState {
     /// of what is sent while false, so the window's state is as before with the flag off.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub compact: bool,
+    /// A call that was not recorded ("Not recorded · storage full" with Free up space and Not now): it needs no
+    /// recording. Left out of what is sent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<CallRefused>,
 }
 
 impl AfterCallState {
     pub fn is_empty(&self) -> bool {
-        self.ask.is_none() && self.done.is_none() && self.group.is_none()
+        self.ask.is_none() && self.done.is_none() && self.group.is_none() && self.refused.is_none()
+    }
+}
+
+/// How long the card of a call that was not recorded stays, unless Free up space or Not now ends it first.
+pub const REFUSED_SECONDS: u64 = 15;
+
+/// A detected call the core refused to record (`AfterCallState.refused`): the storage is full and the plan keeps
+/// nothing on this computer (the safety net off).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallRefused {
+    /// Why: "storage_full".
+    pub reason: String,
+    /// The app the call was in.
+    pub source_app: String,
+    /// RFC 3339: when the card goes.
+    pub until: String,
+}
+
+impl CallRefused {
+    /// A call in `source_app` not recorded at `now` for full storage, its card shown for [`REFUSED_SECONDS`].
+    pub fn storage_full(source_app: &str, now: chrono::DateTime<chrono::Utc>) -> Self {
+        let until = now + chrono::Duration::seconds(REFUSED_SECONDS as i64);
+        Self { reason: "storage_full".into(), source_app: source_app.into(), until: until.to_rfc3339() }
     }
 }
 
@@ -302,6 +330,7 @@ enum Shown {
     Card { id: String, hint: bool, held: Vec<CallDone> },
     Done { done: CallDone, until: Instant },
     Group { calls: Vec<CallDone>, until: Instant },
+    Refused { refused: CallRefused, until: Instant },
 }
 
 /// The core's side of the after-call window (managed state): what it shows, one at a time.
@@ -355,6 +384,38 @@ impl Surfaces {
             Some(Shown::Group { calls, until }) if *until > now => Some((calls, until.saturating_duration_since(now))),
             _ => None,
         }
+    }
+
+    /// The card of a call that was not recorded, while it is on screen.
+    pub fn refused(&self, now: Instant) -> Option<&CallRefused> {
+        match &self.shown {
+            Some(Shown::Refused { refused, until }) if *until > now => Some(refused),
+            _ => None,
+        }
+    }
+
+    /// A call not recorded: its card shows for [`REFUSED_SECONDS`] when the window is free (or shows an older one);
+    /// false when a call's card, a confirmation or the grouped card is there, which stays.
+    pub fn refuse(&mut self, refused: CallRefused, now: Instant) -> bool {
+        let busy = match &self.shown {
+            Some(Shown::Card { .. }) => true,
+            Some(Shown::Done { until, .. } | Shown::Group { until, .. }) => *until > now,
+            Some(Shown::Refused { .. }) | None => false,
+        };
+        if busy {
+            return false;
+        }
+        self.shown = Some(Shown::Refused { refused, until: now + Duration::from_secs(REFUSED_SECONDS) });
+        true
+    }
+
+    /// The card of a call not recorded goes (Free up space, Not now); false when it was not there.
+    pub fn clear_refused(&mut self) -> bool {
+        if matches!(&self.shown, Some(Shown::Refused { .. })) {
+            self.shown = None;
+            return true;
+        }
+        false
     }
 
     /// Takes what is on screen now: a confirmation or the grouped card only while it lasts.
@@ -836,5 +897,38 @@ mod tests {
         assert_eq!(sent.as_object().map(|o| o.len()), Some(5));
         assert!(sent.get("compact").is_none());
         assert_eq!(serde_json::to_value(AfterCallState { compact: true, ..Default::default() }).unwrap()["compact"], true);
+    }
+
+    #[test]
+    fn a_call_not_recorded_for_full_storage_shows_its_card_while_the_window_is_free() {
+        let now = Instant::now();
+        let refused = CallRefused::storage_full("whatsapp", chrono::Utc::now());
+        let mut s = Surfaces::default();
+        assert!(s.refuse(refused.clone(), now), "the window was free");
+        assert_eq!(s.refused(now), Some(&refused));
+        assert!(s.refused(now + Duration::from_secs(REFUSED_SECONDS)).is_none(), "gone after its time");
+        // Not now, or Free up space.
+        assert!(s.clear_refused());
+        assert!(s.refused(now).is_none() && !s.clear_refused());
+        // A card on screen stays where it is: the pill and the notification say it instead.
+        s.arrive("a", false, now);
+        assert!(!s.refuse(refused.clone(), now));
+        assert_eq!(s.card(), Some("a"));
+        // A call that comes to ask takes the window from it: never two cards.
+        let mut s = Surfaces::default();
+        s.refuse(refused, now);
+        assert_eq!(s.arrive("b", false, now), Before::Nothing);
+        assert_eq!(s.card(), Some("b"));
+        assert!(s.refused(now).is_none());
+    }
+
+    #[test]
+    fn the_not_recorded_card_goes_to_the_window_only_with_one() {
+        assert!(serde_json::to_value(AfterCallState::default()).unwrap().get("refused").is_none(), "as before without one");
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-14T10:00:00+00:00").unwrap().with_timezone(&chrono::Utc);
+        let state = AfterCallState { refused: Some(CallRefused::storage_full("zoom", at)), ..Default::default() };
+        assert!(!state.is_empty(), "the window shows it");
+        let sent = serde_json::to_value(&state).unwrap();
+        assert_eq!(sent["refused"], serde_json::json!({ "reason": "storage_full", "sourceApp": "zoom", "until": "2026-12-14T10:00:15+00:00" }));
     }
 }

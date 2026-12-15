@@ -19,6 +19,11 @@ reconciler and the 30-day retention cleanup.
 - Recommended PHP limits: `post_max_size >= 8M` (chunks are ≤ 5 MiB raw bodies), `upload_max_filesize >= 4M`
   (since v1.5 a screen moment is a multipart upload of up to 3 MB), `memory_limit >= 256M` (playback decrypts in
   memory; a large screen is decoded by GD for its thumbnail), `max_execution_time >= 60` for web requests.
+- Since 2.1 (AIX-01) the For AI PDF is made with mPDF (`mpdf/mpdf`, GPL-2.0, server only, never in the apps; it
+  brings `setasign/fpdi`, `mpdf/psr-log-aware-trait` and `mpdf/psr-http-message-shim`, and `myclabs/deep-copy` is now
+  needed outside dev): upload the new `vendor/` once. It writes its font cache to `storage/framework/cache/mpdf`, and
+  a large recording's export is made by its own queue worker (`ai-exports`, below), which may use up to 1 GB while it
+  writes the PDF.
 
 ## First deploy
 1. Upload the `web/` folder above `public_html` and point the domain's document root at `web/public`.
@@ -108,6 +113,11 @@ The scheduler (`routes/console.php`) runs:
   --stop-when-empty --max-time=55 --tries=1 --timeout=420` every minute (`withoutOverlapping(10)`). Its connection
   (`config/queue.php` `assist-reports`) uses the same driver as `QUEUE_CONNECTION` with `retry_after` 480, longer than
   a report can take, so one is never made twice.
+- since 2.1 (AIX-01), For AI exports of large recordings on their own queue, so a long PDF never holds up
+  transcription: `queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900`
+  every minute (`withoutOverlapping(20)`). Its connection (`config/queue.php` `ai-exports`) uses the same driver as
+  `QUEUE_CONNECTION` with `retry_after` 960, longer than an export can take, so one is never made twice. Nothing else
+  to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md).
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
 - since B4, `assist:relay-check` every 5 minutes (`withoutOverlapping(5)`): one health check of the Live Assist relay
   (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Live Assist; nothing when no relay is set
@@ -121,14 +131,18 @@ The scheduler (`routes/console.php`) runs:
   the `schedule:run` cron runs: `php artisan schedule:list` must show it. Meanwhile an upload that cannot be assembled keeps its parts, and
   `recordings:recover` finishes it once PHP is fixed, with no new upload: for up to 48 hours after `complete` or 8
   recovery rounds (15 minutes apart at first, doubling up to 8 hours), after which the device is asked for the file.
-- `recordings:retention` hourly (recordings past their retention go to the 48-hour undo bin; the bin erases what has
-  waited 48 hours) and `model:prune` daily (webhook events, old tombstones and other expired rows)
+- `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
+  audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
+  off Admin › Settings › Storage › Retention dry run: until then it only logs counts and ids and warns nobody, so the
+  first real run only warns and moves start 3 days later. `recordings:empty-trash` hourly
+  (Trash erases what has waited 7 days, 168 hours; a server that stored the old 48 is raised to 168 by the migration,
+  any other value stays) and `model:prune` daily (webhook events, old tombstones and other expired rows)
 - `sanctum:prune-expired --hours=24` daily
 - `echoledger:erase-accounts` hourly (since v1.5: accounts past their 7-day deletion grace are erased with every file
   only they own) and `echoledger:prune-exports` hourly ("Export my data" ZIPs go 24 hours after they are made)
 
 Check what the daily clean-up would delete without deleting: `php artisan model:prune --pretend`. Deleted recordings can
-be restored from the console's Recently deleted page for 48 hours.
+be restored from the console's Recently deleted page for 7 days (Trash's hours, Admin › Settings › Storage).
 `--timeout` is enforced only when `pcntl` exists; every provider HTTP call also has its own timeout.
 
 ## Invitation addresses in the logs (since v1.8 P6.3)

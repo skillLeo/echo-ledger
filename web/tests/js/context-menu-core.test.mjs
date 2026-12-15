@@ -28,10 +28,10 @@ test('one recording: only what fits and runs, in 3b\'s groups, in the file\'s wo
         },
     });
     // Unpin while pinned; Mark as unread while read; Export with no formats goes; Transcribe can't run here.
-    assert.deepEqual(words(items), ['Open', '| Unpin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project', '| Rename…', '| Move to trash']);
+    assert.deepEqual(words(items), ['Open', '| Unpin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project', '| Rename…', '| Move to Trash']);
     // PIN-01: an action, never a tick.
     assert.equal(items.find((i) => i.label === 'Mark as important').checked, undefined);
-    assert.equal(items.find((i) => i.label === 'Move to trash').danger, true);
+    assert.equal(items.find((i) => i.label === 'Move to Trash').danger, true);
     assert.deepEqual(items.find((i) => i.label === 'Labels').items, [{ action: 'recording.labels', choice: 'q4', label: 'Q4', checked: true }]);
     // Every word is the action list's.
     for (const item of items) assert.ok(actions.some((a) => a.id === item.action && [a.label, a.state && a.state.on].includes(item.label)), item.label);
@@ -51,7 +51,7 @@ test('PIN-01: an on/off item says and draws what a press does (Unpin with the sl
 
 test('several: Rename and Open need one; the title says how many', () => {
     const items = core.menu(actions, core.RECORDING_MANY, { targets: ['a', 'b', 'c'], state: {}, runnable: ALL, children: { 'recording.exportAs': core.choices('recording.exportAs', [{ value: 'txt', label: 'Text (.txt)' }]) } });
-    assert.deepEqual(words(items), ['Transcribe', '| Pin', 'Mark as important', 'Mark as unread', '| Export', '| Move to trash']);
+    assert.deepEqual(words(items), ['Transcribe', '| Pin', 'Mark as important', 'Mark as unread', '| Export', '| Move to Trash']);
     assert.equal(core.title(3, ':count recordings'), '3 recordings');
     assert.equal(core.title(1, ':count recordings'), null);
 });
@@ -78,7 +78,7 @@ test('a row\'s menu from what it shows: Transcribe only while Audio only, its la
     const { items, title, targets } = core.recordingMenu(DATA, [rowOf('a', { pinned: true, state: 'audio_only', project: 'c1', labels: ['q4'] })]);
     assert.equal(title, null);
     assert.deepEqual(targets, ['a']);
-    assert.deepEqual(words(items), ['Open', 'Transcribe', '| پن ہٹائیں', 'Mark as important', 'Labels', 'Move to project', '| Rename…', 'Share', 'Export', '| Move to trash']);
+    assert.deepEqual(words(items), ['Open', 'Transcribe', '| پن ہٹائیں', 'Mark as important', 'Labels', 'Move to project', '| Rename…', 'Share', 'Export', '| Move to Trash']);
     const sub = (label) => items.find((i) => i.label === label).items;
     assert.deepEqual(sub('Labels').map((i) => [i.label, i.checked, !! i.separator]), [['Q4', true, false], ['Clients', false, false], ['New label…', undefined, true]]);
     assert.equal(sub('Labels')[2].action, 'label.new');
@@ -93,7 +93,7 @@ test('several rows: titled with the count; Unpin and Not important only when eve
     const { items, title, targets } = core.recordingMenu(DATA, rows);
     assert.equal(title, '2 recordings');
     assert.deepEqual(targets, ['a', 'b']);
-    assert.deepEqual(words(items), ['Transcribe', '| پن کریں', 'Not important', 'Labels', 'Move to project', '| Export', '| Move to trash']);
+    assert.deepEqual(words(items), ['Transcribe', '| پن کریں', 'Not important', 'Labels', 'Move to project', '| Export', '| Move to Trash']);
     assert.equal(items.find((i) => i.label === 'Not important').icon, 'StarOffIcon');
     const labels = items.find((i) => i.label === 'Labels').items;
     assert.deepEqual(labels.slice(0, 2).map((i) => i.checked), [true, false]);
@@ -225,9 +225,9 @@ test('an Activity item: Open · Mark as read | Retry, each only where it fits', 
     assert.deepEqual(shown(core.objectMenu(objects, 'activity', { id: 'n2', not: ['place.open', 'activity.markRead', 'activity.retry'] })), []);
 });
 
-test('Trash: a recording there Restore | Delete immediately…; Trash itself Empty trash…; an unknown kind nothing', () => {
+test('Trash: a recording there Restore | Delete immediately…; Trash itself Empty Trash…; an unknown kind nothing', () => {
     assert.deepEqual(shown(core.objectMenu(objects, 'trashItem', { id: '12' })), ['Restore', '| Delete immediately…']);
-    assert.deepEqual(shown(core.objectMenu(objects, 'trash', { id: 'trash' })), ['Empty trash…']);
+    assert.deepEqual(shown(core.objectMenu(objects, 'trash', { id: 'trash' })), ['Empty Trash…']);
     assert.deepEqual(core.objectMenu(objects, 'nothing', { id: 'x' }).items, []);
     // A read-only console runs none of them.
     assert.deepEqual(core.objectMenu({ ...objects, runnable: {} }, 'view', { id: 'v1' }).items, []);

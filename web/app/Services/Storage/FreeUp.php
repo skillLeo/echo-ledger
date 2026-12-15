@@ -10,7 +10,6 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Free up space (STO-B, docs/PLAN_STORAGE.md §2, `POST /api/v1/storage/free-up`): the person's own recordings only,
@@ -38,7 +37,7 @@ final class FreeUp
 
     public const DEFAULT_LARGE_MB = 20;
 
-    public function __construct(private readonly AudioBin $audioBin, private readonly StorageMeter $meter) {}
+    public function __construct(private readonly AudioBin $audioBin, private readonly StorageMeter $meter, private readonly SharedFiles $shared) {}
 
     /**
      * What each chosen option would free.
@@ -158,14 +157,13 @@ final class FreeUp
         ]];
     }
 
-    /** @param  list<string>  $ids */
+    /**
+     * The audio [$ids] move to Trash; a file another recording still in use reads stays counted there (STO-E).
+     *
+     * @param  list<string>  $ids
+     */
     private function audioBytes(array $ids): int
     {
-        $bytes = 0;
-        foreach (array_chunk($ids, 500) as $chunk) {
-            $bytes += (int) DB::table('recordings')->whereIn('capture_session_id', $chunk)->whereNotNull('stored_path')->sum(DB::raw('COALESCE(stored_size_bytes, 0)'));
-        }
-
-        return $bytes;
+        return $this->shared->bytesLeavingUse($ids);
     }
 }

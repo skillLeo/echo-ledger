@@ -173,6 +173,13 @@ limits** (their own, on top of the plan), staff **Notes** (never shown to them),
 send the confirmation email again, reset two-step sign-in (when they lost their authenticator; make sure it is really
 them), sign out every device, suspend or restore, and delete the account (as if they asked: 7 days, then erased).
 
+**Storage** on a customer's page (since 2.2.0) shows sizes and counts only, never content:
+- **Give bonus storage:** GB, an end date and a reason (in the activity log).
+- **Change storage limit:** their own limit; empty means the plan's.
+- **Send a storage reminder:** their storage alert by notification and email now, outside the usual counts. Nothing
+  is sent when they are not near full.
+- **End a storage add-on:** for a refund.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
@@ -231,6 +238,40 @@ never see this page or the list of codes.
 4. **Uses** lists who used each code and when. **Switch off** stops a code at once; a declined request gives its code
    back to that person. Guessing codes is slowed down (10 tries a minute per person, 30 an hour per network).
 
+### Storage add-ons
+
+**Admin panel → Plans → Storage add-ons** lists the packs people can buy on top of their plan, without changing it:
+name, size (GB), price a month and, if you like, a year, currency, the plans that may buy it (none chosen: every plan
+with **Allow storage add-ons** on, under Plans → Edit), on or off, and the order shown. **Switch off** stops new
+requests; storage already bought keeps running. Staff who see plans see the page; making and changing a pack needs
+"Make and change plans".
+
+A person asks for a pack under **Settings → Storage → Get more storage** on the website (or from the apps). It is paid
+like a plan, with its own reference code, and arrives in **Upgrade requests** as "+5 GB storage". **Approve** adds the
+storage at once until the end of its month or year (change the date if you like); the plan does not change.
+**Decline** needs a reason. The person gets an email and a notification either way, in English or Urdu. Only staff
+with the upgrade-requests permission approve or decline.
+
+Nothing renews by itself: payment is by bank transfer, so there are no automatic payments and no part-period charges.
+3 days before an add-on ends, and again on the end day, the person gets an email and a notification with a **Renew**
+button (Get more storage with the same pack and period). Renewing is a new request: approve it before the end and the
+new period starts exactly when the old one ends (the approve form shows the start and fills in the end); approved later,
+it starts then. Not renewing is how a person cancels: the add-on simply ends.
+
+When an add-on's date passes it stops counting by itself (the hourly `storage:expire-addons` sends the reminders and
+writes the end in the activity log). To refund one, open the customer, then **Storage → End a storage add-on**. Nothing
+the person stored is ever deleted: if they are over their storage, new recordings wait until they free up space. A
+pack's prices are at least 1.
+
+**Admin panel → Storage alerts** (since 2.2.0) sets when people are told their storage is filling up:
+- the levels: Notice, Warning and Urgent in %, and Full, which is always the limit;
+- how many notifications and emails each level sends;
+- quiet hours and their time zone;
+- the email texts in English and Urdu;
+- **Alert at (%)** for the server's own disk: super admins hear when it fills up.
+
+**Admin panel → Storage** lists the people above each level, add-on sales and the total stored.
+
 ### Upgrade requests (since v1.6)
 
 **Admin panel → Upgrade requests** lists the waiting requests first: who asked, the plan they are **On now**, the plan
@@ -259,6 +300,24 @@ A customer may also cancel a request that is still open ("Cancelled by you"; a p
 seen only by the person and staff with the upgrade-requests permission, never by a workspace's owners or support
 staff, and erased 90 days after the request is decided or cancelled (the request itself stays; the list then says
 "Receipts deleted on …"). The daily `echoledger:prune-payment-proofs` does that.
+
+**Plan changes that wait (since 2.2.0).** A workspace owner or admin may move to a lower plan while a paid plan
+still runs. The lower plan then starts only when the paid one ends:
+- The list shows the request as "Lower plan, from Mar 12, 2027"; once approved, "Starts Mar 12, 2027" (and its end, if
+  any). The customer sees the same date and can **Cancel this change** until then.
+- **Cancel the change** (staff with the upgrade-requests permission) calls it off before it starts. The workspace stays
+  on its plan. A **Reason** is required: the customer gets it by email and in their apps. Refund any payment for it by
+  hand.
+- When a **customer** cancels a change they paid for, the staff who answer upgrade requests get **Refund due: Pro**
+  (the plan) in the bell and by email. It names who it was, the amount and the reference code. Refund it from the
+  bank by hand; nothing is paid back by itself.
+- **Change plan** on a customer and **Plans → Assign** take a waiting change into account (the form says so):
+  - the same plan with a new end date: the waiting change moves to the new end, its start and its own end together,
+    and the customer gets an email;
+  - another plan, or no end date: the waiting change is cancelled and the customer is told.
+
+  The notice after saving says which happened.
+- A workspace with a change waiting cannot ask for another one: the customer cancels the waiting one first.
 
 **Payment details (since v1.7).** Admin panel → Plans → **Payment details** (staff who may change server settings):
 the bank, branch, account title (exactly as the bank shows it), account number, IBAN (PK and 22 letters and digits,
@@ -346,8 +405,8 @@ complain:
   apps wait (they ask again after the time you give); staff keep working and see a red reminder. Share links,
   webhooks and the public pages keep working. Remember to turn it off.
 - **Settings → Storage → Keep deleted recordings in Trash (hours)** (since v2.0): how long a deleted recording can be
-  restored before its audio and transcript are erased for good, 1 to 720 hours, 48 by default. The apps read the same
-  value (`trash.keep_hours`), so their Trash says the same time. A change is in the activity log.
+  restored before its audio and transcript are erased for good, 1 to 720 hours, 168 (7 days) by default. The apps read
+  the same value (`trash.keep_hours`), so their Trash says the same time. A change is in the activity log.
 - **Activity log:** everything the audit log keeps for the whole platform (sign-ins, devices, sharing, settings, plans,
   staff and support actions, every look under Support access) with filters by what happened, who did it and the date,
   and search.
@@ -368,6 +427,18 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
+- `php artisan recordings:retention` daily at 03:00 Pakistan time: recordings past their **Keep recordings for** go to
+  Trash, after a warning 3 days before. A dry run until real moves are turned on (see "Retention and storage" below).
+  `--dry-run` forces a dry run by hand.
+- `php artisan recordings:empty-trash` hourly: Trash erases what has waited its time (7 days unless changed under
+  **Settings → Storage**).
+- `php artisan storage:alerts` hourly (since 2.2.0): tells people whose storage is filling up, within the counts and
+  quiet hours of **Storage alerts**, and the super admins when the server's disk is filling up. Prints how many people
+  were checked and how many notifications and emails went.
+- `php artisan storage:recount` daily at 02:30 (since 2.2.0): counts everyone's storage again from the stored files and
+  corrects a counter that drifted. The log keeps only the person's id and the two numbers.
+- `php artisan storage:expire-addons` hourly at :20 (since 2.2.0): reminds people 3 days before an add-on ends (with
+  **Renew**), marks the ones whose period is over as ended, and tells them. Nothing stored is deleted.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
@@ -376,6 +447,46 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   line, and super admins get an email at most once an hour until it is fixed. Only super admins see the banner. Uploads
   that fail meanwhile keep their parts and finish by themselves once PHP is fixed, for up to 48 hours (then the device
   is asked to send the file again). Without `--report` it only prints the result; `php artisan about` shows it too.
+
+## 7b. Retention and storage (since 2.2.0)
+
+**The retention dry run.** **Admin panel → Settings → Storage → Retention dry run** is on, and stays on until the
+owner decides otherwise. While it is on:
+- the 03:00 run only counts what it would move and moves nothing;
+- nobody is warned or emailed;
+- each run writes one **Activity log** record, **Retention run**, for example "Retention dry run: 42 recordings of 7
+  people would move to Trash; nothing was moved". It holds the counts (audio only, everything) and up to 200
+  recording ids, never content. Filter the activity log by **Retention run** to read the week's runs.
+
+**Turning real moves on (owner decision only).** Only the owner decides this, after reading the dry runs. Then:
+1. Take a backup of the database and the recordings ([DEPLOY_VPS.md, Backups](DEPLOY_VPS.md#backups)).
+2. Turn **Retention dry run** off and save (it goes in the activity log).
+3. The next run only warns: each person gets one Activity item ("will lose their audio in 3 days"), a notification
+   and an email.
+4. Recordings move to Trash 3 days later. Trash keeps them for its time (7 days unless changed) before they are erased
+   for good.
+
+The same Activity log record then reads "Retention moved 42 recordings of 7 people to Trash". To stop moves again,
+turn the switch back on.
+
+What retention never touches:
+- recordings marked **Keep forever**;
+- recordings in a project kept forever;
+- recordings still transcribing or waiting to upload.
+
+**Duplicate files (`ECHOLEDGER_DEDUPE_RECORDINGS`).** When the switch is on, the same person uploading the very same
+file twice stores it once, and both recordings read that copy. **It is `false` in production now:** every upload stores
+its own file. What was already shared stays shared until `recordings:unshare` runs. Change it in the server's `.env`,
+then `php artisan config:cache`.
+
+**Before rolling the server back past 2.2.0**, older code cannot read a shared file. Run this first:
+1. Set `ECHOLEDGER_DEDUPE_RECORDINGS=false` in `.env` and run `php artisan config:cache`. The command refuses to run
+   while sharing is on, because new uploads would share again; `--force` skips that check.
+2. Run `php artisan recordings:unshare`. Every recording that reads a shared file gets its own file again. It is safe
+   to run again: a stopped run carries on, and files it left behind are erased.
+3. It ends with "N recordings given their own file; 0 still share one." Roll back only when it says 0.
+4. If it says some recordings read a file that is no longer stored, their audio is already lost. Run
+   `php artisan recordings:unshare --forget-missing` to mark them as having no audio, then roll back.
 
 ## 8. Claude and ChatGPT
 

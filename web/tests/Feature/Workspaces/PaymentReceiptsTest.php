@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Mail\UpgradeReceiptRequestedMail;
 use App\Models\AuditEvent;
@@ -423,7 +424,8 @@ describe('isolation', function () {
         $proof = sendReceipt($this, receiptPicture(seed: 1))->json('data.id');
         $teammate = Fx::user();
         $team = Workspace::query()->findOrFail($this->person->current_workspace_id);
-        app(Workspaces::class)->addMember($team, $teammate);
+        // An admin, since only the owner or an admin may ask for a plan.
+        app(Workspaces::class)->addMember($team, $teammate, WorkspaceRole::Admin);
         app(Workspaces::class)->switchTo($teammate, $team);
         $stranger = Fx::user();
         $own = null;

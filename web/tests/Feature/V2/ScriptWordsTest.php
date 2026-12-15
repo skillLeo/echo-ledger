@@ -25,9 +25,7 @@ it('writes Urdu with its own order', function () {
     App::setLocale('ur');
 
     expect(ScriptWords::say('Uploading :sent of :size', ['sent' => 'a', 'size' => 'b']))->toBe("b + ' میں سے ' + a + ' اپ لوڈ ہو گیا'")
-        ->and(ScriptWords::say('Upload :files', ['files' => 'plural(n)']))->toBe("plural(n) + ' اپ لوڈ کریں'")
-        // A size is drawn left to right (D4 §5): its unit is Latin as KB, MB and GB are ("1 B", as D4's "68.0 B").
-        ->and(ScriptWords::say('bytes'))->toBe("'B'");
+        ->and(ScriptWords::say('Upload :files', ['files' => 'plural(n)']))->toBe("plural(n) + ' اپ لوڈ کریں'");
 });
 
 // W-213 review: the strings stand in double-quoted HTML attributes through {!! !!} too: nothing in them may end the
@@ -75,5 +73,7 @@ it('writes the upload panel\'s sizes left to right in Urdu', function () {
     scriptWordsUrdu($this);
     $script = view('filament.library.uploader-script')->render();
 
-    expect($script)->toContain("return '\u{2066}' + ((unit === 0 ? value : value.toFixed(value < 10 ? 1 : 0)) + ' ' + units[unit]) + '\u{2069}';");
+    // As every app writes a size (resources/js/size-core.cjs), kept whole in a right-to-left line.
+    expect($script)->toContain("return '\u{2066}' + (window.ElSizeCore.size(bytes)) + '\u{2069}';")
+        ->and($script)->toContain('root.ElSizeCore = core;');
 });

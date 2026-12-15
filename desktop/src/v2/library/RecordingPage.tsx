@@ -6,9 +6,11 @@
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
-  api, errorMessage, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
+  api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState,
 } from "../../lib/ipc";
+import { AUDIO_IN_TRASH_TEXT } from "../../lib/ipc";
+import { AudioTrashLine, audioInTrash, type AudioTrashState } from "../storage/AudioTrash";
 import { confirmAction } from "../../lib/confirm";
 import { screenSaid, screensByLine } from "../../lib/screens";
 import { useSessionScreens } from "../../views/main/ScreenMoments";
@@ -22,6 +24,7 @@ import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
+import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
@@ -39,7 +42,7 @@ import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
 import { rowState, STATE_WORDS } from "./model";
-import { aiHeader, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
+import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./LibraryV2";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
 
@@ -133,12 +136,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [renaming, setRenaming] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<Tab>("transcript");
-  const [detail, setDetail] = useState<Load<{ url: string | null; names: Record<string, string>; bookmarks: Bookmark[]; sizeBytes: number | null }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[]; sizeBytes: number | null }>>({ state: "loading" });
   // An expired playback link is asked for again once (classic's); a second failure says so.
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const refreshedLink = useRef(false);
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Its audio in the Trash (Free up space, contract 2.0.0-al): the line in place of the player, with Restore audio; or
+  // gone for good once the Trash let go of it.
+  const [audioTrash, setAudioTrash] = useState<AudioTrashState | null>(audioInTrash(item) ? "trash" : null);
+  useEffect(() => setAudioTrash(audioInTrash(item) ? "trash" : null), [item.id, item.audio_deleted_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [speed, setSpeed] = useState("1");
@@ -226,7 +233,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       setDetail({
         state: "ready",
         value: {
-          url: typeof d.playback_url === "string" ? d.playback_url : null,
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
+          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
+          preparing: needsPlayableCopy(d),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
           sizeBytes: primarySize(d),
@@ -566,7 +575,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       await api.retranscribe(item.id, language);
       void api.refreshLibrary().catch(() => undefined);
     } catch (e) {
-      sayProblem(onMessage, errorMessage(e));
+      // Its audio is in the Trash (2.0.0-al): the page offers Restore audio instead of the player.
+      if (errorMessage(e) === AUDIO_IN_TRASH_TEXT) setAudioTrash("trash");
+      sayProblem(onMessage, errorMessage(e) === AUDIO_IN_TRASH_TEXT ? t("Audio is in the Trash. The transcript stays.") : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -695,11 +706,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (refreshedLink.current) return setPlaybackError(playbackExpired());
     refreshedLink.current = true;
     const failed = detail.state === "ready" ? detail.value.url : null;
-    api.session(item.id).then((d) => {
-      const next = typeof d.playback_url === "string" ? d.playback_url : null;
-      if (next && next !== failed) setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url: next } } : s));
-      else setPlaybackError(playbackExpired());
-    }).catch(() => setPlaybackError(playbackExpired()));
+    api.session(item.id).then((d) => retryPlayback(d, failed,
+      (next) => setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url: next, preparing: false } } : s)),
+      () => setPlaybackError(playbackExpired()))).catch(() => setPlaybackError(playbackExpired()));
   };
   const engine = transcribedIn(item.transcript);
   // A quick transcript (a backup engine wrote it) offers Improve; the line also says how far one is, and how it ended.
@@ -767,21 +776,28 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       sayProblem(onMessage, errorMessage(e));
     }
   };
+  // Export ▸ For AI, with screens (AIX-01): the server's package of this transcript and the recording's screens.
+  // Of the finished final transcript only (as the console and the phone), whichever version is on screen.
+  const aiTranscript = aiTranscriptOf(item);
+  const aiAs = async (format: AiExportFormat) => {
+    if (aiTranscript) await exportForAi(aiTranscript, format, onMessage);
+  };
   const canExport = !!tDetail && tDetail.segments.length > 0;
   // Classic offers Re-transcribe only on a recording that has a final transcript and some audio (LibraryView 1452).
   const canChangeLanguage = item.transcript?.final_error_code !== "no_audio" && !!item.transcript?.final_status;
   const [whatsApp, setWhatsApp] = useState(false);
   // The menus are made once per recording, view and transcript: never on the player's position.
-  const exportsRef = useRef({ exportAs, packAs });
+  const exportsRef = useRef({ exportAs, packAs, aiAs });
   const copyRef = useRef(copy);
   copyRef.current = copy;
-  exportsRef.current = { exportAs, packAs };
+  exportsRef.current = { exportAs, packAs, aiAs };
   const exportItems: MenuItem[] = useMemo(() => recordingExportItems({
     exportAs: (f) => void exportsRef.current.exportAs(f),
     packAs: (item.screen_count ?? 0) > 0 ? (f, a) => void exportsRef.current.packAs(f, a) : undefined,
+    aiAs: aiTranscript ? (f) => void exportsRef.current.aiAs(f) : undefined,
     view: exportView ? viewLabel(exportView) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [exportView, item.screen_count, lang]);
+  }), [exportView, item.screen_count, lang, aiTranscript]);
   const exportWord = t("Export");
   const recordingMenu = useMemo(() => menu({
     // RTX-01: Re-transcribe… opens Improve's sheet; Versions once an earlier version is kept.
@@ -1071,7 +1087,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} cancelFailed={cancelProblem !== null} />
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
       <Card className="el-page__player">
-        {detail.state === "loading" ? (
+        {audioTrash ? (
+          <AudioTrashLine id={item.id} state={audioTrash} say={(text, error) => (error ? sayProblem(onMessage, text) : onMessage(text))}
+            onGone={() => setAudioTrash("gone")}
+            onRestored={(restored) => {
+              setAudioTrash(null);
+              onItemChanged?.({ id: item.id, audio_deleted_at: restored?.audio_deleted_at ?? null });
+              setAttempt((n) => n + 1);
+              void api.refreshLibrary().catch(() => undefined);
+            }} />
+        ) : detail.state === "loading" ? (
           <Loading label={t("Loading the audio")}><Skeleton shape="block" /></Loading>
         ) : (
           <>
@@ -1080,6 +1105,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
                 onLoadedMetadata={(e) => setMediaSeconds(e.currentTarget.duration)}
                 onEnded={() => setPlaying(false)} onTimeUpdate={(e) => timeUpdate(e.currentTarget)} onError={audioError} />
             )}
+            {detail.state === "ready" && !detail.value.url && detail.value.preparing && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackError && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackError}</Banner>}
             <Waveform bars={waveBars} marks={bookmarks.map((b) => ({ id: b.id, atMs: b.at_ms, title: `${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}${b.note ? ` · ${b.note}` : ""}` }))}
               durationMs={durationS * 1000} nowMs={position * 1000} onSeek={(ms) => seek(ms / 1000)} onMenu={waveMenu} />

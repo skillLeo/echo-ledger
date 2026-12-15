@@ -9,6 +9,9 @@ describe("one banner at a time above the pages", () => {
     expect(bannerOnTop(new Set(["budget", "permission-loss"]))).toBe("permission-loss");
     expect(bannerOnTop(new Set(["announcement", "one-sided", "update-ready"]))).toBe("one-sided");
     expect(BANNER_ORDER[0]).toBe("main-in-share");
+    // Maintenance holds every upload, so it says so before the storage does; the storage comes before the minutes.
+    expect(bannerOnTop(new Set(["storage", "maintenance"]))).toBe("maintenance");
+    expect(bannerOnTop(new Set(["storage", "budget"]))).toBe("storage");
   });
 
   it("shows the next one once the first is dismissed, and only then", () => {

@@ -30,6 +30,8 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val answer = runCatching { api.activity(20) }.getOrElse { return Result.success() }
         // A Retry all pressed on another device or the console runs here once, even while the app is closed (UX-08).
         runCatching { RetryAllRuns.follow(graph, answer.retryRequestedAt, asked) }
+        // Storage freed elsewhere (STO-C): the storage alert is resolved, so what waits on this phone goes now.
+        storageResolved(applicationContext, answer.data)
         val fresh = seen(applicationContext).fresh(answer.data)
         val canPost =
             ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -58,7 +60,9 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     text.first,
                     text.second,
                     item.sessionId,
-                    category = NotifyCategory.forActivity(item.kind)
+                    category = NotifyCategory.forActivity(item.kind),
+                    // A storage alert opens Settings › Storage (STO-C).
+                    opens = com.echoledger.mobile.MainActivity.OPEN_STORAGE.takeIf { item.kind == STORAGE_ALERT }
                 )
             }
         }
@@ -67,6 +71,7 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val NAME = "activity-poll"
+        const val STORAGE_ALERT = "storage_alert"
 
         /**
          * The kind of the one line said for several items ([kinds], each let through): theirs when they share one, else
@@ -75,6 +80,20 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
         internal fun summaryKind(kinds: List<NotifyCategory>, allowed: (NotifyCategory) -> Boolean): NotifyCategory {
             val distinct = kinds.distinct()
             return distinct.singleOrNull() ?: NotifyCategory.OTHER.takeIf(allowed) ?: distinct.first()
+        }
+
+        /**
+         * A storage alert newly resolved (once per alert and time) runs the storage watch at once, when recordings are
+         * held on this phone for storage.
+         */
+        internal fun storageResolved(context: Context, items: List<com.echoledger.mobile.data.ActivityItemDto>) {
+            val alert = items.firstOrNull { it.kind == STORAGE_ALERT && it.resolved } ?: return
+            val key = "${alert.id}@${alert.at}"
+            val prefs = context.getSharedPreferences("storage_alerts", Context.MODE_PRIVATE)
+            if (prefs.getString("resolved", null) == key) return
+            if (com.echoledger.mobile.net.StorageWatch.held(context).isEmpty()) return
+            prefs.edit().putString("resolved", key).apply()
+            com.echoledger.mobile.net.StorageResumeWorker.runNow(context)
         }
 
         fun seen(context: Context) = Activity.SeenStore(File(context.noBackupFilesDir, "activity_seen.json"))

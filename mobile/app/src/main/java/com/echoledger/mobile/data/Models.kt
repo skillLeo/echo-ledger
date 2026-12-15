@@ -71,7 +71,7 @@ data class ServerConfig(
     @SerialName("ui_classic") @Serializable(with = LenientTrue::class) val uiClassic: Boolean = false,
     /** Since 1.9.0-g (Live Assist): the relay host's pins, never the server's own; empty: Live Assist can't connect yet. */
     @SerialName("relay_pins") val relayPins: List<String> = emptyList(),
-    /** Since 2.0.0-b: how long a deleted recording can be restored; null on an older server (48 hours). */
+    /** Since 2.0.0-b: how long a deleted recording can be restored; null on an older server (the default, 7 days). */
     @Serializable(with = LenientTrash::class) val trash: TrashConfig? = null,
     /** Since 2.0.0-g: the person's design (classic or the new one) and which switch to offer; null on an older server. */
     @SerialName("ui_design") val uiDesign: UiDesignDto? = null
@@ -165,7 +165,7 @@ data class WhatsNewDto(val data: List<ReleaseNotesDto> = emptyList())
 @Serializable
 data class TrashConfig(@SerialName("keep_hours") val keepHours: Int = TrashConfig.DEFAULT_HOURS) {
     companion object {
-        const val DEFAULT_HOURS = 48
+        const val DEFAULT_HOURS = 168
     }
 }
 
@@ -200,7 +200,7 @@ object LenientFlags : kotlinx.serialization.KSerializer<Map<String, Boolean>> {
 
 /**
  * `trash` read leniently (2.0.0-b): `keep_hours` counts only as a positive whole number; anything else (a string, a
- * fraction, null, a malformed `trash`) is the default 48 hours and never breaks the config read.
+ * fraction, null, a malformed `trash`) is the default (7 days) and never breaks the config read.
  */
 object LenientTrash : kotlinx.serialization.KSerializer<TrashConfig> {
     override val descriptor = TrashConfig.serializer().descriptor
@@ -524,6 +524,13 @@ data class LibraryItem(
     @SerialName("label_colors") val labelColors: Map<String, String> = emptyMap(),
     /** When retention moves it to Trash (contract 2.0.0-i); null when kept forever or still recording. */
     @SerialName("expires_at") val expiresAt: String? = null,
+    /** Since 2.0.0-am (STO-A): what retention deletes at [expiresAt], "audio" or "all"; null without a date. */
+    @SerialName("expires_scope") val expiresScope: String? = null,
+    /**
+     * Since 2.0.0-al: when its audio went to Trash, by retention (STO-A) or Free up space (STO-C); the transcript stays.
+     * Null while it has audio.
+     */
+    @SerialName("audio_deleted_at") val audioDeletedAt: String? = null,
     /** An audio-only recording (2.0.0-j): the plan minutes its transcript would use and the month's minutes left. */
     @SerialName("transcribe_estimate") val transcribeEstimate: TranscribeEstimateDto? = null,
     /** When it ended; null while still recording. */
@@ -638,7 +645,18 @@ data class EntitlementPlanDto(
     val badge: String = "",
     val color: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
-    @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0
+    @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0,
+    /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
+    val next: PlanNextDto? = null
+)
+
+/** Since 2.0.0-ap (`plan.next`, the preview's `waiting`): a plan change approved and waiting to start. */
+@Serializable
+data class PlanNextDto(
+    val key: String = "",
+    val name: String = "",
+    @SerialName("starts_at") val startsAt: String? = null,
+    val until: String? = null
 )
 
 @Serializable
@@ -676,7 +694,10 @@ data class UpgradeRequestDto(
     @SerialName("reference_code") val referenceCode: String? = null,
     @SerialName("amount_due_pkr") val amountDuePkr: Long? = null,
     val payment: PaymentDto? = null,
-    val timeline: List<TimelineStepDto> = emptyList()
+    val timeline: List<TimelineStepDto> = emptyList(),
+    /** Since 2.0.0-ap: `higher` or `lower` as it was when asked (null for storage and older requests), and when it starts. */
+    val change: String? = null,
+    @SerialName("starts_at") val startsAt: String? = null
 ) {
     /** Where the request stands; an older server sends no `payment`, so it is worked out from `status`. */
     val stage: String
@@ -768,7 +789,75 @@ data class PlanOfferDto(
     val limits: Map<String, Long?> = emptyMap(),
     /** Since v1.7: the price in whole rupees and as shown ("Rs 2,999 a month"). */
     @SerialName("price_pkr") val pricePkr: Long? = null,
-    @SerialName("price_text") val priceText: String? = null
+    @SerialName("price_text") val priceText: String? = null,
+    /** Since 2.0.0-ap: where this plan is from the one in use, `current`, `higher` or `lower`; null on an older server. */
+    val change: String? = null
+)
+
+/**
+ * `GET /api/v1/plan-change?plan=` (since 2.0.0-ap, docs/API.md "Changing plan"): what moving to a plan would do. It
+ * changes nothing; the apps show it before a lower plan is asked for.
+ */
+@Serializable
+data class PlanChangeDto(
+    val plan: PlanOfferDto? = null,
+    val change: String = "",
+    val current: PlanChangeCurrentDto? = null,
+    /** false: this person may not ask for any plan change (`403 not_allowed`). */
+    val allowed: Boolean = true,
+    /** false: nothing to pay, the request is approved at once. */
+    val payment: Boolean = true,
+    /** When a lower plan would start; null: once approved. */
+    @SerialName("starts_at") val startsAt: String? = null,
+    /** A change already waiting to start (a request is then `409 plan_change_waiting`). */
+    val waiting: PlanNextDto? = null,
+    val storage: PlanChangeStorageDto = PlanChangeStorageDto(),
+    @SerialName("monthly_minutes") val monthlyMinutes: PlanChangeUseDto = PlanChangeUseDto(),
+    val devices: PlanChangeUseDto = PlanChangeUseDto(),
+    val seats: PlanChangeUseDto = PlanChangeUseDto(),
+    @SerialName("retention_days") val retentionDays: PlanChangeKeepDto = PlanChangeKeepDto(),
+    /** true: the request needs `confirm_retention` (a lower plan that keeps recordings for fewer days). */
+    @SerialName("needs_confirm") val needsConfirm: Boolean = false,
+    @SerialName("features_lost") val featuresLost: List<String> = emptyList()
+)
+
+@Serializable
+data class PlanChangeResponse(val data: PlanChangeDto)
+
+/** `{"data": <request>}` (`POST /api/v1/plan-change/cancel`). */
+@Serializable
+data class UpgradeRequestResponse(val data: UpgradeRequestDto)
+
+@Serializable
+data class PlanChangeCurrentDto(val key: String = "", val name: String = "", @SerialName("expires_at") val expiresAt: String? = null)
+
+@Serializable
+data class PlanChangeStorageDto(
+    @SerialName("used_bytes") val usedBytes: Long = 0,
+    @SerialName("total_bytes") val totalBytes: Long? = null,
+    val over: Boolean = false,
+    @SerialName("over_bytes") val overBytes: Long = 0,
+    /** The new plan takes no storage add-ons (the person's own run until they end). */
+    @SerialName("addons_lost") val addonsLost: Boolean = false
+)
+
+/** Minutes, devices or seats: what is used now against the new plan's limit (null: no limit). */
+@Serializable
+data class PlanChangeUseDto(val used: Long = 0, val limit: Long? = null, val over: Boolean = false)
+
+/** How long recordings are kept now and on the new plan (null: never deleted), and what would move to Trash today. */
+@Serializable
+data class PlanChangeKeepDto(
+    val now: Long? = null,
+    val new: Long? = null,
+    val shorter: Boolean = false,
+    val scope: String = "all",
+    val recordings: Long = 0,
+    val bytes: Long = 0,
+    @SerialName("warn_days") val warnDays: Int = 3,
+    @SerialName("trash_days") val trashDays: Int = 7,
+    /** A ready sentence in the person's app language, shown as it is. */
+    val message: String? = null
 )
 
 /** `POST /api/auth/start` (since v1.6): whether the email has an account, and what it can sign in with. */
@@ -1010,7 +1099,9 @@ data class ClientDto(
     @SerialName("children_count") val childrenCount: Int = 0,
     @SerialName("nested_session_count") val nestedSessionCount: Int? = null,
     /** Since 2.0.0-ai (UX-09): when it was archived (ISO-8601), or null while it is not (and on an older server). */
-    @SerialName("archived_at") val archivedAt: String? = null
+    @SerialName("archived_at") val archivedAt: String? = null,
+    /** Since 2.0.0-am (STO-A): its recordings are never deleted by retention. */
+    @SerialName("keep_forever") val keepForever: Boolean = false
 )
 
 /** A filing rule of a project (since v1.5): "title" contains, "app" (a source_app), or a "contact". */
@@ -1272,7 +1363,7 @@ data class ActivityResponse(
 @Serializable
 data class UnreadAnswer(@SerialName("unread_count") val unreadCount: Int = 0)
 
-/** `GET /api/bin` (since v1.1, B17): recordings deleted in the last 48 hours. */
+/** `GET /api/bin` (since v1.1, B17): recordings in Trash (the server's `trash.keep_hours`). */
 @Serializable
 data class BinItemDto(
     val id: String,
@@ -1280,7 +1371,9 @@ data class BinItemDto(
     val client: NamedRef? = null,
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,
-    @SerialName("erase_at") val eraseAt: String? = null
+    @SerialName("erase_at") val eraseAt: String? = null,
+    /** Since 2.0.0-am (STO-A): only its audio is in Trash (retention); restoring brings the audio back. */
+    @SerialName("audio_only") val audioOnly: Boolean = false
 )
 
 @Serializable
@@ -1406,7 +1499,53 @@ data class AccountDto(
     /** The account's language, the same on every device (BE-06): `en` or `ur`; the phone speaks it while signed in. */
     val language: String? = null,
     /** The initials circle's colour, 0-7 (role.avatar), picked once by the server (BE-06, DES-08). */
-    @SerialName("avatar_color") val avatarColor: Int? = null
+    @SerialName("avatar_color") val avatarColor: Int? = null,
+    /** Since 2.0.0-am (STO-A): how long recordings are kept, the same on every device; null from an older server. */
+    val retention: RetentionDto? = null
+)
+
+/**
+ * "Keep recordings for" and "What to delete" (contract 2.0.0-am, STO-A), from `GET /api/account` and
+ * `GET /api/settings/retention`: the person's choice ([days]: 0 is Never delete, null when they never chose), what to
+ * delete ([scope], "audio" or "all"), what applies now ([effectiveDays], null = never deleted), the plan's default
+ * ([defaultDays], null = never) and longest ([maxDays], null = up to 3,650), the choices with whether the plan allows
+ * each, the Custom… range, and how long Trash keeps them.
+ */
+@Serializable
+data class RetentionDto(
+    val days: Int? = null,
+    val scope: String = SCOPE_AUDIO,
+    @SerialName("effective_days") val effectiveDays: Int? = null,
+    @SerialName("default_days") val defaultDays: Int? = null,
+    @SerialName("max_days") val maxDays: Int? = null,
+    @SerialName("never_allowed") val neverAllowed: Boolean = false,
+    val options: List<RetentionOptionDto> = emptyList(),
+    val custom: RetentionRangeDto? = null,
+    @SerialName("trash_days") val trashDays: Int = 7,
+    @SerialName("trash_hours") val trashHours: Int = 168
+) {
+    companion object {
+        const val SCOPE_AUDIO = "audio"
+        const val SCOPE_ALL = "all"
+    }
+}
+
+/** One choice of "Keep recordings for" (0 = Never delete): [available] false shows the cheapest plan with it ([lowestPlan]). */
+@Serializable
+data class RetentionOptionDto(val days: Int, val available: Boolean = true, @SerialName("lowest_plan") val lowestPlan: String? = null)
+
+/** The days Custom… allows now. */
+@Serializable
+data class RetentionRangeDto(val min: Int = 1, val max: Int = 3650)
+
+/** `GET /api/settings/retention/preview`: what a choice would move to Trash at the next run. */
+@Serializable
+data class RetentionPreviewDto(
+    val days: Int? = null,
+    val scope: String = RetentionDto.SCOPE_AUDIO,
+    val recordings: Int = 0,
+    val bytes: Long = 0,
+    @SerialName("trash_days") val trashDays: Int = 7
 )
 
 @Serializable
@@ -1422,6 +1561,20 @@ data class AccountExportDto(
     val status: String = "making",
     val url: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null
+)
+
+/**
+ * Export ▸ For AI, with screens made on the server's queue (since 2.1, AIX-01; a large recording): [status] is making,
+ * ready or failed; [url] is its signed link (no token) once ready, [filename] the name to save it under.
+ */
+@Serializable
+data class AiExportDto(
+    val id: String,
+    val status: String = "making",
+    val url: String? = null,
+    val filename: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    val error: String? = null
 )
 
 /** The newest website build of the phone app (since v1.5, GET /downloads/android.json; the full flavor only). */

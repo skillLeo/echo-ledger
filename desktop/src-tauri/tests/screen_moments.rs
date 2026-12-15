@@ -10,7 +10,7 @@ use serde_json::json;
 use common::{Action, MockServer, Recorded, Reply, Router};
 use desktop_lib::net::api::{ApiClient, same_server};
 use desktop_lib::net::models::ScreenUpload;
-use desktop_lib::screens::store::{ScreenKey, ScreenStore};
+use desktop_lib::screens::store::{ScreenAbout, ScreenKey, ScreenStore};
 use desktop_lib::screens::upload::{Next, drain};
 
 const TOKEN: &str = "7|eld_TOKEN_PLACEHOLDER";
@@ -49,15 +49,20 @@ fn screens_path() -> String {
 
 fn part<'a>(request: &'a Recorded, name: &str) -> Option<&'a str> {
     let body = std::str::from_utf8(&request.body).ok()?;
-    let marker = format!("name=\"{name}\"\r\n\r\n");
-    let start = body.find(&marker)? + marker.len();
-    body[start..].split("\r\n").next()
+    let marker = format!("name=\"{name}\"\r\n");
+    let after = &body[body.find(&marker)? + marker.len()..];
+    // A text part may have its own Content-Type line before its value.
+    let after = match after.strip_prefix("Content-Type: ") {
+        Some(rest) => &rest[rest.find("\r\n")? + 2..],
+        None => after,
+    };
+    after.strip_prefix("\r\n")?.split("\r\n").next()
 }
 
 #[tokio::test]
 async fn a_screen_goes_as_multipart_with_its_moment_size_trigger_and_hash() {
     let server = MockServer::start(Router::new().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
-    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "words".into(), sha256: "ab".repeat(32), ocr_text: None };
+    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "words".into(), sha256: "ab".repeat(32), ocr_text: None, app: None, window_title: None };
 
     client(&server).upload_screen(SESSION, &upload, WEBP).await.unwrap();
 
@@ -77,7 +82,7 @@ async fn a_screen_goes_as_multipart_with_its_moment_size_trigger_and_hash() {
 #[tokio::test]
 async fn a_screen_s_text_read_on_this_computer_goes_with_it_line_by_line_and_none_sends_no_part() {
     let server = MockServer::start(Router::new().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
-    let upload = ScreenUpload { at_ms: 1_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: Some("Q3 roadmap\r\nLaunch in May".into()) };
+    let upload = ScreenUpload { at_ms: 1_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: Some("Q3 roadmap\r\nLaunch in May".into()), app: None, window_title: None };
 
     client(&server).upload_screen(SESSION, &upload, WEBP).await.unwrap();
     let without = ScreenUpload { ocr_text: None, ..upload };
@@ -87,6 +92,29 @@ async fn a_screen_s_text_read_on_this_computer_goes_with_it_line_by_line_and_non
     assert!(body.contains("name=\"ocr_text\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nQ3 roadmap\nLaunch in May\r\n"), "{body}");
     assert_eq!(part(&server.requests()[0], "sha256"), Some("ab".repeat(32).as_str()), "the other fields as before");
     assert!(!String::from_utf8_lossy(&server.requests()[1].body).contains("ocr_text"));
+}
+
+#[tokio::test]
+async fn a_screen_goes_with_the_app_and_window_it_was_taken_from_kept_sealed_here_until_then() {
+    // AIX-01: the meeting app and the meeting window's title, so the For AI export can say where each screen came from.
+    let server = MockServer::start(inbox_session().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
+    let (dir, store) = stored(2);
+    let first = store.load("rec").unwrap().items[0].file.clone();
+    let about = ScreenAbout { app: Some("Zoom".into()), window_title: Some("Acme weekly sync".into()) };
+    store.describe("rec", &key(), &first, &about).unwrap();
+    // Nothing readable of it is kept in the clear here.
+    let manifest = std::fs::read_to_string(dir.path().join("screens").join("rec").join("screens.json")).unwrap();
+    assert!(!manifest.contains("Acme weekly sync") && !manifest.contains("Zoom"), "{manifest}");
+
+    let result = drain(&client(&server), &store, &key(), None, Utc::now()).await;
+
+    assert_eq!(result.sent, 2);
+    let sent = server.requests_to("POST", &screens_path());
+    assert_eq!(part(&sent[0], "app"), Some("Zoom"));
+    assert_eq!(part(&sent[0], "window_title"), Some("Acme weekly sync"));
+    // A screen with nothing known sends neither part.
+    let second = String::from_utf8_lossy(&sent[1].body).to_string();
+    assert!(!second.contains("name=\"app\"") && !second.contains("name=\"window_title\""), "{second}");
 }
 
 #[tokio::test]
@@ -121,7 +149,7 @@ async fn the_server_already_keeping_a_screen_counts_as_kept() {
 
 #[tokio::test]
 async fn a_screen_s_file_name_and_what_was_said_are_the_server_s() {
-    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: None };
+    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: None, app: None, window_title: None };
     let server = MockServer::start(
         Router::new()
             .fixed("POST", &screens_path(), Reply::json(200, common::fixture("screen_existing_200.json")))

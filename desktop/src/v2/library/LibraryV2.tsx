@@ -57,7 +57,7 @@ import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLa
 import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import {
   copyForAiToClipboard, exportMenu, exportRecordings, knownLabels, shownExportView, LabelDialog, MoveDialog, RenameDialog,
-  sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS,
+  sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS, AI_EXPORT_FORMATS, exportForAi, aiTranscriptOf,
 } from "./organise";
 import { moveRecordings } from "../../views/main/ProjectDialogs";
 import { projectLabel } from "../../lib/projects";
@@ -920,6 +920,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         run: () => void api.restoreSession(item.id).then(async () => {
           await load();
           setFocusAfter({ rowId: item.id, seq: ++seq.current });
+          // Back from Trash: the server spares it for 7 days only (STO-A), so Keep forever is offered.
+          if (!item.keep) say(t('":title" restored', { title }), keepAfterRestore([item.id]));
         }).catch((e) => sayProblem(say, errorMessage(e))),
       });
     } catch (e) {
@@ -932,18 +934,20 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
    */
   const restoreMany = async (ids: readonly string[]) => {
     let back = 0;
+    const backIds: string[] = [];
     let firstError: string | null = null;
     for (const id of ids) {
       try {
         await api.restoreSession(id);
         back++;
+        backIds.push(id);
       } catch (e) {
         firstError ??= errorMessage(e);
       }
     }
     await load();
     const left = ids.length - back;
-    if (left === 0) say(tc(":count recording back|:count recordings back", back));
+    if (left === 0) say(tc(":count recording back|:count recordings back", back), keepAfterRestore(backIds));
     else sayProblem(say, firstError ? tc(":back back · :left still in Trash: :error", back, { back, left, error: firstError }) : tc(":back back · :left still in Trash", back, { back, left }));
   };
   /** Delete a whole view or more than this many: asked first. */
@@ -1098,6 +1102,13 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       sayProblem(say, errorMessage(e));
     }
   };
+  /**
+   * The toast's action once recordings are back from Trash: the server spares a restored recording from automatic
+   * deletion for 7 days only (STO-A), so Keep forever (the menus' own call) keeps it for good.
+   */
+  function keepAfterRestore(ids: readonly string[]): Message["action"] {
+    return { label: t("Keep forever"), run: () => void bulk(ids, "keep", t("Kept forever")) };
+  }
 
   /** The account's call rules while its flag is on (contract 2.0.0-w), for "Always for <name>". */
   const { rules: callRules, set: setCallRules } = useCallRules();
@@ -1212,6 +1223,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     }
     for (const item of own.organise ?? []) add(item.label, { group: organise, ...item });
     add("export", own.export ?? exportMenu((format) => void exportRecordings(ids, format, say, shownExportView(chosen))));
+    // Export ▸ For AI, with screens (AIX-01) for one transcribed row; the recording page has it in its own Export.
+    const aiTranscript = one && !own.export ? aiTranscriptOf(one) : null;
+    if (aiTranscript) {
+      add("exportForAi", { label: t("For AI, with screens"), icon: Icons.DownloadIcon, group: exporting,
+        items: AI_EXPORT_FORMATS.map(({ format, label }) => ({ label, onPick: () => void exportForAi(aiTranscript, format, say) })) });
+    }
     for (const item of own.export_more ?? []) add(item.label, { group: exporting, ...item });
     add("ai", { label: t("Copy for AI"), icon: Icons.SparkleIcon, group: exporting, onPick: own.ai ?? (() => void copyForAiToClipboard(chosen, say)) });
     if (one) add("whatsapp", { label: t("Send to WhatsApp…"), icon: Icons.SendIcon, group: exporting, onPick: own.whatsapp ?? (() => setOrganise({ kind: "whatsapp", item: one })) });
@@ -1254,7 +1271,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       await api.restoreSession(b.id);
       setBin((list) => list?.filter((x) => x.id !== b.id) ?? list);
       await load();
-      say(t('":title" restored', { title: b.title || t("Recording") }), { label: t("Open"), run: () => { show(ALL_SCOPE, {}, true); setOpenId(b.id); } });
+      say(t('":title" restored', { title: b.title || t("Recording") }), keepAfterRestore([b.id]));
     } catch (e) {
       sayProblem(say, errorMessage(e));
     }
@@ -1682,7 +1699,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     const chosen = (items ?? []).filter((i) => ids.includes(i.id));
     const one = chosen.length === 1 ? chosen[0] : null;
     // One recording: Transcribe only while it is Audio only (Ask about this once it has a transcript).
-    const list = one ? RECORDING_ONE.filter((id) => id !== "recording.transcribe" || rowState(one)?.key === "audio_only") : RECORDING_MANY;
+    // For AI, with screens only of a finished final transcript (AIX-01).
+    const list = one
+      ? RECORDING_ONE.filter((id) => (id !== "recording.transcribe" || rowState(one)?.key === "audio_only") && (id !== "recording.exportForAi" || !!aiTranscriptOf(one)))
+      : RECORDING_MANY;
     const inList = (key: string) => chosen.length > 0 && chosen.every((i) => (i.labels ?? []).some((l) => listKey(l) === key));
     const where = one ? one.client?.id ?? "none" : null;
     // A rule for the person called (contract 2.0.0-w): after Move to project's group, before Rename.
@@ -1699,6 +1719,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
         ], ctx).map(oneOf),
         "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: appWords(t(f.label), ctx.platform) })), ctx),
+        "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: appWords(f.label, ctx.platform) })), ctx),
       }, LIBRARY_KEYS))).map((item) => (paneOn && item.action === "recording.open" ? { ...item, label: t("Open full page") } : item)),
     };
   };
@@ -1746,14 +1767,14 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     box.addEventListener("contextmenu", on);
     return () => box.removeEventListener("contextmenu", on);
   }, []);
-  /** Empty trash…: asks, then erases every recording in Trash (their audio and transcripts), and says how many. */
+  /** Empty Trash…: asks, then erases every recording in Trash (their audio and transcripts), and says how many. */
   const emptyTrash = async () => {
     const all = bin ?? [];
     if (!all.length) return;
     const ok = await confirmAction({
-      title: t("Empty the trash?"),
+      title: t("Empty the Trash?"),
       body: tc(":count recording and their transcripts are erased from the server. This can't be undone.|:count recordings and their transcripts are erased from the server. This can't be undone.", all.length),
-      confirm: t("Empty trash"), tone: "danger",
+      confirm: t("Empty Trash"), tone: "danger",
     });
     if (!ok) return;
     let erased = 0;
@@ -1813,6 +1834,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     "recording.exportAs": (c) => {
       const chosen = (items ?? []).filter((i) => c.targets?.includes(i.id));
       if (c.value) void exportRecordings(c.targets ?? [], c.value as BulkExportFormat, say, shownExportView(chosen));
+    },
+    // Export ▸ For AI, with screens (AIX-01): one recording's package from the server, of its finished transcript.
+    "recording.exportForAi": (c) => {
+      const one = (items ?? []).find((i) => i.id === c.targets?.[0]);
+      const transcriptId = one ? aiTranscriptOf(one) : null;
+      if (transcriptId && c.targets?.length === 1 && (c.value === "ai_zip" || c.value === "ai_pdf")) void exportForAi(transcriptId, c.value, say);
     },
     "recording.moveToTrash": (c) => deleteOrAsk(c.targets ?? []),
     "file.newRecording": onRecord ? () => onRecord() : undefined,
@@ -2135,6 +2162,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                 <List label={t("Deleted recordings")} className="el-lib-trash">
                   {bin.map((b) => (
                     <ListRow key={b.id} icon={Icons.TrashIcon} title={b.title || t("Recording")}
+                      badge={b.audio_only ? <Badge>{t("Audio only")}</Badge> : undefined}
                       meta={t("Deleted :date · :erase", { date: rowDate(b.deleted_at), erase: eraseInWords(b.erase_at) })}
                       onContextMenu={(e) => {
                         e.preventDefault();

@@ -15,6 +15,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\Staff\StaffAccess;
+use App\Services\Storage\StorageAddons;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -43,6 +44,9 @@ use UnitEnum;
  * transaction ID and payer name, and the receipts (a picture opens full size, a PDF downloads); requests in review come
  * first, the oldest receipt at the top. Staff may also ask for a new receipt with a note. Approve, decline and ask run
  * under the request's lock: one decided meanwhile says so instead.
+ *
+ * Since STO-D requests for storage add-ons come here too ("+5 GB storage"): approving one adds the storage until the
+ * end of its month or year (or a date staff choose), without touching the plan (App\Services\Storage\StorageAddons).
  */
 class UpgradeRequestsPage extends Page implements HasTable
 {
@@ -76,12 +80,13 @@ class UpgradeRequestsPage extends Page implements HasTable
     {
         $months = $request->promo_code !== null ? PromoCode::query()->where('code', $request->promo_code)->value('months') : null;
 
-        return $months !== null ? now()->addMonths((int) $months)->format('Y-m-d H:i') : null;
+        // Since 2.0.0-ap from when the plan starts (a lower plan: when the paid one ends).
+        return $months !== null ? UpgradeRequests::startsAt($request)->copy()->addMonths((int) $months)->format('Y-m-d H:i') : null;
     }
 
     public function getSubheading(): ?string
     {
-        return 'People who asked for a plan. Requests with a receipt come first. Approve once you see the payment in the bank; the plan is on at once.';
+        return 'People who asked for a plan or more storage. Requests with a receipt come first. Approve once you see the payment in the bank; the plan or the storage is on at once.';
     }
 
     public function content(Schema $schema): Schema
@@ -163,7 +168,17 @@ class UpgradeRequestsPage extends Page implements HasTable
             ->columns([
                 TextColumn::make('user.name')->label('Person')->description(fn (UpgradeRequest $r): string => $r->user->email)->searchable(['name', 'email']),
                 TextColumn::make('current')->label('On now')->state($current),
-                TextColumn::make('plan')->label('Asks for')->formatStateUsing(fn (string $state) => $plans()[$state] ?? $state)->badge(),
+                // Since STO-D: a storage add-on reads "+5 GB storage" and its period.
+                TextColumn::make('plan')->label('Asks for')->badge()
+                    ->formatStateUsing(fn (string $state, UpgradeRequest $r): string => $r->isStorage() ? UpgradeRequests::subjectName($r) : ($plans()[$state] ?? $state))
+                    ->color(fn (UpgradeRequest $r): string => $r->isStorage() ? 'info' : 'primary')
+                    ->description(fn (UpgradeRequest $r): ?string => match (true) {
+                        $r->isStorage() => $r->addon_period === 'year' ? 'A year' : 'A month',
+                        // Since 2.0.0-ap: a lower plan, and when it starts once approved ahead.
+                        UpgradeRequests::waitsToStart($r) => 'Lower plan, from '.$r->starts_at?->format('M j, Y'),
+                        $r->direction === UpgradeRequest::LOWER => 'Lower plan',
+                        default => null,
+                    }),
                 // Since v1.7: the code the customer writes in the transfer's note, and where the request is.
                 TextColumn::make('reference_code')->label('Reference')->fontFamily('mono')->copyable()->searchable()->placeholder('—'),
                 TextColumn::make('stage')->label('Stage')->badge()->state(fn (UpgradeRequest $r): string => $r->stage())
@@ -185,11 +200,17 @@ class UpgradeRequestsPage extends Page implements HasTable
                 })->formatStateUsing(fn (string $state): string => ucfirst($state)),
                 TextColumn::make('created_at')->label('Asked')->since(),
                 TextColumn::make('decided_at')->label('Decided')->since()->placeholder('—')
-                    ->description(fn (UpgradeRequest $r): ?string => $r->approved_until !== null ? 'Until '.$r->approved_until->format('M j, Y') : $r->reply),
+                    ->description(fn (UpgradeRequest $r): ?string => match (true) {
+                        // Since 2.0.0-ap: a plan change approved to start later.
+                        UpgradeRequests::waitsToStart($r) => 'Starts '.$r->starts_at?->format('M j, Y').($r->approved_until !== null ? ', until '.$r->approved_until->format('M j, Y') : ''),
+                        $r->approved_until !== null => 'Until '.$r->approved_until->format('M j, Y'),
+                        default => $r->reply,
+                    }),
             ])
             ->filters([
                 SelectFilter::make('status')->options([UpgradeRequest::PENDING => 'Waiting', UpgradeRequest::APPROVED => 'Approved', UpgradeRequest::DECLINED => 'Declined'])
                     ->default(UpgradeRequest::PENDING),
+                SelectFilter::make('kind')->label('For')->options([UpgradeRequest::KIND_PLAN => 'A plan', UpgradeRequest::KIND_STORAGE => 'Storage']),
                 SelectFilter::make('stage')->label('Stage')->options(collect(self::STAGES)->map(fn (array $s): string => $s[0])->all())
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null) ? self::atStage($query, (string) $data['value']) : $query),
             ])
@@ -200,12 +221,24 @@ class UpgradeRequestsPage extends Page implements HasTable
                 Action::make('approve')->label('Approve')->icon(Heroicon::OutlinedCheck)->color('success')
                     ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
                     ->visible(fn (UpgradeRequest $r): bool => ! $r->isDecided())
-                    ->modalDescription('The person\'s workspace goes on the plan at once. With an end date it goes back to the default plan then.')
-                    // With a promo code the plan lasts the code's months unless staff choose otherwise.
-                    ->fillForm(fn (UpgradeRequest $r): array => ['plan' => $r->plan, 'until' => self::promoUntil($r)])
-                    ->schema([
-                        Select::make('plan')->required()->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all())->selectablePlaceholder(false),
-                        DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),
+                    ->modalDescription(fn (UpgradeRequest $r): string => match (true) {
+                        // Since 2.0.0-ap: a lower plan while the paid one runs starts when that ends.
+                        ! $r->isStorage() && UpgradeRequests::startsAt($r)->isFuture() => 'A lower plan: it starts on '.UpgradeRequests::startsAt($r)->format('M j, Y H:i')
+                            .', when their current plan ends (no gap, no overlap), until the date below. Until then they keep the plan they are on. Nothing is deleted.',
+                        ! $r->isStorage() => 'The person\'s workspace goes on the plan at once. With an end date it goes back to the default plan then.',
+                        app(StorageAddons::class)->startsAt($r)->isFuture() => 'A renewal: the storage carries on from '.app(StorageAddons::class)->startsAt($r)->format('M j, Y H:i')
+                            .', when their current add-on of this size ends (no gap, no overlap), until the date below. Their plan does not change.',
+                        default => 'The storage is added to the person\'s account at once, on top of their plan, until the date below. Their plan does not change.',
+                    })
+                    // With a promo code the plan lasts the code's months unless staff choose otherwise; storage lasts its
+                    // month or year from its start (a renewal starts when the current add-on ends).
+                    ->fillForm(fn (UpgradeRequest $r): array => $r->isStorage()
+                        ? ['until' => app(StorageAddons::class)->defaultUntil($r)->format('Y-m-d H:i')]
+                        : ['plan' => $r->plan, 'until' => self::promoUntil($r)])
+                    ->schema(fn (UpgradeRequest $record): array => [
+                        ...($record->isStorage() ? [] : [Select::make('plan')->required()->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all())->selectablePlaceholder(false)]),
+                        DateTimePicker::make('until')->label($record->isStorage() ? 'Until' : 'Until (optional)')->required($record->isStorage())
+                            ->minDate($record->isStorage() ? app(StorageAddons::class)->startsAt($record) : UpgradeRequests::startsAt($record))->seconds(false),
                         Textarea::make('message')->label('A word to them (optional)')->maxLength(1000)->rows(2)
                             ->helperText('Sent with the good news by email and shown in their apps.'),
                     ])
@@ -213,7 +246,10 @@ class UpgradeRequestsPage extends Page implements HasTable
                         /** @var User $admin */
                         $admin = auth()->user();
                         $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
-                        if (self::decide(fn () => app(UpgradeRequests::class)->approve($record, $admin, (string) $data['plan'], $until, $data['message'] ?? null))) {
+                        $approve = $record->isStorage()
+                            ? fn () => app(StorageAddons::class)->approve($record, $admin, $until, $data['message'] ?? null)
+                            : fn () => app(UpgradeRequests::class)->approve($record, $admin, (string) $data['plan'], $until, $data['message'] ?? null);
+                        if (self::decide($approve)) {
                             Notification::make()->title(e("Approved for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
                         }
                     }),
@@ -240,13 +276,36 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->action(function (UpgradeRequest $record, array $data): void {
                         /** @var User $admin */
                         $admin = auth()->user();
-                        if (self::decide(fn () => app(UpgradeRequests::class)->decline($record, $admin, (string) $data['reply']))) {
+                        $decline = $record->isStorage()
+                            ? fn () => app(StorageAddons::class)->decline($record, $admin, (string) $data['reply'])
+                            : fn () => app(UpgradeRequests::class)->decline($record, $admin, (string) $data['reply']);
+                        if (self::decide($decline)) {
                             Notification::make()->title(e("Declined for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
+                        }
+                    }),
+                // Since 2.0.0-ap: a plan change approved to start later is called off; the workspace keeps its plan.
+                Action::make('cancelChange')->label('Cancel the change')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+                    ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
+                    ->visible(fn (UpgradeRequest $r): bool => UpgradeRequests::waitsToStart($r))
+                    ->modalDescription(fn (UpgradeRequest $r): string => 'The workspace stays on its plan instead of moving on '.$r->starts_at?->format('M j, Y H:i')
+                        .'. The customer gets an email and a notice with your reason. Refund any payment for it by hand.')
+                    ->schema([Textarea::make('reason')->label('Reason')->required()->maxLength(1000)->rows(3)
+                        ->helperText('Sent to the person by email and shown in their apps.')])
+                    ->action(function (UpgradeRequest $record, array $data): void {
+                        /** @var User $admin */
+                        $admin = auth()->user();
+                        if (UpgradeRequests::waitingFor($record->workspace_id)?->id !== $record->id) {
+                            Notification::make()->title('This change is no longer waiting')->danger()->send();
+
+                            return;
+                        }
+                        if (self::decide(fn () => app(UpgradeRequests::class)->cancelWaiting($record->workspace_id, $admin, true, (string) $data['reason']))) {
+                            Notification::make()->title(e("Change cancelled for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
                         }
                     }),
             ])
             ->emptyStateIcon(Heroicon::OutlinedArrowTrendingUp)
             ->emptyStateHeading('No requests waiting')
-            ->emptyStateDescription('When someone asks for a plan in the apps or the console, it shows here.');
+            ->emptyStateDescription('When someone asks for a plan or more storage in the apps or the console, it shows here.');
     }
 }

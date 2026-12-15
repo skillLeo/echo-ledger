@@ -363,7 +363,7 @@ fun V2ImportSheet(
                         modifier = Modifier.weight(1f)
                     )
                     file.size?.let {
-                        Text(com.echoledger.mobile.ui.v2.library.LibraryModel.size(it), style = EchoV2.type.mono, color = c.textSecondary)
+                        Text(com.echoledger.mobile.core.StorageRules.size(it), style = EchoV2.type.mono, color = c.textSecondary)
                     }
                 }
             }

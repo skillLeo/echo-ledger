@@ -8,9 +8,11 @@ use App\Enums\SttProviderKey;
 use App\Exceptions\ApiError;
 use App\Models\Plan;
 use App\Models\Scopes\WorkspaceScope;
+use App\Models\UpgradeRequest;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\Brand;
@@ -48,7 +50,10 @@ final class Entitlements
     /** @var array<int, Plan> */
     private array $plans = [];
 
-    /** The workspace's plan as it applies now: past its end date, the default plan. */
+    /**
+     * The workspace's plan as it applies now: past its end date, the default plan, or since 2.0.0-ap the lower plan
+     * approved to start then (until the hourly run switches it).
+     */
     public function plan(int $workspaceId): Plan
     {
         if (isset($this->plans[$workspaceId])) {
@@ -57,7 +62,7 @@ final class Entitlements
         $workspace = Workspace::query()->with('plan')->find($workspaceId);
         $plan = match (true) {
             ! $workspace instanceof Workspace => Plan::personal(),
-            $workspace->plan_expires_at !== null && $workspace->plan_expires_at->isPast() => Plan::defaultPlan(),
+            $workspace->plan_expires_at !== null && $workspace->plan_expires_at->isPast() => UpgradeRequests::nextPlan($workspace->id) ?? Plan::defaultPlan(),
             default => $workspace->plan ?? Plan::personal(),
         };
 
@@ -117,9 +122,29 @@ final class Entitlements
         if ($key === 'retention_days') {
             $userId = self::ownerOf($workspaceId);
         }
+
+        return $this->limitOn($this->plan($workspaceId), $userId, $key);
+    }
+
+    /**
+     * Since 2.0.0-ap: the limit [$key] the person would have on [$plan] (their own overrides still count), for the
+     * preview of a plan change. Retention: pass the workspace's owner as limit() does.
+     */
+    public function limitOn(Plan $plan, ?int $userId, string $key): int|float|null
+    {
         $overrides = $this->overrides($userId)['limits'];
 
-        return array_key_exists($key, $overrides) ? $overrides[$key] : $this->plan($workspaceId)->limit($key);
+        return array_key_exists($key, $overrides) ? $overrides[$key] : $plan->limit($key);
+    }
+
+    /** Since 2.0.0-ap: whether the person would have [$feature] on [$plan] (their own overrides still count). */
+    public function allowsOn(Plan $plan, ?int $userId, string $feature): bool
+    {
+        if (Features::isFree($feature)) {
+            return true;
+        }
+
+        return $this->overrides($userId)['features'][$feature] ?? $plan->allows($feature);
     }
 
     public static function ownerOf(int $workspaceId): ?int
@@ -221,11 +246,13 @@ final class Entitlements
         $workspace = Workspace::query()->find($workspaceId);
         $limits = app(PlanLimits::class);
         $features = [];
+        // Since 2.0.0-ap the words are in the person's app language (English or Urdu), as the console shows them.
+        $language = StorageAlerts::language($user);
         foreach (Features::all() as $key => $feature) {
             $features[$key] = [
                 'enabled' => $this->allows($workspaceId, $user->id, $key),
-                'name' => $feature['name'],
-                'description' => $feature['description'],
+                'name' => Brand::fill(__(Features::ALL[$key]['name'], [], $language)),
+                'description' => Brand::fill(__(Features::ALL[$key]['description'], [], $language)),
                 'cost' => $feature['cost'],
                 'lowest_plan' => $feature['cost'] === Features::FREE ? null : $this->lowestPlan($key)?->key,
             ];
@@ -240,6 +267,8 @@ final class Entitlements
                 'color' => $plan->colorOrDefault(),
                 'expires_at' => $workspace?->plan_expires_at?->toAtomString(),
                 'trial_minutes_left' => $this->trialMinutesLeft($workspaceId, $user->id),
+                // Since 2.0.0-ap: the plan approved to start when this one ends, or null.
+                'next' => self::nextPayload($workspaceId),
             ],
             'features' => $features,
             'limits' => [
@@ -257,12 +286,33 @@ final class Entitlements
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
             'upgrade_request' => app(UpgradeRequests::class)->latestPayload($user),
-            'plans' => array_map(fn (Plan $p): array => self::planCard($p), $this->offered()),
+            // Since 2.0.0-ap each card says where it is from the plan now: `current`, `higher` or `lower`.
+            'plans' => array_map(fn (Plan $p): array => [...self::planCard($p, $language), 'change' => self::change($plan, $p)], $this->offered()),
         ];
     }
 
+    /** Since 2.0.0-ap: `higher`, `lower` or `current` for [$plan] against [$current] (Plan::changeBetween()). */
+    public static function change(Plan $current, Plan $plan): string
+    {
+        return Plan::changeBetween($current, $plan);
+    }
+
+    /** @return array{key: string, name: string, starts_at: string|null, until: string|null}|null the change waiting to start */
+    public static function nextPayload(int $workspaceId): ?array
+    {
+        $waiting = UpgradeRequests::waitingFor($workspaceId);
+        if (! $waiting instanceof UpgradeRequest) {
+            return null;
+        }
+
+        $key = (string) $waiting->approved_plan;
+
+        return ['key' => $key, 'name' => (string) (Plan::query()->where('key', $key)->value('name') ?? $key),
+            'starts_at' => $waiting->starts_at?->toAtomString(), 'until' => $waiting->approved_until?->toAtomString()];
+    }
+
     /** @return array<string, mixed> a plan as the comparison sheet shows it */
-    public static function planCard(Plan $plan): array
+    public static function planCard(Plan $plan, string $language = 'en'): array
     {
         $limits = [];
         foreach (array_keys(Features::LIMITS) as $key) {
@@ -278,7 +328,8 @@ final class Entitlements
             // Since v1.7: whole rupees by bank transfer (null when free or not set), and as written.
             'price_pkr' => $plan->pricePkr(),
             'price_text' => $plan->priceText(),
-            'description' => $plan->description,
+            // Since 2.0.0-ap in [$language] when the console has the words (staff's own wording stays as written).
+            'description' => filled($plan->description) ? __((string) $plan->description, [], $language) : $plan->description,
             'features' => array_values(array_filter(Features::paid(), fn (string $f): bool => $plan->allows($f))),
             'limits' => $limits,
         ];

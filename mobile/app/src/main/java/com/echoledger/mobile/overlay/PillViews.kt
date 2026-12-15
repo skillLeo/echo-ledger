@@ -119,7 +119,11 @@ internal fun PillView(s: PillState, modifier: Modifier = Modifier, onEvent: (Pil
             RecDot(live = !s.paused && !s.held)
             Spacer(Modifier.width(8.dp))
             Text(if (s.held) "On hold" else PillMachine.clock(s.elapsedMs), style = type.labelL.tabular(), color = PILL_TEXT)
-            if (s.warning != null) {
+            // The storage (STO-C): the recording may stay on the phone; said in words, not only a mark.
+            if (s.storage != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(s.storage, style = type.labelM, color = PILL_WARN, maxLines = 1)
+            } else if (s.warning != null) {
                 Spacer(Modifier.width(6.dp))
                 Text("!", style = type.labelL, color = PILL_WARN)
             }
@@ -217,7 +221,7 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
         val message = when {
             s.stopArmed -> "Tap again to stop recording"
             hint != null -> hint
-            else -> s.warning
+            else -> s.warning ?: s.storage
         }
         if (message != null) {
             Text(

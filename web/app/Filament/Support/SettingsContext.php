@@ -21,6 +21,7 @@ use App\Services\Accounts\SettingsRegistry;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\TranscriptionKeys;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\WebSessions;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -44,6 +45,10 @@ final class SettingsContext
 
     private bool $requestRead = false;
 
+    private ?UpgradeRequest $waiting = null;
+
+    private bool $waitingRead = false;
+
     public function __construct(public readonly User $user)
     {
         $workspace = $this->workspaceId();
@@ -60,7 +65,12 @@ final class SettingsContext
             'free_or_key' => ! $platform || $key,
             'key' => $key,
             'buyer' => $buyer,
-            'can_upgrade' => $buyer && $higher && ! $this->hasOpenRequest(),
+            // Since 2.0.0-ap not while a plan change waits to start in the workspace (one at a time).
+            'can_upgrade' => $buyer && $higher && ! $this->hasOpenRequest() && $this->waitingChange() === null,
+            // Since 2.0.0-ap: a plan below this one to move to (the owner's or an admin's to ask for).
+            'can_change_plan' => $buyer && $role !== null && $role->manages() && $this->lowerPlans() !== [] && ! $this->hasOpenRequest() && $this->waitingChange() === null,
+            // Since 2.0.0-ap: the change waiting to start may be cancelled here (by the owner or an admin).
+            'can_cancel_change' => $role !== null && $role->manages() && $this->waitingChange() !== null,
             'seats' => $seats === null || $seats > 1,
             'team_member' => $team,
             'two_step' => $user->hasTwoFactor(),
@@ -70,6 +80,8 @@ final class SettingsContext
             'deleting' => $user->deletes_at !== null,
             'browsers' => WebSessions::available(),
             'member' => $role !== null && ! $role->manages(),
+            // Their own recordings to change (Free up space): what the API's ownContent allows (no workspace: their own).
+            'own_content' => $workspace === 0 || $role?->records() === true,
             // BE-06: the initials' colours need the new design's colours; the console's language, the new frame.
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
@@ -118,16 +130,22 @@ final class SettingsContext
     {
         $current = $this->plan();
 
-        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => ! $p->is($current)
-            && ($p->sort_order > $current->sort_order || ($p->sort_order === $current->sort_order && (float) $p->price_usd > (float) $current->price_usd))
-            && $p->key !== Plan::FREE));
+        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => Plan::changeBetween($current, $p) === Plan::HIGHER));
     }
 
-    /** The person's newest upgrade request, open or decided. */
+    /** @return list<Plan> since 2.0.0-ap: the plans on offer ranked below the current one, cheapest first */
+    public function lowerPlans(): array
+    {
+        $current = $this->plan();
+
+        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => Plan::changeBetween($current, $p) === Plan::LOWER));
+    }
+
+    /** The person's newest upgrade request for a plan, open or decided (a storage add-on's is on Settings › Storage). */
     public function latestRequest(): ?UpgradeRequest
     {
         if (! $this->requestRead) {
-            $this->request = UpgradeRequest::query()->where('user_id', $this->user->id)->orderByDesc('created_at')->orderByDesc('id')->first();
+            $this->request = UpgradeRequest::query()->forPlans()->where('user_id', $this->user->id)->orderByDesc('created_at')->orderByDesc('id')->first();
             $this->requestRead = true;
         }
 
@@ -144,6 +162,18 @@ final class SettingsContext
     public function hasOpenRequest(): bool
     {
         return $this->openRequest() !== null;
+    }
+
+    /** Since 2.0.0-ap: the plan change approved to start later in the workspace, or null. */
+    public function waitingChange(): ?UpgradeRequest
+    {
+        if (! $this->waitingRead) {
+            $workspace = $this->workspaceId();
+            $this->waiting = $workspace > 0 ? UpgradeRequests::waitingFor($workspace) : null;
+            $this->waitingRead = true;
+        }
+
+        return $this->waiting;
     }
 
     /**
@@ -262,8 +292,8 @@ final class SettingsContext
             'key' => $this->flag('key') ? __('Added') : __('Not added'),
             'notifications' => __(':on of :total emails on', ['on' => $this->emailsOn(), 'total' => count(EmailPreferences::CATEGORIES)]),
             'storage' => $this->storageLimit() !== null
-                ? __(':used of :limit', ['used' => Formats::bytes($limits->storageUsed($workspace)), 'limit' => Formats::bytes((int) $this->storageLimit())])
-                : Formats::bytes($limits->storageUsed($workspace)),
+                ? __(':used of :limit', ['used' => Formats::size($limits->storageUsed($workspace)), 'limit' => Formats::size((int) $this->storageLimit())])
+                : Formats::size($limits->storageUsed($workspace)),
             'plan', 'plan.current' => $this->plan()->name,
             'security' => $this->flag('two_step') ? __('Two-step on') : __('Two-step off'),
             'security.two_step' => $this->flag('two_step') ? __('On') : __('Off'),

@@ -48,6 +48,8 @@ final class ConfigController extends Controller
             'avatar' => $client->avatar,
             'pinned' => (bool) $client->pinned,
             'retention_days' => $client->retention_days,
+            // Since 2.0.0-am (STO-A): "Keep this project's recordings forever": retention never moves them.
+            'keep_forever' => $client->keep_forever === true,
             // Since v1.1.2: the client's default language (null = the console default / automatic).
             'language' => LanguageChoice::normalize($client->language),
             // Since v1.4: call notes and memory after each call for this client.

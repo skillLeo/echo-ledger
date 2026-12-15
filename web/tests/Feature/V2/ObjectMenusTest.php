@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\WorkspaceRole;
 use App\Filament\Pages\Activity;
 use App\Filament\Pages\RecentlyDeleted;
+use App\Filament\Support\ObjectMenus;
 use App\Livewire\Shell\Sidebar;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -258,4 +259,17 @@ it('opens, marks as read and retries an Activity item from its menu, each only w
     expect($this->owner->fresh()->retry_requested_at)->not->toBeNull()->and($this->other->fresh()->retry_requested_at)->toBeNull();
     // A kind the page does not run from this menu does nothing.
     $page->call('objectAction', 'activity', 'trash.empty', $failed->id);
+});
+
+it('says every word of the panel\'s, Trash\'s and Activity\'s menus in Urdu, Empty Trash… included', function () {
+    app()->setLocale('ur');
+
+    foreach ([Sidebar::OBJECT_ACTIONS, RecentlyDeleted::OBJECT_ACTIONS, Activity::OBJECT_ACTIONS] as $runnable) {
+        $data = ObjectMenus::data($runnable);
+        foreach ($data['actions'] as $action) {
+            expect($data['say'])->toHaveKey($action['label']);
+        }
+    }
+
+    expect(ObjectMenus::data(Sidebar::OBJECT_ACTIONS)['say'])->toMatchArray(['Empty Trash…' => 'ردی خالی کریں…']);
 });

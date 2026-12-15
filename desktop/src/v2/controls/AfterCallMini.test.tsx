@@ -172,6 +172,13 @@ describe("the small after-call card", () => {
     expect(container.querySelector("[data-hit]")).toBeNull();
   });
 
+  it("each call in the grouped card is a row the stylesheet can lay out (its status, then its name and buttons)", () => {
+    draw(small({ group: makeCallGroup([makeCallDone({ id: "a", kind: "audio" }), makeCallDone({ id: "b", kind: "delete" })]) }));
+    const rows = screen.getAllByTestId("call-group-row");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toHaveClass("el-aftercall__done", "el-aftercall__done--row");
+  });
+
   it("in Urdu (the main window's language): its words from the catalogue, the app's Undo, the name and the time Latin", async () => {
     resetLanguageForTests(UR);
     localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
@@ -200,6 +207,42 @@ describe("the small after-call card", () => {
     expect(group, "the grouped card says it is Urdu, so it gets Nastaliq's sizes").toHaveAttribute("lang", "ur");
     expect(within(group).getByRole("button", { name: "واپس کریں: Ali" })).toBeInTheDocument();
     expect(within(group).getByRole("button", { name: "بند کریں" }), "its close button speaks Urdu too").toBeInTheDocument();
+  });
+});
+
+describe("beside the pill, in the pill's look (the stylesheet says so)", () => {
+  const css = readFileSync(join(__dirname, "../styles/v2.css"), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+
+  it("the small and the grouped card are the pill's dark surface, words and edge, in both themes", () => {
+    const card = rule(".el-mini-stack :is(.el-mini, .el-aftercall)");
+    for (const role of ["surface", "text", "border"]) expect(card).toContain(`var(--el-role-hud-${role})`);
+    expect(card).toContain("var(--el-component-pill-shadow)");
+    expect(card, "a solid surface: the card's window has no material under it").not.toContain("hud-veil");
+  });
+
+  it("its quiet words, errors, line and buttons take the HUD's roles, never the page's", () => {
+    expect(rule(".el-mini-stack :is(.el-mini__status, .el-secondary)")).toContain("var(--el-role-hud-text-secondary)");
+    expect(rule(".el-mini-stack :is(.el-mini__error, .el-field__error)")).toContain("var(--el-role-hud-danger)");
+    expect(rule(".el-mini-stack .el-mini__line")).toContain("var(--el-role-hud-separator)");
+    expect(rule(".el-mini-stack .el-mini__line > span")).toContain("var(--el-role-hud-accent)");
+    expect(rule(".el-mini-stack .el-mini--held .el-mini__line > span")).toContain("var(--el-role-hud-text-secondary)");
+    expect(rule(".el-mini-stack .el-button--quiet")).toContain("var(--el-role-hud-text)");
+    expect(rule(".el-mini-stack .el-button--quiet:hover:not(:disabled)")).toContain("var(--el-role-hud-hover)");
+    const transcribe = rule(".el-mini-stack .el-button--primary");
+    expect(transcribe, "the accent with the surface's colour in it (5.6:1)").toContain("background: var(--el-role-hud-accent); color: var(--el-role-hud-surface)");
+    expect(rule(".el-mini-stack :focus-visible")).toContain("var(--el-role-hud-accent)");
+  });
+
+  it("in Urdu a call's row gives what was done the whole first line, the name and the buttons the second", () => {
+    const row = ".el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row";
+    expect(rule(row)).toContain("flex-wrap: wrap");
+    expect(rule(`${row} > .el-aftercall__done-text`)).toContain("display: contents");
+    expect(rule(`${row} > .el-aftercall__done-text > .el-body-strong`)).toContain("flex: 0 0 calc(100% + var(--el-space-8) * 2)");
+    expect(rule(`${row} > .el-aftercall__done-text > .el-aftercall__done-name`), "room of its own: never on the first line").toContain("flex: 1 1 var(--el-space-64)");
   });
 });
 

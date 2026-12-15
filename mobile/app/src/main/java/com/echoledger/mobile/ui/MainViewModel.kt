@@ -866,7 +866,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun retranscribe(sessionId: String, language: String?): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
-            .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.") }
+            .onFailure {
+                // Its audio is in the Trash (STO-C): the page says so with Restore audio instead of a message.
+                if (com.echoledger.mobile.net.StorageWatch.inTrashAnswer(it)) {
+                    com.echoledger.mobile.net.StorageWatch.markAudioInTrash(sessionId)
+                } else {
+                    _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.")
+                }
+            }
             .isSuccess
     }
 
@@ -962,6 +969,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _message.value = com.echoledger.mobile.core.Problems.text(e, "The export failed.")
             null
         }
+    }
+
+    /**
+     * Export ▸ For AI, with screens (since 2.1, AIX-01): the transcript with its screens as one ZIP or PDF ([format]
+     * `ai_zip` or `ai_pdf`) in the app's private `exports/` cache, to share. [onQueued]: a large recording is being made
+     * on the server, which can take a few minutes. The failure is the caller's to say ([aiExportProblem]).
+     */
+    suspend fun exportForAi(transcriptId: String, format: String, onQueued: () -> Unit = {}): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val api = graph.api() ?: throw IllegalStateException(com.echoledger.mobile.core.Problems.SIGN_IN)
+            val dir = File(getApplication<Application>().cacheDir, "exports").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            api.exportForAi(transcriptId, format, dir, onQueued = onQueued)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     /**
@@ -1235,7 +1258,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshQuietly()
                 TranscribeOutcome.Started(listOf(id), emptyList(), answer.session.transcribeEstimate?.minutes ?: 0)
             },
-            onFailure = ::transcribeRefused
+            onFailure = {
+                if (com.echoledger.mobile.net.StorageWatch.inTrashAnswer(it)) com.echoledger.mobile.net.StorageWatch.markAudioInTrash(id)
+                transcribeRefused(it)
+            }
         )
     }
 
@@ -1264,15 +1290,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Undo of [deleteMany]: restores each of [ids], then syncs once. Returns how many came back; a failure says why. */
-    suspend fun restoreMany(ids: List<String>): Int {
+    suspend fun restoreMany(ids: List<String>): Int = restoreManyIds(ids).size
+
+    /** [restoreMany], with which of [ids] came back (in their order). */
+    suspend fun restoreManyIds(ids: List<String>): List<String> {
         val back = withContext(Dispatchers.IO) {
-            val api = graph.api() ?: return@withContext 0
+            val api = graph.api() ?: return@withContext emptyList()
             var failure: Throwable? = null
-            val ok = ids.count { id -> runCatching { api.restoreSession(id) }.onFailure { failure = it }.isSuccess }
+            val ok = ids.filter { id -> runCatching { api.restoreSession(id) }.onFailure { failure = it }.isSuccess }
             failure?.let { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be restored.") }
             ok
         }
-        if (back > 0) refresh().join()
+        if (back.isNotEmpty()) refresh().join()
         return back
     }
 
@@ -1436,6 +1465,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reloadClients()
         return answer.id == id
     }
+
+    /** Keep this project's recordings forever (STO-A): retention never deletes them; true once the server has it. */
+    suspend fun setProjectKeepForever(id: String, on: Boolean): Boolean =
+        (workspaceCall("The setting could not be saved.") { it.setProjectKeepForever(id, on) }?.keepForever == on)
+            .also { if (it) reloadClients() }
 
     /** Moves a project into [parentId], or to the top level when it is null. */
     suspend fun moveProject(id: String, parentId: String?): Boolean =
@@ -2001,7 +2035,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     // ---- Undo bin and storage (B17) --------------------------------------------------------------------------------
 
-    /** Recordings deleted in the last 48 hours; empty when offline. */
+    /** Recordings in Trash (kept for the server's `trash.keep_hours`); empty when offline. */
     suspend fun bin(): List<BinItemDto> = binOrError().getOrDefault(emptyList())
 
     /**
@@ -2012,11 +2046,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { (graph.api() ?: throw NotPairedException()).bin().data }
     }
 
-    /** Restores a recording from the bin and syncs it back into the library. */
-    suspend fun restore(id: String): Boolean {
+    /**
+     * Restores a recording from the bin and syncs it back into the library; [quiet]: the caller says "Restored" itself
+     * (with its Keep forever), so no message of its own.
+     */
+    suspend fun restore(id: String, quiet: Boolean = false): Boolean {
         val ok = withContext(Dispatchers.IO) {
             runCatching { graph.api()?.restoreSession(id) ?: error("Not signed in") }
-                .onSuccess { _message.value = "Restored" }
+                .onSuccess { if (!quiet) _message.value = "Restored" }
                 .onFailure {
                     _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be restored.")
                 }.isSuccess
@@ -2490,6 +2527,81 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A 100 % promo code switches the plan on at once: read the new plan now.
         if (answer.status == "approved") refresh()
         return Attempt(answer, null)
+    }
+
+    /** The preview of a plan change (since 2.0.0-ap): ready, not on this server (show the old flow), or failed. */
+    sealed interface PlanPreview {
+        data class Ready(val change: com.echoledger.mobile.data.PlanChangeDto) : PlanPreview
+
+        data object Unsupported : PlanPreview
+
+        data class Failed(val text: String) : PlanPreview
+    }
+
+    /** `GET /api/v1/plan-change?plan=`: what moving to [plan] would do, before the person asks. */
+    suspend fun planChangePreview(plan: String): PlanPreview = try {
+        withContext(Dispatchers.IO) { graph.api()?.planChange(plan) }?.let { PlanPreview.Ready(it) }
+            ?: PlanPreview.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
+    } catch (e: ApiException) {
+        if (e.status == 404 ||
+            e.status == 405
+        ) {
+            PlanPreview.Unsupported
+        } else {
+            PlanPreview.Failed(com.echoledger.mobile.core.Problems.text(e, "That didn't work. Try again."))
+        }
+    } catch (e: Exception) {
+        PlanPreview.Failed("Can't reach the server. Try again.")
+    }
+
+    /**
+     * Asks for [plan] (since 2.0.0-ap, higher or lower): [confirmRetention] once the person ticked that older recordings
+     * will move to Trash. A plan that costs nothing is approved at once: the plan is read again. The plan change's own
+     * refusals (`not_allowed`, `plan_change_waiting`, `needs_confirm`) come back as such, for the screen's own words.
+     */
+    suspend fun askForPlan(
+        plan: String,
+        message: String? = null,
+        promoCode: String? = null,
+        confirmRetention: Boolean = false
+    ): com.echoledger.mobile.core.PlanAsk {
+        val answer = try {
+            withContext(Dispatchers.IO) { graph.api()?.requestUpgrade(plan, message, promoCode, confirmRetention) }
+        } catch (e: ApiException) {
+            if (e.code == "request_pending") {
+                return loadUpgradeRequest()?.let { com.echoledger.mobile.core.PlanAsk.Asked(it) }
+                    ?: com.echoledger.mobile.core.PlanAsk.Failed("That didn't work. Try again.")
+            }
+            return com.echoledger.mobile.core.PlanAsk.of(e) ?: com.echoledger.mobile.core.PlanAsk.Failed(
+                if (e.status ==
+                    429
+                ) {
+                    "You have asked a few times today. Try again tomorrow."
+                } else {
+                    com.echoledger.mobile.core.Problems.text(e, "That didn't work. Try again.")
+                }
+            )
+        } catch (e: Exception) {
+            return com.echoledger.mobile.core.PlanAsk.Failed("Can't reach the server. Try again.")
+        } ?: return com.echoledger.mobile.core.PlanAsk.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
+        storeRequest(answer)
+        if (answer.status == "approved") refresh()
+        return com.echoledger.mobile.core.PlanAsk.Asked(answer)
+    }
+
+    /** Cancel this change (since 2.0.0-ap): the change waiting to start is gone at once here, then the plan is read again. */
+    suspend fun cancelPlanChange(): com.echoledger.mobile.core.PlanCancel {
+        val request = try {
+            withContext(Dispatchers.IO) { graph.api()?.cancelPlanChange() }
+        } catch (e: ApiException) {
+            return com.echoledger.mobile.core.PlanCancel.of(e)
+                ?: com.echoledger.mobile.core.PlanCancel.Failed(com.echoledger.mobile.core.Problems.text(e, "That didn't work. Try again."))
+        } catch (e: Exception) {
+            return com.echoledger.mobile.core.PlanCancel.Failed("Can't reach the server. Try again.")
+        }
+        graph.settings.update { it.copy(plan = it.plan.copy(next = null, upgrade = request ?: it.plan.upgrade)) }
+        refresh()
+        return com.echoledger.mobile.core.PlanCancel.Done(request)
     }
 
     /** What a receipt step did (since v1.7): the new state, or the words to show next to the button. */

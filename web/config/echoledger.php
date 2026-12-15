@@ -35,6 +35,11 @@ return [
 
     'max_recording_bytes' => (int) env('ECHOLEDGER_MAX_RECORDING_BYTES', 2 * 1024 * 1024 * 1024),
 
+    // STO-E: the same person's second upload of the very same file reads the stored copy instead of storing it again.
+    // false: every upload stores its own file (what was shared stays shared; `php artisan recordings:unshare` undoes
+    // that, and must run before rolling the code back past STO-E).
+    'dedupe_recordings' => (bool) env('ECHOLEDGER_DEDUPE_RECORDINGS', true),
+
     'device_token_days' => (int) env('ECHOLEDGER_DEVICE_TOKEN_DAYS', 365),
 
     'pairing_code_minutes' => 10,

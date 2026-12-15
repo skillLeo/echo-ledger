@@ -30,14 +30,14 @@ fn retry_hint(retry_after_secs: &Option<u64>) -> String {
 
 /// Answers whose `message` is written for people and names no vendor or key (plan limits, roles, the client workspace's
 /// AI budget, docs/API.md): shown as they are. Every other code reads in the app's own words (`CODE_TEXT`, `coded_text`).
-const PLAIN_CODES: [&str; 11] = [
+const PLAIN_CODES: [&str; 12] = [
     "budget_exceeded", "storage_limit_reached", "device_limit_reached", "not_allowed", "ai_budget_reached", "no_client",
-    "suggestion_not_found", "feature_not_in_plan", "seat_limit_reached", "limit_reached", "promo_other_plan",
+    "suggestion_not_found", "feature_not_in_plan", "seat_limit_reached", "limit_reached", "promo_other_plan", "storage_full",
 ];
 
 /// Projects, filing rules and sending (since v1.5): what the app says, whatever words the server chose. The commands
 /// that know more (which project has the rule, which address has no account) say that instead.
-const CODE_TEXT: [(&str, &str); 44] = [
+const CODE_TEXT: [(&str, &str); 46] = [
     ("invalid_parent", "A project can't go inside itself or one of its own folders. Pick another folder."),
     ("too_deep", "Projects can be nested 4 levels deep at most. Pick a folder higher up."),
     ("rule_exists", "Another project already has this rule. Remove it there first, or file these recordings by something else."),
@@ -71,7 +71,7 @@ const CODE_TEXT: [(&str, &str); 44] = [
     // The other documented refusals (docs/API.md "Error codes"), so their meaning stays without the server's text.
     ("current_device", "This is the device you are using. Sign it out in its own settings instead."),
     ("nothing_to_export", "None of these recordings has a finished transcript."),
-    ("restore_expired", "This recording can no longer be restored: its 48 hours in Recently deleted are over."),
+    ("restore_expired", "This recording can no longer be restored: its time in Recently deleted is over."),
     ("too_many_open_uploads", "Too many recordings are still uploading from this computer. Let them finish, then try again."),
     ("too_many_open_sessions", "Too many recordings of this computer are still open on the server. Finish or discard them, then try again."),
     ("duplicate_recording", "This file is already in your Library."),
@@ -94,7 +94,16 @@ const CODE_TEXT: [(&str, &str); 44] = [
     ("session_ended", "This Live Assist session has ended."),
     // Call rules (2.0.0-w): 500 a person at most.
     ("too_many_rules", "You have 500 call rules, the most there can be. Remove one first."),
+    // Audio that Free up space sent to the Trash (2.0.0-al): the recording page offers Restore audio for the first.
+    ("audio_in_trash", AUDIO_IN_TRASH_TEXT),
+    ("audio_gone", AUDIO_GONE_TEXT),
 ];
+
+/// `409 audio_in_trash` (Transcribe again, a copy, an export of a recording whose audio is in the Trash), in the app's
+/// words; the recording page shows Restore audio beside it.
+pub const AUDIO_IN_TRASH_TEXT: &str = "Audio is in the Trash. The transcript stays.";
+/// `409 audio_gone` from Restore audio: the Trash let go of it.
+pub const AUDIO_GONE_TEXT: &str = "This audio was deleted for good. The transcript stays.";
 
 /// `503 provider_not_configured` from `stt/token` and `live-translate/token` (docs/API.md), in the app's words.
 pub const NO_SPEECH_ENGINE_TEXT: &str = "No speech engine is set up for this language yet.";
@@ -193,6 +202,17 @@ impl AppError {
             Self::Server { status: 503, code: Some(code), .. } if code == "maintenance" => Some(ServerHold::Maintenance),
             Self::Server { status: 426, .. } => Some(ServerHold::UpdateRequired),
             _ => None,
+        }
+    }
+
+    /// The person's storage is full (contract 2.0.0-al): `507` (`storage_full`, apps from 2.2.0), or what an older app
+    /// is sent for it, `403 storage_limit_reached` or `403 limit_reached` with `limit: storage_bytes` (which the client
+    /// reads as `storage_full`, `ApiClient::answer_error`). The recording stays on this computer; never a failure.
+    pub fn is_storage_full(&self) -> bool {
+        match self {
+            Self::Server { status: 507, .. } => true,
+            Self::Server { code: Some(code), .. } => matches!(code.as_str(), "storage_full" | "storage_limit_reached"),
+            _ => false,
         }
     }
 
@@ -349,6 +369,22 @@ mod server_text_tests {
         for text in [none.to_string(), refused.to_string(), busy.to_string()] {
             assert!(!text.contains("AssemblyAI") && !text.contains("Soniox") && !text.contains("Groq") && !text.contains("API Credentials"), "{text}");
         }
+    }
+
+    #[test]
+    fn a_full_storage_is_told_apart_in_every_form() {
+        assert!(server(507, "Storage full", Some("storage_full")).is_storage_full());
+        assert!(server(507, "", None).is_storage_full());
+        assert!(server(403, "Storage limit reached", Some("storage_limit_reached")).is_storage_full());
+        assert!(server(403, "Storage full", Some("storage_full")).is_storage_full(), "403 limit_reached with limit storage_bytes, as read");
+        assert!(!server(403, "Monthly limit", Some("limit_reached")).is_storage_full());
+        assert!(!server(500, "", None).is_storage_full());
+        assert!(!AppError::NotPaired.is_storage_full());
+        // The server's sentence is written for people.
+        let full = "Storage full: new recordings can't be saved to your account. Free up space or get more storage.";
+        assert_eq!(server(507, full, Some("storage_full")).to_string(), full);
+        assert_eq!(server(409, "Audio is in the trash.", Some("audio_in_trash")).to_string(), super::AUDIO_IN_TRASH_TEXT);
+        assert_eq!(server(409, "Gone.", Some("audio_gone")).to_string(), super::AUDIO_GONE_TEXT);
     }
 
     #[test]

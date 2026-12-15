@@ -147,9 +147,12 @@ object ServerFixtures {
         {"channel":2,"speaker":"Client","start_ms":12400,"end_ms":15000,"text":"Hi, thanks for calling.","words":[]}
     ]"""
 
-    fun sessionDetail(playbackUrl: String? = "http://localhost/api/recordings/$RECORDING_ID/audio?expires=1&signature=abc") = """
+    fun sessionDetail(
+        playbackUrl: String? = "http://localhost/api/recordings/$RECORDING_ID/audio?expires=1&signature=abc",
+        sizeBytes: Long = 10485760
+    ) = """
         ${libraryItem(SESSION_ID).dropLast(1)},
-         "recordings":[{"id":"$RECORDING_ID","role":"primary","mime":"audio/ogg","size_bytes":10485760,"duration_ms":2530000,"status":"ready"}],
+         "recordings":[{"id":"$RECORDING_ID","role":"primary","mime":"audio/ogg","size_bytes":$sizeBytes,"duration_ms":2530000,"status":"ready"}],
          "transcripts":[{"id":"$TRANSCRIPT_ID","kind":"final","provider":"assemblyai","status":"completed","language":"en"}],
          "playback_url":${playbackUrl?.let { "\"$it\"" } ?: "null"}}
     """.trimIndent()

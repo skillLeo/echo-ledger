@@ -10,7 +10,7 @@
         <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Minutes this month</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ number_format($stats['minutes'], 1) }}</span></div>
         <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Cost this month</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">${{ number_format($stats['cost_usd'], 2) }}</span></div>
         <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Of the plan's minutes</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $percent === null ? 'No limit' : rtrim(rtrim(number_format($percent, 1), '0'), '.').'%' }}</span></div>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Storage</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ \Illuminate\Support\Number::fileSize($stats['storage_bytes'], precision: 1) }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Storage</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ \App\Support\Formats::size($stats['storage_bytes']) }}</span></div>
         <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Devices signed in</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $stats['devices'] }}</span></div>
         <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Recordings</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ number_format($stats['recordings']) }}</span></div>
     </div>
@@ -38,7 +38,7 @@
 
     {{-- Since STO-B: the person's storage, sizes and counts only. --}}
     @php
-        $fmt = fn (int $b): string => \App\Support\Formats::bytes($b);
+        $fmt = fn (int $b): string => \App\Support\Formats::size($b);
         $at = app(\App\Services\Storage\StorageAlertSettings::class)->percents();
         $levelNames = ['notice' => 'Notice ('.$at['notice'].'%)', 'warning' => 'Warning ('.$at['warning'].'%)', 'urgent' => 'Urgent ('.$at['urgent'].'%)', 'full' => 'Full'];
         $barColor = match ($storage['level']) { 'full', 'urgent' => '#dc2626', 'warning' => '#d97706', 'notice' => '#2563eb', default => '#16a34a' };
@@ -77,6 +77,22 @@
                             <td style="{{ $cell }}">{{ $bonus->expires_at?->format('M j, Y') ?? 'No end' }}{{ $bonus->expires_at?->isPast() ? ' (ended)' : '' }}</td>
                             <td style="{{ $cell }}" dir="auto">{{ $bonus->reason }}</td>
                             <td style="{{ $cell }}opacity:.7">{{ $bonus->grantedBy?->name ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+        {{-- Since STO-D: the storage add-ons they bought. --}}
+        @if ($storage['addonList']->isNotEmpty())
+            <table style="width:100%;font-size:.85rem;border-collapse:collapse;margin-top:.5rem" data-storage-addons>
+                <thead><tr><th style="{{ $head }}">Add-on</th><th style="{{ $head }}">From</th><th style="{{ $head }}">Until</th><th style="{{ $head }}">State</th></tr></thead>
+                <tbody>
+                    @foreach ($storage['addonList'] as $addon)
+                        <tr>
+                            <td style="{{ $cell }}">+{{ $fmt($addon->bytes) }}{{ $addon->pack ? ' · '.$addon->pack->name : '' }}</td>
+                            <td style="{{ $cell }}">{{ $addon->starts_at->format('M j, Y') }}</td>
+                            <td style="{{ $cell }}">{{ $addon->ends_at?->format('M j, Y') ?? 'No end' }}</td>
+                            <td style="{{ $cell }}">{{ $addon->isRunning() ? 'Running' : match ($addon->ended_reason) { 'refunded' => 'Refunded', 'ended' => 'Ended by staff', default => 'Ended' } }}</td>
                         </tr>
                     @endforeach
                 </tbody>

@@ -295,6 +295,10 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     if let Some(refusal) = state.viewer_refusal() {
         return Err(AppError::Message(refusal));
     }
+    // The storage is full and the plan keeps nothing on this computer for it (the safety net off): nothing is recorded.
+    if crate::storage::recording_blocked(crate::storage::current(app).as_ref()) {
+        return Err(AppError::Message(crate::storage::blocked_text()));
+    }
     if state.updates.is_installing() {
         return Err(AppError::msg(crate::updates::INSTALLING));
     }
@@ -543,6 +547,10 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     }
     if let Some(refusal) = state.viewer_refusal() {
         return Err(AppError::Message(refusal));
+    }
+    // The storage is full and the plan keeps nothing on this computer for it (the safety net off): nothing is recorded.
+    if crate::storage::recording_blocked(crate::storage::current(app).as_ref()) {
+        return Err(AppError::Message(crate::storage::blocked_text()));
     }
     if state.updates.is_installing() {
         return Err(AppError::msg(crate::updates::INSTALLING));
@@ -1747,16 +1755,43 @@ pub fn emit_pending(app: &AppHandle) {
 /// What the after-call window shows now: the card while its call counts, else the one confirmation or the grouped card.
 pub fn after_call_state(app: &AppHandle) -> AfterCallState {
     let state = app.state::<crate::AppState>();
-    let (card, hint, held, done, group) = {
+    let (card, hint, held, done, group, refused) = {
         let surfaces = surfaces(&state);
         let now = Instant::now();
-        (surfaces.card().map(str::to_string), surfaces.hint(), surfaces.held().to_vec(), surfaces.done(now).cloned(), surfaces.group_calls(now).map(|(calls, left)| (calls.to_vec(), left)))
+        (surfaces.card().map(str::to_string), surfaces.hint(), surfaces.held().to_vec(), surfaces.done(now).cloned(), surfaces.group_calls(now).map(|(calls, left)| (calls.to_vec(), left)), surfaces.refused(now).cloned())
     };
     let screens = crate::screens::store::ScreenStore::in_dir(&state.data_dir);
     let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
     let group = group.map(|(calls, left)| CallGroup { count: calls.len(), until: (Utc::now() + chrono::Duration::from_std(left).unwrap_or_default()).to_rfc3339(), calls });
     let held = if ask.is_some() { held } else { Vec::new() };
-    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false }
+    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false, refused }
+}
+
+/// A detected call in `source_app` was not recorded for full storage (the safety net off): the after-call card says
+/// "Not recorded · storage full" with Free up space and Not now, when nothing else is on it, and goes after its time.
+pub fn show_refused(app: &AppHandle, source_app: &str) {
+    let state = app.state::<crate::AppState>();
+    let refused = crate::after_call::CallRefused::storage_full(source_app, Utc::now());
+    if !surfaces(&state).refuse(refused, Instant::now()) {
+        return;
+    }
+    refresh_after_call(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(crate::after_call::REFUSED_SECONDS) + Duration::from_millis(200)).await;
+        refresh_after_call(&app);
+    });
+}
+
+/// The card of a call not recorded is answered: Free up space (the main window, on the sheet) or Not now.
+pub fn answer_refused(app: &AppHandle, free_up: bool) {
+    let cleared = surfaces(&app.state::<crate::AppState>()).clear_refused();
+    if cleared {
+        refresh_after_call(app);
+    }
+    if free_up {
+        open_free_up(app);
+    }
 }
 
 /// Puts the after-call window in line with `after_call_state` (built when something is to be shown, let go when not).
@@ -1769,7 +1804,7 @@ pub fn refresh_after_call(app: &AppHandle) {
 
 /// Undo on the Saved toast: as if the recording had been discarded. Still on this computer (queued or uploading), its
 /// files are deleted and nothing more is sent; already uploaded, it is deleted on the server like any delete, so it
-/// stays in Recently deleted for 48 hours. An upload that ends after this is deleted by the worker.
+/// stays in Recently deleted for the server's Trash hours. An upload that ends after this is deleted by the worker.
 pub async fn undo_saved(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let uploaded = {
@@ -2782,6 +2817,8 @@ pub fn spawn_upload_worker(app: AppHandle) {
 async fn run_upload_cycle(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let data_dir = state.data_dir.clone();
+    // Recordings kept here for full storage go again once the last word on the storage has room (no request here).
+    crate::storage::release_held(app);
     let (usage, discards, ends, uploads, waiting) = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let uploads = UploadQueue::load(&paths::uploads(&data_dir));
@@ -2918,13 +2955,20 @@ async fn run_upload_cycle(app: &AppHandle) {
 
     let mut uploaded = 0usize;
     let mut duplicates = 0usize;
+    // The storage said full this cycle: no more new recordings are sent until it has room (those verifying still are).
+    let mut storage_full = false;
     for id in pending_uploads {
         // Work on the current copy: the item may have been discarded or changed since the snapshot.
         let Some(mut item) = current_item(app, &id) else { continue };
-        if item.is_failed() {
+        if item.is_failed() || item.is_storage_full() {
             continue;
         }
         let was_verifying = item.state == states::VERIFYING;
+        if storage_full && !was_verifying {
+            continue;
+        }
+        // Told once per recording, the first time the storage keeps it here.
+        let first_hold = item.storage_full_at.is_none();
         if !was_verifying {
             item.state = states::UPLOADING.into();
             item.progress = None;
@@ -2938,6 +2982,15 @@ async fn run_upload_cycle(app: &AppHandle) {
             emit_uploads(app);
         };
         let result = crate::net::uploader::upload_with(&api, &config, &mut item, UploadTiming::default(), &persist).await;
+        // Refused for full storage: what the refusal said of the storage, and the plan's days for this recording.
+        let refusal = match &result {
+            Err(e) if e.is_storage_full() => {
+                let refusal = crate::storage::take_refusal();
+                item.storage_full_days = crate::storage::days_at_refusal(refusal.as_ref(), crate::storage::current(app).as_ref());
+                Some(refusal)
+            }
+            _ => None,
+        };
         if let (Some(old), None) = (client_before.as_deref(), item.client_id.as_deref()) {
             forget_client(app, old);
         }
@@ -2994,9 +3047,23 @@ async fn run_upload_cycle(app: &AppHandle) {
                 emit_status(app);
                 break;
             }
+            // The storage is full (contract 2.0.0-al): this recording stays here, and so do the new ones after it.
+            Err(e) if e.is_storage_full() => {
+                storage_full = true;
+                crate::storage::note_refused(app, refusal.flatten());
+                if first_hold {
+                    let (title, body) = crate::storage::held_notification();
+                    crate::notifications::send(app, crate::notifications::Category::Usage, &title, &body);
+                }
+            }
             _ => {}
         }
     }
+    if storage_full {
+        let _ = crate::storage::refresh(app).await;
+    }
+    // The safety net's notifications for the recordings kept here (each once).
+    crate::storage::notify_held(app);
     // Screen moments of the recordings that reached the server (this cycle or before).
     let screens_sent = crate::screens::send(app, &api).await;
     // One notice for the cycle (a second toast would replace the first).
@@ -3056,7 +3123,8 @@ pub fn started(app: &AppHandle) {
 /// Dock, an `echoledger://open` link, or a click on one of our notifications): show the window and open the link it was
 /// started with. With no main window yet it opens on the recording of a notification sent in the last ten minutes; an
 /// existing window only comes to the front and keeps its page (`lifecycle::reopen_action`). The notified recording is
-/// forgotten either way.
+/// forgotten either way. A storage notification of the last ten minutes opens Free up space, in a new window or one
+/// already open.
 pub fn show_main_from_outside(app: &AppHandle, args: &[String]) {
     // Opened again while EchoLedger still starts (the setup may wait on the keychain's prompt): answered once started.
     if !ready_or_queue(&OUTSIDE, args) || app.try_state::<crate::AppState>().is_none() {
@@ -3076,7 +3144,25 @@ pub fn show_main_from_outside(app: &AppHandle, args: &[String]) {
     if let (crate::lifecycle::Reopen::OpenNotified, Some((id, _))) = (crate::lifecycle::reopen_action(main_exists, notified.is_some()), notified) {
         let payload = crate::commands::NavigatePayload { view: "library".into(), pending_id: None, rename: false, recording_id: Some(id), link: None, section: None };
         crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
+        return;
     }
+    // A storage notification (the safety net, a call not recorded) opens Free up space, as a recording's opens it.
+    // An open window comes forward with the sheet open too (a recording's notification keeps its page).
+    let storage = app.state::<crate::AppState>().storage_notified.lock().unwrap_or_else(|p| p.into_inner()).take().filter(|at| at.elapsed() < NOTIFIED_WINDOW);
+    if storage.is_some() {
+        crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", free_up_payload());
+    }
+}
+
+/// What opens the Free up space sheet in the main window (its view "free-up").
+pub fn free_up_payload() -> crate::commands::NavigatePayload {
+    crate::commands::NavigatePayload { view: "free-up".into(), pending_id: None, rename: false, recording_id: None, link: None, section: None }
+}
+
+/// Shows the main window with the Free up space sheet open (the pill's Free up space).
+pub fn open_free_up(app: &AppHandle) {
+    crate::tray::show_main(app);
+    crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", free_up_payload());
 }
 
 /// An `echoledger://signed-in` link (the browser sign-in coming back) or an `echoledger://open` link among `args`
@@ -3135,6 +3221,11 @@ pub fn toast_to(app: &AppHandle, text: &str, target: Target) {
 /// Polls the activity centre every minute and shows new notifications (B18), outside the quiet hours.
 pub fn spawn_activity_poll(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        // The storage banner and the tray know the storage soon after the start, not a minute later.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if app.state::<crate::AppState>().is_paired() {
+            let _ = crate::storage::refresh(&app).await;
+        }
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             // The account's choices that wait to be sent (2.0.0-x) go once the server answers again (the flag on).
@@ -3142,6 +3233,8 @@ pub fn spawn_activity_poll(app: AppHandle) {
                 crate::call_prefs::drain(&app).await;
             }
             let _ = poll_activity(&app).await;
+            // Days pass while nothing uploads: the safety net's notifications are due by the clock too.
+            crate::storage::notify_held(&app);
         }
     });
 }
@@ -3161,6 +3254,15 @@ async fn refresh_config(app: &AppHandle) -> bool {
             // Back from maintenance: what waited goes now rather than at the next 30-second turn.
             if was_held && !state.uploads_held() {
                 state.upload_notify.notify_one();
+            }
+            // The person's storage (2.0.0-al), for the banner, the tray and the recordings kept here for room; reading
+            // it changes nothing on the server. A failure keeps the last answer.
+            match api.storage_space().await {
+                Ok(space) => {
+                    let missing = space.is_none();
+                    crate::storage::keep(app, space, missing);
+                }
+                Err(e) => eprintln!("[echoledger] storage not read: {e}"),
             }
             emit_status(app);
             // The account's call rules (2.0.0-w): read again when their version moved; gone with the flag.

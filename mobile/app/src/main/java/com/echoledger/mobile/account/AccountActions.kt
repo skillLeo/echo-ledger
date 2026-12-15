@@ -9,6 +9,8 @@ import com.echoledger.mobile.data.PasswordRulesDto
 import com.echoledger.mobile.data.PendingEmailDto
 import com.echoledger.mobile.data.Proof
 import com.echoledger.mobile.data.RecoveryCodesDto
+import com.echoledger.mobile.data.RetentionDto
+import com.echoledger.mobile.data.RetentionPreviewDto
 import com.echoledger.mobile.data.TwoFactorSetupDto
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.NotPairedException
@@ -51,6 +53,15 @@ class AccountActions(private val api: suspend () -> ApiClient?) {
     suspend fun sendProofCode(): AccountResult<Unit> = run { it.sendProofCode() }
 
     suspend fun rename(name: String): AccountResult<AccountDto> = run { it.updateName(name) }
+
+    /** Keep recordings for [days] (0: Never delete; null: the plan's default), the same on every device. */
+    suspend fun setRetentionDays(days: Int?): AccountResult<RetentionDto> = run { it.setRetentionDays(days) }
+
+    /** What to delete: "audio" or "all". */
+    suspend fun setRetentionScope(scope: String): AccountResult<RetentionDto> = run { it.setRetentionScope(scope) }
+
+    /** What [days] and [scope] would move to Trash now. */
+    suspend fun retentionPreview(days: Int, scope: String): AccountResult<RetentionPreviewDto> = run { it.retentionPreview(days, scope) }
 
     suspend fun uploadAvatar(jpeg: ByteArray): AccountResult<AvatarDto> = run { it.uploadAvatar(jpeg) }
 

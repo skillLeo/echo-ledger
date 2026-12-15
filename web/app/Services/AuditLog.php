@@ -136,6 +136,17 @@ final class AuditLog
         'list_deleted' => 'List deleted',
         // Since 2.0.0-ad (ADM-01): an admin hid the alert of live sessions the speech engine refused.
         'stt_refusals_cleared' => 'Refused live sessions alert hidden',
+        // Since STO-D: storage add-ons, their packs and what people bought.
+        'storage_addon_created' => 'Storage add-on made',
+        'storage_addon_changed' => 'Storage add-on changed',
+        'storage_addon_requested' => 'Storage add-on asked for',
+        'storage_addon_approved' => 'Storage add-on approved',
+        'storage_addon_declined' => 'Storage add-on declined',
+        'storage_addon_refunded' => 'Storage add-on refunded',
+        'storage_addon_ended' => 'Storage add-on ended by staff',
+        'storage_addon_expired' => 'Storage add-on ended',
+        // The daily retention run (recordings:retention), dry or real: counts and the first ids, never content.
+        'retention_run' => 'Retention run',
     ];
 
     /** Events whose summary names a recording or a project (its title): staff read the event's name instead. */

@@ -79,8 +79,9 @@ class FileImportTest : AppTest() {
     fun `the sheet and the rows say what is happening`() {
         assertEquals("Import 1 file", ImportCopy.heading(1))
         assertEquals("Import all 3", ImportCopy.action(3))
-        assertEquals("734 KB", ImportCopy.size(734_000))
-        assertEquals("12.4 MB", ImportCopy.size(12_400_000))
+        // 1024-based, as every size in the apps (StorageRules.size).
+        assertEquals("0.7 MB", ImportCopy.size(734_000))
+        assertEquals("11.8 MB", ImportCopy.size(12_400_000))
         assertEquals("Already in your Library · Tap to dismiss", UploadRow.meta("duplicate"))
         assertEquals("Waiting to upload", UploadRow.meta("queued"))
         assertEquals("Upload failed · Tap to retry", UploadRow.meta("failed"))

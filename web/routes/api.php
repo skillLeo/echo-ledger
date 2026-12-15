@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\Account\AccountProfileController;
 use App\Http\Controllers\Api\Account\AccountSecurityController;
 use App\Http\Controllers\Api\Account\AvatarController;
+use App\Http\Controllers\Api\Account\RetentionController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AskController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\Api\LiveTranslateTokenController;
 use App\Http\Controllers\Api\MissedRecordingController;
 use App\Http\Controllers\Api\OrganiseController;
 use App\Http\Controllers\Api\PackController;
+use App\Http\Controllers\Api\PlanChangeController;
 use App\Http\Controllers\Api\PromoCodeController;
 use App\Http\Controllers\Api\RecordingController;
 use App\Http\Controllers\Api\RequestLinkController;
@@ -43,6 +45,7 @@ use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\ShareBarsController;
 use App\Http\Controllers\Api\ShareCheckController;
 use App\Http\Controllers\Api\ShareController;
+use App\Http\Controllers\Api\StorageAddonController;
 use App\Http\Controllers\Api\StorageController;
 use App\Http\Controllers\Api\SttRefusalController;
 use App\Http\Controllers\Api\SttTokenController;
@@ -60,6 +63,7 @@ use App\Http\Middleware\EnsureCanRecord;
 use App\Http\Middleware\EnsureLiveAssist;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\EnsurePlatformAvailable;
+use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
 use Illuminate\Support\Facades\Route;
@@ -101,8 +105,9 @@ Route::get('recordings/{recording}/audio', [RecordingController::class, 'audio']
 Route::get('avatars/{user}/{version}', [AvatarController::class, 'show'])
     ->middleware('throttle:device')->whereNumber(['user', 'version'])->name('api.avatars.show');
 
-// Since v1.6 a suspended account's devices are refused on every call (403 account_suspended).
-Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, EnsurePlatformAvailable::class])->group(function (): void {
+// Since v1.6 a suspended account's devices are refused on every call (403 account_suspended). Since 2.0.0-ao the app's
+// X-App-Version header keeps the device's app version current before the version checks run.
+Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class])->group(function (): void {
     // Every authenticated route except the upload routes counts against the general per-device limit.
     Route::middleware('throttle:device')->group(function (): void {
         Route::post('devices/rotate-token', [DeviceController::class, 'rotateToken'])->name('api.devices.rotate');
@@ -121,10 +126,15 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::put('account/ui', [AccountController::class, 'ui'])->middleware('abilities:config:read')->name('api.account.ui');
         // Since 2.0.0-g: the design switch, read on its own.
         Route::get('account/ui', [AccountController::class, 'showUi'])->middleware('abilities:config:read')->name('api.account.ui.show');
+        // Since 2.0.0-am (STO-A, docs/API.md "Keeping recordings"): the person's "Keep recordings for" and "What to delete".
+        Route::get('settings/retention', [RetentionController::class, 'show'])->middleware('abilities:config:read')->name('api.settings.retention');
+        Route::get('settings/retention/preview', [RetentionController::class, 'preview'])->middleware('abilities:config:read')->name('api.settings.retention.preview');
         // Since 2.0.0-w (B5, docs/API.md "Call rules"): the person's call rules, only while the call_rules flag is on.
         Route::get('call-rules', [CallRulesController::class, 'index'])->middleware(['abilities:config:read', EnsureCallRules::class])->name('api.call-rules');
         // Entitlements (v1.6): the plan, features, limits and engines of this device's person; the apps show only this.
         Route::get('me/entitlements', [EntitlementsController::class, 'show'])->middleware('abilities:config:read')->name('api.me.entitlements');
+        // Since 2.0.0-ap: what moving to another plan (higher or lower) would do, before asking for it.
+        Route::get('v1/plan-change', [PlanChangeController::class, 'show'])->middleware('abilities:config:read')->name('api.v1.plan-change');
         // Since v1.8 P6.3 (docs/API.md 2.0.0-d): inviting people, for owners and admins.
         Route::get('workspace/invitations', [WorkspaceInvitesController::class, 'index'])->middleware('abilities:config:read')->name('api.workspace.invitations');
         Route::post('workspace/invitations', [WorkspaceInvitesController::class, 'store'])->middleware(['abilities:sessions:write', 'throttle:invites'])->name('api.workspace.invitations.store');
@@ -217,12 +227,16 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('me/transcription-key', [EntitlementsController::class, 'deleteKey'])->name('api.me.transcription-key.delete');
             // Upgrade requests (v1.6): ask for a plan, one waiting at a time.
             Route::post('upgrade-requests', [UpgradeRequestController::class, 'store'])->middleware('throttle:upgrade-request')->name('api.upgrade-requests.store');
+            // Since STO-D: ask for a storage add-on, paid and decided as an upgrade request; one waiting at a time.
+            Route::post('v1/storage/addon-requests', [StorageAddonController::class, 'store'])->middleware('throttle:upgrade-request')->name('api.v1.storage.addon-requests.store');
             // Payment receipts (v1.7): send a receipt, take one back, say it is paid, or cancel; 20 an hour, 60 a day per person.
             Route::middleware('throttle:upgrade-payment')->group(function (): void {
                 Route::post('upgrade-requests/{id}/proofs', [UpgradeRequestController::class, 'storeProof'])->name('api.upgrade-requests.proofs.store');
                 Route::delete('upgrade-requests/{id}/proofs/{proof}', [UpgradeRequestController::class, 'destroyProof'])->name('api.upgrade-requests.proofs.destroy');
                 Route::post('upgrade-requests/{id}/paid', [UpgradeRequestController::class, 'paid'])->name('api.upgrade-requests.paid');
                 Route::post('upgrade-requests/{id}/cancel', [UpgradeRequestController::class, 'cancel'])->name('api.upgrade-requests.cancel');
+                // Since 2.0.0-ap: the owner or an admin cancels the plan change waiting to start in the workspace.
+                Route::post('v1/plan-change/cancel', [PlanChangeController::class, 'cancel'])->name('api.v1.plan-change.cancel');
             });
             Route::post('account/sign-out-everywhere', [AccountController::class, 'signOutEverywhere'])->name('api.account.sign-out-everywhere');
             // Since 2.0.0-w (B5): changing the call rules, only while the call_rules flag is on; 60 a minute per person.
@@ -238,6 +252,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             });
             // Since 2.0.0-l (docs/API.md "Account and security from the apps"): the person's own account only.
             Route::post('account/proof-code', [AccountProfileController::class, 'proofCode'])->middleware('throttle:account-proof-code')->name('api.account.proof-code');
+            Route::put('settings/retention', [RetentionController::class, 'update'])->name('api.settings.retention.update');
             Route::patch('account', [AccountProfileController::class, 'update'])->middleware('throttle:account-name')->name('api.account.update');
             Route::post('account/avatar', [AvatarController::class, 'store'])->middleware('throttle:account-avatar')->name('api.account.avatar.store');
             Route::delete('account/avatar', [AvatarController::class, 'destroy'])->middleware('throttle:account-avatar')->name('api.account.avatar.destroy');
@@ -310,6 +325,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('storage', [BinController::class, 'storage'])->name('api.storage');
             // Since 2.0.0-al (STO-B): the person's storage: used, total, breakdown, level and hours left.
             Route::get('v1/storage', [StorageController::class, 'show'])->name('api.v1.storage');
+            // Since STO-D: the storage add-ons the person may buy, theirs, and their newest storage request.
+            Route::get('v1/storage/addons', [StorageAddonController::class, 'index'])->name('api.v1.storage.addons');
             Route::get('activity', [ActivityController::class, 'index'])->name('api.activity');
             Route::post('activity/read', [ActivityController::class, 'read'])->name('api.activity.read');
             // Since 2.0.0-r (BE-04): the one number on the Activity icon.
@@ -328,6 +345,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('transcripts/{id}', [LibraryController::class, 'transcript'])->name('api.transcripts.show');
             Route::get('transcripts/{id}/revisions', [TranscriptEditController::class, 'revisions'])->name('api.transcripts.revisions');
             Route::get('transcripts/{id}/export', [ExportController::class, 'show'])->name('api.transcripts.export');
+            // Since 2.1 (AIX-01): a For AI export of a large recording, made on the queue.
+            Route::get('ai-exports/{id}', [ExportController::class, 'aiExport'])->whereUlid('id')->name('api.ai-exports.show');
             Route::get('transcripts/{id}/views', [TranscriptViewsController::class, 'show'])->name('api.transcripts.views');
             Route::get('sessions/{id}/shares', [ShareController::class, 'index'])->whereUlid('id')->name('api.sessions.shares');
             Route::get('shares', [ShareController::class, 'all'])->name('api.shares');

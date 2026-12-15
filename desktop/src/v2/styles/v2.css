@@ -906,6 +906,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill__time { flex: none; }
 /* A kept screen: a camera and the recording's count beside the name for a moment (MOM-01a); it never wraps or shrinks. */
 .el-pill__shot { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-accent-default); }
+/* The account's storage beside the name while recording (STO-C): amber almost full, red full. */
+.el-pill__storage { flex: none; white-space: nowrap; font-size: var(--el-text-caption-size); color: var(--el-role-warning-default); }
+.el-pill__storage--full { color: var(--el-role-danger-default); }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
 .el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -984,8 +987,8 @@ button.el-step__head { cursor: pointer; }
   .el-aftercall { animation: none; }
   .el-aftercall__line > span { animation: none; transform: scaleX(var(--from, 1)); }
 }
-/* The small after-call card (UX-12): 320 x 72 next to the pill, in the pill's floating look (its surface, hairline and
-   small shadow) with the larger card's radius. "Ali · 2:38 saved" over Transcribe and a quiet Delete; its 8 s line
+/* The small after-call card (UX-12): 320 x 72 next to the pill, in the pill's look (its dark surface, hairline and
+   shadow, below) with the larger card's radius. "Ali · 2:38 saved" over Transcribe and a quiet Delete; its 8 s line
    runs along its foot and stops, neutral, while the mouse is over it. The window keeps room for the shadow around it. */
 .review-root.el-mini-root { padding: var(--el-space-12); }
 .el-mini-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-8); inline-size: 100%; min-inline-size: 0; }
@@ -1040,6 +1043,15 @@ button.el-step__head { cursor: pointer; }
    two lines so none is left alone on the second. */
 .el-mini-stack .el-aftercall:lang(ur) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > .el-body-strong { white-space: normal; text-overflow: clip; text-wrap: balance; }
+/* A call's row in Urdu: what was done has the whole first line ("آڈیو محفوظ ہو گئی" whole beside the longer Urdu
+   buttons), the name and the buttons share the second, so each row keeps English's two lines. The name starts with
+   room of its own, so it never joins the first line, and gives way to the buttons with "…". 8 more between two calls
+   keep each one's lines together. */
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row { flex-wrap: wrap; row-gap: 0; }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row + .el-aftercall__done--row { margin-block-start: var(--el-space-8); }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row > .el-aftercall__done-text { display: contents; }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row > .el-aftercall__done-text > .el-body-strong { flex: 0 0 calc(100% + var(--el-space-8) * 2); }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row > .el-aftercall__done-text > .el-aftercall__done-name { flex: 1 1 var(--el-space-64); }
 .el-mini__line { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: var(--el-space-2); background: var(--el-role-bg-subtle); }
 .el-mini__line > span {
   display: block; block-size: 100%; background: var(--el-role-accent-default); transform-origin: left center;
@@ -1051,6 +1063,31 @@ button.el-step__head { cursor: pointer; }
   .el-mini { animation: none; }
   .el-mini__line > span { animation: none; transform: scaleX(var(--from, 1)); }
 }
+/* Beside the pill, the small card and the grouped card take the pill's look (role.hud, docs/v2/pill.md): always dark,
+   in both themes, so the two read as one thing. The solid surface only: the card's window has no material under it.
+   Transcribe is the accent with the surface's colour in it (5.6:1); hover and pressed mix the pill's white into it. */
+.el-mini-stack :is(.el-mini, .el-aftercall) {
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text);
+  border-color: var(--el-role-hud-border);
+  box-shadow: var(--el-component-pill-shadow);
+}
+.el-mini-stack :is(.el-mini__status, .el-secondary) { color: var(--el-role-hud-text-secondary); }
+.el-mini-stack :is(.el-mini__error, .el-field__error) { color: var(--el-role-hud-danger); }
+.el-mini-stack .el-avatar { background: var(--el-role-hud-hover); color: var(--el-role-hud-text); }
+.el-mini-stack .el-aftercall__held { border-block-start-color: var(--el-role-hud-separator); }
+.el-mini-stack .el-mini__line { background: var(--el-role-hud-separator); }
+.el-mini-stack .el-mini__line > span { background: var(--el-role-hud-accent); }
+.el-mini-stack .el-mini--held .el-mini__line > span { background: var(--el-role-hud-text-secondary); }
+.el-mini-stack .el-button--quiet { color: var(--el-role-hud-text); }
+.el-mini-stack .el-button--quiet:hover:not(:disabled) { background: var(--el-role-hud-hover); }
+.el-mini-stack .el-button--quiet:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+.el-mini-stack .el-button--primary { background: var(--el-role-hud-accent); color: var(--el-role-hud-surface); }
+.el-mini-stack .el-button--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 88%, var(--el-role-hud-text)); }
+.el-mini-stack .el-button--primary:active:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 80%, var(--el-role-hud-text)); }
+.el-mini-stack .el-button:disabled { color: var(--el-role-hud-text-secondary); }
+.el-mini-stack .el-button--primary:disabled { background: var(--el-role-hud-selected); }
+.el-mini-stack :focus-visible { outline-color: var(--el-role-hud-accent); }
 
 /* The pill's menu (Transcribe this call, Save audio only, Stop and delete) and the start banner, under the pill. */
 .el-pill-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); max-inline-size: 100%; min-inline-size: 0; flex-shrink: 0; }
@@ -1180,6 +1217,8 @@ button.el-step__head { cursor: pointer; }
 .el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
 .el-pill__notice > svg { color: var(--el-role-hud-accent); }
 .el-pill__shot { color: var(--el-role-hud-accent); }
+.el-pill__storage { color: var(--el-role-hud-warning); }
+.el-pill__storage--full { color: var(--el-role-hud-danger); }
 .el-pill__controls {
   position: relative;
   animation-duration: var(--el-component-pill-open);
@@ -1562,6 +1601,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-settings-part + .el-settings-part { margin-block-start: var(--el-space-8); padding-block-start: var(--el-space-24); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-settings-part__title:focus { outline: none; }
 .el-settings-part__title:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+/* Focus a page moved there after a click: no ring (the ring is for the keyboard). */
+[data-focus="quiet"]:focus-visible { outline: none; }
 .el-settings-kept[hidden] { display: none; }
 .el-settings-part__title { color: var(--el-role-text-primary); padding-inline: var(--el-space-4); }
 .el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 5); }
@@ -2235,6 +2276,10 @@ span.el-projects__fold { cursor: default; }
 .el-nav-item--row .el-icon > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .el-nav-item--row[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row with a line under its name (Settings' Storage: what is used, how long recordings are kept). */
+.el-nav-item--two-lines { padding-block: var(--el-space-4); }
+.el-nav-item__text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.el-nav-item__sub { font-weight: var(--el-text-body-weight); overflow-wrap: anywhere; }
 .el-nav-item--row .el-nav-item__count { min-inline-size: 0; padding-inline: 0; border-radius: 0; background: none; color: var(--el-role-text-secondary); }
 .el-nav-item--row .el-nav-item__count--strong { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-nav-item__fold { display: inline-flex; margin-inline-start: auto; color: var(--el-role-text-secondary); }
@@ -2599,6 +2644,11 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail__record--paused .el-record__stop { background: var(--el-role-warning-default); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
+/* The account's storage under Record (STO-C): almost full in amber, full in red, small and centred in the rail. */
+/* Two lines at most (its words are short for this; a word is never broken inside), the button's name says it whole. */
+.el-rail__storage { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-inline-size: 100%; text-align: center; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); color: var(--el-role-warning-default); }
+.el-rail__storage--full { color: var(--el-role-danger-default); }
+:lang(ur) .el-rail__storage { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-rail__record--paused .el-rail__label { color: var(--el-role-warning-default); }
 .el-rail__places, .el-rail__foot { display: flex; flex-direction: column; align-items: center; gap: 0; inline-size: 100%; }
 .el-rail__foot { margin-block-start: auto; padding-block-start: var(--el-space-4); }

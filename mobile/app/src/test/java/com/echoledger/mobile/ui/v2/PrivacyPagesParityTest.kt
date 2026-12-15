@@ -340,15 +340,18 @@ class PrivacyPagesParityTest : ScreenTest() {
                 }
             }
         }
-        // UX-11, two levels: Storage is a section of Privacy & data's page.
-        press("Privacy & data")
+        // Storage is its own row in Settings (as WhatsApp's "Storage and data"), no longer a section of Privacy & data.
+        press("Storage")
         waitFor("Deleted recordings can be restored for 30 days.")
         compose.onNode(hasText("Recordings are deleted after 30 days unless kept.")).assertExists()
         vm.updateSettings { it.copy(trashKeepHours = 48) }
-        waitFor("Deleted recordings can be restored for 48 hours.")
+        waitFor("Deleted recordings can be restored for 2 days.")
+        press("Back")
         // Your data is part of Privacy & data's page (as on the computer): Export my data and Delete my account, in place
         // of today's button that opened another page.
+        press("Privacy & data")
         waitFor("Export my data")
+        assertTrue(compose.onAllNodes(hasText("Deleted recordings can be restored for 2 days.")).fetchSemanticsNodes().isEmpty())
         compose.onNode(hasText("Delete my account…") and hasClickAction()).assertExists()
         assertTrue(compose.onAllNodes(hasText("Export or delete my data")).fetchSemanticsNodes().isEmpty())
     }
@@ -378,10 +381,10 @@ class PrivacyPagesParityTest : ScreenTest() {
     fun trashTimeInWords() {
         val res = V2Testing.resources(EchoLanguage.English)
         val words = { h: Int -> com.echoledger.mobile.ui.v2.library.keepWords(res, h) }
-        assertEquals(listOf("1 hour", "24 hours", "48 hours", "3 days", "30 days", "50 hours"), listOf(1, 24, 48, 72, 720, 50).map(words))
+        assertEquals(listOf("1 hour", "1 day", "2 days", "3 days", "30 days", "50 hours"), listOf(1, 24, 48, 72, 720, 50).map(words))
         val ur = V2Testing.resources(EchoLanguage.Urdu)
         assertEquals("30 دن", com.echoledger.mobile.ui.v2.library.keepWords(ur, 720))
-        assertEquals("48 گھنٹے", com.echoledger.mobile.ui.v2.library.keepWords(ur, 48))
+        assertEquals("2 دن", com.echoledger.mobile.ui.v2.library.keepWords(ur, 48))
     }
 
     private companion object {

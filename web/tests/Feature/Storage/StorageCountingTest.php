@@ -182,3 +182,22 @@ it('works out hours left from the person\'s own bytes per hour', function () {
     expect($account->bytesPerHour($user->id))->toBe(100 * St::MB)
         ->and($account->summary($user)['hours_left'])->toBe(8);
 });
+
+it('sends the person\'s own Keep recordings for as retention_days, not the plan\'s default, and null when never deleted', function () {
+    $user = Fx::user();
+    St::plan($user, 10 * St::MB * 1024, ['retention_days' => 30]);
+    $token = Fx::token(Fx::device($user));
+
+    // The plan's default while they have not chosen; their own shorter choice once they have.
+    $this->api($token)->getJson('/api/v1/storage')->assertOk()->assertJsonPath('data.retention_days', 30);
+    $user->forceFill(['retention_days' => 7])->save();
+    $this->api($token)->getJson('/api/v1/storage')->assertOk()->assertJsonPath('data.retention_days', 7);
+    // The same days GET /api/storage sends (0 there for never).
+    $this->api($token)->getJson('/api/storage')->assertOk()->assertJsonPath('retention_days', 7);
+
+    // A plan that keeps recordings for good, and the person chose Never delete: null.
+    St::plan($user, 10 * St::MB * 1024, ['retention_days' => null, 'never_delete_allowed' => true]);
+    $user->forceFill(['retention_days' => 0])->save();
+    $this->api($token)->getJson('/api/v1/storage')->assertOk()->assertJsonPath('data.retention_days', null);
+    $this->api($token)->getJson('/api/storage')->assertOk()->assertJsonPath('retention_days', 0);
+});

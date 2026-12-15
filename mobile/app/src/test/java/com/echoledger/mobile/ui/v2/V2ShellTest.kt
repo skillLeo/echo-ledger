@@ -117,12 +117,12 @@ class V2ShellTest : ScreenTest() {
         // A long press starts selection mode (docs/PLAN_V2_PARITY.md 3); Delete asks first.
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText("1 selected").assertExists()
-        compose.onNodeWithContentDescription("Move to trash…").performClick()
-        compose.onNodeWithText("Move this recording to trash?").assertExists()
-        compose.onNode(hasText("Move to trash") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithContentDescription("Move to Trash…").performClick()
+        compose.onNodeWithText("Move this recording to Trash?").assertExists()
+        compose.onNode(hasText("Move to Trash") and hasAnyAncestor(isDialog())).performClick()
         // Classic's path (bulk "delete"); Undo shows once it went.
         compose.waitUntil(5_000) { server.requestsTo("POST", "/api/sessions/bulk").any { it.bodyText().contains("\"delete\"") } }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Recording moved to Trash").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Undo").performClick()
         compose.waitUntil(5_000) { server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() }
     }

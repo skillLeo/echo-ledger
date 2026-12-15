@@ -258,7 +258,49 @@ function entitlementsHere() {
     }
     e.upgrade_request = r;
   }
+  if (planDown) {
+    // Contract 2.0.0-ap ("&plandown=1"): Ultra paid until PLAN_END, Pro and Free below it, the recordings over Pro's
+    // storage; "&plannext=1": a move to Pro waiting to start when Ultra ends.
+    e.plan = { ...e.plan!, expires_at: PLAN_END, ...(params.get("plannext") === "1" ? { next: { key: "pro", name: "Pro", starts_at: PLAN_END, until: null } } : {}) };
+    // The move waiting, as its request says it (approved this morning, starting when Ultra ends).
+    if (params.get("plannext") === "1") {
+      e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
+        decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
+    }
+    // The plans' descriptions come in the person's app language (2.0.0-ap), as the server sends them.
+    const DESCRIPTION_UR: Record<string, string> = {
+      pro: "آپ کے لیے ٹرانسکرپٹس، رومن اردو اور انگریزی انداز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
+    };
+    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower",
+      description: accountLanguage === "ur" && DESCRIPTION_UR[p.key] ? DESCRIPTION_UR[p.key] : p.description }));
+    e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
+    e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
+  }
   return e;
+}
+
+/** Contract 2.0.0-ap: "&plandown=1" lists the lower plans; "&planmember=1" is someone who may not change the plan. */
+const planDown = params.get("plandown") === "1";
+const PLAN_END = new Date(new Date().getFullYear(), new Date().getMonth() + 2, 1, 12).toISOString();
+/** What moving from Ultra to `plan` would do, as GET /api/v1/plan-change says it. */
+function planChangePreview(plan: string) {
+  const GiB = 1024 ** 3;
+  const free = plan === "free";
+  const e = entitlementsHere();
+  const card = e?.plans.find((p) => p.key === plan) ?? null;
+  return {
+    plan: card, change: "lower", current: { key: "ultra", name: "Ultra", expires_at: PLAN_END },
+    allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
+    storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
+    monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },
+    devices: { used: 3, limit: free ? 2 : 5, over: free },
+    seats: { used: 2, limit: 1, over: true },
+    retention_days: { now: 365, new: 30, shorter: true, scope: "all", recordings: 5, bytes: 1017118720, warn_days: 3, trash_days: 7,
+      message: accountLanguage === "ur"
+        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، 970 MB۔"
+        : "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 5 recordings, 970 MB." },
+    features_lost: free ? ["platform_transcription", "views", "double_check", "team", "live_translate", "ai_notes"] : ["team", "premium_engines", "live_translate", "ai_notes"],
+  };
 }
 const signedOut = screen.startsWith("sign-in");
 // Acme Holdings shows its folders in the trees.
@@ -323,6 +365,8 @@ const ux12 = params.get("ux12");
 function afterCallState(): AfterCallState {
   const call = { ...PENDING[1], title: null, clientId: null, clientName: null, callerName: ux12 ? (params.get("long") === "1" ? "Muhammad Abdullah Qureshi" : "Ali") : "Muneeb Quraishi", sourceApp: "whatsapp", durationMs: ux12 ? 158_000 : 44_000 };
   const until = new Date(Date.now() + 3_600_000).toISOString();
+  // "&refused=1" (STO-C): a call not recorded, the storage full with the safety net off.
+  if (params.get("refused") === "1") return makeAfterCallState({ refused: { reason: "storage_full", sourceApp: "whatsapp", until } });
   if (screen === "controls-done") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "audio", until }) });
   if (screen === "controls-discarded") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "delete", until }) });
   if (screen === "controls-always") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerAlways: "always_transcribe" }) });
@@ -339,6 +383,13 @@ function afterCallState(): AfterCallState {
 }
 
 let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
+// `&keep=1` (STO-A): the server's own answer, docs/api-samples/settings_retention_locked.json (kept true by the server's
+// ApiSamplesTest; retentionShots.mjs lets the screens server read it): 14 days chosen, 7, 14 and 30 open, 60 and 90 in
+// Pro, Never delete in Business. Read only then, so the other screens never ask for a file outside this folder.
+type RetentionAnswer = { days: number | null; scope: "audio" | "all"; effective_days: number | null; default_days: number | null; [more: string]: unknown };
+let retention: RetentionAnswer | null = params.get("keep") === "1"
+  ? (await import("../../../docs/api-samples/settings_retention_locked.json")).default as RetentionAnswer
+  : null;
 let recordingStarted = false;
 const commands: Record<string, (args: Args) => unknown> = {
   ready_last: () => READY_REPORT,
@@ -352,6 +403,12 @@ const commands: Record<string, (args: Args) => unknown> = {
   upgrade_request_proof_file: () => ({ mime: "image/png", data: receiptPicture() }),
   upgrade_receipt_pick: () => [],
   upgrade_request_create: ({ plan }) => makeUpgradeRequest("awaiting_payment", { plan: String(plan) }),
+  plan_change_cancel: () => ({ result: "cancelled", request: makeUpgradeRequest("cancelled", { plan: "pro", change: "lower", starts_at: PLAN_END }) }),
+  plan_change_preview: ({ plan }) => (planDown ? planChangePreview(String(plan)) : null),
+  plan_change_request: ({ plan }) => (params.get("planmember") === "1" ? { result: "not_allowed", message: "" }
+    : { result: "made", request: plan === "free"
+      ? makeUpgradeRequest("approved", { plan: "free", amount_due: "Free", amount_due_pkr: null, payment_instructions: null, change: "lower", starts_at: PLAN_END })
+      : makeUpgradeRequest("awaiting_payment", { plan: String(plan), change: "lower", starts_at: null }) }),
   upgrade_request_paid: () => makeUpgradeRequest("in_review"),
   // v1.6.2: a promo code for Pro, at half price.
   promo_code_check: () => ({ result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 / month", final_price: "Rs 1,500 / month", free: false, months: 1 } }),
@@ -386,8 +443,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // `&email=…`: the account's email (D-229: a long one on the profile card).
   // `&photo=1`: the account has a photo (account_avatar_image answers it); `&photo=broken`: it has one that cannot be
   // read (the initials stand in, UX-18).
+  // `&keep=1`: the account says how long recordings are kept (STO-A), as the server's sample above; a shorter choice would
+  // move 17 of the 42 recordings' audio (318 MB of the 774 MB storage_info says) to Trash.
   account_get: () => ({
     ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
+    ...(retention ? { retention } : {}),
     ...(params.get("email") ? { email: params.get("email") } : {}),
     ...(params.get("photo") === "1" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1763700000?signature=fixture", avatar_version: 1763700000 }
       : params.get("photo") === "broken" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1?signature=fixture", avatar_version: 1 } : {}),
@@ -395,6 +455,12 @@ const commands: Record<string, (args: Args) => unknown> = {
   }),
   // Only the language is answered; every other account action (the Security page's "security"…) gets nothing, as before.
   account_call: ({ action, body }) => {
+    if (action === "retention" && retention) {
+      const change = (body ?? {}) as { days?: number | null; scope?: "audio" | "all" };
+      const days = change.days === undefined ? retention.days : change.days;
+      retention = { ...retention, days, scope: change.scope ?? retention.scope, effective_days: days === 0 ? null : days ?? retention.default_days };
+      return { ok: true, status: 200, data: retention, code: null, message: null, accepts: [], errorCodes: null, errors: null };
+    }
     if (action !== "language") return null;
     accountLanguage = String((body as { language?: string } | null)?.language ?? "en");
     return { ok: true, status: 200, data: { ...ACCOUNT, language: accountLanguage }, code: null, message: null, accepts: [], errorCodes: null, errors: null };
@@ -504,18 +570,19 @@ const commands: Record<string, (args: Args) => unknown> = {
       : [];
     return { data, next_page: null };
   },
-  // `&bin=1`: three recordings in Trash, one with no title, erased 48 hours after they were deleted.
+  // `&bin=1`: three recordings in Trash, one with no title, erased 7 days (the server's default) after they were deleted.
   bin_list: () => {
     if (params.get("bin") !== "1") return null;
     const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
-    const erase = (h: number) => new Date(Date.now() + (48 - h) * 3_600_000).toISOString();
+    const erase = (h: number) => new Date(Date.now() + (168 - h) * 3_600_000).toISOString();
     return { data: [
       { id: "b1", title: "Supplier call with Bilal", client: null, started_at: hoursAgo(30), duration_ms: 754_000, deleted_at: hoursAgo(2), erase_at: erase(2) },
       { id: "b2", title: "", client: null, started_at: hoursAgo(50), duration_ms: 65_000, deleted_at: hoursAgo(20), erase_at: erase(20) },
       { id: "b3", title: "Weekly sync (old)", client: null, started_at: hoursAgo(200), duration_ms: 2_520_000, deleted_at: hoursAgo(40), erase_at: erase(40) },
     ] };
   },
-  trash_keep_hours: () => 48,
+  // The server's Trash keeps 7 days (its default since RET-01, `trash.keep_hours` 168), as retention says.
+  trash_keep_hours: () => 168,
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
   client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
@@ -590,6 +657,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     { id: 1, event: "sign_in", label: "Signed in", summary: "Signed in", actor: "device", device: "Work laptop", at: new Date(Date.now() - 3_600_000).toISOString() },
     { id: 2, event: "two_factor_on", label: "Two-step on", summary: "Two-step sign-in turned on", actor: "web", device: null, at: new Date(Date.now() - 86_400_000).toISOString() },
   ] }),
+  retention_preview: ({ days, scope }: Args) => ({ days, scope, recordings: 17, bytes: 333_447_168, trash_days: 7 }),
   storage_info: () => ({ recordings_bytes: 812_000_000, recordings_count: 42, disk_free_bytes: 80_123_456_789, disk_total_bytes: 107_374_182_400, retention_days: 30 }),
   dictation_history: () => [{ at: new Date(Date.now() - 600_000).toISOString(), text: "Please send the signed proforma by Thursday, and copy Bilal on it." },
     { at: new Date(Date.now() - 3_600_000).toISOString(), text: "Meeting moved to 4 pm." }],
@@ -669,6 +737,69 @@ commands.app_status = (args) => (callFromNow
   const { emit } = await import("@tauri-apps/api/event");
   await emit("app:status", commands.app_status({}));
 };
+
+// STO-C: the person's storage (contract 2.0.0-al), `&storage=normal|near|urgent|full|unlimited`: the status and Settings ›
+// Storage say it (the banner shows from near up), Free up space previews 12 old recordings, 2 large imports and the Trash,
+// and at full two recordings wait on this computer ("&uploads=held" lists them in the Library). `&audiotrash=1`: the
+// opened recording's audio is in the Trash (Restore audio puts it back). `&storagedays=0`: the plan keeps nothing here
+// while full (the safety net off). `&addons=1`: the plan takes add-ons, +1 GB runs now and +5 GB starts next month
+// (Settings › Storage's Extra storage). Older servers (no `&storage`) say nothing.
+const storageScene = params.get("storage");
+if (storageScene) {
+  const GiB = 1024 ** 3;
+  const MiB = 1024 ** 2;
+  const used = { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
+  const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
+  const unlimitedHere = storageScene === "unlimited";
+  const addonsHere = params.get("addons") === "1";
+  const day = (months: number) => { const d = new Date(); d.setMonth(d.getMonth() + months, 1); return d.toISOString(); };
+  const running = { id: 1, name: "+1 GB", bytes: GiB, period: "month", starts_at: day(0), ends_at: day(1) };
+  const upcoming = { id: 2, name: "+5 GB", bytes: 5 * GiB, period: "month", starts_at: day(1), ends_at: day(2) };
+  // The plan's 2 GB, and the running add-on's 1 GB on top.
+  const total = 2 + (addonsHere ? 1 : 0);
+  const space = {
+    used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : total * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((total - used) * GiB)),
+    percent: unlimitedHere ? null : Math.round((used / total) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((total - used) * 1024) / 14),
+    bytes_per_hour: 14 * MiB,
+    breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
+    plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
+    bonus_bytes: 0, addon_bytes: addonsHere ? GiB : 0, addons_allowed: addonsHere, addons: addonsHere ? [running] : [], full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
+  };
+  const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };
+  const items = {
+    old_audio: { count: 12, bytes: Math.round(1.1 * GiB), frees_now: false, permanent: false },
+    large_imports: { count: 2, bytes: 300 * MiB, frees_now: false, permanent: false },
+    empty_trash: { count: 4, bytes: 30 * MiB, frees_now: true, permanent: true },
+  };
+  const statusBefore = commands.app_status;
+  // With `&keep=1` the storage says the person's own days (2.0.0-ao), following Keep recordings for; else none (older).
+  const spaceNow = () => (retention ? { ...space, retention_days: retention.effective_days } : space);
+  commands.app_status = (args) => ({ ...(statusBefore(args) as object), storage: spaceNow(), storageHeld: held });
+  commands.storage_space = () => spaceNow();
+  commands.storage_addons = () => (addonsHere ? { allowed: true, active: [running], upcoming: [upcoming] } : { allowed: false, active: [], upcoming: [] });
+  // The pill while recording says the storage from urgent up; `&pillblocked=1`: nothing records, and the core's
+  // "pill:blocked" (window.fixtureEmit) shows a call not recorded for full storage.
+  const stateBefore = commands.recording_state;
+  commands.recording_state = (args) => (params.get("pillblocked") === "1" ? { ...(stateBefore(args) as object), active: false }
+    : { ...(stateBefore(args) as object), storage: level === "urgent" || level === "full" ? level : null });
+  commands.storage_open_free_up = () => null;
+  commands.storage_free_up = (args) => ({ preview: (args.request as { preview: boolean }).preview, items, total: { count: 18, bytes: items.old_audio.bytes + items.large_imports.bytes + items.empty_trash.bytes }, storage: space });
+}
+if (params.get("uploads") === "held") {
+  const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  commands.upload_list = () => [
+    { id: "u-full1", sourceApp: "zoom", title: "Client onboarding call", startedAt: since, durationMs: 2_820_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: since },
+    { id: "u-full2", sourceApp: "whatsapp", title: null, startedAt: new Date(Date.now() - 3_600_000).toISOString(), durationMs: 540_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: new Date(Date.now() - 3_600_000).toISOString() },
+  ] satisfies UploadItem[];
+}
+if (params.get("audiotrash") === "1") {
+  const binned = (list: unknown) => (list as { id: string }[]).map((i) => (i.id === opened ? { ...i, audio_deleted_at: new Date(Date.now() - 86_400_000).toISOString() } : i));
+  const listBefore = commands.library_list;
+  const refreshBefore = commands.library_refresh;
+  commands.library_list = (args) => binned(listBefore(args));
+  commands.library_refresh = (args) => binned(refreshBefore(args));
+  commands.session_audio_restore = () => ({ ...(listBefore({}) as { id: string }[]).find((i) => i.id === opened), audio_deleted_at: null });
+}
 
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });

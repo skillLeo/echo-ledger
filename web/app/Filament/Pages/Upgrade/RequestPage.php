@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Upgrade;
 
+use App\Filament\Auth\EditProfile;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\UpgradeFlow;
 use App\Models\UpgradeRequest;
@@ -43,9 +44,16 @@ abstract class RequestPage extends Page
         return UpgradeRequest::query()->where('user_id', (int) auth()->id())->whereKey($id)->firstOrFail();
     }
 
+    /** The plan's name, or since STO-D a storage add-on's ("+5 GB storage"), in the console's language. */
     public function planName(): string
     {
-        return UpgradeFlow::planName($this->upgradeRequest()->plan);
+        return UpgradeFlow::requestName($this->upgradeRequest());
+    }
+
+    /** Where the request's pages go back to: Plan & billing, or Settings › Storage for a storage add-on. */
+    public function backUrl(): string
+    {
+        return $this->upgradeRequest()->isStorage() ? EditProfile::settingsUrl('storage') : EditProfile::settingsUrl('plan');
     }
 
     public function getHeading(): string
@@ -66,7 +74,7 @@ abstract class RequestPage extends Page
                 'pdf' => $pdf,
                 'thumb' => $pdf ? null : route('account.payment-proofs', ['proof' => $proof['id'], 'variant' => 'thumb']),
                 'full' => route('account.payment-proofs', ['proof' => $proof['id'], 'variant' => 'full']),
-                'size' => Formats::bytes((int) ($proof['bytes'] ?? 0)),
+                'size' => Formats::size((int) ($proof['bytes'] ?? 0)),
                 'sent' => ($proof['locked'] ?? false) === true,
             ];
         }

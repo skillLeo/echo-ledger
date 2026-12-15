@@ -9,6 +9,7 @@ import {
   deletedNotice,
   discardAllQuestion,
   discardQuestion,
+  heldDeleteQuestion,
   failedUploads,
   heldLine,
   heldUploads,
@@ -18,6 +19,7 @@ import {
   queueSource,
   uploadTitle,
   verifyingUploads,
+  storageFullUploads,
   waitingItems,
   waitingLine,
   waitingSummary,
@@ -27,6 +29,7 @@ import { NO_TARGET, type NoticeTarget, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { wordsIn, type Lang } from "../../i18n";
+import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
 
 /** The closed language chip's words (D-038): the language's short name, "Auto" when none is chosen. */
 function shortLanguage(value: LanguageChoice | undefined): string {
@@ -283,6 +286,12 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     if (done > 0) notify(bulkNotice("Discarded", done, lang), false, NO_TARGET);
   };
 
+  /** A recording kept here for full storage (STO-C): deleted from this computer after asking; nothing is on the server. */
+  const deleteHeld = async (item: UploadItem) => {
+    if (!(await confirmAction(heldDeleteQuestion(lang)))) return;
+    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Deleted"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+  };
+
   const cancelImport = async (item: UploadItem) => {
     if (await perform(item.id, () => api.uploadDiscard(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
@@ -291,11 +300,12 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   const verifying = verifyingUploads(uploads);
   const importing = importingUploads(uploads);
   const held = heldUploads(uploads);
+  const storageFull = storageFullUploads(uploads);
   return {
     /** Both lists have answered once: what the queue shows is known. */
     loaded: answered.pending && answered.uploads,
-    pending, uploads, failed, verifying, importing, held, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
-    keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, cancelImport,
+    pending, uploads, failed, verifying, importing, held, storageFull, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
+    keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, deleteHeld, cancelImport,
   };
 }
 
@@ -304,8 +314,10 @@ export type LibraryQueueState = ReturnType<typeof useLibraryQueue>;
 
 export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify; focus?: PendingFocus | null; onFocusHandled?: () => void }) {
   const q = useLibraryQueue(notify, "en");
-  const { pending, clients, busy, bulkBusy, learn, pendingLoads, reloadPending, failed, verifying, importing, held, keepAudio, keepAudioAll } = q;
+  const { pending, clients, busy, bulkBusy, learn, pendingLoads, reloadPending, failed, verifying, importing, held, storageFull, keepAudio, keepAudioAll } = q;
   const [open, setOpen] = useState(false);
+  // How long the plan keeps a recording here while the storage is full: a longer wait asks to free up space.
+  const storageDays = useKnownStorage()?.full_device_days ?? null;
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ id: string; seq: number } | null>(null);
@@ -380,7 +392,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
   };
   const setLanguage = q.setLanguage;
 
-  if (pending.length === 0 && failed.length === 0 && verifying.length === 0 && importing.length === 0 && held.length === 0) return null;
+  if (pending.length === 0 && failed.length === 0 && verifying.length === 0 && importing.length === 0 && held.length === 0 && storageFull.length === 0) return null;
 
   return (
     <div className="queue">
@@ -588,6 +600,29 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
           )}
         </section>
       ))}
+      {storageFull.length > 0 && (
+        <section className="queue-section" aria-label="On this computer only" data-testid="storage-full-uploads">
+          <div className="queue-head">
+            <HourglassIcon size={14} />
+            <h2 className="queue-label">On this computer only</h2>
+            <span className="queue-count">{storageFull.length}</span>
+          </div>
+          {storageFull.map((item) => (
+            <div key={item.id} role="group" aria-label={uploadTitle(item, "en")} className="queue-item" data-testid={`upload-${item.id}`}>
+              <div className="row">
+                <span className={`avatar desktop small app-${appKind(item.sourceApp)}`}><AppTileIcon app={item.sourceApp} size={18} /></span>
+                <div className="item-main">
+                  <div className="queue-title" dir="auto">{uploadTitle(item, "en")}</div>
+                  <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
+                  <div className="small queue-note">{heldRowLine(item.storageFullAt, item.storageFullDays ?? storageDays, "en")}</div>
+                </div>
+                <button type="button" className="btn compact" onClick={openFreeUp}>Free up space</button>
+                <button type="button" className="btn ghost compact" disabled={busy === item.id} onClick={() => void q.deleteHeld(item)}>Delete</button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       {verifying.map((item) => (
         <div key={item.id} className="queue-item verifying" data-testid={`upload-${item.id}`}>
           <div className="row">

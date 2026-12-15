@@ -71,12 +71,31 @@ describe('at rest', function () {
         }
     })->with([1024, 65535, 65536, 65537, 131072, 262144, 300001]);
 
-    it('produces different ciphertext for identical audio uploaded twice', function () {
+    it('produces different ciphertext for identical audio uploaded by two people', function () {
+        $bytes = Fixtures::audio(5000, ENC_MARKER);
+        $first = $this->uploadRecording($bytes);
+        [, $token] = $this->enroll();
+        $this->asToken($token);
+        $second = $this->uploadRecording($bytes);
+
+        expect(storedFile($second['recording']))->not->toBe(storedFile($first['recording']))
+            ->and(file_get_contents(storedFile($first['recording'])))->not->toBe(file_get_contents(storedFile($second['recording'])));
+    });
+
+    it('stores the same person\'s identical upload once, and both decrypt (STO-E)', function () {
         $bytes = Fixtures::audio(5000, ENC_MARKER);
         $first = $this->uploadRecording($bytes);
         $second = $this->uploadRecording($bytes);
 
-        expect(file_get_contents(storedFile($first['recording'])))->not->toBe(file_get_contents(storedFile($second['recording'])));
+        expect(storedFile($second['recording']))->toBe(storedFile($first['recording']));
+        foreach ([$first, $second] as $flow) {
+            $temp = app(ChunkedUploadService::class)->decryptToTemp(Recording::query()->findOrFail($flow['recording']));
+            try {
+                expect(file_get_contents($temp))->toBe($bytes);
+            } finally {
+                @unlink($temp);
+            }
+        }
     });
 
     it('keeps the plaintext assembly file and temp directory clean after a successful upload', function () {

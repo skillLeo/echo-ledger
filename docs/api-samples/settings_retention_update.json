@@ -1,0 +1,46 @@
+{
+    "days": 14,
+    "scope": "audio",
+    "effective_days": 14,
+    "default_days": 30,
+    "max_days": 30,
+    "never_allowed": false,
+    "options": [
+        {
+            "days": 7,
+            "available": true,
+            "lowest_plan": null
+        },
+        {
+            "days": 14,
+            "available": true,
+            "lowest_plan": null
+        },
+        {
+            "days": 30,
+            "available": true,
+            "lowest_plan": null
+        },
+        {
+            "days": 60,
+            "available": false,
+            "lowest_plan": null
+        },
+        {
+            "days": 90,
+            "available": false,
+            "lowest_plan": null
+        },
+        {
+            "days": 0,
+            "available": false,
+            "lowest_plan": null
+        }
+    ],
+    "custom": {
+        "min": 1,
+        "max": 30
+    },
+    "trash_days": 7,
+    "trash_hours": 168
+}

@@ -397,6 +397,45 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     background-color: var(--el-role-warning-default);
 }
 
+/* Settings' Storage row (STO-C): the drive, its name and its live line under it ("1.2 GB of 10 GB used · kept 30
+   days"), the line amber from the warning level and red when full, as the storage banners. */
+.v2-sb-subitem:has(.v2-sb-note) {
+    align-items: flex-start;
+    padding-block: var(--el-space-4);
+}
+
+.v2-sb-subitem:has(.v2-sb-note) > .v2-icon {
+    margin-block-start: var(--el-space-2);
+}
+
+.v2-sb-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* The line wraps rather than cut: in Urdu it takes two lines of the panel. */
+.v2-sb-note {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    font-weight: var(--el-text-body-weight);
+    line-height: var(--el-text-caption-line);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.v2-sb-note.is-warning {
+    color: var(--el-role-warning-default);
+}
+
+.v2-sb-note.is-danger {
+    color: var(--el-role-danger-default);
+}
+
 .v2-sb-foot {
     display: flex;
     flex-direction: column;

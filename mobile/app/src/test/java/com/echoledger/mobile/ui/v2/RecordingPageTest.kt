@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -165,12 +166,12 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         val rows = listOf(
             "Organise", "Rename…", "Move to project", "Labels", "Pin", "Keep forever",
-            "Transcript", "Transcribe again…", "Export", "Move to trash…"
+            "Transcript", "Transcribe again…", "Export", "Move to Trash…"
         )
         rows.forEach { compose.onAllNodesWithText(it).onFirst().assertExistsSafely(it) }
         // Delete is the last line of the menu.
         val tops = rows.associateWith { compose.onAllNodesWithText(it).fetchSemanticsNodes().last().boundsInRoot.top }
-        assertTrue(tops.toString(), tops.getValue("Move to trash…") >= tops.values.max())
+        assertTrue(tops.toString(), tops.getValue("Move to Trash…") >= tops.values.max())
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsSafely(what: String) =
@@ -1008,8 +1009,10 @@ class RecordingPageTest : ScreenTest() {
         press("Export")
         listOf(
             "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)",
-            "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)"
+            "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)", "For AI, with screens", "ZIP (.zip)", "PDF (.pdf)"
         ).forEach { compose.onNodeWithText(it).assertExists() }
+        // For AI, with screens (AIX-01) is the desktop's sub-menu: a group with its action id.
+        compose.onNode(hasTestTag("action:recording.exportForAi") and hasText("For AI, with screens")).assertExists()
         press("Word (.docx)")
         pumpUntil("export asked") { server.requestsTo("GET", "/api/transcripts/.+/export").isNotEmpty() }
         assertEquals("docx", server.requestsTo("GET", "/api/transcripts/.+/export").last().url.queryParameter("format"))
@@ -1018,9 +1021,16 @@ class RecordingPageTest : ScreenTest() {
         press("Meeting pack (ZIP)")
         pumpUntil("pack asked") { server.requestsTo("GET", "/api/sessions/.+/pack").isNotEmpty() }
         assertEquals("zip", server.requestsTo("GET", "/api/sessions/.+/pack").last().url.queryParameter("format"))
+        // For AI, with screens ▸ ZIP asks the server's one builder for its package.
+        openMenu()
+        press("Export")
+        press("ZIP (.zip)")
+        pumpUntil("export for AI asked") {
+            server.requestsTo("GET", "/api/transcripts/.+/export").any { it.url.queryParameter("format") == "ai_zip" }
+        }
         // Every format names the server's own one.
         assertEquals(
-            listOf("html", "docx", "txt", "md", "srt", "vtt", "json", "html", "html", "zip"),
+            listOf("html", "docx", "txt", "md", "srt", "vtt", "json", "html", "html", "zip", "ai_zip", "ai_pdf"),
             ExportFormat.entries.map { it.wire }
         )
     }
@@ -1042,11 +1052,11 @@ class RecordingPageTest : ScreenTest() {
             }
         }
         openMenu()
-        press("Move to trash…")
-        compose.onNodeWithText("Move this recording to trash?").assertExists()
+        press("Move to Trash…")
+        compose.onNodeWithText("Move this recording to Trash?").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/sessions/.+").isEmpty())
-        // The dialog's own Move to trash (the last one on screen) confirms.
-        val deletes = compose.onAllNodes(hasText("Move to trash") and hasClickAction())
+        // The dialog's own Move to Trash (the last one on screen) confirms.
+        val deletes = compose.onAllNodes(hasText("Move to Trash") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         pumpUntil("deleted") { server.requestsTo("DELETE", "/api/sessions/.+").isNotEmpty() }
         assertTrue("the page has gone", !open)
@@ -1378,8 +1388,8 @@ class RecordingPageTest : ScreenTest() {
         compose.waitForIdle()
         press("Run capture test")
         assertEquals(1, captureTests)
-        press("Move to trash…")
-        compose.onNodeWithText("Move this recording to trash?").assertExists()
+        press("Move to Trash…")
+        compose.onNodeWithText("Move this recording to Trash?").assertExists()
     }
 
     @Test

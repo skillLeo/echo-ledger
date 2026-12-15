@@ -10,6 +10,7 @@ use serde_json::json;
 use super::models::*;
 use super::pinning::build_http_client;
 use crate::error::{AppError, AppResult};
+use crate::storage::{FreeUp, FreeUpRequest, StorageAddons, StorageSpace};
 
 /// Ids per `POST` / `DELETE /api/sessions/opened` request (contract 2.0.0-y: 1 to 200).
 pub const OPENED_IDS_PER_REQUEST: usize = 200;
@@ -50,6 +51,17 @@ const AVATAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Where a provider's refusals are counted (`POST /api/v1/stt/refusals`, same auth and ability as `stt/token`).
 pub const STT_REFUSALS: &str = "v1/stt/refusals";
+
+/// The `code` of an error answer. `403 limit_reached` with `limit: storage_bytes` is what the server sends an app before
+/// 2.2.0 when the person's storage is full (contract 2.0.0-al): it is read as `storage_full`, so the recording is kept
+/// here and waits for room like a `507`, never shown as a failure with Retry.
+pub fn answer_code(body: &serde_json::Value) -> Option<String> {
+    let code = body.get("code").and_then(|c| c.as_str())?;
+    if code == "limit_reached" && body.get("limit").and_then(|l| l.as_str()) == Some("storage_bytes") {
+        return Some("storage_full".into());
+    }
+    Some(code.to_string())
+}
 
 /// A transcript the month's minutes can't cover (`budget_exceeded` with `minutes_needed` and `minutes_left`), in the
 /// person's words (pure).
@@ -134,7 +146,11 @@ impl ApiClient {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok());
         let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        let code = body.get("code").and_then(|c| c.as_str()).map(str::to_string);
+        let code = answer_code(&body);
+        // Full storage: what the refusal says of the storage, for the upload that got it (crate::storage).
+        if status == 507 || matches!(code.as_deref(), Some("storage_full" | "storage_limit_reached")) {
+            crate::storage::stash_refusal(crate::storage::refusal_from(&body));
+        }
         let minutes = |key: &str| body.get(key).and_then(serde_json::Value::as_u64);
         let message = if code.as_deref() == Some("feature_not_in_plan") {
             crate::plan::feature_text_with(body.get("feature").and_then(|f| f.as_str()), body.get("lowest_plan").and_then(|f| f.as_str()))
@@ -351,6 +367,10 @@ impl ApiClient {
         let resp = self.authed(self.http.post(self.url("upgrade-requests")))?.json(&body).send().await?;
         if resp.status().as_u16() == 409 {
             let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            // Since 2.0.0-ap: a plan change already waits to start; the server's sentence says to which plan and when.
+            if body.get("code").and_then(|c| c.as_str()) == Some("plan_change_waiting") {
+                return Err(AppError::msg(waiting_text(&body)));
+            }
             let pending = ["request", "upgrade_request", "data"].iter().find_map(|k| body.get(*k)).cloned().unwrap_or_else(|| body.clone());
             return match serde_json::from_value::<UpgradeRequest>(pending.clone()).ok().filter(|r| !r.id.is_empty()) {
                 Some(request) => Ok(request),
@@ -374,6 +394,86 @@ impl ApiClient {
             Err(e) if e.is_missing_route() => Err(AppError::msg("This server does not take upgrade requests yet.")),
             other => other,
         }
+    }
+
+    /// `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to `plan` would do; nothing changes. None from an
+    /// older server (the route is missing), which keeps the old flow.
+    pub async fn plan_change_preview(&self, plan: &str) -> AppResult<Option<PlanChangePreview>> {
+        if !crate::plan::is_plan_key(plan) {
+            return Err(AppError::msg("That plan is not one of the server's."));
+        }
+        let resp = self.authed(self.http.get(self.url("v1/plan-change")).query(&[("plan", plan)]))?.send().await?;
+        match Self::parse::<serde_json::Value>(resp).await {
+            Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
+            Err(e) if e.is_missing_route() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Asks for a plan, higher or lower (since 2.0.0-ap), with `confirm_retention` once the person ticked that older
+    /// recordings move to Trash. The refusals the window acts on come back as answers; the request already on its way
+    /// (`409 request_pending`) is the one made.
+    pub async fn request_plan_change(&self, plan: &str, confirm_retention: bool) -> AppResult<PlanChangeAnswer> {
+        let mut body = json!({ "plan": plan });
+        if confirm_retention {
+            body["confirm_retention"] = json!(true);
+        }
+        let resp = self.authed(self.http.post(self.url("upgrade-requests")))?.json(&body).send().await?;
+        let status = resp.status().as_u16();
+        if matches!(status, 403 | 409 | 422) {
+            let retry = Self::retry_after(&resp);
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let message = || body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
+            match (status, body.get("code").and_then(|c| c.as_str())) {
+                (403, Some("not_allowed")) => {
+                    return Ok(PlanChangeAnswer::NotAllowed { message: message().unwrap_or_else(|| crate::receipts::refusal_text(status, &body, retry)) })
+                }
+                (422, Some("needs_confirm")) => {
+                    let retention_days = body.get("retention_days").cloned().and_then(|r| serde_json::from_value(r).ok());
+                    return Ok(PlanChangeAnswer::NeedsConfirm { message: message().unwrap_or_default(), retention_days });
+                }
+                (409, Some("plan_change_waiting")) => {
+                    let text = |key: &str| body.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+                    return Ok(PlanChangeAnswer::Waiting { plan: text("plan"), starts_at: text("starts_at"), message: waiting_text(&body) });
+                }
+                (409, _) => {
+                    let pending = ["request", "upgrade_request", "data"].iter().find_map(|k| body.get(*k)).cloned().unwrap_or_else(|| body.clone());
+                    return match serde_json::from_value::<UpgradeRequest>(pending.clone()).ok().filter(|r| !r.id.is_empty()) {
+                        Some(request) => Ok(PlanChangeAnswer::Made { request: Box::new(request) }),
+                        None => Err(AppError::msg(teammate_request_text(&pending))),
+                    };
+                }
+                _ => return Err(AppError::msg(crate::receipts::refusal_text(status, &body, retry))),
+            }
+        }
+        match Self::parse::<UpgradeRequest>(resp).await {
+            Ok(request) => Ok(PlanChangeAnswer::Made { request: Box::new(request) }),
+            Err(e) if e.is_missing_route() => Err(AppError::msg("This server does not take upgrade requests yet.")),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `POST /api/v1/plan-change/cancel` (since 2.0.0-ap): cancels the plan change waiting to start in this workspace.
+    pub async fn cancel_plan_change(&self) -> AppResult<PlanCancelAnswer> {
+        let resp = self.authed(self.http.post(self.url("v1/plan-change/cancel")))?.send().await?;
+        let status = resp.status().as_u16();
+        if matches!(status, 403 | 404 | 405 | 409) {
+            let retry = Self::retry_after(&resp);
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let code = body.get("code").and_then(|c| c.as_str());
+            return match (status, code) {
+                (403, Some("not_allowed")) => Ok(PlanCancelAnswer::NotAllowed {
+                    message: body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()).map(str::to_string)
+                        .unwrap_or_else(|| crate::receipts::refusal_text(status, &body, retry)),
+                }),
+                (404 | 405, _) => Ok(PlanCancelAnswer::NoneWaiting),
+                (409, Some("plan_change_started")) => Ok(PlanCancelAnswer::Started),
+                _ => Err(AppError::msg(crate::receipts::refusal_text(status, &body, retry))),
+            };
+        }
+        let body: serde_json::Value = Self::parse(resp).await?;
+        let request: UpgradeRequest = serde_json::from_value(body.get("data").cloned().unwrap_or(body))?;
+        Ok(PlanCancelAnswer::Cancelled { request: Box::new(request) })
     }
 
     /// The `Retry-After` header in whole seconds.
@@ -1508,7 +1608,7 @@ impl ApiClient {
         let resp = self.authed(self.http.delete(self.url(&format!("devices/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
     }
-    /// `GET /api/bin` (since v1.1): recordings deleted in the last 48 hours.
+    /// `GET /api/bin` (since v1.1): recordings deleted within the server's Trash hours.
     pub async fn bin(&self) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url("bin")))?.send().await?;
         Self::parse(resp).await
@@ -1520,15 +1620,59 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours.
+    /// `DELETE /api/bin/{id}` (since v1.1): erase now instead of after the server's Trash hours.
     pub async fn erase_from_bin(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("bin/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
     }
 
+    /// `GET /api/v1/storage` (since 2.0.0-al): the person's storage, its level and what uses it. None from an older
+    /// server (the route is missing), which shows nothing new.
+    pub async fn storage_space(&self) -> AppResult<Option<StorageSpace>> {
+        let resp = self.authed(self.http.get(self.url("v1/storage")))?.send().await?;
+        match Self::parse::<serde_json::Value>(resp).await {
+            Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
+            Err(e) if e.is_missing_route() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `GET /api/v1/storage/addons` (since 2.0.0-an): the add-ons counting now and the renewals that start later; none
+    /// from an older server.
+    pub async fn storage_addons(&self) -> AppResult<Option<StorageAddons>> {
+        let resp = self.authed(self.http.get(self.url("v1/storage/addons")))?.send().await?;
+        match Self::parse::<serde_json::Value>(resp).await {
+            Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
+            Err(e) if e.is_missing_route() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `POST /api/v1/storage/free-up` (since 2.0.0-al): what each choice frees (`preview`), or frees it.
+    pub async fn free_up(&self, request: &FreeUpRequest) -> AppResult<FreeUp> {
+        let resp = self.authed(self.http.post(self.url("v1/storage/free-up")))?.json(request).send().await?;
+        let body: serde_json::Value = Self::parse(resp).await?;
+        Ok(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)
+    }
+
+    /// `POST /api/sessions/{id}/audio/restore` (since 2.0.0-al): the recording's audio back from the Trash. The session
+    /// (as in the library) and the new storage; `409 audio_gone` once the Trash let go of it.
+    pub async fn restore_audio(&self, id: &str) -> AppResult<(serde_json::Value, Option<StorageSpace>)> {
+        let resp = self.authed(self.http.post(self.url(&format!("sessions/{id}/audio/restore"))))?.send().await?;
+        let body: serde_json::Value = Self::parse(resp).await?;
+        let storage = body.get("storage").cloned().and_then(|s| serde_json::from_value(s).ok());
+        Ok((body.get("data").cloned().unwrap_or(serde_json::Value::Null), storage))
+    }
+
     /// `GET /api/storage` (since v1.1): the storage meter and the retention in days.
     pub async fn storage(&self) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url("storage")))?.send().await?;
+        Self::parse(resp).await
+    }
+    /// `GET /api/settings/retention/preview?days=&scope=` (2.0.0-am): what that choice would move to Trash at the next run.
+    pub async fn retention_preview(&self, days: u32, scope: &str) -> AppResult<crate::net::models::RetentionPreview> {
+        let request = self.http.get(self.url("settings/retention/preview")).query(&[("days", days.to_string()), ("scope", scope.to_string())]);
+        let resp = self.authed(request)?.send().await?;
         Self::parse(resp).await
     }
     /// `GET /api/activity?limit=` (since v1.1): the activity centre, newest first.
@@ -1716,7 +1860,12 @@ impl ApiClient {
             ("trigger", screen.trigger.clone()),
             ("sha256", screen.sha256.clone()),
         ];
-        let mut body = screen.ocr_text.as_deref().map(|text| multipart_text(&boundary, "ocr_text", text)).unwrap_or_default();
+        let mut body = Vec::new();
+        for (name, text) in [("ocr_text", &screen.ocr_text), ("app", &screen.app), ("window_title", &screen.window_title)] {
+            if let Some(text) = text.as_deref() {
+                body.extend(multipart_text(&boundary, name, text));
+            }
+        }
         body.extend(multipart_form(&boundary, &fields, "image", "screen.webp", "image/webp", image));
         let resp = self
             .authed(self.http.post(self.url(&format!("sessions/{session_id}/screens"))))?
@@ -1767,6 +1916,99 @@ impl ApiClient {
         Ok((bytes, filename_from_disposition(&disposition).unwrap_or_else(|| format!("meeting-pack.{format}"))))
     }
 
+    /// Export ▸ For AI, with screens (since 2.1, AIX-01, docs/API.md "For AI, with screens"):
+    /// `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf`. A small recording answers with the file; a large one is
+    /// made on the server's queue (`202`), asked after every 2 s for up to 15 minutes, then fetched from its signed link.
+    pub async fn export_for_ai(&self, id: &str, format: &str) -> AppResult<AiExportReady> {
+        self.export_for_ai_paced(id, format, AI_EXPORT_POLL, AI_EXPORT_WAIT).await
+    }
+
+    /// [`Self::export_for_ai`] with its own pace (the tests ask quicker).
+    pub async fn export_for_ai_paced(&self, id: &str, format: &str, poll: std::time::Duration, max_wait: std::time::Duration) -> AppResult<AiExportReady> {
+        if !AI_EXPORT_FORMATS.contains(&format) {
+            return Err(AppError::msg("That export format is not available."));
+        }
+        let fallback = ai_export_fallback_name(format);
+        // A package with many screens takes longer than the client's usual 120 s.
+        let resp = self
+            .authed(self.http.get(self.url(&format!("transcripts/{id}/export"))).query(&[("format", format)]))?
+            .timeout(std::time::Duration::from_secs(600))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(Self::error(resp).await);
+        }
+        if resp.status() != reqwest::StatusCode::ACCEPTED {
+            let disposition = resp.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            let filename = filename_from_disposition(&disposition).unwrap_or(fallback);
+            return Ok(AiExportReady { file: AiExportFile::Body(resp), filename });
+        }
+        let mut export: AiExport = Self::parse(resp).await?;
+        let started = std::time::Instant::now();
+        loop {
+            match ai_export_step(&self.base, &export) {
+                AiExportStep::Ready(url) => {
+                    let filename = export.filename.filter(|n| !n.trim().is_empty()).unwrap_or(fallback);
+                    return Ok(AiExportReady { file: AiExportFile::Link(url), filename });
+                }
+                AiExportStep::Failed(message) => return Err(AppError::msg(message)),
+                AiExportStep::Wait if started.elapsed() >= max_wait => {
+                    return Err(AppError::msg("The export for AI is taking too long. Try again in a few minutes."));
+                }
+                AiExportStep::Wait => {}
+            }
+            tokio::time::sleep(poll).await;
+            export = self.ai_export_status(&export.id).await?;
+        }
+    }
+
+    /// [`Self::export_for_ai`] and the file saved complete in `dir` under a name of its own: done before the save
+    /// dialog opens, so no answer is held open while the person picks a place ([`keep_where_chosen`]).
+    pub async fn download_ai_export(&self, id: &str, format: &str, dir: &std::path::Path) -> AppResult<AiExportDownloaded> {
+        self.download_ai_export_paced(id, format, dir, AI_EXPORT_POLL, AI_EXPORT_WAIT).await
+    }
+
+    /// [`Self::download_ai_export`] with its own pace (the tests ask quicker).
+    pub async fn download_ai_export_paced(
+        &self,
+        id: &str,
+        format: &str,
+        dir: &std::path::Path,
+        poll: std::time::Duration,
+        max_wait: std::time::Duration,
+    ) -> AppResult<AiExportDownloaded> {
+        let ready = self.export_for_ai_paced(id, format, poll, max_wait).await?;
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("ai-export-{}.download", uuid::Uuid::new_v4().simple()));
+        self.save_ai_export(ready.file, &path).await?;
+        Ok(AiExportDownloaded { path, filename: ready.filename })
+    }
+
+    /// `GET /api/ai-exports/{id}` (since 2.1): `making`, `ready` (with its link) or `failed`.
+    pub async fn ai_export_status(&self, id: &str) -> AppResult<AiExport> {
+        let resp = self.authed(self.http.get(self.url(&format!("ai-exports/{id}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// Writes an export for AI into `path`: the answer's body, or the file behind its signed link (no bearer; the link
+    /// was checked to be this server's). The file appears only once it is complete.
+    pub async fn save_ai_export(&self, file: AiExportFile, path: &std::path::Path) -> AppResult<u64> {
+        let resp = match file {
+            AiExportFile::Body(resp) => resp,
+            AiExportFile::Link(url) => {
+                if !crate::account::export_link_ok(&self.base, &url) {
+                    return Err(AppError::msg("The server sent an export link of another site."));
+                }
+                let resp = self.http.get(&url).timeout(std::time::Duration::from_secs(1800)).send().await?;
+                if !resp.status().is_success() {
+                    return Err(Self::error(resp).await);
+                }
+                resp
+            }
+        };
+        stream_to_file(resp, path).await
+    }
+
     /// A screen's signed `image_url` or `thumb_url` (no bearer), fetched through the pinned client so the picture never
     /// comes from anywhere but this server. Images only, at most 4 MB.
     pub async fn screen_image(&self, url: &str) -> AppResult<(Vec<u8>, String)> {
@@ -1791,8 +2033,6 @@ impl ApiClient {
     /// Streams a recording's signed `playback_url` (no bearer) into `path`. The file appears only once it is complete,
     /// so a cut-off download leaves nothing half-written behind.
     pub async fn download_audio(&self, url: &str, path: &std::path::Path) -> AppResult<u64> {
-        use futures_util::StreamExt;
-        use std::io::Write;
         if !(url.starts_with("https://") || super::pinning::is_local_dev(url)) {
             return Err(AppError::msg("The server sent an audio link that is not secure."));
         }
@@ -1801,32 +2041,131 @@ impl ApiClient {
         if !resp.status().is_success() {
             return Err(Self::error(resp).await);
         }
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let part = path.with_file_name(format!("{name}.part"));
-        let written = async {
-            let mut file = std::fs::File::create(&part)?;
-            let mut size = 0u64;
-            let mut body = resp.bytes_stream();
-            while let Some(chunk) = body.next().await {
-                let chunk = chunk?;
-                file.write_all(&chunk)?;
-                size += chunk.len() as u64;
-            }
-            file.sync_all()?;
-            AppResult::Ok(size)
+        stream_to_file(resp, path).await
+    }
+}
+
+/// Streams an answer's body into `path` through `<name>.part`, renamed once complete, so a cut-off download leaves
+/// nothing half-written behind.
+async fn stream_to_file(resp: reqwest::Response, path: &std::path::Path) -> AppResult<u64> {
+    use futures_util::StreamExt;
+    use std::io::Write;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let part = path.with_file_name(format!("{name}.part"));
+    let written = async {
+        let mut file = std::fs::File::create(&part)?;
+        let mut size = 0u64;
+        let mut body = resp.bytes_stream();
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk?;
+            file.write_all(&chunk)?;
+            size += chunk.len() as u64;
         }
-        .await;
-        match written {
-            Ok(size) => {
-                std::fs::rename(&part, path)?;
-                Ok(size)
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e)
-            }
+        file.sync_all()?;
+        AppResult::Ok(size)
+    }
+    .await;
+    match written {
+        Ok(size) => {
+            std::fs::rename(&part, path)?;
+            Ok(size)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
         }
     }
+}
+
+/// The formats of Export ▸ For AI, with screens (since 2.1, AIX-01).
+pub const AI_EXPORT_FORMATS: [&str; 2] = ["ai_zip", "ai_pdf"];
+/// How often a queued export for AI is asked after.
+pub const AI_EXPORT_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long the app waits for one before it gives up.
+pub const AI_EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// An export for AI, ready to be saved: the answer that carries it, or the signed link of one the queue made.
+pub enum AiExportFile {
+    Body(reqwest::Response),
+    Link(String),
+}
+
+/// An export for AI and the name the server gives it.
+pub struct AiExportReady {
+    pub file: AiExportFile,
+    pub filename: String,
+}
+
+/// An export for AI downloaded complete into a temporary file, and the name the server gives it.
+pub struct AiExportDownloaded {
+    pub path: std::path::PathBuf,
+    pub filename: String,
+}
+
+/// Asks where to keep the finished download `downloaded` (`ask`: the save dialog) and moves it there; on cancel it is
+/// deleted. Returns where it went. The download is over before `ask` runs, so the dialog never holds a request open.
+pub async fn keep_where_chosen<F, Fut>(downloaded: &std::path::Path, ask: F) -> AppResult<Option<std::path::PathBuf>>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Option<std::path::PathBuf>>,
+{
+    let Some(target) = ask().await else {
+        let _ = std::fs::remove_file(downloaded);
+        return Ok(None);
+    };
+    let moved = move_file(downloaded, &target);
+    if moved.is_err() {
+        let _ = std::fs::remove_file(downloaded);
+    }
+    moved.map(|()| Some(target))
+}
+
+/// Moves `from` to `to`: a rename, else (another disk) a copy through `<name>.part`, so `to` appears only complete.
+fn move_file(from: &std::path::Path, to: &std::path::Path) -> AppResult<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let part = to.with_file_name(format!("{name}.part"));
+    let copied = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    copied?;
+    std::fs::remove_file(from)?;
+    Ok(())
+}
+
+/// What a queued export for AI says to do next (pure).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AiExportStep {
+    /// Still being made: ask again.
+    Wait,
+    /// Ready at this link of the server.
+    Ready(String),
+    /// It failed, or its link is not the server's: the sentence to show.
+    Failed(String),
+}
+
+/// The next step for `export` of the server at `base` (pure). A ready export's link must be an https (or local
+/// development) page of the same server, since it is fetched without the token's protection of the API routes.
+pub fn ai_export_step(base: &str, export: &AiExport) -> AiExportStep {
+    match export.status.as_str() {
+        "ready" => match export.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+            Some(url) if crate::account::export_link_ok(base, url) => AiExportStep::Ready(url.to_string()),
+            Some(_) => AiExportStep::Failed("The server sent an export link of another site.".to_string()),
+            None => AiExportStep::Failed("The server said the export is ready but sent no link. Try again.".to_string()),
+        },
+        "failed" => AiExportStep::Failed(
+            export.error.as_deref().map(str::trim).filter(|e| !e.is_empty()).unwrap_or("The export for AI could not be made. Try again.").to_string(),
+        ),
+        _ => AiExportStep::Wait,
+    }
+}
+
+/// The name an export for AI is saved under when the server gives none (pure).
+pub fn ai_export_fallback_name(format: &str) -> String {
+    if format == "ai_pdf" { "transcript (for AI).pdf".to_string() } else { "transcript (for AI).zip".to_string() }
 }
 
 /// Runs `call` with the selected client and, when the server answers `404 client_not_found` (the client was
@@ -1959,6 +2298,17 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// A teammate's open request in the same workspace (`409 request_pending` with only its plan, stage and owner).
+/// `409 plan_change_waiting` in words: the server's sentence, else one made from the plan.
+pub fn waiting_text(body: &serde_json::Value) -> String {
+    if let Some(message) = body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()) {
+        return message.to_string();
+    }
+    match body.get("plan").and_then(|p| p.as_str()).map(str::trim).filter(|p| !p.is_empty()) {
+        Some(plan) => format!("A change to {plan} is already set. To change that, write to us."),
+        None => "A plan change is already set. To change that, write to us.".to_string(),
+    }
+}
+
 pub fn teammate_request_text(body: &serde_json::Value) -> String {
     let owner = body.get("owner_name").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
     let plan = body.get("plan_name").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());

@@ -86,7 +86,9 @@ class NewSheetShotsTest : ScreenTest() {
         runBlocking {
             app.graph.library.refresh()
             // The Record hint already seen (each variant is drawn as the app opened again); theRecordHint shows it.
-            app.graph.settings.update { it.copy(setupCardHidden = true, recordHintDone = true, plan = it.plan.copy(liveTranslate = true)) }
+            app.graph.settings.update {
+                it.copy(setupCardHidden = true, recordHintDone = true, avatarTipDone = true, plan = it.plan.copy(liveTranslate = true))
+            }
         }
     }
 

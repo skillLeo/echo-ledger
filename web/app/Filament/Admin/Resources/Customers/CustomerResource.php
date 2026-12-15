@@ -20,6 +20,7 @@ use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
 use App\Services\Usage\UsagePeriod;
+use App\Support\Formats;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -40,7 +41,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Number;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use UnitEnum;
 
@@ -167,7 +167,7 @@ class CustomerResource extends Resource
                 TextColumn::make('plan_used')->label('Of plan')
                     ->state(fn (User $record): string => ($p = $customers->month($record)['plan_percent']) === null ? 'No limit' : rtrim(rtrim(number_format($p, 1), '0'), '.').'%'),
                 TextColumn::make('storage_used')->label('Storage')->sortable()
-                    ->formatStateUsing(fn ($state): string => Number::fileSize((int) $state, precision: 1)),
+                    ->formatStateUsing(fn ($state): string => Formats::size((int) $state)),
                 TextColumn::make('last_active_at')->label('Last active')->since()->sortable()->placeholder('Never'),
                 TextColumn::make('created_at')->label('Signed up')->date()->sortable(),
             ])
@@ -199,7 +199,8 @@ class CustomerResource extends Resource
                 BulkActionGroup::make([
                     BulkAction::make('changePlan')->label('Change plan')->icon(Heroicon::OutlinedArrowsRightLeft)
                         ->authorize(fn (): bool => StaffAccess::can('customers.manage'))
-                        ->modalDescription('Each person\'s own workspace goes on the plan at once. With an end date it goes back to the default plan then.')
+                        ->modalDescription('Each person\'s own workspace goes on the plan at once. With an end date it goes back to the default plan then. '
+                            .'A plan change waiting to start there moves to the new end on the same plan, or is cancelled on another plan or with no end date (the customer is told).')
                         ->schema([
                             Select::make('plan_id')->label('Plan')->required()->options(fn (): array => Plan::query()->orderBy('sort_order')->pluck('name', 'id')->all()),
                             DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),

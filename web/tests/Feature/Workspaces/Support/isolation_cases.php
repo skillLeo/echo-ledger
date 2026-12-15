@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\AiExport;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
@@ -23,6 +24,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
 use App\Services\ShareLinks;
@@ -109,6 +111,7 @@ const ISO_WEB_BYPASS = [
     'account.email.restore' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.email.restore.store' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.export.download' => 'signed, expiring link of one person\'s own data export',
+    'ai-exports.download' => 'signed, expiring link of one person\'s own For AI export (since 2.1)',
     'legal.terms' => 'public legal page: no workspace data',
     'sign-up' => 'a redirect to the sign-up or sign-in page, before any workspace',
     'legal.privacy' => 'public legal page: no workspace data',
@@ -171,6 +174,10 @@ function isoWorld(bool $sameWorkspace = false): array
     $upgrade = UpgradeRequest::query()->create(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'pro', 'status' => UpgradeRequest::PENDING]);
     $proof = UpgradeRequestProof::query()->create(['upgrade_request_id' => $upgrade->id, 'user_id' => $bob->id, 'kind' => 'image', 'mime' => 'image/webp', 'name' => 'BOB-SECRET-RECEIPT.png',
         'bytes' => 1, 'sha256' => str_repeat('c', 64), 'path' => 'payment-proofs/bob.elr', 'thumb_path' => 'payment-proofs/bob-thumb.elr']);
+    // Since 2.0.0-ap: a plan change approved to start in Bob's own workspace next month (in a shared workspace a
+    // change belongs to the workspace, its owner's to see and cancel, so there is none).
+    $bobWaiting = $sameWorkspace ? null : UpgradeRequest::query()->forceCreate(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'free', 'approved_plan' => 'free',
+        'status' => UpgradeRequest::APPROVED, 'direction' => UpgradeRequest::LOWER, 'starts_at' => now()->addMonth(), 'decided_at' => now()]);
     // Since v1.8: a call Bob's phone saw but did not record.
     $missed = MissedRecording::query()->create(['user_id' => $bob->id, 'device_id' => $device->id, 'workspace_id' => $device->workspace_id, 'client_ref' => '7d1e0c2a-5b3f-4e8d-9a61-0f2b4c6d8e10',
         'platform' => 'android', 'source_app' => 'whatsapp', 'call_started_at' => now()->subHour(), 'call_duration_s' => 60, 'reason' => 'permission']);
@@ -196,15 +203,19 @@ function isoWorld(bool $sameWorkspace = false): array
     // Since 2.0.0-x: an offer Bob turned down, naming the same person.
     CallDeclinedOffer::query()->create(['user_id' => $bob->id, 'kind' => 'contact', 'number' => '+923009990001', 'name' => 'BOB-SECRET-CLIENT declined',
         'match_key' => '+923009990001', 'declined_at' => now()]);
+    // Since 2.1 (AIX-01): a For AI export of Bob's recording, made on the queue.
+    $aiExport = AiExport::query()->create(['user_id' => $bob->id, 'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id,
+        'transcript_id' => $transcript->id, 'format' => 'ai_zip', 'status' => 'ready', 'filename' => 'BOB-SECRET-TITLE (for AI).zip',
+        'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
 function isoIds(array $b): array
 {
-    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
+    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
 }
 
 /**
@@ -388,6 +399,10 @@ function isoApiCases(array $b): array
         'api.transcripts.show' => ['GET', "/api/transcripts/{$t}", [], 404],
         'api.transcripts.revisions' => ['GET', "/api/transcripts/{$t}/revisions", [], 404],
         'api.transcripts.export' => ['GET', "/api/transcripts/{$t}/export?format=txt", [], 404],
+        // Since 2.1 (AIX-01): For AI, with screens, and a For AI export of Bob's made on the queue.
+        'api.transcripts.export.ai_zip' => ['GET', "/api/transcripts/{$t}/export?format=ai_zip", [], 404],
+        'api.transcripts.export.ai_pdf' => ['GET', "/api/transcripts/{$t}/export?format=ai_pdf", [], 404],
+        'api.ai-exports.show' => ['GET', "/api/ai-exports/{$b['aiExport']->id}", [], 404],
         'api.transcripts.views' => ['GET', "/api/transcripts/{$t}/views", [], 404],
         'api.transcripts.views.make' => ['POST', "/api/transcripts/{$t}/views", [], 404],
         'api.sessions.shares' => ['GET', "/api/sessions/{$s}/shares", [], 404],
@@ -408,6 +423,10 @@ function isoApiCases(array $b): array
         'api.account.ui' => ['PUT', '/api/account/ui', ['classic' => true], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('ui_classic') === true],
         // Since 2.0.0-g: the calling person's own design switch.
         'api.account.ui.show' => ['GET', '/api/account/ui', [], 'list'],
+        // Since 2.0.0-am (STO-A): the calling person's own retention; the preview counts only their own recordings.
+        'api.settings.retention' => ['GET', '/api/settings/retention', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === null],
+        'api.settings.retention.preview' => ['GET', '/api/settings/retention/preview?days=1&scope=all', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings') === 0],
+        'api.settings.retention.update' => ['PUT', '/api/settings/retention', ['days' => 7], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === 7],
         // Since 2.0.0-w: call rules are the calling person's own, account-wide. Bob's rule is never listed, changed or
         // removed; a rule for the same number is the caller's own new one.
         'api.call-rules' => ['GET', '/api/call-rules', [], 'list'],
@@ -423,6 +442,9 @@ function isoApiCases(array $b): array
         'api.call-rules.declined.forget' => ['DELETE', '/api/call-rules/declined', [], fn (TestResponse $r): bool => $r->status() === 204],
         // Entitlements (v1.6): only the device's own person in its own workspace, never B's numbers or names.
         'api.me.entitlements' => ['GET', '/api/me/entitlements', [], 'list'],
+        // Since 2.0.0-ap: a plan change's preview counts only the device's own person and its workspace.
+        'api.v1.plan-change' => ['GET', '/api/v1/plan-change?plan=pro', [], fn (TestResponse $r): bool => $r->status() === 200
+            && $r->json('data.storage.used_bytes') === app(StorageMeter::class)->count($b['alice']->id)['total'] && $r->json('data.waiting') === null],
         // A person's own key: only ever their own (no id in the request); a wrong key says so and changes nothing of B.
         'api.me.transcription-key.put' => ['PUT', '/api/me/transcription-key', ['provider' => 'groq', 'key' => 'short'],
             fn (TestResponse $r): bool => $r->status() === 422 && $r->json('code') === 'invalid_key'],
@@ -438,6 +460,15 @@ function isoApiCases(array $b): array
         'api.upgrade-requests.proofs.destroy' => ['DELETE', "/api/upgrade-requests/{$b['upgrade']->id}/proofs/{$b['proof']->id}", [], 404],
         'api.upgrade-requests.paid' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/paid", ['payment_reference' => 'HIJACK'], 404],
         'api.upgrade-requests.cancel' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/cancel", [], 404],
+        // Since 2.0.0-ap: only the device's own workspace's waiting change; B's requests stay as they are.
+        'api.v1.plan-change.cancel' => ['POST', '/api/v1/plan-change/cancel', [], fn (TestResponse $r): bool => $r->status() === 404
+            && $r->json('code') === 'not_found' && unscoped(fn (): bool => UpgradeRequest::query()->whereKey($b['upgrade']->id)->value('status') === UpgradeRequest::PENDING
+                && ($b['bobWaiting'] === null || UpgradeRequests::waitsToStart(UpgradeRequest::query()->findOrFail($b['bobWaiting']->id))))],
+        // Since STO-D: the storage add-ons list shows A's own requests only (none), and asking never makes one for B.
+        'api.v1.storage.addons' => ['GET', '/api/v1/storage/addons', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data.request') === null],
+        'api.v1.storage.addon-requests.store' => ['POST', '/api/v1/storage/addon-requests', ['addon_id' => 999999, 'user_id' => $b['bob']->id],
+            fn (TestResponse $r): bool => in_array($r->status(), [403, 404], true)
+                && unscoped(fn (): bool => UpgradeRequest::query()->where('kind', UpgradeRequest::KIND_STORAGE)->doesntExist())],
         'api.account.destroy' => ['DELETE', '/api/account', [], fn (TestResponse $r): bool => $r->status() === 422 && $r->json('code') === 'validation_failed'],
         'api.account.export' => ['POST', '/api/account/export', [], fn (TestResponse $r): bool => $r->status() === 202],
         'api.account.export.show' => ['GET', '/api/account/export/'.ISO_MISSING_EXPORT, [], 404],

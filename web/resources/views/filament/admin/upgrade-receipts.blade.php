@@ -10,12 +10,12 @@
 <div class="flex flex-wrap items-center gap-2 px-3 py-2">
     @forelse ($kept as $proof)
         @php
-            $label = ($proof->locked_at !== null ? 'Sent' : 'Not sent yet').' · '.$proof->name.' · '.\Illuminate\Support\Number::fileSize($proof->bytes);
+            $label = ($proof->locked_at !== null ? 'Sent' : 'Not sent yet').' · '.$proof->name.' · '.\App\Support\Formats::size($proof->bytes);
         @endphp
         @if ($proof->kind === \App\Models\UpgradeRequestProof::PDF)
             <a href="{{ $url($proof, 'full') }}" download title="{{ $label }}"
                class="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5 @if ($proof->locked_at === null) opacity-60 @endif">
-                PDF · {{ \Illuminate\Support\Number::fileSize($proof->bytes) }} · Download PDF
+                PDF · {{ \App\Support\Formats::size($proof->bytes) }} · Download PDF
             </a>
         @else
             <a href="{{ $url($proof, 'full') }}" target="_blank" rel="noopener noreferrer" title="{{ $label }}">

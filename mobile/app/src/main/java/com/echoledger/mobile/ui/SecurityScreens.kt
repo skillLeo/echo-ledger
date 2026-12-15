@@ -132,17 +132,8 @@ fun SecuritySection(
     }
 }
 
-/** "1.5 GB" style sizes. */
-fun fileSize(bytes: Long): String {
-    val units = listOf("B", "KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unit = 0
-    while (value >= 1024 && unit < units.lastIndex) {
-        value /= 1024
-        unit++
-    }
-    return if (unit == 0) "$bytes B" else String.format(java.util.Locale.ROOT, "%.1f %s", value, units[unit])
-}
+/** "1.5 GB" style sizes, as every size in the apps ([com.echoledger.mobile.core.StorageRules.size]). */
+fun fileSize(bytes: Long): String = com.echoledger.mobile.core.StorageRules.size(bytes)
 
 /**
  * Settings → Storage and retention (B17): this person's recordings, the plan's storage meter and how long recordings
@@ -193,9 +184,18 @@ fun StorageSection(
                         fontSize = 12.sp
                     )
                 }
+                // retention_days 0: never deleted (STO-A), in the words the storage page uses.
+                val kept = if (current.retentionDays <= 0) {
+                    androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_sto_saved_never)
+                } else {
+                    "Recordings are deleted after ${current.retentionDays} days unless kept."
+                }
+                val restorable = androidx.compose.ui.res.stringResource(
+                    com.echoledger.mobile.R.string.v2_priv_storage_restore,
+                    com.echoledger.mobile.ui.v2.library.keepWords(androidx.compose.ui.platform.LocalContext.current.resources, keepHours)
+                )
                 Text(
-                    "Recordings are deleted after ${current.retentionDays} days unless kept. Deleted recordings can be restored " +
-                        "for $keepHours hours.",
+                    "$kept $restorable",
                     color = Brand.Muted,
                     fontSize = 12.sp
                 )

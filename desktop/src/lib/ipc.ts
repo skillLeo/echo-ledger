@@ -48,7 +48,8 @@ export type CaptionSize = "small" | "medium" | "large";
 export type CaptionWidth = "narrow" | "normal" | "wide";
 /** `reopen`: Screen Recording allowed in System Settings while EchoLedger ran, used once it is quit and reopened. */
 export type PermissionState = "allowed" | "denied" | "unknown" | "reopen";
-export type UploadState = "queued" | "uploading" | "verifying" | "failed";
+/** `storage_full` (STO-C): the account's storage was full, so the recording waits on this computer and goes once there is room. */
+export type UploadState = "queued" | "uploading" | "verifying" | "failed" | "storage_full";
 
 export interface RecordingInfo {
   clientRef: string;
@@ -102,6 +103,10 @@ export interface AppStatus {
   afterCallNotice?: string | null;
   /** Said once after the v2.0 update: the main window now shows in screen shares unless the person hides it. */
   shareNotice?: string | null;
+  /** The account's storage (STO-C, `GET /api/v1/storage`): null while signed out, before it is read, or from an older server. */
+  storage?: StorageSpace | null;
+  /** Recordings kept on this computer because the storage was full, and their size. */
+  storageHeld?: StorageHeld;
 }
 
 /** `config.app_update`: this version is below the server's minimum; `refused`: its other requests are refused. */
@@ -179,6 +184,15 @@ export interface EntitlementPlan {
   color: string | null;
   expires_at: string | null;
   trial_minutes_left: number | null;
+  /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
+  next?: NextPlan | null;
+}
+/** A plan change waiting to start (`plan.next`, the preview's `waiting`; since 2.0.0-ap). */
+export interface NextPlan {
+  key: string;
+  name: string;
+  starts_at: string | null;
+  until: string | null;
 }
 export interface FeatureEntitlement {
   enabled: boolean;
@@ -220,6 +234,9 @@ export interface UpgradeRequest {
   currency?: string | null;
   payment?: PaymentState | null;
   timeline?: TimelineStep[];
+  /** Since 2.0.0-ap: `higher` or `lower` as it was when asked, and when the approved plan starts (none until approved). */
+  change?: "higher" | "lower" | string | null;
+  starts_at?: string | null;
 }
 /** Where a request stands (since v1.7), computed by the server. */
 export type PaymentStage = "awaiting_payment" | "in_review" | "needs_receipt" | "approved" | "declined" | "cancelled";
@@ -296,7 +313,60 @@ export interface OfferedPlan {
   description: string | null;
   features: string[];
   limits: Record<string, number | null>;
+  /** Since 2.0.0-ap: against the plan in use; none from an older server, where the window ranks the plans itself. */
+  change?: "current" | "higher" | "lower" | null;
 }
+
+/** `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to a plan would do; a part the core could not read is none. */
+export interface PlanChangePreview {
+  plan: OfferedPlan | null;
+  change: "current" | "higher" | "lower" | null;
+  current: { key: string; name: string; expires_at: string | null } | null;
+  /** false: this person may not ask for any change (`403 not_allowed`). */
+  allowed: boolean | null;
+  /** false: nothing to pay, approved at once. */
+  payment: boolean | null;
+  /** true: asking needs the box ticked (`confirm_retention`). */
+  needs_confirm: boolean | null;
+  starts_at: string | null;
+  waiting: NextPlan | null;
+  /** `addons_lost`: the plan takes no storage add-ons (those running keep running until they end). */
+  storage: { used_bytes: number; total_bytes: number | null; over: boolean; over_bytes: number; addons_lost?: boolean } | null;
+  monthly_minutes: PlanChangeCount | null;
+  devices: PlanChangeCount | null;
+  seats: PlanChangeCount | null;
+  retention_days: PlanChangeKeeping | null;
+  features_lost: string[];
+}
+export interface PlanChangeCount {
+  used: number;
+  limit: number | null;
+  over: boolean;
+}
+export interface PlanChangeKeeping {
+  now: number | null;
+  new: number | null;
+  shorter: boolean;
+  scope?: string | null;
+  recordings?: number;
+  bytes?: number;
+  warn_days?: number | null;
+  trash_days?: number | null;
+  /** A sentence in the person's app language, shown as it is. */
+  message: string | null;
+}
+/** What asking for a plan says (since 2.0.0-ap). */
+export type PlanChangeAnswer =
+  | { result: "made"; request: UpgradeRequest }
+  | { result: "not_allowed"; message: string }
+  | { result: "needs_confirm"; message: string; retention_days: PlanChangeKeeping | null }
+  | { result: "waiting"; plan: string | null; starts_at: string | null; message: string };
+/** What cancelling the change waiting to start says (since 2.0.0-ap). */
+export type PlanCancelAnswer =
+  | { result: "cancelled"; request: UpgradeRequest }
+  | { result: "not_allowed"; message: string }
+  | { result: "none_waiting" }
+  | { result: "started" };
 
 /** The Ready check (Phase 1C): one check per thing that can stop the next call from being recorded. */
 export type ReadyFixAction = "sign_in" | "allow_microphone" | "allow_system_audio" | "open_sound_settings" | "software_update"
@@ -394,6 +464,40 @@ export interface Account {
   pending_email?: string | null;
   pending_email_expires_at?: string | null;
   passkeys_available?: boolean | null;
+  /** Settings › Storage › Keep recordings for and What to delete (since 2.0.0-al, STO-A); left out by an older server. */
+  retention?: Retention | null;
+}
+
+/** How long the person's recordings are kept (`account.retention`, `GET /api/settings/retention`, 2.0.0-am). */
+export interface Retention {
+  /** The person's choice in days (1–3650), 0 for Never delete; null when they never chose, so the plan's days apply. */
+  days: number | null;
+  /** What goes once a recording is past its days: its audio only (transcripts, summaries and screens stay), or all of it. */
+  scope: RetentionScope;
+  /** What applies now; null when nothing is deleted. */
+  effective_days: number | null;
+  /** What applies with no choice (the plan's); null when the plan deletes nothing. */
+  default_days: number | null;
+  /** The longest the plan allows; null for up to 3650 days. */
+  max_days: number | null;
+  /** The plan allows Never delete. */
+  never_allowed: boolean;
+  /** 7, 14, 30, 60, 90, then 0 (Never delete): whether each can be chosen here and, when a plan would allow it, that plan's key. */
+  options: { days: number; available: boolean; lowest_plan: string | null }[];
+  /** What Custom… may be now. */
+  custom: { min: number; max: number } | null;
+  trash_days: number | null;
+  trash_hours: number | null;
+}
+export type RetentionScope = "audio" | "all";
+
+/** `GET /api/settings/retention/preview`: what a choice would move to Trash at the next run. */
+export interface RetentionPreview {
+  days: number;
+  scope: RetentionScope;
+  recordings: number;
+  bytes: number;
+  trash_days: number | null;
 }
 
 /** Signed updates from the server (since v1.5). */
@@ -1008,6 +1112,10 @@ export interface LibraryItem {
   id: string;
   deleted: boolean;
   updated_at: string;
+  /** When retention moved its audio to Trash (since 2.0.0-al); its transcripts stay. */
+  audio_deleted_at?: string | null;
+  /** What goes at `expires_at` (since 2.0.0-am): its audio only, or all of it. */
+  expires_scope?: RetentionScope | null;
   client_ref?: string;
   source_device?: "phone" | "desktop" | "web";
   source_device_label?: string;
@@ -1113,6 +1221,8 @@ export interface ClientFolder {
   nested_session_count?: number;
   /** Screen moments are kept for its meetings (since v1.5, default on); missing on a server without them. */
   screens?: boolean;
+  /** Its recordings are never deleted automatically (since 2.0.0-am, STO-A); missing on an older server. */
+  keep_forever?: boolean;
   /**
    * Archived (UX-09: listed last in the Projects panel). No server sends it yet; the server piece is to come, as either
    * of these.
@@ -1344,7 +1454,7 @@ export interface CallRules {
 export type OpenedMany = { done: string[]; not_found: string[] };
 
 export type BulkAction = "move" | "label" | "unlabel" | "pin" | "unpin" | "keep" | "unkeep" | "important" | "unimportant" | "delete";
-/** A recording in the undo bin (B17; 48 hours unless the server says otherwise, lib/trash.ts). */
+/** A recording in the undo bin (B17; for the server's hours, lib/trash.ts). */
 export interface BinItem {
   id: string;
   title: string;
@@ -1353,6 +1463,8 @@ export interface BinItem {
   duration_ms: number | null;
   deleted_at: string;
   erase_at: string;
+  /** Only its audio is in Trash (retention, since 2.0.0-am); restoring brings the audio back. */
+  audio_only?: boolean;
 }
 export interface StorageInfo {
   recordings_bytes: number;
@@ -1623,6 +1735,10 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** When the storage was first full for it (STO-C): it waits on this computer since then. */
+  storageFullAt?: string | null;
+  /** The plan's days the server said when it refused it (the 507's `full_device_days`): how long it waits here. */
+  storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
 }
@@ -1645,6 +1761,8 @@ export interface PillAnchor {
 
 export interface RecordingState {
   active: boolean;
+  /** The account's storage while recording (STO-C): "urgent" (almost full) or "full"; none otherwise or Unlimited. */
+  storage?: "urgent" | "full" | null;
   /** The recording the pill belongs to; null when nothing records (absent from an older core). */
   recordingId?: string | null;
   paused: boolean;
@@ -1783,6 +1901,8 @@ export interface ProjectScreensPage {
 
 /** Export → Meeting pack: the print page (Save as PDF in the browser) or a ZIP with the pictures. */
 export type MeetingPackFormat = "pdf" | "zip";
+/** Export ▸ For AI, with screens (since 2.1, AIX-01): a ZIP for agent tools, a PDF for chat apps. */
+export type AiExportFormat = "ai_zip" | "ai_pdf";
 
 /** "Transcribing…", "Saved as audio · Transcribe", "Deleted", each with Undo; `until` is when it goes and the choice is
  * applied. `offerAlways`: "Always do this?" [Yes] sets After each call to it (offered once). */
@@ -1828,6 +1948,15 @@ export interface AfterCallState {
   group: CallGroup | null;
   /** The small card (interface flag v21_aftercall_card, UX-12): the core sends it only when on. */
   compact?: boolean;
+  /** A detected call not recorded ("Not recorded · storage full"): no recording; sent only when there is one. */
+  refused?: CallRefused | null;
+}
+
+/** A detected call the core refused to record: the storage is full with the safety net off. `until`: when it goes. */
+export interface CallRefused {
+  reason: "storage_full";
+  sourceApp: string;
+  until: string;
 }
 
 /** A short or silent automatic call kept on this computer for 24 h (Activity's "Skipped 3 short calls"). Times are RFC 3339 UTC. */
@@ -2061,6 +2190,84 @@ export type AppEvent = keyof EventPayloads;
 /** The server's public pages the app opens in the browser (since v1.5). */
 /** The server's pages the apps open in the browser (v1.6: the console's admin panel, workspace and profile pages). */
 export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys";
+/** The person's storage level (contract 2.0.0-al): the server decides it, from its own percents. */
+export type StorageLevel = "ok" | "notice" | "warning" | "urgent" | "full";
+/** `GET /api/v1/storage` (contract 2.0.0-al, STO-C), as the core keeps it. Sizes in bytes; `total_bytes` null is Unlimited. */
+export interface StorageSpace {
+  used_bytes: number;
+  total_bytes: number | null;
+  free_bytes: number | null;
+  percent: number | null;
+  level: StorageLevel | string;
+  hours_left: number | null;
+  bytes_per_hour: number;
+  breakdown: { audio: number; screens: number; files: number; trash: number };
+  plan: { key: string; name: string; storage_bytes: number | null };
+  bonus_bytes: number;
+  addon_bytes: number;
+  addons_allowed: boolean;
+  full_device_days: number;
+  levels: { notice: number; warning: number; urgent: number; full: number };
+  text: string;
+  /** The storage add-ons counting now (since 2.0.0-an). */
+  addons?: StorageAddon[];
+  /** Where Get more storage opens on the website (since 2.0.0-an); opened only on the signed-in server. */
+  get_more_url?: string | null;
+  /**
+   * The person's own Keep recordings for (since 2.0.0-ao): days, null when nothing is deleted; left out by an older
+   * server (GET /api/storage's `retention_days` says the days then).
+   */
+  retention_days?: number | null;
+}
+/** A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends. */
+export interface StorageAddon {
+  id: number | null;
+  name: string | null;
+  bytes: number;
+  period: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+/** The person's storage add-ons (2.0.0-an): whether the plan takes them, those counting now and those still to start. */
+export interface StorageAddons {
+  allowed: boolean;
+  active: StorageAddon[];
+  upcoming: StorageAddon[];
+}
+/** Recordings waiting on this computer for room in the storage. */
+export interface StorageHeld {
+  count: number;
+  bytes: number;
+}
+/** `POST /api/v1/storage/free-up`: what to free (`preview` asks without changing anything). */
+export interface FreeUpRequest {
+  preview: boolean;
+  old_audio_days: number | null;
+  large_imports: boolean;
+  /** Left out: the server's own default size for "large" is used. */
+  large_min_mb?: number | null;
+  empty_trash: boolean;
+}
+/** One choice of Free up space: how many, how much, whether the space comes back now, and whether it can be undone. */
+export interface FreeUpItem {
+  count: number;
+  bytes: number;
+  frees_now: boolean;
+  permanent: boolean;
+}
+export interface FreeUp {
+  preview: boolean;
+  items: { old_audio: FreeUpItem; large_imports: FreeUpItem; empty_trash: FreeUpItem };
+  total: { count: number; bytes: number };
+  storage: StorageSpace | null;
+}
+/** A recording whose audio Free up space sent to the Trash (contract 2.0.0-al): it doesn't play until it is restored. */
+export interface LibraryItem {
+  audio_deleted_at?: string | null;
+}
+/** The core's words for `409 audio_in_trash` and `409 audio_gone` (error.rs: AUDIO_IN_TRASH_TEXT, AUDIO_GONE_TEXT). */
+export const AUDIO_IN_TRASH_TEXT = "Audio is in the Trash. The transcript stays.";
+export const AUDIO_GONE_TEXT = "This audio was deleted for good. The transcript stays.";
 /** The words the core uses while the server holds this computer's work (error.rs: MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT). */
 export const MAINTENANCE_TEXT = "The server is in maintenance for a while. Your recordings wait on this computer and upload when it is back.";
 export const UPDATE_REQUIRED_TEXT = "This version of EchoLedger is no longer accepted by the server. Update it: your recordings wait on this computer and upload after the update.";
@@ -2131,6 +2338,10 @@ export const api = {
   openGroqConsole: () => invoke<void>("groq_console_open"),
   requestUpgrade: (plan: string, message: string | null, promoCode: string | null = null) => invoke<UpgradeRequest>("upgrade_request_create", { plan, message, promoCode }),
   checkPromoCode: (code: string, plan: string | null) => invoke<PromoAnswer>("promo_code_check", { code, plan }),
+  /** Since 2.0.0-ap: what moving to `plan` would do (none from an older server), and asking for it. */
+  planChangePreview: (plan: string) => invoke<PlanChangePreview | null>("plan_change_preview", { plan }),
+  requestPlanChange: (plan: string, confirmRetention: boolean) => invoke<PlanChangeAnswer>("plan_change_request", { plan, confirmRetention }),
+  cancelPlanChange: () => invoke<PlanCancelAnswer>("plan_change_cancel"),
   latestUpgradeRequest: () => invoke<UpgradeRequest | null>("upgrade_request_latest"),
   // Payment receipts (since v1.7): the core reads, checks and strips each file, and fetches their pictures.
   pickReceipts: () => invoke<string[]>("upgrade_receipt_pick"),
@@ -2150,6 +2361,13 @@ export const api = {
   deleteAccount: (password: string | null, otp: string | null) => invoke<string | null>("account_delete", { password, otp }),
   /** One account change of 2.0.0-l, answered whole (lib/account.ts `call`). */
   accountCall: (action: string, body: Record<string, unknown> | null, id: string | null) => invoke<unknown>("account_call", { action, id, body }),
+  /**
+   * `PUT /api/settings/retention` (2.0.0-am): the days (1–3650, 0 for Never delete, null for the plan's) and/or What to
+   * delete. Answered whole as an account action (lib/account.ts `AccountReply`), the `retention` object in its data.
+   */
+  setRetention: (change: { days?: number | null; scope?: RetentionScope }) => invoke<unknown>("account_call", { action: "retention", id: null, body: change }),
+  /** `GET /api/settings/retention/preview` (2.0.0-am): how many recordings, and how much, a choice would move to Trash now. */
+  retentionPreview: (days: number, scope: RetentionScope) => invoke<RetentionPreview>("retention_preview", { days, scope }),
   /** Change picture…: the picker, then the upload; null when the person cancels the picker. */
   chooseAvatar: () => invoke<unknown>("account_avatar_choose"),
   /** A person's picture as a data: URL, kept on this computer by its version; null shows the initials. */
@@ -2249,7 +2467,7 @@ export const api = {
   createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null) =>
     invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
-  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
+  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).
   /** Its recordings go to the Inbox and its subfolders up a level. */
   deleteClient: (id: string) => invoke<{ moved_sessions?: number; moved_projects?: number }>("client_delete", { id }),
@@ -2438,7 +2656,7 @@ export const api = {
   quitAndReopen: () => invoke<void>("quit_and_reopen"),
   /** The interface flags from the last config read, no request (contract 2.0.0-a); desktop/src/v2/flags.ts reads them. */
   uiFlags: () => invoke<UiFlagsAnswer>("ui_flags"),
-  /** How many hours a deleted recording can be restored (contract 2.0.0-b; 48 from an older server). */
+  /** How many hours a deleted recording can be restored (contract 2.0.0-b; the server's `trash.keep_hours`). */
   trashKeepHours: () => invoke<number>("trash_keep_hours"),
   /** "Switch back to classic" (`PUT /api/account/ui`): the server's new flags. */
   uiClassicSet: (classic: boolean) => invoke<UiFlagsAnswer>("ui_classic_set", { classic }),
@@ -2507,8 +2725,13 @@ export const api = {
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>
     invoke<string | null>("export_transcript", { id, format, timestamps, speakers, view }),
+  /** Export ▸ For AI, with screens (since 2.1): the server's package of the transcript and its screens, saved where the
+   *  person chooses (null when they cancel). A large recording is made on the server's queue first; the core waits. */
+  exportForAi: (id: string, format: AiExportFormat) => invoke<string | null>("export_for_ai", { id, format }),
   /** The recording's audio file, saved where the person chooses; null when they cancel. */
   saveAudio: (id: string) => invoke<string | null>("save_audio", { id }),
+  /** STO-E: the path of the app's FLAC copy of a recording's Ogg Opus audio, where the web view cannot play Ogg (lib/playable.ts). */
+  playableAudio: (session: string, id: string, url: string, fresh = false) => invoke<string>("playable_audio", { session, id, url, fresh }),
   /** Send to WhatsApp → Text and voice (v1.6): the audio saved in Downloads without a dialog; its path. */
   saveAudioToDownloads: (id: string) => invoke<string>("save_audio_downloads", { id }),
   /** Send to WhatsApp (v1.6): opens wa.me with the text; true when it was too long and was cut (the core builds the address). */
@@ -2539,6 +2762,20 @@ export const api = {
   restoreSession: (id: string) => invoke<{ data: LibraryItem }>("session_restore", { id }),
   eraseFromBin: (id: string) => invoke<void>("bin_erase", { id }),
   storage: () => invoke<StorageInfo>("storage_info"),
+  /** The account's storage, read again now (STO-C); null from a server without it. */
+  storageSpace: () => invoke<StorageSpace | null>("storage_space"),
+  /** Shows the main window with the Free up space sheet (the pill's "Free up space"). */
+  storageOpenFreeUp: () => invoke<void>("storage_open_free_up"),
+  /** Get more storage's page on the website (`get_more_url`), refused when it isn't on the signed-in server. */
+  storageGetMoreOpen: (url: string) => invoke<void>("storage_get_more_open", { url }),
+  /** `GET /api/v1/storage/addons` (since 2.0.0-an): the running and upcoming add-ons; null from an older server. */
+  storageAddons: () => invoke<StorageAddons | null>("storage_addons"),
+  /** The after-call card of a call not recorded: Free up space (`freeUp`, the main window on the sheet) or Not now. */
+  afterCallRefused: (freeUp: boolean) => invoke<void>("after_call_refused", { freeUp }),
+  /** Free up space: a preview first, then the same choices with `preview: false`. */
+  freeUp: (request: FreeUpRequest) => invoke<FreeUp>("storage_free_up", { request }),
+  /** Brings a recording's audio back from the Trash; fails with AUDIO_GONE_TEXT once the Trash let go of it. */
+  restoreAudio: (id: string) => invoke<LibraryItem>("session_audio_restore", { id }),
   activity: (limit = 30) => invoke<{ data: ActivityItem[]; unread_count: number; retry_requested_at?: string | null }>("activity_list", { limit }),
   /** "Auto-record calls & meetings" (every control of it): the account's After each call while its call rules are
    * kept (Don't record, or back to its last choice that records), this computer's own switch otherwise. */

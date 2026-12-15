@@ -20,6 +20,7 @@ use App\Services\Accounts\EmailChange;
 use App\Services\DeviceConfigPayload;
 use App\Services\InterfaceFlags;
 use App\Services\Passkeys;
+use App\Services\Retention\RetentionChoice;
 use App\Services\Staff\StaffAccess;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\JsonResponse;
@@ -68,6 +69,8 @@ final class AccountController extends Controller
             'passkeys_available' => Passkeys::availableOnPhone(),
             // Since 2.0.0-r §6 (BE-06): the interface language, the console's own setting (avatar_color is beside avatar_url).
             'language' => Shell::preferences($user)['app_language'],
+            // Since 2.0.0-al (STO-A): Settings › Storage › Keep recordings for and What to delete, the same everywhere.
+            'retention' => $workspace === null ? null : app(RetentionChoice::class)->payload($user, $workspace->id),
         ]);
     }
 

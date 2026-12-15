@@ -23,6 +23,9 @@ pub mod states {
     pub const UPLOADING: &str = "uploading";
     pub const VERIFYING: &str = "verifying";
     pub const FAILED: &str = "failed";
+    /// Kept on this computer because the person's storage is full (contract 2.0.0-al): never a failure, never sent in a
+    /// loop; it goes again by itself once the storage has room (`crate::storage::to_resume`).
+    pub const STORAGE_FULL: &str = "storage_full";
 }
 
 /// Shown when the server rejected the assembled file twice (one automatic full restart, A5/DR8).
@@ -84,7 +87,7 @@ pub struct PendingUpload {
     pub server_session_id: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
-    /// `queued` | `uploading` | `verifying` | `failed` (see [`states`]).
+    /// `queued` | `uploading` | `verifying` | `failed` | `storage_full` (see [`states`]).
     #[serde(default = "queued_state")]
     pub state: String,
     /// Full re-uploads after the server failed to verify the file (at most one automatically).
@@ -134,6 +137,17 @@ pub struct PendingUpload {
     /// the session is created; none for anything else.
     #[serde(default)]
     pub recording_mode: Option<String>,
+    /// When the storage was first full for it (RFC 3339): kept when it goes again and is held once more, so the days it
+    /// waited count from the first time.
+    #[serde(default)]
+    pub storage_full_at: Option<String>,
+    /// How many days the plan keeps it here while the storage is full, as the refusal said (else the storage's answer
+    /// then): its row and its notifications count against these.
+    #[serde(default)]
+    pub storage_full_days: Option<u32>,
+    /// The last safety-net notification about it (`crate::storage::stage_due`): each goes once, across restarts.
+    #[serde(default)]
+    pub storage_stage: u8,
 }
 
 fn transcribe_default() -> bool {
@@ -176,6 +190,9 @@ impl Default for PendingUpload {
             recovered: false,
             transcribe: true,
             recording_mode: None,
+            storage_full_at: None,
+            storage_full_days: None,
+            storage_stage: 0,
         }
     }
 }
@@ -194,6 +211,11 @@ impl PendingUpload {
 
     pub fn is_failed(&self) -> bool {
         self.state == states::FAILED
+    }
+
+    /// Kept here because the storage is full.
+    pub fn is_storage_full(&self) -> bool {
+        self.state == states::STORAGE_FULL
     }
 
     /// The server session to delete when the item is discarded.
@@ -235,6 +257,13 @@ pub struct UploadItem {
     /// "in_person" for Record now's recording in the room (REC-02), so its row says Recording, not a call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_mode: Option<String>,
+    /// Kept here since then because the storage is full (`storage_full`): the row says so, and asks to free up space
+    /// once it waited longer than the plan's days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_full_at: Option<String>,
+    /// The plan's days for it while the storage is full (`storage_full_days`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_full_days: Option<u32>,
 }
 
 impl From<&PendingUpload> for UploadItem {
@@ -253,6 +282,8 @@ impl From<&PendingUpload> for UploadItem {
             held_for: None,
             session_id: p.server_session(),
             recording_mode: p.recording_mode.clone(),
+            storage_full_at: p.storage_full_at.clone(),
+            storage_full_days: p.storage_full_days,
         }
     }
 }
@@ -313,6 +344,13 @@ pub fn after_attempt(item: &mut PendingUpload, was_verifying: bool, result: &App
             item.last_error = None;
         }
         Err(AppError::NotPaired) => item.state = resume.into(),
+        // The person's storage is full (contract 2.0.0-al): the recording stays here and waits for room, not a try and
+        // not a failure; it goes again by itself once the storage has room.
+        Err(e) if e.is_storage_full() => {
+            item.state = states::STORAGE_FULL.into();
+            item.storage_full_at.get_or_insert_with(|| chrono::Utc::now().to_rfc3339());
+            item.last_error = None;
+        }
         // Maintenance or a refused version (v1.6, P2.7): the item waits as it is; nothing failed, no attempt counts.
         Err(e) if e.hold().is_some() => {
             item.state = resume.into();
@@ -336,6 +374,7 @@ pub fn delete_local_audio(item: &PendingUpload) {
 pub fn is_final_failure(e: &AppError) -> bool {
     match e {
         AppError::NotPaired => false, // the whole queue waits for pairing, the item itself is fine
+        e if e.is_storage_full() => false, // kept here until the storage has room
         AppError::Message(m) => m == UNVERIFIABLE,
         AppError::Io(io) => io.kind() == std::io::ErrorKind::NotFound, // the audio file is gone
         other => other.is_permanent(),
@@ -725,8 +764,9 @@ async fn send_chunk(api: &ApiClient, recording_id: &str, index: u64, bytes: Vec<
                 waits += 1;
                 tokio::time::sleep(rate_limit_wait(&e)).await;
             }
-            // A permanent answer, or the server holding the work (maintenance, a refused version): no retry here.
-            Err(e) if e.is_permanent() || e.hold().is_some() => return Err(e),
+            // A permanent answer, the server holding the work (maintenance, a refused version) or a full storage: no
+            // retry here.
+            Err(e) if e.is_permanent() || e.hold().is_some() || e.is_storage_full() => return Err(e),
             Err(e) if retries < MAX_CHUNK_RETRIES => {
                 retries += 1;
                 eprintln!("[echoledger] chunk {index} retry {retries}: {e}");
@@ -910,7 +950,11 @@ impl UploadQueue {
 
     /// The items to send while `current` is signed in, oldest first: not failed, and not waiting for another account.
     pub fn sendable(&self, current: Option<&crate::owner::Owner>) -> Vec<String> {
-        self.items.iter().filter(|i| !i.is_failed() && crate::owner::may_upload(i.owner.as_ref(), current)).map(PendingUpload::id).collect()
+        self.items
+            .iter()
+            .filter(|i| !i.is_failed() && !i.is_storage_full() && crate::owner::may_upload(i.owner.as_ref(), current))
+            .map(PendingUpload::id)
+            .collect()
     }
 
     /// Items that wait for another account than `current` (failed ones included).
@@ -918,14 +962,34 @@ impl UploadQueue {
         self.items.iter().filter(|i| !crate::owner::may_upload(i.owner.as_ref(), current)).count()
     }
 
+    /// The recordings kept here for full storage, oldest first, with the size of their files on this computer.
+    pub fn held_storage(&self) -> Vec<(String, u64)> {
+        let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        self.items
+            .iter()
+            .filter(|i| i.is_storage_full())
+            .map(|i| (i.id(), size(&i.primary) + i.mic_wav.as_deref().map_or(0, size) + i.system_wav.as_deref().map_or(0, size)))
+            .collect()
+    }
+
+    /// Puts these held recordings back in the queue (the time they were first held stays); how many.
+    pub fn release_storage(&mut self, ids: &[String]) -> usize {
+        let mut n = 0;
+        for item in self.items.iter_mut().filter(|i| i.is_storage_full() && ids.contains(&i.id())) {
+            item.state = states::QUEUED.into();
+            n += 1;
+        }
+        n
+    }
+
     /// True when a queued import is this very file (its SHA-256).
     pub fn holds_file(&self, sha256: &str) -> bool {
         self.items.iter().any(|i| i.sha256.as_deref() == Some(sha256))
     }
 
-    /// Items still on their way (queued, uploading or verifying).
+    /// Items still on their way (queued, uploading or verifying); those kept for full storage wait instead.
     pub fn active(&self) -> usize {
-        self.items.iter().filter(|i| !i.is_failed()).count()
+        self.items.iter().filter(|i| !i.is_failed() && !i.is_storage_full()).count()
     }
 
     pub fn failed(&self) -> usize {

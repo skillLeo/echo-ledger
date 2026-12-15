@@ -277,7 +277,8 @@ fun V2WorkspaceScreen(
                         nested,
                         { nested = it },
                         onOpenProject,
-                        onOpenRecording
+                        onOpenRecording,
+                        canKeep = !settings.plan.viewer
                     )
 
                     shown == WorkspaceTab.Ask -> Column(Modifier.fillMaxWidth().height(EchoTokens.Space.s64 * ASK_UNITS)) {
@@ -404,11 +405,16 @@ private fun RecordingsTab(
     nested: Boolean,
     onNested: (Boolean) -> Unit,
     onOpenProject: (String?) -> Unit,
-    onOpenRecording: (LibraryItem) -> Unit
+    onOpenRecording: (LibraryItem) -> Unit,
+    /** Keep this project's recordings forever can be changed (not by a viewer). */
+    canKeep: Boolean = true
 ) {
     val c = EchoV2.colors
     val text = v2Text
     val locale = screenLocale()
+    val scope = rememberCoroutineScope()
+    // Shown at once; the server's answer (or its refusal) settles it.
+    var keepForever by remember(project.id, project.keepForever) { mutableStateOf(project.keepForever) }
     val now = remember(recordings) { AppClock.zonedNow() }
     Column {
         if (folders.isNotEmpty()) {
@@ -440,6 +446,17 @@ private fun RecordingsTab(
                 leading = { com.echoledger.mobile.ui.v2.library.RowSourceLogo(row) },
                 tall = true,
                 onClick = { onOpenRecording(item) }
+            )
+        }
+        // STO-A: retention never deletes this project's recordings (a client's calls can be kept).
+        if (canKeep) {
+            EchoSwitch(
+                keepForever,
+                { on ->
+                    keepForever = on
+                    scope.launch { if (!vm.setProjectKeepForever(project.id, on)) keepForever = !on }
+                },
+                stringResource(R.string.v2_sto_project_keep)
             )
         }
         Rules(vm, project)
@@ -588,7 +605,13 @@ private fun FilesTab(vm: MainViewModel, project: ClientDto, w: WorkspaceDto, onC
                         "failed" -> stringResource(R.string.v2_ws_file_failed)
 
                         else -> listOfNotNull(
-                            if (file.instructions) stringResource(R.string.v2_ws_file_instructions) else sizeWords(file.sizeBytes),
+                            if (file.instructions) {
+                                stringResource(
+                                    R.string.v2_ws_file_instructions
+                                )
+                            } else {
+                                com.echoledger.mobile.core.StorageRules.size(file.sizeBytes)
+                            },
                             file.pages?.let { stringResource(R.string.v2_ws_file_pages, it) }
                         ).joinToString(", ")
                     },
@@ -626,12 +649,6 @@ private fun FilesTab(vm: MainViewModel, project: ClientDto, w: WorkspaceDto, onC
 }
 
 private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-/** "120 KB" / "1.2 MB". */
-private fun sizeWords(bytes: Long): String = when {
-    bytes >= 1_000_000 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1_000_000.0)
-    else -> "${(bytes / 1_000).coerceAtLeast(1)} KB"
-}
 
 /** Paste instructions: a name (Instructions to start with) and the text; Save instructions or Cancel. */
 @Composable

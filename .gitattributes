@@ -11,3 +11,4 @@ gradlew text eol=lf
 *.webp binary
 *.keystore binary
 *.jks binary
+*.ogg binary

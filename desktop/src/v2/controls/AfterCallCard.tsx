@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import type { AfterEachCall, CallDone, CallGroup, PendingItem } from "../../lib/ipc";
 import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
-import { t } from "../../i18n";
+import { t, tc } from "../../i18n";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { Button, Icons } from "../components";
 
@@ -50,14 +50,14 @@ export function AfterCallCard({ item, hint = false, held = [], screens = 0, busy
   const line = useMemo(() => progressStyle(item.deadlineAt, now), [item.deadlineAt]);
 
   return (
-    <section className="el-aftercall" lang="en" data-hit aria-label={name} aria-describedby={`el-aftercall-close-${item.id}`} data-testid="after-call-card"
+    <section className="el-aftercall" data-hit aria-label={name} aria-describedby={`el-aftercall-close-${item.id}`} data-testid="after-call-card"
       style={swipe.style} {...swipe.handlers}>
       <div className="el-aftercall__head">
         <AppLogo app={item.sourceApp} />
-        <button type="button" className="el-aftercall__name" onClick={actions.onOpen} title="Rename or choose a project"
-          aria-label={`${name}, ${meta}${screens > 0 ? `, ${screens} screens` : ""}. Rename or choose a project`}>
+        <button type="button" className="el-aftercall__name" onClick={actions.onOpen} title={t("Rename or choose a project")}
+          aria-label={screens > 0 ? t(":name, :meta, :screens. Rename or choose a project", { name, meta, screens: tc(":count screen|:count screens", screens) }) : t(":name, :meta. Rename or choose a project", { name, meta })}>
           <span className="el-aftercall__title" dir="auto">{name}</span>
-          <span className="el-caption el-secondary" dir="auto">{meta}{screens > 0 ? ` · ${screens} screen${screens === 1 ? "" : "s"}` : ""}</span>
+          <span className="el-caption el-secondary" dir="auto">{meta}{screens > 0 ? ` · ${tc(":count screen|:count screens", screens)}` : ""}</span>
         </button>
         <Button variant="quiet" size="sm" icon={Icons.CloseIcon} className="el-aftercall__close" aria-label={CALL_WORDS.save_audio_only} title={CALL_WORDS.save_audio_only}
           disabled={busy} onClick={actions.onSaveAudio} />
@@ -95,7 +95,7 @@ export function CallRows({ calls, busy, onUndo, onTranscribe }: { calls: CallDon
 /** What was done to one call, its name on a line of its own, and its Transcribe (audio only) and Undo. */
 function DoneLine({ done, busy, onUndo, onTranscribe, testId, named = false }: { done: CallDone; busy: boolean; onUndo: () => void; onTranscribe: () => void; testId?: string; named?: boolean }) {
   return (
-    <div className="el-aftercall__done" data-testid={testId}>
+    <div className="el-aftercall__done el-aftercall__done--row" data-testid={testId}>
       <span className="el-aftercall__done-text">
         <span className="el-body-strong" dir="auto">{doneText(done)}</span>
         <span className="el-caption el-secondary el-aftercall__done-name" dir="auto">{cardName(done)}</span>
@@ -121,7 +121,7 @@ export function CallDoneCard({ done, busy = false, error = null, onUndo, onTrans
   const offer = done.offerAlways;
   const rule = !offer && onRuleOffer ? done.offerRule : null;
   return (
-    <section className="el-aftercall el-aftercall--done" lang="en" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
+    <section className="el-aftercall el-aftercall--done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
       <DoneLine done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {offer && (
         <div className="el-aftercall__done" data-testid="call-always">
@@ -143,11 +143,11 @@ export function CallDoneCard({ done, busy = false, error = null, onUndo, onTrans
 
 /** Back-to-back calls in one card, never a stack: "3 calls saved as audio · Review", and each call (the newest three)
  * with what happens to it and its Undo, so a choice made just before is never lost. */
-export function CallGroupCard({ group, busy = false, error = null, lang = "en", announce = true, onReview, onClose, onUndo, onTranscribe }: {
+export function CallGroupCard({ group, busy = false, error = null, lang, announce = true, onReview, onClose, onUndo, onTranscribe }: {
   group: CallGroup;
   busy?: boolean;
   error?: string | null;
-  /** Its words' language: English, or the main window's on the small card (UX-12), which speaks it. */
+  /** Its words' language when it is said apart from the window's (the small card names it); else the window's. */
   lang?: string;
   /** Whether it is a status itself; the small card's window says it in its one status region instead. */
   announce?: boolean;

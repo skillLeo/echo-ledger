@@ -401,6 +401,17 @@ fun RecordScreen(
                 onAction = { vm.retryPending() }
             )
         }
+        // Storage full (STO-C): kept on this phone, never deleted, and sent by itself once there's room.
+        val storageHeld = pending.filter { it.state == com.echoledger.mobile.core.StorageRules.HELD }
+        storageHeld.forEach { rec ->
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.s1).clip(RoundedCornerShape(Radius.md))
+                    .background(LocalEchoColors.current.surface2).padding(horizontal = Space.s4, vertical = Space.s3)
+            ) {
+                Text("${SourceApp.from(rec.sourceApp).label} · ${formatWhen(rec.startedAt)}", style = type.bodyL, color = Brand.Text)
+                Text(com.echoledger.mobile.net.UploadWorker.STORAGE_FULL, style = type.labelM, color = Brand.Muted)
+            }
+        }
         val failedUploads = pending.filter { it.state == "failed" && it.id !in heldIds }
         if (failedUploads.isNotEmpty()) {
             SectionHeader("${failedUploads.size} recording(s) could not be uploaded")

@@ -346,6 +346,10 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
                     eprintln!("[echoledger] auto-mode start failed: {e}");
                     // A call that is not being recorded is never silent about it (Phase 1B).
                     crate::refusal::say(&app, &e.to_string(), crate::refusal::asked_by_meeting(&e));
+                    // Full storage with the safety net off: the pill says it too, with Free up space.
+                    if crate::storage::recording_blocked(crate::storage::current(&app).as_ref()) {
+                        crate::storage::blocked_call(&app, source.as_str());
+                    }
                 }
             });
         }

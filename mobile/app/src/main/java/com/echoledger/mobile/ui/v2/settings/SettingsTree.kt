@@ -11,6 +11,9 @@ enum class SettingsGoal(val title: Int, val description: Int, val icon: ImageVec
     Transcription(R.string.v2_set_group_transcription, R.string.v2_set_desc_transcription, EchoIcons.Transcribe),
     Live(R.string.v2_set_group_live, R.string.v2_set_desc_live, EchoIcons.Live),
     Privacy(R.string.v2_set_group_privacy, R.string.v2_set_desc_privacy, EchoIcons.Privacy),
+
+    /** Its own row since the owner's ask (as WhatsApp's "Storage and data"): the line under it is the storage now. */
+    Storage(R.string.v2_set_page_storage, R.string.v2_set_desc_storage, EchoIcons.Storage),
     Notifications(R.string.v2_set_group_notifications, R.string.v2_set_desc_notifications, EchoIcons.Bell),
     Appearance(R.string.v2_set_group_appearance, R.string.v2_set_desc_appearance, EchoIcons.Palette),
     Account(R.string.v2_set_group_account, R.string.v2_set_desc_account, EchoIcons.Account),
@@ -30,7 +33,8 @@ object SettingsTree {
         SettingsGoal.Recording to listOf("calls", "mic", "voice"),
         SettingsGoal.Transcription to listOf("language", "words", "key"),
         SettingsGoal.Live to listOf("captions", "games", "videos"),
-        SettingsGoal.Privacy to listOf("privacy", "storage", "lock"),
+        SettingsGoal.Privacy to listOf("privacy", "lock"),
+        SettingsGoal.Storage to listOf("storage"),
         SettingsGoal.Notifications to listOf("notifications"),
         SettingsGoal.Appearance to listOf("appearance"),
         SettingsGoal.Account to listOf("profile", "plan", "account", "devices"),
@@ -137,7 +141,21 @@ object SettingsTree {
             "dictation dictionary replacements spelling names"
         ),
         SettingsIndex.Item("voice.snippets", "voice", "", "Voice snippets", "dictation snippets phrase insert signature"),
-        SettingsIndex.Item("voice.history", "voice", "", "Recent dictations", "dictation recent history copy clear")
+        SettingsIndex.Item("voice.history", "voice", "", "Recent dictations", "dictation recent history copy clear"),
+        SettingsIndex.Item(
+            Retention.KEEP_ID,
+            "storage",
+            "",
+            "Keep recordings for",
+            "keep recordings kept days retention delete old clean up auto trash never custom rakhein din"
+        ),
+        SettingsIndex.Item(
+            Retention.SCOPE_ID,
+            "storage",
+            "",
+            "What to delete",
+            "what to delete audio only everything transcripts retention clean up"
+        )
     )
 
     fun goalOf(page: String): SettingsGoal? = goals.firstOrNull { page in it.second }?.first
@@ -237,6 +255,8 @@ object SettingsTree {
         "account.delete" to R.string.v2_set_item_account_delete,
         "devices.list" to R.string.v2_set_item_devices_list,
         "privacy.consent" to R.string.v2_set_item_privacy_consent,
+        Retention.KEEP_ID to R.string.v2_sto_keep_title,
+        Retention.SCOPE_ID to R.string.v2_sto_what,
         "help.check" to R.string.v2_set_item_help_check,
         "about.version" to R.string.v2_set_item_about_version,
         "about.transfer" to R.string.v2_set_item_about_transfer,

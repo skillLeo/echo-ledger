@@ -99,7 +99,8 @@ class HeaderShotsTest : ScreenTest() {
         server.on("GET", "/api/activity", FakeServer.json(200, """{"data": [], "unread_count": 0}"""))
         runBlocking {
             app.graph.library.refresh()
-            app.graph.settings.update { it.copy(setupCardHidden = true) }
+            // The avatar's first-run tip seen already: each variant is the app opened again.
+            app.graph.settings.update { it.copy(setupCardHidden = true, avatarTipDone = true) }
         }
     }
 

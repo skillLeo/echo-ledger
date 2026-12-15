@@ -63,6 +63,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -76,9 +77,9 @@ private const val DAYS_IN_YEAR = 365L
 fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): String {
     fun number(v: Long) = "%,d".format(Locale.ENGLISH, v)
     fun value(v: Long): String = when (key) {
-        "storage_bytes" -> PlanFormat.fileSize(v)
+        "storage_bytes" -> com.echoledger.mobile.core.StorageRules.size(v)
         "monthly_minutes" -> res.getString(R.string.v2_pl_min, number(v))
-        "retention_days" -> planDays(res, v)
+        "retention_days" -> planKept(res, v)
         "max_file_minutes" -> planHours(res, v)
         else -> number(v)
     }
@@ -89,6 +90,9 @@ fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): Stri
         else -> res.getString(R.string.v2_pl_of, value(used), value(limit))
     }
 }
+
+/** How long a plan keeps recordings: 0 is never deleted ("Forever"), else [planDays]. */
+fun planKept(res: Resources, d: Long): String = if (d <= 0) res.getString(R.string.v2_rec_detail_kept_forever) else planDays(res, d)
 
 /** 365 → "1 year", 90 → "90 days" (classic's PlanFormat.days, in the screen's language). */
 fun planDays(res: Resources, d: Long): String = if (d >= DAYS_IN_YEAR && d % DAYS_IN_YEAR == 0L) {
@@ -104,10 +108,40 @@ fun planHours(res: Resources, minutes: Long): String = if (minutes >= MINUTES_IN
     res.getQuantityString(R.plurals.v2_pl_minutes, minutes.toInt(), minutes.toInt())
 }
 
+/** What Cancel this change did, in the screen's language: "Change cancelled", or why not. */
+fun cancelWords(res: Resources, answer: com.echoledger.mobile.core.PlanCancel, locale: Locale): String = when (answer) {
+    is com.echoledger.mobile.core.PlanCancel.Done -> res.getString(R.string.v2_chp_cancelled)
+    com.echoledger.mobile.core.PlanCancel.Started -> res.getString(R.string.v2_chp_started)
+    com.echoledger.mobile.core.PlanCancel.NoneWaiting -> res.getString(R.string.v2_chp_none_waiting)
+    com.echoledger.mobile.core.PlanCancel.NotAllowed -> res.getString(R.string.v2_chp_not_allowed)
+    is com.echoledger.mobile.core.PlanCancel.Failed -> com.echoledger.mobile.ui.v2.shell.VmMessages.localize(res, answer.text)
+}
+
+/** The server's reply on a change the person cancelled themselves (its own English): their words replace it. */
+private const val CANCELLED_BY_YOU = "Cancelled by you"
+
 /** A request card's words by stage (classic's RequestCopy.card, in the screen's language). */
 data class RequestWords(val title: String, val tag: String, val tone: EchoStatusKind, val body: String)
 
-fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: Boolean): RequestWords {
+fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: Boolean, locale: Locale = Locale.ENGLISH): RequestWords {
+    // A plan change with a start (contract 2.0.0-ap): waiting to start, or cancelled before it did.
+    val startsOn = r.startsAt?.takeIf { r.change != null }?.let { com.echoledger.mobile.ui.v2.plan.planChangeLongDay(it, locale) }
+    if (startsOn != null && r.stage == "approved" && (PlanFormat.daysUntil(r.startsAt) ?: 0) > 0) {
+        return RequestWords(
+            res.getString(R.string.v2_chp_you_move_to, planName, startsOn),
+            res.getString(R.string.v2_pl_rq_approved),
+            EchoStatusKind.Success,
+            res.getString(R.string.v2_chp_done_body)
+        )
+    }
+    if (startsOn != null && (r.stage == "declined" || r.stage == "cancelled")) {
+        return RequestWords(
+            res.getString(R.string.v2_chp_move_cancelled, planName),
+            res.getString(R.string.v2_pl_rq_cancelled),
+            EchoStatusKind.Neutral,
+            r.reply?.takeIf { it.isNotBlank() && it != CANCELLED_BY_YOU } ?: res.getString(R.string.v2_chp_stay_plan)
+        )
+    }
     val amount = r.amountDuePkr?.let { PlanFormat.rupees(it) } ?: r.amountDue ?: res.getString(R.string.v2_pl_rq_the_amount)
     fun join(vararg parts: String?) = parts.filterNotNull().filter { it.isNotBlank() }
     return when (r.stage) {
@@ -121,7 +155,10 @@ fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: B
 
         "in_review" -> {
             val at = r.payment?.paidAt
-            val whenText = listOfNotNull(PlanFormat.shortDate(at), PlanFormat.time(at, is24)).joinToString(" ")
+            val whenText = listOfNotNull(
+                PlanFormat.shortDate(at, locale = res.configuration.locales[0]),
+                PlanFormat.time(at, is24)
+            ).joinToString(" ")
             RequestWords(
                 res.getString(R.string.v2_pl_rq_checking),
                 res.getString(R.string.v2_pl_rq_in_review),
@@ -162,7 +199,9 @@ fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: B
                 EchoStatusKind.Success,
                 join(
                     res.getString(R.string.v2_pl_rq_thanks),
-                    PlanFormat.longDate(r.approvedUntil)?.let { res.getString(R.string.v2_pl_rq_on_until, planName, it) }
+                    PlanFormat.longDate(r.approvedUntil, locale = res.configuration.locales[0])?.let {
+                        res.getString(R.string.v2_pl_rq_on_until, planName, it)
+                    }
                 ).joinToString(" ")
             )
         }
@@ -189,25 +228,35 @@ fun PlanPage(
     loadRequest: suspend () -> Unit = {},
     canPay: Boolean = manualPayments,
     /** Limits the page around this one shows already ("monthly_minutes" as Account & plan's bar): no meter for them here. */
-    elsewhere: Set<String> = emptySet()
+    elsewhere: Set<String> = emptySet(),
+    /** Cancel this change (contract 2.0.0-ap, `POST /api/v1/plan-change/cancel`); null: not offered here. */
+    cancelChange: (suspend () -> com.echoledger.mobile.core.PlanCancel)? = null
 ) {
     val res = LocalContext.current.resources
     val scope = rememberCoroutineScope()
     var everyFeature by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
+    var confirmStay by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var dismissed by rememberSaveable { mutableStateOf(setOf<String>()) }
     val plansAt = remember { BringIntoViewRequester() }
     LaunchedEffect(Unit) { if (canPay) loadRequest() }
     val request = plan.upgrade
     val member = plan.role == "member" || plan.role == "viewer"
-    val canBuy = canPay && !member
+    // Changing the plan, higher or lower, is the owner's or an admin's (contract 2.0.0-ap).
+    val canBuy = canPay && plan.mayChangePlan
     val open = request?.open == true
     SettingsPageFrame(stringResource(R.string.v2_set_page_plan), onBack, modifier, id = "plan", bottom = EchoTokens.Space.s24) {
         Column(Modifier.highlightedIf(highlight == "plan.upgrade")) {
-            CurrentPlan(plan, canBuy && !open, member, showPrice = canBuy, onUpgrade = {
-                onFlow(FlowStart(plan.higherPlans.firstOrNull()?.key))
-            }) {
+            // One change waits to start at a time (`409 plan_change_waiting`): no Upgrade or Choose until it starts.
+            CurrentPlan(
+                plan,
+                canBuy && !open && plan.next == null,
+                member,
+                showPrice = canBuy,
+                onCancelChange = { confirmStay = true }.takeIf { cancelChange != null && plan.mayChangePlan },
+                onUpgrade = { onFlow(FlowStart(plan.higherPlans.firstOrNull()?.key)) }
+            ) {
                 scope.launch { plansAt.bringIntoView() }
             }
         }
@@ -223,7 +272,8 @@ fun PlanPage(
         problem?.let { Note(it) }
         Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey, elsewhere) }
         Included(res, plan, canPay) { everyFeature = true }
-        if (canBuy && plan.higherPlans.isNotEmpty()) {
+        // While a change waits to start nothing else can be asked (`409 plan_change_waiting`): the card's line and Cancel only.
+        if (canBuy && plan.next == null && (plan.higherPlans.isNotEmpty() || plan.lowerPlans.isNotEmpty())) {
             Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
                 Plans(plan, enabled = !open) { offer -> onFlow(FlowStart(offer.key)) }
             }
@@ -235,6 +285,21 @@ fun PlanPage(
             everyFeature = false
             onFlow(FlowStart(lock.planKey, lock.featureName))
         }
+    }
+    if (confirmStay && cancelChange != null) {
+        val locale = com.echoledger.mobile.ui.v2.theme.screenLocale()
+        EchoDialog(
+            title = stringResource(R.string.v2_chp_stay_on, plan.displayName),
+            text = stringResource(R.string.v2_chp_cancel_body),
+            confirmLabel = stringResource(R.string.v2_chp_cancel_change),
+            onConfirm = {
+                confirmStay = false
+                scope.launch { problem = cancelWords(res, cancelChange(), locale) }
+            },
+            dismissLabel = stringResource(R.string.v2_chp_keep_change),
+            onDismiss = { confirmStay = false },
+            destructive = true
+        )
     }
     if (confirmCancel && request != null) {
         EchoDialog(
@@ -259,12 +324,14 @@ private fun CurrentPlan(
     member: Boolean,
     /** Prices only where plans are sold: not in the Google Play build, not to a team member or viewer. */
     showPrice: Boolean,
+    /** Cancel this change, beside a change waiting to start; null: not this person's to cancel. */
+    onCancelChange: (() -> Unit)?,
     onUpgrade: () -> Unit,
     onCompare: () -> Unit
 ) {
     val c = EchoV2.colors
     val paid = !plan.isFree
-    val until = PlanFormat.dateWithYear(plan.expiresAt)
+    val until = PlanFormat.dateWithYear(plan.expiresAt, locale = screenLocale())
     val left = PlanFormat.daysUntil(plan.expiresAt)
     EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)) {
         Text(stringResource(R.string.v2_pl_plan, plan.displayName), style = EchoV2.type.titleS, color = c.textPrimary)
@@ -298,6 +365,20 @@ private fun CurrentPlan(
                 }
             }
         }
+        // Since 2.0.0-ap: a change approved and waiting to start ("Your plan moves to Pro on 1 Feb 2027.").
+        plan.next?.let { n ->
+            val name = n.name.ifBlank { PlanState.planName(n.key) }
+            // The card's one date style ("Paid until 1 Feb 2027").
+            val day = PlanFormat.dateWithYear(n.startsAt, locale = screenLocale())
+            Text(
+                day?.let { stringResource(R.string.v2_chp_moves_to, name, it) } ?: stringResource(R.string.v2_chp_moves_to_soon, name),
+                style = EchoV2.type.body,
+                color = c.textPrimary
+            )
+            onCancelChange?.let {
+                EchoButton(stringResource(R.string.v2_chp_cancel_change), it, kind = EchoButtonKind.QuietDanger)
+            }
+        }
         if (canUpgrade) {
             val next = plan.higherPlans.firstOrNull()
             if (next != null) {
@@ -314,14 +395,23 @@ private fun CurrentPlan(
             }
         }
     }
-    if (paid && until != null) PlanFormat.longDate(plan.expiresAt)?.let { Note(stringResource(R.string.v2_pl_stops_on, it)) }
+    // With a change waiting the plan does not stop then: it moves on (the card says to which plan and when).
+    if (paid && until != null && plan.next == null) {
+        PlanFormat.longDate(plan.expiresAt, locale = screenLocale())?.let { Note(stringResource(R.string.v2_pl_stops_on, it)) }
+    }
 }
 
 @Composable
 private fun RequestCard(plan: PlanState, r: UpgradeRequestDto, onStep: (FlowStep?) -> Unit, onCancel: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val c = EchoV2.colors
-    val words = requestWords(context.resources, r, plan.nameOf(r.plan), android.text.format.DateFormat.is24HourFormat(context))
+    val words = requestWords(
+        context.resources,
+        r,
+        plan.nameOf(r.plan),
+        android.text.format.DateFormat.is24HourFormat(context),
+        com.echoledger.mobile.ui.v2.theme.screenLocale()
+    )
     val openLabel = stringResource(R.string.v2_pl_open_request)
     EchoCard(
         Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
@@ -366,7 +456,7 @@ private fun RequestCard(plan: PlanState, r: UpgradeRequestDto, onStep: (FlowStep
 private fun ThisMonth(res: Resources, plan: PlanState, onOpenKey: () -> Unit, elsewhere: Set<String>) {
     val minutesAbove = "monthly_minutes" in elsewhere
     val minutes = plan.limits["monthly_minutes"]?.takeIf { !minutesAbove }
-    val reset = PlanFormat.shortDate(minutes?.resetsAt) ?: PlanFormat.nextReset()
+    val reset = PlanFormat.shortDate(minutes?.resetsAt, locale = screenLocale()) ?: PlanFormat.nextReset(locale = screenLocale())
     val hasMinutes = (minutes?.limit ?: 0) > 0
     val storage = plan.limits["storage_bytes"]
     val devices = plan.limits["devices"]?.takeIf { "devices" !in elsewhere }
@@ -456,7 +546,7 @@ private fun Meter(title: String, words: String, fraction: Float?, note: String?)
 @Composable
 private fun Included(res: Resources, plan: PlanState, canPay: Boolean, onEveryFeature: () -> Unit) {
     val facts = buildList {
-        plan.limits["retention_days"]?.limit?.let { add(R.string.v2_pl_kept to planDays(res, it)) }
+        plan.limits["retention_days"]?.limit?.let { add(R.string.v2_pl_kept to planKept(res, it)) }
         plan.limits["max_file_minutes"]?.limit?.let { add(R.string.v2_pl_longest to planHours(res, it)) }
         plan.limits["uploads_per_day"]?.limit?.let {
             add(R.string.v2_pl_uploads to res.getString(R.string.v2_pl_up_to, "%,d".format(Locale.ENGLISH, it)))
@@ -482,37 +572,59 @@ private fun Included(res: Resources, plan: PlanState, canPay: Boolean, onEveryFe
     if (plan.isFree) Note(stringResource(R.string.v2_pl_every_plan))
 }
 
-/** The plans above this one, cheapest first: name, price, what each adds, and Choose (not while a request is open). */
+/**
+ * The plans above this one, cheapest first: name, price, what each adds, and Choose (not while a request is open). Since
+ * 2.0.0-ap the plans below follow under Lower plans, the nearest first: Choose there opens what changes before anything
+ * is asked.
+ */
 @Composable
 private fun Plans(plan: PlanState, enabled: Boolean, onChoose: (PlanOfferDto) -> Unit) {
     val c = EchoV2.colors
-    EchoSectionHeader(stringResource(R.string.v2_pl_plans))
-    plan.higherPlans.forEachIndexed { i, offer ->
-        EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
-                PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)?.let {
-                    Text(it, style = EchoV2.type.body, color = c.textSecondary)
-                }
-            }
-            if (i >
-                0
-            ) {
-                Text(
-                    stringResource(R.string.v2_pl_everything_in, plan.higherPlans[i - 1].name),
-                    style = EchoV2.type.body,
-                    color = c.textSecondary
-                )
+    val higher = plan.higherPlans
+    val lower = plan.lowerPlans
+    if (higher.isNotEmpty()) EchoSectionHeader(stringResource(if (lower.isEmpty()) R.string.v2_pl_plans else R.string.v2_chp_higher))
+    higher.forEachIndexed { i, offer ->
+        PlanCard(offer, enabled, onChoose) {
+            if (i > 0) {
+                Text(stringResource(R.string.v2_pl_everything_in, higher[i - 1].name), style = EchoV2.type.body, color = c.textSecondary)
             }
             plan.highlights(offer).forEach { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textPrimary) }
-            if (enabled) {
-                EchoButton(
-                    stringResource(R.string.v2_pl_choose, offer.name),
-                    { onChoose(offer) },
-                    Modifier.fillMaxWidth().padding(top = EchoTokens.Space.s8),
-                    kind = EchoButtonKind.Secondary
-                )
-            }
+        }
+    }
+    if (lower.isEmpty()) return
+    EchoSectionHeader(stringResource(R.string.v2_chp_lower))
+    lower.forEach { offer ->
+        PlanCard(offer, enabled, onChoose) {
+            offer.description?.takeIf { it.isNotBlank() && PlanFormat.price(offer.priceText, offer.pricePkr, offer.price) != null }
+                ?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
+        }
+    }
+}
+
+/** A plan's card: its name and price (or what it is, when it costs nothing), [lines], and Choose. */
+@Composable
+private fun PlanCard(offer: PlanOfferDto, enabled: Boolean, onChoose: (PlanOfferDto) -> Unit, lines: @Composable () -> Unit) {
+    val c = EchoV2.colors
+    EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)) {
+        val price = PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
+            price?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
+        }
+        // A plan that costs nothing says what it is instead ("Transcripts use your own free Groq key.").
+        if (price == null) {
+            offer.description?.takeIf {
+                it.isNotBlank()
+            }?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
+        }
+        lines()
+        if (enabled) {
+            EchoButton(
+                stringResource(R.string.v2_pl_choose, offer.name),
+                { onChoose(offer) },
+                Modifier.fillMaxWidth().padding(top = EchoTokens.Space.s8),
+                kind = EchoButtonKind.Secondary
+            )
         }
     }
 }
@@ -523,7 +635,10 @@ private fun EveryFeature(plan: PlanState, onClose: () -> Unit, onLocked: (PlanSt
     val c = EchoV2.colors
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(c.bgCanvas)) {
-            EchoTopBar(stringResource(R.string.v2_pl_every_feature_title), onBack = onClose)
+            // A full-screen dialog over the page: the page's banner stays on the page.
+            androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.components.LocalHeaderBanner provides null) {
+                EchoTopBar(stringResource(R.string.v2_pl_every_feature_title), onBack = onClose)
+            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val included = stringResource(R.string.v2_pl_feature_included)
                 plan.allFeatures.forEach { (key, feature) ->

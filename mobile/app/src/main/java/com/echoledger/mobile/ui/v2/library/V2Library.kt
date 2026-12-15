@@ -99,10 +99,15 @@ data class UploadRow(
     /** "queued" | "uploading" | "failed" | "duplicate" (classic's upload states), or "waiting" (for Transcribe or Delete). */
     val state: String = if (failed) "failed" else "uploading",
     /** While uploading: how much of it was sent (0-100), null before the first part went. */
-    val percent: Int? = null
+    val percent: Int? = null,
+    /** Kept on this phone for storage longer than the plan's days (STO-C): the row asks to free up space. */
+    val heldTooLong: Boolean = false
 ) {
     /** Classic's rule: one waiting or failed can be deleted (after a question); not one being sent right now. */
-    val deletable: Boolean get() = state == "queued" || state == "failed"
+    val deletable: Boolean get() = state == "queued" || state == "failed" || held
+
+    /** Kept on this phone because the account's storage is full (STO-C). */
+    val held: Boolean get() = state == com.echoledger.mobile.core.StorageRules.HELD
 }
 
 /** What Library shows, worked out from the view model's state. */
@@ -120,11 +125,14 @@ fun uploadRows(
     pending: List<LocalRecording>,
     text: V2Text,
     sent: Map<String, Pair<Int, Int>> = emptyMap(),
-    waiting: Boolean = false
+    waiting: Boolean = false,
+    /** The wall clock (a held recording's days count from it) and the plan's days the server gave last, if any. */
+    nowMs: Long = System.currentTimeMillis(),
+    fullDeviceDays: Int? = null
 ): List<UploadRow> = pending
     .filter {
         it.state == "queued" || it.state == "uploading" || it.state == "failed" || it.state == "duplicate" ||
-            (waiting && it.state == "pending_decision")
+            it.state == com.echoledger.mobile.core.StorageRules.HELD || (waiting && it.state == "pending_decision")
     }
     .map {
         UploadRow(
@@ -138,7 +146,10 @@ fun uploadRows(
             it.state == "failed",
             if (it.state == "pending_decision") "waiting" else it.state,
             sent[it.id]?.takeIf { _ -> it.state == "uploading" }
-                ?.let { (done, total) -> com.echoledger.mobile.core.RowProgress.uploading(done, total).percent }
+                ?.let { (done, total) -> com.echoledger.mobile.core.RowProgress.uploading(done, total).percent },
+            heldTooLong = it.state == com.echoledger.mobile.core.StorageRules.HELD && it.storageHeldAt?.let { at ->
+                com.echoledger.mobile.core.StorageRules.heldTooLong(at, fullDeviceDays ?: it.storageHeldDays ?: 0, nowMs)
+            } == true
         )
     }
 
@@ -314,9 +325,11 @@ fun V2LibraryScreen(
     val sending by com.echoledger.mobile.core.RowProgress.uploads.collectAsState()
     // What waits on this phone: in All recordings, and in Needs you the calls waiting for a choice and the uploads that
     // failed or are stuck (each counted in Needs you), whatever the filters.
-    val uploads = remember(pending, text, sending, target, now) {
+    val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
+    val heldDays = storage?.fullDeviceDays
+    val uploads = remember(pending, text, sending, target, now, heldDays) {
         when (target) {
-            LibraryTarget.ALL -> uploadRows(pending, text, sending)
+            LibraryTarget.ALL -> uploadRows(pending, text, sending, nowMs = now.toInstant().toEpochMilli(), fullDeviceDays = heldDays)
 
             LibraryTarget.Place(LibraryPlace.NEEDS_YOU) ->
                 uploadRows(pending.filter { LibraryScreenState.localNeeds(it, now.toInstant()) }, text, sending, waiting = true)
@@ -389,8 +402,8 @@ fun V2LibraryScreen(
             val message = if (went.size == 1) text.deleted else deletedN(went.size)
             toasts.showUndo(message, undo) {
                 scope.launch {
-                    val back = vm.restoreMany(went)
-                    if (back > 0) toasts.show(restoredN(back))
+                    val back = vm.restoreManyIds(went)
+                    offerKeepForever(toasts, vm, context.resources, back, restoredN(back.size))
                 }
             }
         }
@@ -485,6 +498,15 @@ fun V2LibraryScreen(
 
                 is SelectionAction.Export -> vm.exportSelected(ids, action.format)?.let { com.echoledger.mobile.ui.shareFile(context, it) }
 
+                is SelectionAction.ExportForAi -> {
+                    val transcriptId = items.singleOrNull()?.transcript?.takeIf { it.finalStatus == "completed" }?.finalTranscriptId
+                    if (transcriptId == null) {
+                        toasts.show(res.getString(R.string.v2_rec_export_not_ready))
+                    } else {
+                        shareExportForAi(vm, context, res, toasts, transcriptId, action.format)
+                    }
+                }
+
                 is SelectionAction.Rename -> ids.singleOrNull()?.let { vm.organise(it, title = action.title) }
 
                 SelectionAction.Transcribe -> {
@@ -524,8 +546,9 @@ fun V2LibraryScreen(
                     toasts.show(openedWords(res, run, action == SelectionAction.MarkRead))
                 }
             }
-            val keepsSelection = action is SelectionAction.Export || action is SelectionAction.CopyForAi ||
-                action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
+            val keepsSelection =
+                action is SelectionAction.Export || action is SelectionAction.ExportForAi || action is SelectionAction.CopyForAi ||
+                    action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
             if (!keepsSelection) picked = emptySet()
         }
     }
@@ -1449,10 +1472,15 @@ private fun UploadingRow(
     val waiting = up.state == "waiting"
     val more = stringResource(R.string.v2_lib_upload_more, up.title)
     val failedWords = stringResource(R.string.v2_lib_upload_failed_row)
+    // Held for storage (STO-C): a tap opens Free up space; past the plan's days the row asks for it, never deletes.
+    val storage = com.echoledger.mobile.ui.v2.storage.LocalStorageActions.current
+    val overdueWords = stringResource(R.string.sto_row_overdue)
+    val heldWords = stringResource(R.string.sto_row_held)
     EchoListRow(
         title = up.title,
         meta = when {
             up.failed -> null
+            up.held -> null
             waiting -> stringResource(R.string.v2_lf_waiting_row)
             duplicate -> stringResource(R.string.v2_lib_upload_duplicate)
             up.state == "queued" -> text.waitingToUpload
@@ -1462,7 +1490,22 @@ private fun UploadingRow(
         metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
             up.failed -> ({ LeaveRoomForLength(measurer, up.duration) { ProblemLine(EchoIcons.Error, failedWords, c.danger) } })
+
+            // Held rows say why in full, over two lines if need be: the reason matters more than the room.
+            up.held && up.heldTooLong -> (
+                {
+                    LeaveRoomForLength(measurer, up.duration) { ProblemLine(EchoIcons.Storage, overdueWords, c.warning, lines = 2) }
+                }
+                )
+
+            up.held -> (
+                {
+                    LeaveRoomForLength(measurer, up.duration) { ProblemLine(EchoIcons.Storage, heldWords, c.textSecondary, lines = 2) }
+                }
+                )
+
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
+
             else -> null
         },
         leading = { com.echoledger.mobile.ui.v2.components.LocalRowAvatar(up.sourceApp, up.person) },
@@ -1470,12 +1513,14 @@ private fun UploadingRow(
         tall = true,
         onClickLabel = when {
             up.failed -> stringResource(R.string.v2_lib_upload_retry)
+            up.held && storage != null -> stringResource(R.string.sto_free_up)
             waiting -> stringResource(R.string.v2_lib_need_review)
             duplicate -> stringResource(R.string.v2_lib_upload_dismiss)
             else -> null
         },
         onClick = when {
             up.failed -> onRetry
+            up.held && storage != null -> storage.freeUp
             waiting -> onReview
             duplicate -> onDismiss
             else -> null
@@ -1753,15 +1798,30 @@ internal const val ROW_START_TAG = "row-start"
 
 /** A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). */
 @Composable
-private fun ProblemLine(icon: androidx.compose.ui.graphics.vector.ImageVector, words: String, tint: androidx.compose.ui.graphics.Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-        androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
+private fun ProblemLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    words: String,
+    tint: androidx.compose.ui.graphics.Color,
+    lines: Int = 1
+) {
+    // Over two lines the icon stays beside the first one.
+    val top = lines > 1
+    Row(
+        verticalAlignment = if (top) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        androidx.compose.material3.Icon(
+            icon,
+            null,
+            (if (top) Modifier.padding(top = EchoTokens.Space.s2) else Modifier).size(EchoTokens.Icon.sm),
+            tint = tint
+        )
         Text(
             words,
             style = EchoV2.type.meta,
             color = tint,
             // From 150 % text the words take two lines, as a row's title does, so they say more than a few letters.
-            maxLines = if (largeText()) 2 else 1,
+            maxLines = if (largeText()) maxOf(2, lines) else lines,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
     }

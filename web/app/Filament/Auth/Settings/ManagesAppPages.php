@@ -5,22 +5,41 @@ declare(strict_types=1);
 namespace App\Filament\Auth\Settings;
 
 use App\Exceptions\ApiError;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\ConsoleV2Nav;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
+use App\Filament\Support\StorageSettings;
+use App\Filament\Support\UpgradeFlow;
 use App\Models\CaptureSession;
+use App\Models\Plan;
+use App\Models\UserAddon;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\InterfaceFlags;
+use App\Services\Retention\RetentionChoice;
+use App\Services\RetentionPolicy;
+use App\Services\Storage\FreeUp;
+use App\Services\Storage\StorageAccount;
+use App\Services\Storage\StorageAddons;
+use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Support\HtmlString;
 
 /**
  * Settings › Language, Transcription key, Appearance, Notifications, Storage, Keyboard shortcuts and Help.
@@ -191,23 +210,387 @@ trait ManagesAppPages
         SettingsContext::forget();
     }
 
-    /** @return array<string, mixed> Storage: used of the plan's limit, how long recordings are kept, the bin */
+    /**
+     * Settings › Storage (STO-C), in WhatsApp's order: how much is used and by what, the plan and Change plan, extra
+     * storage (the add-ons running and coming, and Get more storage), Free up space, how long recordings are kept and the
+     * Bin, and what the apps do when storage is full. The numbers are GET /api/v1/storage's: the person's own counter
+     * against their plan + bonus + add-ons.
+     *
+     * @return array<string, mixed>
+     */
     public function storageData(): array
     {
         $context = $this->context();
-        $used = app(PlanLimits::class)->storageUsed($context->workspaceId());
-        $limit = $context->storageLimit();
-        $retention = app(PlanLimits::class)->retentionDays($context->workspaceId());
+        $user = $context->user;
+        $account = app(StorageAccount::class);
+        $addons = app(StorageAddons::class);
+        $used = $account->usedBytes($user->id);
+        $limit = $account->totalBytes($user->id);
+        $level = $account->level($used, $limit);
+        $plan = $account->plan($user->id);
+        $planBytes = $account->planBytes($user->id);
+        $parts = app(StorageMeter::class)->count($user->id);
+        // Since STO-A the person's own Keep recordings for (their choice, held to the plan).
+        $retention = app(RetentionChoice::class)->effectiveDays($this->account(), $context->workspaceId());
+        $days = (int) $plan->full_device_days;
 
         return [
             'used' => $used,
             'limit' => $limit,
-            'value' => $limit !== null ? __(':used of :limit', ['used' => Formats::bytes($used), 'limit' => Formats::bytes($limit)]) : Formats::bytes($used),
+            'value' => StorageSettings::used($used, $limit),
+            // The same words with each size in its own direction, so an Urdu line keeps "1.2 GB" whole and reads right to left.
+            'valueHtml' => StorageSettings::usedHtml($used, $limit),
             'percent' => $limit !== null && $limit > 0 ? min(100, (int) floor($used * 100 / $limit)) : null,
-            'retention' => $retention !== null ? Formats::days($retention) : __('Until you delete them'),
-            'bin' => __(':hours hours', ['hours' => CaptureSession::binHours()]),
+            'tone' => match ($level) {
+                'warning', 'urgent' => 'is-warning',
+                'full' => 'is-danger',
+                default => null,
+            },
+            'breakdown' => [
+                ['label' => __('Audio'), 'bytes' => (int) $parts['audio']],
+                ['label' => __('Screen moments'), 'bytes' => (int) $parts['screens']],
+                ['label' => __('Files'), 'bytes' => (int) $parts['files']],
+                ['label' => __('Trash'), 'bytes' => (int) $parts['trash']],
+            ],
+            'plan' => new HtmlString(e($plan->name).' · '.($planBytes === null ? e(__('Unlimited')) : '<bdi>'.e(Formats::size($planBytes)).'</bdi>')),
+            'changePlan' => $context->flag('buyer') ? UpgradeFlow::chooseUrl() : null,
+            'running' => $addons->running($user->id)->map(fn (UserAddon $addon): array => [
+                'size' => '+'.Formats::size($addon->bytes),
+                'until' => $addon->ends_at !== null ? __('Until :date', ['date' => UpgradeFlow::day($addon->ends_at, year: true)]) : __('No end date'),
+            ])->all(),
+            'upcoming' => $addons->upcoming($user->id)->map(fn (UserAddon $addon): array => [
+                'size' => '+'.Formats::size($addon->bytes),
+                'until' => $addon->ends_at !== null
+                    ? __('From :from until :date', ['from' => UpgradeFlow::day($addon->starts_at, year: true), 'date' => UpgradeFlow::day($addon->ends_at, year: true)])
+                    : __('From :from', ['from' => UpgradeFlow::day($addon->starts_at, year: true)]),
+            ])->all(),
+            'retention' => self::keepWords($retention),
+            'scope' => RetentionChoice::scope($this->account()) === 'all' ? __('Everything') : __('Audio only'),
+            // Trash's time is the server's own (Admin › Settings › Storage, 7 days by default since RET-01), "1 day", "36 hours".
+            'bin' => CaptureSession::binWords(),
+            // Under Keep recordings for: what is never deleted automatically, and the warning before anything moves.
+            'keptFoot' => __('Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.')
+                .' '.__('We tell you :days days before anything moves to Trash.', ['days' => RetentionPolicy::WARN_DAYS]),
             'binUrl' => RecentlyDeleted::canAccess() ? RecentlyDeleted::getUrl(panel: 'app') : null,
+            // Since STO-D: Get more storage (the add-ons, or the plans), with the storage request still open or the add-ons running.
+            'more' => $this->moreStorage(),
+            'canFreeUp' => $this->context()->flag('own_content'),
+            'freeUpDays' => self::FREE_UP_DAYS,
+            'choices' => ['old' => $this->freeUpOld, 'large' => $this->freeUpLarge, 'trash' => $this->freeUpTrash],
+            'freeUp' => $this->freeUpPreview !== null ? $this->freeUpLines($this->freeUpPreview) : null,
+            'freeUpDone' => $this->freeUpDone,
+            // What the apps do with a new recording while storage is full: keep it for the plan's days, or not record.
+            'whenFull' => $days > 0
+                ? trans_choice("When storage is full, new recordings stay on your phone or computer for up to :count day and upload once there's space.|When storage is full, new recordings stay on your phone or computer for up to :count days and upload once there's space.", $days, ['count' => $days])
+                : __("When storage is full, new calls aren't recorded until there's space."),
         ];
+    }
+
+    /** The "Older than" choices of Free up space, in days, as on the desktop and the phone. */
+    public const FREE_UP_DAYS = [30, 60, 90, 180, 365];
+
+    /** Free up space › the audio of transcribed recordings older than [$freeUpDays] days. */
+    public bool $freeUpOld = true;
+
+    public int $freeUpDays = FreeUp::DEFAULT_DAYS;
+
+    /** Free up space › the audio of large imported files already transcribed. */
+    public bool $freeUpLarge = false;
+
+    /** Free up space › empty the Trash. */
+    public bool $freeUpTrash = false;
+
+    /** @var array{items: array<string, array{count: int, bytes: int, frees_now: bool, permanent: bool}>, total: array{count: int, bytes: int}}|null what the preview counted */
+    public ?array $freeUpPreview = null;
+
+    /** What the last Free up space did, in words. */
+    public ?string $freeUpDone = null;
+
+    public function updatedFreeUpOld(): void
+    {
+        $this->forgetFreeUp();
+    }
+
+    public function updatedFreeUpDays(): void
+    {
+        $this->forgetFreeUp();
+    }
+
+    public function updatedFreeUpLarge(): void
+    {
+        $this->forgetFreeUp();
+    }
+
+    public function updatedFreeUpTrash(): void
+    {
+        $this->forgetFreeUp();
+    }
+
+    /** A choice changed: the preview no longer says what would be freed, so Free waits for a new one. */
+    private function forgetFreeUp(): void
+    {
+        $this->freeUpPreview = null;
+        $this->freeUpDone = null;
+    }
+
+    /** Free up space › Check what can be freed: counts only, as POST /api/v1/storage/free-up with preview. */
+    public function previewFreeUp(): void
+    {
+        $this->freeUpDone = null;
+        if (! $this->mayFreeUp()) {
+            return;
+        }
+        $this->freeUpPreview = app(FreeUp::class)->preview($this->account(), $this->freeUpOptions());
+    }
+
+    /** Free up space › Free: does what the preview counted (the same choices), then says what it freed. */
+    public function applyFreeUp(): void
+    {
+        if ($this->freeUpPreview === null || ! $this->mayFreeUp()) {
+            return;
+        }
+        $done = app(FreeUp::class)->apply($this->account(), $this->freeUpOptions());
+        $now = 0;
+        $later = 0;
+        foreach ($done['items'] as $item) {
+            $item['frees_now'] ? $now += $item['bytes'] : $later += $item['bytes'];
+        }
+        $this->freeUpPreview = null;
+        $this->freeUpDone = match (true) {
+            $now > 0 && $later === 0 => __(':size freed', ['size' => Formats::size($now)]),
+            $now === 0 && $later > 0 => __('Audio moved to the Trash. :size comes back when the Trash is emptied.', ['size' => Formats::size($later)]),
+            $now > 0 => __(':size freed. :more comes back when the Trash is emptied.', ['size' => Formats::size($now), 'more' => Formats::size($later)]),
+            default => __('Nothing was freed'),
+        };
+        SettingsContext::forget();
+    }
+
+    /**
+     * Whether the person may free up space in the workspace they work in: the API's ownContent (POST
+     * /api/v1/storage/free-up), checked again on every call. A viewer gets the API's words as a notice and nothing is done.
+     */
+    private function mayFreeUp(): bool
+    {
+        try {
+            app(Workspaces::class)->assertMay($this->account(), $this->context()->workspaceId(), 'ownContent');
+
+            return true;
+        } catch (ApiError $e) {
+            $this->freeUpPreview = null;
+            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+
+            return false;
+        }
+    }
+
+    /** @return array{old_audio_days: int|null, large_imports: bool, large_min_mb: int|null, empty_trash: bool} */
+    private function freeUpOptions(): array
+    {
+        return [
+            'old_audio_days' => $this->freeUpOld ? (in_array($this->freeUpDays, self::FREE_UP_DAYS, true) ? $this->freeUpDays : FreeUp::DEFAULT_DAYS) : null,
+            'large_imports' => $this->freeUpLarge,
+            'large_min_mb' => null,
+            'empty_trash' => $this->freeUpTrash,
+        ];
+    }
+
+    /**
+     * The preview, one line per choice ("3 items · 120 MB"), and the Free button's words.
+     *
+     * @param  array{items: array<string, array{count: int, bytes: int, frees_now: bool, permanent: bool}>, total: array{count: int, bytes: int}}  $preview
+     * @return array{items: list<array{key: string, label: string, line: string}>, total: int, button: string|null}
+     */
+    private function freeUpLines(array $preview): array
+    {
+        $labels = [
+            FreeUp::OLD_AUDIO => __('Delete old audio of transcribed recordings'),
+            FreeUp::LARGE_IMPORTS => __("Delete audio of large imported files you've already transcribed"),
+            FreeUp::EMPTY_TRASH => __('Empty Trash'),
+        ];
+        $items = [];
+        foreach ($preview['items'] as $key => $item) {
+            $items[] = ['key' => $key, 'label' => $labels[$key] ?? $key,
+                'line' => trans_choice(':count item · :size|:count items · :size', $item['count'], ['count' => $item['count'], 'size' => Formats::size($item['bytes'])])];
+        }
+        $total = (int) $preview['total']['bytes'];
+
+        return ['items' => $items, 'total' => $total, 'button' => $total > 0 ? __('Free :size', ['size' => Formats::size($total)]) : null];
+    }
+
+    /**
+     * @return array{url: string, value: string|null} Settings › Storage › Get more storage, always: where the API's
+     *                                                get_more_url goes (the add-ons, or the plans when the plan takes
+     *                                                none), with the storage request still open
+     */
+    private function moreStorage(): array
+    {
+        $user = $this->account();
+        $addons = app(StorageAddons::class);
+        $open = $addons->allowed($user) ? $addons->openFor($user) : null;
+
+        // The add-ons running and coming are their own rows above it (STO-C): the row says only a request still open.
+        return [
+            'url' => $addons->buyUrl($user),
+            'value' => $open !== null ? UpgradeFlow::card($open)['tag'] : null,
+        ];
+    }
+
+    /** "30 days", "1 day", or "Never delete" for null (STO-A). */
+    private static function keepWords(?int $days): string
+    {
+        return $days === null ? __('Never delete') : self::daysWords($days);
+    }
+
+    private static function daysWords(int $days): string
+    {
+        return $days === 1 ? __('1 day') : __(':days days', ['days' => number_format($days)]);
+    }
+
+    /**
+     * Settings › Storage › Keep recordings for (STO-A): 7 to 90 days, Custom… (1 to the plan's longest) or Never delete,
+     * the same setting the apps show. Choices the plan does not allow are named with the plan that does. Making it shorter
+     * shows what it moves to Trash first, and the button says Delete.
+     */
+    public function keepRecordingsAction(): Action
+    {
+        $choice = app(RetentionChoice::class);
+
+        return Action::make('keepRecordings')->label(__('Keep recordings for'))
+            ->modalHeading(__('Keep recordings for'))->modalWidth('md')
+            ->modalDescription(__('Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.'))
+            ->fillForm(function () use ($choice): array {
+                $payload = $choice->payload($this->account(), $this->context()->workspaceId());
+                $days = $payload['days'];
+
+                return match (true) {
+                    $days === null => ['choice' => 'default', 'custom' => null],
+                    $days === RetentionChoice::NEVER => ['choice' => 'never', 'custom' => null],
+                    in_array($days, RetentionChoice::OPTIONS, true) => ['choice' => (string) $days, 'custom' => null],
+                    default => ['choice' => 'custom', 'custom' => $days],
+                };
+            })
+            ->schema(function () use ($choice): array {
+                $payload = $choice->payload($this->account(), $this->context()->workspaceId());
+                $options = ['default' => $payload['default_days'] === null ? __('Plan default (Never delete)') : __('Plan default (:days)', ['days' => self::daysWords((int) $payload['default_days'])])];
+                $locked = [];
+                foreach ($payload['options'] as $option) {
+                    $key = $option['days'] === 0 ? 'never' : (string) $option['days'];
+                    $label = $option['days'] === 0 ? __('Never delete') : self::daysWords($option['days']);
+                    if ($option['days'] === 0) {
+                        $options['custom'] = __('Custom…');
+                    }
+                    if (! $option['available']) {
+                        $plan = $option['lowest_plan'] !== null ? Plan::query()->where('key', $option['lowest_plan'])->value('name') : null;
+                        $label .= ' · '.($plan !== null ? __('Available on :plan', ['plan' => $plan]) : __('Not available'));
+                        $locked[] = $key;
+                    }
+                    $options[$key] = $label;
+                }
+                $max = (int) $payload['custom']['max'];
+
+                return [
+                    Select::make('choice')->label(__('Keep recordings for'))->options($options)->required()->selectablePlaceholder(false)->live()
+                        ->disableOptionWhen(fn (string $value): bool => in_array($value, $locked, true))
+                        // A shorter period says first what it moves to Trash now.
+                        ->helperText(fn (Get $get): string => $get('choice') === 'custom' ? '' : $this->retentionPreviewLine(self::chosenDays($get('choice'), null))),
+                    TextInput::make('custom')->label(__('Number of days'))->integer()->minValue(1)->maxValue($max)->live(debounce: 400)
+                        ->visible(fn (Get $get): bool => $get('choice') === 'custom')->required(fn (Get $get): bool => $get('choice') === 'custom')
+                        ->helperText(fn (Get $get): string => trim($this->retentionLine(self::chosenDays($get('choice'), $get('custom'))).' '.$this->retentionPreviewLine(self::chosenDays($get('choice'), $get('custom'))))),
+                    Text::make(fn (): string => $locked === [] ? '' : __('Longer choices come with a bigger plan.'))->visible($locked !== []),
+                ];
+            })
+            ->extraModalFooterActions(fn (): array => $this->context()->flag('can_upgrade') ? [Action::make('seePlans')->label(__('See plans'))->color('gray')->url(fn (): string => EditProfile::settingsUrl('plan'))] : [])
+            // The button says what happens: a shorter period that moves something says so.
+            ->modalSubmitActionLabel(function (): string {
+                $data = $this->mountedActions[0]['data'] ?? [];
+                $line = is_array($data) ? $this->retentionPreviewLine(self::chosenDays($data['choice'] ?? null, $data['custom'] ?? null)) : '';
+
+                return $line !== '' ? __('Move to Trash') : __('Save');
+            })
+            ->action(function (array $data) use ($choice): void {
+                $days = self::chosenDays($data['choice'] ?? null, $data['custom'] ?? null);
+                $user = $this->account();
+                try {
+                    $choice->set($user, $this->context()->workspaceId(), ['days' => $days === false ? null : $days]);
+                } catch (ApiError) {
+                    Notification::make()->title(__('Your plan does not keep recordings that long.'))->danger()->send();
+
+                    return;
+                }
+                SettingsContext::forget();
+                $effective = $choice->effectiveDays($user->refresh(), $this->context()->workspaceId());
+                Notification::make()->title($effective === null ? __('Recordings are kept until you delete them.') : __('Keeping recordings for :days.', ['days' => self::daysWords($effective)]))->success()->send();
+            });
+    }
+
+    /** Settings › Storage › What to delete (STO-A): Audio only (the default) or Everything. */
+    public function retentionScopeAction(): Action
+    {
+        $choice = app(RetentionChoice::class);
+
+        return Action::make('retentionScope')->label(__('What to delete'))
+            ->modalHeading(__('What to delete'))->modalWidth('md')
+            ->fillForm(fn (): array => ['scope' => RetentionChoice::scope($this->account())])
+            ->schema(fn (): array => [
+                Radio::make('scope')->hiddenLabel()->required()->live()
+                    ->options(['audio' => __('Audio only'), 'all' => __('Everything')])
+                    ->descriptions(['audio' => __('Keep transcripts, summaries and screen moments. Recommended.'), 'all' => __('Recordings, transcripts, summaries and screen moments.')]),
+                Text::make(fn (Get $get): string => $get('scope') === 'all' ? $this->retentionPreviewLine(false, 'all') : '')
+                    ->visible(fn (Get $get): bool => $get('scope') === 'all' && $this->retentionPreviewLine(false, 'all') !== ''),
+            ])
+            ->modalSubmitActionLabel(__('Save'))
+            ->action(function (array $data) use ($choice): void {
+                $choice->set($this->account(), $this->context()->workspaceId(), ['scope' => ($data['scope'] ?? 'audio') === 'all' ? 'all' : 'audio']);
+                SettingsContext::forget();
+                Notification::make()->title(__('Saved'))->success()->send();
+            });
+    }
+
+    /** The choice of the Keep recordings form in days (0 = Never delete), or false for the plan's default. */
+    private static function chosenDays(mixed $choice, mixed $custom): int|false|null
+    {
+        return match (true) {
+            $choice === 'default' => false,
+            $choice === 'never' => RetentionChoice::NEVER,
+            $choice === 'custom' => is_numeric($custom) && (int) $custom >= 1 ? (int) $custom : null,
+            is_numeric($choice) => (int) $choice,
+            default => null,
+        };
+    }
+
+    /** The live line under Custom…: "Audio of recordings older than 45 days will be deleted". */
+    private function retentionLine(int|false|null $days): string
+    {
+        if (! is_int($days) || $days < 1) {
+            return '';
+        }
+
+        return RetentionChoice::scope($this->account()) === 'all'
+            ? __('Recordings older than :days days will be deleted', ['days' => number_format($days)])
+            : __('Audio of recordings older than :days days will be deleted', ['days' => number_format($days)]);
+    }
+
+    /**
+     * What a shorter choice moves to Trash at the next daily cleanup, or '' when it moves nothing or is not shorter: "The
+     * audio of 42 recordings (3.1 GB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."
+     */
+    private function retentionPreviewLine(int|false|null $days, ?string $scope = null): string
+    {
+        $choice = app(RetentionChoice::class);
+        $user = $this->account();
+        $scope ??= RetentionChoice::scope($user);
+        if ($days === null) {
+            return '';
+        }
+        $preview = $choice->preview($user, $days === false ? null : $days, $scope);
+        if ($preview['recordings'] < 1) {
+            return '';
+        }
+        $words = ['count' => number_format($preview['recordings']), 'size' => Formats::size($preview['bytes']), 'trash' => CaptureSession::binWords()];
+
+        return $scope === 'all'
+            ? trans_choice(':count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash.', $preview['recordings'], $words)
+            : trans_choice('The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.', $preview['recordings'], $words);
     }
 
     /** @return array<string, mixed> Transcription key */

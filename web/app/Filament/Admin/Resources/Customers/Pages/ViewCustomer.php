@@ -21,12 +21,14 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\StorageBonus;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Models\UserAddon;
 use App\Models\Workspace;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
 use App\Services\Storage\StorageAccount;
+use App\Services\Storage\StorageAddons;
 use App\Services\Storage\StorageAdmin;
 use App\Services\Storage\StorageMeter;
 use Filament\Actions\Action;
@@ -89,7 +91,9 @@ class ViewCustomer extends ViewRecord
         return [
             Action::make('changePlan')->label('Change plan')->icon(Heroicon::OutlinedArrowsRightLeft)
                 ->authorize($manage)
-                ->modalDescription('Their own workspace goes on the plan at once. With an end date it goes back to the default plan then.')
+                // Since 2.0.0-ap: what happens to a plan change waiting to start in the workspace.
+                ->modalDescription(fn (): string => 'Their own workspace goes on the plan at once. With an end date it goes back to the default plan then.'
+                    .(($warning = app(Customers::class)->waitingWarning($this->customer())) !== null ? ' '.$warning : ''))
                 ->fillForm(fn (): array => ['plan_id' => app(Customers::class)->plan($this->customer())->id, 'until' => $this->homeWorkspace()?->plan_expires_at])
                 ->schema([
                     Select::make('plan_id')->label('Plan')->required()->selectablePlaceholder(false)
@@ -154,6 +158,23 @@ class ViewCustomer extends ViewRecord
                     ->action(function (): void {
                         $sent = app(StorageAdmin::class)->sendReminder($this->customer(), $this->staff());
                         Notification::make()->title($sent ? 'Reminder sent' : 'Their storage is not near full: nothing to remind')->{$sent ? 'success' : 'warning'}()->send();
+                    }),
+                // Since STO-D: a storage add-on ended now, as a refund or otherwise; nothing they stored is deleted.
+                Action::make('storageAddonEnd')->label('End a storage add-on')->icon(Heroicon::OutlinedReceiptRefund)
+                    ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
+                    ->visible(fn (): bool => UserAddon::query()->where('user_id', $this->customer()->id)->running()->exists())
+                    ->modalDescription('It stops counting at once. Nothing they stored is deleted: if they are over their storage, new recordings wait until they free up space.')
+                    ->schema([
+                        Select::make('addon')->label('Add-on')->required()->selectablePlaceholder(false)
+                            ->options(fn (): array => UserAddon::query()->where('user_id', $this->customer()->id)->running()->orderBy('ends_at')->get()
+                                ->mapWithKeys(fn (UserAddon $a): array => [$a->id => StorageAddons::label($a->bytes).($a->ends_at !== null ? ' until '.$a->ends_at->format('M j, Y') : '')])->all()),
+                        Select::make('reason')->label('Why')->required()->selectablePlaceholder(false)->default('refunded')
+                            ->options(['refunded' => 'Refunded', 'ended' => 'Ended for another reason']),
+                    ])
+                    ->action(function (array $data): void {
+                        $addon = UserAddon::query()->where('user_id', $this->customer()->id)->findOrFail((int) $data['addon']);
+                        app(StorageAddons::class)->end($addon, $this->staff(), (string) $data['reason']);
+                        Notification::make()->title('Storage add-on ended')->success()->send();
                     }),
             ])->label('Storage')->icon(Heroicon::OutlinedCircleStack)->button()->color('gray'),
             Action::make('addNote')->label('Add note')->icon(Heroicon::OutlinedChatBubbleBottomCenterText)->color('gray')
@@ -320,6 +341,8 @@ class ViewCustomer extends ViewRecord
             'addons' => $account->addonBytes($user->id),
             'recordings' => (int) DB::table('capture_sessions')->where('user_id', $user->id)->whereNull('deleted_at')->count(),
             'bonuses' => StorageBonus::query()->with('grantedBy:id,name')->where('user_id', $user->id)->latest('id')->limit(20)->get(),
+            // Since STO-D: the storage add-ons they bought, newest first.
+            'addonList' => UserAddon::query()->with('pack:id,name')->where('user_id', $user->id)->latest('id')->limit(20)->get(),
             'own' => array_key_exists('storage_bytes', app(Entitlements::class)->overrides($user->id)['limits']),
         ];
     }

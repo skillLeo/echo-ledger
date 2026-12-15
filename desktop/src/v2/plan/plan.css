@@ -1,0 +1,67 @@
+/* Change plan (contract 2.0.0-ap): the plans as cards to pick, what a lower plan changes as rows, the box to tick on a
+   warning tint. Design values only (tokens.css); start and end edges, so it mirrors right to left. */
+.el-change-plan { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-change-plan__group { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-change-plan__head { margin: 0; color: var(--el-role-text-secondary); }
+.el-change-plan__plans { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-change-plan__note {
+  margin: 0; padding: var(--el-space-8) var(--el-space-12);
+  border-radius: var(--el-radius-md);
+  background: var(--el-role-bg-subtle);
+  color: var(--el-role-text-primary);
+}
+
+.el-plan-pick {
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-component-card-radius);
+  background: var(--el-role-bg-surface);
+}
+.el-plan-pick:hover { border-color: var(--el-role-border-strong); }
+.el-plan-pick--chosen, .el-plan-pick--chosen:hover {
+  border-color: var(--el-role-accent-default);
+  background: var(--el-role-accent-soft);
+}
+.el-plan-pick > .el-check-row {
+  display: flex; inline-size: 100%; box-sizing: border-box;
+  gap: var(--el-space-12);
+  padding: var(--el-space-12) var(--el-space-16);
+}
+.el-plan-pick .el-check-row__text { gap: var(--el-space-2); min-inline-size: 0; }
+.el-plan-pick:has(.el-check:focus-visible) { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+
+.el-change-plan__changes { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-change-plan__rows {
+  margin: 0; padding: 0; list-style: none;
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-component-card-radius);
+  background: var(--el-role-bg-surface);
+}
+.el-change-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-16);
+  padding: var(--el-space-12) var(--el-space-16);
+}
+.el-change-row + .el-change-row { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-change-row__main { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
+.el-change-row__title { font-weight: var(--el-text-body-strong-weight); }
+.el-change-row__value { flex: none; color: var(--el-role-text-secondary); white-space: nowrap; }
+.el-change-row--warning .el-change-row__value { color: var(--el-role-warning-default); }
+
+.el-change-plan__confirm {
+  padding: var(--el-space-12) var(--el-space-16);
+  border-radius: var(--el-component-card-radius);
+  background: var(--el-role-warning-soft);
+}
+.el-change-plan__confirm > .el-check-row { display: flex; }
+.el-change-plan__loading { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-change-plan__problem { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
+
+/* The footer: what is paid at the start edge, the buttons at the end. */
+.el-change-plan__pay { display: flex; flex-direction: column; margin-inline-end: auto; }
+.el-change-plan__done { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-change-plan__done p { margin: 0; }
+
+/* A destructive action said quietly (Cancel this change): red words, no fill or border, the danger tint on hover. */
+.el-button--quiet-danger { color: var(--el-role-danger-default); }
+.el-button--quiet-danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
+.el-change-plan__waiting { margin: 0; }
+.el-plan-card__about { text-wrap: pretty; }

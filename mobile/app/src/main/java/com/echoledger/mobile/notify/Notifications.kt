@@ -21,6 +21,7 @@ import com.echoledger.mobile.calls.SaveDecisionReceiver
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.core.ReadyProblem
 import com.echoledger.mobile.core.SourceApp
+import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.recording.RecordingService
@@ -1087,7 +1088,9 @@ object Notifications {
         sessionId: String?,
         silent: Boolean = false,
         category: NotifyCategory = NotifyCategory.OTHER,
-        asked: Boolean = false
+        asked: Boolean = false,
+        /** Where a tap opens instead of [sessionId] ([MainActivity.OPEN_STORAGE] for a storage alert). */
+        opens: String? = null
     ) {
         val channel = when {
             allows(context, category) -> category.channelId
@@ -1100,11 +1103,14 @@ object Notifications {
             key.hashCode(),
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .apply { sessionId?.let { putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SESSION_PREFIX + it) } },
+                .apply {
+                    val where = opens ?: sessionId?.let { MainActivity.OPEN_SESSION_PREFIX + it }
+                    where?.let { putExtra(MainActivity.EXTRA_OPEN, it) }
+                },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notification = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_rec)
+        val builder = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(if (category == NotifyCategory.STORAGE) R.drawable.ic_stat_storage else R.drawable.ic_stat_rec)
             .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, title))
             .setContentText(com.echoledger.mobile.notify.NoticeWords.say(context, body))
             .setStyle(NotificationCompat.BigTextStyle().bigText(com.echoledger.mobile.notify.NoticeWords.say(context, body)))
@@ -1112,8 +1118,9 @@ object Notifications {
             .setSilent(silent)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .build()
-        NotificationManagerCompat.from(context).notify(key.hashCode(), notification)
+        // The Activity storage alert: the same Get more storage (or Upgrade) as the other storage notifications.
+        if (opens == MainActivity.OPEN_STORAGE) addGetMore(context, builder, "activity:$key")
+        NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
     }
 
     /**
@@ -1139,6 +1146,137 @@ object Notifications {
             .setContentIntent(open)
             .setProgress(100, percent ?: 0, percent == null)
         postAs(context, NotifyCategory.UPLOADS, ("shared:$localId").hashCode()) { builder.build() }
+    }
+
+    /**
+     * A recording the server refused because the account's storage is full (STO-C), in place of its call's notification:
+     * "Not saved to your account: storage full. It's kept on this phone." with Free up space; a tap opens Settings ›
+     * Storage. On Storage's channel; its switch holds it back, quiet hours don't (as the after-call notification).
+     */
+    @SuppressLint("MissingPermission") // canPost() first
+    fun storageHeld(context: Context, rec: LocalRecording) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
+        // Its call's own id: the after-call notification of that call becomes this one.
+        storageNotice(
+            context,
+            rec.id.hashCode(),
+            "held:${rec.id}",
+            said(R.string.sto_n_not_saved),
+            said(R.string.sto_n_kept),
+            MainActivity.OPEN_STORAGE
+        )
+    }
+
+    /** The id of the safety net's reminder (one at a time: each stage replaces the one before). */
+    const val STORAGE_REMINDER_ID = 0x5701
+
+    /**
+     * The safety net's reminder (STO-C): [count] recordings have waited [days] days on this phone, or ([over]) longer than
+     * the plan keeps them. It opens Free up space. Nothing is ever deleted by itself.
+     */
+    fun storageReminder(context: Context, count: Int, days: Int, over: Boolean) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(text: String) = com.echoledger.mobile.notify.NoticeWords.drawn(words, text)
+        val title = said(words.getString(R.string.sto_n_still_full))
+        val dayWords = words.getQuantityString(R.plurals.sto_days, days, days)
+        val text = said(
+            if (over) {
+                words.getQuantityString(R.plurals.sto_n_over, count, count, dayWords)
+            } else {
+                words.getQuantityString(R.plurals.sto_n_waited, count, count, dayWords)
+            }
+        )
+        storageNotice(context, STORAGE_REMINDER_ID, "reminder", title, text, MainActivity.OPEN_FREE_UP)
+    }
+
+    /** The id of "Not recorded · storage full" (one at a time). */
+    const val STORAGE_NOT_RECORDED_ID = 0x5702
+
+    /** A call not recorded because the storage is full and the plan keeps nothing on the phone (STO-C). */
+    fun storageNotRecorded(context: Context) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
+        storageNotice(
+            context,
+            STORAGE_NOT_RECORDED_ID,
+            "not-recorded",
+            said(R.string.sto_not_recorded),
+            said(R.string.sto_not_recorded_body),
+            MainActivity.OPEN_FREE_UP
+        )
+    }
+
+    /**
+     * One storage notification: on the Storage channel (unless switched off), tapping it [opens] a page; Free up space,
+     * and Get more storage (or Upgrade) unless the storage is Unlimited.
+     */
+    private fun storageNotice(context: Context, id: Int, key: String, title: String, text: String, opens: String) {
+        if (!canPost(context)) return
+        val off = liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)
+        if (NotifyCategory.STORAGE.key in off) return
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun opening(what: String, code: Int) = PendingIntent.getActivity(
+            context,
+            ("storage:$what:$key").hashCode() + code,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN, what),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val public = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
+            .setSmallIcon(R.drawable.ic_stat_storage)
+            .setContentTitle(title)
+            .build()
+        val builder = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
+            .setSmallIcon(R.drawable.ic_stat_storage)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(opening(opens, 0))
+        builder.addAction(
+            0,
+            com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.sto_free_up)),
+            opening(MainActivity.OPEN_FREE_UP, 1)
+        )
+        addGetMore(context, builder, key)
+        runCatching { NotificationManagerCompat.from(context).notify(id, builder.build()) }
+    }
+
+    /**
+     * Get more storage (or Upgrade) on a storage notification: the website's page when the storage answer gives one
+     * (STO-D), else the plan's page in the app; none with Unlimited.
+     */
+    private fun addGetMore(context: Context, builder: NotificationCompat.Builder, key: String) {
+        val storage = com.echoledger.mobile.net.StorageWatch.known(context)
+        if (storage?.unlimited == true) return
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        val label = words.getString(
+            if (StorageRules.getMore(storage?.addonsAllowed == true) == StorageRules.GetMore.ADD_STORAGE) {
+                R.string.sto_get_more
+            } else {
+                R.string.sto_upgrade
+            }
+        )
+        val page = com.echoledger.mobile.net.GetMoreStorage.link(storage)
+        val target = if (page != null) {
+            com.echoledger.mobile.net.GetMoreStorage.browser(context, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS_PREFIX + "plan")
+        }
+        val getMore = PendingIntent.getActivity(
+            context,
+            ("storage:more:$key").hashCode() + 2,
+            target,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        builder.addAction(0, com.echoledger.mobile.notify.NoticeWords.drawn(words, label), getMore)
     }
 
     fun cancelDecision(context: Context, recordingId: String) {

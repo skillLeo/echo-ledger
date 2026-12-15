@@ -420,6 +420,15 @@ class MainActivity : FragmentActivity() {
                 if (open == AppShortcuts.OPEN_VOICE_NOTE) recordMode = RecordMode.VOICE
                 shellShortcut = ShellOpen(open, shellShortcut.serial + 1)
             }
+            // STO-C: Settings › Storage, or Free up space over the screen (the shell; classic opens Storage's page).
+            if (open == OPEN_STORAGE || open == OPEN_FREE_UP) {
+                showItem(null)
+                showSetup = false
+                showWaiting = false
+                settingsPage = "storage"
+                tab = TAB_YOU
+                shellShortcut = ShellOpen(open, shellShortcut.serial + 1)
+            }
             // Since v1.8 (0.3): a settings page (the Phone app's recordings waiting for the person).
             open?.takeIf { it.startsWith(OPEN_SETTINGS_PREFIX) }?.let {
                 showItem(null)
@@ -1124,6 +1133,10 @@ class MainActivity : FragmentActivity() {
 
         /** The Activity tab (since v1.8): from the missed-recording notice. */
         const val OPEN_ACTIVITY = "activity"
+
+        /** STO-C: Settings › Storage (a storage alert), and its Free up space sheet (a call kept for storage). */
+        const val OPEN_STORAGE = "storage"
+        const val OPEN_FREE_UP = "free-up"
 
         /** Since v1.8 (0.3): "settings:<page>" opens that Settings page. */
         const val OPEN_SETTINGS_PREFIX = "settings:"

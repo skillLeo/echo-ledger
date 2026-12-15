@@ -205,7 +205,35 @@ final class Teammates
      */
     public function sharedSessions(User $person): Builder
     {
-        $items = SentItem::query()->where('to_user_id', $person->id)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
+        return $this->reachable(SentItem::query()->where('to_user_id', $person->id)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']));
+    }
+
+    /**
+     * The recordings of [$userId] reachable through what they sent to a teammate, on its own or in a project (STO-A:
+     * retention keeps them the longer of their own period and the workspace's, and takes only their audio). Their own
+     * sent items only, trashed recordings included.
+     *
+     * @return list<string>
+     */
+    public function sentSessionIdsOf(int $userId): array
+    {
+        $items = SentItem::query()->where('from_user_id', $userId)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
+        if ($items->isEmpty()) {
+            return [];
+        }
+
+        return $this->reachable($items)->withTrashed()->pluck('id')->map(fn ($id): string => (string) $id)->all();
+    }
+
+    /**
+     * The recordings [$items] reach: sent on their own, or held by a sent project (or one of its subfolders) when it
+     * was sent and in it still.
+     *
+     * @param  Collection<int, SentItem>  $items
+     * @return Builder<CaptureSession>
+     */
+    private function reachable(Collection $items): Builder
+    {
         $sessionIds = $items->where('kind', 'session')->pluck('capture_session_id')->filter()->values()->all();
         $projects = Client::acrossPeople()->whereIn('id', $items->where('kind', 'project')->pluck('client_id')->filter())->get()->keyBy('id');
         // Every tree the sent projects sit in, read once (not once per project): this runs on every console page.
@@ -266,8 +294,10 @@ final class Teammates
         $sessions = $item->kind === 'project' && $item->client !== null
             ? $this->inProject($item->client)->whereIn('id', $item->session_ids ?? [])->get()
             : CaptureSession::acrossPeople()->whereKey($item->capture_session_id)->get();
-        // The audio and, since v1.5, the screen moments: the copy takes as much room as the original.
-        $bytes = (int) Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->whereNotNull('stored_path')->sum('stored_size_bytes')
+        // The audio and, since v1.5, the screen moments: the copy takes as much room as the original. A recording reading
+        // its maker's stored copy of the same file (STO-E) counts 0 for them, but the copy stores a file of its own.
+        $bytes = (int) Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->whereNotNull('stored_path')
+            ->sum(DB::raw('CASE WHEN stored_size_bytes > 0 THEN stored_size_bytes ELSE declared_size_bytes END'))
             + (int) Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->modelKeys())->sum(DB::raw('COALESCE(stored_bytes, bytes)'));
 
         $this->written = [];

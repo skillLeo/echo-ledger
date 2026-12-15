@@ -1,0 +1,81 @@
+{
+    "data": {
+        "plan": {
+            "key": "business",
+            "name": "Business",
+            "badge": "BUSINESS",
+            "color": "#0369a1",
+            "price": "Ask for the price",
+            "price_pkr": 12499,
+            "price_text": "Rs 12,499 a month",
+            "description": "Everything in Pro, and a team with roles, premium engines, Live Translate and AI notes.",
+            "features": [
+                "platform_transcription",
+                "views",
+                "double_check",
+                "screen_moments",
+                "connector",
+                "team",
+                "premium_engines",
+                "live_translate",
+                "ai_notes"
+            ],
+            "limits": {
+                "monthly_minutes": 3000,
+                "devices": 5,
+                "storage_bytes": 107374182400,
+                "retention_days": 365,
+                "seats": 10,
+                "max_file_minutes": 480,
+                "uploads_per_day": 500,
+                "ai_usd_month": 10
+            },
+            "change": "higher"
+        },
+        "change": "higher",
+        "current": {
+            "key": "personal",
+            "name": "Personal",
+            "expires_at": null
+        },
+        "allowed": true,
+        "needs_confirm": false,
+        "payment": true,
+        "starts_at": null,
+        "waiting": null,
+        "storage": {
+            "used_bytes": 4332716,
+            "total_bytes": 107374182400,
+            "over": false,
+            "over_bytes": 0,
+            "addons_lost": false
+        },
+        "monthly_minutes": {
+            "used": 0,
+            "limit": 3000,
+            "over": false
+        },
+        "devices": {
+            "used": 3,
+            "limit": 5,
+            "over": false
+        },
+        "seats": {
+            "used": 2,
+            "limit": 10,
+            "over": false
+        },
+        "retention_days": {
+            "now": 14,
+            "new": 14,
+            "shorter": false,
+            "scope": "audio",
+            "recordings": 0,
+            "bytes": 0,
+            "warn_days": 3,
+            "trash_days": 7,
+            "message": null
+        },
+        "features_lost": []
+    }
+}

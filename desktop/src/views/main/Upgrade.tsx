@@ -114,6 +114,8 @@ export function limitText(key: string, value: number | null | undefined): string
     case "max_file_minutes":
       return value >= 60 && value % 60 === 0 ? tc(":count hour|:count hours", value / 60) : tc(":count minutes", value, { count: count(value) });
     case "retention_days":
+      // 0: nothing is deleted (Never delete, STO-A).
+      if (value <= 0) return t("Until you delete them");
       return value >= 365 && value % 365 === 0 ? tc(":count year|:count years", value / 365) : tc(":count day|:count days", value, { count: count(value) });
     case "uploads_per_day":
       return tc("Up to :count", value, { count: count(value) });
@@ -140,9 +142,10 @@ export function percentOf(limit: LimitEntitlement | undefined): number | null {
   return Math.min(100, Math.round((limit.used / limit.limit) * 100));
 }
 
-/** Whether the person may change the plan: the owner (or admin) of the workspace, or one's own workspace. */
+/** Whether the person may change the plan, higher or lower: the workspace's owner or an admin (`workspace.role`), or
+ * one's own workspace where no role is known. Anyone else gets `403 not_allowed` (since 2.0.0-ap, any change). */
 export function canUpgrade(role: string | null | undefined): boolean {
-  return role !== "member" && role !== "viewer";
+  return role === null || role === undefined || role === "owner" || role === "admin";
 }
 
 /** The first plan above the current one ("Free → Pro", "Pro → Ultra"). */
@@ -292,7 +295,16 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
       secondary: onDismiss ? ["Dismiss", onDismiss] : undefined,
     },
   };
-  const card = stage ? cards[stage] : undefined;
+  // A plan change waiting to start, or cancelled before it did (2.0.0-ap): the web's words, not a payment's.
+  if (planMoveWaiting(request) && request.starts_at) {
+    cards.approved = { ...cards.approved, title: `You move to ${name} on ${sentenceDate(request.starts_at)}`, body: <p>Your plan stays as it is until then. Nothing is deleted.</p> };
+  }
+  const moveCancelled = planMoveCancelled(request);
+  const staffReply = request.reply && request.reply !== "Cancelled by you" ? request.reply : null;
+  const card = moveCancelled
+    ? { title: `Your move to ${name} is cancelled`, tag: "Cancelled", body: <p className="pre-line">{staffReply ?? "You stay on your plan. Nothing is deleted."}</p>,
+      secondary: onDismiss ? ["Dismiss", onDismiss] : undefined } as Card
+    : stage ? cards[stage] : undefined;
   if (!card) return null;
   return (
     <div className="set-section request-card" data-testid="upgrade-request" data-stage={stage}>
@@ -337,12 +349,25 @@ export function dismissRequest(id: string): void {
 /** Whether a request's card is shown: open, or declined in the last 14 days, or approved in the last 7, not dismissed. */
 export function requestShown(request: UpgradeRequest | null | undefined, now: number = Date.now()): boolean {
   const stage = requestStage(request);
-  if (!request || !stage || stage === "cancelled") return false;
+  if (!request || !stage) return false;
+  // A plan change approved and then cancelled before it started (2.0.0-ap) shows as cancelled; other cancels don't.
+  if (stage === "cancelled" && !planMoveCancelled(request)) return false;
   if (stage === "awaiting_payment" || stage === "in_review" || stage === "needs_receipt") return true;
   if (dismissedIds().includes(request.id)) return false;
   const at = Date.parse(request.decided_at ?? request.created_at ?? "");
   const days = Number.isNaN(at) ? 0 : (now - at) / 86_400_000;
   return stage === "declined" ? days <= 14 : days <= 7;
+}
+
+/** A plan change approved to start later (2.0.0-ap): it has `change` and a `starts_at` still to come. */
+export function planMoveWaiting(request: UpgradeRequest | null | undefined, now: number = Date.now()): boolean {
+  return !!request?.change && !!request.starts_at && request.status === "approved" && Date.parse(request.starts_at) > now;
+}
+
+/** A plan change that was approved to start later and then cancelled (by the person or by staff): a request is only
+ * given `starts_at` once approved, so a declined one with it was cancelled, never a payment refused. */
+export function planMoveCancelled(request: UpgradeRequest | null | undefined): boolean {
+  return !!request?.change && !!request.starts_at && request.status === "declined";
 }
 
 /** The full table of features: Free | Pro | Ultra, a tick where a plan has one, limits as values. */

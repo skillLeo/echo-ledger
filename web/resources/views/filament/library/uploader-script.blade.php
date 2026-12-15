@@ -2,6 +2,9 @@
 @include('partials.sha256')
 @php /* W-213: the words in the console's language (English writes the same script as before). */ $w = \App\Filament\Support\ScriptWords::class; @endphp
 <script>
+    {!! file_get_contents(resource_path('js/size-core.cjs')) !!}
+</script>
+<script>
     window.elUploader = window.elUploader || (() => {
         // The streaming SHA-256 (partials.sha256) for files the browser cannot hash in one go.
         const Sha256 = window.ElSha256;
@@ -374,11 +377,9 @@
             },
 
             plural(n) { return n === 1 ? {!! $w::say('1 file') !!} : {!! $w::say(':count files', ['count' => 'n']) !!}; },
+            // As every app writes a size (resources/js/size-core.cjs, the server's Formats::size): "0.6 MB", "1.8 GB".
             size(bytes) {
-                const units = [{!! $w::say('bytes') !!}, 'KB', 'MB', 'GB'];
-                let value = bytes, unit = 0;
-                while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-                return {!! $w::ltr("(unit === 0 ? value : value.toFixed(value < 10 ? 1 : 0)) + ' ' + units[unit]") !!};
+                return {!! $w::ltr("window.ElSizeCore.size(bytes)") !!};
             },
         });
     })();

@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.util.Locale
 
 /**
@@ -17,23 +18,6 @@ object PlanFormat {
     private val day = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val dayYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
     private val long = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
-
-    /** "640 KB", "120 MB", "1 GB", "1.4 GB". */
-    fun fileSize(bytes: Long): String {
-        val kb = 1024.0
-        val mb = kb * 1024
-        val gb = mb * 1024
-        return when {
-            bytes < mb -> "${maxOf(1, Math.round(bytes / kb))} KB"
-
-            bytes < gb -> "${Math.round(bytes / mb)} MB"
-
-            else -> {
-                val v = Math.round(bytes / gb * 10) / 10.0
-                if (v % 1.0 == 0.0) "${v.toLong()} GB" else "$v GB"
-            }
-        }
-    }
 
     /** "Rs 2,999". */
     fun rupees(amount: Long): String = "Rs " + "%,d".format(Locale.ENGLISH, amount)
@@ -48,16 +32,16 @@ object PlanFormat {
     /** A limit's value text: "230 of 300 min", "1 of 2", "120 MB of 1 GB", "1 year"; no limit: "No limit". */
     fun limit(key: String, used: Long?, limit: Long?): String {
         fun value(v: Long) = when (key) {
-            "storage_bytes" -> fileSize(v)
+            "storage_bytes" -> StorageRules.size(v)
             "monthly_minutes" -> "%,d".format(Locale.ENGLISH, v) + " min"
-            "retention_days" -> days(v)
+            "retention_days" -> kept(v)
             "max_file_minutes" -> hours(v)
             else -> "%,d".format(Locale.ENGLISH, v)
         }
         return when {
             limit == null -> "No limit"
             used == null -> value(limit)
-            key == "storage_bytes" -> "${fileSize(used)} of ${fileSize(limit)}"
+            key == "storage_bytes" -> "${StorageRules.size(used)} of ${StorageRules.size(limit)}"
             key == "monthly_minutes" -> "%,d".format(Locale.ENGLISH, used) + " of " + value(limit)
             else -> "${value(used)} of ${value(limit)}"
         }
@@ -68,6 +52,9 @@ object PlanFormat {
         if (used == null || limit == null || limit <= 0) return null
         return (used.toFloat() / limit).coerceIn(0f, 1f)
     }
+
+    /** How long a plan keeps recordings: 0 is never deleted ("Forever"), else [days]. */
+    fun kept(d: Long): String = if (d <= 0) "Forever" else days(d)
 
     /** 365 → "1 year", 730 → "2 years", 30 → "30 days". */
     fun days(d: Long): String = when {
@@ -100,17 +87,31 @@ object PlanFormat {
         return parse(text)?.atZone(zone)?.toLocalDate()
     }
 
-    /** A row's date: "9 Dec" this year, else "9 Dec 2026". */
-    fun shortDate(iso: String?, zone: ZoneId = AppClock.zone(), today: LocalDate = AppClock.today(zone)): String? {
+    /**
+     * [pattern] in [locale]'s month names, with 0-9 digits ("15 Jan 2027", in Urdu "15 جنوری 2027"). Any English stays
+     * the plain English months, so an English screen (en-GB) still says "Sep", not "Sept".
+     */
+    private fun format(d: LocalDate, pattern: DateTimeFormatter, locale: Locale): String =
+        d.format(if (locale.language == "en") pattern else pattern.withLocale(locale).withDecimalStyle(DecimalStyle.STANDARD))
+
+    /** A row's date: "9 Dec" this year, else "9 Dec 2026"; in [locale]'s month names (a v2 screen passes its own). */
+    fun shortDate(
+        iso: String?,
+        zone: ZoneId = AppClock.zone(),
+        today: LocalDate = AppClock.today(zone),
+        locale: Locale = Locale.ENGLISH
+    ): String? {
         val d = calendarDay(iso, zone) ?: return null
-        return if (d.year == today.year) d.format(day) else d.format(dayYear)
+        return format(d, if (d.year == today.year) day else dayYear, locale)
     }
 
-    /** A row's date with the year always: "9 Dec 2026". */
-    fun dateWithYear(iso: String?, zone: ZoneId = AppClock.zone()): String? = calendarDay(iso, zone)?.format(dayYear)
+    /** A row's date with the year always: "9 Dec 2026"; in [locale]'s month names. */
+    fun dateWithYear(iso: String?, zone: ZoneId = AppClock.zone(), locale: Locale = Locale.ENGLISH): String? =
+        calendarDay(iso, zone)?.let { format(it, dayYear, locale) }
 
-    /** A sentence's date: "9 December 2026". */
-    fun longDate(iso: String?, zone: ZoneId = AppClock.zone()): String? = calendarDay(iso, zone)?.format(long)
+    /** A sentence's date: "9 December 2026"; in [locale]'s month names. */
+    fun longDate(iso: String?, zone: ZoneId = AppClock.zone(), locale: Locale = Locale.ENGLISH): String? =
+        calendarDay(iso, zone)?.let { format(it, long, locale) }
 
     /** A time of day in the phone's clock format: "3:42 pm" or "15:42". */
     fun time(iso: String?, is24: Boolean, zone: ZoneId = AppClock.zone()): String? {
@@ -131,7 +132,8 @@ object PlanFormat {
     }
 
     /** The 1st of next month, the day minutes reset when the server does not say (Asia/Karachi). */
-    fun nextReset(today: LocalDate = LocalDate.now(ZoneId.of("Asia/Karachi"))): String = today.withDayOfMonth(1).plusMonths(1).format(day)
+    fun nextReset(today: LocalDate = LocalDate.now(ZoneId.of("Asia/Karachi")), locale: Locale = Locale.ENGLISH): String =
+        format(today.withDayOfMonth(1).plusMonths(1), day, locale)
 
     /** An IBAN in groups of four: "PK36 SCBL 0000 0011 2345 6702". */
     fun groupIban(iban: String): String = iban.replace(" ", "").chunked(4).joinToString(" ")

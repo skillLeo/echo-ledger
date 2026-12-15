@@ -7,7 +7,7 @@
         <div><dt>Minutes this month</dt><dd>{{ number_format($stats['minutes'], 1) }}</dd></div>
         <div><dt>Cost this month</dt><dd>${{ number_format($stats['cost_usd'], 2) }}</dd></div>
         <div><dt>Of the plan's minutes</dt><dd>{{ $stats['plan_percent'] === null ? 'No limit' : rtrim(rtrim(number_format($stats['plan_percent'], 1), '0'), '.').'%' }}</dd></div>
-        <div><dt>Storage</dt><dd>{{ \Illuminate\Support\Number::fileSize($stats['storage_bytes'], precision: 1) }}</dd></div>
+        <div><dt>Storage</dt><dd>{{ \App\Support\Formats::size($stats['storage_bytes']) }}</dd></div>
         <div><dt>Devices signed in</dt><dd>{{ $stats['devices'] }}</dd></div>
         <div><dt>Recordings</dt><dd>{{ number_format($stats['recordings']) }}</dd></div>
     </dl>

@@ -37,6 +37,7 @@ function agedSession(object $test, int $days, array $attributes = []): CaptureSe
 /** The scheduled clean-ups: retention moves old recordings to the undo bin (B17), model:prune drops old rows. */
 function prune(): void
 {
+    retentionMovesEverything();
     Artisan::call('recordings:retention');
     Artisan::call('model:prune');
 }

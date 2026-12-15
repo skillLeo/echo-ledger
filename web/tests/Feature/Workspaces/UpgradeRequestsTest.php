@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Filament\Pages\Upgrade\ChoosePlan;
 use App\Filament\Pages\WorkspaceSettings;
@@ -42,7 +43,12 @@ describe('the API', function () {
             ->assertJsonPath('payment_instructions', "JazzCash 0300 0000000\nReference: your email");
         expect(array_keys($created->json()))->toBe(['id', 'plan', 'status', 'message', 'promo_code', 'percent', 'amount_due', 'payment_instructions', 'created_at',
             // Since v1.7 (Payment receipts): additive.
-            'reference_code', 'amount_due_pkr', 'currency', 'payment', 'timeline']);
+            'reference_code', 'amount_due_pkr', 'currency', 'payment', 'timeline',
+            // Since STO-D: additive.
+            'kind', 'addon',
+            // Since 2.0.0-ap: additive.
+            'change', 'starts_at']);
+        expect($created->json('change'))->toBe('higher')->and($created->json('starts_at'))->toBeNull();
 
         $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'business'])->assertStatus(409)
             ->assertJsonPath('code', 'request_pending')->assertJsonPath('request.id', $created->json('id'));
@@ -62,7 +68,8 @@ describe('the API', function () {
         $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated();
         $other = Fx::user();
         $team = Workspace::query()->findOrFail($this->person->current_workspace_id);
-        app(Workspaces::class)->addMember($team, $other);
+        // An admin, since only the owner or an admin may ask for a plan.
+        app(Workspaces::class)->addMember($team, $other, WorkspaceRole::Admin);
         app(Workspaces::class)->switchTo($other, $team);
         $otherToken = Fx::token(Fx::device($other->refresh()));
 

@@ -197,6 +197,7 @@ function sessionRoutes(User $user): array
         'a screen' => ['GET', "/admin-media/screens/{$screen->id}/image", []],
         'an export' => ['GET', "/admin-export/transcripts/{$transcript->id}/txt", []],
         'a meeting pack' => ['GET', "/admin-export/sessions/{$session->id}/pack/html", []],
+        'an export for AI' => ['GET', "/admin-export/sessions/{$session->id}/ai/zip", []],
         'an upload' => ['POST', '/admin-upload/recordings', ['name' => 'a.ogg', 'size' => 10, 'sha256' => str_repeat('a', 64)]],
         'switching workspace' => ['POST', "/admin-workspaces/{$user->current_workspace_id}/switch", []],
     ];

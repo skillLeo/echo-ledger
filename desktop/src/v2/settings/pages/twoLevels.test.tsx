@@ -200,7 +200,11 @@ describe("a group's page (UX-11)", () => {
     cleanup();
     await show("privacy");
     expect(headings(1)).toEqual(["Privacy & data"]);
-    expect(headings(2)).toEqual(["Storage", "App lock"]);
+    expect(headings(2)).toEqual(["App lock"]);
+    cleanup();
+    await show("storage");
+    expect(headings(1)).toEqual(["Storage"]);
+    expect(headings(2)).not.toContain("Storage");
   });
 });
 

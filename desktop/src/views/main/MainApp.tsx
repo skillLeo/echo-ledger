@@ -15,6 +15,11 @@ import { SharedView } from "./SharedView";
 import { RequestLinksSheet } from "./RequestLinks";
 import { settingsAvailability, signOutBody } from "./SettingsView";
 import { ConfirmHost } from "./ConfirmHost";
+import { StorageBanner } from "../../v2/storage/StorageBanner";
+import { FreeUpHost } from "../../v2/storage/FreeUpSheet";
+import { StorageFullSheet } from "../../v2/storage/StorageFullSheet";
+import { openGetMore } from "../../v2/storage/getMore";
+import { forgetStorageMemory, noteStorage, openFreeUp } from "../../lib/storage";
 import { roleOf } from "./AccountSettings";
 import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
@@ -55,6 +60,7 @@ import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { accountLanguage, useFollowLanguage } from "../../i18n/language";
 import { isLocked, lowestPlan, planName, OPEN_SECTION_EVENT, forgetEntitlements, openRequest as openUpgradeRequest, openUpgradeSheet, plansAbove, refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import { UpgradeSheet } from "./Upgrade";
+import { ChangePlanSheet } from "../../v2/plan/ChangePlanSheet";
 import { isHoldMessage, ServerBanners } from "./ServerBanners";
 import { ShareNotice } from "./PrivacySettings";
 import { Notice, NoticeLook } from "../../components/Notice";
@@ -185,6 +191,16 @@ export default function MainApp() {
     statusHanded.current += 1;
     setStatusNow(next);
   }, []);
+  // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
+  useEffect(() => noteStorage(status?.storage), [status?.storage]);
+  // Signed out (or another account next): the warning closed and the full sheet's day were the account's before.
+  const pairedNow = status?.paired;
+  const wasPaired = useRef(false);
+  useEffect(() => {
+    if (pairedNow === undefined) return;
+    if (wasPaired.current && !pairedNow) forgetStorageMemory();
+    wasPaired.current = pairedNow;
+  }, [pairedNow]);
   const [tab, setTab] = useState<Tab>("library");
   // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts).
@@ -629,6 +645,11 @@ export default function MainApp() {
         // A share, project or request link (echoledger://open): opened once the app is paired and unlocked.
         if (nav?.link) {
           setLinkRequest({ url: nav.link, seq: ++navigations.current });
+          return;
+        }
+        // A storage notification or the pill's Free up space (STO-C): the sheet over the page that is open.
+        if ((nav?.view as string) === "free-up") {
+          openFreeUp();
           return;
         }
         if (!nav || !TABS.includes(nav.view)) return;
@@ -1284,6 +1305,8 @@ export default function MainApp() {
       {!ui.flags["ui_v2.shell"] && <ShareDefaultNotice text={status.shareNotice} />}
       <ShareNotice />
       {status.platform === "macos" && <PermissionLossNotice />}
+      {/* The account's storage (STO-C): almost full or full, with Free up space and Get more storage. */}
+      <StorageBanner space={status.storage} onFreeUp={openFreeUp} onGetMore={() => openGetMore(entitlements, status.storage)} />
       {/* The last call's side that was never heard (Phase 1C): a click opens the Ready check with its fix. */}
       <OneSidedBanner said={oneSided} onDismiss={() => setOneSided(null)} onReady={() => { setOneSided(null); goTo("record"); }} onOpen={() => goTo("record")} />
       {/* The month's limit (a state): goes to Plan & usage; closed until it changes (warning, then reached). */}
@@ -1338,7 +1361,7 @@ export default function MainApp() {
           renderPage={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
-                <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens }} parent={ctx.parent} folders={ctx.folders}
+                <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever }} parent={ctx.parent} folders={ctx.folders}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
                   rules={ctx.rules} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
@@ -1483,6 +1506,9 @@ export default function MainApp() {
         </Suspense>
       )}
       <UpgradeSheet />
+      <ChangePlanSheet />
+      <FreeUpHost notify={notify} />
+      {status && <StorageFullSheet space={status.storage} onGetMore={() => openGetMore(entitlements, status.storage)} />}
       <ConfirmHost />
       {menuBarView}
       {toastView}

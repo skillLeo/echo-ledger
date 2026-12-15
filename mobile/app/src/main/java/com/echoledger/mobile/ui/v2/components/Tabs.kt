@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -304,11 +305,39 @@ fun EchoBottomBar(
 }
 
 /**
+ * A banner the shell puts under the header of every main screen (the storage banner, STO-C); null on other pages.
+ * [EchoTopBar] draws it under itself.
+ */
+val LocalHeaderBanner = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
+
+/**
  * The top bar of a page: an optional back button, the title, and up to two actions at the end. Back mirrors in
- * right-to-left.
+ * right-to-left. A banner the shell gives ([LocalHeaderBanner]) goes under it.
  */
 @Composable
 fun EchoTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    large: Boolean = false,
+    onTitleClick: (() -> Unit)? = null,
+    titleClickLabel: String? = null,
+    actions: @Composable () -> Unit = {}
+) {
+    val banner = LocalHeaderBanner.current
+    if (banner == null) {
+        TopBarRow(title, modifier, onBack, large, onTitleClick, titleClickLabel, actions)
+    } else {
+        Column(modifier.fillMaxWidth().background(EchoV2.colors.bgCanvas)) {
+            TopBarRow(title, Modifier, onBack, large, onTitleClick, titleClickLabel, actions)
+            // Drawn once: a top bar inside this one's page never repeats it.
+            CompositionLocalProvider(LocalHeaderBanner provides null) { banner() }
+        }
+    }
+}
+
+@Composable
+private fun TopBarRow(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,

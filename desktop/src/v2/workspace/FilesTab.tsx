@@ -20,10 +20,10 @@ const kindOf = (name: string) => {
     : ext ? ext.toUpperCase() : null;
 };
 
-/** A size in a right-to-left line keeps its own order ("178 KB", never "KB 178"); English is as it was. */
+/** A size in a right-to-left line keeps its own order ("0.2 MB", never "MB 0.2"); English is as it was. */
 const sizeIn = (size: string) => (isRtl() ? isolate(size) : size);
 
-/** "PDF · 3 pages · 120 KB", or what is happening to it, in the window's language. */
+/** "PDF · 3 pages · 0.1 MB", or what is happening to it, in the window's language. */
 export function fileLine(file: ClientFile): string {
   if (file.status === "extracting") return t("Reading…");
   if (file.status === "failed") return file.error ? t("Couldn't read it: :error", { error: file.error }) : t("Couldn't read it");

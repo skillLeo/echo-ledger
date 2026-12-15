@@ -11,6 +11,7 @@ import { Sheet } from "./ProjectDialogs";
 import { ActionRow, EntityRow, InfoRow, ResetRow, Section, SelectRow, SwitchRow, rowAttrs } from "./SettingsControls";
 import { SYSTEM_LABEL } from "./LockScreen";
 import { confirmAction } from "../../lib/confirm";
+import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { t } from "../../i18n";
 
 type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
@@ -154,13 +155,15 @@ export function storageValue(used: number | null | undefined, limit: number | nu
 export function StoragePage({ limitBytes = null }: { limitBytes?: number | null }) {
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // How long the Bin keeps a deleted recording: the server's hours (lib/trash.ts).
+  const binTime = hoursWords(useTrashKeepHours());
   useEffect(() => {
     api.storage().then(setInfo, (e) => setError(errorMessage(e)));
   }, []);
   const percent = info && limitBytes ? Math.min(100, Math.round((info.recordings_bytes / limitBytes) * 100)) : null;
   const tone = percent === null ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
   return (
-    <Section footer={<><p>Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in the Bin for 2 days.</p>{error && <p>{error}</p>}</>}>
+    <Section footer={<><p>{`Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in the Bin for ${binTime}.`}</p>{error && <p>{error}</p>}</>}>
       <div className="set-row set-meter-row" {...rowAttrs("storage.used")}>
         <span className="set-line"><span className="set-title">Your storage</span><span className={`set-value ${tone}`}>{info ? storageValue(info.recordings_bytes, limitBytes) : "Checking…"}</span></span>
         {percent !== null && (
@@ -170,8 +173,9 @@ export function StoragePage({ limitBytes = null }: { limitBytes?: number | null 
         )}
       </div>
       <InfoRow id="storage.count" value={info ? (info.recordings_count === 1 ? "1 recording" : `${info.recordings_count.toLocaleString("en-US")} recordings`) : ""} />
-      <InfoRow id="storage.retention" value={info ? (info.retention_days >= 365 && info.retention_days % 365 === 0 ? (info.retention_days === 365 ? "1 year" : `${info.retention_days / 365} years`) : `${info.retention_days} days`) : ""} />
-      <InfoRow id="storage.bin" value="2 days" />
+      {/* 0: nothing is deleted (Never delete, STO-A), in the words StorageV2's retentionWords(0) uses. */}
+      <InfoRow id="storage.retention" value={info ? (info.retention_days <= 0 ? t("Until you delete them") : info.retention_days >= 365 && info.retention_days % 365 === 0 ? (info.retention_days === 365 ? "1 year" : `${info.retention_days / 365} years`) : `${info.retention_days} days`) : ""} />
+      <InfoRow id="storage.bin" value={binTime} />
     </Section>
   );
 }

@@ -35,9 +35,9 @@ final class StorageDiskAlertMail extends AccountMail
     {
         return [
             'percent' => (int) floor($this->percent),
-            'used' => Formats::bytes($this->diskUsed),
-            'total' => Formats::bytes($this->diskTotal),
-            'accounts' => Formats::bytes($this->accountsBytes),
+            'used' => Formats::size($this->diskUsed),
+            'total' => Formats::size($this->diskTotal),
+            'accounts' => Formats::size($this->accountsBytes),
             'url' => $this->url,
         ];
     }

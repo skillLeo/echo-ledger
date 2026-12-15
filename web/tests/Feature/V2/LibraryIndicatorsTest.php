@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\SourceApp;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Support\V2RecordingRow;
+use App\Models\CaptureSession;
 use App\Models\SessionOpen;
 use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
@@ -94,6 +95,8 @@ it('draws each label\'s colour dot by the design\'s rules: the eight by their to
 
 it('says "Audio · N days left" only within a week of the audio going, amber from 3 days, rounded up, and never when it is kept forever', function () {
     $expires = app(RetentionPolicy::class)->expiresAt($this->call->fresh());
+    // Its owner was told 3 days before (since STO-A nothing goes without that), so the row counts down to the day.
+    CaptureSession::query()->withoutGlobalScopes()->whereKey($this->call->id)->update(['retention_warned_at' => $expires->copy()->subDays(3)]);
     $row = fn (string $id): string => indicatorRow(Livewire::test(ListCaptureSessions::class)->html(), $id);
     // More than a week left: no badge on the row (the date stays in the recording's details).
     expect(Carbon::now()->diffInDays($expires))->toBeGreaterThan(7)
@@ -127,7 +130,9 @@ it('reads its indicators in Urdu when the console is in Urdu', function () {
     $this->actingAs($this->owner->fresh(), 'web');
     app()->setLocale('ur');
 
-    Carbon::setTestNow(app(RetentionPolicy::class)->expiresAt($this->call->fresh())->subDays(2));
+    $expires = app(RetentionPolicy::class)->expiresAt($this->call->fresh());
+    CaptureSession::query()->withoutGlobalScopes()->whereKey($this->call->id)->update(['retention_warned_at' => $expires->copy()->subDays(3)]);
+    Carbon::setTestNow($expires->copy()->subDays(2));
     // Read without the invisible direction marks B8 puts around the number inside the Urdu sentence.
     $row = preg_replace('/[\x{2066}-\x{2069}]/u', '', indicatorRow(Livewire::test(ListCaptureSessions::class)->html(), (string) $this->call->id));
     expect($row)->toContain('aria-label="اہم"')->toContain('aria-label="ابھی کھولی نہیں گئی"')->toContain('آڈیو · 2 دن باقی');

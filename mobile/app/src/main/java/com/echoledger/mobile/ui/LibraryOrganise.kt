@@ -153,21 +153,26 @@ fun OrganiseSection(
     }
 }
 
-/** "erased in 5 hours" until the 48-hour bin ends. */
+/** "erased in 5 hours" until the recording's Trash time ends. */
 fun eraseIn(eraseAt: String?, now: java.time.Instant = java.time.Instant.now()): String {
     val at = eraseAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return "erased soon"
     val hours = java.time.Duration.between(now, at).toHours()
     return if (hours >= 1) "erased in $hours hour${if (hours == 1L) "" else "s"}" else "erased soon"
 }
 
-/** Recently deleted (B17): the 48-hour undo bin with Restore, and Delete now after a second tap. */
+/**
+ * Recently deleted (B17): the undo bin with Restore, and Delete now after a second tap; it keeps recordings for
+ * [keepHours], the server's `trash.keep_hours`.
+ */
 @Composable
 fun BinSection(
     load: suspend () -> Result<List<com.echoledger.mobile.data.BinItemDto>>,
     restore: suspend (String) -> Boolean,
     erase: suspend (String) -> Boolean,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    keepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
 ) {
+    val keep = com.echoledger.mobile.ui.v2.library.keepWords(androidx.compose.ui.platform.LocalContext.current.resources, keepHours)
     var items by remember { mutableStateOf<List<com.echoledger.mobile.data.BinItemDto>?>(null) }
     // A bin the server could not give is not an empty one (the UX audit): it says so, with Try again.
     var failed by remember { mutableStateOf(false) }
@@ -184,7 +189,7 @@ fun BinSection(
             TextButton(onClick = onClose) { Text("Close") }
         }
         Text(
-            "Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.",
+            androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_trash_keeps, keep),
             color = Brand.Muted,
             fontSize = 12.sp
         )
@@ -205,7 +210,11 @@ fun BinSection(
 
             list == null -> Text("Loading…", color = Brand.Muted, fontSize = 12.sp)
 
-            list.isEmpty() -> Text("Nothing deleted in the last 48 hours.", color = Brand.Muted, fontSize = 12.sp)
+            list.isEmpty() -> Text(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.trash_nothing_deleted, keep),
+                color = Brand.Muted,
+                fontSize = 12.sp
+            )
 
             else -> list.forEach { b ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Changing plan, higher or lower (contract 2.0.0-ap): the web's words. values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_chp_title">Change plan</string>
+    <string name="v2_chp_higher">Higher plans</string>
+    <string name="v2_chp_lower">Lower plans</string>
+    <string name="v2_chp_what_changes">What changes</string>
+    <string name="v2_chp_starts">Starts</string>
+    <string name="v2_chp_now">Now</string>
+    <string name="v2_chp_once_approved">Once approved</string>
+    <string name="v2_chp_keep_until">Until then you keep %1$s.</string>
+    <string name="v2_chp_storage_sub">Nothing is deleted. New recordings wait on your devices until you free up space or get more storage.</string>
+    <string name="v2_chp_minutes">Transcription minutes</string>
+    <string name="v2_chp_min_of">%1$s of %2$s min</string>
+    <string name="v2_chp_minutes_over">Transcription pauses until the 1st of next month.</string>
+    <string name="v2_chp_devices_over">Your devices stay signed in. A new one can sign in once you remove one.</string>
+    <string name="v2_chp_team">Team members</string>
+    <string name="v2_chp_seats_over">Everyone stays. Nobody new can join.</string>
+    <string name="v2_chp_days">%1$s days</string>
+    <string name="v2_chp_lost">%1$s does not have</string>
+    <string name="v2_chp_addons_lost">Storage add-ons (yours run until they end)</string>
+    <string name="v2_chp_list_sep">", "</string>
+    <string name="v2_chp_confirm">I understand that older recordings will move to Trash.</string>
+    <string name="v2_chp_confirm_needed">Tick the box to say you have read what happens to older recordings.</string>
+    <string name="v2_chp_to_pay">To pay</string>
+    <string name="v2_chp_nothing">Nothing</string>
+    <string name="v2_chp_move">Move to %1$s</string>
+    <string name="v2_chp_not_allowed">Only the owner or an admin can change this workspace\'s plan.</string>
+    <string name="v2_chp_moves_to">Your plan moves to %1$s on %2$s.</string>
+    <string name="v2_chp_moves_to_soon">Your plan moves to %1$s.</string>
+    <string name="v2_chp_waiting">Your plan moves to %1$s on %2$s. To choose another plan, cancel that change on Plan &amp; usage first.</string>
+    <string name="v2_chp_waiting_no_date">Your plan moves to %1$s. To choose another plan, cancel that change on Plan &amp; usage first.</string>
+    <string name="v2_chp_cancel_change">Cancel this change</string>
+    <string name="v2_chp_stay_on">Stay on %1$s?</string>
+    <string name="v2_chp_cancel_body">The change is cancelled and nothing else changes. If you paid for it, write to us and we will refund it.</string>
+    <string name="v2_chp_keep_change">Keep the change</string>
+    <string name="v2_chp_cancelled">Change cancelled</string>
+    <string name="v2_chp_started">This change has started already.</string>
+    <string name="v2_chp_none_waiting">No plan change is waiting.</string>
+    <string name="v2_chp_you_move_to">You move to %1$s on %2$s</string>
+    <string name="v2_chp_done_body">Your plan stays as it is until then. Nothing is deleted.</string>
+    <string name="v2_chp_move_cancelled">Your move to %1$s is cancelled</string>
+    <string name="v2_chp_stay_plan">You stay on your plan. Nothing is deleted.</string>
+    <string name="v2_chp_done_now">You\'re on %1$s now.</string>
+    <string name="v2_chp_load_failed">We couldn\'t check what changes. Try again.</string>
+    <string name="v2_chp_failed">That didn\'t work. Try again.</string>
+    <string name="v2_chp_too_many">You have asked a few times today. Try again tomorrow.</string>
+</resources>

@@ -89,10 +89,4 @@ class LibraryModelTest {
         assertEquals("WhatsApp", LibraryModel.row(item, now, urdu, Locale.forLanguageTag("ur-PK")).source)
         assertEquals("WhatsApp", LibraryModel.row(item, now, english, Locale.UK).source)
     }
-
-    @Test
-    fun storageSizes() {
-        assertEquals("340 MB", LibraryModel.size(340_000_000))
-        assertEquals("1.2 GB", LibraryModel.size(1_240_000_000))
-    }
 }

@@ -31,6 +31,7 @@ use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\Formats;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Notifications\DatabaseNotification as FilamentDatabaseNotification;
@@ -41,7 +42,6 @@ use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -63,11 +63,13 @@ final class ActivityFeed
 
     /**
      * Since v1.6 also the person's upgrade request decided, the super admin's new request and unusual use; since v1.7
-     * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record.
+     * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record; since STO-D a
+     * storage add-on asked for, approved or declined.
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
-        self::SERVER_PROBLEM, self::STORAGE_ALERT];
+        self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
+        'storage_addon_ending', 'storage_addon_ended'];
 
     /**
      * Since STO-B (docs/PLAN_STORAGE.md §3): the person's storage level (notice, warning, urgent, full) or a recording
@@ -305,7 +307,7 @@ final class ActivityFeed
                 ? [self::line($storage ? 'Storage of your plan used up' : 'AI credits of your plan used up'),
                     self::line($storage ? 'New recordings stay on the device until there is room or the plan is bigger.' : 'Project notes and Ask wait until next month or a bigger plan.')]
                 : [self::line($storage ? 'Storage at :percent% of your plan' : 'AI credits at :percent% of your plan', ['percent' => $warnAt]),
-                    $storage ? self::line(':size used.', ['size' => Number::fileSize((int) $used, precision: 1)]) : self::line(':amount used this month.', ['amount' => '$'.number_format($used, 2)])];
+                    $storage ? self::line(':size used.', ['size' => Formats::size((int) $used)]) : self::line(':amount used this month.', ['amount' => '$'.number_format($used, 2)])];
             $start = (string) UsagePeriod::current($settings)['start']->toIso8601String();
             foreach ($this->owners($workspaceId) as $user) {
                 if (! $this->sentThisMonth($user, $kind, $start, $limit)) {
@@ -315,6 +317,43 @@ final class ActivityFeed
         } catch (Throwable $e) {
             self::reportSafely($e, 'A monthly limit\'s Activity item was not written');
         }
+    }
+
+    /**
+     * STO-A: "12 recordings will lose their audio in 3 days", or "will be deleted" for what goes whole (people who chose
+     * Everything; what they sent to a teammate loses only its audio, and the item says so). One item a day: a later
+     * warning the same day adds its recordings to that day's item, unread again. It opens the Library, where those rows
+     * show their days left. The retention run calls it in the same transaction as the warnings it stamps, so it throws
+     * instead of swallowing a failure: a warning nobody was told about is rolled back and given again at the next run.
+     * True when it is the day's first (then the run emails it too).
+     */
+    public function retentionWarning(User $user, int $deleted, int $audio): bool
+    {
+        if ($deleted < 1 && $audio < 1) {
+            return false;
+        }
+        $today = $user->notifications()->where('created_at', '>=', now()->startOfDay())->get()
+            ->first(fn (DatabaseNotification $n): bool => self::kindOf($n) === 'retention_warning');
+        if ($today instanceof DatabaseNotification) {
+            $deleted += (int) ($today->data['viewData']['deleted'] ?? 0);
+            $audio += (int) ($today->data['viewData']['audio'] ?? 0);
+        }
+        $keep = 'Mark the ones you need as Keep forever, or keep a whole project in its settings.';
+        [$title, $body] = match (true) {
+            $deleted === 0 => [self::plural(':count recording will lose its audio in 3 days|:count recordings will lose their audio in 3 days', $audio, ['count' => $audio]), self::line($keep)],
+            $audio === 0 => [self::plural(':count recording will be deleted in 3 days|:count recordings will be deleted in 3 days', $deleted, ['count' => $deleted]), self::line($keep)],
+            default => [self::plural(':count recording will be deleted in 3 days|:count recordings will be deleted in 3 days', $deleted, ['count' => $deleted]),
+                self::plural(':count recording you sent to a teammate will lose only its audio. Mark the ones you need as Keep forever, or keep a whole project in its settings.|:count recordings you sent to teammates will lose only their audio. Mark the ones you need as Keep forever, or keep a whole project in its settings.', $audio, ['count' => $audio])],
+        };
+        $notification = self::make($title, $body, 'retention_warning', null, null, null, ['deleted' => $deleted, 'audio' => $audio])->icon('heroicon-o-clock')->toDatabase();
+        if ($today instanceof DatabaseNotification) {
+            $today->forceFill(['data' => $notification->data, 'read_at' => null, 'created_at' => now(), 'updated_at' => now()])->save();
+
+            return false;
+        }
+        $user->notifyNow($notification);
+
+        return true;
     }
 
     /** @return Collection<int, User> */

@@ -29,6 +29,7 @@ object CallJournal {
         const val AUTO_RECORD_OFF_FOR = "auto-record is off for "
         const val RECORD_NOT_CHOSEN = "Record was not chosen"
         const val CALLS_OFF = "After each call is Don't record calls"
+        const val STORAGE_FULL = "storage is full and the plan keeps no recordings on the phone"
 
         fun autoRecordOff(appLabel: String) = AUTO_RECORD_OFF_FOR + appLabel
     }

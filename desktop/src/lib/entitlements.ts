@@ -4,7 +4,7 @@
 // what its plan leaves out).
 import { useSyncExternalStore } from "react";
 import { api, type Entitlements, type OfferedPlan, type PaymentStage, type PromoCheck, type UpgradeRequest } from "./ipc";
-import { wordsIn, type Lang } from "../i18n";
+import { language, wordsIn, type Lang } from "../i18n";
 
 /** undefined: not read yet; null: an older server (or signed out). */
 let current: Entitlements | null | undefined = undefined;
@@ -154,6 +154,12 @@ export function featureWords(e: Entitlements | null | undefined, feature: string
   };
 }
 
+/** A plan's description as the server sends it: in the person's app language since 2.0.0-ap (a description staff
+ * wrote themselves stays as written); none without one. */
+export function planDescription(plan: Pick<OfferedPlan, "description">): string | null {
+  return plan.description?.trim() || null;
+}
+
 /** Every feature the answer names, in the server's (the registry's) order, and how many of them the plan has. */
 export function allFeatures(e: Entitlements): { keys: string[]; included: number } {
   const keys = Object.keys(e.features);
@@ -204,13 +210,29 @@ export function mergeRequest(known: UpgradeRequest | null | undefined, next: Upg
   return merged;
 }
 
-/** The plans above the current one, cheapest first (Free sees Pro and Ultra, Pro sees Ultra, Ultra none). */
+/** Whether the server says each plan's place against this one (`change`, since 2.0.0-ap). */
+function serverRanks(e: Entitlements): boolean {
+  return e.plans.length > 0 && e.plans.every((p) => p.change === "current" || p.change === "higher" || p.change === "lower");
+}
+
+/**
+ * The plans above the current one, cheapest first (Free sees Pro and Ultra, Pro sees Ultra, Ultra none): the server's
+ * `change` since 2.0.0-ap, else (an older server) the app's own ranking.
+ */
 export function plansAbove(e: Entitlements | null | undefined): OfferedPlan[] {
   if (!e) return [];
+  if (serverRanks(e)) return e.plans.filter((p) => p.change === "higher");
   const paid = e.plans.filter((p) => p.key !== "free" && p.price_pkr !== 0);
   const here = paid.findIndex((p) => p.key === e.plan?.key);
   if (here >= 0) return paid.slice(here + 1);
   return e.plan && e.plan.key !== "free" && isTopPlan(e) ? [] : paid;
+}
+
+/** The plans below the current one, nearest first (Business sees Pro, then Free). Only the server says them (`change`,
+ * since 2.0.0-ap): an older server lists none. */
+export function plansBelow(e: Entitlements | null | undefined): OfferedPlan[] {
+  if (!e || !serverRanks(e)) return [];
+  return e.plans.filter((p) => p.change === "lower").reverse();
 }
 
 /** Whether this person is on the top plan (Ultra): every feature the server names is on. */
@@ -228,6 +250,17 @@ export function priceText(plan: Pick<OfferedPlan, "price" | "price_pkr" | "price
   if (typeof plan.price_pkr === "number" && plan.price_pkr > 0) return `Rs ${Math.round(plan.price_pkr).toLocaleString("en-US")} a month`;
   const old = plan.price?.trim();
   return old && /\d/.test(old) ? old.replace(/\s*\/\s*month$/i, " a month") : null;
+}
+
+/**
+ * A plan's price a month as the windows show it: the server's words in English (priceText); in another language
+ * the app's words around "Rs 2,999", which sits in one isolate so right to left it still reads Rs 2,999. None for a
+ * plan without a price.
+ */
+export function monthlyPrice(plan: Pick<OfferedPlan, "price" | "price_pkr" | "price_text">, lang: Lang = language()): string | null {
+  const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? Math.round(plan.price_pkr) : null;
+  if (lang === "en" || pkr === null) return priceText(plan);
+  return wordsIn(lang).t(":price a month", { price: `Rs ${pkr.toLocaleString("en-US")}` });
 }
 
 /** Whether this person transcribes with their own key: the plan has no platform transcription. */

@@ -66,4 +66,8 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   // D-264: the Live Assist prep field for who the call is with, a label of its own (کس کے ساتھ, "with whom"); ur.json's
   // "With" (کے ساتھ) is the web's, inside a sentence.
   "prep_context.with": "With",
+  // STO-C: the account's storage under the rail's Record button, short enough for two lines of its narrow column at
+  // every zoom (the button's name and the banner say it whole): جگہ بھر گئی, تقریباً بھری.
+  "storage_context.rail_full": "Storage full",
+  "storage_context.rail_urgent": "Almost full",
 };

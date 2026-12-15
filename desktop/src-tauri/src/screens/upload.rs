@@ -3,7 +3,8 @@
 //! rest: `404 session_not_found` ends the recording's screens; `404 not_found` (an older server) and
 //! `403 feature_not_in_plan` end all of them and stop the capture; a refusal of one screen drops that screen alone, the
 //! recording's 401st (`409 screen_limit_reached`, or an older server's `too_many_screens`) too, and capture goes on; a
-//! busy or unreachable server is tried again later, waiting longer each time. Before the first screen goes, the
+//! busy or unreachable server, or a full storage (`507 storage_full`, `403 storage_limit_reached`), is tried again later,
+//! waiting longer each time. Before the first screen goes, the
 //! session's project is read: one with screens switched off keeps none of them.
 
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ pub enum Next {
     /// The server will never take this screen (too large, not an image, over the recording's limit): delete it, and
     /// send the others.
     DropScreen,
-    /// No screen of this recording can go any more (the recording deleted, not allowed, no storage left).
+    /// No screen of this recording can go any more (the recording deleted, not allowed).
     DropRecording,
     /// The server has no screen moments: nothing can go.
     ServerMissing,
@@ -51,11 +52,16 @@ pub fn next_after<T>(result: &AppResult<T>) -> Next {
         Err(AppError::NotPaired) => return Next::Unpaired,
         Err(e) => e,
     };
+    // The person's storage is full (contract 2.0.0-al): the screens stay here and go once there is room, tried again
+    // later like a busy server, never dropped for it.
+    if e.is_storage_full() {
+        return Next::Later(None);
+    }
     match e.code() {
         // Over the recording's limit (MOM-01b): this screen only, never the rest of the call. An older server's code
         // also counted 120 an hour, after which screens fit again.
         Some("screen_limit_reached" | "too_many_screens") => return Next::DropScreen,
-        Some("session_not_found" | "not_allowed" | "storage_limit_reached") => return Next::DropRecording,
+        Some("session_not_found" | "not_allowed") => return Next::DropRecording,
         Some("feature_not_in_plan") => return Next::NotInPlan,
         Some("server_busy") => return Next::Busy(e.retry_after_secs().unwrap_or(BUSY_WAIT_SECS).clamp(1, BUSY_WAIT_MAX_SECS)),
         _ => {}
@@ -246,7 +252,18 @@ async fn send_recording(api: &ApiClient, store: &ScreenStore, key: &ScreenKey, m
         // The slide's words, read here (MOM-01c), once even when the server takes the screen only later: searchable at
         // once, and kept unless the server's own reading of the picture has text.
         let ocr_text = READ_TEXTS.text_for(&manifest.recording, &screen.file, &image, super::ocr::read_picture).await;
-        let upload = ScreenUpload { at_ms: screen.at_ms, width: screen.width, height: screen.height, trigger: screen.trigger.clone(), sha256: screen.sha256.clone(), ocr_text };
+        // The app and window it shows (AIX-01), as kept with it; none when nothing was known or it was an excluded app.
+        let about = store.about(&manifest.recording, screen, key);
+        let upload = ScreenUpload {
+            at_ms: screen.at_ms,
+            width: screen.width,
+            height: screen.height,
+            trigger: screen.trigger.clone(),
+            sha256: screen.sha256.clone(),
+            ocr_text,
+            app: about.app,
+            window_title: about.window_title,
+        };
         let result = api.upload_screen(session, &upload, &image).await;
         match next_after(&result) {
             Next::Sent => {
@@ -315,6 +332,10 @@ mod tests {
         assert_eq!(next_after(&server(409, Some("too_many_screens"))), Next::DropScreen);
         assert_eq!(next_after(&server(404, Some("session_not_found"))), Next::DropRecording);
         assert_eq!(next_after(&server(403, Some("not_allowed"))), Next::DropRecording);
+        // A full storage keeps the screens waiting (contract 2.0.0-al), in each form the server sends it.
+        assert_eq!(next_after(&server(507, Some("storage_full"))), Next::Later(None));
+        assert_eq!(next_after(&server(403, Some("storage_full"))), Next::Later(None));
+        assert_eq!(next_after(&server(403, Some("storage_limit_reached"))), Next::Later(None));
         assert_eq!(next_after(&server(404, Some("not_found"))), Next::ServerMissing);
         assert_eq!(next_after(&server(404, None)), Next::ServerMissing);
         assert_eq!(next_after(&server(405, Some("method_not_allowed"))), Next::ServerMissing);

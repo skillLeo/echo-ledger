@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Storage (STO-C): Settings › Storage, the storage banners, Free up space, the full sheet, recordings kept on this phone
+     and audio in the Trash. values/ is English, values-ur/ Urdu: keep the keys the same. Sizes are "1.8 GB" / "512 MB". -->
+<resources>
+    <!-- Settings › Storage -->
+    <string name="sto_used_of">%1$s of %2$s used</string>
+    <string name="sto_used">%1$s used</string>
+    <string name="sto_unlimited">Unlimited</string>
+    <string name="sto_line">%1$s · %2$s</string>
+    <plurals name="sto_hours_left">
+        <item quantity="one">about %d hour of calls left</item>
+        <item quantity="other">about %d hours of calls left</item>
+    </plurals>
+    <string name="sto_under_an_hour">less than an hour of calls left</string>
+    <string name="sto_notice">You\'ve used %1$d%% of your storage</string>
+    <string name="sto_meter">Storage used</string>
+    <string name="sto_whats_using">What\'s using space</string>
+    <string name="sto_audio">Audio</string>
+    <string name="sto_screens">Screen moments</string>
+    <string name="sto_files">Files</string>
+    <string name="sto_trash">Trash</string>
+    <string name="sto_plan">Plan</string>
+    <string name="sto_plan_value">%1$s · %2$s</string>
+    <string name="sto_bonus">Bonus storage</string>
+    <string name="sto_addon">Extra storage</string>
+    <string name="sto_addon_until">Until %1$s</string>
+    <string name="sto_row_kept">%1$s · kept %2$s</string>
+    <string name="sto_row_kept_forever">%1$s · kept forever</string>
+    <string name="sto_change_plan">Change plan</string>
+    <string name="sto_addon_starts">Starts %1$s</string>
+    <string name="sto_plus">+%1$s</string>
+    <string name="sto_free_up">Free up space</string>
+    <string name="sto_get_more">Get more storage</string>
+    <string name="sto_upgrade">Upgrade</string>
+    <plurals name="sto_safety_days">
+        <item quantity="one">When storage is full, new recordings stay on this phone for up to %d day and upload once there\'s space.</item>
+        <item quantity="other">When storage is full, new recordings stay on this phone for up to %d days and upload once there\'s space.</item>
+    </plurals>
+    <string name="sto_safety_wait">When storage is full, new calls aren\'t recorded until there\'s space.</string>
+    <string name="sto_waiting_title">Waiting on this phone</string>
+    <plurals name="sto_waiting_count">
+        <item quantity="one">%1$d recording · %2$s</item>
+        <item quantity="other">%1$d recordings · %2$s</item>
+    </plurals>
+    <string name="sto_waiting_line">They upload once there\'s space.</string>
+
+    <!-- The banner under the header, and the full sheet -->
+    <string name="sto_banner_almost">Storage almost full: %1$s of %2$s. New recordings won\'t be saved to your account when it\'s full.</string>
+    <string name="sto_banner_full">Storage full: new recordings can\'t be saved to your account. They stay on this phone.</string>
+    <string name="sto_banner_hide">Hide for a day</string>
+    <string name="sto_full_title">Storage full</string>
+    <string name="sto_full_body">New recordings stay on this phone and upload once you free up space or get more storage.</string>
+    <string name="sto_not_now">Not now</string>
+
+    <!-- Free up space -->
+    <string name="sto_fu_old">Delete old audio of transcribed recordings</string>
+    <string name="sto_fu_older_than">Older than</string>
+    <plurals name="sto_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="sto_fu_large">Delete audio of large imported files you\'ve already transcribed</string>
+    <string name="sto_fu_trash">Empty Trash</string>
+    <plurals name="sto_fu_recordings">
+        <item quantity="one">%1$d recording · %2$s</item>
+        <item quantity="other">%1$d recordings · %2$s</item>
+    </plurals>
+    <plurals name="sto_fu_items">
+        <item quantity="one">%1$d item · %2$s</item>
+        <item quantity="other">%1$d items · %2$s</item>
+    </plurals>
+    <string name="sto_fu_none">Nothing to free</string>
+    <string name="sto_fu_permanent">Can\'t be undone</string>
+    <string name="sto_fu_note">Audio goes to the Trash. Transcripts, notes and screens stay.</string>
+    <string name="sto_fu_later">The space comes back when the Trash is emptied.</string>
+    <string name="sto_fu_free">Free %1$s</string>
+    <string name="sto_fu_free_none">Free up</string>
+    <string name="sto_fu_nothing_title">Nothing to free up right now</string>
+    <string name="sto_fu_nothing_body">Old audio and the Trash are already clear.</string>
+    <string name="sto_fu_error">Couldn\'t check what can be freed.</string>
+    <string name="sto_try_again">Try again</string>
+    <string name="sto_fu_confirm_title">Empty the Trash?</string>
+    <string name="sto_fu_confirm_body">Everything in the Trash is deleted for good. This can\'t be undone.</string>
+    <string name="sto_cancel">Cancel</string>
+    <string name="sto_fu_freed">%1$s freed</string>
+    <plurals name="sto_fu_moved">
+        <item quantity="one">Audio of %1$d recording moved to the Trash</item>
+        <item quantity="other">Audio of %1$d recordings moved to the Trash</item>
+    </plurals>
+    <string name="sto_fu_both">%1$s. %2$s.</string>
+    <string name="sto_fu_failed">Couldn\'t free up space. Try again.</string>
+
+    <!-- A recording kept on this phone -->
+    <string name="sto_row_held">On this phone only · storage full</string>
+    <string name="sto_row_overdue">Storage still full. Free up space to upload it.</string>
+
+    <!-- Audio in the Trash, on the recording page -->
+    <string name="sto_audio_trash">Audio is in the Trash. The transcript stays.</string>
+    <string name="sto_restore">Restore audio</string>
+    <string name="sto_audio_gone">This audio was deleted for good. The transcript stays.</string>
+    <string name="sto_restored">Audio restored</string>
+    <string name="sto_restore_failed">Couldn\'t restore the audio. Try again.</string>
+
+    <!-- Notifications -->
+    <string name="sto_n_not_saved">Not saved to your account: storage full</string>
+    <string name="sto_n_kept">It\'s kept on this phone.</string>
+    <string name="c_storage">Storage</string>
+    <string name="c_storage_d">Storage almost full or full, and calls kept on this phone</string>
+    <string name="c_storage_t">Storage almost full</string>
+    <string name="c_storage_b">1.9 GB of 2 GB used</string>
+    <string name="v2_ntf_storage">Storage</string>
+    <string name="v2_ntf_storage_help">Almost full or full, and calls kept on this phone</string>
+
+    <!-- Second round: the safety net off (full_device_days 0), its reminders, Record and the pill -->
+    <string name="sto_banner_full_off">Storage full: new calls aren\'t recorded until there\'s space.</string>
+    <string name="sto_full_body_off">New calls aren\'t recorded until you free up space or get more storage.</string>
+    <string name="sto_n_still_full">Storage still full</string>
+    <plurals name="sto_n_waited">
+        <item quantity="one">%1$d recording has waited %2$s on this phone. Free up space to upload it.</item>
+        <item quantity="other">%1$d recordings have waited %2$s on this phone. Free up space to upload them.</item>
+    </plurals>
+    <plurals name="sto_n_over">
+        <item quantity="one">%1$d recording waited more than %2$s. Free up space to upload it.</item>
+        <item quantity="other">%1$d recordings waited more than %2$s. Free up space to upload them.</item>
+    </plurals>
+    <string name="sto_not_recorded">Not recorded · storage full</string>
+    <string name="sto_not_recorded_body">Free up space to record calls again.</string>
+    <string name="sto_note_almost">Storage almost full</string>
+    <string name="sto_note_full">Storage full</string>
+</resources>

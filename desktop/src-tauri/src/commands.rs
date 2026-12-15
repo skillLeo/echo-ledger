@@ -66,6 +66,11 @@ pub struct AppStatus {
     pub after_call_notice: Option<&'static str>,
     /// Said once after the v2.0 update, on the main window, with Hide ([`crate::privacy::share::SHARE_NOTICE`]).
     pub share_notice: Option<&'static str>,
+    /// The person's storage as the server last said it (contract 2.0.0-al); none before the first answer, from an older
+    /// server, or signed out.
+    pub storage: Option<crate::storage::StorageSpace>,
+    /// The recordings kept on this computer because the storage is full: how many, and their size.
+    pub storage_held: crate::storage::HeldSummary,
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -101,9 +106,22 @@ pub fn status(app: &AppHandle) -> AppStatus {
     // While the account's call rules decide (2.0.0-w), calls record by themselves unless its After each call is Don't record.
     let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
     let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
-    let switches = crate::tray::Switches { captions: state.stream.captions_on(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
+    let storage = state.storage.lock().unwrap_or_else(|p| p.into_inner()).space.clone().filter(|_| state.is_paired());
+    let switches = crate::tray::Switches {
+        captions: state.stream.captions_on(),
+        auto: auto_mode,
+        auto_locked,
+        calls_ready: calls_ready.filter(|_| state.is_paired()),
+        main_share,
+        held_back,
+        hidden,
+        translate: crate::translate::is_running(),
+        storage: crate::storage::tray_line(storage.as_ref()),
+    };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
+    // The person's storage almost full or full (2.0.0-al): the dot, and its line in the menu.
+    let tray_state = crate::tray::with_storage(tray_state, storage.as_ref());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
     // The Dock icon's number follows the calls waiting (FIX-11).
     crate::dock::follow_with(app, pending_decisions_here);
@@ -143,6 +161,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
         server: state.server_notices(),
         after_call_notice: settings.after_call_notice.then_some(crate::settings::AFTER_CALL_NOTICE),
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
+        storage,
+        storage_held: crate::storage::held_summary(&queue),
     }
 }
 
@@ -244,6 +264,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
         state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
     }
+    // Another account may be signing in: the last one's storage, its refusals and their waits go.
+    crate::storage::forget(app);
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
@@ -494,6 +516,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
+    // Nothing of this account's storage stays (the banner, the tray, the refusals).
+    crate::storage::forget(&app);
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
     crate::call_rules::clear(&state.data_dir);
     // The account's choices waiting to be sent, the offers counted and the one waiting (under queue_lock, so nothing
@@ -584,6 +608,19 @@ pub async fn account_call(app: AppHandle, action: String, id: Option<String>, bo
         let _ = app.emit("account:changed", ());
     }
     Ok(reply)
+}
+
+/// Storage › Keep recordings for (2.0.0-al, STO-A): what a shorter choice, or What to delete set to everything, would
+/// move to Trash at the server's next run, asked before the person confirms it. Days 0–3650 (0 is Never delete) and
+/// "audio" or "all" only.
+#[tauri::command]
+pub async fn retention_preview(app: AppHandle, days: u32, scope: String) -> AppResult<crate::net::models::RetentionPreview> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if days > crate::my_account::RETENTION_MAX_DAYS || !crate::my_account::retention_scope_ok(&scope) {
+        return Err(AppError::msg("That is not something this app can change."));
+    }
+    state.api()?.retention_preview(days, &scope).await
 }
 
 /// Change picture…: the person picks a photo here; it is made ready (a JPEG, PNG or WebP of at most 5 MB, with no
@@ -743,6 +780,29 @@ pub async fn upgrade_request_create(app: AppHandle, plan: String, message: Optio
     let message = message.map(|m| m.trim().chars().take(1000).collect::<String>()).filter(|m| !m.is_empty());
     let promo_code = promo_code.filter(|c| !c.trim().is_empty()).map(|c| crate::plan::promo_code_of(&c)).transpose()?;
     app.state::<AppState>().api()?.request_upgrade(&plan, message.as_deref(), promo_code.as_deref()).await
+}
+
+/// Change plan (since 2.0.0-ap): what moving to `plan` would do, before anything is asked; none from an older server.
+#[tauri::command]
+pub async fn plan_change_preview(app: AppHandle, plan: String) -> AppResult<Option<crate::net::models::PlanChangePreview>> {
+    app.state::<AppState>().api()?.plan_change_preview(plan.trim()).await
+}
+
+/// Change plan → "Request Pro" / "Move to Free": asks for a plan, higher or lower, with `confirm_retention` once the box
+/// is ticked. Not allowed, a change already waiting and the box still to tick come back as answers.
+#[tauri::command]
+pub async fn plan_change_request(app: AppHandle, plan: String, confirm_retention: bool) -> AppResult<crate::net::models::PlanChangeAnswer> {
+    let plan = plan.trim().to_string();
+    if !crate::plan::is_plan_key(&plan) {
+        return Err(AppError::msg("That plan is not one of the server's."));
+    }
+    app.state::<AppState>().api()?.request_plan_change(&plan, confirm_retention).await
+}
+
+/// Plan & usage → Cancel this change: the plan change waiting to start is cancelled; the plan stays as it is.
+#[tauri::command]
+pub async fn plan_change_cancel(app: AppHandle) -> AppResult<crate::net::models::PlanCancelAnswer> {
+    app.state::<AppState>().api()?.cancel_plan_change().await
 }
 
 /// "Have a promo code?" → Apply (v1.6.2): checked by the server for the plan the sheet shows.
@@ -1471,6 +1531,7 @@ pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppRes
 #[tauri::command]
 pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     app.state::<AppState>().api()?.delete_session(&id).await?;
+    forget_playable(&app, Some(std::slice::from_ref(&id)));
     let _ = refresh_library_inner(&app).await;
     Ok(())
 }
@@ -1573,6 +1634,10 @@ pub struct RecordingState {
     pub switching: bool,
     /// A Live Assist session runs and its card is hidden: the pill's More menu offers "Show Live Assist card" (PILL-06).
     pub assist_card_hidden: bool,
+    /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
+    /// pill says; none otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage: Option<&'static str>,
 }
 
 /// `main:navigate`: which view the main window opens on.
@@ -1618,6 +1683,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
         assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
+        storage: info.as_ref().and_then(|_| crate::storage::recording_level(crate::storage::current(app).as_ref())),
     }
 }
 
@@ -1762,6 +1828,24 @@ pub async fn export_transcript(app: AppHandle, id: String, format: String, times
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Export ▸ For AI, with screens (since 2.1, AIX-01): the transcript and the recording's screens as one package from
+/// the server (`ai_zip` for agent tools, `ai_pdf` for chat apps), saved where the person chooses. A large recording
+/// is made on the server's queue first; this waits for it, downloads it into a temporary file, and only then asks where
+/// to keep it. Returns the path, or `None` when they cancel (the download is deleted).
+#[tauri::command]
+pub async fn export_for_ai(app: AppHandle, id: String, format: String) -> AppResult<Option<String>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if !crate::net::api::AI_EXPORT_FORMATS.contains(&format.as_str()) {
+        return Err(AppError::msg("That export format is not available."));
+    }
+    // Downloaded whole first, then the dialog: no answer of the server is held open while the person picks a place.
+    let downloaded = state.api()?.download_ai_export(&id, &format, &std::env::temp_dir()).await?;
+    let label = crate::files::format_label(&format);
+    let saved = crate::net::api::keep_where_chosen(&downloaded.path, || crate::files::ask_save_path(&app, &downloaded.filename, label)).await?;
+    Ok(saved.map(|path| path.to_string_lossy().into_owned()))
+}
+
 /// Saves the recording's audio (its primary file) where the person chooses; `None` when they cancel.
 #[tauri::command]
 pub async fn save_audio(app: AppHandle, id: String) -> AppResult<Option<String>> {
@@ -1775,6 +1859,60 @@ pub async fn save_audio(app: AppHandle, id: String) -> AppResult<Option<String>>
     let Some(path) = crate::files::ask_save_path(&app, &crate::files::audio_file_name(&detail), "Audio").await else { return Ok(None) };
     api.download_audio(&url, &path).await?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// A recording's audio as a FLAC file for the player, where the web view cannot play Ogg Opus (STO-E: the desktop
+/// uploads Ogg Opus, as the phone always has; WebKit plays Ogg only from macOS 15.4). The signed playback link is
+/// downloaded and decoded as a stream into the app's cache, once per recording (`playback_cache`); the answer is the
+/// file's path, which the player reads through the asset protocol.
+#[tauri::command]
+pub async fn playable_audio(app: AppHandle, session: String, id: String, url: String, fresh: Option<bool>) -> AppResult<String> {
+    use crate::playback_cache;
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let name = playback_cache::file_name(&session, &id).ok_or_else(|| AppError::msg("This recording cannot be played here."))?;
+    let root = playback_cache::root(&app.path().app_cache_dir().map_err(|e| AppError::msg(e.to_string()))?);
+    if fresh == Some(true) {
+        // The copy failed in the player: made again from the download.
+        let _ = std::fs::remove_file(root.join(&name));
+    } else if let Some(path) = playback_cache::cached(&root, &name) {
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    std::fs::create_dir_all(&root)?;
+    // Whose copy this is: one finished after sign-out, another account's sign-in or the recording's delete is dropped.
+    let (account, started) = (state.sign_in_id(), std::time::Instant::now());
+    // Its own name: two players asking at once each make a copy, and the last one moved in place is the one kept.
+    let download = root.join(format!("{session}.{id}.{}.ogg", uuid::Uuid::new_v4()));
+    if let Err(e) = state.api()?.download_audio(&url, &download).await {
+        let _ = std::fs::remove_file(&download);
+        return Err(e);
+    }
+    let (dir, file, handle) = (root.clone(), name.clone(), app.clone());
+    let path = tokio::task::spawn_blocking(move || {
+        let still = || {
+            account.is_some() && handle.state::<AppState>().sign_in_id() == account && !playback_cache::forgotten_since(&session, started)
+        };
+        let made = playback_cache::finish(&dir, &file, &download, still);
+        if let Ok(path) = &made {
+            playback_cache::prune(&dir, Some(path), std::time::SystemTime::now());
+        }
+        made
+    })
+    .await
+    .map_err(|e| AppError::msg(e.to_string()))?
+    .map_err(AppError::msg)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// The player's copies of these recordings go: they were deleted, or their audio went to Trash, on this computer
+/// (`playback_cache`). [ids] None: all of them (Free up space moves audio the app does not list).
+fn forget_playable(app: &AppHandle, ids: Option<&[String]>) {
+    let Ok(cache) = app.path().app_cache_dir() else { return };
+    let root = crate::playback_cache::root(&cache);
+    match ids {
+        Some(ids) => ids.iter().for_each(|id| crate::playback_cache::forget_session(&root, id)),
+        None => crate::playback_cache::clear_all(&root),
+    }
 }
 
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
@@ -1819,10 +1957,14 @@ fn forget_avatars(app: &AppHandle) {
     crate::my_account::clear_avatars(&app.state::<AppState>().data_dir);
 }
 
-/// Send to WhatsApp's share copies (F6) are this account's: removed on sign-out and when an account signs in.
+/// Send to WhatsApp's share copies (F6) are this account's: removed on sign-out and when an account signs in. So are
+/// the player's copies of recordings (STO-E, `playback_cache`).
 fn forget_whatsapp_shares(app: &AppHandle) {
     let state = app.state::<AppState>();
     crate::share_sheet::clear_all(&crate::share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir));
+    if let Ok(cache) = app.path().app_cache_dir() {
+        crate::playback_cache::clear_all(&crate::playback_cache::root(&cache));
+    }
 }
 
 /// Send to WhatsApp (v1.6, P5.5): opens `wa.me` with the text (WhatsApp, else WhatsApp Web). True when the text was
@@ -2121,7 +2263,7 @@ pub async fn device_revoke(state: State<'_, AppState>, id: String) -> AppResult<
     ensure_unlocked(&state)?;
     state.api()?.revoke_device(&id).await
 }
-/// Recordings deleted in the last 48 hours (B17).
+/// Recordings deleted within the server's Trash hours (B17).
 #[tauri::command]
 pub async fn bin_list(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
     ensure_unlocked(&state)?;
@@ -2139,9 +2281,12 @@ pub async fn session_restore(app: AppHandle, id: String) -> AppResult<serde_json
 
 /// Erases a binned recording now.
 #[tauri::command]
-pub async fn bin_erase(state: State<'_, AppState>, id: String) -> AppResult<()> {
+pub async fn bin_erase(app: AppHandle, id: String) -> AppResult<()> {
+    let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    state.api()?.erase_from_bin(&id).await
+    state.api()?.erase_from_bin(&id).await?;
+    forget_playable(&app, Some(std::slice::from_ref(&id)));
+    Ok(())
 }
 
 /// The storage meter and the retention in days.
@@ -2149,6 +2294,79 @@ pub async fn bin_erase(state: State<'_, AppState>, id: String) -> AppResult<()> 
 pub async fn storage_info(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
     state.api()?.storage().await
 }
+/// The pill's Free up space (a call not recorded for full storage): the main window with the sheet open.
+#[tauri::command]
+pub fn storage_open_free_up(app: AppHandle) {
+    crate::actions::open_free_up(&app);
+}
+
+/// Get more storage (STO-D, 2.0.0-an): the storage's `get_more_url` in the browser, only when it is a page of the
+/// signed-in server (`storage::get_more_link`); the window keeps its own upgrade otherwise.
+#[tauri::command]
+pub fn storage_get_more_open(app: AppHandle, url: String) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let server = app.state::<AppState>().settings().server_url;
+    let page = crate::storage::get_more_link(&url, server.as_deref()).ok_or_else(|| AppError::msg("That page is not on your server."))?;
+    app.opener().open_url(page, None::<&str>).map_err(|e| AppError::msg(format!("The browser could not be opened: {e}")))
+}
+
+/// The storage add-ons now and to come (`GET /api/v1/storage/addons`); none from an older server.
+#[tauri::command]
+pub async fn storage_addons(app: AppHandle) -> AppResult<Option<crate::storage::StorageAddons>> {
+    app.state::<AppState>().api()?.storage_addons().await
+}
+
+/// The after-call card of a call not recorded is answered: Free up space (`free_up`, the main window on the sheet) or
+/// Not now.
+#[tauri::command]
+pub fn after_call_refused(app: AppHandle, free_up: bool) {
+    crate::actions::answer_refused(&app, free_up);
+}
+
+/// The person's storage now (`GET /api/v1/storage`, contract 2.0.0-al): kept, said with the status, and the held
+/// recordings that fit go again. None from an older server.
+#[tauri::command]
+pub async fn storage_space(app: AppHandle) -> AppResult<Option<crate::storage::StorageSpace>> {
+    crate::storage::refresh(&app).await
+}
+
+/// Free up space (`POST /api/v1/storage/free-up`): a preview changes nothing; applied, the new storage is kept and the
+/// Library is read again (the audio of those recordings is in the Trash now).
+#[tauri::command]
+pub async fn storage_free_up(app: AppHandle, request: crate::storage::FreeUpRequest) -> AppResult<crate::storage::FreeUp> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.free_up(&request).await?;
+    if !request.preview {
+        forget_playable(&app, None);
+        match answer.storage.clone() {
+            Some(space) => crate::storage::keep(&app, Some(space), false),
+            None => {
+                let _ = crate::storage::refresh(&app).await;
+            }
+        }
+        let _ = refresh_library_inner(&app).await;
+    }
+    Ok(answer)
+}
+
+/// Restore audio (`POST /api/sessions/{id}/audio/restore`): the recording as the Library has it now. `409 audio_gone`
+/// reads as [`crate::error::AUDIO_GONE_TEXT`].
+#[tauri::command]
+pub async fn session_audio_restore(app: AppHandle, id: String) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let (session, storage) = state.api()?.restore_audio(&id).await?;
+    match storage {
+        Some(space) => crate::storage::keep(&app, Some(space), false),
+        None => {
+            let _ = crate::storage::refresh(&app).await;
+        }
+    }
+    let _ = refresh_library_inner(&app).await;
+    Ok(session)
+}
+
 /// The activity centre (B18): newest notifications with the unread count.
 #[tauri::command]
 pub async fn activity_list(state: State<'_, AppState>, limit: Option<u32>) -> AppResult<serde_json::Value> {
@@ -2224,7 +2442,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 /// Fields a recording or client-folder change may carry; anything else from the UI is dropped.
 /// `language` (since v1.2) changes the recording's language without re-transcribing it.
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
-pub const CLIENT_PATCH_KEYS: [&str; 8] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens"];
+/// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
+pub const CLIENT_PATCH_KEYS: [&str; 9] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];
@@ -2267,6 +2486,9 @@ pub async fn session_organise(app: AppHandle, id: String, patch: serde_json::Map
 pub async fn sessions_bulk(app: AppHandle, ids: Vec<String>, action: String, client_id: Option<String>, label: Option<String>) -> AppResult<u64> {
     check_bulk(&ids, &action, label.as_deref())?;
     let answer = app.state::<AppState>().api()?.bulk_sessions(&ids, &action, client_id.as_deref(), label.as_deref()).await?;
+    if action == "delete" {
+        forget_playable(&app, Some(&ids));
+    }
     let _ = refresh_library_inner(&app).await;
     Ok(answer.get("changed").and_then(serde_json::Value::as_u64).unwrap_or(0))
 }
@@ -3502,7 +3724,7 @@ pub fn ui_flags(state: State<'_, AppState>) -> crate::ui_flags::UiFlags {
 }
 
 /// How many hours a deleted recording can be restored (contract 2.0.0-b), from the last config read, with no request:
-/// 48 before the first one or from an older server. "Recently deleted" says this number, never a fixed one.
+/// 168 (the server's default, 7 days) before the first one or from an older server. Trash says this number, never a fixed one.
 #[tauri::command]
 pub fn trash_keep_hours(state: State<'_, AppState>) -> u64 {
     state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(crate::net::models::TRASH_KEEP_HOURS, crate::net::models::ServerConfig::trash_keep_hours)

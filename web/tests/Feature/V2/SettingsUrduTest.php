@@ -104,7 +104,9 @@ dataset('settings pages', [
     ]],
     'storage' => ['/app/settings/storage', [
         '<span class="el-set-title">آپ کی اسٹوریج</span>', '<span class="el-set-title">Your storage</span>',
-        'حذف شدہ ریکارڈنگز 48 گھنٹے تک حال ہی میں حذف شدہ میں رہتی ہیں، پھر مٹا دی جاتی ہیں۔', 'Deleted recordings stay in Recently deleted for 48 hours, then they are erased.',
+        'ردی انہیں 7 دن رکھتی ہے، اس دوران آپ انہیں واپس لا سکتے ہیں۔ اس کے بعد وہ ہمیشہ کے لیے مٹ جاتی ہیں۔', 'Trash keeps them for 7 days, so you can still bring them back. After that they are erased for good.',
+        // Since STO-A: Keep recordings for and What to delete.
+        '#storage.retention_scope' => ['کیا حذف ہو', 'What to delete'],
     ]],
     'help' => ['/app/settings/help', [
         '<h2 class="el-set-head">سوالات</h2>', '<h2 class="el-set-head">Questions</h2>',
@@ -344,12 +346,13 @@ it('reads the short context words from lang/*/settings_context.php, and "Setting
 
 it('shows the context words in place in Urdu, and the same English as before', function () {
     settingsUrduAs($this, 'ur');
-    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('ریکارڈنگز کتنی دیر رہیں');
+    // Since STO-A the Storage row is the person's own choice, in the apps' words.
+    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('ریکارڈنگز کتنے دن رکھیں');
     Livewire::test(EditProfile::class, ['subpage' => 'appearance'])
         ->assertActionExists('resetPage', fn (Action $a): bool => $a->getModalSubmitActionLabel() === 'واپس لائیں');
 
     settingsUrduAs($this, 'en');
-    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('Recordings kept');
+    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('Keep recordings for');
     Livewire::test(EditProfile::class, ['subpage' => 'appearance'])
         ->assertActionExists('resetPage', fn (Action $a): bool => $a->getModalSubmitActionLabel() === 'Reset');
 });
@@ -363,6 +366,17 @@ it('keeps an English apostrophe as it was written, never as an entity', function
     foreach (glob(resource_path('views/filament/settings/pages/*.blade.php')) ?: [] as $view) {
         expect((string) file_get_contents($view))->not->toMatch('/\{\{\s*__\("[^"]*\'[^"]*"\)\s*\}\}/', basename($view));
     }
+});
+
+it('words the units of Included in your plan in Urdu, the number first, and keeps their English', function () {
+    // Business: recordings kept a year, the longest recording 8 hours.
+    Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'business')->value('id'), 'plan_expires_at' => null]);
+    settingsUrduAs($this, 'ur');
+    $html = settingsUrduHtml($this, '/app/settings/plan');
+    expect($html)->toContain('>1 سال<')->toContain('>8 گھنٹے<')->not->toContain('1 year')->not->toContain('8 hours');
+
+    settingsUrduAs($this, 'en');
+    expect(settingsUrduHtml($this, '/app/settings/plan'))->toContain('1 year')->toContain('8 hours');
 });
 
 it('words the plan compare table\'s retention row and the shortcuts\' range from their Urdu, and finds no row for آن', function () {

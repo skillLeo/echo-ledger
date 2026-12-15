@@ -59,6 +59,26 @@ function scroller(from: HTMLElement): HTMLElement | null {
  * Goes to the target: the element it went to (kept in view after), or null while it isn't on the page yet. A section
  * of a group's page has the keyboard on its title, as a highlighted setting has it on its row.
  */
+// Whether the last thing the person did was a key (the ring is for the keyboard) or a click.
+let byKeyboard = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => { byKeyboard = true; }, true);
+  window.addEventListener("pointerdown", () => { byKeyboard = false; }, true);
+}
+
+/**
+ * Puts the keyboard on `el` for a screen reader and the next Tab. After a click it draws no focus ring
+ * (data-focus="quiet", dropped once focus leaves): a ring that no key asked for looks like a selection. After a key it
+ * draws the ring as usual.
+ */
+export function focusForReading(el: HTMLElement): void {
+  if (!byKeyboard) {
+    el.dataset.focus = "quiet";
+    el.addEventListener("blur", () => { delete el.dataset.focus; }, { once: true });
+  }
+  el.focus?.({ preventScroll: true });
+}
+
 function reveal(target: PageTarget, root: HTMLElement | null): HTMLElement | null {
   const scope: ParentNode = root ?? document;
   const find = (id: string) => scope.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
@@ -73,7 +93,7 @@ function reveal(target: PageTarget, root: HTMLElement | null): HTMLElement | nul
       const part = find(partId(target.id));
       part?.scrollIntoView?.({ block: "start" });
       const title = part?.querySelector<HTMLElement>(".el-settings-part__title") ?? part;
-      title?.focus?.({ preventScroll: true });
+      if (title) focusForReading(title);
       return part;
     }
     case "row": {
@@ -204,10 +224,11 @@ function linesInTheirDirection(node: ReactNode): ReactNode {
 }
 
 /** A group of rows in one card, with an optional heading and the lines under it. */
-export function Group({ title, footer, children }: { title?: string; footer?: ReactNode; children: ReactNode }) {
+/** `part`: which part of its page the group is (data-part), for a page whose parts keep an order (Storage). */
+export function Group({ title, footer, children, part }: { title?: string; footer?: ReactNode; children: ReactNode; part?: string }) {
   const id = useId();
   return (
-    <section className="el-group" aria-labelledby={title ? id : undefined}>
+    <section className="el-group" aria-labelledby={title ? id : undefined} data-part={part}>
       {title && <SectionTitle id={id}>{title}</SectionTitle>}
       <Card><List label={title ?? t("Settings")} className="el-group__rows">{children}</List></Card>
       {footer && <div className="el-group__note el-caption el-secondary" dir="auto">{linesInTheirDirection(footer)}</div>}

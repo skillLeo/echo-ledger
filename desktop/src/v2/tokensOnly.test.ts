@@ -1,6 +1,7 @@
 // Echo DS rule: v2 components and screens use only the --el-* variables from tokens.css. No hex or rgb/hsl colour,
 // no raw px value, no gradient, anywhere in desktop/src/v2 outside the tests. One exception: a media query cannot read
-// a variable, so an @media line may name a window breakpoint's width, and only one that tokens.css defines.
+// a variable, so an @media (or @container) line may name a window breakpoint's width, and only one that tokens.css
+// defines.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -31,7 +32,7 @@ export const BREAKPOINTS: ReadonlySet<string> = new Set(
 export function violations(text: string, breakpoints: ReadonlySet<string> = BREAKPOINTS): string[] {
   const found: string[] = [];
   text.split("\n").forEach((line, i) => {
-    const checked = /^\s*@media\b/.test(line) ? line.replace(/\d+px\b/g, (px) => (breakpoints.has(px) ? "" : px)) : line;
+    const checked = /^\s*@(?:media|container)\b/.test(line) ? line.replace(/\d+px\b/g, (px) => (breakpoints.has(px) ? "" : px)) : line;
     for (const [name, re] of RULES) if (re.test(checked)) found.push(`${name} (line ${i + 1})`);
   });
   return found;
@@ -90,6 +91,9 @@ describe("v2 uses tokens only", () => {
     expect(violations("@media (width >= 1024px) and (width < 1440px) {")).toEqual([]);
     expect(violations("@media (width < 700px) {")).not.toEqual([]);
     expect(violations("  .x { inline-size: 720px; }")).not.toEqual([]);
+    // A container query cannot read a variable either: the same breakpoints, and no other width.
+    expect(violations("@container (max-width: 720px) {")).toEqual([]);
+    expect(violations("@container (max-width: 640px) {")).not.toEqual([]);
     const media = sources.flatMap(([, text]) => [...text.matchAll(/@media[^{]*/g)].flatMap((m) => m[0].match(/\d+px/g) ?? []));
     expect(media.length).toBeGreaterThan(0);
     for (const px of media) expect(BREAKPOINTS).toContain(px);

@@ -1,6 +1,6 @@
 // The call choice (docs/v2/copy/call-choice.md): the words, the setting and the card's small rules, shared by both
 // designs' after-call card, the pill's menu and Settings. The words are said in the window's language (getters through
-// t(), English as before: desktop Urdu, D3c); names and numbers stay isolated so a right-to-left window reads them right.
+// t()); names and numbers stay isolated so a right-to-left window reads them right.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";

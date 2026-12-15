@@ -45,9 +45,10 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /**
  * What a button does: the one main action, a second action, a quiet text action (accent), a plain text action (the
- * text colour, for a neutral choice such as Delete beside Save), or a destructive one.
+ * text colour, for a neutral choice such as Delete beside Save), a destructive one, or a quiet destructive text action
+ * (the danger colour on no fill: Cancel this change on a card, where a filled button would shout).
  */
-enum class EchoButtonKind { Primary, Secondary, Quiet, Plain, Danger }
+enum class EchoButtonKind { Primary, Secondary, Quiet, Plain, Danger, QuietDanger }
 
 private data class ButtonColors(val container: Color, val content: Color, val border: Color?)
 
@@ -56,7 +57,7 @@ private fun buttonColors(kind: EchoButtonKind, enabled: Boolean): ButtonColors {
     val c = EchoV2.colors
     if (!enabled) {
         return when (kind) {
-            EchoButtonKind.Quiet, EchoButtonKind.Plain -> ButtonColors(c.clear, c.textDisabled, null)
+            EchoButtonKind.Quiet, EchoButtonKind.Plain, EchoButtonKind.QuietDanger -> ButtonColors(c.clear, c.textDisabled, null)
             else -> ButtonColors(c.bgSubtle, c.textDisabled, null)
         }
     }
@@ -71,6 +72,8 @@ private fun buttonColors(kind: EchoButtonKind, enabled: Boolean): ButtonColors {
         EchoButtonKind.Plain -> ButtonColors(c.clear, c.textPrimary, null)
 
         EchoButtonKind.Danger -> ButtonColors(c.danger, c.textOnAccent, null)
+
+        EchoButtonKind.QuietDanger -> ButtonColors(c.clear, c.danger, null)
     }
 }
 
@@ -113,7 +116,8 @@ fun EchoButton(
                 .defaultMinSize(minHeight = EchoTokens.Layout.controlHeightMobile)
                 .padding(
                     horizontal = if (kind == EchoButtonKind.Quiet ||
-                        kind == EchoButtonKind.Plain
+                        kind == EchoButtonKind.Plain ||
+                        kind == EchoButtonKind.QuietDanger
                     ) {
                         EchoTokens.Space.s12
                     } else {

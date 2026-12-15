@@ -1,6 +1,7 @@
 package com.echoledger.mobile.net
 
 import com.echoledger.mobile.data.ActivityResponse
+import com.echoledger.mobile.data.AiExportDto
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.AuthStartDto
 import com.echoledger.mobile.data.BinResponse
@@ -45,9 +46,11 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.UnreadAnswer
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.data.UsageReport
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
@@ -72,7 +75,36 @@ class NotPairedException : IOException("This phone is not signed in to an EchoLe
 /** A server id that may go into a request path as one segment. */
 private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,128}")
 
+/** The formats of Export ▸ For AI, with screens (since 2.1, AIX-01). */
+val AI_EXPORT_FORMATS = listOf("ai_zip", "ai_pdf")
+
+/** How often a queued export for AI is asked after, and for how long at most. */
+const val AI_EXPORT_POLL_MS = 2_000L
+const val AI_EXPORT_WAIT_MS = 15 * 60_000L
+
+/** An export for AI that the server could not make ([Reason.Failed], its words in [serverWords]), took too long, or whose link was not on this server. */
+class AiExportException(val reason: Reason, val serverWords: String? = null) :
+    IOException("The export for AI could not be made ($reason).") {
+    enum class Reason { Failed, TooSlow, OffServer }
+}
+
 const val HTTPS_ONLY = "The server address must use https://"
+
+/** The header that tells the server this app's version (it keeps the device's app version up to date). */
+const val APP_VERSION_HEADER = "X-App-Version"
+
+/** Adds [APP_VERSION_HEADER] to every request to the server ([base]'s host only, never another host's). */
+internal fun appVersion(base: String): okhttp3.Interceptor {
+    val host = base.toHttpUrlOrNull()?.host
+    return okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        if (host == null || request.url.host != host) {
+            chain.proceed(request)
+        } else {
+            chain.proceed(request.newBuilder().header(APP_VERSION_HEADER, com.echoledger.mobile.BuildConfig.VERSION_NAME).build())
+        }
+    }
+}
 const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minute."
 const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
@@ -106,11 +138,14 @@ class ApiException(
 class ApiClient(baseUrl: String, pins: List<String>, private val token: String?, client: OkHttpClient? = null) {
     private val base = baseUrl.trimEnd('/')
 
-    val http: OkHttpClient = client ?: OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
-        .apply { Pins.pinnerFor(base, pins)?.let { certificatePinner(it) } }
+    val http: OkHttpClient = (
+        client?.newBuilder() ?: OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .apply { Pins.pinnerFor(base, pins)?.let { certificatePinner(it) } }
+        )
+        .addInterceptor(appVersion(base))
         .build()
 
     init {
@@ -329,14 +364,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("me/entitlements").get().build(), com.echoledger.mobile.data.EntitlementsDto.serializer())!!
 
     /** `POST /api/upgrade-requests` (since v1.6): asks the server's owner for [plan]; one pending at a time. */
-    suspend fun requestUpgrade(plan: String, message: String?, promoCode: String? = null): com.echoledger.mobile.data.UpgradeRequestDto {
+    suspend fun requestUpgrade(
+        plan: String,
+        message: String?,
+        promoCode: String? = null,
+        /** Since 2.0.0-ap: the person ticked that older recordings will move to Trash (else `422 needs_confirm`). */
+        confirmRetention: Boolean = false
+    ): com.echoledger.mobile.data.UpgradeRequestDto {
         val body = buildJsonObject {
             put("plan", plan)
             message?.takeIf { it.isNotBlank() }?.let { put("message", it.take(1000)) }
             promoCode?.trim()?.takeIf { it.isNotEmpty() }?.let { put("promo_code", it) }
+            if (confirmRetention) put("confirm_retention", true)
         }.toString().toRequestBody(jsonType)
         return call(request("upgrade-requests").post(body).build(), com.echoledger.mobile.data.UpgradeRequestDto.serializer())!!
     }
+
+    /** `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to [plan] would do; changes nothing. Older servers: 404. */
+    suspend fun planChange(plan: String): com.echoledger.mobile.data.PlanChangeDto {
+        val key = java.net.URLEncoder.encode(plan, Charsets.UTF_8.name())
+        return call(request("v1/plan-change?plan=$key").get().build(), com.echoledger.mobile.data.PlanChangeResponse.serializer())!!.data
+    }
+
+    /** `POST /api/v1/plan-change/cancel` (since 2.0.0-ap): cancels the change waiting to start; the request, now declined. */
+    suspend fun cancelPlanChange(): com.echoledger.mobile.data.UpgradeRequestDto? = call(
+        request("v1/plan-change/cancel").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.UpgradeRequestResponse.serializer()
+    )?.data
 
     /** `GET /api/upgrade-requests/latest`: the newest request in full, or null when there is none (404). */
     suspend fun latestUpgradeRequest(): com.echoledger.mobile.data.UpgradeRequestDto? = try {
@@ -774,7 +828,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     /** `GET /api/transcripts/{id}/export`: the file and the name the server gives it; [view] a Show as view (since v1.2). */
     suspend fun export(transcriptId: String, format: String, view: String? = null): Pair<ByteArray, String> = withContext(Dispatchers.IO) {
-        val target = url("transcripts/$transcriptId/export").toHttpUrl().newBuilder().addQueryParameter("format", format)
+        val target = url("transcripts/${segment(transcriptId)}/export").toHttpUrl().newBuilder().addQueryParameter("format", format)
             .apply { view?.let { addQueryParameter("view", it) } }.build()
         val req = Request.Builder().url(target).apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
         http.newCall(req).execute().use { resp ->
@@ -782,6 +836,81 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             val name = ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: "transcript.$format"
             resp.body.bytes() to name
         }
+    }
+
+    /**
+     * Export ▸ For AI, with screens (since 2.1, AIX-01): `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf`, the
+     * transcript with its screens as one file, saved into [dir] under the server's name and streamed to disk. A small
+     * recording's file comes at once. A large one is made on the server's queue (`202`): [onQueued] is told, then
+     * `GET /api/ai-exports/{id}` is asked every [pollMs] until it is ready (fetched from its signed link without the
+     * token, and only from this server) or failed, for at most [waitMs]. Its failures are [AiExportException]s.
+     */
+    suspend fun exportForAi(
+        transcriptId: String,
+        format: String,
+        dir: File,
+        pollMs: Long = AI_EXPORT_POLL_MS,
+        waitMs: Long = AI_EXPORT_WAIT_MS,
+        onQueued: () -> Unit = {}
+    ): File {
+        require(format in AI_EXPORT_FORMATS) { "Not an export for AI: $format" }
+        val fallback = "transcript (for AI).${if (format == "ai_pdf") "pdf" else "zip"}"
+        val target = url("transcripts/${segment(transcriptId)}/export").toHttpUrl().newBuilder().addQueryParameter("format", format).build()
+        val req = Request.Builder().url(target).apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
+        var queued: AiExportDto? = null
+        val now = withContext(Dispatchers.IO) {
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 202) {
+                    queued = parse(resp, AiExportDto.serializer())
+                    null
+                } else {
+                    if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+                    saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: fallback)
+                }
+            }
+        }
+        if (now != null) return now
+        var job = queued ?: throw IOException(UNREADABLE_ANSWER)
+        onQueued()
+        var waited = 0L
+        while (true) {
+            when (job.status) {
+                "ready" -> {
+                    val link = job.url ?: throw IOException(UNREADABLE_ANSWER)
+                    if (!onServer(link)) throw AiExportException(AiExportException.Reason.OffServer)
+                    val name = job.filename?.let(ExportNames::clean) ?: fallback
+                    return withContext(Dispatchers.IO) {
+                        // A signed link: it needs no token, and none is sent.
+                        http.newCall(Request.Builder().url(link).get().build()).execute().use { resp ->
+                            if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+                            saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: name)
+                        }
+                    }
+                }
+
+                "failed" -> throw AiExportException(AiExportException.Reason.Failed, job.error)
+            }
+            if (waited >= waitMs) throw AiExportException(AiExportException.Reason.TooSlow)
+            delay(pollMs)
+            waited += pollMs
+            job = call(request("ai-exports/${segment(job.id)}").get().build(), AiExportDto.serializer())!!
+        }
+    }
+
+    /** Writes [resp]'s body to [name] in [dir] through a `.part` file, so a cut download leaves no half file. */
+    private fun saveBody(resp: Response, dir: File, name: String): File {
+        dir.mkdirs()
+        val file = File(dir, name)
+        val part = File(dir, "$name.part")
+        try {
+            resp.body.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (file.exists()) file.delete()
+            if (!part.renameTo(file)) throw IOException("The export could not be saved on this phone.")
+        } catch (e: Exception) {
+            part.delete()
+            throw e
+        }
+        return file
     }
 
     /** `POST /api/sessions/{id}/shares`: the new link with its URL (shown once). */
@@ -1104,6 +1233,12 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     suspend fun workspace(id: String): com.echoledger.mobile.data.WorkspaceDto =
         call(request("clients/$id/workspace").get().build(), com.echoledger.mobile.data.WorkspaceResponse.serializer())!!.data
 
+    /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
+    suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
+        val body = buildJsonObject { put("keep_forever", on) }.toString().toRequestBody(jsonType)
+        return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
     /** `PATCH /api/clients/{id}` with `ai_notes`: call notes and memory after each call for this client. */
     suspend fun setClientAiNotes(id: String, on: Boolean) {
         val body = buildJsonObject { put("ai_notes", on) }.toString().toRequestBody(jsonType)
@@ -1381,7 +1516,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account/ui").put(body).build(), com.echoledger.mobile.data.UiChoiceDto.serializer())!!
     }
 
-    /** `GET /api/bin` (since v1.1): recordings deleted in the last 48 hours. */
+    /** `GET /api/bin` (since v1.1): recordings in Trash (kept for the server's `trash.keep_hours`). */
     suspend fun bin(): BinResponse = call(request("bin").get().build(), BinResponse.serializer())!!
 
     /** `POST /api/sessions/{id}/restore` (since v1.1): out of the undo bin. */
@@ -1417,13 +1552,60 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         allowEmpty = true
     ) ?: com.echoledger.mobile.data.OpenedAnswer()
 
-    /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours. */
+    /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of when Trash time ends. */
     suspend fun eraseFromBin(id: String) {
         call(request("bin/$id").delete().build(), null as KSerializer<Unit>?)
     }
 
     /** `GET /api/storage` (since v1.1): the storage meter. */
     suspend fun storage(): StorageDto = call(request("storage").get().build(), StorageDto.serializer())!!
+
+    /**
+     * `GET /api/v1/storage` (contract 2.0.0-al): the person's storage, level and hours left. Null from an older server
+     * (404 or 405), which has none of it: the app then shows nothing new.
+     */
+    suspend fun storageInfo(): com.echoledger.mobile.data.StorageInfoDto? = try {
+        ownLinks(call(request("v1/storage").get().build(), com.echoledger.mobile.data.StorageAnswer.serializer())!!.data)
+    } catch (e: ApiException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
+    /** `GET /api/v1/storage/addons` (2.0.0-an): the running and upcoming add-ons. Null from an older server. */
+    suspend fun storageAddons(): com.echoledger.mobile.data.StorageAddonsDto? = try {
+        call(request("v1/storage/addons").get().build(), com.echoledger.mobile.data.StorageAddonsAnswer.serializer())!!.data
+    } catch (e: ApiException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
+    /**
+     * `POST /api/v1/storage/free-up` (2.0.0-al): what each choice frees ([preview]), or does it and answers the new
+     * storage. [oldAudioDays] null skips old audio; the server keeps its own size for large imports.
+     */
+    suspend fun freeUp(
+        preview: Boolean,
+        oldAudioDays: Int?,
+        largeImports: Boolean,
+        emptyTrash: Boolean
+    ): com.echoledger.mobile.data.FreeUpDto {
+        val body = jsonBody {
+            put("preview", preview)
+            put("old_audio_days", oldAudioDays)
+            put("large_imports", largeImports)
+            put("empty_trash", emptyTrash)
+        }
+        val done = call(request("v1/storage/free-up").post(body).build(), com.echoledger.mobile.data.FreeUpAnswer.serializer())!!.data
+        return done.copy(storage = done.storage?.let(::ownLinks))
+    }
+
+    /** The storage with its Get more storage page kept only when it is on this server (STO-D); never another site. */
+    private fun ownLinks(info: com.echoledger.mobile.data.StorageInfoDto) =
+        info.copy(getMoreUrl = com.echoledger.mobile.core.StorageRules.getMoreLink(info.getMoreUrl, base))
+
+    /** `POST /api/sessions/{id}/audio/restore` (2.0.0-al): the audio back from the Trash; `409 audio_gone` once erased. */
+    suspend fun restoreAudio(id: String): com.echoledger.mobile.data.AudioRestoreAnswer = call(
+        request("sessions/${segment(id)}/audio/restore").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.AudioRestoreAnswer.serializer()
+    )!!.let { it.copy(storage = it.storage?.let(::ownLinks)) }
 
     /** `GET /api/security` (since v1.1): paired devices and the recent audit log. */
     suspend fun security(): SecurityResponse = call(request("security").get().build(), SecurityResponse.serializer())!!
@@ -1471,6 +1653,31 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     /** `PATCH /api/account {language}` (BE-06): the account's language, `en` or `ur`, for every device. */
     suspend fun updateLanguage(language: String): com.echoledger.mobile.data.AccountDto =
         call(request("account").patch(jsonBody { put("language", language) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
+
+    /** `GET /api/settings/retention` (contract 2.0.0-am, STO-A): Keep recordings for and What to delete. */
+    suspend fun retention(): com.echoledger.mobile.data.RetentionDto =
+        call(request("settings/retention").get().build(), com.echoledger.mobile.data.RetentionDto.serializer())!!
+
+    /**
+     * `PUT /api/settings/retention {days}`: 1–3,650, 0 for Never delete, null for the plan's default; the retention as it
+     * is now.
+     */
+    suspend fun setRetentionDays(days: Int?): com.echoledger.mobile.data.RetentionDto = call(
+        request("settings/retention").put(jsonBody { put("days", days) }).build(),
+        com.echoledger.mobile.data.RetentionDto.serializer()
+    )!!
+
+    /** `PUT /api/settings/retention {scope}`: "audio" (keep transcripts) or "all"; the retention as it is now. */
+    suspend fun setRetentionScope(scope: String): com.echoledger.mobile.data.RetentionDto = call(
+        request("settings/retention").put(jsonBody { put("scope", scope) }).build(),
+        com.echoledger.mobile.data.RetentionDto.serializer()
+    )!!
+
+    /** `GET /api/settings/retention/preview?days&scope`: what [days] and [scope] would move to Trash at the next run. */
+    suspend fun retentionPreview(days: Int, scope: String): com.echoledger.mobile.data.RetentionPreviewDto = call(
+        request("settings/retention/preview?days=$days&scope=${segment(scope)}").get().build(),
+        com.echoledger.mobile.data.RetentionPreviewDto.serializer()
+    )!!
 
     /** `POST /api/account/avatar`, multipart `image` (a JPEG made on the phone, at most 5 MB). */
     suspend fun uploadAvatar(jpeg: ByteArray): com.echoledger.mobile.data.AvatarDto {
@@ -1617,7 +1824,9 @@ object ExportNames {
                 part.startsWith("filename=") -> plain = part.removePrefix("filename=").trim('"')
             }
         }
-        val name = (extended ?: plain ?: return null).filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.')
-        return name.ifEmpty { null }
+        return clean(extended ?: plain ?: return null)
     }
+
+    /** [name] without what a file system refuses or a path could be made of; null when nothing is left. */
+    fun clean(name: String): String? = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.').ifEmpty { null }
 }

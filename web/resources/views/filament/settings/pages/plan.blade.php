@@ -22,6 +22,12 @@
             @if ($untilLine)<p class="el-plan-line">{{ $untilLine }}</p>@endif
         @endif
         @if ($trial)<p class="el-plan-line">{{ $trial }}</p>@endif
+        @if ($nextLine)
+            <p class="el-plan-line" style="color:var(--text)" data-plan-next>{{ $nextLine }}</p>
+            @if ($cancelChange)
+                <div class="el-btn-row"><button type="button" class="el-btn el-btn-text is-danger" wire:click="mountAction('cancelPlanChange')" data-plan-cancel-change>{{ __('Cancel this change') }}</button></div>
+            @endif
+        @endif
         @if ($buyer && ! $open)
             @if ($next)
                 <div class="el-btn-row">
@@ -29,9 +35,14 @@
                 </div>
                 @if ($free)
                     <div class="el-btn-row" style="margin-top:4px;justify-content:center"><a href="#el-plans" class="el-btn el-btn-text">{{ __('Compare plans') }}</a></div>
+                @elseif ($changeUrl)
+                    <div class="el-btn-row" style="margin-top:4px"><a href="{{ $changeUrl }}" class="el-btn el-btn-text" id="setting-plan.change" data-setting="plan.change">{{ __('Change plan') }}</a></div>
                 @endif
             @else
                 <p class="el-plan-line" style="margin-top:12px">{!! htmlspecialchars(__("You're on our top plan."), ENT_NOQUOTES) !!}</p>
+                @if ($changeUrl)
+                    <div class="el-btn-row"><a href="{{ $changeUrl }}" class="el-btn el-btn-text" id="setting-plan.change" data-setting="plan.change">{{ __('Change plan') }}</a></div>
+                @endif
             @endif
         @endif
     </div>
@@ -127,7 +138,7 @@
                                 <td>{{ match (true) {
                                     $v === null => __('No limit'),
                                     $key === 'monthly_minutes' => $v > 0 ? number_format((int) $v) : __('Your key'),
-                                    $key === 'storage_bytes' => Formats::bytes((int) $v),
+                                    $key === 'storage_bytes' => Formats::size((int) $v),
                                     $key === 'retention_days' => Formats::days((int) $v),
                                     $key === 'max_file_minutes' => Formats::fileLength((int) $v),
                                     $key === 'seats' => (int) $v <= 1 ? __('Just you') : number_format((int) $v),

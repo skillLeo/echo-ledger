@@ -9,8 +9,11 @@ use App\Exceptions\ApiError;
 use App\Models\Plan;
 use App\Models\StorageBonus;
 use App\Models\User;
+use App\Models\UserAddon;
 use App\Services\Entitlements\Entitlements;
 use App\Support\Formats;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -27,8 +30,11 @@ use Illuminate\Support\Facades\Schema;
  */
 final class StorageAccount
 {
-    /** About 14 MB an hour (voice at 32 kbps): the guess for hours left before the person has calls of their own. */
-    public const DEFAULT_BYTES_PER_HOUR = 14 * 1024 * 1024;
+    /**
+     * About 28 MB an hour (a call: two sides of Opus voice at 32 kbit/s, as the phone and, since STO-E, the desktop
+     * store it): the guess for hours left before the person has calls of their own.
+     */
+    public const DEFAULT_BYTES_PER_HOUR = 28 * 1024 * 1024;
 
     /** At least this much of their own audio (10 minutes) before their own average is used. */
     private const MIN_MS_FOR_AVERAGE = 600_000;
@@ -46,12 +52,15 @@ final class StorageAccount
         private readonly StorageAlertSettings $settings,
     ) {}
 
-    /** The plan whose storage applies: the biggest among the person's workspaces (Unlimited wins), else the default plan. */
-    public function plan(int $userId): Plan
+    /**
+     * The plan whose storage applies: the biggest among the person's workspaces (Unlimited wins), else the default plan.
+     * Since 2.0.0-ap, with [$instead] for the workspace [$changed]: as it would be on that plan (a plan change's preview).
+     */
+    public function plan(int $userId, ?int $changed = null, ?Plan $instead = null): Plan
     {
         $best = null;
         foreach (DB::table('workspace_user')->where('user_id', $userId)->orderBy('workspace_id')->pluck('workspace_id') as $workspaceId) {
-            $plan = $this->entitlements->plan((int) $workspaceId);
+            $plan = $instead !== null && (int) $workspaceId === $changed ? $instead : $this->entitlements->plan((int) $workspaceId);
             if ($best === null || self::bigger($plan->storage_bytes, $best->storage_bytes)) {
                 $best = $plan;
             }
@@ -65,41 +74,68 @@ final class StorageAccount
         return $b !== null && ($a === null || $a > $b);
     }
 
-    /** The plan's storage for the person, or their own limit staff set; null = Unlimited. */
-    public function planBytes(int $userId): ?int
+    /** The plan's storage for the person, or their own limit staff set; null = Unlimited. [$changed], [$instead]: as plan(). */
+    public function planBytes(int $userId, ?int $changed = null, ?Plan $instead = null): ?int
     {
         $overrides = $this->entitlements->overrides($userId)['limits'];
         if (array_key_exists('storage_bytes', $overrides)) {
             return $overrides['storage_bytes'] === null ? null : (int) $overrides['storage_bytes'];
         }
 
-        return $this->plan($userId)->storage_bytes;
+        return $this->plan($userId, $changed, $instead)->storage_bytes;
     }
 
-    /** Bonus storage staff gave and that has not ended. */
-    public function bonusBytes(int $userId): int
+    /** Bonus storage staff gave and that has not ended (since 2.0.0-ap: or that still runs at [$at]). */
+    public function bonusBytes(int $userId, ?Carbon $at = null): int
     {
-        return (int) StorageBonus::query()->where('user_id', $userId)->active()->sum('bytes');
-    }
-
-    /** Storage add-ons the person pays for (STO-D, `user_addons`): 0 until that table exists. */
-    public function addonBytes(int $userId): int
-    {
-        $this->addons ??= Schema::hasTable('user_addons');
-        if (! $this->addons) {
-            return 0;
+        if ($at === null) {
+            return (int) StorageBonus::query()->where('user_id', $userId)->active()->sum('bytes');
         }
 
-        return (int) DB::table('user_addons')->where('user_id', $userId)
-            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))->sum('bytes');
+        return (int) StorageBonus::query()->where('user_id', $userId)->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', $at))->sum('bytes');
+    }
+
+    /**
+     * Storage add-ons the person bought and that are running (STO-D, `user_addons`); 0 before that table exists. Since
+     * 2.0.0-ap with [$at]: those running then, approved renewals starting by then included.
+     */
+    public function addonBytes(int $userId, ?Carbon $at = null): int
+    {
+        if (! $this->hasAddons()) {
+            return 0;
+        }
+        if ($at === null) {
+            return (int) UserAddon::query()->where('user_id', $userId)->running()->sum('bytes');
+        }
+
+        return (int) $this->addonsAt($userId, $at)->sum('bytes');
+    }
+
+    /** Since 2.0.0-ap: whether the person has storage add-ons running at [$at] (null: now) or after it. */
+    public function hasAddonsFrom(int $userId, ?Carbon $at = null): bool
+    {
+        return $this->hasAddons() && UserAddon::query()->where('user_id', $userId)->whereNull('ended_reason')
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', $at ?? now()))->exists();
+    }
+
+    /** @return Builder<UserAddon> the add-ons running at [$at] (started by then, not ended, not stopped by staff) */
+    private function addonsAt(int $userId, Carbon $at): Builder
+    {
+        return UserAddon::query()->where('user_id', $userId)->whereNull('ended_reason')->where('starts_at', '<=', $at)
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', $at));
+    }
+
+    private function hasAddons(): bool
+    {
+        return $this->addons ??= Schema::hasTable('user_addons');
     }
 
     /** Plan + bonus + add-ons; null = Unlimited. */
-    public function totalBytes(int $userId): ?int
+    public function totalBytes(int $userId, ?int $changed = null, ?Plan $instead = null, ?Carbon $at = null): ?int
     {
-        $plan = $this->planBytes($userId);
+        $plan = $this->planBytes($userId, $changed, $instead);
 
-        return $plan === null ? null : $plan + $this->bonusBytes($userId) + $this->addonBytes($userId);
+        return $plan === null ? null : $plan + $this->bonusBytes($userId, $at) + $this->addonBytes($userId, $at);
     }
 
     /** The counter (StorageMeter). */
@@ -137,12 +173,16 @@ final class StorageAccount
         return $level;
     }
 
-    /** The person's own bytes per hour of call, from their recordings with audio (10 minutes at least), else the guess. */
+    /**
+     * The person's own bytes per hour of call, from their recordings with audio (10 minutes at least), else the guess.
+     * A recording that carries no bytes (STO-E: it reads the same file another of the person's recordings carries) is
+     * left out, so a duplicate does not halve the size per hour.
+     */
     public function bytesPerHour(int $userId): int
     {
         $row = DB::table('capture_sessions as s')
             ->where('s.user_id', $userId)->whereNull('s.deleted_at')->whereNull('s.audio_deleted_at')->where('s.duration_ms', '>', 0)
-            ->whereExists(fn ($q) => $q->from('recordings')->whereColumn('recordings.capture_session_id', 's.id')->whereNotNull('stored_path'))
+            ->whereExists(fn ($q) => $q->from('recordings')->whereColumn('recordings.capture_session_id', 's.id')->whereNotNull('stored_path')->where('stored_size_bytes', '>', 0))
             ->selectRaw('COALESCE(SUM(s.duration_ms), 0) AS ms')
             ->selectRaw('COALESCE(SUM((SELECT COALESCE(SUM(COALESCE(r.stored_size_bytes, 0)), 0) FROM recordings r WHERE r.capture_session_id = s.id AND r.stored_path IS NOT NULL)), 0) AS bytes')
             ->first();
@@ -234,12 +274,15 @@ final class StorageAccount
             'plan' => ['key' => $plan->key, 'name' => $plan->name, 'storage_bytes' => $this->planBytes($user->id)],
             'bonus_bytes' => $this->bonusBytes($user->id),
             'addon_bytes' => $this->addonBytes($user->id),
+            // Since STO-D: the add-ons counting now, and where "Get more storage" opens (the packs, or the plans).
+            'addons' => $this->hasAddons() ? app(StorageAddons::class)->running($user->id)->map(fn (UserAddon $addon): array => StorageAddons::addonPayload($addon))->values()->all() : [],
+            'get_more_url' => app(StorageAddons::class)->buyUrl($user),
             'addons_allowed' => $plan->addons_allowed,
             'full_device_days' => $plan->full_device_days,
             'levels' => $this->settings->percents(),
             'text' => $total === null
-                ? __(':used used', ['used' => Formats::bytes($used)])
-                : __(':used of :total used', ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)]),
+                ? __(':used used', ['used' => Formats::size($used)])
+                : __(':used of :total used', ['used' => Formats::size($used), 'total' => Formats::size($total)]),
         ];
     }
 }

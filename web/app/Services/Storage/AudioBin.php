@@ -24,7 +24,7 @@ final class AudioBin
     /** The words of `409 audio_gone`: its Trash hours are over, or Trash was emptied. */
     public const GONE_MESSAGE = 'This recording\'s audio was erased from Trash and cannot come back. Its transcript stays.';
 
-    public function __construct(private readonly ProviderCopyEraser $providers, private readonly StorageMeter $meter) {}
+    public function __construct(private readonly ProviderCopyEraser $providers, private readonly StorageMeter $meter, private readonly SharedFiles $shared) {}
 
     /**
      * Whether [$recording]'s audio is in Trash: while it is, nothing plays, exports, copies or transcribes it (it only
@@ -52,6 +52,8 @@ final class AudioBin
         $this->providers->eraseFor($session);
         // A real save: updated_at moves, so every device learns of it on its next sync.
         $session->forceFill(['audio_deleted_at' => now()])->save();
+        // A file another recording still in use reads stays counted there, not as Trash (STO-E).
+        $this->shared->handToLive($session);
         $this->meter->refresh((int) $session->user_id);
     }
 
@@ -64,7 +66,8 @@ final class AudioBin
         if (! $this->hasAudio($session)) {
             return false;
         }
-        $session->forceFill(['audio_deleted_at' => null])->save();
+        // restored_at (STO-A): retention leaves a recording that just came back alone for 7 days, then warns again first.
+        $session->forceFill(['audio_deleted_at' => null, 'restored_at' => now(), 'retention_warned_at' => null])->save();
         $this->meter->refresh((int) $session->user_id);
 
         return true;
