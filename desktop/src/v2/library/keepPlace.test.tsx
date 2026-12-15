@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, isInaccessible, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
 import { emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem } from "../../test/fixtures";
@@ -37,7 +37,26 @@ const scrollTo = (scroller: HTMLElement, top: number) => {
   scroller.scrollTop = top;
   fireEvent.scroll(scroller);
 };
-const row = (title: string) => within(screen.getByRole("list", { name: "Recordings" })).getByRole("button", { name: title });
+/**
+ * A recording's row: its button found by the recording's id, then checked as a role query would check it (a button,
+ * named by its title, in the Recordings list). A role query over the list worked out every button's name and
+ * visibility, and took seconds a call on a busy computer, so the tests ran past their time; this asks one element.
+ */
+const row = (title: string) => {
+  const id = ITEMS.find((i) => i.title === title)?.id;
+  const button = document.querySelector<HTMLElement>(`[aria-label="Recordings"] [data-row-id="${id}"]`);
+  if (!button) throw new Error(`no row for ${title} in the Recordings list`);
+  expect(button).toHaveRole("button");
+  expect(button).toHaveAccessibleName(title);
+  return button;
+};
+/** Back to top while it is offered: there, named, and not hidden from assistive tech (as a role query finds it). */
+const backToTop = () => {
+  const button = document.querySelector<HTMLElement>(".el-back-top__button");
+  if (!button || isInaccessible(button)) return null;
+  expect(button).toHaveAccessibleName("Back to top");
+  return button;
+};
 const lastOpened = () => [...document.querySelectorAll(".el-rec--last button[data-row-id]")].map((b) => b.getAttribute("data-row-id"));
 const backToLibrary = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Library" }));
@@ -136,7 +155,7 @@ describe("Back to top (UX-25)", () => {
 
   it("shows after one screen, hides at the top; its click, Home, ⌘↑ and Ctrl+Home reach the top with focus on the first row", async () => {
     const { scroller } = await show();
-    const button = () => screen.queryByRole("button", { name: "Back to top" });
+    const button = backToTop;
     expect(button()).toBeNull();
     scrollTo(scroller, SCREEN - 1);
     expect(button()).toBeNull();
