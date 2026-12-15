@@ -183,6 +183,7 @@ function abilityRoutes(): array
         'remove a receipt' => ['DELETE', "/api/upgrade-requests/{$id}/proofs/{$id}", 'sessions:write'],
         'say it is paid' => ['POST', "/api/upgrade-requests/{$id}/paid", 'sessions:write'],
         'cancel a request' => ['POST', "/api/upgrade-requests/{$id}/cancel", 'sessions:write'],
+        'cancel a plan change waiting to start' => ['POST', '/api/v1/plan-change/cancel', 'sessions:write'],
         'check a promo code' => ['POST', '/api/promo-codes/check', 'config:read'],
         'delete your account' => ['DELETE', '/api/account', 'sessions:write'],
         'export your data' => ['POST', '/api/account/export', 'library:read'],

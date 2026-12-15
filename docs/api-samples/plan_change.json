@@ -47,7 +47,8 @@
             "used_bytes": 4332716,
             "total_bytes": 107374182400,
             "over": false,
-            "over_bytes": 0
+            "over_bytes": 0,
+            "addons_lost": false
         },
         "monthly_minutes": {
             "used": 0,

@@ -10,6 +10,7 @@ use App\Mail\EmailRestoreNoticeMail;
 use App\Mail\ExportReadyMail;
 use App\Mail\InvitationMail;
 use App\Mail\LoginAlertMail;
+use App\Mail\PlanChangeCancelledMail;
 use App\Mail\ResetPasswordMail;
 use App\Mail\SecurityChangeMail;
 use App\Mail\ShareReceivedMail;
@@ -57,6 +58,7 @@ function everyMail(): array
         'two-step off' => new SecurityChangeMail(SecurityChangeMail::TWO_FACTOR_OFF, 'S25 Ultra', "$u/app/settings/security"),
         'upgrade approved' => new UpgradeDecidedMail(true, 'Pro', 'Dec 9, 2026', null, "$u/admin"),
         'upgrade declined' => new UpgradeDecidedMail(false, 'Pro', null, 'Payment not received yet.', "$u/admin"),
+        'plan change cancelled' => new PlanChangeCancelledMail('Pro', 'Business', 'Your plan was extended instead.', true, "$u/app"),
         'unusual usage' => new UnusualUsageMail('Nida', 'nida@example.test', 7.5, 6, "$u/admin/plans"),
     ];
 }

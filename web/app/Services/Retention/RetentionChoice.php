@@ -240,9 +240,19 @@ final class RetentionChoice
             if ($effective === null) {
                 continue;
             }
+            $cutoff = now()->subDays($effective);
+            // Since 2.0.0-ap, on another plan as the keeping run will treat it there (RetentionPolicy::dueBy()): unless
+            // the person chose fewer days themselves, recordings made before the plan's rules began (`retention_from`)
+            // keep the console's days at least.
+            $from = $instead?->retention_from;
+            $held = $days === null || $days === self::NEVER || $days > $effective;
+            $older = $instead !== null && $from !== null && $held ? now()->subDays(max($effective, $this->settings->retentionDays())) : null;
             $queries[] = $this->policy->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at')
                 ->where('user_id', $user->id)->where('workspace_id', $workspaceId)
-                ->where('created_at', '<', now()->subDays($effective))
+                ->when($older === null, fn (Builder $q) => $q->where('created_at', '<', $cutoff))
+                ->when($older !== null, fn (Builder $q) => $q->where(fn (Builder $w) => $w
+                    ->where(fn (Builder $since) => $since->where('created_at', '>=', $from)->where('created_at', '<', $cutoff))
+                    ->orWhere(fn (Builder $before) => $before->where('created_at', '<', $from)->where('created_at', '<', $older))))
                 ->when($shared !== [], fn (Builder $q) => $q->whereNotIn('capture_sessions.id', $shared)), $scope === 'all' ? [(int) $user->id] : []);
         }
 

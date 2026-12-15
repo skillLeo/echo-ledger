@@ -200,7 +200,12 @@ class UpgradeRequestsPage extends Page implements HasTable
                 })->formatStateUsing(fn (string $state): string => ucfirst($state)),
                 TextColumn::make('created_at')->label('Asked')->since(),
                 TextColumn::make('decided_at')->label('Decided')->since()->placeholder('—')
-                    ->description(fn (UpgradeRequest $r): ?string => $r->approved_until !== null ? 'Until '.$r->approved_until->format('M j, Y') : $r->reply),
+                    ->description(fn (UpgradeRequest $r): ?string => match (true) {
+                        // Since 2.0.0-ap: a plan change approved to start later.
+                        UpgradeRequests::waitsToStart($r) => 'Starts '.$r->starts_at?->format('M j, Y').($r->approved_until !== null ? ', until '.$r->approved_until->format('M j, Y') : ''),
+                        $r->approved_until !== null => 'Until '.$r->approved_until->format('M j, Y'),
+                        default => $r->reply,
+                    }),
             ])
             ->filters([
                 SelectFilter::make('status')->options([UpgradeRequest::PENDING => 'Waiting', UpgradeRequest::APPROVED => 'Approved', UpgradeRequest::DECLINED => 'Declined'])
@@ -276,6 +281,26 @@ class UpgradeRequestsPage extends Page implements HasTable
                             : fn () => app(UpgradeRequests::class)->decline($record, $admin, (string) $data['reply']);
                         if (self::decide($decline)) {
                             Notification::make()->title(e("Declined for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
+                        }
+                    }),
+                // Since 2.0.0-ap: a plan change approved to start later is called off; the workspace keeps its plan.
+                Action::make('cancelChange')->label('Cancel the change')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+                    ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
+                    ->visible(fn (UpgradeRequest $r): bool => UpgradeRequests::waitsToStart($r))
+                    ->modalDescription(fn (UpgradeRequest $r): string => 'The workspace stays on its plan instead of moving on '.$r->starts_at?->format('M j, Y H:i')
+                        .'. The customer gets an email and a notice with your reason. Refund any payment for it by hand.')
+                    ->schema([Textarea::make('reason')->label('Reason')->required()->maxLength(1000)->rows(3)
+                        ->helperText('Sent to the person by email and shown in their apps.')])
+                    ->action(function (UpgradeRequest $record, array $data): void {
+                        /** @var User $admin */
+                        $admin = auth()->user();
+                        if (UpgradeRequests::waitingFor($record->workspace_id)?->id !== $record->id) {
+                            Notification::make()->title('This change is no longer waiting')->danger()->send();
+
+                            return;
+                        }
+                        if (self::decide(fn () => app(UpgradeRequests::class)->cancelWaiting($record->workspace_id, $admin, true, (string) $data['reason']))) {
+                            Notification::make()->title(e("Change cancelled for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
                         }
                     }),
             ])

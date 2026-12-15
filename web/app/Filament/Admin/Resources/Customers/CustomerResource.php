@@ -199,7 +199,8 @@ class CustomerResource extends Resource
                 BulkActionGroup::make([
                     BulkAction::make('changePlan')->label('Change plan')->icon(Heroicon::OutlinedArrowsRightLeft)
                         ->authorize(fn (): bool => StaffAccess::can('customers.manage'))
-                        ->modalDescription('Each person\'s own workspace goes on the plan at once. With an end date it goes back to the default plan then.')
+                        ->modalDescription('Each person\'s own workspace goes on the plan at once. With an end date it goes back to the default plan then. '
+                            .'A plan change waiting to start there moves to the new end on the same plan, or is cancelled on another plan or with no end date (the customer is told).')
                         ->schema([
                             Select::make('plan_id')->label('Plan')->required()->options(fn (): array => Plan::query()->orderBy('sort_order')->pluck('name', 'id')->all()),
                             DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),

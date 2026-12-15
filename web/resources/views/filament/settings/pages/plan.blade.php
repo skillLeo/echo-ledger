@@ -22,7 +22,12 @@
             @if ($untilLine)<p class="el-plan-line">{{ $untilLine }}</p>@endif
         @endif
         @if ($trial)<p class="el-plan-line">{{ $trial }}</p>@endif
-        @if ($nextLine)<p class="el-plan-line" style="color:var(--text)" data-plan-next>{{ $nextLine }}</p>@endif
+        @if ($nextLine)
+            <p class="el-plan-line" style="color:var(--text)" data-plan-next>{{ $nextLine }}</p>
+            @if ($cancelChange)
+                <div class="el-btn-row"><button type="button" class="el-btn el-btn-text is-danger" wire:click="mountAction('cancelPlanChange')" data-plan-cancel-change>{{ __('Cancel this change') }}</button></div>
+            @endif
+        @endif
         @if ($buyer && ! $open)
             @if ($next)
                 <div class="el-btn-row">
