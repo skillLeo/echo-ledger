@@ -26,9 +26,10 @@ import org.junit.Test
 class RetentionTest : ScreenTest() {
     @Test
     fun `sizes and erase times read plainly`() {
-        assertEquals("512 B", fileSize(512))
-        assertEquals("1.5 KB", fileSize(1536))
-        assertEquals("3.0 GB", fileSize(3L * 1024 * 1024 * 1024))
+        // As every size in the apps (StorageRules.size): never B or KB, at least 0.1 MB.
+        assertEquals("0.1 MB", fileSize(512))
+        assertEquals("0.1 MB", fileSize(1536))
+        assertEquals("3 GB", fileSize(3L * 1024 * 1024 * 1024))
         val now = Instant.parse("2026-10-28T10:00:00Z")
         assertEquals("erased in 5 hours", eraseIn("2026-10-28T15:30:00+00:00", now))
         assertEquals("erased in 1 hour", eraseIn("2026-10-28T11:10:00+00:00", now))
@@ -128,7 +129,7 @@ class RetentionTest : ScreenTest() {
             )
         }
         pumpUntil("storage to load") {
-            runCatching { compose.onNodeWithText("Recordings on the server: 3.0 GB in 42 files.").assertExists() }.isSuccess
+            runCatching { compose.onNodeWithText("Recordings on the server: 3 GB in 42 files.").assertExists() }.isSuccess
         }
         compose.onNodeWithContentDescription("Plan storage used").assertExists()
         compose.onNodeWithText("Your plan's storage: 3 GB of 10 GB").assertExists()
@@ -136,7 +137,7 @@ class RetentionTest : ScreenTest() {
             "Recordings are deleted after 14 days unless kept. Deleted recordings can be restored for 3 days."
         ).assertExists()
         compose.onAllNodesWithText("disk", substring = true).assertCountEquals(0)
-        compose.onAllNodesWithText("25.0 GB", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("25 GB", substring = true).assertCountEquals(0)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextFirst(text: String) =

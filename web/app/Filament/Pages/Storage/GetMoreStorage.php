@@ -193,11 +193,11 @@ class GetMoreStorage extends Page
 
         return [
             'allowed' => $plan->addons_allowed,
-            'usedLine' => $total === null ? __(':used used', ['used' => Formats::bytes($used)]) : __(':used of :total used', ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)]),
+            'usedLine' => $total === null ? __(':used used', ['used' => Formats::size($used)]) : __(':used of :total used', ['used' => Formats::size($used), 'total' => Formats::size($total)]),
             'percent' => $total !== null && $total > 0 ? min(100, (int) floor($used * 100 / $total)) : null,
             'planLine' => $plan->storage_bytes === null
                 ? __(':plan plan: unlimited storage', ['plan' => $plan->name])
-                : __(':plan plan: :size', ['plan' => $plan->name, 'size' => Formats::bytes((int) $plan->storage_bytes)]),
+                : __(':plan plan: :size', ['plan' => $plan->name, 'size' => Formats::size((int) $plan->storage_bytes)]),
             'running' => $addons->running($user->id)->map(fn (UserAddon $addon): array => [
                 'size' => StorageAddons::size($addon->bytes),
                 'until' => $addon->ends_at !== null ? __('Until :date', ['date' => UpgradeFlow::day($addon->ends_at, year: true)]) : __('No end date'),
@@ -219,7 +219,7 @@ class GetMoreStorage extends Page
                 'name' => $next->name,
                 'line' => $next->storage_bytes === null
                     ? __(':plan: unlimited storage for :price', ['plan' => $next->name, 'price' => UpgradeFlow::priceText($next)])
-                    : __(':plan: :size for :price', ['plan' => $next->name, 'size' => Formats::bytes((int) $next->storage_bytes), 'price' => UpgradeFlow::priceText($next)]),
+                    : __(':plan: :size for :price', ['plan' => $next->name, 'size' => Formats::size((int) $next->storage_bytes), 'price' => UpgradeFlow::priceText($next)]),
                 'url' => UpgradeFlow::entryUrl($context, $next->key),
             ] : null,
             'backUrl' => EditProfile::settingsUrl('storage'),

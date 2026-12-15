@@ -474,15 +474,23 @@ fun StorageSections(
     val upcoming = addons?.upcoming.orEmpty()
     val bought = running.isNotEmpty() || upcoming.isNotEmpty() || info.addonBytes > 0
     if (!info.unlimited && (bought || info.addonsAllowed || addons?.allowed == true)) {
+        // The days in the screen's language, as every other date on it ("15 جنوری 2027" in Urdu).
+        val locale = com.echoledger.mobile.ui.v2.theme.screenLocale()
         EchoSectionHeader(stringResource(R.string.sto_addon))
         if (bought) {
             EchoGroupCard {
                 if (running.isEmpty() && info.addonBytes > 0) {
                     EchoSettingRow(stringResource(R.string.sto_plus, StorageRules.size(info.addonBytes)))
                 }
-                running.forEach { AddonRow(it, com.echoledger.mobile.core.PlanFormat.dateWithYear(it.endsAt), R.string.sto_addon_until) }
+                running.forEach {
+                    AddonRow(it, com.echoledger.mobile.core.PlanFormat.dateWithYear(it.endsAt, locale = locale), R.string.sto_addon_until)
+                }
                 upcoming.forEach {
-                    AddonRow(it, com.echoledger.mobile.core.PlanFormat.dateWithYear(it.startsAt), R.string.sto_addon_starts)
+                    AddonRow(
+                        it,
+                        com.echoledger.mobile.core.PlanFormat.dateWithYear(it.startsAt, locale = locale),
+                        R.string.sto_addon_starts
+                    )
                 }
             }
         }

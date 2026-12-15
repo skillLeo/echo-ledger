@@ -4,7 +4,7 @@
 @section('title', 'Downloads · '.\App\Support\Brand::name())
 
 @php
-    $size = fn (int $bytes): string => $bytes >= 1048576 ? number_format($bytes / 1048576, 1).' MB' : max(1, intdiv($bytes, 1024)).' KB';
+    $size = fn (int $bytes): string => \App\Support\Formats::size($bytes);
 @endphp
 
 @section('content')

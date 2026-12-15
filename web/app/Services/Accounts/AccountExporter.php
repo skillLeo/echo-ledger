@@ -40,11 +40,11 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
+use App\Support\Formats;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -145,7 +145,7 @@ final class AccountExporter
 
         $export->forceFill(['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(), 'expires_at' => now()->addHours(AccountExport::HOURS)])->save();
         $expires = $export->expires_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y \a\t g:i A T') ?? '';
-        Mail::to($user->email)->queue(new ExportReadyMail((string) $export->downloadUrl(), $expires, Number::fileSize($bytes, 1)));
+        Mail::to($user->email)->queue(new ExportReadyMail((string) $export->downloadUrl(), $expires, Formats::size($bytes)));
         $this->audit->record('account_exported', $user->id, null, 'Data exported: '.count($manifest['recordings']).' recordings, '.count($manifest['projects']).' projects');
     }
 

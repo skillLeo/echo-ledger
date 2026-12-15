@@ -6,7 +6,7 @@
     $t = $report['totals'];
     $min = fn (float $m): string => number_format($m, $m < 10 ? 1 : 0);
     $usd = fn (float $c): string => '$'.number_format($c, 2);
-    $bytes = fn (?int $b): string => $b === null ? __('no limit') : \Illuminate\Support\Number::fileSize($b, precision: 1);
+    $bytes = fn (?int $b): string => $b === null ? __('no limit') : \App\Support\Formats::size($b);
     $meter = function (float $used, ?float $limit): array {
         $pct = $limit !== null && $limit > 0 ? min(100, $used / $limit * 100) : null;
         $color = $pct === null ? 'var(--gray-400)' : ($pct >= 100 ? 'var(--danger-500)' : ($pct >= 80 ? 'var(--warning-500)' : 'var(--primary-500)'));

@@ -77,10 +77,15 @@ object StorageRules {
     fun fullSheetDue(level: Level, unlimited: Boolean, lastShownMs: Long?, nowMs: Long): Boolean =
         !unlimited && level == Level.FULL && (lastShownMs == null || nowMs - lastShownMs !in 0 until DAY_MS)
 
-    /** "1.8 GB", "2 GB", "512 MB", "31.5 MB": GB from 1 GB (1024³ bytes), one decimal without a trailing .0. */
+    /**
+     * Every size the phone shows, as the desktop, the console and the server write it (web/tests/Fixtures/sizes.json):
+     * "0.6 MB", "31.5 MB", "1.8 GB", "2 GB". GB from 1 GB (1024³ bytes), else MB, one decimal without a trailing .0;
+     * anything above 0 bytes is at least 0.1 MB.
+     */
     fun size(bytes: Long): String {
         val b = bytes.coerceAtLeast(0)
         val mb = BigDecimal(b).divide(BigDecimal(MB), 1, RoundingMode.HALF_UP)
+        if (b > 0 && mb.signum() == 0) return "0.1 MB"
         if (b < GB && mb < BigDecimal(1024)) return plain(mb) + " MB"
         return plain(BigDecimal(b).divide(BigDecimal(GB), 1, RoundingMode.HALF_UP)) + " GB"
     }

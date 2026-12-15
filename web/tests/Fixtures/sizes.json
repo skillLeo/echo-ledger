@@ -1,0 +1,73 @@
+{
+  "_": "Every size the apps show, one rule (contract 2.0.0-al, 1 GB = 1024 MB = 1024³ bytes): MB under 1 GB, else GB; one decimal rounded half up, no trailing .0; anything above 0 bytes is at least 0.1 MB. The server and console (Formats::size, size-core.cjs), the desktop (fileSize, size_text) and the phone (StorageRules.size) each give these.",
+  "cases": [
+    {
+      "bytes": 0,
+      "text": "0 MB"
+    },
+    {
+      "bytes": 1,
+      "text": "0.1 MB"
+    },
+    {
+      "bytes": 30720,
+      "text": "0.1 MB"
+    },
+    {
+      "bytes": 655360,
+      "text": "0.6 MB"
+    },
+    {
+      "bytes": 1048576,
+      "text": "1 MB"
+    },
+    {
+      "bytes": 33030144,
+      "text": "31.5 MB"
+    },
+    {
+      "bytes": 120000000,
+      "text": "114.4 MB"
+    },
+    {
+      "bytes": 125829120,
+      "text": "120 MB"
+    },
+    {
+      "bytes": 536870912,
+      "text": "512 MB"
+    },
+    {
+      "bytes": 1073636966,
+      "text": "1023.9 MB"
+    },
+    {
+      "bytes": 1073699881,
+      "text": "1 GB"
+    },
+    {
+      "bytes": 1073741824,
+      "text": "1 GB"
+    },
+    {
+      "bytes": 1342177280,
+      "text": "1.3 GB"
+    },
+    {
+      "bytes": 1932735283,
+      "text": "1.8 GB"
+    },
+    {
+      "bytes": 2000000000,
+      "text": "1.9 GB"
+    },
+    {
+      "bytes": 2147483648,
+      "text": "2 GB"
+    },
+    {
+      "bytes": 21474836480,
+      "text": "20 GB"
+    }
+  ]
+}

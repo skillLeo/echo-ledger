@@ -138,7 +138,7 @@
                                 <td>{{ match (true) {
                                     $v === null => __('No limit'),
                                     $key === 'monthly_minutes' => $v > 0 ? number_format((int) $v) : __('Your key'),
-                                    $key === 'storage_bytes' => Formats::bytes((int) $v),
+                                    $key === 'storage_bytes' => Formats::size((int) $v),
                                     $key === 'retention_days' => Formats::days((int) $v),
                                     $key === 'max_file_minutes' => Formats::fileLength((int) $v),
                                     $key === 'seats' => (int) $v <= 1 ? __('Just you') : number_format((int) $v),

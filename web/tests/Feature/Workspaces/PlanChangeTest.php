@@ -341,7 +341,7 @@ describe('a lower plan that keeps recordings for fewer days', function () {
         $keeping = $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertOk()->assertJsonPath('data.needs_confirm', true)->json('data.retention_days');
 
         expect($keeping)->toMatchArray(['now' => 365, 'new' => 30, 'shorter' => true, 'scope' => 'all', 'recordings' => 2, 'bytes' => $this->oldBytes, 'warn_days' => 3, 'trash_days' => 7])
-            ->and($keeping['message'])->toBe('Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 2 recordings, '.Formats::bytes($this->oldBytes).'.');
+            ->and($keeping['message'])->toBe('Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 2 recordings, '.Formats::size($this->oldBytes).'.');
 
         $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']], 'retention_scope' => 'audio'])->save();
         // Numbers and sizes come wrapped in direction isolates in Urdu.
@@ -366,7 +366,7 @@ describe('a lower plan that keeps recordings for fewer days', function () {
 
     it('shows the same words on the web, and asks for the box before it asks', function () {
         planChangeWeb($this->person);
-        $size = Formats::bytes($this->oldBytes);
+        $size = Formats::size($this->oldBytes);
 
         $page = Livewire::withQueryParams(['plan' => 'free'])->test(ChoosePlan::class)->assertSet('plan', 'free')
             ->assertSee('Keep recordings for')->assertSee("Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 2 recordings, {$size}.")

@@ -15,22 +15,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const OLD_AUDIO_DAYS = [30, 60, 90, 180, 365] as const;
 export const OLD_AUDIO_DEFAULT = 30;
 
-/** `n` with one decimal, rounded half up, without a trailing ".0" ("1.8", "2", "31.5"). */
-function oneDecimal(n: number): string {
-  const tenths = Math.floor(n * 10 + 0.5 + 1e-9);
-  return tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1);
-}
-
-/**
- * "1.8 GB", "2 GB", "512 MB", "31.5 MB": GB from 1 GB (1024³ bytes), else MB, one decimal without a trailing .0. Units
- * stay Latin in every language (as the phone shows them).
- */
-export function sizeText(bytes: number): string {
-  const b = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
-  const mb = Math.floor((b / MB) * 10 + 0.5 + 1e-9) / 10;
-  if (b < GB && mb < 1024) return `${oneDecimal(b / MB)} MB`;
-  return `${oneDecimal(b / GB)} GB`;
-}
+/** A size as every app writes it ("1.8 GB", "2 GB", "512 MB", "31.5 MB"): lib/format's fileSize itself. */
+export const sizeText = fileSize;
 
 const LEVELS: readonly StorageLevel[] = ["ok", "notice", "warning", "urgent", "full"];
 

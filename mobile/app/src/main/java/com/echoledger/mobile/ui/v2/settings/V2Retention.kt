@@ -320,7 +320,7 @@ fun RetentionSetting(
                 if (everything) R.plurals.v2_sto_confirm_all else R.plurals.v2_sto_confirm_audio,
                 ask.preview.recordings,
                 ask.preview.recordings,
-                LibraryModel.size(ask.preview.bytes),
+                com.echoledger.mobile.core.StorageRules.size(ask.preview.bytes),
                 daysWords(res, ask.preview.trashDays)
             ),
             confirmLabel = stringResource(R.string.v2_sto_move_to_trash),

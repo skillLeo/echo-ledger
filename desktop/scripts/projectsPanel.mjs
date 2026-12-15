@@ -10,6 +10,7 @@
 //   after-sort-1280-en-<theme>.png            the panel's sort menu open
 //   <prefix>-project-1280-ur-<theme>.png      the project's page in Urdu (right to left); after-members-1280-ur-<theme>.png
 //   after-files-screens-1280-en-<theme>.png   Files, scrolled to its Screens section (before-screens-…: the old tab)
+//   after-files-1280-ur-<theme>.png           Files in the app's own Urdu (&applang=ur), its files' sizes in MB
 //   after-memory-notes-1280-en-<theme>.png    Memory & instructions, scrolled to Call notes (before-callnotes-…: the old tab)
 //   after-archived-1280-en-<theme>.png        the panel's Archived, opened (&archived=1)
 //   <prefix>-search-1280-en-<theme>.png       the panel's search among 13 projects (&manyprojects=1)
@@ -151,6 +152,26 @@ try {
       const dir = await page.evaluate(() => getComputedStyle(document.querySelector("[data-v2=workspace]")).direction);
       if (dir !== "rtl") problems.push(`after-members-1280-ur-${theme}: drawn ${dir}`);
     }
+    await page.close();
+  }
+  if (after) {
+    // Files in the app's own Urdu ("&applang=ur" with v21_urdu): the files' sizes, as every size, in MB and GB of 1024s.
+    const name = `after-files-1280-ur-${theme}`;
+    const page = await browser.newPage({ viewport: { width: 1280, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
+    page.setDefaultTimeout(120_000);
+    await page.goto(`${base}scripts/screens/index.html?screen=projects&theme=${theme}&uiflags=${V2_FLAGS},v21_urdu&platform=macos&lights=1&applang=ur`);
+    const rail = page.locator('nav[data-nav="main"]');
+    await rail.waitFor();
+    await rail.getByRole("button", { name: /^پروجیکٹس/ }).click();
+    await page.getByTestId("nav-panel").getByRole("button", { name: "Acme Holdings", exact: true }).click();
+    await page.locator("[data-v2=workspace]").waitFor();
+    await page.getByRole("tab", { name: /^فائلیں/ }).click();
+    await page.getByText(/0\.2 MB/).first().waitFor();
+    await rest(page);
+    await page.screenshot({ path: join(out, `${name}.png`) });
+    const sizes = await page.locator("[data-v2=workspace]").evaluate((el) => el.textContent.match(/\d+(\.\d)? (MB|GB|KB|B)\b/g) ?? []);
+    console.log(`${name}: ${sizes.join(" | ")}`);
+    if (sizes.some((s) => / (KB|B)$/.test(s))) problems.push(`${name}: a size in KB or B (${sizes.join(", ")})`);
     await page.close();
   }
   {

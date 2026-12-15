@@ -38,6 +38,9 @@
     </style>
     @include('partials.sha256')
     <script>
+        {!! file_get_contents(resource_path('js/size-core.cjs')) !!}
+    </script>
+    <script>
         (() => {
             const root = document.getElementById('request');
             const cfg = JSON.parse(root.dataset.config);
@@ -49,7 +52,8 @@
 
             const subtle = () => (window.isSecureContext && window.crypto && window.crypto.subtle) || null;
             const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
-            const mb = (bytes) => Math.round(bytes / 1024 / 1024) + ' MB';
+            // As every app writes a size (resources/js/size-core.cjs): "2 GB", "20 MB".
+            const mb = (bytes) => window.ElSizeCore.size(bytes);
 
             async function hashFile(file) {
                 if (subtle() && file.size <= cfg.nativeHashMaxBytes) {

@@ -383,10 +383,13 @@ impl StorageSlot {
 }
 
 /// "1.8 GB", "2 GB", "512 MB", "31.5 MB" (pure): GB from 1 GB (1024³ bytes), one decimal rounded half up, without a
-/// trailing .0. The phone says sizes the same way.
+/// trailing .0; anything above 0 bytes is at least 0.1 MB. Every app says sizes the same way (web/tests/Fixtures/sizes.json).
 pub fn size_text(bytes: u64) -> String {
     // Tenths of a MB, rounded half up, in whole numbers so no float decides a boundary.
     let tenths_mb = (u128::from(bytes) * 10 + u128::from(MB) / 2) / u128::from(MB);
+    if bytes > 0 && tenths_mb == 0 {
+        return "0.1 MB".into();
+    }
     if bytes < GB && tenths_mb < 10_240 {
         return tenths(tenths_mb, "MB");
     }
@@ -716,7 +719,20 @@ mod tests {
         assert_eq!(size_text(1023 * MB + MB * 96 / 100), "1 GB");
         assert_eq!(size_text(1_932_735_283), "1.8 GB");
         assert_eq!(size_text(14_680_064), "14 MB");
-        assert_eq!(size_text(1), "0 MB");
+        assert_eq!(size_text(1), "0.1 MB");
+    }
+
+    /// The cases every app checks (web/tests/Fixtures/sizes.json): the tray and the notices say sizes as the pages do.
+    #[test]
+    fn sizes_follow_the_cases_every_app_shares() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/tests/Fixtures/sizes.json");
+        let fixture: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("sizes.json")).expect("JSON");
+        let cases = fixture["cases"].as_array().expect("cases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let bytes = case["bytes"].as_u64().expect("bytes");
+            assert_eq!(size_text(bytes), case["text"].as_str().expect("text"), "{bytes} bytes");
+        }
     }
 
     #[test]

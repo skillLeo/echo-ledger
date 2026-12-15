@@ -104,8 +104,8 @@ class StorageReports extends Page implements HasTable
                 TextColumn::make('name')->searchable()->weight('semibold')->description(fn (User $record): string => $record->email)->visible($names),
                 TextColumn::make('email')->searchable()->toggleable(isToggledHiddenByDefault: true)->visible($names),
                 TextColumn::make('person')->label('Person')->state(fn (User $record): string => self::anonymousId($record->id))->fontFamily(FontFamily::Mono)->visible(! $names),
-                TextColumn::make('used_bytes')->label('Used')->sortable()->formatStateUsing(fn ($state): string => Formats::bytes((int) $state)),
-                TextColumn::make('total')->label('Of')->state(fn (User $record): string => ($t = $account->totalBytes($record->id)) === null ? 'Unlimited' : Formats::bytes($t)),
+                TextColumn::make('used_bytes')->label('Used')->sortable()->formatStateUsing(fn ($state): string => Formats::size((int) $state)),
+                TextColumn::make('total')->label('Of')->state(fn (User $record): string => ($t = $account->totalBytes($record->id)) === null ? 'Unlimited' : Formats::size($t)),
                 TextColumn::make('percent')->label('Full')->state(fn (User $record): string => ($p = StorageAccount::percent((int) $record->used_bytes, $account->totalBytes($record->id))) === null ? '—' : $p.'%'),
                 TextColumn::make('alert_level')->label('Level')->badge()
                     ->formatStateUsing(fn (string $state): string => StorageAlertsSettings::LEVEL_NAMES[$state] ?? $state)

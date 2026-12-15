@@ -303,7 +303,7 @@ class ChoosePlan extends Page
         }, 'sub' => is_string($preview['starts_at']) ? __('Until then you keep :plan.', ['plan' => $current]) : null, 'tone' => null];
         $storage = $preview['storage'];
         if (is_int($storage['total_bytes'])) {
-            $rows[] = ['title' => __('Storage'), 'value' => __(':used of :limit', ['used' => Formats::bytes($storage['used_bytes']), 'limit' => Formats::bytes($storage['total_bytes'])]),
+            $rows[] = ['title' => __('Storage'), 'value' => __(':used of :limit', ['used' => Formats::size($storage['used_bytes']), 'limit' => Formats::size($storage['total_bytes'])]),
                 'sub' => $storage['over'] ? __('Nothing is deleted. New recordings wait on your devices until you free up space or get more storage.') : null,
                 'tone' => $storage['over'] ? 'warning' : null];
         }

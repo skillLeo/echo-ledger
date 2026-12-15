@@ -57,7 +57,7 @@ final class StorageReport
         $total = $this->account->totalBytes($user->id);
 
         return $total === null
-            ? Formats::bytes($used).' of Unlimited'
-            : Formats::bytes($used).' of '.Formats::bytes($total).' ('.StorageAccount::percent($used, $total).'%)';
+            ? Formats::size($used).' of Unlimited'
+            : Formats::size($used).' of '.Formats::size($total).' ('.StorageAccount::percent($used, $total).'%)';
     }
 }

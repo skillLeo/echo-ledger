@@ -31,6 +31,7 @@ use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\Formats;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Notifications\DatabaseNotification as FilamentDatabaseNotification;
@@ -41,7 +42,6 @@ use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -307,7 +307,7 @@ final class ActivityFeed
                 ? [self::line($storage ? 'Storage of your plan used up' : 'AI credits of your plan used up'),
                     self::line($storage ? 'New recordings stay on the device until there is room or the plan is bigger.' : 'Project notes and Ask wait until next month or a bigger plan.')]
                 : [self::line($storage ? 'Storage at :percent% of your plan' : 'AI credits at :percent% of your plan', ['percent' => $warnAt]),
-                    $storage ? self::line(':size used.', ['size' => Number::fileSize((int) $used, precision: 1)]) : self::line(':amount used this month.', ['amount' => '$'.number_format($used, 2)])];
+                    $storage ? self::line(':size used.', ['size' => Formats::size((int) $used)]) : self::line(':amount used this month.', ['amount' => '$'.number_format($used, 2)])];
             $start = (string) UsagePeriod::current($settings)['start']->toIso8601String();
             foreach ($this->owners($workspaceId) as $user) {
                 if (! $this->sentThisMonth($user, $kind, $start, $limit)) {

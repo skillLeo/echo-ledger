@@ -817,7 +817,7 @@ private fun ReceiptTile(vm: MainViewModel, requestId: String, proof: ProofDto, o
                 ) {
                     Icon(EchoIcons.Export, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
                     Text(proof.name ?: receipt, style = EchoV2.type.caption, color = c.textSecondary, maxLines = 1)
-                    Text(PlanFormat.fileSize(proof.bytes), style = EchoV2.type.caption, color = c.textSecondary)
+                    Text(com.echoledger.mobile.core.StorageRules.size(proof.bytes), style = EchoV2.type.caption, color = c.textSecondary)
                 }
 
                 else -> Icon(EchoIcons.Screens, null, Modifier.size(EchoTokens.Icon.md).align(Alignment.Center), tint = c.textSecondary)

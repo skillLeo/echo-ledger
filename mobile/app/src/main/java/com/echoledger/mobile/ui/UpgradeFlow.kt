@@ -717,7 +717,7 @@ private fun ReceiptTile(vm: MainViewModel, requestId: String, proof: ProofDto, o
                 ) {
                     Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(24.dp))
                     Text(proof.name ?: "Receipt", style = type.caption, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(PlanFormat.fileSize(proof.bytes), style = type.caption, color = c.textMuted)
+                    Text(com.echoledger.mobile.core.StorageRules.size(proof.bytes), style = type.caption, color = c.textMuted)
                 }
             }
             if (onRemove != null) {

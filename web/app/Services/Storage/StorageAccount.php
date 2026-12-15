@@ -281,8 +281,8 @@ final class StorageAccount
             'full_device_days' => $plan->full_device_days,
             'levels' => $this->settings->percents(),
             'text' => $total === null
-                ? __(':used used', ['used' => Formats::bytes($used)])
-                : __(':used of :total used', ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)]),
+                ? __(':used used', ['used' => Formats::size($used)])
+                : __(':used of :total used', ['used' => Formats::size($used), 'total' => Formats::size($total)]),
         ];
     }
 }

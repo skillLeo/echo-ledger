@@ -406,4 +406,14 @@ describe("Get more storage opens the website's page (STO-D, contract 2.0.0-an)",
     expect(row).toHaveTextContent("+5 GB");
     expect(row).toHaveTextContent("Until 15 Jan 2027");
   });
+
+  it("in Urdu an add-on's day is in Urdu, as every other date in the Urdu window", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    const addons = [{ id: 7, name: "+5 GB", bytes: 5 * GB, period: "month", starts_at: "2026-12-15T10:00:00+00:00", ends_at: "2027-01-15T10:00:00+00:00" }];
+    render(<StorageSpaceView space={makeSpace({ addon_bytes: 5 * GB, addons })} held={{ count: 0, bytes: 0 }} />);
+    const row = screen.getByText("+5 GB").closest("li")!;
+    // The window's Urdu date ("15 جنوری، 2027", as every other), never the English month.
+    expect(row).toHaveTextContent(/15 جنوری، 2027.? تک/);
+    expect(row.textContent).not.toMatch(/Jan/);
+  });
 });

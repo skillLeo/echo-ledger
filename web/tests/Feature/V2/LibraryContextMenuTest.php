@@ -214,7 +214,7 @@ it('says the menu in the console\'s language, from the one action list\'s words'
 
     $data = $page->menuData();
 
-    expect($data['say'])->toMatchArray(['Pin' => 'پن کریں', 'Unpin' => 'پن ہٹائیں', 'Move to trash' => 'ردی میں ڈالیں'])
+    expect($data['say'])->toMatchArray(['Pin' => 'پن کریں', 'Unpin' => 'پن ہٹائیں', 'Move to Trash' => 'ردی میں ڈالیں'])
         ->and($data['words']['many'])->toBe(':count ریکارڈنگز')
         ->and(collect($data['actions'])->pluck('id')->sort()->values()->all())->toBe(collect(ListCaptureSessions::MENU_ACTIONS)->sort()->values()->all());
 });

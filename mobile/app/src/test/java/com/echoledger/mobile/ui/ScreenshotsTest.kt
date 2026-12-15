@@ -482,7 +482,7 @@ open class ScreenshotsTest : ScreenTest() {
     fun settingsMicrophone() = settingsPage("mic", "settings-microphone", "Recording quality")
 
     @Test
-    fun settingsStorage() = settingsPage("storage", "settings-storage", "Recordings on the server: 3.0 GB in 42 files.")
+    fun settingsStorage() = settingsPage("storage", "settings-storage", "Recordings on the server: 3 GB in 42 files.")
 
     /** Setup: Display over other apps names the floating windows it is for (review of v1.8.1). */
     @Test

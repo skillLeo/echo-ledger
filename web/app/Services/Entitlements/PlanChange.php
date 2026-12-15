@@ -178,7 +178,7 @@ final class PlanChange
             : __('The audio of recordings older than :days days will move to Trash (we tell you :warn days before).', ['days' => $days, 'warn' => $warn], $locale);
         $second = $count === 0
             ? __('None are that old today.', [], $locale)
-            : trans_choice('Today that is :count recording, :size.|Today that is :count recordings, :size.', $count, ['count' => $count, 'size' => Formats::bytes($bytes)], $locale);
+            : trans_choice('Today that is :count recording, :size.|Today that is :count recordings, :size.', $count, ['count' => $count, 'size' => Formats::size($bytes)], $locale);
 
         return $first.' '.$second;
     }
