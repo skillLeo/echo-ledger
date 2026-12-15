@@ -11,7 +11,7 @@ use serde_json::json;
 
 use common::{MockServer, Reply, Router};
 use desktop_lib::net::api::ApiClient;
-use desktop_lib::net::models::{Entitlements, PlanChangeAnswer, PlanChangePreview, UpgradeRequest};
+use desktop_lib::net::models::{Entitlements, PlanCancelAnswer, PlanChangeAnswer, PlanChangePreview, UpgradeRequest};
 
 const TOKEN: &str = "7|eld_TOKEN_PLACEHOLDER";
 
@@ -31,7 +31,7 @@ fn lower_preview() -> serde_json::Value {
         "change": "lower",
         "current": {"key": "business", "name": "Business", "expires_at": "2027-02-01T00:00:00+05:00"},
         "allowed": true, "payment": true, "starts_at": "2027-02-01T00:00:00+05:00", "waiting": null,
-        "storage": {"used_bytes": 32212254720u64, "total_bytes": 21474836480u64, "over": true, "over_bytes": 10737418240u64},
+        "storage": {"used_bytes": 32212254720u64, "total_bytes": 21474836480u64, "over": true, "over_bytes": 10737418240u64, "addons_lost": true},
         "monthly_minutes": {"used": 820, "limit": 600, "over": true},
         "devices": {"used": 3, "limit": 5, "over": false},
         "seats": {"used": 4, "limit": 1, "over": true},
@@ -97,6 +97,7 @@ async fn the_preview_says_what_a_lower_plan_changes_and_an_older_server_has_none
     assert_eq!(preview.starts_at.as_deref(), Some("2027-02-01T00:00:00+05:00"));
     let storage = preview.storage.as_ref().unwrap();
     assert_eq!((storage.over, storage.over_bytes, storage.total_bytes), (true, 10737418240.0, Some(21474836480.0)));
+    assert!(storage.addons_lost, "the plan takes no storage add-ons");
     assert!(preview.monthly_minutes.as_ref().unwrap().over);
     assert!(preview.seats.as_ref().unwrap().over && !preview.devices.as_ref().unwrap().over);
     let keep = preview.retention_days.as_ref().unwrap();
@@ -183,4 +184,29 @@ async fn a_higher_plan_while_a_change_waits_says_so_instead_of_a_teammate_s_requ
         "plan": "free", "starts_at": "2027-02-01T00:00:00+05:00"}))));
     let refused = authed(&server).request_upgrade("ultra", None, None).await.unwrap_err().to_string();
     assert_eq!(refused, "This workspace moves to Free on Feb 1, 2027. Write to us to change that.");
+}
+
+#[tokio::test]
+async fn a_change_waiting_to_start_is_cancelled_or_says_why_not() {
+    let cancelled = json!({"data": {"id": "01JG", "plan": "free", "status": "declined", "reply": "Cancelled by you", "change": "lower",
+        "starts_at": "2027-02-01T00:00:00+05:00", "decided_at": "2026-12-15T10:00:00+05:00"}});
+    let server = MockServer::start(Router::new().fixed("POST", "/api/v1/plan-change/cancel", Reply::json(200, cancelled)));
+    match authed(&server).cancel_plan_change().await.unwrap() {
+        PlanCancelAnswer::Cancelled { request } => {
+            assert_eq!((request.status.as_str(), request.reply.as_deref(), request.change.as_deref()), ("declined", Some("Cancelled by you"), Some("lower")));
+        }
+        other => panic!("cancelled, not {other:?}"),
+    }
+    assert_eq!(server.requests_to("POST", "/api/v1/plan-change/cancel").len(), 1);
+
+    let refusal = |status: u16, code: &str| MockServer::start(Router::new().fixed("POST", "/api/v1/plan-change/cancel",
+        Reply::json(status, json!({"message": "Server words", "code": code}))));
+    assert_eq!(authed(&refusal(403, "not_allowed")).cancel_plan_change().await.unwrap(), PlanCancelAnswer::NotAllowed { message: "Server words".into() });
+    assert_eq!(authed(&refusal(404, "not_found")).cancel_plan_change().await.unwrap(), PlanCancelAnswer::NoneWaiting);
+    assert_eq!(authed(&refusal(409, "plan_change_started")).cancel_plan_change().await.unwrap(), PlanCancelAnswer::Started);
+    // An older server has no such route: nothing waits there either.
+    assert_eq!(authed(&MockServer::start(Router::new())).cancel_plan_change().await.unwrap(), PlanCancelAnswer::NoneWaiting);
+
+    let wire = serde_json::to_value(PlanCancelAnswer::Started).unwrap();
+    assert_eq!(wire, json!({"result": "started"}));
 }

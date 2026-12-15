@@ -799,6 +799,12 @@ pub async fn plan_change_request(app: AppHandle, plan: String, confirm_retention
     app.state::<AppState>().api()?.request_plan_change(&plan, confirm_retention).await
 }
 
+/// Plan & usage → Cancel this change: the plan change waiting to start is cancelled; the plan stays as it is.
+#[tauri::command]
+pub async fn plan_change_cancel(app: AppHandle) -> AppResult<crate::net::models::PlanCancelAnswer> {
+    app.state::<AppState>().api()?.cancel_plan_change().await
+}
+
 /// "Have a promo code?" → Apply (v1.6.2): checked by the server for the plan the sheet shows.
 #[tauri::command]
 pub async fn promo_code_check(app: AppHandle, code: String, plan: Option<String>) -> AppResult<crate::net::models::PromoAnswer> {

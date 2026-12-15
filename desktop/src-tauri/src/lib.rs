@@ -730,6 +730,7 @@ pub fn run() {
             commands::upgrade_request_create,
             commands::plan_change_preview,
             commands::plan_change_request,
+            commands::plan_change_cancel,
             commands::promo_code_check,
             commands::upgrade_request_latest,
             commands::help_guides,

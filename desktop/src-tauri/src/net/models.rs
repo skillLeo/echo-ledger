@@ -1584,6 +1584,9 @@ pub struct PlanChangeStorage {
     pub over: bool,
     #[serde(default)]
     pub over_bytes: f64,
+    /// The new plan takes no storage add-ons (those running keep running until they end).
+    #[serde(default)]
+    pub addons_lost: bool,
 }
 
 /// Minutes, devices or seats used against the new plan's limit (none: no limit).
@@ -1619,6 +1622,20 @@ pub struct PlanChangeKeeping {
     pub trash_days: Option<f64>,
     #[serde(default, deserialize_with = "lenient")]
     pub message: Option<String>,
+}
+
+/// What cancelling the plan change waiting to start says (`POST /api/v1/plan-change/cancel`, since 2.0.0-ap): the
+/// request now cancelled, or why not, as the window reads it by `result`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum PlanCancelAnswer {
+    Cancelled { request: Box<UpgradeRequest> },
+    /// `403 not_allowed`: only the workspace's owner or an admin may.
+    NotAllowed { message: String },
+    /// `404 not_found` (or an older server): no change waits.
+    NoneWaiting,
+    /// `409 plan_change_started`: it started already.
+    Started,
 }
 
 /// What asking for a plan says (since 2.0.0-ap): the request made (or the one already on its way), or why not, as the

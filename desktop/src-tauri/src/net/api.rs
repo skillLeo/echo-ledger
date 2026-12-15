@@ -453,6 +453,29 @@ impl ApiClient {
         }
     }
 
+    /// `POST /api/v1/plan-change/cancel` (since 2.0.0-ap): cancels the plan change waiting to start in this workspace.
+    pub async fn cancel_plan_change(&self) -> AppResult<PlanCancelAnswer> {
+        let resp = self.authed(self.http.post(self.url("v1/plan-change/cancel")))?.send().await?;
+        let status = resp.status().as_u16();
+        if matches!(status, 403 | 404 | 405 | 409) {
+            let retry = Self::retry_after(&resp);
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let code = body.get("code").and_then(|c| c.as_str());
+            return match (status, code) {
+                (403, Some("not_allowed")) => Ok(PlanCancelAnswer::NotAllowed {
+                    message: body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()).map(str::to_string)
+                        .unwrap_or_else(|| crate::receipts::refusal_text(status, &body, retry)),
+                }),
+                (404 | 405, _) => Ok(PlanCancelAnswer::NoneWaiting),
+                (409, Some("plan_change_started")) => Ok(PlanCancelAnswer::Started),
+                _ => Err(AppError::msg(crate::receipts::refusal_text(status, &body, retry))),
+            };
+        }
+        let body: serde_json::Value = Self::parse(resp).await?;
+        let request: UpgradeRequest = serde_json::from_value(body.get("data").cloned().unwrap_or(body))?;
+        Ok(PlanCancelAnswer::Cancelled { request: Box::new(request) })
+    }
+
     /// The `Retry-After` header in whole seconds.
     fn retry_after(resp: &reqwest::Response) -> Option<u64> {
         resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok())
