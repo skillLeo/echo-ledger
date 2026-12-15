@@ -266,9 +266,10 @@ fun PlanPage(
         problem?.let { Note(it) }
         Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey, elsewhere) }
         Included(res, plan, canPay) { everyFeature = true }
-        if (canBuy && (plan.higherPlans.isNotEmpty() || plan.lowerPlans.isNotEmpty())) {
+        // While a change waits to start nothing else can be asked (`409 plan_change_waiting`): the card's line and Cancel only.
+        if (canBuy && plan.next == null && (plan.higherPlans.isNotEmpty() || plan.lowerPlans.isNotEmpty())) {
             Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
-                Plans(plan, enabled = !open && plan.next == null) { offer -> onFlow(FlowStart(offer.key)) }
+                Plans(plan, enabled = !open) { offer -> onFlow(FlowStart(offer.key)) }
             }
         }
         if (canBuy) Note(stringResource(R.string.v2_pl_bank))
@@ -361,19 +362,15 @@ private fun CurrentPlan(
         // Since 2.0.0-ap: a change approved and waiting to start ("Your plan moves to Pro on 1 Feb 2027.").
         plan.next?.let { n ->
             val name = n.name.ifBlank { PlanState.planName(n.key) }
-            val day = com.echoledger.mobile.ui.v2.plan.planChangeLongDay(n.startsAt, com.echoledger.mobile.ui.v2.theme.screenLocale())
+            // The card's one date style ("Paid until 1 Feb 2027").
+            val day = PlanFormat.dateWithYear(n.startsAt)
             Text(
                 day?.let { stringResource(R.string.v2_chp_moves_to, name, it) } ?: stringResource(R.string.v2_chp_moves_to_soon, name),
                 style = EchoV2.type.body,
                 color = c.textPrimary
             )
             onCancelChange?.let {
-                EchoButton(
-                    stringResource(R.string.v2_chp_cancel_change),
-                    it,
-                    Modifier.fillMaxWidth().padding(top = EchoTokens.Space.s8),
-                    kind = EchoButtonKind.Danger
-                )
+                EchoButton(stringResource(R.string.v2_chp_cancel_change), it, kind = EchoButtonKind.QuietDanger)
             }
         }
         if (canUpgrade) {
@@ -608,7 +605,7 @@ private fun PlanCard(offer: PlanOfferDto, enabled: Boolean, onChoose: (PlanOffer
         val price = PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
-            price?.let { Text(it, style = EchoV2.type.body, color = c.textSecondary) }
+            price?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
         }
         // A plan that costs nothing says what it is instead ("Transcripts use your own free Groq key.").
         if (price == null) {

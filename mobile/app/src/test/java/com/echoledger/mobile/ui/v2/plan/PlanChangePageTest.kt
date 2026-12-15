@@ -205,10 +205,14 @@ class PlanChangePageTest : ScreenTest() {
     @Test
     fun aChangeWaitingToStartIsOnThePlanCardAndNothingElseCanBeAskedUntilThen() {
         planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
-        waitFor("Your plan moves to Pro on 1 February 2027.")
+        waitFor("Your plan moves to Pro on 1 Feb 2027.")
         assertFalse("the plan does not stop then", shown("Your plan stops on"))
         assertFalse(shown("Upgrade to Ultra"))
+        assertFalse("nothing else can be asked while it waits", shown("Lower plans"))
+        assertFalse(shown("Higher plans"))
         assertFalse(shown("Choose Free"))
+        // One date style on the card: the waiting line as "Paid until".
+        assertTrue(shown("Paid until 1 Feb 2027"))
     }
 
     @Test
@@ -243,7 +247,7 @@ class PlanChangePageTest : ScreenTest() {
     @Test
     fun aMemberSeesTheWaitingChangeButNoCancel() {
         planPage(PlanDownFixtures.business(role = "member", next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
-        waitFor("Your plan moves to Pro on 1 February 2027.")
+        waitFor("Your plan moves to Pro on 1 Feb 2027.")
         assertFalse(shown("Cancel this change"))
     }
 

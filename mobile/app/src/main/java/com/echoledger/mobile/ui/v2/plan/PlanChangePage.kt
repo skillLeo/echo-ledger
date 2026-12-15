@@ -216,7 +216,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.Asking(
             Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary)
                 (PlanFormat.price(offer.priceText, offer.pricePkr, offer.price) ?: offer.description?.takeIf { it.isNotBlank() })
-                    ?.let { Text(it, style = EchoV2.type.body, color = c.textSecondary) }
+                    // The server's own words (English until it sends them in Urdu): their own direction, so the full stop stays at the end.
+                    ?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
             }
         }
         when {
