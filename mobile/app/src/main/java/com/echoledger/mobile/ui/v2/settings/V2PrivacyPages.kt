@@ -50,7 +50,6 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonBlock
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
-import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.library.daysWords
 import com.echoledger.mobile.ui.v2.library.keepWords
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -351,7 +350,7 @@ private fun StorageSpace(
 @Composable
 private fun StorageRecordings(current: StorageDto, planStorage: LimitDto?, highlight: String?, spaced: Boolean) {
     Column(Modifier.highlightedIf(highlight == "storage.space")) {
-        val size = LibraryModel.size(current.recordingsBytes)
+        val size = com.echoledger.mobile.core.StorageRules.size(current.recordingsBytes)
         val limit = planStorage?.limit
         EchoGroupCard(if (spaced) Modifier.padding(top = EchoTokens.Space.s12) else Modifier) {
             // The plan's storage first, with its real value on the row ("1.2 GB of 5 GB").
@@ -360,9 +359,13 @@ private fun StorageRecordings(current: StorageDto, planStorage: LimitDto?, highl
                 EchoSettingRow(
                     stringResource(R.string.v2_priv_storage_plan),
                     value = if (used == null) {
-                        stringResource(R.string.v2_priv_storage_plan_limit, LibraryModel.size(limit))
+                        stringResource(R.string.v2_priv_storage_plan_limit, com.echoledger.mobile.core.StorageRules.size(limit))
                     } else {
-                        stringResource(R.string.v2_priv_storage_plan_of, LibraryModel.size(used), LibraryModel.size(limit))
+                        stringResource(
+                            R.string.v2_priv_storage_plan_of,
+                            com.echoledger.mobile.core.StorageRules.size(used),
+                            com.echoledger.mobile.core.StorageRules.size(limit)
+                        )
                     }
                 )
             }

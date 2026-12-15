@@ -4,7 +4,6 @@ import android.content.res.Resources
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.StorageInfoDto
-import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.library.daysWords
 import com.echoledger.mobile.ui.v2.shell.Profile
 
@@ -27,7 +26,7 @@ fun storageRowLine(res: Resources, info: StorageInfoDto?, profile: Profile?): St
             res.getString(R.string.sto_used_of, StorageRules.size(info.usedBytes), StorageRules.size(it))
         } ?: res.getString(R.string.sto_used, StorageRules.size(info.usedBytes))
 
-        bytes != null && count != null -> res.getString(R.string.v2_storage_used, LibraryModel.size(bytes), count)
+        bytes != null && count != null -> res.getString(R.string.v2_storage_used, StorageRules.size(bytes), count)
 
         else -> return null
     }
@@ -39,3 +38,10 @@ fun storageRowLine(res: Resources, info: StorageInfoDto?, profile: Profile?): St
     }
     return StorageRowLine(days?.let { res.getString(R.string.sto_row_kept, used, daysWords(res, it)) } ?: used, tone)
 }
+
+/**
+ * Whether the Storage page offers Change plan (up or down, on Plan & usage): signed in, on a server with plans, and the
+ * plan is the person's own to change (a workspace's member or viewer can't).
+ */
+fun canChangePlan(plan: com.echoledger.mobile.core.PlanState, signedIn: Boolean): Boolean =
+    signedIn && plan.offers.isNotEmpty() && plan.role != "member" && plan.role != "viewer"

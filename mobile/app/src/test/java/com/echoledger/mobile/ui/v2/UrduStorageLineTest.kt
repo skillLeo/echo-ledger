@@ -33,7 +33,7 @@ class UrduStorageLineTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", null, null, 2_100_000_000, 31, retentionDays = 30)
+    private val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", null, null, 2_254_857_830, 31, retentionDays = 30)
 
     @Test
     fun inUrduAWordSitsBetweenTheSizeAndTheDayCount() {

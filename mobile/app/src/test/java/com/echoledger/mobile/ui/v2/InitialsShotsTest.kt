@@ -50,7 +50,7 @@ class InitialsShotsTest : ScreenTest() {
 
     @Test
     fun theAccountCardShowsAnUrduNamesTwoInitialsApart() {
-        val profile = Profile("عائشہ خان", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_100_000_000, 31)
+        val profile = Profile("عائشہ خان", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_254_857_830, 31)
         show {
             EchoV2Theme(darkTheme = dark, language = EchoLanguage.Urdu) {
                 Box(Modifier.padding(16.dp)) { ProfileCardSlot(ProfileState.Ready(profile), {}, {}) }

@@ -325,10 +325,13 @@ fun V2SettingsScreen(
                         held = held,
                         onFreeUp = actions?.freeUp,
                         onGetMore = actions?.getMore ?: onUpgrade,
-                        // Change plan: the plans flow Plan & usage opens, where the person may change it.
-                        onChangePlan = {
-                            flow = com.echoledger.mobile.ui.FlowStart(settings.plan.higherPlans.firstOrNull()?.key)
-                        }.takeIf { com.echoledger.mobile.ui.v2.shell.upgradeLook(settings.plan, settings.serverUrl != null) != null },
+                        // Change plan: Plan & usage, where the plans are; Back comes back to Storage.
+                        onChangePlan = { follow("plan", null) }.takeIf {
+                            com.echoledger.mobile.ui.v2.storage.canChangePlan(
+                                settings.plan,
+                                settings.serverUrl != null
+                            )
+                        },
                         loadAddons = {
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 (context.applicationContext as com.echoledger.mobile.EchoLedgerApp).graph.api()?.storageAddons()

@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import com.echoledger.mobile.MainActivity
+import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.StorageInfoDto
 import com.echoledger.mobile.notify.Notifications
@@ -14,6 +15,7 @@ import com.echoledger.mobile.testsupport.pairLocally
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -77,5 +79,38 @@ class StorageGetMoreTest : AppTest() {
         Notifications.storageNotRecorded(app)
         val inApp = shadowOf(action(lastNotice(), "Upgrade").actionIntent).savedIntent
         assertEquals(MainActivity.OPEN_SETTINGS_PREFIX + "plan", inApp.getStringExtra(MainActivity.EXTRA_OPEN))
+    }
+
+    private fun alert(key: String) = Notifications.activity(
+        app,
+        key,
+        "Storage is full",
+        "New recordings stay on this phone.",
+        null,
+        category = NotifyCategory.STORAGE,
+        opens = MainActivity.OPEN_STORAGE
+    )
+
+    @Test
+    fun `the Activity storage alert has the same Get more storage, or Upgrade, as the other storage notifications`() {
+        val link = server.baseUrl.trimEnd('/') + "/app/settings/storage/more"
+        val full = StorageInfoDto(usedBytes = 2 * gb, totalBytes = 2 * gb, level = "full", fullDeviceDays = 0)
+        StorageWatch.take(app, full.copy(addonsAllowed = true, getMoreUrl = link))
+        alert("a1")
+        val browser = shadowOf(action(lastNotice(), "Get more storage").actionIntent).savedIntent
+        assertEquals(Intent.ACTION_CHOOSER, browser.action)
+        @Suppress("DEPRECATION")
+        assertEquals(link, browser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.dataString)
+
+        StorageWatch.take(app, full)
+        alert("a2")
+        val inApp = shadowOf(action(lastNotice(), "Upgrade").actionIntent).savedIntent
+        assertEquals(MainActivity.OPEN_SETTINGS_PREFIX + "plan", inApp.getStringExtra(MainActivity.EXTRA_OPEN))
+
+        StorageWatch.take(app, full.copy(totalBytes = null))
+        alert("a3")
+        assertTrue("Unlimited: none", lastNotice().actions.isNullOrEmpty())
+        Notifications.activity(app, "a4", "Transcript ready", "Karachi Cargo", "s1", category = NotifyCategory.TRANSCRIPTION)
+        assertTrue("other kinds: none", lastNotice().actions.isNullOrEmpty())
     }
 }

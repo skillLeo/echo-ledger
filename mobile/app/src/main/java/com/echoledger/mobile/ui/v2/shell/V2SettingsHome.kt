@@ -37,7 +37,6 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonCircle
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
-import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -268,7 +267,7 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
                     Text(text.minutesUsed(profile.usedMinutes, profile.monthlyMinutes), style = EchoV2.type.meta, color = c.textSecondary)
                 }
                 if (profile.storageBytes != null && profile.recordings != null) {
-                    val used = text.storageUsed(LibraryModel.size(profile.storageBytes), profile.recordings)
+                    val used = text.storageUsed(com.echoledger.mobile.core.StorageRules.size(profile.storageBytes), profile.recordings)
                     // "Audio kept: 2.1 GB in 318 recordings · cleaned up automatically after N days" (classic's line).
                     Text(
                         profile.retentionDays?.let { days ->
