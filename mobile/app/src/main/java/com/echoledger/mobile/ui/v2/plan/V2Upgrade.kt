@@ -137,6 +137,23 @@ fun V2UpgradeFlow(
     }
     val request = plan.upgrade
     var chosen by remember { mutableStateOf<FlowStep?>(null) }
+    // A lower plan (contract 2.0.0-ap): what changes first, then the payment details when there is something to pay.
+    val lower = plan.lowerPlans.firstOrNull { it.key == startPlan }
+    var previewing by remember { mutableStateOf(startAt == null && lower != null) }
+    if (previewing && lower != null) {
+        PlanChangePage(
+            plan,
+            lower,
+            load = { vm.planChangePreview(it) },
+            ask = { key, confirm -> vm.askForPlan(key, confirmRetention = confirm) },
+            onPay = {
+                previewing = false
+                chosen = FlowStep.Pay
+            },
+            onClose = onDismiss
+        )
+        return
+    }
     val step = chosen ?: when {
         startAt == FlowStep.Choose -> FlowStep.Choose
         request != null && request.open -> startAt ?: request.resumeStep()
@@ -313,6 +330,7 @@ private fun highlights(plan: PlanState, offer: PlanOfferDto): List<String> {
 private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, feature: String?, onRequested: (UpgradeRequestDto) -> Unit) {
     val scope = rememberCoroutineScope()
     val res = LocalContext.current.resources
+    val locale = screenLocale()
     val c = EchoV2.colors
     val offers = plan.higherPlans
     var selected by remember { mutableStateOf(offers.firstOrNull { it.key == startPlan }?.key ?: offers.firstOrNull()?.key) }
@@ -323,6 +341,14 @@ private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, f
     var error by remember { mutableStateOf<String?>(null) }
     val chosen = offers.firstOrNull { it.key == selected } ?: offers.firstOrNull { it.key == startPlan } ?: offers.firstOrNull()
     val promoFits = promo != null && promo?.plan == chosen?.key
+    // Since 2.0.0-ap a higher plan may keep recordings for fewer days too: the server's sentence and the box to tick.
+    val marked = plan.offers.any { it.change != null }
+    val preview by produceState<com.echoledger.mobile.data.PlanChangeDto?>(null, chosen?.key, marked) {
+        value = chosen?.key?.takeIf { marked }?.let { (vm.planChangePreview(it) as? MainViewModel.PlanPreview.Ready)?.change }
+    }
+    var forcedConfirm by remember(chosen?.key) { mutableStateOf<String?>(null) }
+    var ticked by remember(chosen?.key) { mutableStateOf(false) }
+    val needsConfirm = preview?.needsConfirm == true || forcedConfirm != null
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -420,6 +446,15 @@ private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, f
                         modifier = pad
                     )
                 }
+                if (needsConfirm) {
+                    (preview?.retentionDays?.message ?: forcedConfirm)?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = EchoV2.type.body, color = c.textPrimary, modifier = pad)
+                    }
+                    RetentionConfirm(ticked, {
+                        ticked = it
+                        error = null
+                    })
+                }
                 EchoTextField(
                     note,
                     { note = it.take(500) },
@@ -470,11 +505,22 @@ private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, f
                         sending = true
                         error = null
                         scope.launch {
-                            val result = vm.requestUpgradeAttempt(chosen.key, note.ifBlank { null }, promo?.code?.takeIf { promoFits })
+                            val answer = vm.askForPlan(
+                                chosen.key,
+                                note.ifBlank { null },
+                                promo?.code?.takeIf { promoFits },
+                                needsConfirm && ticked
+                            )
                             sending = false
-                            result.value?.let(onRequested) ?: run { error = result.error?.let { VmMessages.localize(res, it) } }
+                            if (answer is com.echoledger.mobile.core.PlanAsk.Asked) {
+                                onRequested(answer.request)
+                            } else {
+                                if (answer is com.echoledger.mobile.core.PlanAsk.NeedsConfirm) forcedConfirm = answer.message.orEmpty()
+                                error = planAskWords(res, plan, answer, locale)
+                            }
                         }
                     },
+                    enabled = !needsConfirm || ticked,
                     loading = sending
                 )
             }

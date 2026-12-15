@@ -29,7 +29,9 @@ data class PlanState(
     val limits: Map<String, com.echoledger.mobile.data.LimitDto> = emptyMap(),
     val offers: List<com.echoledger.mobile.data.PlanOfferDto> = emptyList(),
     val transcriptionKey: com.echoledger.mobile.data.TranscriptionKeyDto? = null,
-    val upgrade: com.echoledger.mobile.data.UpgradeRequestDto? = null
+    val upgrade: com.echoledger.mobile.data.UpgradeRequestDto? = null,
+    /** Since 2.0.0-ap (`plan.next`): the plan approved to start when this one ends, or null. */
+    val next: com.echoledger.mobile.data.PlanNextDto? = null
 ) {
     /** Every feature in the server's order (since v1.6.2, "All features"): included ones and locked ones alike. */
     val allFeatures: List<Pair<String, com.echoledger.mobile.data.FeatureDto>> get() = features.entries.map { it.key to it.value }
@@ -84,12 +86,33 @@ data class PlanState(
     /** The plan's display name ("Free", "Pro", "Ultra"), never its key. */
     val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: planName(key)
 
-    /** The plans above this one, cheapest first (the Plans section and the upgrade flow offer only these). */
+    /** Whether the server marks each plan `current`, `higher` or `lower` (since 2.0.0-ap): then those marks alone rank. */
+    private val marked: Boolean get() = offers.any { it.change != null }
+
+    /**
+     * The plans above this one, cheapest first (the upgrade flow offers these). Since 2.0.0-ap the server's `higher`
+     * mark; an older server's order otherwise. Free, or a plan that costs nothing, is never offered as an upgrade.
+     */
     val higherPlans: List<com.echoledger.mobile.data.PlanOfferDto>
         get() {
-            val mine = offers.indexOfFirst { it.key == key }
-            return offers.filterIndexed { i, o -> i > mine && o.key != "free" && (o.pricePkr ?: 1) > 0 }
+            val above = if (marked) {
+                offers.filter { it.change == "higher" }
+            } else {
+                val mine = offers.indexOfFirst { it.key == key }
+                offers.filterIndexed { i, _ -> i > mine }
+            }
+            return above.filter { it.key != "free" && (it.pricePkr ?: 1) > 0 }
         }
+
+    /** The plans below this one, the nearest first (since 2.0.0-ap, the server's `lower` mark); none on an older server. */
+    val lowerPlans: List<com.echoledger.mobile.data.PlanOfferDto>
+        get() = if (marked) offers.filter { it.change == "lower" }.asReversed() else emptyList()
+
+    /**
+     * Whether this person may change the workspace's plan (contract 2.0.0-ap): its owner or an admin. A role the server
+     * did not say (an older server) leaves it to the server, as before.
+     */
+    val mayChangePlan: Boolean get() = role == null || role == "owner" || role == "admin"
 
     /** Free with the platform's engines off: the person transcribes with their own Groq key. */
     val isFree: Boolean get() = key == "free" || (key == null && name.equals("Free", ignoreCase = true))
@@ -148,7 +171,8 @@ data class PlanState(
                 limits = e.limits,
                 offers = e.plans,
                 transcriptionKey = e.transcriptionKey,
-                upgrade = e.upgradeRequest
+                upgrade = e.upgradeRequest,
+                next = e.plan.next
             )
         }
 
