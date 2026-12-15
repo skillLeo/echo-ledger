@@ -397,7 +397,7 @@ final class ChunkedUploadService
     private function reuseStoredFile(Recording $recording): bool
     {
         $owner = CaptureSession::acrossPeople()->withTrashed()->whereKey($recording->capture_session_id)->first(['user_id', 'workspace_id']);
-        if ($owner === null || $owner->user_id === null) {
+        if ($owner === null) {
             return false;
         }
         $copies = function () use ($recording, $owner) {
