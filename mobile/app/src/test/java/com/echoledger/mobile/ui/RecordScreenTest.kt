@@ -405,6 +405,23 @@ class RecordScreenTest : ScreenTest() {
     }
 
     @Test
+    fun `a call kept on this phone because the storage is full says so, and is not offered for upload now`() {
+        app.storeRecording(
+            id = "held",
+            state = com.echoledger.mobile.core.StorageRules.HELD,
+            lastError = com.echoledger.mobile.net.UploadWorker.STORAGE_FULL,
+            sourceApp = "whatsapp",
+            startedAt = "2026-10-24T14:05:00Z"
+        )
+        showRecord()
+        awaitText("On this phone only")
+
+        compose.onNodeWithText("WhatsApp · Oct 24 · 2:05 PM").assertIsDisplayed()
+        compose.onNodeWithText("On this phone only · storage full").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Uploading", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun `Delete on a failed upload asks first, because this phone has its only copy`() {
         app.storeRecording(id = "bad", state = "failed", lastError = "Chunk checksum mismatch.")
         showRecord()

@@ -89,6 +89,15 @@ enum class NotifyCategory(
         testTitle = "80% of this month's minutes used",
         testBody = "240 of 300 minutes"
     ),
+    STORAGE(
+        "storage",
+        "storage",
+        "Storage",
+        "Storage almost full or full, and calls kept on this phone",
+        Level.HIGH,
+        testTitle = "Storage almost full",
+        testBody = "1.9 GB of 2 GB used"
+    ),
     LIVE_TRANSLATE(
         "live_translate",
         "live_translate",
@@ -144,6 +153,9 @@ enum class NotifyCategory(
             "device_paired", "sign_in", "password_changed", "two_factor" -> ACCOUNT
 
             "budget_warn", "budget_reached" -> USAGE
+
+            // STO-C: storage almost full, full, or a call that could not be saved.
+            "storage_alert" -> STORAGE
 
             else -> OTHER
         }

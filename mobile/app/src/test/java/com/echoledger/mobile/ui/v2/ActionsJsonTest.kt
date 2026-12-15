@@ -274,7 +274,7 @@ class ActionsJsonTest {
         return setOfNotNull(label, on, "$label…".takeIf { asks && !label.endsWith("…") })
     }
 
-    /** The open question's confirm button says [words] and carries Move to trash's id (recording.moveToTrash). */
+    /** The open question's confirm button says [words] and carries Move to Trash's id (recording.moveToTrash). */
     private fun confirmIsTheAction(words: String) {
         compose.onNode(hasText(words) and hasClickAction() and hasAnyAncestor(isDialog()) and hasTestTag(TAG + "recording.moveToTrash"))
             .assertExists()
@@ -361,7 +361,7 @@ class ActionsJsonTest {
     }
 
     /**
-     * What a line leads to speaks that line's words, as on the computer: Move to trash… asks whether to move to the
+     * What a line leads to speaks that line's words, as on the computer: Move to Trash… asks whether to move to the
      * trash, its button is the action's words and what the phone says after is that they went to the trash (never
      * "Delete"); Transcribe again… opens a sheet of that name whose button says it.
      */
@@ -376,7 +376,7 @@ class ActionsJsonTest {
                 assertTrue("$what ($language): “$words” says delete", DELETE.getValue(language).none { words.contains(it) })
             }
 
-            // The selection's ⋮ › Move to trash…
+            // The selection's ⋮ › Move to Trash…
             selection(language, allSelected = false)
             compose.onAllNodes(hasTestTag(TAG + "recording.moveToTrash") and hasClickAction()).onFirst().performClick()
             compose.waitForIdle()
@@ -386,7 +386,7 @@ class ActionsJsonTest {
             // Its button is the action itself: its words and its id, as the line that asked.
             confirmIsTheAction(trash)
 
-            // A recording's ⋮ and a row's ⋮ › Move to trash…
+            // A recording's ⋮ and a row's ⋮ › Move to Trash…
             show(language) { DeleteRecordingDialog(onDelete = {}, onDismiss = {}) }
             aboutTheTrash("a recording's question", r.getString(R.string.v2_rec_delete_title))
             compose.onNodeWithText(r.getString(R.string.v2_rec_delete_title)).assertExists()
@@ -448,16 +448,16 @@ class ActionsJsonTest {
         }
     }
 
-    /** Nothing was heard: Run capture test is the phone's; its Move to trash… is the action, as in the ⋮ it asks the same. */
+    /** Nothing was heard: Run capture test is the phone's; its Move to Trash… is the action, as in the ⋮ it asks the same. */
     @Test
     fun theNoAudioCardSaysTheActionsOfActionsJson() {
         for (language in languages) {
             show(language) { NoAudioCard(onCaptureTest = {}, onDelete = {}) }
-            assertEquals("Move to trash…", 1, check("the no-audio card", language))
+            assertEquals("Move to Trash…", 1, check("the no-audio card", language))
         }
     }
 
-    /** A recording page without its ⋮ keeps Move to trash… in the action row: the action's words, icon and id. */
+    /** A recording page without its ⋮ keeps Move to Trash… in the action row: the action's words, icon and id. */
     @Test
     fun aRecordingsActionRowWithoutItsMenuSaysTheActionsOfActionsJson() {
         for (language in languages) {
@@ -480,7 +480,7 @@ class ActionsJsonTest {
             }
             val trash = compose.onNode(hasTestTag(TAG + "recording.moveToTrash")).fetchSemanticsNode()
             assertEquals(
-                "the action row's Move to trash… ($language)",
+                "the action row's Move to Trash… ($language)",
                 wordsOf("recording.moveToTrash", language).single { it.endsWith("…") },
                 trash.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
                     ?: trash.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
@@ -839,7 +839,7 @@ class ActionsJsonTest {
             "m3c_bottom_sheet_expand_description"
         )
 
-        /** Where Move to trash puts a recording, in each language's words (the desktop's: ur.json "Move to Trash"). */
+        /** Where Move to Trash puts a recording, in each language's words (the desktop's: ur.json "Move to Trash"). */
         private val TRASH = mapOf(EchoLanguage.English to "trash", EchoLanguage.Urdu to "ردی")
 
         /** The words of deleting for good, which a move to the trash must not use. */

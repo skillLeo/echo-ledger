@@ -70,6 +70,8 @@ final class SettingsContext
             'deleting' => $user->deletes_at !== null,
             'browsers' => WebSessions::available(),
             'member' => $role !== null && ! $role->manages(),
+            // Their own recordings to change (Free up space): what the API's ownContent allows (no workspace: their own).
+            'own_content' => $workspace === 0 || $role?->records() === true,
             // BE-06: the initials' colours need the new design's colours; the console's language, the new frame.
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
@@ -262,8 +264,8 @@ final class SettingsContext
             'key' => $this->flag('key') ? __('Added') : __('Not added'),
             'notifications' => __(':on of :total emails on', ['on' => $this->emailsOn(), 'total' => count(EmailPreferences::CATEGORIES)]),
             'storage' => $this->storageLimit() !== null
-                ? __(':used of :limit', ['used' => Formats::bytes($limits->storageUsed($workspace)), 'limit' => Formats::bytes((int) $this->storageLimit())])
-                : Formats::bytes($limits->storageUsed($workspace)),
+                ? __(':used of :limit', ['used' => Formats::size($limits->storageUsed($workspace)), 'limit' => Formats::size((int) $this->storageLimit())])
+                : Formats::size($limits->storageUsed($workspace)),
             'plan', 'plan.current' => $this->plan()->name,
             'security' => $this->flag('two_step') ? __('Two-step on') : __('Two-step off'),
             'security.two_step' => $this->flag('two_step') ? __('On') : __('Off'),

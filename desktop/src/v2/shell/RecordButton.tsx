@@ -11,6 +11,7 @@ import { useTip } from "../components/Tip";
 import { api } from "../../lib/ipc";
 import { nativeItems, shortcutOf, type ActionContext } from "../actions/registry";
 import { isolate, isRtl, t } from "../../i18n";
+import { levelOf, unlimited, useKnownStorage } from "../../lib/storage";
 
 /** Whether menus are the system's own here: the Mac app (the core marks <html data-platform="macos"> before the page). */
 const nativeMenus = () => typeof document !== "undefined" && document.documentElement.dataset.platform === "macos";
@@ -44,7 +45,12 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
   const keys = shortcutOf("file.newRecording", ctx.platform);
   // Its keys read left to right in every language (⌘N, never N⌘ after Urdu).
   const [tip, tipShown] = useTip(keys ? t("Record (:keys)", { keys: isRtl() ? isolate(keys) : keys }) : t("Record"));
-  const name = state === "idle" ? t("Record")
+  // The account's storage (STO-C, plan §3): almost full or full, said under the button in two short words (the rail is
+  // narrow) and whole in its name.
+  const space = useKnownStorage();
+  const level = space && !unlimited(space) ? levelOf(space) : "ok";
+  const storage = level === "urgent" ? t("storage_context.rail_urgent") : level === "full" ? t("storage_context.rail_full") : null;
+  const name = state === "idle" ? (level === "urgent" ? t("Record · storage almost full") : level === "full" ? t("Record · storage full") : t("Record"))
     : state === "paused" ? (time ? t("Recording paused, :time", { time }) : t("Recording paused"))
       : time ? t("Recording, :time", { time }) : t("Recording");
   const context = (e: React.MouseEvent) => {
@@ -71,6 +77,9 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
         <span className={state === "idle" ? "el-record__dot" : "el-record__stop"} aria-hidden="true" />
       </button>
       <span className="el-rail__label" aria-hidden="true">{state !== "idle" && time ? time : t("Record")}</span>
+      {storage && (
+        <span className={`el-rail__storage el-rail__storage--${level}`} data-testid="record-storage" aria-hidden="true">{storage}</span>
+      )}
       {tipShown}
       {at && <ContextMenu label={t("Record")} items={menu} at={at} onClose={() => setAt(null)} wide />}
     </div>

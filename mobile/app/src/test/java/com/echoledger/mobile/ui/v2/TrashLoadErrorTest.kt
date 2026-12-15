@@ -48,7 +48,7 @@ class TrashLoadErrorTest : ScreenTest() {
         server.on("GET", "/api/bin", FakeServer.json(500, """{"message":"Server Error"}"""))
         showTrash()
 
-        pumpUntil("the error") { shown("Couldn't load the trash. Check the internet connection.") }
+        pumpUntil("the error") { shown("Couldn't load the Trash. Check the internet connection.") }
         compose.onAllNodesWithText("Trash is empty").assertCountEquals(0)
         compose.onNodeWithText("Try again").assertExists()
 

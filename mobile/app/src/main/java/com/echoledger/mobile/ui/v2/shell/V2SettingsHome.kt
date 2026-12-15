@@ -37,7 +37,6 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonCircle
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
-import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -57,7 +56,9 @@ data class Profile(
     val avatarUrl: String? = null,
     val avatarVersion: Long? = null,
     /** While the account is to be deleted: when (the line under the card says so). */
-    val deletesAt: String? = null
+    val deletesAt: String? = null,
+    /** The storage answer says nothing is deleted (`retention_days` 0). */
+    val retentionNever: Boolean = false
 )
 
 /** How the profile card offers Upgrade (classic's rule): filled on Free, outlined on a paid plan with one above it. */
@@ -104,7 +105,8 @@ fun profileOf(account: AccountDto?, storage: StorageDto?, plan: com.echoledger.m
     retentionDays = storage?.retentionDays?.takeIf { it > 0 },
     avatarUrl = account?.avatarUrl,
     avatarVersion = account?.avatarVersion,
-    deletesAt = account?.deletesAt
+    deletesAt = account?.deletesAt,
+    retentionNever = storage?.retentionDays == 0
 )
 
 /**
@@ -268,7 +270,7 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
                     Text(text.minutesUsed(profile.usedMinutes, profile.monthlyMinutes), style = EchoV2.type.meta, color = c.textSecondary)
                 }
                 if (profile.storageBytes != null && profile.recordings != null) {
-                    val used = text.storageUsed(LibraryModel.size(profile.storageBytes), profile.recordings)
+                    val used = text.storageUsed(com.echoledger.mobile.core.StorageRules.size(profile.storageBytes), profile.recordings)
                     // "Audio kept: 2.1 GB in 318 recordings · cleaned up automatically after N days" (classic's line).
                     Text(
                         profile.retentionDays?.let { days ->

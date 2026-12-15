@@ -79,9 +79,9 @@ it('opens every group of the panel as one page that holds each of its pages as a
     // Live Assist's settings are a page of their own, and Setup & health's pages are its tabs (DES-07, below), after
     // Account & plan as on the desktop.
     expect(array_values(array_diff(array_column(NavFrame::settingsGroups(), 'key'), ['live'])))
-        ->toBe(['transcription', 'privacy', 'notifications', 'appearance', 'account', 'setup', 'shortcuts', 'about']);
+        ->toBe(['transcription', 'privacy', 'storage', 'notifications', 'appearance', 'account', 'setup', 'shortcuts', 'about']);
     $groups = array_filter(NavFrame::settingsGroups(), fn (array $g): bool => ! in_array($g['key'], ['live', 'setup'], true));
-    expect(array_column($groups, 'key'))->toBe(['transcription', 'privacy', 'notifications', 'appearance', 'account', 'shortcuts', 'about']);
+    expect(array_column($groups, 'key'))->toBe(['transcription', 'privacy', 'storage', 'notifications', 'appearance', 'account', 'shortcuts', 'about']);
     foreach ($groups as $group) {
         $html = twoLevelsHtml($this, $group['url']);
         $pages = NavFrame::settingsGroupOf((string) preg_replace('~^.*/app/settings/([a-z-]+).*$~', '$1', $group['url']))['pages'] ?? [];
@@ -129,10 +129,13 @@ it('doesn\'t title a group of one page, or the page named as its group, twice', 
     $notifications = twoLevelsHtml($this, '/app/settings/notifications');
     expect(twoLevelsHeadings($notifications))->toBe([[1, 'Notifications'], [2, 'Email me about']])
         ->and($notifications)->not->toContain('class="el-set-part-head"');
-    // Privacy & data: its own rows untitled at the top, then Storage.
+    // Privacy & data: its own rows, untitled. Since STO-C Storage is a group of its own, titled once.
     $privacy = twoLevelsHtml($this, '/app/settings/privacy');
-    expect(twoLevelsHeadings($privacy))->toBe([[1, 'Privacy & data'], [2, 'Storage']])
-        ->and($privacy)->toContain('id="setting-privacy.consent"')->toContain('id="setting-storage.used"');
+    expect(twoLevelsHeadings($privacy))->toBe([[1, 'Privacy & data']])
+        ->and($privacy)->toContain('id="setting-privacy.consent"')->not->toContain('id="setting-storage.used"');
+    $storage = twoLevelsHtml($this, '/app/settings/storage');
+    expect(twoLevelsHeadings($storage))->toBe([[1, 'Storage'], [2, 'Extra storage'], [2, 'Free up space']])
+        ->and($storage)->not->toContain('class="el-set-part-head"');
     // A group's own title in the panel's words: Keyboard shortcuts is Shortcuts, Help is About & help.
     expect(twoLevelsLevel(twoLevelsHtml($this, '/app/settings/shortcuts'), 1))->toBe(['Shortcuts'])
         ->and(twoLevelsLevel(twoLevelsHtml($this, '/app/settings/help'), 1))->toBe(['About & help']);
@@ -146,7 +149,7 @@ it('doesn\'t title a group of one page, or the page named as its group, twice', 
 
 it('opens an older page address on its group\'s page, at that page\'s section', function () {
     twoLevelsAs($this);
-    foreach (['plan' => 'Account & plan', 'security' => 'Account & plan', 'storage' => 'Privacy & data'] as $page => $group) {
+    foreach (['plan' => 'Account & plan', 'security' => 'Account & plan'] as $page => $group) {
         $html = twoLevelsHtml($this, '/app/settings/'.$page);
         expect(twoLevelsLevel($html, 1))->toBe([$group], $page)
             ->and($html)->toContain('data-open-part="'.$page.'"', 'id="settings-part-'.$page.'"')
@@ -246,8 +249,8 @@ it('reads the group\'s page in Urdu: its title, each page\'s and the sections\' 
         ->and(twoLevelsLevel($html, 2))->toBe(['پروفائل', 'پلان اور بلنگ', 'سائن اِن اور سکیورٹی'])
         ->and(twoLevelsLevel($html, 3))->toContain('پاس کیز')
         ->and($html)->toContain('data-open-part="plan"')->not->toContain('el-set-back')->not->toContain('data-inner-list');
-    $privacy = twoLevelsHtml($this, '/app/settings/storage');
-    expect(twoLevelsHeadings($privacy))->toBe([[1, 'پرائیویسی اور ڈیٹا'], [2, 'اسٹوریج']]);
+    $storage = twoLevelsHtml($this, '/app/settings/storage');
+    expect(twoLevelsHeadings($storage))->toBe([[1, 'اسٹوریج'], [2, 'اضافی اسٹوریج'], [2, 'جگہ خالی کریں']]);
 });
 
 it('gives a member or a viewer Account & plan without the workspace\'s row or plans to buy, and resets no other group\'s page from it', function (string $role) {

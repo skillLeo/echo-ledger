@@ -3,6 +3,8 @@
 // notifications by day. A notification about a recording opens it; the unread count shows beside Activity in the sidebar.
 import { useEffect, useState } from "react";
 import { api, errorMessage, listenTo, type ActivityActor, type ActivityItem, type AppStatus, type LibraryItem, type PendingItem, type SkippedItem, type UploadItem } from "../../lib/ipc";
+import { openSettings } from "../../lib/entitlements";
+import { opensStorage } from "../../lib/storage";
 import { avatarColour } from "../../v2/components/layout";
 import { initials } from "../../v2/settings/initials";
 import { actorSeed, usePersonPhoto } from "../../v2/activity/ActorAvatar";
@@ -196,6 +198,8 @@ export function ActivityView({ status, notify, onOpenRecording, onReview, onItem
       setItems((list) => list?.map((i) => (i.id === item.id ? { ...i, read: true } : i)) ?? null);
     }
     if (item.session_id) onOpenRecording(item.session_id);
+    // The storage almost full, full, or a call that couldn't be saved (contract 2.0.0-al): Settings › Storage.
+    else if (opensStorage(item)) openSettings("storage");
   };
   const readAll = async () => {
     await api.markActivityRead().catch(() => null);
@@ -234,7 +238,7 @@ export function ActivityView({ status, notify, onOpenRecording, onReview, onItem
     // own problem) isn't a button; while unread it ends with a quiet Mark read, so a problem can be cleared on its own.
     return (
       <li key={i.id}>
-        {i.session_id ? (
+        {i.session_id || opensStorage(i) ? (
           <button type="button" className={`activity-item ${i.read ? "" : "unread"}`} onClick={() => void choose(i)}>{inside}</button>
         ) : (
           <div className={`activity-item static ${i.read ? "" : "unread"}`}>

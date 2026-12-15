@@ -95,7 +95,8 @@ class V2ProfileCardParityTest {
         assertEquals(1, upgraded)
     }
 
-    private val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_100_000_000, 31)
+    // 2.1 GB counted in 1024s, as the storage line counts.
+    private val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_254_857_830, 31)
 
     private fun card(upgrade: UpgradeLook?, onOpenPlan: () -> Unit = {}) = compose.setContent {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {

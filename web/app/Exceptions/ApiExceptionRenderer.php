@@ -10,6 +10,7 @@ use App\Models\Device;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\AppVersionHeader;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -76,7 +77,9 @@ final class ApiExceptionRenderer
 
     /**
      * Whether the caller understands `507 storage_full`: a browser (the console, a request link's page: no device and no
-     * app version) or an app of STORAGE_FULL_SINCE or later. A device of an older or unknown version does not.
+     * app version) or an app of STORAGE_FULL_SINCE or later. A device of an older or unknown version does not. Since
+     * 2.0.0-ao a device's valid `X-App-Version` header counts over its stored version, so the first call after an
+     * update in place already gets the new code.
      */
     public static function knowsStorageFull(?Request $request): bool
     {
@@ -90,14 +93,17 @@ final class ApiExceptionRenderer
         return self::appAtLeast($request, self::STORAGE_FULL_SINCE);
     }
 
-    /** Whether the asking device (or, signing in, the version it sends) is [$since] or later; unknown versions are not. */
+    /**
+     * Whether the asking device (its X-App-Version header, else its stored version) or, signing in, the version it
+     * sends is [$since] or later; unknown versions are not.
+     */
     private static function appAtLeast(?Request $request, string $since): bool
     {
         if ($request === null) {
             return false;
         }
         $device = $request->user();
-        $version = $device instanceof Device ? $device->app_version : $request->input('app_version');
+        $version = $device instanceof Device ? (AppVersionHeader::of($request) ?? $device->app_version) : $request->input('app_version');
         if (! is_string($version) || preg_match('/^(\d+)\.(\d+)(?:\.(\d+))?/', $version, $m) !== 1) {
             return false;
         }

@@ -666,7 +666,7 @@ fn a_v1_1_config_names_its_version_and_this_months_usage() {
 }
 
 #[test]
-fn the_trash_keeps_what_the_server_says_and_48_hours_otherwise() {
+fn the_trash_keeps_what_the_server_says_and_7_days_otherwise() {
     let with = |trash: Value| -> ServerConfig {
         let mut v = fixture("config.json");
         v["trash"] = trash;
@@ -674,9 +674,10 @@ fn the_trash_keeps_what_the_server_says_and_48_hours_otherwise() {
     };
     assert_eq!(with(json!({"keep_hours": 72})).trash_keep_hours(), 72, "contract 2.0.0-b");
     let older: ServerConfig = parse("config.json");
-    assert_eq!(older.trash_keep_hours(), 48, "missing on an older server: 48");
+    // The server's own default since RET-01 (trash.keep_hours 168): never the 48 hours it was.
+    assert_eq!(older.trash_keep_hours(), 168, "missing on an older server: 7 days");
     for odd in [json!(null), json!({}), json!({"keep_hours": 0}), json!({"keep_hours": -5}), json!({"keep_hours": "72"}), json!(true)] {
-        assert_eq!(with(odd.clone()).trash_keep_hours(), 48, "{odd}");
+        assert_eq!(with(odd.clone()).trash_keep_hours(), 168, "{odd}");
     }
 }
 

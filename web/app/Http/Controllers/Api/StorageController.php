@@ -10,6 +10,7 @@ use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\User;
+use App\Services\Retention\RetentionChoice;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\FreeUp;
 use App\Services\Storage\StorageAccount;
@@ -25,7 +26,15 @@ final class StorageController extends Controller
     /** GET /api/v1/storage */
     public function show(Request $request, StorageAccount $account): JsonResponse
     {
-        return response()->json(['data' => $account->summary($this->person($request))]);
+        /** @var Device $device */
+        $device = $request->user();
+
+        return response()->json(['data' => [
+            ...$account->summary($device->user),
+            // Since 2.0.0-ao: the person's own Keep recordings for (their choice, held to the plan), as GET /api/storage
+            // sends it; null when recordings are never deleted.
+            'retention_days' => app(RetentionChoice::class)->effectiveDays($device->user, (int) $device->workspace_id),
+        ]]);
     }
 
     /** POST /api/v1/storage/free-up: `preview` true counts only; false does it and answers the storage after. */

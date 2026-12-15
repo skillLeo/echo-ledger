@@ -255,8 +255,8 @@ class V2WordsTest {
     fun theServersCountOfRecordingsMovedToTheTrashIsAPlural() {
         val en = V2Testing.resources(EchoLanguage.English)
         val ur = V2Testing.resources(EchoLanguage.Urdu)
-        assertEquals("1 recording moved to trash", VmMessages.localize(en, "1 deleted"))
-        assertEquals("3 recordings moved to trash", VmMessages.localize(en, "3 deleted"))
+        assertEquals("1 recording moved to Trash", VmMessages.localize(en, "1 deleted"))
+        assertEquals("3 recordings moved to Trash", VmMessages.localize(en, "3 deleted"))
         assertEquals("1 ریکارڈنگ ردی میں چلی گئی", VmMessages.localize(ur, "1 deleted"))
         assertEquals("3 ریکارڈنگز ردی میں چلی گئیں", VmMessages.localize(ur, "3 deleted"))
     }

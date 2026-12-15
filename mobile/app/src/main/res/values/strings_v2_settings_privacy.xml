@@ -53,6 +53,7 @@
     <string name="v2_sto_saved">Keeping recordings for %1$d days.</string>
     <string name="v2_sto_saved_never">Recordings are kept until you delete them.</string>
     <string name="v2_sto_footer">Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.</string>
+    <string name="v2_sto_warn">We tell you %1$d days before anything moves to Trash.</string>
     <string name="v2_sto_project_keep">Keep this project\'s recordings forever</string>
     <string name="v2_sto_audio_in_trash">Audio in Trash</string>
 </resources>

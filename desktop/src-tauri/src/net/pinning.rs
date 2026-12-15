@@ -132,8 +132,19 @@ pub fn is_local_dev(base_url: &str) -> bool {
         && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
+/// The header every request carries: this app's version, which the server keeps as the device's app version.
+pub const APP_VERSION_HEADER: &str = "X-App-Version";
+
+/// The headers on every request to the server (pure): `X-App-Version` with this build's version.
+pub fn app_headers() -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(APP_VERSION_HEADER, reqwest::header::HeaderValue::from_static(env!("CARGO_PKG_VERSION")));
+    headers
+}
+
 pub fn build_http_client(base_url: &str, pins: &[String]) -> Result<reqwest::Client, String> {
     let builder = reqwest::Client::builder()
+        .default_headers(app_headers())
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(120))
         .user_agent(concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
@@ -151,6 +162,7 @@ pub fn build_live_client(base_url: &str, pins: &[String]) -> Result<reqwest::Cli
         .connect_timeout(std::time::Duration::from_secs(10))
         .read_timeout(LIVE_IDLE)
         .redirect(reqwest::redirect::Policy::none())
+        .default_headers(app_headers())
         .user_agent(concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
     finish_http_client(builder, base_url, pins)
 }

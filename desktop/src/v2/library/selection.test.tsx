@@ -362,13 +362,13 @@ describe("the row ⋮ and the right-click menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "More for Usman Chaudhry" }));
     const menu = screen.getByRole("menu", { name: "More for Usman Chaudhry" });
     const words = () => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(words()).toEqual(["Open", "Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to trash"]);
+    expect(words()).toEqual(["Open", "Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to Trash"]);
     // Hairlines between 3b's groups, no group headers; every item without a tick has its icon.
     expect(menu.querySelectorAll(".el-menu__separator")).toHaveLength(3);
     expect(menu.querySelectorAll(".el-menu__group")).toHaveLength(0);
     expect([...menu.querySelectorAll('[role="menuitem"]')].filter((m) => !m.querySelector("svg")).map((m) => m.textContent)).toEqual([]);
-    expect(menuItem("Move to trash")).toHaveClass("el-menu__option--danger");
-    expect(menuItem("Move to trash")).toHaveAttribute("aria-keyshortcuts", "Delete");
+    expect(menuItem("Move to Trash")).toHaveClass("el-menu__option--danger");
+    expect(menuItem("Move to Trash")).toHaveAttribute("aria-keyshortcuts", "Delete");
     fireEvent.click(menuItem("Unpin"));
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["usman"], action: "unpin", clientId: null, label: null }]);
@@ -757,7 +757,7 @@ describe("the row ⋮ and the right-click menu", () => {
     fireEvent.click(row("Voice note"));
     fireEvent.contextMenu(row("Voice note"), { clientX: 10, clientY: 10 });
     const many = screen.getByRole("menu", { name: "Actions for 2 recordings" });
-    fireEvent.click(within(many).getByRole("menuitem", { name: "Move to trash" }));
+    fireEvent.click(within(many).getByRole("menuitem", { name: "Move to Trash" }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal", "voice"], action: "delete", clientId: null, label: null }]);
   });

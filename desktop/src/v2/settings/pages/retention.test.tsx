@@ -98,7 +98,7 @@ describe("Keep recordings for", () => {
     expect(keep()).toHaveTextContent("14 days");
     expect(scope()).toHaveTextContent("Audio only");
     expect(screen.getByText("Keep transcripts, summaries and screen moments. Recommended.")).toBeInTheDocument();
-    expect(screen.getByText("Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.")).toBeInTheDocument();
+    expect(document.body.textContent).toContain("Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.");
   });
 
   it("says Never delete when nothing is deleted", async () => {
@@ -120,6 +120,21 @@ describe("Keep recordings for", () => {
     expect(writes()).toEqual([{ days: 30 }]);
     expect(said.ok).toEqual(["Keeping recordings for 30 days."]);
     expect(keep()).toHaveTextContent("30 days");
+  });
+
+  it("a saved change has the storage read again, so Settings' Storage row says the new days", async () => {
+    await show(withRetention({ days: 7, effective_days: 7 }));
+    const before = callsOf("storage_space").length;
+    await choose(keep(), "30 days");
+    expect(writes()).toEqual([{ days: 30 }]);
+    expect(callsOf("storage_space").length).toBeGreaterThan(before);
+  });
+
+  it("under it: what is never deleted, and the warning 3 days before anything moves (the web's words)", async () => {
+    await show(withRetention({}));
+    const note = screen.getByText(/never deleted automatically/).closest(".el-group__note")!;
+    expect(note).toHaveTextContent("Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.");
+    expect(note).toHaveTextContent("We tell you 3 days before anything moves to Trash.");
   });
 
   it("shows what the server answers to the PUT, not the choice made here", async () => {
@@ -438,7 +453,8 @@ describe("Keep recordings for, in Urdu", () => {
     const select = screen.getByRole("combobox", { name: /^ریکارڈنگز کتنے دن رکھیں/ });
     expect(words(select)).toContain("30 دن");
     expect(words(screen.getByRole("combobox", { name: /^کیا حذف ہو/ }))).toContain("صرف آڈیو");
-    expect(screen.getByText("ہمیشہ کے لیے رکھی گئی ریکارڈنگز، ہمیشہ رکھے گئے پروجیکٹ، اور اپ لوڈ یا ٹرانسکرائب ہوتی ریکارڈنگز خود بخود کبھی حذف نہیں ہوتیں۔")).toBeInTheDocument();
+    expect(words(document.body)).toContain("ہمیشہ کے لیے رکھی گئی ریکارڈنگز، ہمیشہ رکھے گئے پروجیکٹ، اور اپ لوڈ یا ٹرانسکرائب ہوتی ریکارڈنگز خود بخود کبھی حذف نہیں ہوتیں۔");
+    expect(words(document.body)).toContain("کچھ بھی ردی میں جانے سے 3 دن پہلے ہم آپ کو بتاتے ہیں۔");
     fireEvent.click(select);
     const options = screen.getAllByRole("option").map(words);
     expect(options).toContain("اپنی مرضی…");

@@ -104,7 +104,7 @@ dataset('settings pages', [
     ]],
     'storage' => ['/app/settings/storage', [
         '<span class="el-set-title">آپ کی اسٹوریج</span>', '<span class="el-set-title">Your storage</span>',
-        'حذف شدہ ریکارڈنگز 7 دن تک حال ہی میں حذف شدہ میں رہتی ہیں، پھر مٹا دی جاتی ہیں۔', 'Deleted recordings stay in Recently deleted for 7 days, then they are erased.',
+        'ردی انہیں 7 دن رکھتی ہے، اس دوران آپ انہیں واپس لا سکتے ہیں۔ اس کے بعد وہ ہمیشہ کے لیے مٹ جاتی ہیں۔', 'Trash keeps them for 7 days, so you can still bring them back. After that they are erased for good.',
         // Since STO-A: Keep recordings for and What to delete.
         '#storage.retention_scope' => ['کیا حذف ہو', 'What to delete'],
     ]],

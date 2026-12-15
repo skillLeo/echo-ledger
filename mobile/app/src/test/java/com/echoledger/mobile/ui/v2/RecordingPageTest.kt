@@ -166,12 +166,12 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         val rows = listOf(
             "Organise", "Rename…", "Move to project", "Labels", "Pin", "Keep forever",
-            "Transcript", "Transcribe again…", "Export", "Move to trash…"
+            "Transcript", "Transcribe again…", "Export", "Move to Trash…"
         )
         rows.forEach { compose.onAllNodesWithText(it).onFirst().assertExistsSafely(it) }
         // Delete is the last line of the menu.
         val tops = rows.associateWith { compose.onAllNodesWithText(it).fetchSemanticsNodes().last().boundsInRoot.top }
-        assertTrue(tops.toString(), tops.getValue("Move to trash…") >= tops.values.max())
+        assertTrue(tops.toString(), tops.getValue("Move to Trash…") >= tops.values.max())
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsSafely(what: String) =
@@ -1052,11 +1052,11 @@ class RecordingPageTest : ScreenTest() {
             }
         }
         openMenu()
-        press("Move to trash…")
-        compose.onNodeWithText("Move this recording to trash?").assertExists()
+        press("Move to Trash…")
+        compose.onNodeWithText("Move this recording to Trash?").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/sessions/.+").isEmpty())
-        // The dialog's own Move to trash (the last one on screen) confirms.
-        val deletes = compose.onAllNodes(hasText("Move to trash") and hasClickAction())
+        // The dialog's own Move to Trash (the last one on screen) confirms.
+        val deletes = compose.onAllNodes(hasText("Move to Trash") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         pumpUntil("deleted") { server.requestsTo("DELETE", "/api/sessions/.+").isNotEmpty() }
         assertTrue("the page has gone", !open)
@@ -1388,8 +1388,8 @@ class RecordingPageTest : ScreenTest() {
         compose.waitForIdle()
         press("Run capture test")
         assertEquals(1, captureTests)
-        press("Move to trash…")
-        compose.onNodeWithText("Move this recording to trash?").assertExists()
+        press("Move to Trash…")
+        compose.onNodeWithText("Move this recording to Trash?").assertExists()
     }
 
     @Test

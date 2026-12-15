@@ -53,6 +53,8 @@ abstract class AppTest {
         app.useTestCiphers()
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         com.echoledger.mobile.update.SelfUpdate.reset()
+        // Each test is a new phone: no storage read, closed banner or shown sheet from an earlier one (STO-C).
+        com.echoledger.mobile.net.StorageWatch.reset(app)
         // Each test is a new phone: no app icon read on an earlier one (an app installed there) may show on this one.
         com.echoledger.mobile.ui.design.AppIcons.forget()
         runBlocking { app.resetPersistedState() }

@@ -2,27 +2,45 @@
 // question and its projects, Activity's All · Needs you · Done, and Settings' groups with a search. Each opens its
 // page; the panel is only where the place's views are chosen (never the same thing at two levels). Every word is the
 // window's language (D-3, D-255); a project's name is its own.
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Icon, Icons, SearchField } from "../components";
 import type { IconType } from "../components/Button";
 import { GOAL_GROUPS, entryOf, groupOf, sectionFor } from "../settings/groups";
 import { searchSettings } from "../../lib/settingsIndex";
 import { SETTINGS, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
-import { t } from "../../i18n";
+import { useStorageSummary, type StorageSummary } from "../../lib/storage";
+import { lineDir, t } from "../../i18n";
 import { spokenParts } from "./NavRail";
 
-/** `mark`: the words of a dot at its end (Setup & health's "needs setup", DES-07), said with its name. */
-function Row({ icon, label, current, onClick, end, strong, mark }: { icon?: IconType; label: string; current?: boolean; onClick: () => void; end?: ReactNode; strong?: boolean; mark?: string }) {
+/**
+ * `mark`: the words of a dot at its end (Setup & health's "needs setup", DES-07), said with its name. `sub`: a line under
+ * the name (Storage's use), tinted by its tone (the icon stays as it is), read as the row's description.
+ */
+function Row({ icon, label, current, onClick, end, strong, mark, sub }: {
+  icon?: IconType; label: string; current?: boolean; onClick: () => void; end?: ReactNode; strong?: boolean; mark?: string; sub?: StorageSummary | null;
+}) {
+  const subId = useId();
+  const name = <span className="el-nav-item__label" dir="auto">{label}</span>;
   return (
     <li>
-      <button type="button" className="el-nav-item el-nav-item--row" aria-current={current ? "page" : undefined} aria-label={mark ? spokenParts([label, mark]) : undefined} onClick={onClick}>
+      <button type="button" className={`el-nav-item el-nav-item--row${sub ? " el-nav-item--two-lines" : ""}`} aria-current={current ? "page" : undefined}
+        aria-label={mark ? spokenParts([label, mark]) : sub ? label : undefined} aria-describedby={sub ? subId : undefined} onClick={onClick}>
         {icon && <Icon icon={icon} />}
-        <span className="el-nav-item__label" dir="auto">{label}</span>
+        {sub ? (
+          <span className="el-nav-item__text">
+            {name}
+            <span id={subId} className={`el-nav-item__sub el-caption${sub.tone ? ` el-storage-value--${sub.tone}` : ""}`} dir={lineDir(sub.text)}>{sub.text}</span>
+          </span>
+        ) : name}
         {end !== undefined && end !== null && <>{" "}<span className={`el-nav-item__count el-caption el-num${strong ? " el-nav-item__count--strong" : " el-nav-item__count--quiet"}`}>{end}</span></>}
         {mark && <span className="el-nav-item__mark" aria-hidden="true" />}
       </button>
     </li>
   );
+}
+/** Storage's row, with what is used and how long recordings are kept under its name (read here, kept up to date). */
+function StorageRow(props: { icon: IconType; label: string; current: boolean; onClick: () => void }) {
+  return <Row {...props} sub={useStorageSummary()} />;
 }
 const Group = ({ title, children }: { title?: string; children: ReactNode }) => (
   <section className="el-nav-section" aria-label={title}>
@@ -105,8 +123,10 @@ export function SettingsPanel({ current, onOpen, available, setup }: {
       ) : (
         <Group>
           {/* A group's English title is its id; its words are said in the window's language (desktop Urdu, D3). */}
-          {groups.map((g) => <Row key={g.title} icon={g.icon} label={t(g.title)} current={here?.title === g.title} onClick={() => onOpen(entryOf(g))}
-            mark={g.ids.includes("setup_health") && setup?.attention ? t("needs setup") : undefined} />)}
+          {groups.map((g) => g.title === "Storage"
+            ? <StorageRow key={g.title} icon={g.icon} label={t(g.title)} current={here?.title === g.title} onClick={() => onOpen(entryOf(g))} />
+            : <Row key={g.title} icon={g.icon} label={t(g.title)} current={here?.title === g.title} onClick={() => onOpen(entryOf(g))}
+              mark={g.ids.includes("setup_health") && setup?.attention ? t("needs setup") : undefined} />)}
         </Group>
       )}
     </>

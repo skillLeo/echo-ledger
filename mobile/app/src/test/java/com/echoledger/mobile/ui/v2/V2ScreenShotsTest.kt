@@ -155,7 +155,7 @@ class V2ScreenShotsTest {
                     eraseAt = "2026-11-18T08:30:00Z"
                 )
             ),
-            keepHours = 48,
+            keepHours = 168,
             onBack = {},
             onRestore = {},
             onErase = {}

@@ -880,10 +880,10 @@
   "page": "settings-storage",
   "scope": "main",
   "keys": [
-   "a|bin days"
+   "a|trash days"
   ],
   "contains": [
-   "aria-current=\"page\"  data-settings-group=\"privacy\""
+   "aria-current=\"page\"  data-settings-group=\"storage\""
   ]
  },
  "WEB-SET-007": {

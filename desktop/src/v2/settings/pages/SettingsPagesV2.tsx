@@ -82,9 +82,10 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
   const openedSeq = useRef(section.seq);
   useEffect(() => {
     const goal = sectionTarget(section.id, grouped);
-    // Privacy & data (with Storage) opened again while Settings stays open: the account is read again (read once as
-    // Settings opened), so a change made on the phone or the web (Keep recordings for) shows.
-    if (section.seq !== openedSeq.current && goal && groupOf(goal.page)?.ids.includes("privacy")) readAccount();
+    // Privacy & data or Storage (its own group) opened again while Settings stays open: the account is read again (read
+    // once as Settings opened), so a change made on the phone or the web (Keep recordings for) shows.
+    const ids = goal ? groupOf(goal.page)?.ids ?? [] : [];
+    if (section.seq !== openedSeq.current && (ids.includes("privacy") || ids.includes("storage"))) readAccount();
     openedSeq.current = section.seq;
     if (!goal) return;
     setPage(goal.page);
@@ -123,13 +124,11 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "screen": return <ScreenMomentsPageV2 settings={settings} patch={patch} onExcluded={() => open("screen.excluded")} />;
       case "screen.excluded": return <ExcludedAppsPageV2 settings={settings} patch={patch} platform={platform} />;
       case "storage": {
-        // Keep recordings for and What to delete (STO-A), under Storage once the account says them.
+        // Keep recordings for and What to delete (STO-A, RET-01) in the Storage page's fifth part, once the account says them.
         const keeping = account && retentionOf(account) ? account : null;
         return (
-          <>
-            <StoragePageV2 limitBytes={entitlements?.limits.storage_bytes?.limit ?? status.plan.storageBytes} retentionShown={!!keeping} />
-            {keeping && <RetentionGroup account={keeping} onAccount={setAccount} run={run} />}
-          </>
+          <StoragePageV2 limitBytes={entitlements?.limits.storage_bytes?.limit ?? status.plan.storageBytes}
+            retention={keeping && <RetentionGroup account={keeping} onAccount={setAccount} run={run} />} />
         );
       }
       case "appearance": return <AppearancePageV2 theme={themeChoice} onTheme={chooseTheme} rail={threeLevels} zoom={zoom} language={language} />;

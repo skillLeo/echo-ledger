@@ -106,14 +106,22 @@ final class SettingsRegistry
                 'keywords' => ['email', 'mail', 'receipt email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
 
             $e('storage', 'Storage', 'storage', 'page', ['section' => 'App', 'keywords' => ['space', 'storage', 'disk', 'full', 'gb'], 'ru' => ['jagah', 'memory'], 'ur' => ['جگہ', 'اسٹوریج']]),
-            $e('storage.used', 'Your storage', 'storage', 'info', ['keywords' => ['used space', 'quota']]),
+            // STO-C: the page in WhatsApp's order: what is used and by what, the plan, extra storage, Free up space, how
+            // long recordings are kept, and what the apps do when storage is full.
+            $e('storage.used', 'Your storage', 'storage', 'info', ['keywords' => ['used space', 'quota', 'audio', 'screen moments', 'files', "what's using space"]]),
+            $e('storage.plan', 'Plan', 'storage', 'info', ['keywords' => ['change plan', 'storage plan']]),
+            $e('storage.extra', 'Extra storage', 'storage', 'action', ['keywords' => ['add-on', 'addon', 'add-ons', 'get more storage', 'buy storage', 'more space'],
+                'ru' => ['zyada jagah', 'aur jagah'], 'ur' => ['اضافی', 'مزید']]),
+            $e('storage.free_up', 'Free up space', 'storage', 'action', ['keywords' => ['free up', 'clean up', 'clear space', 'delete old audio', 'empty trash'],
+                'ru' => ['jagah khali', 'safai'], 'ur' => ['خالی'], 'requires' => ['own_content' => true]]),
             // STO-A: the person's own retention and what it deletes, the same on every device.
             $e('storage.retention', 'Keep recordings for', 'storage', 'choice', ['aliases' => ['Recordings kept'],
                 'options' => ['7 days', '14 days', '30 days', '60 days', '90 days', 'Custom…', 'Never delete'],
                 'keywords' => ['retention', 'auto delete', 'how long', 'days', 'delete old recordings', 'never delete'], 'ru' => ['kitne din', 'purani recording'], 'ur' => ['ریکارڈنگز کتنے دن رکھیں']]),
             $e('storage.retention_scope', 'What to delete', 'storage', 'choice', ['options' => ['Audio only', 'Everything'],
                 'keywords' => ['audio only', 'keep transcripts', 'delete audio'], 'ru' => ['sirf audio'], 'ur' => ['کیا حذف ہو', 'صرف آڈیو']]),
-            $e('storage.bin', 'Bin', 'storage', 'info', ['keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
+            $e('storage.bin', 'Trash', 'storage', 'info', ['aliases' => ['Bin', 'Recently deleted'], 'keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
+            $e('storage.when_full', 'When storage is full', 'storage', 'info', ['keywords' => ['full', 'kept on phone', 'kept on computer', 'offline', 'safety net']]),
             $e('shortcuts', 'Keyboard shortcuts', 'shortcuts', 'page', ['section' => 'App', 'keywords' => ['hotkeys', 'keys', 'keyboard']]),
 
             // Account

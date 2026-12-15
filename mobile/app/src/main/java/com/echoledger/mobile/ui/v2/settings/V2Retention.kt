@@ -50,6 +50,9 @@ import kotlinx.coroutines.launch
  * choice, the plan's longest and the admin's limit ([RetentionDto.effectiveDays], null when nothing is deleted).
  */
 object Retention {
+    /** How many days before anything moves to Trash the server tells the person (RET-01, the website's RetentionPolicy). */
+    const val WARN_DAYS = 3
+
     /** Search ids of the two rows. */
     const val KEEP_ID = "storage.retention"
     const val SCOPE_ID = "storage.retention_scope"
@@ -236,8 +239,9 @@ fun RetentionSetting(
                 modifier = Modifier.highlightedIf(highlight == "storage.retention_scope")
             )
         }
+        // As on the website: what is never deleted, and that we tell you before anything moves.
         Text(
-            stringResource(R.string.v2_sto_footer),
+            stringResource(R.string.v2_sto_footer) + " " + stringResource(R.string.v2_sto_warn, Retention.WARN_DAYS),
             style = EchoV2.type.meta,
             color = EchoV2.colors.textSecondary,
             modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)

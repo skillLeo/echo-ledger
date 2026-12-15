@@ -80,7 +80,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
         themed {
             V2SettingsRoot(AppSettings(), ProfileState.Loading, true, {}, {}, { _, _ -> }, {}, {}, onOpenGroup = { opened = it })
         }
-        assertEquals(9, SettingsTree.goals.size)
+        assertEquals("nine goals and Storage on its own", 10, SettingsTree.goals.size)
         for ((goal, _) in SettingsTree.goals) {
             val title = en.getString(goal.title)
             val row = hasClickAction() and hasText(title) and hasText(en.getString(goal.description))
@@ -212,7 +212,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
     @Test
     fun theProfileCardOpensProfile() {
         var opened: Pair<String, String?>? = null
-        val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_100_000_000, 31)
+        val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_254_857_830, 31)
         themed {
             V2SettingsRoot(AppSettings(), ProfileState.Ready(profile), true, {}, {}, { p, h -> opened = p to h }, {}, {})
         }

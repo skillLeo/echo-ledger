@@ -2260,3 +2260,134 @@ async fn a_call_rule_s_session_is_deleted_then_erased_from_the_trash_and_kept_qu
     let order: Vec<String> = server.requests().iter().map(|r| r.path().to_string()).collect();
     assert_eq!(order, ["/api/sessions/R1", "/api/bin/R1", "/api/sessions/R2", "/api/bin/R2", "/api/sessions/D1", "/api/sessions/R3", "/api/bin/R3"]);
 }
+
+// ---- The storage is full (contract 2.0.0-al, STO-C): the recording stays here and waits for room ------------------
+
+fn storage_full_body(code: &str, limit: Option<&str>) -> Value {
+    let mut body = json!({"message": "Storage full: new recordings can't be saved to your account. Free up space or get more storage.", "code": code,
+        "used_bytes": 2147483648u64, "total_bytes": 2147483648u64, "incoming_bytes": 2500, "level": "full", "full_device_days": 7,
+        "actions": ["free_up", "get_more"]});
+    if let Some(limit) = limit {
+        body["limit"] = json!(limit);
+    }
+    body
+}
+
+fn space(level: &str, total: Option<u64>, free: Option<u64>) -> desktop_lib::storage::StorageSpace {
+    desktop_lib::storage::StorageSpace { level: level.into(), total_bytes: total, free_bytes: free, ..Default::default() }
+}
+
+#[tokio::test]
+async fn a_full_storage_during_an_upload_stops_at_once_and_keeps_the_recording_unfailed() {
+    let dir = tempfile::tempdir().unwrap();
+    let primary = write_file(dir.path(), "recording.flac", 2_500, 43);
+    let flow = Flow::new(1_000, vec![Slot::fresh("primary", 2_500)]).inject(|index, _| (index == 1).then(|| Reply::json(507, storage_full_body("storage_full", Some("storage_bytes")))));
+    let (server, _) = flow.start();
+    let started = std::time::Instant::now();
+    let mut item = pending(dir.path(), primary.clone());
+    let result = upload(&api(&server), &item).await.map(|session_id| UploadOutcome::Ready { session_id });
+    let error = result.as_ref().unwrap_err();
+    assert!(error.is_storage_full());
+    assert_eq!(chunk_requests(&server, "primary").len(), 2, "chunk 0, then chunk 1 once: a 507 is never retried in a loop");
+    assert!(started.elapsed() < Duration::from_secs(2), "no back-off waits");
+    assert!(!is_final_failure(error), "never a failure with Retry");
+    assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep, "never removed: the audio stays");
+    assert_eq!(item.state, states::STORAGE_FULL);
+    assert!(!item.is_failed());
+    assert_eq!((item.attempts, item.last_error.as_deref()), (0, None), "not a try, nothing to show as an error");
+    let first = item.storage_full_at.clone().expect("the time it was first held");
+    assert!(chrono::DateTime::parse_from_rfc3339(&first).is_ok());
+    assert!(primary.exists());
+    let row = UploadItem::from(&item);
+    assert_eq!(row.storage_full_at.as_deref(), Some(first.as_str()));
+    // Held again after a release: the days still count from the first time.
+    item.state = states::QUEUED.into();
+    after_attempt(&mut item, false, &result);
+    assert_eq!(item.storage_full_at.as_deref(), Some(first.as_str()));
+}
+
+#[tokio::test]
+async fn what_older_apps_are_sent_for_a_full_storage_holds_the_recording_too() {
+    for body in [storage_full_body("limit_reached", Some("storage_bytes")), storage_full_body("storage_limit_reached", None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = write_file(dir.path(), "recording.flac", 2_000, 44);
+        let mut flow = Flow::new(1_000, vec![Slot::fresh("primary", 2_000)]);
+        flow.session_reply = Some(Reply::json(403, body.clone()));
+        let (server, _) = flow.start();
+        let mut item = pending(dir.path(), primary);
+        let result = upload(&api(&server), &item).await.map(|session_id| UploadOutcome::Ready { session_id });
+        assert!(chunk_requests(&server, "primary").is_empty());
+        assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep);
+        assert_eq!((item.state.as_str(), item.attempts, item.last_error.as_deref()), (states::STORAGE_FULL, 0, None), "{body}");
+    }
+    // Another plan limit is still a refusal for good.
+    let mut item = PendingUpload::default();
+    let minutes: Result<UploadOutcome, AppError> = Err(AppError::Server { status: 403, message: "Monthly limit".into(), code: Some("limit_reached".into()), retry_after_secs: None });
+    after_attempt(&mut item, false, &minutes);
+    assert_eq!((item.state.as_str(), item.attempts), (states::FAILED, 1));
+}
+
+#[test]
+fn a_server_error_is_still_tried_again_as_before() {
+    let mut item = PendingUpload::default();
+    let busy: Result<UploadOutcome, AppError> = Err(AppError::Server { status: 500, message: "".into(), code: None, retry_after_secs: None });
+    assert_eq!(after_attempt(&mut item, false, &busy), AfterAttempt::Keep);
+    assert_eq!((item.state.as_str(), item.attempts, item.storage_full_at.as_deref()), (states::QUEUED, 1, None));
+}
+
+#[test]
+fn held_recordings_are_not_sent_while_full_and_go_again_when_there_is_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let item = |name: &str, len: usize, state: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let primary = write_file(&folder, "recording.flac", len, 45);
+        PendingUpload { state: state.into(), storage_full_at: (state == states::STORAGE_FULL).then(|| "2026-12-14T09:00:00+00:00".to_string()), ..pending(&folder, primary) }
+    };
+    let mut queue = UploadQueue { items: vec![item("old", 3_000, states::STORAGE_FULL), item("new", 1_000, states::QUEUED), item("big", 9_000, states::STORAGE_FULL)] };
+    assert_eq!(queue.sendable(None), ["new"], "held ones wait");
+    assert_eq!((queue.failed(), queue.active()), (0, 1), "held is neither failed nor on its way");
+    let held = queue.held_storage();
+    assert_eq!(held, [("old".to_string(), 3_000), ("big".to_string(), 9_000)], "oldest first, with their size here");
+
+    // Full: none goes. Room for the first only: it goes, the big one waits. Unlimited: all go.
+    assert!(desktop_lib::storage::to_resume(&held, &space("full", Some(1 << 31), Some(0))).is_empty());
+    let room = desktop_lib::storage::to_resume(&held, &space("urgent", Some(1 << 31), Some(5_000)));
+    assert_eq!(room, ["old"]);
+    assert_eq!(queue.release_storage(&room), 1);
+    assert_eq!(queue.sendable(None), ["old", "new"]);
+    assert_eq!(queue.items[0].storage_full_at.as_deref(), Some("2026-12-14T09:00:00+00:00"), "the first time it was held is kept");
+    assert_eq!(desktop_lib::storage::to_resume(&queue.held_storage(), &space("full", None, None)), ["big"]);
+    assert_eq!(queue.release_storage(&["big".to_string()]), 1);
+    assert!(queue.held_storage().is_empty());
+    assert_eq!(queue.release_storage(&["new".to_string()]), 0, "only held ones are released");
+}
+
+#[tokio::test]
+async fn with_the_safety_net_off_a_recording_refused_on_its_way_is_still_kept() {
+    // A plan with 0 days: calls stop being recorded once the storage is full, but one already made and refused while it
+    // uploads is kept here, never failed and never deleted, and no day ever asks about it.
+    let dir = tempfile::tempdir().unwrap();
+    let primary = write_file(dir.path(), "recording.flac", 2_500, 46);
+    let mut body = storage_full_body("storage_full", Some("storage_bytes"));
+    body["full_device_days"] = json!(0);
+    let answer = body.clone();
+    let flow = Flow::new(1_000, vec![Slot::fresh("primary", 2_500)]).inject(move |index, _| (index == 1).then(|| Reply::json(507, answer.clone())));
+    let (server, _) = flow.start();
+    let mut item = pending(dir.path(), primary.clone());
+    let result = upload(&api(&server), &item).await.map(|session_id| UploadOutcome::Ready { session_id });
+    assert!(result.as_ref().unwrap_err().is_storage_full());
+    // (Read from the body here: other tests in this file are refused at the same time.)
+    let refusal = desktop_lib::storage::refusal_from(&body);
+    assert_eq!(refusal.and_then(|r| r.full_device_days), Some(0), "the refusal's days");
+    item.storage_full_days = desktop_lib::storage::days_at_refusal(refusal.as_ref(), None);
+    assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep);
+    assert_eq!((item.state.as_str(), item.storage_full_days), (states::STORAGE_FULL, Some(0)));
+    assert!(!is_final_failure(result.as_ref().unwrap_err()));
+    let mut items = vec![item];
+    let later = chrono::Utc::now() + chrono::Duration::days(60);
+    assert!(desktop_lib::storage::held_notices(&mut items, Some(7), later).is_empty(), "its own 0 days: nothing to tell");
+    assert_eq!(items[0].state, states::STORAGE_FULL);
+    assert!(primary.exists(), "the audio stays");
+    assert_eq!(UploadItem::from(&items[0]).storage_full_days, Some(0));
+}

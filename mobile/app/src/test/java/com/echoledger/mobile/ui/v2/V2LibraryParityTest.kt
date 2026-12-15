@@ -266,7 +266,7 @@ class V2LibraryParityTest : ScreenTest() {
         compose.onNodeWithText("Delete immediately…").performClick()
         // Asked in Delete immediately's words (actions.json's confirm), never "Erase".
         compose.onNodeWithText("Delete immediately?").assertExists()
-        compose.onNodeWithText("It can't be brought back from the trash.").assertExists()
+        compose.onNodeWithText("It can't be brought back from the Trash.").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/bin/01JT").isEmpty())
         compose.onNodeWithText("Cancel").performClick()
         assertTrue(server.requestsTo("DELETE", "/api/bin/01JT").isEmpty())

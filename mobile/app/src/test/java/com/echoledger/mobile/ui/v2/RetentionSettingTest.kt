@@ -162,7 +162,8 @@ class RetentionSettingTest : ScreenTest() {
         assertTrue(exists("30 days"))
         assertTrue(exists(words(R.string.v2_sto_what)))
         assertTrue(exists(words(R.string.v2_sto_audio_only)))
-        assertTrue(exists(words(R.string.v2_sto_footer)))
+        // As on the website: the footer, then that we tell you 3 days before anything moves to Trash.
+        assertTrue(exists(words(R.string.v2_sto_footer) + " We tell you 3 days before anything moves to Trash."))
     }
 
     @Test
@@ -651,6 +652,57 @@ class RetentionSettingTest : ScreenTest() {
         // Locked: the plans open in place of the page, and nothing more is written.
         pumpUntil("the plans") { !exists(words(R.string.v2_sto_footer)) }
         assertEquals(1, puts().size)
+    }
+
+    /** Settings' Storage row says the person's own days (2.0.0-ao), and follows a change made on the Storage page. */
+    @Test
+    fun theStorageRowFollowsAChangeOfKeepRecordingsFor() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"code":"not_found"}"""))
+        var held = retention(days = 30, effective = 30)
+        server.on("GET", "/api/account") {
+            FakeServer.json(200, ApiJson.encodeToString(AccountDto.serializer(), AccountDto(name = "Ayesha", retention = held)))
+        }
+        server.on("GET", "/api/storage") {
+            FakeServer.json(200, """{"recordings_bytes": 1, "recordings_count": 1, "retention_days": ${held.effectiveDays ?: 0}}""")
+        }
+        server.on("GET", "/api/v1/storage") {
+            FakeServer.json(
+                200,
+                """{"data":{"used_bytes":1288490189,"total_bytes":10737418240,"level":"ok","retention_days":${held.effectiveDays}}}"""
+            )
+        }
+        server.on("PUT", "/api/settings/retention") {
+            held = retention(days = 60, effective = 60)
+            FakeServer.json(200, json(held))
+        }
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    com.echoledger.mobile.ui.v2.settings.V2SettingsScreen(
+                        vm,
+                        com.echoledger.mobile.ui.v2.shell.UiFlags.Off,
+                        {},
+                        {},
+                        { p, _ -> androidx.compose.material3.Text("classic $p") },
+                        { _, _ -> },
+                        {},
+                        initialPage = "storage"
+                    )
+                }
+            }
+        }
+        pumpUntil("the server's days") { exists("30 days") }
+        openChoices()
+        clickLast("60 days")
+        pumpUntil("written") { puts().size == 1 }
+        pumpUntil("the storage's own days read again") { com.echoledger.mobile.net.StorageWatch.info.value?.retentionDays == 60 }
+        val line = com.echoledger.mobile.ui.v2.storage.storageRowLine(
+            V2Testing.resources(EchoLanguage.English),
+            com.echoledger.mobile.net.StorageWatch.info.value,
+            null
+        )!!
+        assertEquals("1.2 GB of 10 GB used · kept 60 days", line.text)
     }
 
     @Test

@@ -866,7 +866,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun retranscribe(sessionId: String, language: String?): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
-            .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.") }
+            .onFailure {
+                // Its audio is in the Trash (STO-C): the page says so with Restore audio instead of a message.
+                if (com.echoledger.mobile.net.StorageWatch.inTrashAnswer(it)) {
+                    com.echoledger.mobile.net.StorageWatch.markAudioInTrash(sessionId)
+                } else {
+                    _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.")
+                }
+            }
             .isSuccess
     }
 
@@ -1251,7 +1258,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshQuietly()
                 TranscribeOutcome.Started(listOf(id), emptyList(), answer.session.transcribeEstimate?.minutes ?: 0)
             },
-            onFailure = ::transcribeRefused
+            onFailure = {
+                if (com.echoledger.mobile.net.StorageWatch.inTrashAnswer(it)) com.echoledger.mobile.net.StorageWatch.markAudioInTrash(id)
+                transcribeRefused(it)
+            }
         )
     }
 

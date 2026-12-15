@@ -588,7 +588,83 @@ describe("Storage v2", () => {
       expect(v2, fact).toContain(fact);
     }
   });
+
+  it("one page in this order: the usage, the plan (Change plan), extra storage (running, upcoming, Get more), Free up space, what is kept, the safety net", async () => {
+    resetTrashKeepHoursForTests();
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    respond("trash_keep_hours", 48);
+    respond("app_status", makeStatus());
+    const running = { id: 7, name: "+5 GB", bytes: 5 * 1024 ** 3, period: "month", starts_at: "2026-12-01T10:00:00+00:00", ends_at: "2027-01-01T10:00:00+00:00" };
+    const upcoming = { id: 8, name: "+10 GB", bytes: 10 * 1024 ** 3, period: "month", starts_at: "2027-01-01T10:00:00+00:00", ends_at: "2027-02-01T10:00:00+00:00" };
+    respond("storage_space", { ...STORAGE_SPACE, addons_allowed: true, addon_bytes: running.bytes, addons: [running] });
+    respond("storage_addons", { allowed: true, active: [running], upcoming: [upcoming] });
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    await show("storage");
+    const parts = [...document.querySelectorAll("[data-part]")].map((p) => p.getAttribute("data-part"));
+    expect(parts).toEqual(["usage", "plan", "extra", "free-up", "kept", "safety-net"]);
+    const part = (name: string) => within(document.querySelector(`[data-part="${name}"]`) as HTMLElement);
+    expect(part("usage").getByRole("meter")).toBeInTheDocument();
+    expect(part("usage").getByText("What's using space")).toBeInTheDocument();
+    expect(part("usage").queryByRole("button")).toBeNull();
+    expect(part("plan").getByText("Plan")).toBeInTheDocument();
+    expect(part("extra").getByText("+5 GB").closest("li")).toHaveTextContent("Until 1 Jan 2027");
+    expect(part("extra").getByText("+10 GB").closest("li")).toHaveTextContent("From 1 Jan 2027");
+    expect(part("extra").getByRole("button", { name: "Get more storage" })).toBeInTheDocument();
+    expect(part("free-up").getByRole("button", { name: "Free up space" })).toBeInTheDocument();
+    expect(part("kept").getByText("Keep recordings for")).toBeInTheDocument();
+    expect(part("kept").getByText("30 days")).toBeInTheDocument();
+    expect(part("kept").getByText("Trash")).toBeInTheDocument();
+    expect(part("safety-net").getByTestId("storage-safety-net")).toBeInTheDocument();
+  });
+
+  it("Keep recordings for (RET-01) is the fifth part: after Free up space, before the safety net, in place of the Recordings kept row", async () => {
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    respond("trash_keep_hours", 168);
+    respond("app_status", makeStatus());
+    respond("storage_space", STORAGE_SPACE);
+    respond("storage_addons", null);
+    const retention = {
+      days: null, scope: "audio", effective_days: 30, default_days: 30, max_days: 30, never_allowed: false,
+      options: [7, 14, 30].map((days) => ({ days, available: true, lowest_plan: null })), custom: { min: 1, max: 30 }, trash_days: 7, trash_hours: 168,
+    };
+    respond("account_get", { ...ACCOUNT, retention });
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    await show("storage");
+    const keep = screen.getByRole("combobox", { name: /^Keep recordings for/ });
+    const after = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(document.querySelector('[data-part="free-up"]')!, keep)).toBe(true);
+    expect(after(keep, document.querySelector('[data-part="kept"]')!)).toBe(true);
+    expect(after(keep, document.querySelector('[data-part="safety-net"]')!)).toBe(true);
+    expect(document.querySelectorAll('[data-setting="storage.retention"]')).toHaveLength(1);
+  });
+
+  it("Change plan opens the plans as Settings › Plan opens them", async () => {
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    respond("trash_keep_hours", 48);
+    respond("app_status", makeStatus());
+    respond("storage_space", STORAGE_SPACE);
+    respond("storage_addons", null);
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    let sheet: ReturnType<typeof useUpgradeSheet> = null;
+    function Probe() {
+      sheet = useUpgradeSheet();
+      return null;
+    }
+    render(<Probe />);
+    await show("storage");
+    fireEvent.click(within(document.querySelector('[data-part="plan"]') as HTMLElement).getByRole("button", { name: "Change plan" }));
+    await act(flushAsync);
+    expect(sheet).not.toBeNull();
+    expect(callsOf("storage_get_more_open")).toEqual([]);
+  });
 });
+
+const STORAGE_SPACE = {
+  used_bytes: 800 * 1024 ** 2, total_bytes: 2 * 1024 ** 3, free_bytes: 1248 * 1024 ** 2, percent: 39, level: "ok", hours_left: 80, bytes_per_hour: 14 * 1024 ** 2,
+  breakdown: { audio: 600 * 1024 ** 2, screens: 100 * 1024 ** 2, files: 80 * 1024 ** 2, trash: 20 * 1024 ** 2 },
+  plan: { key: "free", name: "Free", storage_bytes: 2 * 1024 ** 3 }, bonus_bytes: 0, addon_bytes: 0, addons_allowed: false, full_device_days: 7,
+  levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
+};
 
 describe("Appearance v2", () => {
   it("theme, sidebar, density and clock are kept on this computer and followed at once; Reset puts them back", async () => {

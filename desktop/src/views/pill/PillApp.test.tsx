@@ -1320,3 +1320,36 @@ describe("Capture screen now's own sentences", () => {
     expect(said.filter((w) => !SCREEN_PRESS_WORDS.includes(w)), "every hold's sentence is listed").toEqual([]);
   });
 });
+
+describe("the pill and a full storage (STO-C)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    respondAll({ overlay_set_hit_regions: undefined, pill_moved: undefined, pill_expanded: undefined, storage_open_free_up: undefined });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("while recording at urgent or full it says so", async () => {
+    await renderPill(makeRecordingState({ storage: "urgent" }));
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage almost full");
+    await emitEvent("recording:state", makeRecordingState({ storage: "full" }));
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage full");
+    await emitEvent("recording:state", makeRecordingState({ storage: null }));
+    expect(screen.queryByTestId("pill-storage")).toBeNull();
+  });
+
+  it("a call not recorded for full storage: Not recorded · storage full, and Free up space opens the sheet", async () => {
+    await renderPill(makeRecordingState({ active: false }));
+    expect(screen.queryByTestId("pill-blocked")).toBeNull();
+    await emitEvent("pill:blocked", {});
+    await emitEvent("pill:visibility", true);
+    const blocked = screen.getByTestId("pill-blocked");
+    expect(blocked).toHaveTextContent("Not recorded · storage full");
+    fireEvent.click(within(blocked).getByRole("button", { name: "Free up space" }));
+    await act(flushAsync);
+    expect(callsOf("storage_open_free_up")).toHaveLength(1);
+    await emitEvent("pill:visibility", false);
+    expect(screen.queryByTestId("pill-blocked")).toBeNull();
+  });
+});

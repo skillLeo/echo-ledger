@@ -11,6 +11,9 @@ enum class SettingsGoal(val title: Int, val description: Int, val icon: ImageVec
     Transcription(R.string.v2_set_group_transcription, R.string.v2_set_desc_transcription, EchoIcons.Transcribe),
     Live(R.string.v2_set_group_live, R.string.v2_set_desc_live, EchoIcons.Live),
     Privacy(R.string.v2_set_group_privacy, R.string.v2_set_desc_privacy, EchoIcons.Privacy),
+
+    /** Its own row since the owner's ask (as WhatsApp's "Storage and data"): the line under it is the storage now. */
+    Storage(R.string.v2_set_page_storage, R.string.v2_set_desc_storage, EchoIcons.Storage),
     Notifications(R.string.v2_set_group_notifications, R.string.v2_set_desc_notifications, EchoIcons.Bell),
     Appearance(R.string.v2_set_group_appearance, R.string.v2_set_desc_appearance, EchoIcons.Palette),
     Account(R.string.v2_set_group_account, R.string.v2_set_desc_account, EchoIcons.Account),
@@ -30,7 +33,8 @@ object SettingsTree {
         SettingsGoal.Recording to listOf("calls", "mic", "voice"),
         SettingsGoal.Transcription to listOf("language", "words", "key"),
         SettingsGoal.Live to listOf("captions", "games", "videos"),
-        SettingsGoal.Privacy to listOf("privacy", "storage", "lock"),
+        SettingsGoal.Privacy to listOf("privacy", "lock"),
+        SettingsGoal.Storage to listOf("storage"),
         SettingsGoal.Notifications to listOf("notifications"),
         SettingsGoal.Appearance to listOf("appearance"),
         SettingsGoal.Account to listOf("profile", "plan", "account", "devices"),

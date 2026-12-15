@@ -8,12 +8,12 @@
     <string name="v2_lib_move">Move to project</string>
     <!-- UX-21: actions.json's words for file.rename and recording.moveToTrash; "…" where the phone asks first. -->
     <string name="v2_act_rename">Rename…</string>
-    <string name="v2_act_move_to_trash">Move to trash</string>
-    <string name="v2_act_move_to_trash_ask">Move to trash…</string>
+    <string name="v2_act_move_to_trash">Move to Trash</string>
+    <string name="v2_act_move_to_trash_ask">Move to Trash…</string>
     <string name="v2_act_delete_now">Delete immediately…</string>
     <!-- recording.deleteNow's question (actions.json "confirm"), split into the question and why; its button. -->
     <string name="v2_act_delete_now_title">Delete immediately?</string>
-    <string name="v2_act_delete_now_body">It can\'t be brought back from the trash.</string>
+    <string name="v2_act_delete_now_body">It can\'t be brought back from the Trash.</string>
     <string name="v2_act_delete_now_go">Delete immediately</string>
     <string name="v2_act_new_project">New project…</string>
     <string name="v2_lib_export">Share or export</string>
@@ -42,9 +42,9 @@
     <string name="v2_lib_remove">Remove</string>
     <string name="v2_lib_add_label">Add %1$s</string>
     <string name="v2_lib_remove_label">Remove %1$s</string>
-    <string name="v2_lib_delete_title">Move %1$d recordings to trash?</string>
-    <string name="v2_lib_delete_one_title">Move this recording to trash?</string>
-    <string name="v2_lib_delete_body">You can restore them from the trash for %1$s.</string>
+    <string name="v2_lib_delete_title">Move %1$d recordings to Trash?</string>
+    <string name="v2_lib_delete_one_title">Move this recording to Trash?</string>
+    <string name="v2_lib_delete_body">You can restore them from the Trash for %1$s.</string>
     <string name="v2_lib_cancel">Cancel</string>
     <string name="v2_lib_title">Title</string>
     <string name="v2_lib_save">Save</string>
@@ -104,8 +104,8 @@
     <string name="v2_lib_clear_filters">Clear filters</string>
     <string name="v2_lib_n_restored">%1$d restored</string>
     <string name="v2_lib_select_cap">You can select up to %1$d recordings at a time.</string>
-    <string name="v2_lib_n_moved">%1$d recordings moved to trash</string>
-    <string name="v2_lib_one_moved">Recording moved to trash</string>
+    <string name="v2_lib_n_moved">%1$d recordings moved to Trash</string>
+    <string name="v2_lib_one_moved">Recording moved to Trash</string>
     <string name="v2_lib_ready">Ready</string>
     <string name="v2_lib_transcribing">Transcribing</string>
     <string name="v2_lib_needs_you">Needs you</string>

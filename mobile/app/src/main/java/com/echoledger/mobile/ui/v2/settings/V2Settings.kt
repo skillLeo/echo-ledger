@@ -79,7 +79,10 @@ object SettingsSearch {
         if (q.isEmpty()) return emptyList()
         val shown = items().filter { signedIn || it.page != "profile" }.associateBy { it.id }
         val ranked = SettingsIndex.search(q).map { it.item.id }.filter { it in shown }
-        val localized = shown.values.filter { itemTitle(res, it).contains(q, ignoreCase = true) }.map { it.id }
+        // In the screen's language, by a setting's title or its page's ("اسٹوریج" finds Storage's settings).
+        val localized = shown.values.filter {
+            itemTitle(res, it).contains(q, ignoreCase = true) || pageTitle(res, it.page).contains(q, ignoreCase = true)
+        }.map { it.id }
         val words = q.lowercase().split(' ').filter { it.isNotBlank() }
         val extra = SettingsTree.extraItems.filter { it.id in shown }.filter { item ->
             words.all { w -> "${item.title} ${item.keywords}".lowercase().contains(w) }
@@ -300,24 +303,64 @@ fun V2SettingsScreen(
                 }
             )
 
-            "storage" -> StoragePage(
-                load = { vm.storage() },
-                planStorage = settings.plan.limits["storage_bytes"],
-                keepHours = settings.trashKeepHours,
-                highlight = highlight,
-                onBack = back,
-                retention = lastAccount?.retention?.takeIf { settings.serverUrl != null },
-                plan = settings.plan,
-                onRetention = { saved ->
-                    lastAccount = lastAccount?.copy(retention = saved)
-                    // The card's "cleaned up after N days" is the storage's: read it again, the card kept in place meanwhile.
-                    scope.launch {
-                        val storage = vm.storage()
-                        profile = ProfileState.Ready(profileOf(lastAccount, storage, settings.plan))
+            "storage" -> {
+                // STO-C: read again as the page opens; the shell's Free up space and Get more storage.
+                val context = LocalContext.current
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { com.echoledger.mobile.net.StorageWatch.refresh(context) }
                     }
-                },
-                onLocked = { flow = it }
-            )
+                }
+                val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
+                val pending by vm.pending.collectAsState()
+                val held = remember(pending) {
+                    pending.filter { it.state == com.echoledger.mobile.core.StorageRules.HELD }
+                        .let { com.echoledger.mobile.ui.v2.storage.HeldSummary(it.size, it.sumOf { r -> r.plainSize }) }
+                }
+                val actions = com.echoledger.mobile.ui.v2.storage.LocalStorageActions.current
+                // The page says all the banner would, with the same two buttons: no banner over it.
+                androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.components.LocalHeaderBanner provides null) {
+                    StoragePage(
+                        load = { vm.storage() },
+                        planStorage = settings.plan.limits["storage_bytes"],
+                        keepHours = settings.trashKeepHours,
+                        highlight = highlight,
+                        onBack = back,
+                        storage = storage,
+                        held = held,
+                        onFreeUp = actions?.freeUp,
+                        onGetMore = actions?.getMore ?: onUpgrade,
+                        // Change plan: Plan & usage, where the plans are; Back comes back to Storage.
+                        onChangePlan = { follow("plan", null) }.takeIf {
+                            com.echoledger.mobile.ui.v2.storage.canChangePlan(
+                                settings.plan,
+                                settings.serverUrl != null
+                            )
+                        },
+                        loadAddons = {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                (context.applicationContext as com.echoledger.mobile.EchoLedgerApp).graph.api()?.storageAddons()
+                            }
+                        },
+                        // Keep recordings for and What to delete (RET-01), the account's own choice.
+                        retention = lastAccount?.retention?.takeIf { settings.serverUrl != null },
+                        plan = settings.plan,
+                        onRetention = { saved ->
+                            lastAccount = lastAccount?.copy(retention = saved)
+                            // The card's "cleaned up after N days" is the storage's: read it again, the card kept in place meanwhile.
+                            scope.launch {
+                                val fresh = vm.storage()
+                                profile = ProfileState.Ready(profileOf(lastAccount, fresh, settings.plan))
+                                // The Storage row's "kept N days" is the storage answer's: read it again too.
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { com.echoledger.mobile.net.StorageWatch.refresh(context, resume = false) }
+                                }
+                            }
+                        },
+                        onLocked = { flow = it }
+                    )
+                }
+            }
 
             // Help v2 (guides, what's new, contact support) and its phone check; without Help's source, the phone check.
             // In About & help it is one row that opens it.
@@ -338,6 +381,9 @@ fun V2SettingsScreen(
         is SettingsRoute.Group -> when (r.goal) {
             // Setup & health is one page with its own frame (its checks and the capture helper).
             SettingsGoal.Setup -> setupPage(r.highlight, up)
+
+            // Storage is one page, on its own with its bar (no banner over it: it says all the banner would).
+            SettingsGoal.Storage -> page("storage", r.highlight, up)
 
             SettingsGoal.Account -> com.echoledger.mobile.ui.v2.account.AccountAndPlanPage(
                 title = stringResource(r.goal.title),
@@ -467,6 +513,8 @@ fun V2SettingsRoot(
     val res = LocalContext.current.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     val hits = remember(query, res, signedIn) { SettingsSearch.search(res, query, signedIn) }
+    val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
+    val storageLine = com.echoledger.mobile.ui.v2.storage.storageRowLine(res, storage, (profile as? ProfileState.Ready)?.profile)
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(v2Text.settings, onBack = onBack)
         LazyColumn(Modifier.weight(1f)) {
@@ -520,11 +568,18 @@ fun V2SettingsRoot(
             item(key = "groups") {
                 EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
                     SettingsTree.goals.forEach { (goal, _) ->
+                        // Storage's line is the storage now, in the level's colour (its icon stays as the others').
+                        val line = storageLine.takeIf { goal == SettingsGoal.Storage }
                         EchoSettingRow(
                             stringResource(goal.title),
-                            subtitle = stringResource(goal.description),
+                            subtitle = line?.text ?: stringResource(goal.description),
                             icon = goal.icon,
-                            onClick = { onOpenGroup(goal) }
+                            onClick = { onOpenGroup(goal) },
+                            subtitleColor = when (line?.tone) {
+                                com.echoledger.mobile.ui.v2.storage.StorageRowTone.WARNING -> c.warning
+                                com.echoledger.mobile.ui.v2.storage.StorageRowTone.DANGER -> c.danger
+                                else -> null
+                            }
                         )
                     }
                 }

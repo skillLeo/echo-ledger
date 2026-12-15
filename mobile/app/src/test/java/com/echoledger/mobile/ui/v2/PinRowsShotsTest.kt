@@ -143,7 +143,7 @@ class PinRowsShotsTest : ScreenTest() {
     }
 
     /**
-     * A row held half way toward its start (the right edge in English, the left in Urdu): its back offers Move to trash
+     * A row held half way toward its start (the right edge in English, the left in Urdu): its back offers Move to Trash
      * with the bin, in actions.json's words, whole (after-row-swipe-trash-*.png).
      */
     private fun heldTrashSwipe(d: Boolean, l: EchoLanguage) {
@@ -155,7 +155,7 @@ class PinRowsShotsTest : ScreenTest() {
             moveBy(Offset(if (rtl) width * 0.5f else -width * 0.5f, 0f))
         }
         compose.waitForIdle()
-        // Every row has its back; the one held shows the bin, named as actions.json's Move to trash.
+        // Every row has its back; the one held shows the bin, named as actions.json's Move to Trash.
         val row = compose.onNode(hasText("Karachi Cargo", substring = true) and hasClickAction()).fetchSemanticsNode().boundsInRoot
         fun onRow(nodes: List<SemanticsNode>) = nodes.any { it.boundsInRoot.center.y in row.top..row.bottom }
         assertTrue(onRow(compose.onAllNodes(SemanticsMatcher.expectValue(ActionIconKey, EchoIcons.Delete.name)).fetchSemanticsNodes()))

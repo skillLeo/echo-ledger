@@ -89,6 +89,22 @@ class AiExportException(val reason: Reason, val serverWords: String? = null) :
 }
 
 const val HTTPS_ONLY = "The server address must use https://"
+
+/** The header that tells the server this app's version (it keeps the device's app version up to date). */
+const val APP_VERSION_HEADER = "X-App-Version"
+
+/** Adds [APP_VERSION_HEADER] to every request to the server ([base]'s host only, never another host's). */
+internal fun appVersion(base: String): okhttp3.Interceptor {
+    val host = base.toHttpUrlOrNull()?.host
+    return okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        if (host == null || request.url.host != host) {
+            chain.proceed(request)
+        } else {
+            chain.proceed(request.newBuilder().header(APP_VERSION_HEADER, com.echoledger.mobile.BuildConfig.VERSION_NAME).build())
+        }
+    }
+}
 const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minute."
 const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
@@ -122,11 +138,14 @@ class ApiException(
 class ApiClient(baseUrl: String, pins: List<String>, private val token: String?, client: OkHttpClient? = null) {
     private val base = baseUrl.trimEnd('/')
 
-    val http: OkHttpClient = client ?: OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
-        .apply { Pins.pinnerFor(base, pins)?.let { certificatePinner(it) } }
+    val http: OkHttpClient = (
+        client?.newBuilder() ?: OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .apply { Pins.pinnerFor(base, pins)?.let { certificatePinner(it) } }
+        )
+        .addInterceptor(appVersion(base))
         .build()
 
     init {
@@ -1521,6 +1540,53 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     /** `GET /api/storage` (since v1.1): the storage meter. */
     suspend fun storage(): StorageDto = call(request("storage").get().build(), StorageDto.serializer())!!
+
+    /**
+     * `GET /api/v1/storage` (contract 2.0.0-al): the person's storage, level and hours left. Null from an older server
+     * (404 or 405), which has none of it: the app then shows nothing new.
+     */
+    suspend fun storageInfo(): com.echoledger.mobile.data.StorageInfoDto? = try {
+        ownLinks(call(request("v1/storage").get().build(), com.echoledger.mobile.data.StorageAnswer.serializer())!!.data)
+    } catch (e: ApiException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
+    /** `GET /api/v1/storage/addons` (2.0.0-an): the running and upcoming add-ons. Null from an older server. */
+    suspend fun storageAddons(): com.echoledger.mobile.data.StorageAddonsDto? = try {
+        call(request("v1/storage/addons").get().build(), com.echoledger.mobile.data.StorageAddonsAnswer.serializer())!!.data
+    } catch (e: ApiException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
+    /**
+     * `POST /api/v1/storage/free-up` (2.0.0-al): what each choice frees ([preview]), or does it and answers the new
+     * storage. [oldAudioDays] null skips old audio; the server keeps its own size for large imports.
+     */
+    suspend fun freeUp(
+        preview: Boolean,
+        oldAudioDays: Int?,
+        largeImports: Boolean,
+        emptyTrash: Boolean
+    ): com.echoledger.mobile.data.FreeUpDto {
+        val body = jsonBody {
+            put("preview", preview)
+            put("old_audio_days", oldAudioDays)
+            put("large_imports", largeImports)
+            put("empty_trash", emptyTrash)
+        }
+        val done = call(request("v1/storage/free-up").post(body).build(), com.echoledger.mobile.data.FreeUpAnswer.serializer())!!.data
+        return done.copy(storage = done.storage?.let(::ownLinks))
+    }
+
+    /** The storage with its Get more storage page kept only when it is on this server (STO-D); never another site. */
+    private fun ownLinks(info: com.echoledger.mobile.data.StorageInfoDto) =
+        info.copy(getMoreUrl = com.echoledger.mobile.core.StorageRules.getMoreLink(info.getMoreUrl, base))
+
+    /** `POST /api/sessions/{id}/audio/restore` (2.0.0-al): the audio back from the Trash; `409 audio_gone` once erased. */
+    suspend fun restoreAudio(id: String): com.echoledger.mobile.data.AudioRestoreAnswer = call(
+        request("sessions/${segment(id)}/audio/restore").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.AudioRestoreAnswer.serializer()
+    )!!.let { it.copy(storage = it.storage?.let(::ownLinks)) }
 
     /** `GET /api/security` (since v1.1): paired devices and the recent audit log. */
     suspend fun security(): SecurityResponse = call(request("security").get().build(), SecurityResponse.serializer())!!

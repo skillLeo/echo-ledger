@@ -10,4 +10,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "Two forms: the account card's count of recordings (one English form, given to tc() alone) says ریکارڈنگ for 1, where the web's line has the plural only.",
   "Improve":
     "A button here (RTX-01: the quick transcript's Improve, as the phone's بہتر بنائیں), and the recording's step beside Upload (اپ لوڈ کریں) and Transcribe (ٹرانسکرائب کریں); the web's بہتری names its progress step only.",
+  "Storage full":
+    "STO-C: the storage words are the phone's on both apps (اسٹوریج بھر گئی, a title on its own, as the phone's full sheet and the tray's line), where the web says بھر چکی ہے.",
+  "Storage almost full":
+    "STO-C: the phone's words (اسٹوریج تقریباً بھر گئی) on the Record button and the pill, where the web says بھر چکی ہے.",
 };

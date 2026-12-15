@@ -77,13 +77,24 @@ final class NavFrame
     public const SETTINGS_GROUPS = [
         'transcription' => ['Transcription & language', ['language', 'transcription-key']],
         'live' => ['Live & overlays', ['@assist-settings']],
-        'privacy' => ['Privacy & data', ['privacy', 'storage']],
+        'privacy' => ['Privacy & data', ['privacy']],
+        // STO-C: Storage is its own group, as WhatsApp's "Storage and data", with its drive and its live line.
+        'storage' => ['Storage', ['storage']],
         'notifications' => ['Notifications', ['notifications']],
         'appearance' => ['Appearance', ['appearance']],
         'account' => ['Account & plan', ['profile', 'plan', 'security', 'workspace']],
         'setup' => ['Setup & health', self::SETUP_PAGES],
         'shortcuts' => ['Shortcuts', ['shortcuts']],
         'about' => ['About & help', ['help']],
+    ];
+
+    /**
+     * Each group's icon in the panel, the desktop's for the same group (desktop/src/v2/settings/groups.ts): one line
+     * family, as WhatsApp's settings, so the Storage row's drive (STO-C) sits among its own.
+     */
+    public const SETTINGS_ICONS = [
+        'transcription' => 'transcript', 'live' => 'captions', 'privacy' => 'shield', 'storage' => 'hard-drive', 'notifications' => 'bell',
+        'appearance' => 'palette', 'account' => 'user', 'setup' => 'monitor-check', 'shortcuts' => 'keyboard', 'about' => 'help',
     ];
 
     /** The place the page belongs to (null on Home, which the logo opens; Settings for Setup & health's pages too). */
@@ -314,9 +325,10 @@ final class NavFrame
 
     /**
      * Settings' groups the person can open: key, label, where it opens (its first page), its pages, whether you are in
-     * it, and its mark (Setup & health's dot while something needs setting up, as on the rail's Settings).
+     * it, its mark (Setup & health's dot while something needs setting up, as on the rail's Settings) and its icon.
+     * Storage (STO-C) has its live line too, with the line's colour (StorageSettings::line()).
      *
-     * @return list<array{key: string, label: string, url: string, active: bool, mark: bool, pages: list<array{label: string, url: string, active: bool}>}>
+     * @return list<array{key: string, label: string, url: string, active: bool, mark: bool, pages: list<array{label: string, url: string, active: bool}>, icon: string, note: string|null, tone: string|null}>
      */
     public static function settingsGroups(): array
     {
@@ -351,7 +363,9 @@ final class NavFrame
             }
             $active = collect($items)->contains('active', true) || ($key === 'account' && $routes && request()->routeIs(['filament.app.pages.upgrade*', 'filament.app.pages.security', 'filament.app.pages.usage', 'filament.app.pages.workspace']))
                 || ($key === 'about' && $routes && request()->routeIs('filament.app.pages.help'));
-            $groups[] = ['key' => $key, 'label' => __($label), 'url' => $items[0]['url'], 'active' => $active, 'mark' => $key === 'setup' && self::needsSetup(), 'pages' => $items];
+            $storage = $key === 'storage' ? StorageSettings::line($context) : null;
+            $groups[] = ['key' => $key, 'label' => __($label), 'url' => $items[0]['url'], 'active' => $active, 'mark' => $key === 'setup' && self::needsSetup(), 'pages' => $items,
+                'icon' => self::SETTINGS_ICONS[$key], 'note' => $storage['text'] ?? null, 'tone' => $storage['tone'] ?? null];
         }
 
         return $groups;

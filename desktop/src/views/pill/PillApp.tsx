@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
@@ -172,6 +173,9 @@ export default function PillApp() {
   const closing = useRef(false);
   /** A word from the core on the pill for a moment ("Voice note saved"). */
   const [notice, setNotice] = useState<string | null>(null);
+  // A call the core didn't record because the storage is full and the plan keeps nothing here (STO-C): the pill says so
+  // for a few seconds, with Free up space; the core shows and hides the window.
+  const [blocked, setBlocked] = useState(false);
   /** The recording stopped by itself: what was saved (ms), said for a few seconds before the pill closes. */
   const [stopped, setStopped] = useState<number | null>(null);
   const heard = useRef<Heard>(NOT_HEARD);
@@ -188,6 +192,8 @@ export default function PillApp() {
     const id = state.recordingId ?? null;
     const before = heard.current;
     setRec(state);
+    // A recording runs: a call refused for full storage before it is no longer news.
+    if (state.active) setBlocked(false);
     setAnchor((prev) => nextAnchor(prev, state, t));
     setNow(t);
     const show = state.active && !state.hidden;
@@ -251,8 +257,12 @@ export default function PillApp() {
       listenTo("pill:visibility", (show) => {
         setVisible(show);
         if (show) void refresh();
-        else setMenu(false);
+        else {
+          setMenu(false);
+          setBlocked(false);
+        }
       }),
+      listenTo("pill:blocked", () => setBlocked(true)),
       listenTo("pill:notice", (text) => setNotice(text)),
       listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
       // Esc, read by the core while the pill is open (its window never has the keyboard): the menu closes.
@@ -408,11 +418,13 @@ export default function PillApp() {
   // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
   const up = !!opensTo?.up;
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
-  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  // The account's storage while recording (STO-C): urgent or full, quieter than what the recording itself is missing.
+  const storage = shown ? live?.storage ?? null : null;
+  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : storage ? "storage" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
-  useHitRegions([shown, menu, tray, warningWithOpen, concealed]);
+  useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked]);
 
   /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
    * the command once more) and resyncs with the core. */
@@ -563,6 +575,26 @@ export default function PillApp() {
 
   const v2 = !!ui.flags["ui_v2.recording_controls"];
   if (!shown || !live || concealed || flagsFor !== runKey) {
+    if (blocked && !concealed && !live) {
+      const freeUp = () => void api.storageOpenFreeUp().catch(() => undefined);
+      return v2 ? (
+        <div className="pill-root el-root el-embedded">
+          <div className="el-pill-stack">
+            <div className="el-pill el-pill--stopped el-pill--blocked" data-material data-hit role="alert" data-testid="pill-blocked">
+              <span className="el-pill__line" dir="auto">{PILL_NOT_RECORDED}</span>
+              <button type="button" className="el-pill__retry" onClick={freeUp}><span aria-hidden="true">· </span>Free up space</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="pill-root">
+          <div className="rec-pill stopped" data-hit role="alert" data-testid="pill-blocked">
+            <span className="rec-source rec-notice"><span className="rec-label">{PILL_NOT_RECORDED}</span></span>
+            <button type="button" className="rec-text-btn" onClick={freeUp}>Free up space</button>
+          </div>
+        </div>
+      );
+    }
     if (stopped === null || concealed) return <div className="pill-root" />;
     // What was kept of a recording that stopped by itself, for a few seconds; nothing to click.
     return v2 ? (
@@ -600,7 +632,7 @@ export default function PillApp() {
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide, screensAuto: live.screensAuto,
-              assistHidden: !!live.assistCardHidden,
+              assistHidden: !!live.assistCardHidden, storage: live.storage ?? null,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
@@ -738,6 +770,13 @@ export default function PillApp() {
         </div>
       )}
       {tray === "missing" && missingRow}
+      {tray === "storage" && storage && (
+        <div className={`mark-tray ${storage === "full" ? "warn" : "note"}`} data-hit data-testid="pill-storage" role="status">
+          <WarningIcon size={14} />
+          <span className="mark-text">{PILL_STORAGE[storage]}</span>
+          <button type="button" className="rec-text-btn" onClick={() => void api.storageOpenFreeUp().catch(() => undefined)}>Free up space</button>
+        </div>
+      )}
       {tray === "screens" && (
         <div className="mark-tray note" data-hit data-testid="screens-notice" role="status">
           <MonitorIcon size={14} />

@@ -5,17 +5,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Phase 1C B1–B3: 11 kinds, one channel each, their switches, and quiet hours that never hold back a critical alert. */
+/** Phase 1C B1–B3 (and Storage since STO-C): 12 kinds, one channel each, their switches, and quiet hours that never hold back a critical alert. */
 class NotifyCategoryTest {
     @Test
-    fun `eleven kinds with their own channels, and only readiness is critical`() {
-        assertEquals(11, NotifyCategory.entries.size)
-        assertEquals(11, NotifyCategory.entries.map { it.channelId }.toSet().size)
+    fun `twelve kinds with their own channels, and only readiness is critical`() {
+        assertEquals(12, NotifyCategory.entries.size)
+        assertEquals(12, NotifyCategory.entries.map { it.channelId }.toSet().size)
         assertEquals(listOf(NotifyCategory.READINESS), NotifyCategory.entries.filter { it.critical })
         assertEquals(
             listOf(
                 "Recording", "Transcription", "Enhancement", "Uploads", "Call capture & readiness", "Sharing",
-                "Account & security", "Usage & limits", "Live Translate", "App updates", "Other"
+                "Account & security", "Usage & limits", "Storage", "Live Translate", "App updates", "Other"
             ),
             NotifyCategory.entries.map { it.title }
         )
@@ -28,6 +28,7 @@ class NotifyCategoryTest {
         assertEquals(NotifyCategory.UPLOADS, NotifyCategory.forActivity("upload_failed"))
         assertEquals(NotifyCategory.ACCOUNT, NotifyCategory.forActivity("device_paired"))
         assertEquals(NotifyCategory.USAGE, NotifyCategory.forActivity("budget_reached"))
+        assertEquals(NotifyCategory.STORAGE, NotifyCategory.forActivity("storage_alert"))
         assertEquals(NotifyCategory.SHARING, NotifyCategory.forActivity("shared_with_you"))
         assertEquals(NotifyCategory.OTHER, NotifyCategory.forActivity("something_new"))
         assertEquals(NotifyCategory.OTHER, NotifyCategory.forActivity(null))

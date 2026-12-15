@@ -526,7 +526,10 @@ data class LibraryItem(
     @SerialName("expires_at") val expiresAt: String? = null,
     /** Since 2.0.0-am (STO-A): what retention deletes at [expiresAt], "audio" or "all"; null without a date. */
     @SerialName("expires_scope") val expiresScope: String? = null,
-    /** Since 2.0.0-al (STO-A): when retention moved its audio to Trash (the transcript stays); null while it has audio. */
+    /**
+     * Since 2.0.0-al: when its audio went to Trash, by retention (STO-A) or Free up space (STO-C); the transcript stays.
+     * Null while it has audio.
+     */
     @SerialName("audio_deleted_at") val audioDeletedAt: String? = null,
     /** An audio-only recording (2.0.0-j): the plan minutes its transcript would use and the month's minutes left. */
     @SerialName("transcribe_estimate") val transcribeEstimate: TranscribeEstimateDto? = null,

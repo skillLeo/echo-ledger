@@ -102,7 +102,7 @@ impl Category {
             "views_ready" | "views_failed" | "enhancement_ready" | "notes_ready" => Category::Enhancement,
             "upload_failed" => Category::Uploads,
             "device_paired" | "sign_in" | "security" => Category::Account,
-            "budget_warn" | "budget_reached" | "storage_warn" => Category::Usage,
+            "budget_warn" | "budget_reached" | "storage_warn" | "storage_alert" => Category::Usage,
             "shared_with_you" | "share_viewed" => Category::Sharing,
             k if k.starts_with("upgrade_") || k == "plan_ending" || k == "plan_ended" => Category::PlanPayments,
             _ => Category::Other,
@@ -187,6 +187,7 @@ mod tests {
         assert_eq!(Category::of_activity(Some("transcript_ready")), Category::Transcription);
         assert_eq!(Category::of_activity(Some("upload_failed")), Category::Uploads);
         assert_eq!(Category::of_activity(Some("budget_reached")), Category::Usage);
+        assert_eq!(Category::of_activity(Some("storage_alert")), Category::Usage);
         assert_eq!(Category::of_activity(Some("shared_with_you")), Category::Sharing);
         assert_eq!(Category::of_activity(Some("device_paired")), Category::Account);
         assert_eq!(Category::of_activity(Some("upgrade_approved")), Category::PlanPayments);

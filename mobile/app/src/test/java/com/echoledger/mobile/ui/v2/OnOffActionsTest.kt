@@ -248,7 +248,7 @@ class OnOffActionsTest {
             }
         }
         val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
-        for ((toEnd, words, icon) in listOf(Triple(false, "Move to trash", EchoIcons.Delete), Triple(true, "Pin", EchoIcons.Pin))) {
+        for ((toEnd, words, icon) in listOf(Triple(false, "Move to Trash", EchoIcons.Delete), Triple(true, "Pin", EchoIcons.Pin))) {
             side = toEnd
             compose.waitForIdle()
             val way = if (toEnd) 1f else -1f

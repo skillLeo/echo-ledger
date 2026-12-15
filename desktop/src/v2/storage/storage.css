@@ -1,0 +1,88 @@
+/* The account's storage (STO-C): Settings › Storage's block, the banner, Free up space and audio in the Trash. Design
+   values only (tokens.css); each part of the bar takes a label colour of the design system, the free part its border. */
+
+/* ---- Settings › Storage ------------------------------------------------------------------------------------ */
+.el-storage-space {
+  flex-direction: column; align-items: stretch; gap: var(--el-space-8);
+  padding-block: var(--el-space-12);
+}
+.el-storage-space__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); flex-wrap: wrap; }
+.el-storage-space__used { font-variant-numeric: tabular-nums; }
+.el-storage-space--warn .el-storage-space__used { color: var(--el-role-warning-default); }
+.el-storage-space--full .el-storage-space__used { color: var(--el-role-danger-default); }
+.el-storage-loading { list-style: none; }
+
+.el-storage-bar {
+  display: flex; gap: var(--el-space-2);
+  inline-size: 100%; block-size: var(--el-space-8);
+  border-radius: var(--el-radius-full); overflow: hidden;
+  background: var(--el-role-border-default);
+}
+.el-storage-bar__part { display: block; flex-basis: 0; block-size: 100%; min-inline-size: var(--el-space-4); }
+.el-storage-bar__part--free { background: var(--el-role-border-default); min-inline-size: 0; }
+.el-storage-bar__part--audio, .el-storage-dot--audio { background: var(--el-role-accent-default); }
+.el-storage-bar__part--screens, .el-storage-dot--screens { background: var(--el-role-label-teal-dot); }
+.el-storage-bar__part--files, .el-storage-dot--files { background: var(--el-role-label-amber-dot); }
+.el-storage-bar__part--trash, .el-storage-dot--trash { background: var(--el-role-label-grey-dot); }
+
+.el-storage-legend__title { margin: 0; font-weight: inherit; }
+.el-storage-legend {
+  display: flex; flex-wrap: wrap; gap: var(--el-space-4) var(--el-space-20);
+  margin: 0; padding: 0; list-style: none;
+  font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line);
+}
+.el-storage-legend__item { display: inline-flex; align-items: center; gap: var(--el-space-8); }
+.el-storage-legend__size { font-variant-numeric: tabular-nums; }
+.el-storage-dot { display: inline-block; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); flex: none; }
+
+.el-storage-space__lines { display: flex; flex-direction: column; gap: var(--el-space-2); margin: 0; }
+.el-storage-space__percent { font-weight: var(--el-text-body-strong-weight); }
+/* A part's action (Get more storage, Free up space) on a row of its own, at the row's start. */
+.el-storage-actions { justify-content: flex-start; }
+
+.el-storage-note { align-items: center; }
+.el-storage-note__text { white-space: normal; }
+
+/* ---- The banner ---------------------------------------------------------------------------------------------- */
+/* The banner is its own container: wide, the icon, the words, the actions and ✕ sit in one row; narrow (a small window,
+   long Urdu), the actions go under the words and ✕ stays at the top's end. The words always wrap and the banner grows
+   with them, so no line is ever cut or hidden under a button (scripts/storagePages.mjs checks it at every width). */
+.el-storage-banner { display: block; container-type: inline-size; flex: none; }
+.el-storage-banner__body {
+  display: grid; align-items: center; column-gap: var(--el-space-12); row-gap: var(--el-space-8);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon text actions close";
+}
+.el-storage-banner__icon { grid-area: icon; display: inline-flex; }
+.el-storage-banner__text { grid-area: text; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
+.el-storage-banner__actions { grid-area: actions; }
+.el-storage-banner__close { grid-area: close; }
+@container (max-width: 720px) {
+  .el-storage-banner__body { grid-template-areas: "icon text close" ". actions actions"; align-items: start; }
+  .el-storage-banner__actions { justify-self: start; }
+}
+.el-banner--warning .el-storage-banner__icon { color: var(--el-role-warning-default); }
+.el-banner--danger .el-storage-banner__icon { color: var(--el-role-danger-default); }
+
+/* ---- Free up space --------------------------------------------------------------------------------------------- */
+.el-freeup { display: flex; flex-direction: column; gap: var(--el-space-12); min-block-size: calc(var(--el-space-64) * 2); }
+.el-freeup__choices { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-component-card-radius); }
+.el-freeup__choice { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); }
+.el-freeup__choice + .el-freeup__choice { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-freeup__choice .el-check-row { display: flex; }
+.el-freeup__days { display: flex; align-items: center; gap: var(--el-space-8); padding-inline-start: calc(var(--el-space-24) + var(--el-space-4)); }
+.el-freeup__days .el-select { min-inline-size: calc(var(--el-space-64) * 2); }
+.el-freeup__later { margin: 0; }
+
+/* ---- Audio in the Trash ---------------------------------------------------------------------------------------- */
+.el-audio-trash {
+  display: flex; align-items: center; gap: var(--el-space-12); flex-wrap: wrap;
+  padding: var(--el-space-12) var(--el-space-16);
+  border-radius: var(--el-component-card-radius);
+  background: var(--el-role-bg-subtle);
+}
+.el-audio-trash__icon { color: var(--el-role-text-secondary); display: inline-flex; }
+.el-audio-trash__text { flex: 1 1 calc(var(--el-space-64) * 4); }
+
+/* ---- A recording kept on this computer (the Library) ---------------------------------------------------------- */
+.el-held-note { display: block; color: var(--el-role-warning-default); }

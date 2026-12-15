@@ -62,6 +62,7 @@ use App\Http\Middleware\EnsureCanRecord;
 use App\Http\Middleware\EnsureLiveAssist;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\EnsurePlatformAvailable;
+use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
 use Illuminate\Support\Facades\Route;
@@ -103,8 +104,9 @@ Route::get('recordings/{recording}/audio', [RecordingController::class, 'audio']
 Route::get('avatars/{user}/{version}', [AvatarController::class, 'show'])
     ->middleware('throttle:device')->whereNumber(['user', 'version'])->name('api.avatars.show');
 
-// Since v1.6 a suspended account's devices are refused on every call (403 account_suspended).
-Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, EnsurePlatformAvailable::class])->group(function (): void {
+// Since v1.6 a suspended account's devices are refused on every call (403 account_suspended). Since 2.0.0-ao the app's
+// X-App-Version header keeps the device's app version current before the version checks run.
+Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class])->group(function (): void {
     // Every authenticated route except the upload routes counts against the general per-device limit.
     Route::middleware('throttle:device')->group(function (): void {
         Route::post('devices/rotate-token', [DeviceController::class, 'rotateToken'])->name('api.devices.rotate');

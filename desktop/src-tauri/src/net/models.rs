@@ -88,7 +88,7 @@ pub struct ServerConfig {
     /// The design switch (contract 2.0.0-g), as sent: `ui_flags::UiDesign::read` makes it safe.
     #[serde(default)]
     pub ui_design: Option<serde_json::Value>,
-    /// `{"keep_hours": 48}` (contract 2.0.0-b): how long a deleted recording can be restored; read with
+    /// `{"keep_hours": 168}` (contract 2.0.0-b): how long a deleted recording can be restored; read with
     /// [`ServerConfig::trash_keep_hours`].
     #[serde(default)]
     pub trash: Option<serde_json::Value>,
@@ -168,8 +168,9 @@ pub struct CallRule {
     pub updated_at: Option<String>,
 }
 
-/// How long a deleted recording can be restored when the server does not say (contract 2.0.0-b).
-pub const TRASH_KEEP_HOURS: u64 = 48;
+/// How long a deleted recording can be restored when the server does not say (contract 2.0.0-b): the server's own
+/// default, `trash.keep_hours` 168 (7 days since RET-01).
+pub const TRASH_KEEP_HOURS: u64 = 168;
 
 impl ServerConfig {
     /// The interface flags of this config (contract 2.0.0-a).
@@ -177,7 +178,7 @@ impl ServerConfig {
         crate::ui_flags::UiFlags::read(self.ui_flags.as_ref(), self.ui_classic).with_design(self.ui_design.as_ref())
     }
 
-    /// How many hours a deleted recording can be restored (contract 2.0.0-b): 48 when the server is older or sends no
+    /// How many hours a deleted recording can be restored (contract 2.0.0-b): 168 when the server is older or sends no
     /// usable whole number.
     pub fn trash_keep_hours(&self) -> u64 {
         self.trash.as_ref().and_then(|t| t.get("keep_hours")).and_then(serde_json::Value::as_u64).filter(|h| *h > 0).unwrap_or(TRASH_KEEP_HOURS)

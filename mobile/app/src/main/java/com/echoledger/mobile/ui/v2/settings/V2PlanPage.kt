@@ -76,7 +76,7 @@ private const val DAYS_IN_YEAR = 365L
 fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): String {
     fun number(v: Long) = "%,d".format(Locale.ENGLISH, v)
     fun value(v: Long): String = when (key) {
-        "storage_bytes" -> PlanFormat.fileSize(v)
+        "storage_bytes" -> com.echoledger.mobile.core.StorageRules.size(v)
         "monthly_minutes" -> res.getString(R.string.v2_pl_min, number(v))
         "retention_days" -> planKept(res, v)
         "max_file_minutes" -> planHours(res, v)
@@ -526,7 +526,10 @@ private fun EveryFeature(plan: PlanState, onClose: () -> Unit, onLocked: (PlanSt
     val c = EchoV2.colors
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(c.bgCanvas)) {
-            EchoTopBar(stringResource(R.string.v2_pl_every_feature_title), onBack = onClose)
+            // A full-screen dialog over the page: the page's banner stays on the page.
+            androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.components.LocalHeaderBanner provides null) {
+                EchoTopBar(stringResource(R.string.v2_pl_every_feature_title), onBack = onClose)
+            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val included = stringResource(R.string.v2_pl_feature_included)
                 plan.allFeatures.forEach { (key, feature) ->

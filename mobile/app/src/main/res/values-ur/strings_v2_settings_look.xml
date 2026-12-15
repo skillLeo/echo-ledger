@@ -4,7 +4,8 @@
     <string name="v2_set_desc_recording">کالز، مائیکروفون اور وائس نوٹس</string>
     <string name="v2_set_desc_transcription">زبان، الفاظ اور آپ کی اپنی کی</string>
     <string name="v2_set_desc_live">اسکرین پر کیپشنز، گیمز اور ویڈیوز</string>
-    <string name="v2_set_desc_privacy">ایپ لاک، شیئرنگ اور اسٹوریج</string>
+    <string name="v2_set_desc_privacy">ایپ لاک اور شیئرنگ</string>
+    <string name="v2_set_desc_storage">استعمال شدہ جگہ اور اسے خالی کرنا</string>
     <string name="v2_set_desc_notifications">کیا اطلاع دے، اور خاموش اوقات</string>
     <string name="v2_set_desc_appearance">تھیم، رنگ، فونٹ، متن کا سائز اور زبان</string>
     <string name="v2_set_desc_account">آپ کی پروفائل، پلان، سائن اِن اور سکیورٹی، اور ڈیوائسز</string>

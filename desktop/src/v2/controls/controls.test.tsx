@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resetLanguageForTests } from "../../i18n";
+import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AfterCallState, PendingItem, RecordingState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -665,6 +669,35 @@ describe("the windows with the flags", () => {
   });
 });
 
+describe("the new after-call card in the main window's language (STO-C)", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetLanguageForTests();
+  });
+
+  it("speaks Urdu right to left: the card, its confirmation and its buttons", async () => {
+    resetLanguageForTests(JSON.parse(readFileSync(join(__dirname, "../../i18n/ur.json"), "utf8")) as Record<string, string>);
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    respond("ui_flags", { ui_flags: { "ui_v2.after_call": true } });
+    respond("after_call_state", { ask: ITEM, hint: false, held: [], done: null, group: null });
+    respond("set_hit_regions", null);
+    respond("window_ready", null);
+    render(<ReviewApp />);
+    await act(flushAsync);
+    await act(flushAsync);
+    const card = await screen.findByTestId("after-call-card");
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    expect(card).not.toHaveAttribute("lang", "en");
+    expect(within(card).getByRole("button", { name: "ٹرانسکرائب کریں" })).toBeInTheDocument();
+    expect(card.querySelector(".el-aftercall__name")!.getAttribute("title")).not.toMatch(/Rename/);
+    await act(() => emitEvent("aftercall:state", { ask: null, hint: false, held: [], done: { kind: "audio", id: "p1", title: null, callerName: "Omar", sourceApp: "zoom", mode: "call", durationMs: 1000, until: new Date(Date.now() + 8000).toISOString(), offerAlways: null }, group: null }));
+    await act(flushAsync);
+    const done = screen.getByTestId("call-done");
+    expect(done).not.toHaveAttribute("lang", "en");
+    expect(done).toHaveTextContent("آڈیو محفوظ ہو گئی");
+  });
+});
+
 describe("flags reach the overlay windows on their next show", () => {
   const REC_ON: RecordingState = {
     active: true, paused: false, elapsedMs: 10_000, sourceApp: "zoom", mode: "call", captions: false, levels: [0, 0],
@@ -710,5 +743,17 @@ describe("flags reach the overlay windows on their next show", () => {
     await act(flushAsync);
     expect(screen.queryByTestId("after-call-card")).toBeNull();
     expect(document.querySelector(".review-root .call-card")!.textContent).toMatch(/Omar Farooq/);
+  });
+});
+
+describe("the account's storage on the pill (STO-C)", () => {
+  it("says Storage almost full or Storage full beside the call while recording", () => {
+    const { rerender } = render(<RecordingPill model={{ ...MODEL, storage: "urgent" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage almost full");
+    expect(screen.getByText("Omar")).toBeInTheDocument();
+    rerender(<RecordingPill model={{ ...MODEL, storage: "full" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage full");
+    rerender(<RecordingPill model={{ ...MODEL, storage: null }} actions={actions()} />);
+    expect(screen.queryByTestId("pill-storage")).toBeNull();
   });
 });
