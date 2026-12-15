@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Mail\RetentionWarningMail;
+use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
+use App\Services\AuditLog;
 use App\Services\ChunkedUploadService;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Retention\RetentionChoice;
@@ -557,6 +559,38 @@ describe('data safety', function () {
 
         Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'Retention moved recordings to Trash'
             && $context['recordings'] === 1 && $context['ids'] === [$old->id] && ! str_contains(json_encode($context), 'Secret'))->once();
+    });
+
+    it('leaves a record staff can read in the activity log for every run, dry or real: counts and capped ids, no content', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $first = oldRecording($this, 8, ['title' => 'Secret title']);
+        $second = oldRecording($this, 9);
+        RetentionPolicy::$auditIds = 1;
+        try {
+            // The 03:00 dry run (the default): nothing moves, and the record says what would have.
+            app('auth')->forgetGuards();
+            Artisan::call('recordings:retention');
+            $dry = AuditEvent::query()->where('event', 'retention_run')->sole();
+            expect($dry->actor)->toBe('system')->and($dry->user_id)->toBeNull()
+                ->and($dry->meta)->toMatchArray(['dry_run' => true, 'recordings' => 2, 'audio_only' => 2, 'everything' => 0, 'people' => 1, 'ids_left_out' => 1])
+                ->and($dry->meta['ids'])->toHaveCount(1)
+                ->and([$first->id, $second->id])->toContain($dry->meta['ids'][0])
+                ->and($dry->summary)->toContain('dry run')
+                ->and(json_encode($dry->toArray()))->not->toContain('Secret');
+
+            runRetention($this);
+            $real = AuditEvent::query()->where('event', 'retention_run')->latest('id')->first();
+            expect($real->id)->not->toBe($dry->id)
+                ->and($real->meta)->toMatchArray(['dry_run' => false, 'recordings' => 2, 'ids_left_out' => 1])
+                ->and($real->summary)->not->toContain('dry run');
+
+            // A run with nothing to move leaves its record too.
+            runRetention($this);
+            expect(AuditEvent::query()->where('event', 'retention_run')->latest('id')->first()->meta)->toMatchArray(['recordings' => 0, 'ids' => []])
+                ->and(AuditLog::label('retention_run'))->toBe('Retention run');
+        } finally {
+            RetentionPolicy::$auditIds = 200;
+        }
     });
 
     it('reads the dry run setting when it is not told, and --dry-run moves nothing even with the setting off', function () {

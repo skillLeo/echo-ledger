@@ -902,6 +902,9 @@ The run (`recordings:retention`, daily at 03:00 PKT, 500 at a time; stopped part
   teammate it was sent to).
 - Until an admin turns off Admin › Settings › Storage › Retention dry run (on by default), the run only logs how many
   recordings it would move and their ids (never their content), moves nothing and warns nobody.
+- Every run, dry or real, leaves a record in Admin › Activity log (`retention_run`, by the system): how many
+  recordings it moved or would move, by scope and people, and the first 200 of their ids (the rest counted), never
+  their content. So the dry run can be read without changing the server's log level.
 - Projects: `keep_forever` on every project object; `PATCH /api/clients/{id}` `{"keep_forever": true | false}` for the
   project's maker, like its other fields.
 
