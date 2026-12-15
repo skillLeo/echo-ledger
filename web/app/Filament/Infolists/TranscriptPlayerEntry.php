@@ -113,7 +113,7 @@ class TranscriptPlayerEntry extends Entry
             'views_locked' => $final !== null && ! TranscriptViews::entitled($final),
             'duration_ms' => max(1, (int) ($record->duration_ms ?? 0), ...array_map(fn (array $s): int => $s['end_ms'], $segments ?: [['end_ms' => 0]])),
             // The waveform is drawn from the audio itself only when the file is small enough to fetch twice.
-            'audio_bytes' => $primary?->isReady() ? (int) ($primary->stored_size_bytes ?? $primary->declared_size_bytes) : null,
+            'audio_bytes' => $primary?->isReady() ? (int) ($primary->stored_size_bytes ?: $primary->declared_size_bytes) : null,
             // Suggested fixes (P5) still open on the shown final transcript: marked on their words, never applied alone.
             'suggestions' => $shown !== null && $shown === $final ? self::openSuggestions($final) : [],
             'client' => $record->client?->name,

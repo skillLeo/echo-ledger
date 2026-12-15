@@ -260,6 +260,18 @@ describe('saving a copy', function () {
         expect(unscoped(fn () => CaptureSession::query()->where('workspace_id', $this->omar->current_workspace_id)->count()))->toBe(0)
             ->and(SentItem::query()->sole()->saved_at)->toBeNull();
     });
+
+    it('counts a duplicate\'s audio at its real size: the copy stores a file of its own (STO-E)', function () {
+        $this->omarDevice->forceFill(['app_version' => '2.2.0'])->save();
+        // The sent recording reads its maker's earlier copy of the same file, so it counts 0 bytes for its maker.
+        unscoped(fn () => Recording::query()->where('capture_session_id', $this->call->id)->update(['stored_size_bytes' => 0]));
+        $this->postJson("/api/sessions/{$this->call->id}/send", ['to' => ['omar@example.com']])->assertCreated();
+        $item = received($this)[0];
+        $small = Plan::query()->create(['key' => 'tiny', 'name' => 'Tiny', 'storage_bytes' => 10]);
+        Workspace::query()->whereKey($this->omar->current_workspace_id)->update(['plan_id' => $small->id]);
+
+        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertStatus(507)->assertJsonPath('code', 'storage_full');
+    });
 });
 
 describe('saving again', function () {
