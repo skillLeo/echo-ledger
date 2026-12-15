@@ -2,7 +2,7 @@
   "$description": "UX-21 (PLAN_V2_1_POLISH 3b): every command once, for every menu (the Mac menu bar, right-click menus, a row's ⋯, Record's menu, the avatar's menu, ⌘K, the menu-bar and tray menu, the Dock menu, the Windows Jump List). Labels are in sentence case; the Mac's Title Case is made from them (registry.ts, with the words in titleCase). '…' means the command asks for more before it acts. appliesTo: what it works on (none, one, many, oneOrMany). when: the states it needs (registry.ts CONDITIONS); greyed in the menu bar, left out of right-click menus. native: a Tauri predefined menu item (macOS draws and runs it). state: a label or a tick that follows the app (on: the label while the state is on, onIcon its glyph then, slashed, so an on/off action shows what a press does (PIN-01); check: ticked while on). Android uses the same ids and labels.",
   "titleCase": {
     "lower": ["a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "via", "with"],
-    "keep": ["EchoLedger", "Live Assist", "Live Translate", "Urdu", "Roman Urdu", "PDF", "WhatsApp"]
+    "keep": ["EchoLedger", "Live Assist", "Live Translate", "Urdu", "Roman Urdu", "PDF", "WhatsApp", "Trash"]
   },
   "actions": [
     { "id": "app.about", "label": "About EchoLedger", "menu": "EchoLedger", "native": "about" },
@@ -101,8 +101,8 @@
     { "id": "recording.copyTranscript", "label": "Copy transcript", "menu": "Recording", "icon": "CopyIcon", "appliesTo": "one", "mac": "⌥⌘C", "win": "Ctrl+Shift+C", "when": ["hasTranscript"] },
     { "id": "recording.saveAudioOnly", "label": "Save audio only", "appliesTo": "oneOrMany" },
     { "id": "recording.select", "label": "Select", "icon": "SelectIcon", "appliesTo": "one" },
-    { "id": "recording.moveToTrash", "label": "Move to trash", "menu": "Recording", "icon": "TrashIcon", "appliesTo": "oneOrMany", "mac": "⌘⌫", "win": "Delete", "when": ["notTyping"], "destructive": true },
-    { "id": "recording.deleteNow", "label": "Delete immediately…", "menu": "Recording", "appliesTo": "oneOrMany", "mac": "⌥⌘⌫", "win": "Shift+Delete", "when": ["notTyping"], "destructive": true, "confirm": "Delete immediately? It can't be brought back from the trash." },
+    { "id": "recording.moveToTrash", "label": "Move to Trash", "menu": "Recording", "icon": "TrashIcon", "appliesTo": "oneOrMany", "mac": "⌘⌫", "win": "Delete", "when": ["notTyping"], "destructive": true },
+    { "id": "recording.deleteNow", "label": "Delete immediately…", "menu": "Recording", "appliesTo": "oneOrMany", "mac": "⌥⌘⌫", "win": "Shift+Delete", "when": ["notTyping"], "destructive": true, "confirm": "Delete immediately? It can't be brought back from the Trash." },
     { "id": "recording.exportAs", "label": "Export", "icon": "DownloadIcon", "appliesTo": "oneOrMany", "submenu": true },
     { "id": "recording.exportForAi", "label": "For AI, with screens", "icon": "DownloadIcon", "appliesTo": "one", "submenu": true, "when": ["hasTranscript"] },
     { "id": "label.new", "label": "New label…", "icon": "PlusIcon", "appliesTo": "oneOrMany" },
@@ -118,7 +118,7 @@
     { "id": "label.showRecordings", "label": "Show recordings", "icon": "LabelIcon" },
     { "id": "label.colour", "label": "Colour", "submenu": true },
     { "id": "label.delete", "label": "Delete label…", "icon": "TrashIcon", "destructive": true, "confirm": "Delete this label? Its recordings stay; only the label goes." },
-    { "id": "trash.empty", "label": "Empty trash…", "icon": "TrashIcon", "destructive": true, "confirm": "Empty the trash? Its recordings can't be brought back." },
+    { "id": "trash.empty", "label": "Empty Trash…", "icon": "TrashIcon", "destructive": true, "confirm": "Empty the Trash? Its recordings can't be brought back." },
     { "id": "trash.restore", "label": "Restore", "icon": "RefreshIcon", "appliesTo": "oneOrMany" },
 
     { "id": "player.playFromHere", "label": "Play from here", "icon": "PlayIcon", "when": ["hasAudio"] },
