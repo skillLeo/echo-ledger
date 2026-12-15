@@ -58,11 +58,13 @@ export function nextLine(e: Entitlements | null | undefined): string | null {
   return t("Your plan moves to :plan on :date.", { plan: next.name || nameOf(e, next.key), date: sentenceDate(next.starts_at) });
 }
 
-/** The same change said where nothing more can be asked, with how to choose another plan (the web's words); without
- * its day, `fallback` (the server's sentence). */
+/** The same change said where nothing more can be asked, with how to choose another plan on this app's Plan & usage
+ * page (the phone's words; the web's own page is Plan & billing); without its day, the same words without it; without a
+ * plan to name, `fallback` (the server's sentence). */
 export function waitingLine(plan: string, startsAt: string | null, fallback: string | null = null): string | null {
-  if (!startsAt) return fallback;
-  return t("Your plan moves to :plan on :date. To choose another plan, cancel that change on Plan & billing first.", { plan, date: sentenceDate(startsAt) });
+  if (!plan) return fallback;
+  if (!startsAt) return t("Your plan moves to :plan. To choose another plan, cancel that change on Plan & usage first.", { plan });
+  return t("Your plan moves to :plan on :date. To choose another plan, cancel that change on Plan & usage first.", { plan, date: sentenceDate(startsAt) });
 }
 
 /** The ask button: "Move to Free" when there is nothing to pay, else "Request Pro" (the web's words). */

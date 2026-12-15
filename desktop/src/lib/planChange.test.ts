@@ -135,9 +135,12 @@ describe("what a lower plan changes", () => {
   it("the refusals in the window's words", () => {
     expect(refusalLine({ result: "not_allowed", message: "x" }, onBusiness())).toBe("Only the owner or an admin can change this workspace's plan.");
     expect(refusalLine({ result: "waiting", plan: "pro", starts_at: FEB, message: "x" }, onBusiness()))
-      .toBe("Your plan moves to Pro on 1 February 2027. To choose another plan, cancel that change on Plan & billing first.");
-    // Without a day, the server's own sentence.
-    expect(refusalLine({ result: "waiting", plan: "pro", starts_at: null, message: "Server words" }, onBusiness())).toBe("Server words");
+      .toBe("Your plan moves to Pro on 1 February 2027. To choose another plan, cancel that change on Plan & usage first.");
+    // Without a day, the same words without it (the phone's); they name this app's page, never the web's Plan & billing.
+    expect(refusalLine({ result: "waiting", plan: "pro", starts_at: null, message: "Server words" }, onBusiness()))
+      .toBe("Your plan moves to Pro. To choose another plan, cancel that change on Plan & usage first.");
+    // Without a plan to name, the server's own sentence.
+    expect(refusalLine({ result: "waiting", plan: null, starts_at: null, message: "Server words" }, onBusiness())).toBe("Server words");
     expect(refusalLine({ result: "needs_confirm", message: "x", retention_days: null }, onBusiness())).toBe("Tick the box to say you have read what happens to older recordings.");
   });
 
@@ -153,6 +156,12 @@ describe("what a lower plan changes", () => {
     expect(rows.find((r) => r.id === "seats")?.sub).toBe("سب لوگ رہیں گے۔ کوئی نیا شامل نہیں ہو سکے گا۔");
     expect(plain(askLabel(lowerPreview({ payment: false }), "Free"))).toBe("Free پر جائیں");
     expect(refusalLine({ result: "not_allowed", message: "x" }, onBusiness())).toBe("اس ورک اسپیس کا پلان صرف مالک یا ایڈمن تبدیل کر سکتا ہے۔");
+    // A change waiting names this app's page, پلان اور استعمال (Plan & usage), with or without its day.
+    const waiting = plain(refusalLine({ result: "waiting", plan: "pro", starts_at: FEB, message: "x" }, onBusiness()));
+    expect(waiting).toContain("کوئی اور پلان چننے کے لیے پہلے پلان اور استعمال میں وہ تبدیلی منسوخ کریں۔");
+    expect(waiting).not.toContain("بلنگ");
+    expect(plain(refusalLine({ result: "waiting", plan: "pro", starts_at: null, message: "x" }, onBusiness())))
+      .toBe("آپ کا پلان Pro ہو جائے گا۔ کوئی اور پلان چننے کے لیے پہلے پلان اور استعمال میں وہ تبدیلی منسوخ کریں۔");
   });
 });
 

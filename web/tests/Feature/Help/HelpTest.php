@@ -43,6 +43,22 @@ it('serves the user guide as docs/USER_GUIDE.md has it (only web/ is deployed: t
     expect(file_get_contents(resource_path(Guides::PATH)))->toBe(file_get_contents(base_path('../docs/USER_GUIDE.md')));
 });
 
+it('tells how to change plan on the computer, higher or lower, in English and in the app\'s Urdu words', function () {
+    $section = collect(app(Guides::class)->all())->first(fn (array $s): bool => str_starts_with($s['title'], 'Plans, paid features'));
+
+    expect($section)->not->toBeNull()
+        ->and($section['markdown'])->toContain('**Settings → Storage → Change plan**')
+        ->toContain('**Higher plans** and **Lower plans**')
+        ->toContain('Nothing is deleted')
+        ->toContain('**Move to Free**')
+        ->toContain('**Cancel this change** on **Plan & usage**')
+        ->toContain('owner or an admin')
+        ->toContain('**ترتیبات → اسٹوریج → پلان تبدیل کریں**')
+        ->toContain('**یہ تبدیلی منسوخ کریں**')
+        ->toContain('**Free پر جائیں**')
+        ->toContain('ورک اسپیس کا مالک یا ایڈمن');
+});
+
 describe('the device API', function () {
     it('lists the guide\'s sections, finds them by their words (the title first) and opens one', function () {
         $api = $this->api(Fx::token(Fx::device()));

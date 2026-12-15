@@ -176,7 +176,7 @@ describe("Change plan", () => {
     expect(ask).toBeDisabled();
     fireEvent.click(box);
     fireEvent.click(ask);
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & billing first."));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & usage first."));
     expect(callsOf("plan_change_request")).toEqual([{ plan: "pro", confirmRetention: false }, { plan: "pro", confirmRetention: true }]);
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
@@ -194,7 +194,15 @@ describe("Change plan", () => {
     respondWith("plan_change_preview", ({ plan }) => preview(String(plan), { waiting: { key: "free", name: "Free", starts_at: FEB, until: null } }));
     show(onBusiness(), "pro");
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-    await waitFor(() => expect(dialog).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & billing first."));
+    await waitFor(() => expect(dialog).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & usage first."));
+    expect(within(dialog).queryByRole("button", { name: "Request Pro" })).toBeNull();
+  });
+
+  it("a change waiting without its day is still said, naming Plan & usage, and nothing more can be asked", async () => {
+    respondWith("plan_change_preview", ({ plan }) => preview(String(plan), { waiting: { key: "free", name: "Free", starts_at: null, until: null } }));
+    show(onBusiness(), "pro");
+    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+    await waitFor(() => expect(dialog).toHaveTextContent("Your plan moves to Free. To choose another plan, cancel that change on Plan & usage first."));
     expect(within(dialog).queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
 

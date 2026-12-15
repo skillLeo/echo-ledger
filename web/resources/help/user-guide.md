@@ -975,6 +975,17 @@ If you paid for it, write to us and we refund it.
 
 - **Account → Plan & usage** (also in the menu under your initials, top right) shows your plan, what you used of each limit (devices, storage, uploads,
   minutes) and your latest upgrade request.
+- **Change plan, higher or lower** (since 2.2.0): **Settings → Storage → Change plan**, or **Account & plan…** (the
+  EchoLedger menu on a Mac, **Ctrl+K** on Windows), lists **Higher plans** and **Lower plans**. A lower plan shows
+  **What changes** before you choose it. Nothing is deleted: recordings over the new plan's storage wait on your
+  computer until you free up space or get more storage. **Free** needs no payment: press **Move to Free**. While a
+  change waits to start, **Cancel this change** on **Plan & usage** cancels it. Only the workspace's owner or an admin
+  can change the plan. Every step is in section 14, "Change plan: higher or lower".
+- **In Urdu** the app says the same: **ترتیبات → اسٹوریج → پلان تبدیل کریں**، یا **اکاؤنٹ اور پلان…** میں **بڑے پلان**
+  اور **چھوٹے پلان** نظر آتے ہیں۔ چھوٹا پلان چننے سے پہلے **کیا بدلے گا** دکھاتا ہے۔ کچھ حذف نہیں ہوتا: نئے پلان کی
+  اسٹوریج سے زیادہ ریکارڈنگز آپ کے کمپیوٹر پر انتظار کرتی ہیں جب تک آپ جگہ خالی نہ کریں یا مزید اسٹوریج نہ لیں۔
+  **Free** پلان کے لیے کوئی ادائیگی نہیں: **Free پر جائیں** دبائیں۔ جو تبدیلی شروع ہونے کے انتظار میں ہو، اسے **پلان اور
+  استعمال** میں **یہ تبدیلی منسوخ کریں** سے منسوخ کریں۔ پلان صرف ورک اسپیس کا مالک یا ایڈمن تبدیل کر سکتا ہے۔
 - A feature your plan does not include shows one badge, like **PRO ✦** or **BUSINESS ✦**, with a small lock: on
   Record (Live Translate), on a transcript (Roman Urdu, English and Urdu views), in Settings (Screen moments), on a
   project's Notes, and in Plan & usage. Click it to see what the feature does and the plans side by side. **Request
