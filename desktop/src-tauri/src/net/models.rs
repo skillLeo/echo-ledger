@@ -1132,6 +1132,21 @@ pub struct EntitlementPlan {
     pub expires_at: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub trial_minutes_left: Option<f64>,
+    /// Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none.
+    #[serde(default, deserialize_with = "lenient")]
+    pub next: Option<NextPlan>,
+}
+
+/// A plan change waiting to start (`plan.next`, and `waiting` in the plan-change preview; since 2.0.0-ap).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NextPlan {
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub starts_at: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub until: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1328,6 +1343,12 @@ pub struct UpgradeRequest {
     pub payment: Option<PaymentState>,
     #[serde(default, deserialize_with = "lenient_list")]
     pub timeline: Vec<TimelineStep>,
+    /// Since 2.0.0-ap: `higher` or `lower` as it was when asked (none for storage and older requests), and when the
+    /// approved plan starts (a lower plan: when the paid one ends; none until approved).
+    #[serde(default, deserialize_with = "lenient")]
+    pub change: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub starts_at: Option<String>,
 }
 
 /// How a request is paid for and where it stands (since v1.7, `payment` of the request).
@@ -1490,6 +1511,145 @@ pub struct OfferedPlan {
     /// Each limit's number, `null` for no limit; anything else is left out.
     #[serde(default, deserialize_with = "limit_numbers")]
     pub limits: std::collections::BTreeMap<String, Option<f64>>,
+    /// Since 2.0.0-ap: `current`, `higher` or `lower` against the plan in use; none from an older server (or any other
+    /// word), where the window ranks the plans itself.
+    #[serde(default, deserialize_with = "plan_change_word")]
+    pub change: Option<String>,
+}
+
+/// `current`, `higher` or `lower`; anything else is none.
+fn plan_change_word<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|v| v.as_str().map(str::to_string)).filter(|w| matches!(w.as_str(), "current" | "higher" | "lower")))
+}
+
+/// `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to a plan would do, before anything is asked. Each part
+/// is read on its own; a missing or malformed one is none (the window then leaves its row out).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlanChangePreview {
+    #[serde(default, deserialize_with = "lenient")]
+    pub plan: Option<OfferedPlan>,
+    #[serde(default, deserialize_with = "plan_change_word")]
+    pub change: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub current: Option<PlanChangeCurrent>,
+    /// false: this person may not ask for any change (`403 not_allowed`).
+    #[serde(default, deserialize_with = "lenient")]
+    pub allowed: Option<bool>,
+    /// false: nothing to pay, approved at once (a lower plan that costs nothing).
+    #[serde(default, deserialize_with = "lenient")]
+    pub payment: Option<bool>,
+    /// true: asking needs `confirm_retention` (recordings kept for fewer days).
+    #[serde(default, deserialize_with = "lenient")]
+    pub needs_confirm: Option<bool>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub starts_at: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub waiting: Option<NextPlan>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub storage: Option<PlanChangeStorage>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub monthly_minutes: Option<PlanChangeCount>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub devices: Option<PlanChangeCount>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub seats: Option<PlanChangeCount>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub retention_days: Option<PlanChangeKeeping>,
+    #[serde(default, deserialize_with = "lenient_list")]
+    pub features_lost: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlanChangeCurrent {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub expires_at: Option<String>,
+}
+
+/// The person's storage against what the new plan gives them; `over`: new recordings would wait on the device.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlanChangeStorage {
+    #[serde(default)]
+    pub used_bytes: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    pub total_bytes: Option<f64>,
+    #[serde(default)]
+    pub over: bool,
+    #[serde(default)]
+    pub over_bytes: f64,
+    /// The new plan takes no storage add-ons (those running keep running until they end).
+    #[serde(default)]
+    pub addons_lost: bool,
+}
+
+/// Minutes, devices or seats used against the new plan's limit (none: no limit).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlanChangeCount {
+    #[serde(default)]
+    pub used: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    pub limit: Option<f64>,
+    #[serde(default)]
+    pub over: bool,
+}
+
+/// How long recordings are kept now and on the new plan (none: never deleted); with `shorter`, what would move to Trash
+/// today and the server's own sentence for it, in the person's app language.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlanChangeKeeping {
+    #[serde(default, deserialize_with = "lenient")]
+    pub now: Option<f64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub new: Option<f64>,
+    #[serde(default)]
+    pub shorter: bool,
+    #[serde(default, deserialize_with = "lenient")]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub recordings: f64,
+    #[serde(default)]
+    pub bytes: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    pub warn_days: Option<f64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub trash_days: Option<f64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub message: Option<String>,
+}
+
+/// What cancelling the plan change waiting to start says (`POST /api/v1/plan-change/cancel`, since 2.0.0-ap): the
+/// request now cancelled, or why not, as the window reads it by `result`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum PlanCancelAnswer {
+    Cancelled { request: Box<UpgradeRequest> },
+    /// `403 not_allowed`: only the workspace's owner or an admin may.
+    NotAllowed { message: String },
+    /// `404 not_found` (or an older server): no change waits.
+    NoneWaiting,
+    /// `409 plan_change_started`: it started already.
+    Started,
+}
+
+/// What asking for a plan says (since 2.0.0-ap): the request made (or the one already on its way), or why not, as the
+/// window reads it by `result`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum PlanChangeAnswer {
+    Made { request: Box<UpgradeRequest> },
+    /// `403 not_allowed`: only the workspace's owner or an admin may change its plan.
+    NotAllowed { message: String },
+    /// `422 needs_confirm`: a plan that keeps recordings for fewer days needs the box ticked first.
+    NeedsConfirm { message: String, retention_days: Option<PlanChangeKeeping> },
+    /// `409 plan_change_waiting`: a change already waits to start.
+    Waiting { plan: Option<String>, starts_at: Option<String>, message: String },
 }
 
 /// A badge's text: short, one line ("PRO"), none when there is nothing to show.

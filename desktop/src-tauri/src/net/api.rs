@@ -367,6 +367,10 @@ impl ApiClient {
         let resp = self.authed(self.http.post(self.url("upgrade-requests")))?.json(&body).send().await?;
         if resp.status().as_u16() == 409 {
             let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            // Since 2.0.0-ap: a plan change already waits to start; the server's sentence says to which plan and when.
+            if body.get("code").and_then(|c| c.as_str()) == Some("plan_change_waiting") {
+                return Err(AppError::msg(waiting_text(&body)));
+            }
             let pending = ["request", "upgrade_request", "data"].iter().find_map(|k| body.get(*k)).cloned().unwrap_or_else(|| body.clone());
             return match serde_json::from_value::<UpgradeRequest>(pending.clone()).ok().filter(|r| !r.id.is_empty()) {
                 Some(request) => Ok(request),
@@ -390,6 +394,86 @@ impl ApiClient {
             Err(e) if e.is_missing_route() => Err(AppError::msg("This server does not take upgrade requests yet.")),
             other => other,
         }
+    }
+
+    /// `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to `plan` would do; nothing changes. None from an
+    /// older server (the route is missing), which keeps the old flow.
+    pub async fn plan_change_preview(&self, plan: &str) -> AppResult<Option<PlanChangePreview>> {
+        if !crate::plan::is_plan_key(plan) {
+            return Err(AppError::msg("That plan is not one of the server's."));
+        }
+        let resp = self.authed(self.http.get(self.url("v1/plan-change")).query(&[("plan", plan)]))?.send().await?;
+        match Self::parse::<serde_json::Value>(resp).await {
+            Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
+            Err(e) if e.is_missing_route() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Asks for a plan, higher or lower (since 2.0.0-ap), with `confirm_retention` once the person ticked that older
+    /// recordings move to Trash. The refusals the window acts on come back as answers; the request already on its way
+    /// (`409 request_pending`) is the one made.
+    pub async fn request_plan_change(&self, plan: &str, confirm_retention: bool) -> AppResult<PlanChangeAnswer> {
+        let mut body = json!({ "plan": plan });
+        if confirm_retention {
+            body["confirm_retention"] = json!(true);
+        }
+        let resp = self.authed(self.http.post(self.url("upgrade-requests")))?.json(&body).send().await?;
+        let status = resp.status().as_u16();
+        if matches!(status, 403 | 409 | 422) {
+            let retry = Self::retry_after(&resp);
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let message = || body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
+            match (status, body.get("code").and_then(|c| c.as_str())) {
+                (403, Some("not_allowed")) => {
+                    return Ok(PlanChangeAnswer::NotAllowed { message: message().unwrap_or_else(|| crate::receipts::refusal_text(status, &body, retry)) })
+                }
+                (422, Some("needs_confirm")) => {
+                    let retention_days = body.get("retention_days").cloned().and_then(|r| serde_json::from_value(r).ok());
+                    return Ok(PlanChangeAnswer::NeedsConfirm { message: message().unwrap_or_default(), retention_days });
+                }
+                (409, Some("plan_change_waiting")) => {
+                    let text = |key: &str| body.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+                    return Ok(PlanChangeAnswer::Waiting { plan: text("plan"), starts_at: text("starts_at"), message: waiting_text(&body) });
+                }
+                (409, _) => {
+                    let pending = ["request", "upgrade_request", "data"].iter().find_map(|k| body.get(*k)).cloned().unwrap_or_else(|| body.clone());
+                    return match serde_json::from_value::<UpgradeRequest>(pending.clone()).ok().filter(|r| !r.id.is_empty()) {
+                        Some(request) => Ok(PlanChangeAnswer::Made { request: Box::new(request) }),
+                        None => Err(AppError::msg(teammate_request_text(&pending))),
+                    };
+                }
+                _ => return Err(AppError::msg(crate::receipts::refusal_text(status, &body, retry))),
+            }
+        }
+        match Self::parse::<UpgradeRequest>(resp).await {
+            Ok(request) => Ok(PlanChangeAnswer::Made { request: Box::new(request) }),
+            Err(e) if e.is_missing_route() => Err(AppError::msg("This server does not take upgrade requests yet.")),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `POST /api/v1/plan-change/cancel` (since 2.0.0-ap): cancels the plan change waiting to start in this workspace.
+    pub async fn cancel_plan_change(&self) -> AppResult<PlanCancelAnswer> {
+        let resp = self.authed(self.http.post(self.url("v1/plan-change/cancel")))?.send().await?;
+        let status = resp.status().as_u16();
+        if matches!(status, 403 | 404 | 405 | 409) {
+            let retry = Self::retry_after(&resp);
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let code = body.get("code").and_then(|c| c.as_str());
+            return match (status, code) {
+                (403, Some("not_allowed")) => Ok(PlanCancelAnswer::NotAllowed {
+                    message: body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()).map(str::to_string)
+                        .unwrap_or_else(|| crate::receipts::refusal_text(status, &body, retry)),
+                }),
+                (404 | 405, _) => Ok(PlanCancelAnswer::NoneWaiting),
+                (409, Some("plan_change_started")) => Ok(PlanCancelAnswer::Started),
+                _ => Err(AppError::msg(crate::receipts::refusal_text(status, &body, retry))),
+            };
+        }
+        let body: serde_json::Value = Self::parse(resp).await?;
+        let request: UpgradeRequest = serde_json::from_value(body.get("data").cloned().unwrap_or(body))?;
+        Ok(PlanCancelAnswer::Cancelled { request: Box::new(request) })
     }
 
     /// The `Retry-After` header in whole seconds.
@@ -2214,6 +2298,17 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// A teammate's open request in the same workspace (`409 request_pending` with only its plan, stage and owner).
+/// `409 plan_change_waiting` in words: the server's sentence, else one made from the plan.
+pub fn waiting_text(body: &serde_json::Value) -> String {
+    if let Some(message) = body.get("message").and_then(|m| m.as_str()).map(str::trim).filter(|m| !m.is_empty()) {
+        return message.to_string();
+    }
+    match body.get("plan").and_then(|p| p.as_str()).map(str::trim).filter(|p| !p.is_empty()) {
+        Some(plan) => format!("A change to {plan} is already set. To change that, write to us."),
+        None => "A plan change is already set. To change that, write to us.".to_string(),
+    }
+}
+
 pub fn teammate_request_text(body: &serde_json::Value) -> String {
     let owner = body.get("owner_name").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
     let plan = body.get("plan_name").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());

@@ -1,18 +1,21 @@
 // Settings › Plan & usage in the new look, with today's data and rules (Upgrade.tsx): the plan with its one main
 // button, an open or recent upgrade request stage by stage, this month's meters, what the plan includes and every
-// feature, the plans above it, and payments. Buying goes through today's upgrade flow (openUpgradeSheet).
+// feature, the plans above it, the plans below it (since 2.0.0-ap, through Change plan, which says what changes first),
+// and payments. Buying goes through today's upgrade flow (openUpgradeSheet).
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
+import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
+import { CancelChange } from "../../plan/CancelChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
-import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, requestShown, usageText } from "../../../views/main/Upgrade";
+import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
 import { Badge, Button, Card, Dialog, Icons, ListRow } from "../../components";
-import { Group, SectionTitle } from "./rows";
+import { Group, SectionTitle, type Run } from "./rows";
 import { dateLocale, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
 
 /** The meters under Transcription: the limit, its name in the window's language, the row's id. */
@@ -44,9 +47,7 @@ function usedLine(limitKey: string, percent: number, resets: string | null, upgr
  * amount when the server gives it (classic's upgrade sheet keeps priceText's English).
  */
 function planPrice(plan: Parameters<typeof priceText>[0]): string | null {
-  const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? Math.round(plan.price_pkr) : null;
-  if (language() === "en" || pkr === null) return priceText(plan);
-  return t("Rs :amount a month", { amount: pkr.toLocaleString("en-US") });
+  return monthlyPrice(plan);
 }
 
 /**
@@ -166,7 +167,17 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
       secondary: [t("Dismiss"), onDismiss],
     },
   };
-  const card = stage ? cards[stage] : undefined;
+  // A plan change waiting to start, or cancelled before it did (2.0.0-ap): the web's words, not a payment's.
+  if (planMoveWaiting(request) && request.starts_at) {
+    const body = t("Your plan stays as it is until then. Nothing is deleted.");
+    cards.approved = { ...cards.approved, title: t("You move to :plan on :date", { plan: name, date: sentenceDate(request.starts_at) }), body: <p dir={lineDir(body)}>{body}</p> };
+  }
+  const staffReply = request.reply && request.reply !== "Cancelled by you" ? request.reply : null;
+  const stayed = t("You stay on your plan. Nothing is deleted.");
+  const card: Shape | undefined = planMoveCancelled(request)
+    ? { title: t("Your move to :plan is cancelled", { plan: name }), tag: t("Cancelled"),
+      body: staffReply ? <p dir="auto" className="el-pre-line">{staffReply}</p> : <p dir={lineDir(stayed)}>{stayed}</p>, secondary: [t("Dismiss"), onDismiss] }
+    : stage ? cards[stage] : undefined;
   if (!card) return null;
   return (
     <section className="el-group" data-testid="upgrade-request" data-stage={stage} id="setting-plan.request" data-setting="plan.request" tabIndex={-1}>
@@ -243,7 +254,7 @@ function historyLine(request: UpgradeRequest): string {
   }
 }
 
-export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; role: string | null; workspace: string | null; onKey: () => void }) {
+export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements; role: string | null; workspace: string | null; onKey: () => void; run?: Run }) {
   const [matrix, setMatrix] = useState(false);
   const [, rerender] = useState(0);
   const request = e.upgrade_request;
@@ -258,7 +269,11 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
   const name = plan ? planName(plan) : null;
   const isFree = !plan || plan.key === "free";
   const top = isTopPlan(e);
-  const above = plansAbove(e);
+  // While a change waits to start, no plan is offered: the line and Cancel this change only.
+  const waiting = !!e.plan?.next;
+  const above = waiting ? [] : plansAbove(e);
+  const below = waiting ? [] : plansBelow(e);
+  const moves = nextLine(e);
   const allowed = canUpgrade(role);
   const quiet = !!open || !allowed;
   const current = e.plans.find((p) => p.key === plan?.key) ?? null;
@@ -301,19 +316,28 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
                 : t(":workspace's plan is managed by its owner.", { workspace })} />}
               {isFree && allowed && <Line text={t("Transcripts use your own free Groq key.")} />}
               {!isFree && price && <Line className="el-tabular" text={price} />}
-              {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: rowDateWithYear(plan.expires_at) }) : t("No end date")} />}
+              {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
               {allowed && !open && top && <Line text={t("You're on our top plan.")} />}
+              {moves && <Line className="el-plan-card__next" text={moves} />}
             </div>
-            {allowed && !open && next && (
+            {/* While a change waits to start, Cancel this change takes Change plan's place (the owner or an admin). */}
+            {allowed && moves && (
+              <div className="el-plan-card__actions" id="setting-plan.cancel-change" data-setting="plan.cancel-change" tabIndex={-1}>
+                <CancelChange plan={name ?? ""} onCancelled={() => void run?.(async () => undefined, t("Change cancelled"))} />
+              </div>
+            )}
+            {allowed && !open && (next || below.length > 0) && (
               <div className="el-plan-card__actions" id="setting-plan.upgrade" data-setting="plan.upgrade" tabIndex={-1}>
-                <Button variant="primary" onClick={() => flow(next.key)}>{isFree ? t("Upgrade") : t("Upgrade to :plan", { plan: planName(next) })}</Button>
+                {next && <Button variant="primary" onClick={() => flow(next.key)}>{isFree ? t("Upgrade") : t("Upgrade to :plan", { plan: planName(next) })}</Button>}
                 {isFree && above.length > 0 && <Button variant="quiet" onClick={scrollToPlans}>{t("Compare plans")}</Button>}
+                {below.length > 0 && <Button variant={next ? "quiet" : "secondary"} onClick={() => openChangePlan(null)}>{t("Change plan")}</Button>}
               </div>
             )}
           </div>
         </Card>
-        {!isFree && plan?.expires_at && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
+        {/* "There is nothing to cancel" would contradict Cancel this change while a change waits. */}
+        {!isFree && plan?.expires_at && !waiting && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
       </section>
       {request && requestShown(request) && (
         <RequestCardV2 e={e} request={request} onOpen={() => status("status")} onPay={() => status("pay")} onReceipt={() => status("receipt")} onCancel={() => setCancelling("ask")}
@@ -345,7 +369,7 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
       {matrix && <FeatureTable e={e} />}
       {allowed && above.length > 0 && (
         <section className="el-group" id="plans-above" aria-labelledby="plans-head">
-          <SectionTitle id="plans-head">{t("Plans")}</SectionTitle>
+          <SectionTitle id="plans-head">{below.length > 0 ? t("Higher plans") : t("Plans")}</SectionTitle>
           {above.map((p, i) => {
             const below = i > 0 ? above[i - 1] : current;
             return (
@@ -362,6 +386,22 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
               </Card>
             );
           })}
+        </section>
+      )}
+      {allowed && below.length > 0 && (
+        <section className="el-group" id="plans-below" aria-labelledby="plans-below-head">
+          <SectionTitle id="plans-below-head">{t("Lower plans")}</SectionTitle>
+          {below.map((p) => (
+            <Card key={p.key}>
+              <div className="el-plan-card" data-testid={`plan-${p.key}`}>
+                <div className="el-plan-card__head"><span className="el-title-s">{planName(p)}</span>{planPrice(p) && <span className="el-secondary el-tabular">{planPrice(p)}</span>}</div>
+                {/* Free says how transcripts are made (the web's line); another plan its description, the server's Urdu when sent. */}
+                {(p.key === "free" || planDescription(p)) && <div className="el-plan-card__body el-secondary"><Line className="el-plan-card__about" text={keepStop(p.key === "free" ? t("Transcripts use your own free Groq key.") : planDescription(p)!)} /></div>}
+                {/* What changes is said in Change plan, before anything is asked; nothing more while a change waits to start. */}
+                {!open && <div className="el-plan-card__actions"><Button onClick={() => openChangePlan(p.key)}>{t("Choose :plan", { plan: planName(p) })}</Button></div>}
+              </div>
+            </Card>
+          ))}
         </section>
       )}
       {cancelling && (

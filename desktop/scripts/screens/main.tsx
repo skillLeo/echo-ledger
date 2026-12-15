@@ -258,7 +258,49 @@ function entitlementsHere() {
     }
     e.upgrade_request = r;
   }
+  if (planDown) {
+    // Contract 2.0.0-ap ("&plandown=1"): Ultra paid until PLAN_END, Pro and Free below it, the recordings over Pro's
+    // storage; "&plannext=1": a move to Pro waiting to start when Ultra ends.
+    e.plan = { ...e.plan!, expires_at: PLAN_END, ...(params.get("plannext") === "1" ? { next: { key: "pro", name: "Pro", starts_at: PLAN_END, until: null } } : {}) };
+    // The move waiting, as its request says it (approved this morning, starting when Ultra ends).
+    if (params.get("plannext") === "1") {
+      e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
+        decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
+    }
+    // The plans' descriptions come in the person's app language (2.0.0-ap), as the server sends them.
+    const DESCRIPTION_UR: Record<string, string> = {
+      pro: "آپ کے لیے ٹرانسکرپٹس، رومن اردو اور انگریزی انداز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
+    };
+    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower",
+      description: accountLanguage === "ur" && DESCRIPTION_UR[p.key] ? DESCRIPTION_UR[p.key] : p.description }));
+    e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
+    e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
+  }
   return e;
+}
+
+/** Contract 2.0.0-ap: "&plandown=1" lists the lower plans; "&planmember=1" is someone who may not change the plan. */
+const planDown = params.get("plandown") === "1";
+const PLAN_END = new Date(new Date().getFullYear(), new Date().getMonth() + 2, 1, 12).toISOString();
+/** What moving from Ultra to `plan` would do, as GET /api/v1/plan-change says it. */
+function planChangePreview(plan: string) {
+  const GiB = 1024 ** 3;
+  const free = plan === "free";
+  const e = entitlementsHere();
+  const card = e?.plans.find((p) => p.key === plan) ?? null;
+  return {
+    plan: card, change: "lower", current: { key: "ultra", name: "Ultra", expires_at: PLAN_END },
+    allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
+    storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
+    monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },
+    devices: { used: 3, limit: free ? 2 : 5, over: free },
+    seats: { used: 2, limit: 1, over: true },
+    retention_days: { now: 365, new: 30, shorter: true, scope: "all", recordings: 5, bytes: 1017118720, warn_days: 3, trash_days: 7,
+      message: accountLanguage === "ur"
+        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، 970 MB۔"
+        : "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 5 recordings, 970 MB." },
+    features_lost: free ? ["platform_transcription", "views", "double_check", "team", "live_translate", "ai_notes"] : ["team", "premium_engines", "live_translate", "ai_notes"],
+  };
 }
 const signedOut = screen.startsWith("sign-in");
 // Acme Holdings shows its folders in the trees.
@@ -361,6 +403,12 @@ const commands: Record<string, (args: Args) => unknown> = {
   upgrade_request_proof_file: () => ({ mime: "image/png", data: receiptPicture() }),
   upgrade_receipt_pick: () => [],
   upgrade_request_create: ({ plan }) => makeUpgradeRequest("awaiting_payment", { plan: String(plan) }),
+  plan_change_cancel: () => ({ result: "cancelled", request: makeUpgradeRequest("cancelled", { plan: "pro", change: "lower", starts_at: PLAN_END }) }),
+  plan_change_preview: ({ plan }) => (planDown ? planChangePreview(String(plan)) : null),
+  plan_change_request: ({ plan }) => (params.get("planmember") === "1" ? { result: "not_allowed", message: "" }
+    : { result: "made", request: plan === "free"
+      ? makeUpgradeRequest("approved", { plan: "free", amount_due: "Free", amount_due_pkr: null, payment_instructions: null, change: "lower", starts_at: PLAN_END })
+      : makeUpgradeRequest("awaiting_payment", { plan: String(plan), change: "lower", starts_at: null }) }),
   upgrade_request_paid: () => makeUpgradeRequest("in_review"),
   // v1.6.2: a promo code for Pro, at half price.
   promo_code_check: () => ({ result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 / month", final_price: "Rs 1,500 / month", free: false, months: 1 } }),

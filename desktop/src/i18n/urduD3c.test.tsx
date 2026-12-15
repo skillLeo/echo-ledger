@@ -190,7 +190,8 @@ describe("Settings in Urdu", () => {
     expect(spoken).toContain(`${iso(`${iso(600)} میں سے ${iso(230)} منٹ`)} استعمال ہوا`);
     expect(spoken).toContain(iso(new Date(2026, 11, 1).toLocaleDateString("ur-PK", { day: "numeric", month: "long" })));
     const ultra = screen.getByTestId("plan-ultra");
-    expect(ultra).toHaveTextContent(`Rs ${iso("12,499")} ماہانہ`);
+    // "Rs 12,499" in one isolate: right to left it still reads Rs 12,499, never 12,499 Rs.
+    expect(ultra).toHaveTextContent(`${iso("Rs 12,499")} ماہانہ`);
     // The server's highlights stay its English, each left to right.
     expect(within(ultra).getByText("A team of up to 10 people")).toHaveAttribute("dir", "ltr");
   });

@@ -12,7 +12,7 @@ import {
 } from "../../lib/storage";
 import { Button, ListRow, SkeletonRow } from "../components";
 import { Group } from "../settings/pages/rows";
-import { openGetMore, openUpgrade } from "./getMore";
+import { openChangePlanFrom, openGetMore } from "./getMore";
 import { rowDateWithYear } from "../../lib/format";
 import { lineDir, t, useLanguage } from "../../i18n";
 import "./storage.css";
@@ -121,7 +121,7 @@ export function StorageSpaceView({ space, held, kept }: { space: StorageSpace; h
       </Group>
       <Group part="plan">
         <ListRow compact title={t("Plan")} value={planValue} meta={extras.length > 0 ? extras.join(" · ") : undefined}
-          control={<Button size="sm" variant="secondary" onClick={() => openUpgrade(entitlements)}>{t("Change plan")}</Button>} />
+          control={<Button size="sm" variant="secondary" onClick={() => openChangePlanFrom(entitlements)}>{t("Change plan")}</Button>} />
       </Group>
       {extra && (
         <Group part="extra" title={t("Extra storage")}>
