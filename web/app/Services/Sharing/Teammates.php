@@ -266,8 +266,10 @@ final class Teammates
         $sessions = $item->kind === 'project' && $item->client !== null
             ? $this->inProject($item->client)->whereIn('id', $item->session_ids ?? [])->get()
             : CaptureSession::acrossPeople()->whereKey($item->capture_session_id)->get();
-        // The audio and, since v1.5, the screen moments: the copy takes as much room as the original.
-        $bytes = (int) Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->whereNotNull('stored_path')->sum('stored_size_bytes')
+        // The audio and, since v1.5, the screen moments: the copy takes as much room as the original. A recording reading
+        // its maker's stored copy of the same file (STO-E) counts 0 for them, but the copy stores a file of its own.
+        $bytes = (int) Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->whereNotNull('stored_path')
+            ->sum(DB::raw('CASE WHEN stored_size_bytes > 0 THEN stored_size_bytes ELSE declared_size_bytes END'))
             + (int) Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->modelKeys())->sum(DB::raw('COALESCE(stored_bytes, bytes)'));
 
         $this->written = [];

@@ -37,7 +37,8 @@ final class FastPath
             return $longest <= self::MAX_MS;
         }
 
-        return (int) $recordings->sum(fn ($r): int => (int) ($r->stored_size_bytes ?? $r->declared_size_bytes)) <= self::MAX_BYTES;
+        // A duplicate (STO-E) stores 0 bytes of its own: its declared size says how long it is.
+        return (int) $recordings->sum(fn ($r): int => (int) ($r->stored_size_bytes ?: $r->declared_size_bytes)) <= self::MAX_BYTES;
     }
 
     public static function isShortTranscript(Transcript $transcript): bool

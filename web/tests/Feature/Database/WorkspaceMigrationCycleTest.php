@@ -1816,6 +1816,7 @@ it('lets recordings read the same person\'s stored copy of a file, and refuses t
     $db->table('recordings')->insert(['id' => (string) Str::ulid(), 'capture_session_id' => $session, 'role' => 'primary', 'mime' => 'audio/ogg', 'declared_size_bytes' => 10,
         'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 10, 'total_chunks' => 1, 'received_chunks' => '[0]', 'upload_status' => 'ready', 'stored_path' => 'files/a.elr',
         'stored_size_bytes' => 0, 'shared_file_of' => (string) Str::ulid(), 'created_at' => $now, 'updated_at' => $now]);
-    expect(fn () => cycleArtisan('migrate:rollback', ['--step' => 1]))->toThrow(RuntimeException::class);
+    // The answer tells the operator what to run first.
+    expect(fn () => cycleArtisan('migrate:rollback', ['--step' => 1]))->toThrow(RuntimeException::class, 'php artisan recordings:unshare');
     expect($schema->hasColumn('recordings', 'shared_file_of'))->toBeTrue();
 });

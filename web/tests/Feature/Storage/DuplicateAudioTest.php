@@ -8,11 +8,16 @@ use App\Http\Controllers\Api\RecordingController;
 use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\User;
+use App\Services\Accounts\AccountEraser;
 use App\Services\ChunkedUploadService;
+use App\Services\FastPath;
 use App\Services\RecordingIngestor;
 use App\Services\Storage\AudioBin;
+use App\Services\Storage\FreeUp;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageMeter;
+use App\Services\Workspaces\WorkspaceEraser;
+use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -248,4 +253,245 @@ it('has the night\'s recount count a shared file again when the row that carried
     expect((int) $second->fresh()->stored_size_bytes)->toBe((int) $first->stored_size_bytes)
         ->and(stoeCounter($user))->toBe((int) $first->stored_size_bytes)
         ->and(stoePlays($second->fresh()))->toBe($plain);
+});
+
+/** @return array<string, string> every stored audio file and the SHA-256 of its bytes */
+function stoeFileHashes(): array
+{
+    return collect(stoeStoredFiles())->mapWithKeys(fn (string $f): array => [$f => hash('sha256', (string) Storage::disk('recordings')->get($f))])->all();
+}
+
+it('stores its own copy of every upload while the switch is off', function () {
+    config(['echoledger.dedupe_recordings' => false]);
+    $user = Fx::user();
+    $plain = 'SWITCHED-OFF-'.random_bytes(3000);
+    $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+
+    expect(stoeStoredFiles())->toHaveCount(2)->and($second->stored_path)->not->toBe($first->stored_path)
+        ->and($second->shared_file_of)->toBeNull()->and((int) $second->stored_size_bytes)->toBeGreaterThan(0)
+        ->and(stoePlays($second))->toBe($plain);
+});
+
+it('gives every shared recording its own file again before a rollback, and running it again changes nothing', function () {
+    $user = Fx::user();
+    $plain = 'UNSHARE-'.random_bytes(6000);
+    $firstSession = Fx::session($user, Fx::device($user));
+    $first = stoeUpload($firstSession, $plain);
+    $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    $third = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    // A second file whose first recording is gone: its heir reads a file encrypted for a row that no longer exists.
+    $other = 'UNSHARE-OTHER-'.random_bytes(4000);
+    $gone = Fx::session($user, Fx::device($user));
+    $goneRecording = stoeUpload($gone, $other);
+    $heir = stoeUpload(Fx::session($user, Fx::device($user)), $other);
+    $gone->delete();
+    emptyUndoBin();
+    expect(stoeStoredFiles())->toHaveCount(2);
+
+    $this->artisan('recordings:unshare')->assertSuccessful();
+
+    $rows = Recording::query()->whereIn('id', [$first->id, $second->id, $third->id, $heir->id])->get()->keyBy('id');
+    expect(Recording::query()->whereNotNull('shared_file_of')->count())->toBe(0)
+        ->and($rows[$first->id]->stored_path)->toBe($first->stored_path)
+        ->and($rows[$second->id]->stored_path)->toBe(ChunkedUploadService::storedPathFor($second))
+        ->and($rows[$third->id]->stored_path)->toBe(ChunkedUploadService::storedPathFor($third))
+        ->and($rows[$heir->id]->stored_path)->toBe(ChunkedUploadService::storedPathFor($heir))
+        // The file of the recording that is gone was read by nobody else any more: it went.
+        ->and(Storage::disk('recordings')->exists((string) $goneRecording->stored_path))->toBeFalse()
+        ->and(stoeStoredFiles())->toHaveCount(4);
+    foreach ($rows as $row) {
+        expect((int) $row->stored_size_bytes)->toBeGreaterThan(0)
+            ->and(stoePlays($row))->toBe($row->id === $heir->id ? $other : $plain);
+    }
+    expect(stoeCounter($user))->toBe((int) $rows->sum('stored_size_bytes'))
+        ->and(stoeCounter($user))->toBe(app(StorageMeter::class)->count($user->id)['total']);
+
+    // Again: nothing to do, nothing rewritten.
+    $before = stoeFileHashes();
+    $this->artisan('recordings:unshare')->assertSuccessful();
+    expect(stoeFileHashes())->toBe($before);
+
+    // And the rollback the command prepares for now goes through.
+    $firstSession->delete();
+    emptyUndoBin();
+    expect(stoePlays($second->fresh()))->toBe($plain);
+});
+
+it('counts a long duplicate as long on the fast path, from its declared size', function () {
+    $user = Fx::user();
+    $plain = 'LONG-'.random_bytes(3000);
+    stoeUpload(Fx::session($user, Fx::device($user), ['duration_ms' => 0]), $plain);
+    $session = Fx::session($user, Fx::device($user), ['duration_ms' => 0]);
+    $second = stoeUpload($session, $plain);
+    expect((int) $second->stored_size_bytes)->toBe(0);
+    // A long import with no length known yet: only its size says it is long.
+    Recording::query()->whereKey($second->id)->update(['declared_size_bytes' => 5_000_000, 'duration_ms' => null]);
+
+    expect(FastPath::isShort($session->fresh()))->toBeFalse();
+});
+
+it('keeps the size per hour when the bytes were handed to a duplicate', function () {
+    $user = Fx::user();
+    $plain = 'HEIR-HOUR-'.random_bytes(9000);
+    $firstSession = Fx::session($user, Fx::device($user), ['duration_ms' => 30 * 60_000]);
+    $first = stoeUpload($firstSession, $plain);
+    stoeUpload(Fx::session($user, Fx::device($user), ['duration_ms' => 30 * 60_000]), $plain);
+    $firstSession->delete();
+    emptyUndoBin();
+
+    expect(app(StorageAccount::class)->bytesPerHour($user->id))->toBe((int) round((int) $first->stored_size_bytes / 0.5));
+});
+
+it('keeps two files when the same file is uploaded twice at the same moment, and both play and count', function () {
+    // Neither upload had finished when the other looked for a stored copy: each stores its own (documented: a race
+    // keeps two files, counted twice, never one file erased under the other).
+    $user = Fx::user();
+    $plain = 'RACE-'.random_bytes(5000);
+    $uploads = app(ChunkedUploadService::class);
+    $a = Fx::pendingRecording(Fx::session($user, Fx::device($user)), $plain, 1024 * 1024);
+    $bSession = Fx::session($user, Fx::device($user));
+    $b = Fx::pendingRecording($bSession, $plain, 1024 * 1024);
+    $file = $uploads->tempPath('race');
+    file_put_contents($file, $plain);
+    try {
+        $uploads->storeOnce($a->refresh(), $file); // B is still assembling: nothing to share
+        $uploads->storeEncrypted($b->refresh(), $file); // B looked before A was ready
+    } finally {
+        @unlink($file);
+    }
+    $a->refresh();
+    $b->refresh();
+
+    expect(stoeStoredFiles())->toHaveCount(2)->and($a->shared_file_of)->toBeNull()->and($b->shared_file_of)->toBeNull()
+        ->and(stoeCounter($user))->toBe((int) $a->stored_size_bytes + (int) $b->stored_size_bytes)
+        ->and(stoePlays($a))->toBe($plain)->and(stoePlays($b))->toBe($plain);
+
+    // The next copy shares the earliest; deleting either of the two keeps the other's audio.
+    $c = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    expect($c->stored_path)->toBe($a->stored_path);
+    $bSession->delete();
+    emptyUndoBin();
+    expect(stoePlays($a->fresh()))->toBe($plain)->and(stoePlays($c->fresh()))->toBe($plain);
+});
+
+it('hands the bytes to a duplicate still in use when the recording carrying them goes to Trash', function () {
+    $user = Fx::user();
+    $plain = 'TO-TRASH-'.random_bytes(5000);
+    $firstSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
+    $first = stoeUpload($firstSession, $plain);
+    $secondSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
+    $second = stoeUpload($secondSession, $plain);
+    $bytes = (int) $first->stored_size_bytes;
+
+    // Audio to Trash on its own: the second still plays it, so it is counted there, not as Trash.
+    app(AudioBin::class)->trash($firstSession->refresh());
+    expect((int) $second->fresh()->stored_size_bytes)->toBe($bytes)->and((int) $first->fresh()->stored_size_bytes)->toBe(0)
+        ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => $bytes, 'trash' => 0])
+        ->and(stoeCounter($user))->toBe($bytes);
+    expect(app(AudioBin::class)->restore($firstSession->refresh()))->toBeTrue();
+    expect(stoePlays($first->fresh()))->toBe($plain)->and(stoeCounter($user))->toBe($bytes);
+
+    // The whole recording to Trash: the same.
+    $secondSession->refresh()->delete();
+    expect((int) $first->fresh()->stored_size_bytes)->toBe($bytes)
+        ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => $bytes, 'trash' => 0]);
+});
+
+it('does not count audio as freed when a duplicate still in use keeps it', function () {
+    $user = Fx::user();
+    $plain = 'FREE-UP-'.random_bytes(5000);
+    $old = Fx::session($user, Fx::device($user), ['status' => 'completed', 'started_at' => now()->subDays(90)]);
+    stoeUpload($old, $plain);
+    Fx::transcript($old);
+    // Finished and transcribed long ago (the upload set its status as it went).
+    $old->refresh()->forceFill(['status' => 'completed', 'started_at' => now()->subDays(90)])->save();
+    stoeUpload(Fx::session($user, Fx::device($user), ['status' => 'completed']), $plain);
+
+    $preview = app(FreeUp::class)->preview($user, ['old_audio_days' => 30]);
+    expect($preview['items']['old_audio'])->toMatchArray(['count' => 1, 'bytes' => 0]);
+});
+
+it('erases a person\'s shared audio with their account, and nobody else\'s', function () {
+    $alice = Fx::user();
+    $bob = Fx::user();
+    $plain = 'ERASE-ACCOUNT-'.random_bytes(4000);
+    stoeUpload(Fx::session($alice, Fx::device($alice)), $plain);
+    stoeUpload(Fx::session($alice, Fx::device($alice)), $plain);
+    $bobs = stoeUpload(Fx::session($bob, Fx::device($bob)), $plain);
+
+    app(AccountEraser::class)->erase($alice->fresh());
+
+    expect(stoeStoredFiles())->toBe([$bobs->stored_path])->and(stoePlays($bobs->fresh()))->toBe($plain);
+});
+
+it('keeps audio the person still uses in another workspace when a workspace is deleted', function () {
+    $owner = Fx::user();
+    $team = app(Workspaces::class)->createFor($owner, 'Short-lived team');
+    $plain = 'ERASE-WORKSPACE-'.random_bytes(4000);
+    $inTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
+    $home = stoeUpload(Fx::session($owner, Fx::device($owner)), $plain);
+    expect($home->stored_path)->toBe($inTeam->stored_path);
+
+    app(WorkspaceEraser::class)->erase($team->fresh(), $owner->fresh());
+
+    expect(stoeStoredFiles())->toBe([$inTeam->stored_path])
+        ->and((int) $home->fresh()->stored_size_bytes)->toBe((int) $inTeam->stored_size_bytes)
+        ->and(stoePlays($home->fresh()))->toBe($plain)
+        ->and(stoeCounter($owner))->toBe((int) $inTeam->stored_size_bytes);
+});
+
+it('restores audio from Trash after the recording its file was encrypted for is gone', function () {
+    $user = Fx::user();
+    $plain = 'RESTORE-'.random_bytes(4000);
+    $firstSession = Fx::session($user, Fx::device($user));
+    $first = stoeUpload($firstSession, $plain);
+    $secondSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
+    $second = stoeUpload($secondSession, $plain);
+    app(AudioBin::class)->trash($secondSession->refresh());
+    $firstSession->delete();
+    emptyUndoBin();
+
+    // In Trash, the second carries the file now (counted as Trash), and it comes back whole.
+    expect(stoeStoredFiles())->toBe([$first->stored_path])
+        ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => 0, 'trash' => (int) $first->stored_size_bytes]);
+    expect(app(AudioBin::class)->restore($secondSession->refresh()))->toBeTrue();
+    expect(stoePlays($second->fresh()))->toBe($plain)
+        ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => (int) $first->stored_size_bytes, 'trash' => 0]);
+});
+
+it('hands the bytes to a live duplicate before one in Trash, and keeps the file for the one in Trash', function () {
+    $user = Fx::user();
+    $plain = 'HEIR-IN-TRASH-'.random_bytes(4000);
+    $firstSession = Fx::session($user, Fx::device($user));
+    $first = stoeUpload($firstSession, $plain);
+    $binnedSession = Fx::session($user, Fx::device($user));
+    $binned = stoeUpload($binnedSession, $plain);
+    $liveSession = Fx::session($user, Fx::device($user));
+    $live = stoeUpload($liveSession, $plain);
+    $bytes = (int) $first->stored_size_bytes;
+    $binnedSession->delete();
+
+    // The first is erased (without going to Trash first): the earlier duplicate is in Trash, the later one in use.
+    $firstSession->purgeMedia();
+    expect((int) $live->fresh()->stored_size_bytes)->toBe($bytes)->and((int) $binned->fresh()->stored_size_bytes)->toBe(0)
+        ->and(stoePlays($live->fresh()))->toBe($plain)
+        ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => $bytes, 'trash' => 0]);
+    emptyUndoBin();
+    expect(stoePlays($live->fresh()))->toBe($plain);
+
+    // Only an heir in Trash left: it carries the file, counted as Trash, and emptying Trash erases it.
+    $again = 'HEIR-IN-TRASH-2-'.random_bytes(4000);
+    $carrierSession = Fx::session($user, Fx::device($user));
+    $carrier = stoeUpload($carrierSession, $again);
+    $trashedSession = Fx::session($user, Fx::device($user));
+    $trashed = stoeUpload($trashedSession, $again);
+    $trashedSession->delete();
+    $carrierSession->purgeMedia();
+    expect((int) $trashed->fresh()->stored_size_bytes)->toBe((int) $carrier->stored_size_bytes)
+        ->and(Storage::disk('recordings')->exists((string) $carrier->stored_path))->toBeTrue()
+        ->and(app(StorageMeter::class)->count($user->id)['trash'])->toBe((int) $carrier->stored_size_bytes);
+    emptyUndoBin();
+    expect(Storage::disk('recordings')->exists((string) $carrier->stored_path))->toBeFalse()
+        ->and(stoeCounter($user))->toBe($bytes);
 });

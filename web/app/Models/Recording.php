@@ -8,6 +8,7 @@ use App\Enums\RecordingRole;
 use App\Enums\UploadStatus;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\SharedFiles;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -102,20 +103,21 @@ class Recording extends Model
 
     /**
      * The stored file goes only when no other recording reads it (STO-E: the same person's duplicate uploads share one
-     * file). While one does, it keeps the file and, if this one carried its bytes, carries them from now on, so the
-     * person's storage still counts the file once. A failed check keeps the file: an orphan costs space, a file erased
-     * under another recording costs its audio.
+     * file). While one does, it keeps the file and, if this one carried its bytes, the next carries them from now on
+     * (one still in use before one in Trash, SharedFiles::nextCarrier()), so the person's storage still counts the file
+     * once. A failed check keeps the file: an orphan costs space, a file erased under another recording costs its audio.
      */
     private function releaseStoredFile(RecordingFiles $files): void
     {
         try {
-            $heir = static::query()->where('stored_path', $this->stored_path)->whereKeyNot($this->id)->orderBy('created_at')->orderBy('id')->first();
+            $path = (string) $this->stored_path;
+            $heir = app(SharedFiles::class)->nextCarrier($path, $this->id);
             if ($heir === null) {
-                $files->erase($this->stored_path);
+                $files->erase($path);
 
                 return;
             }
-            if ((int) $this->stored_size_bytes > 0 && ! static::query()->where('stored_path', $this->stored_path)->where('stored_size_bytes', '>', 0)->exists()) {
+            if ((int) $this->stored_size_bytes > 0 && ! static::query()->where('stored_path', $path)->where('stored_size_bytes', '>', 0)->exists()) {
                 $heir->update(['stored_size_bytes' => $this->stored_size_bytes]);
             }
         } catch (Throwable $e) {

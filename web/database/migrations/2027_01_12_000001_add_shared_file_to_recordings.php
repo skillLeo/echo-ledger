@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
  *
  * The indexes find an earlier copy by its SHA-256 and the recordings still using a file before it is erased. Nothing
  * stored is changed. Rollback refuses while any recording still reads another's file: without the column its audio
- * could no longer be decrypted.
+ * could no longer be decrypted. `php artisan recordings:unshare` gives each its own file first.
  */
 return new class extends Migration
 {
@@ -31,7 +31,8 @@ return new class extends Migration
     public function down(): void
     {
         if (DB::table('recordings')->whereNotNull('shared_file_of')->exists()) {
-            throw new RuntimeException('Recordings still share stored files; rolling back would leave their audio unreadable.');
+            throw new RuntimeException('Recordings still share stored files; rolling back would leave their audio unreadable. '
+                .'Set ECHOLEDGER_DEDUPE_RECORDINGS=false, run `php artisan recordings:unshare`, then roll back.');
         }
         Schema::table('recordings', function (Blueprint $table): void {
             $table->dropIndex(['sha256']);
