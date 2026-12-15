@@ -1,16 +1,21 @@
 {{--
     Upgrade (since v1.7): the plans above yours as radio cards, a promo code, a note, and "Request {Pro}" with what you
-    will pay. The bank details come on the next screen.
+    will pay. The bank details come on the next screen. Since 2.0.0-ap, "Change plan": the plans below yours too, and
+    for a lower one what changes (nothing is deleted), with a box to tick when recordings are kept for fewer days.
 --}}
 <x-filament-panels::page class="el-settings-page">
     <div class="el-flow" data-flow="choose">
         <a href="{{ $backUrl }}" class="el-set-back">@svg(...\App\Filament\Support\RtlIcons::of('heroicon-o-chevron-left', ['aria-hidden' => 'true'])) {{ \App\Filament\Support\ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage') }}</a>
-        <h1 class="el-set-h1">{{ __('upgrade_context.page_title') }}</h1>
+        <h1 class="el-set-h1">{{ $title }}</h1>
         @if ($workspaceLine)<p class="el-prose" style="padding:0;margin:0 0 4px">{{ $workspaceLine }}</p>@endif
         <p class="el-prose is-muted" style="padding:0;margin:0 0 16px">{{ $featureLine }}</p>
+        @if ($waitingLine)<p class="el-prose" style="padding:0;margin:-8px 0 16px" data-plan-next>{{ $waitingLine }}</p>@endif
 
-        <div class="el-plan-cards" role="radiogroup" aria-label="{{ __('Plan') }}">
-            @foreach ($cards as $card)
+        @php($grouped = $lowerCards !== [] && $cards !== [])
+        @foreach (array_filter([['id' => 'higher', 'title' => __('Higher plans'), 'cards' => $cards], ['id' => 'lower', 'title' => __('Lower plans'), 'cards' => $lowerCards]], fn ($g) => $g['cards'] !== []) as $group)
+        @if ($grouped)<h2 class="el-set-head" id="el-plans-{{ $group['id'] }}" @if ($group['id'] === 'lower') style="margin-top:20px" @endif>{{ $group['title'] }}</h2>@endif
+        <div class="el-plan-cards" role="radiogroup" @if ($grouped) aria-labelledby="el-plans-{{ $group['id'] }}" @else aria-label="{{ __('Plan') }}" @endif data-plan-group="{{ $group['id'] }}">
+            @foreach ($group['cards'] as $card)
                 <button type="button" class="el-radio-card" role="radio" wire:click="choose('{{ $card['key'] }}')" data-plan-card="{{ $card['key'] }}"
                     aria-checked="{{ $card['key'] === $this->plan ? 'true' : 'false' }}" aria-label="{{ $card['name'] }}, {{ $card['price'] }}">
                     <span class="el-radio" aria-hidden="true"></span>
@@ -25,7 +30,23 @@
                 </button>
             @endforeach
         </div>
+        @endforeach
 
+        @if ($change)
+            <x-el.section :title="__('What changes')" data-plan-change>
+                @foreach ($change['rows'] as $row)
+                    <x-el.row :title="$row['title']" :value="$row['value']" :sub="$row['sub']" @class(['is-warning' => $row['tone'] === 'warning']) />
+                @endforeach
+            </x-el.section>
+            @if ($change['needs_confirm'])
+                <label class="el-check-row" data-plan-confirm>
+                    <input type="checkbox" wire:model.live="confirmRetention">
+                    <span>{{ __('I understand that older recordings will move to Trash.') }}</span>
+                </label>
+            @endif
+        @endif
+
+        @if (! $noPayment)
         <section class="el-set-section">
             <div class="el-set-box">
                 @if (! $this->promoOpen && ! $promoOk)
@@ -52,6 +73,7 @@
                 @endif
             </div>
         </section>
+        @endif
 
         <section class="el-set-section">
             <div class="el-set-box">
@@ -65,13 +87,17 @@
         <div class="el-flow-bar">
             <span class="el-set-text">
                 <span class="el-copy-label">{{ __('To pay') }}</span>
-                <span class="el-to-pay">{{ $toPay ?? '' }}@if ($percent > 0 && $price && ! $free)<s>{{ $price }}</s>@endif</span>
-                @if ($percent > 0 && ! $free)<span class="el-copy-label">{{ $firstMonths }}</span>@endif
+                <span class="el-to-pay">{{ $noPayment ? __('Nothing') : ($toPay ?? '') }}@if ($percent > 0 && $price && ! $free && ! $noPayment)<s>{{ $price }}</s>@endif</span>
+                @if ($percent > 0 && ! $free && ! $noPayment)<span class="el-copy-label">{{ $firstMonths }}</span>@endif
             </span>
-            <button type="button" class="el-btn el-btn-primary" wire:click="submit" wire:loading.attr="disabled" @disabled($selected === null)>
-                {{ $free ? __('Switch on :plan', ['plan' => $selected?->name ?? '']) : __('Request :plan', ['plan' => $selected?->name ?? '']) }}
+            <button type="button" class="el-btn el-btn-primary" wire:click="submit" wire:loading.attr="disabled" @disabled($selected === null || (($change['needs_confirm'] ?? false) && ! $this->confirmRetention))>
+                {{ match (true) {
+                    $noPayment => __('Move to :plan', ['plan' => $selected?->name ?? '']),
+                    $free => __('Switch on :plan', ['plan' => $selected?->name ?? '']),
+                    default => __('Request :plan', ['plan' => $selected?->name ?? '']),
+                } }}
             </button>
-            @if (! $free)
+            @if (! $free && ! $noPayment)
                 <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
             @endif
             @if ($this->error)

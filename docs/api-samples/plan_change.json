@@ -39,6 +39,7 @@
             "expires_at": null
         },
         "allowed": true,
+        "needs_confirm": false,
         "payment": true,
         "starts_at": null,
         "waiting": null,
@@ -66,7 +67,13 @@
         "retention_days": {
             "now": 14,
             "new": 14,
-            "shorter": false
+            "shorter": false,
+            "scope": "audio",
+            "recordings": 0,
+            "bytes": 0,
+            "warn_days": 3,
+            "trash_days": 7,
+            "message": null
         },
         "features_lost": []
     }

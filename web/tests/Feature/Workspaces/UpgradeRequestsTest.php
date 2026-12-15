@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Filament\Pages\Upgrade\ChoosePlan;
 use App\Filament\Pages\WorkspaceSettings;
@@ -67,7 +68,8 @@ describe('the API', function () {
         $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated();
         $other = Fx::user();
         $team = Workspace::query()->findOrFail($this->person->current_workspace_id);
-        app(Workspaces::class)->addMember($team, $other);
+        // An admin, since only the owner or an admin may ask for a plan.
+        app(Workspaces::class)->addMember($team, $other, WorkspaceRole::Admin);
         app(Workspaces::class)->switchTo($other, $team);
         $otherToken = Fx::token(Fx::device($other->refresh()));
 

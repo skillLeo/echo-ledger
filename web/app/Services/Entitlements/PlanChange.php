@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Entitlements;
 
+use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\Retention\RetentionChoice;
 use App\Services\Storage\StorageAccount;
+use App\Services\Storage\StorageAlerts;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\Formats;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -20,6 +23,9 @@ use Illuminate\Validation\ValidationException;
  */
 final class PlanChange
 {
+    /** Days the keeping run warns before it moves anything it was not told to move (docs/API.md "Keeping recordings"). */
+    public const WARN_DAYS = 3;
+
     public function __construct(
         private readonly Entitlements $entitlements,
         private readonly StorageAccount $storage,
@@ -63,6 +69,7 @@ final class PlanChange
         $seats = $this->entitlements->limitOn($plan, $userId, 'seats');
         $daysNow = $this->retention->effectiveDays($user, $workspaceId);
         $daysNew = $this->retention->effectiveDays($user, $workspaceId, $plan);
+        $shorter = $daysNew !== null && ($daysNow === null || $daysNew < $daysNow);
         $lost = array_values(array_filter(Features::paid(), fn (string $f): bool => $this->entitlements->allows($workspaceId, $userId, $f)
             && ! $this->entitlements->allowsOn($plan, $userId, $f)));
 
@@ -70,8 +77,10 @@ final class PlanChange
             'plan' => [...Entitlements::planCard($plan), 'change' => $change],
             'change' => $change,
             'current' => ['key' => $current->key, 'name' => $current->name, 'expires_at' => UpgradeRequests::paidEnd($workspaceId)?->toAtomString()],
-            // A lower plan is the workspace's owner's or an admin's to ask for (else `403 not_allowed`).
-            'allowed' => ! $lower || UpgradeRequests::mayChange($user, $workspaceId),
+            // A plan change is the workspace's owner's or an admin's to ask for (else `403 not_allowed`).
+            'allowed' => UpgradeRequests::mayChange($user, $workspaceId),
+            // true: asking needs `confirm_retention` (a lower plan that keeps recordings for fewer days).
+            'needs_confirm' => $lower && $shorter,
             // false: nothing to pay, the request is approved at once.
             'payment' => ! ($lower && $plan->costsNothing()),
             // A lower plan starts when the paid plan ends; null: once approved.
@@ -83,9 +92,42 @@ final class PlanChange
             'monthly_minutes' => ['used' => $minutesUsed, 'limit' => self::whole($minutes), 'over' => $minutes !== null && $minutesUsed > $minutes],
             'devices' => ['used' => $devicesUsed, 'limit' => self::whole($devices), 'over' => $devices !== null && $devicesUsed > $devices],
             'seats' => ['used' => $seatsUsed, 'limit' => self::whole($seats), 'over' => $seats !== null && $seatsUsed > $seats],
-            'retention_days' => ['now' => $daysNow, 'new' => $daysNew, 'shorter' => $daysNew !== null && ($daysNow === null || $daysNew < $daysNow)],
+            'retention_days' => $this->keeping($user, $workspaceId, $plan, $daysNow, $daysNew, $shorter),
             'features_lost' => $lost,
         ];
+    }
+
+    /**
+     * How long recordings are kept now and on [$plan] (null = never deleted). Shorter: what would move to Trash today,
+     * the warning before and the person's own sentence for it (their app language); a lower plan then needs
+     * `confirm_retention` (UpgradeRequests::create()).
+     *
+     * @return array<string, mixed>
+     */
+    private function keeping(User $user, int $workspaceId, Plan $plan, ?int $daysNow, ?int $daysNew, bool $shorter): array
+    {
+        $scope = RetentionChoice::scope($user);
+        $due = $shorter ? $this->retention->previewOnPlan($user, $workspaceId, $plan) : ['recordings' => 0, 'bytes' => 0];
+
+        return [
+            'now' => $daysNow, 'new' => $daysNew, 'shorter' => $shorter, 'scope' => $scope,
+            'recordings' => $due['recordings'], 'bytes' => $due['bytes'],
+            'warn_days' => self::WARN_DAYS, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24),
+            'message' => $shorter && $daysNew !== null ? self::keepingLine($daysNew, $scope, $due['recordings'], $due['bytes'], StorageAlerts::language($user)) : null,
+        ];
+    }
+
+    /** "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 42 recordings, 3.1 GB." */
+    public static function keepingLine(int $days, string $scope, int $count, int $bytes, string $locale): string
+    {
+        $first = $scope === 'all'
+            ? __('Recordings older than :days days will move to Trash (we tell you 3 days before).', ['days' => $days], $locale)
+            : __('The audio of recordings older than :days days will move to Trash (we tell you 3 days before).', ['days' => $days], $locale);
+        $second = $count === 0
+            ? __('None are that old today.', [], $locale)
+            : trans_choice('Today that is :count recording, :size.|Today that is :count recordings, :size.', $count, ['count' => $count, 'size' => Formats::bytes($bytes)], $locale);
+
+        return $first.' '.$second;
     }
 
     private static function whole(int|float|null $limit): ?int

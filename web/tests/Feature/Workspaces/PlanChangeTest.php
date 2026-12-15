@@ -5,15 +5,22 @@ declare(strict_types=1);
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\UpgradeRequestsPage;
+use App\Filament\Auth\EditProfile;
+use App\Filament\Pages\Upgrade\ChoosePlan;
+use App\Filament\Support\SettingsContext;
+use App\Filament\Support\UpgradeFlow;
 use App\Mail\UpgradeDecidedMail;
 use App\Models\CaptureSession;
 use App\Models\Plan;
+use App\Models\Recording;
 use App\Models\UpgradeRequest;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
 use App\Services\Workspaces\Workspaces;
+use App\Support\Formats;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -90,7 +97,7 @@ describe('the preview', function () {
 
         $data = $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertOk()->json('data');
 
-        expect($data['retention_days'])->toBe(['now' => 90, 'new' => 30, 'shorter' => true])
+        expect($data['retention_days'])->toMatchArray(['now' => 90, 'new' => 30, 'shorter' => true])
             ->and($data['payment'])->toBeFalse();
         expect($this->api($this->token)->getJson('/api/v1/plan-change?plan=pro')->json('data.retention_days.shorter'))->toBeFalse();
     });
@@ -211,6 +218,20 @@ describe('asking for a lower plan', function () {
         $this->api(Fx::token(Fx::device($admin->fresh())))->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated();
     });
 
+    it('is the owner\'s or an admin\'s for a higher plan too', function () {
+        $this->workspace->forceFill(['plan_id' => Plan::free()->id, 'plan_expires_at' => null])->save();
+        $member = withoutWorkspace(Fx::user());
+        app(Workspaces::class)->addMember($this->workspace, $member, WorkspaceRole::Member);
+        $member->forceFill(['current_workspace_id' => $this->workspace->id])->save();
+        $token = Fx::token(Fx::device($member->fresh()));
+
+        $this->api($token)->getJson('/api/v1/plan-change?plan=pro')->assertOk()->assertJsonPath('data.change', 'higher')->assertJsonPath('data.allowed', false);
+        $this->api($token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertForbidden()->assertJsonPath('code', 'not_allowed');
+        expect(UpgradeRequest::query()->count())->toBe(0);
+        // The owner still may.
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated();
+    });
+
     it('is refused to a device whose person is no longer in the workspace', function () {
         $this->workspace->forceFill(['plan_expires_at' => null])->save();
         $former = withoutWorkspace(Fx::user());
@@ -265,3 +286,132 @@ describe('asking for a lower plan', function () {
             ->and($request->fresh()->started_at)->not->toBeNull();
     });
 });
+
+describe('a lower plan that keeps recordings for fewer days', function () {
+    beforeEach(function () {
+        Fx::fakeRecordingsDisk();
+        // The console keeps a year: Business keeps 365 days, Free 30.
+        app(SettingsRepository::class)->set('retention_days', 365);
+        $this->person->forceFill(['retention_scope' => 'all'])->save();
+        $device = Fx::device($this->person);
+        $this->old = [];
+        foreach ([40, 45, 10] as $days) {
+            $session = Fx::session($this->person, $device, ['status' => 'completed']);
+            Fx::readyRecording($session);
+            CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->update(['created_at' => now()->subDays($days)]);
+            if ($days > 30) {
+                $this->old[] = $session->id;
+            }
+        }
+        $this->oldBytes = (int) Recording::query()->whereIn('capture_session_id', $this->old)->sum('stored_size_bytes');
+    });
+
+    it('says plainly what moves to Trash, with the count and the size, in English and Urdu', function () {
+        $keeping = $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertOk()->assertJsonPath('data.needs_confirm', true)->json('data.retention_days');
+
+        expect($keeping)->toMatchArray(['now' => 365, 'new' => 30, 'shorter' => true, 'scope' => 'all', 'recordings' => 2, 'bytes' => $this->oldBytes, 'warn_days' => 3, 'trash_days' => 7])
+            ->and($keeping['message'])->toBe('Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 2 recordings, '.Formats::bytes($this->oldBytes).'.');
+
+        $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']], 'retention_scope' => 'audio'])->save();
+        // Numbers and sizes come wrapped in direction isolates in Urdu.
+        $urdu = str_replace(["\u{2068}", "\u{2069}"], '', (string) $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->json('data.retention_days.message'));
+        expect($urdu)->toStartWith('30 دن سے پرانی ریکارڈنگز کی آڈیو ردی میں چلی جائے گی (ہم 3 دن پہلے بتا دیں گے)۔')
+            ->and($urdu)->toContain('ریکارڈنگز ہیں');
+        // Nothing moved: a preview only.
+        expect(CaptureSession::query()->withoutGlobalScopes()->whereIn('id', $this->old)->whereNull('deleted_at')->count())->toBe(2);
+    });
+
+    it('needs the person to confirm it before asking', function () {
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'free'])->assertStatus(422)
+            ->assertJsonPath('code', 'needs_confirm')->assertJsonPath('retention_days.recordings', 2)
+            ->assertJsonPath('message', fn (string $m): bool => str_starts_with($m, 'Recordings older than 30 days will move to Trash'));
+        expect(UpgradeRequest::query()->count())->toBe(0);
+
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'free', 'confirm_retention' => true])->assertCreated()
+            ->assertJsonPath('status', 'approved')->assertJsonPath('starts_at', $this->end->toAtomString());
+        // Nothing moved now: the keeping run warns 3 days before, as for any shorter period.
+        expect(CaptureSession::query()->withoutGlobalScopes()->whereIn('id', $this->old)->whereNull('deleted_at')->count())->toBe(2);
+    });
+
+    it('shows the same words on the web, and asks for the box before it asks', function () {
+        planChangeWeb($this->person);
+        $size = Formats::bytes($this->oldBytes);
+
+        $page = Livewire::withQueryParams(['plan' => 'free'])->test(ChoosePlan::class)->assertSet('plan', 'free')
+            ->assertSee('Keep recordings for')->assertSee("Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 2 recordings, {$size}.")
+            ->assertSee('I understand that older recordings will move to Trash.')
+            ->call('submit')->assertSet('error', 'Tick the box to say you have read what happens to older recordings.');
+        expect(UpgradeRequest::query()->count())->toBe(0);
+
+        $page->set('confirmRetention', true)->call('submit')->assertHasNoErrors();
+        expect(UpgradeRequest::query()->sole())->status->toBe(UpgradeRequest::APPROVED)->approved_plan->toBe('free');
+    });
+
+    it('asks nothing more when the days stay the same', function () {
+        Plan::query()->whereIn('key', ['business', 'pro'])->update(['max_retention_days' => 365, 'retention_days' => 365]);
+
+        $this->api($this->token)->getJson('/api/v1/plan-change?plan=pro')->assertJsonPath('data.needs_confirm', false)
+            ->assertJsonPath('data.retention_days.message', null)->assertJsonPath('data.retention_days.recordings', 0);
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated();
+    });
+});
+
+describe('the web Change plan page', function () {
+    beforeEach(fn () => planChangeWeb($this->person));
+
+    it('lists the plans below yours, the nearest chosen, with what changes', function () {
+        planChangeUse($this->person, 30 * PLAN_CHANGE_GB);
+
+        Livewire::test(ChoosePlan::class)->assertSet('plan', 'pro')
+            ->assertSee('Change plan')->assertDontSee('Lower plans')->assertSeeInOrder(['data-plan-card="pro"', 'data-plan-card="free"'], false)
+            ->assertSee('What changes')->assertSee(UpgradeFlow::day($this->end, year: true))->assertSee('Until then you keep Business.')
+            ->assertSee('Nothing is deleted. New recordings wait on your devices until you free up space or get more storage.')
+            ->assertSee('Request Pro')->assertDontSee('I understand that older recordings will move to Trash.');
+    });
+
+    it('groups the plans above and below a plan in the middle', function () {
+        $this->workspace->forceFill(['plan_id' => Plan::query()->where('key', 'pro')->value('id')])->save();
+        SettingsContext::forget();
+
+        Livewire::test(ChoosePlan::class)->assertSet('plan', 'business')->assertDontSee('What changes')
+            ->assertSeeInOrder(['Higher plans', 'data-plan-card="business"', 'Lower plans', 'data-plan-card="free"'], false)
+            ->call('choose', 'free')->assertSee('What changes')->assertSee('Move to Free');
+    });
+
+    it('moves to Free with nothing to pay, from the end of the paid time', function () {
+        $page = Livewire::test(ChoosePlan::class)->call('choose', 'free')
+            ->assertSee('Move to Free')->assertSee('Nothing')->assertDontSee('Promo code')->assertDontSee('bank details on the next screen');
+        $page->call('submit')->assertHasNoErrors();
+
+        $request = UpgradeRequest::query()->sole();
+        expect($request->status)->toBe(UpgradeRequest::APPROVED)->and($request->starts_at?->equalTo($this->end))->toBeTrue();
+        $page->assertRedirect(UpgradeFlow::statusUrl($request));
+        // The request card and Plan & billing say when it starts, not that it has.
+        expect(UpgradeFlow::card($request)['title'])->toBe('You move to Free on '.UpgradeFlow::longDay($this->end));
+        SettingsContext::forget();
+        Livewire::test(EditProfile::class, ['subpage' => 'plan'])->assertSee('Your plan moves to Free on '.UpgradeFlow::longDay($this->end).'.');
+        // Another change waits for that one.
+        Livewire::test(ChoosePlan::class)->call('choose', 'pro')->call('submit')
+            ->assertSet('error', 'Your plan moves to Free on '.UpgradeFlow::longDay($this->end).'. To change that, write to us.');
+    });
+
+    it('opens Change plan from Plan & billing at the top plan', function () {
+        Livewire::test(EditProfile::class, ['subpage' => 'plan'])->assertSee("You're on our top plan.", false)
+            ->assertSee('Change plan')->assertSee(UpgradeFlow::chooseUrl('pro'), false);
+    });
+
+    it('reads in Urdu', function () {
+        $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        app()->setLocale('ur');
+
+        Livewire::test(ChoosePlan::class)->call('choose', 'free')->assertSee('پلان تبدیل کریں')
+            ->assertSee('کیا بدلے گا')->assertSee('کچھ نہیں');
+    });
+});
+
+function planChangeWeb(User $user): void
+{
+    Filament::setCurrentPanel('app');
+    SettingsContext::forget();
+    test()->actingAs($user->fresh(), 'web');
+}

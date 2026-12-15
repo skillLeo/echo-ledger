@@ -61,6 +61,8 @@ final class SettingsContext
             'key' => $key,
             'buyer' => $buyer,
             'can_upgrade' => $buyer && $higher && ! $this->hasOpenRequest(),
+            // Since 2.0.0-ap: a plan below this one to move to (the owner's or an admin's to ask for).
+            'can_change_plan' => $buyer && $role !== null && $role->manages() && $this->lowerPlans() !== [] && ! $this->hasOpenRequest(),
             'seats' => $seats === null || $seats > 1,
             'team_member' => $team,
             'two_step' => $user->hasTwoFactor(),

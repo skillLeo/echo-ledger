@@ -224,7 +224,12 @@ final class UpgradeFlow
             'declined' => ['stage' => $stage, 'title' => __("We couldn't confirm your payment"), 'tag' => __('Not approved'), 'tone' => 'neutral',
                 'body' => array_values(array_filter([$reply, __("If you've paid, reply to our email with your transaction ID and we'll look again.")])),
                 'primary' => ['label' => 'Request again', 'url' => $request->isStorage() ? StorageAddons::packsUrl() : self::chooseUrl($request->plan)], 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
-            'approved' => ['stage' => $stage, 'title' => $request->isStorage() ? __(':size storage added', ['size' => self::addonSize($request)]) : __("You're on :plan", ['plan' => $plan]), 'tag' => __('Approved'), 'tone' => 'success',
+            'approved' => ['stage' => $stage, 'title' => match (true) {
+                $request->isStorage() => __(':size storage added', ['size' => self::addonSize($request)]),
+                // Since 2.0.0-ap: a lower plan approved while the paid one runs starts when it ends.
+                UpgradeRequests::waitsToStart($request) => __('You move to :plan on :date', ['plan' => $plan, 'date' => self::longDay($request->starts_at)]),
+                default => __("You're on :plan", ['plan' => $plan]),
+            }, 'tag' => __('Approved'), 'tone' => 'success',
                 'body' => [self::approvedLine($request, $plan)],
                 'primary' => null, 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
             'cancelled' => ['stage' => $stage, 'title' => __('You cancelled your :plan request', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
@@ -273,6 +278,10 @@ final class UpgradeFlow
 
     public static function approvedLine(UpgradeRequest $request, string $plan): string
     {
+        if (UpgradeRequests::waitsToStart($request)) {
+            return __('Your plan stays as it is until then. Nothing is deleted.');
+        }
+
         return $request->approved_until !== null
             ? __('Thank you. :plan is on until :date.', ['plan' => $plan, 'date' => self::longDay($request->approved_until)])
             : __('Thank you. :plan is on.', ['plan' => $plan]);
@@ -314,7 +323,9 @@ final class UpgradeFlow
             'cancelled' => [...$steps, ['label' => __('Cancelled by you'), 'state' => 'done', 'at' => $when($times['cancelled'] ?? $decided), 'note' => null]],
             'approved' => [...$steps,
                 ['label' => __('Checked by our team'), 'state' => 'done', 'at' => $when($decided), 'note' => null],
-                ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'done', 'at' => $request->approved_until !== null ? __('until :date', ['date' => self::day($request->approved_until, year: true)]) : null, 'note' => null]],
+                UpgradeRequests::waitsToStart($request)
+                    ? ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'upcoming', 'at' => self::day($request->starts_at, year: true), 'note' => null]
+                    : ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'done', 'at' => $request->approved_until !== null ? __('until :date', ['date' => self::day($request->approved_until, year: true)]) : null, 'note' => null]],
             default => [...$steps,
                 ['label' => __('Checked by our team'), 'state' => $stage === 'in_review' ? 'current' : 'upcoming', 'at' => null, 'note' => null],
                 ['label' => __(':plan on', ['plan' => $plan]), 'state' => 'upcoming', 'at' => null, 'note' => null]],

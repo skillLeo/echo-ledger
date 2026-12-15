@@ -34,8 +34,11 @@ final class UpgradeRequestController extends Controller
             'plan' => ['required', 'string', 'max:32'],
             'message' => ['nullable', 'string', 'max:1000'],
             'promo_code' => ['nullable', 'string', 'max:40'],
+            // Since 2.0.0-ap: the person saw that a lower plan keeps recordings for fewer days (`422 needs_confirm`).
+            'confirm_retention' => ['sometimes', 'boolean'],
         ]);
-        $created = $this->requests->create($device->user, $device->workspace_id, $data['plan'], $data['message'] ?? null, $data['promo_code'] ?? null);
+        $created = $this->requests->create($device->user, $device->workspace_id, $data['plan'], $data['message'] ?? null, $data['promo_code'] ?? null,
+            (bool) ($data['confirm_retention'] ?? false));
 
         return response()->json($this->requests->payload($created, created: true), 201);
     }

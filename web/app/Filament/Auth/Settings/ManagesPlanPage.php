@@ -71,6 +71,10 @@ trait ManagesPlanPage
             'next' => $higher[0] ?? null,
             'top' => $higher === [],
             'upgradeUrl' => UpgradeFlow::chooseUrl($higher[0]->key ?? null),
+            // Since 2.0.0-ap: Change plan, to a plan below this one (the nearest chosen), and the change waiting to start.
+            'changeUrl' => $context->flag('can_change_plan') ? UpgradeFlow::chooseUrl(($lowerPlans = $context->lowerPlans()) !== [] ? $lowerPlans[array_key_last($lowerPlans)]->key : null) : null,
+            'nextLine' => ($waiting = Entitlements::nextPayload($context->workspaceId())) !== null
+                ? __('Your plan moves to :plan on :date.', ['plan' => $waiting['name'], 'date' => UpgradeFlow::longDay($waiting['starts_at'])]) : null,
             'request' => $showCard ? UpgradeFlow::card($request) : null,
             'requestUrl' => $request !== null ? UpgradeFlow::statusUrl($request) : null,
             'meters' => UpgradeFlow::meters($context),

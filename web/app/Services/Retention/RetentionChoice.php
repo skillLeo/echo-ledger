@@ -192,6 +192,25 @@ final class RetentionChoice
         return ['days' => $days ?? 0, 'scope' => $scope, 'recordings' => $count, 'bytes' => $bytes, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24)];
     }
 
+    /**
+     * Since 2.0.0-ap: what the person's own choice would move to Trash in [$workspaceId] on [$plan] (a plan change's
+     * preview): their recordings there past the days that would apply, with the run's own exceptions.
+     *
+     * @return array{recordings: int, bytes: int}
+     */
+    public function previewOnPlan(User $user, int $workspaceId, Plan $plan): array
+    {
+        $count = 0;
+        $bytes = 0;
+        foreach ($this->previewQueries($user, $user->retention_days, self::scope($user), $workspaceId, $plan) as $query) {
+            $ids = (clone $query)->select('capture_sessions.id');
+            $count += $query->count();
+            $bytes += (int) Recording::query()->whereIn('capture_session_id', $ids)->whereNotNull('stored_path')->sum('stored_size_bytes');
+        }
+
+        return ['recordings' => $count, 'bytes' => $bytes];
+    }
+
     /** @return list<string> the recordings preview() counts */
     private function previewIds(User $user, ?int $days, string $scope): array
     {
@@ -205,17 +224,19 @@ final class RetentionChoice
 
     /**
      * One query per workspace the person has recordings in: theirs past [$days] (held to the plan), with the run's own
-     * exceptions (RetentionPolicy::leaveOut), never one they sent to a teammate (those keep the longer period).
+     * exceptions (RetentionPolicy::leaveOut), never one they sent to a teammate (those keep the longer period). Since
+     * 2.0.0-ap only [$only], held to [$instead], when given.
      *
      * @return list<Builder<CaptureSession>>
      */
-    private function previewQueries(User $user, ?int $days, string $scope): array
+    private function previewQueries(User $user, ?int $days, string $scope, ?int $only = null, ?Plan $instead = null): array
     {
         $queries = [];
-        $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')->distinct()->pluck('workspace_id');
+        $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')
+            ->when($only !== null, fn (Builder $q) => $q->where('workspace_id', $only))->distinct()->pluck('workspace_id');
         $shared = $workspaces->isEmpty() ? [] : app(Teammates::class)->sentSessionIdsOf((int) $user->id);
         foreach ($workspaces as $workspaceId) {
-            $effective = $this->apply($days, $this->limits((int) $workspaceId));
+            $effective = $this->apply($days, $this->limits((int) $workspaceId, $instead));
             if ($effective === null) {
                 continue;
             }

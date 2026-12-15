@@ -103,11 +103,12 @@ final class UpgradeRequests
      * (`422 invalid_promo_code`, `422 promo_other_plan`): the request keeps the code, the percent and the amount due,
      * and at 100 % it is approved at once, the plan on for the code's months.
      *
-     * Since 2.0.0-ap a lower plan too: only the workspace's owner or an admin may ask (`403 not_allowed`); one that
-     * costs nothing is approved at once; approved while the paid plan runs, it starts when that plan ends. `409
-     * plan_change_waiting` while an approved change waits to start in the workspace.
+     * Since 2.0.0-ap a lower plan too, and any plan only by the workspace's owner or an admin (`403 not_allowed`). A
+     * lower plan that costs nothing is approved at once; approved while the paid plan runs, it starts when that plan
+     * ends. A lower plan that keeps recordings for fewer days needs [$confirmRetention] (`422 needs_confirm` with
+     * `retention_days` as the preview gives it). `409 plan_change_waiting` while an approved change waits to start.
      */
-    public function create(User $user, int $workspaceId, string $planKey, ?string $message, ?string $promoCode = null): UpgradeRequest
+    public function create(User $user, int $workspaceId, string $planKey, ?string $message, ?string $promoCode = null, bool $confirmRetention = false): UpgradeRequest
     {
         $plan = Plan::query()->where('key', $planKey)->where('on_offer', true)->whereNull('archived_at')->first();
         if (! $plan instanceof Plan) {
@@ -118,8 +119,14 @@ final class UpgradeRequests
             throw ValidationException::withMessages(['plan' => "You are on {$plan->name} already."]);
         }
         $lower = $current->ranksAbove($plan);
-        if ($lower && ! self::mayChange($user, $workspaceId)) {
+        if (! self::mayChange($user, $workspaceId)) {
             throw new ApiError(403, 'not_allowed', 'Only the workspace\'s owner or an admin can change its plan.');
+        }
+        if ($lower && ! $confirmRetention) {
+            $keeping = app(PlanChange::class)->preview($user, $workspaceId, $plan)['retention_days'];
+            if ($keeping['shorter'] === true) {
+                throw new ApiError(422, 'needs_confirm', (string) $keeping['message'], ['retention_days' => $keeping]);
+            }
         }
         $promoCode = filled($promoCode) ? (string) $promoCode : null;
 
