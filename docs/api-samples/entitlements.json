@@ -5,7 +5,8 @@
         "badge": "PERSONAL",
         "color": "#64748b",
         "expires_at": null,
-        "trial_minutes_left": 0
+        "trial_minutes_left": 0,
+        "next": null
     },
     "features": {
         "record": {
@@ -118,7 +119,7 @@
         "monthly_minutes": {
             "limit": null,
             "used": 0,
-            "resets_at": "2026-12-01T00:00:00+05:00"
+            "resets_at": "2027-01-01T00:00:00+05:00"
         },
         "devices": {
             "limit": null,
@@ -177,13 +178,14 @@
             "limits": {
                 "monthly_minutes": 0,
                 "devices": 2,
-                "storage_bytes": 1073741824,
+                "storage_bytes": 2147483648,
                 "retention_days": 30,
                 "seats": 1,
                 "max_file_minutes": 180,
                 "uploads_per_day": 50,
                 "ai_usd_month": 0
-            }
+            },
+            "change": "higher"
         },
         {
             "key": "pro",
@@ -210,7 +212,8 @@
                 "max_file_minutes": 240,
                 "uploads_per_day": 200,
                 "ai_usd_month": 0
-            }
+            },
+            "change": "higher"
         },
         {
             "key": "business",
@@ -241,7 +244,8 @@
                 "max_file_minutes": 480,
                 "uploads_per_day": 500,
                 "ai_usd_month": 10
-            }
+            },
+            "change": "higher"
         }
     ]
 }

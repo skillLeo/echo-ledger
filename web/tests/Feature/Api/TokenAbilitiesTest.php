@@ -170,6 +170,8 @@ function abilityRoutes(): array
         'sign out everywhere' => ['POST', '/api/account/sign-out-everywhere', 'sessions:write'],
         'your account' => ['GET', '/api/account', 'config:read'],
         'your entitlements' => ['GET', '/api/me/entitlements', 'config:read'],
+        // Since 2.0.0-ap: what changing plan would do.
+        'a plan change\'s preview' => ['GET', '/api/v1/plan-change', 'config:read'],
         'set your transcription key' => ['PUT', '/api/me/transcription-key', 'sessions:write'],
         'remove your transcription key' => ['DELETE', '/api/me/transcription-key', 'sessions:write'],
         'ask for a plan' => ['POST', '/api/upgrade-requests', 'sessions:write'],

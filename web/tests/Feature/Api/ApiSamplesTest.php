@@ -242,6 +242,8 @@ it('keeps the shape of every answer the apps read', function () {
         'email' => 'new.sample@example.test', 'code' => $emailed, 'name' => 'Sample phone', 'platform' => 'android', 'install_id' => '3f1c2b9e-7a44-4d61-9c1e-2f0b8a7d6e51',
     ]));
     $record('entitlements', $api()->getJson('/api/me/entitlements'));
+    // Since 2.0.0-ap: what changing plan would do.
+    $record('plan_change', $api()->getJson('/api/v1/plan-change?plan=business'));
     $record('transcription_key', $api()->putJson('/api/me/transcription-key', ['provider' => 'groq', 'key' => 'gsk_sample_key_00000000000000001234']));
     // Promo codes (v1.6.2): a code checked, then a request made with it.
     Plan::query()->where('key', 'business')->update(['price_label' => null, 'price_amount' => 7999, 'currency' => 'PKR']);

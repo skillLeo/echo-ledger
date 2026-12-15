@@ -230,12 +230,13 @@ final class UpgradeRequests
         $this->tell($request, true, $plan->name, $until, $message);
     }
 
-    /** Whether [$user] may move the workspace to a lower plan: its owner or an admin, or nobody else is in it. */
+    /**
+     * Whether [$user] may move the workspace to a lower plan: its owner or an admin. Anyone without a role in it (a
+     * device left from a membership that ended) may not.
+     */
     public static function mayChange(User $user, int $workspaceId): bool
     {
-        $role = app(Workspaces::class)->roleOf($user, $workspaceId);
-
-        return $role === null || $role->manages();
+        return app(Workspaces::class)->roleOf($user, $workspaceId)?->manages() === true;
     }
 
     /** When the workspace's paid time ends, if it is still running; null when it has no end or it is past. */

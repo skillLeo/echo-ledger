@@ -211,6 +211,19 @@ describe('asking for a lower plan', function () {
         $this->api(Fx::token(Fx::device($admin->fresh())))->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated();
     });
 
+    it('is refused to a device whose person is no longer in the workspace', function () {
+        $this->workspace->forceFill(['plan_expires_at' => null])->save();
+        $former = withoutWorkspace(Fx::user());
+        app(Workspaces::class)->addMember($this->workspace, $former, WorkspaceRole::Admin);
+        $former->forceFill(['current_workspace_id' => $this->workspace->id])->save();
+        $token = Fx::token(Fx::device($former->fresh()));
+        $this->workspace->members()->detach($former->id);
+        app()->forgetScopedInstances();
+
+        $this->api($token)->postJson('/api/upgrade-requests', ['plan' => 'free'])->assertForbidden()->assertJsonPath('code', 'not_allowed');
+        expect($this->workspace->fresh()->plan->key)->toBe('business');
+    });
+
     it('lets one change wait to start at a time', function () {
         $request = UpgradeRequest::query()->findOrFail($this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->json('id'));
         $admin = withoutWorkspace(Fx::user());
