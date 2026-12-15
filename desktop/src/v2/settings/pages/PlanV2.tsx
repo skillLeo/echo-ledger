@@ -8,13 +8,13 @@ import {
   featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
-import { nextLine, openChangePlan } from "../../../lib/planChange";
+import { cancelRefusalLine, nextLine, openChangePlan } from "../../../lib/planChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
-import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, requestShown, usageText } from "../../../views/main/Upgrade";
+import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
 import { Badge, Button, Card, Dialog, Icons, ListRow } from "../../components";
-import { Group, SectionTitle } from "./rows";
+import { Group, SectionTitle, type Run } from "./rows";
 import { dateLocale, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
 
 /** The meters under Transcription: the limit, its name in the window's language, the row's id. */
@@ -168,7 +168,17 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
       secondary: [t("Dismiss"), onDismiss],
     },
   };
-  const card = stage ? cards[stage] : undefined;
+  // A plan change waiting to start, or cancelled before it did (2.0.0-ap): the web's words, not a payment's.
+  if (planMoveWaiting(request) && request.starts_at) {
+    const body = t("Your plan stays as it is until then. Nothing is deleted.");
+    cards.approved = { ...cards.approved, title: t("You move to :plan on :date", { plan: name, date: sentenceDate(request.starts_at) }), body: <p dir={lineDir(body)}>{body}</p> };
+  }
+  const staffReply = request.reply && request.reply !== "Cancelled by you" ? request.reply : null;
+  const stayed = t("You stay on your plan. Nothing is deleted.");
+  const card: Shape | undefined = planMoveCancelled(request)
+    ? { title: t("Your move to :plan is cancelled", { plan: name }), tag: t("Cancelled"),
+      body: staffReply ? <p dir="auto" className="el-pre-line">{staffReply}</p> : <p dir={lineDir(stayed)}>{stayed}</p>, secondary: [t("Dismiss"), onDismiss] }
+    : stage ? cards[stage] : undefined;
   if (!card) return null;
   return (
     <section className="el-group" data-testid="upgrade-request" data-stage={stage} id="setting-plan.request" data-setting="plan.request" tabIndex={-1}>
@@ -245,7 +255,7 @@ function historyLine(request: UpgradeRequest): string {
   }
 }
 
-export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; role: string | null; workspace: string | null; onKey: () => void }) {
+export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements; role: string | null; workspace: string | null; onKey: () => void; run?: Run }) {
   const [matrix, setMatrix] = useState(false);
   const [, rerender] = useState(0);
   const request = e.upgrade_request;
@@ -287,6 +297,27 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
       void refreshUpgradeRequest();
     }
   };
+  // Cancel this change (2.0.0-ap): the change waiting to start is cancelled; the plan stays as it is.
+  const [undoing, setUndoing] = useState<"ask" | "busy" | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const undo = async () => {
+    setUndoing("busy");
+    setUndoError(null);
+    try {
+      const answer = await api.cancelPlanChange();
+      void refreshEntitlements();
+      if (answer.result === "cancelled") {
+        noteUpgradeRequest(answer.request);
+        setUndoing(null);
+        void run?.(async () => undefined, t("Change cancelled"));
+        return;
+      }
+      setUndoError(cancelRefusalLine(answer));
+    } catch (err) {
+      setUndoError(errorMessage(err));
+    }
+    setUndoing("ask");
+  };
   const minutes = e.limits.monthly_minutes;
   const ownKey = isLocked(e, "platform_transcription") || !minutes || minutes.limit === 0;
   const uploads = e.limits.uploads_per_day;
@@ -310,6 +341,12 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
               {allowed && !open && top && <Line text={t("You're on our top plan.")} />}
               {moves && <Line className="el-plan-card__next" text={moves} />}
             </div>
+            {/* While a change waits to start, Cancel this change takes Change plan's place (the owner or an admin). */}
+            {allowed && moves && (
+              <div className="el-plan-card__actions" id="setting-plan.cancel-change" data-setting="plan.cancel-change" tabIndex={-1}>
+                <Button variant="danger" onClick={() => { setUndoError(null); setUndoing("ask"); }}>{t("Cancel this change")}</Button>
+              </div>
+            )}
             {allowed && !open && (next || (below.length > 0 && !plan?.next)) && (
               <div className="el-plan-card__actions" id="setting-plan.upgrade" data-setting="plan.upgrade" tabIndex={-1}>
                 {next && <Button variant="primary" onClick={() => flow(next.key)}>{isFree ? t("Upgrade") : t("Upgrade to :plan", { plan: planName(next) })}</Button>}
@@ -384,6 +421,16 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
             </Card>
           ))}
         </section>
+      )}
+      {undoing && plan?.next && (
+        <Dialog open alert title={t("Stay on :plan?", { plan: name ?? "" })}
+          description={t("The change is cancelled and nothing else changes. If you paid for it, write to us and we will refund it.")}
+          onClose={() => { setUndoing(null); setUndoError(null); }}
+          actions={<>
+            {undoError && <p dir={lineDir(undoError)} className="el-field__error" role="alert">{undoError}</p>}
+            <Button onClick={() => { setUndoing(null); setUndoError(null); }}>{t("Keep the change")}</Button>
+            <Button variant="danger" loading={undoing === "busy"} onClick={() => void undo()}>{t("Cancel this change")}</Button>
+          </>} />
       )}
       {cancelling && (
         <Dialog open alert title={t("Cancel this request?")} description={t("If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.")}

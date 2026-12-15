@@ -124,7 +124,7 @@ describe("Change plan", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "I understand that older recordings will move to Trash." }));
     expect(screen.getByText("Nothing")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Move to Free" }));
-    expect(await screen.findByText("Your plan moves to Free on 1 Feb 2027.")).toBeInTheDocument();
+    expect(await screen.findByText("Your plan moves to Free on 1 February 2027.")).toBeInTheDocument();
     expect(upgradeSheet).toBeNull();
     expect(callsOf("entitlements_get").length).toBeGreaterThan(0);
   });
@@ -154,7 +154,7 @@ describe("Change plan", () => {
   it("someone who may not change the plan is told who can, and has nothing to press", async () => {
     respondWith("plan_change_preview", ({ plan }) => preview(String(plan), { allowed: false }));
     show(onBusiness(), "pro");
-    expect(await screen.findByText("Only the workspace's owner or an admin can change its plan.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
@@ -176,7 +176,7 @@ describe("Change plan", () => {
     expect(ask).toBeDisabled();
     fireEvent.click(box);
     fireEvent.click(ask);
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 Feb 2027. To change that, write to us."));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & billing first."));
     expect(callsOf("plan_change_request")).toEqual([{ plan: "pro", confirmRetention: false }, { plan: "pro", confirmRetention: true }]);
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
@@ -186,7 +186,7 @@ describe("Change plan", () => {
     respondWith("plan_change_request", () => ({ result: "not_allowed", message: "x" }));
     show(onBusiness(), "pro");
     fireEvent.click(await screen.findByRole("button", { name: "Request Pro" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Only the workspace's owner or an admin can change its plan.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only the owner or an admin can change this workspace's plan.");
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
 
@@ -194,7 +194,7 @@ describe("Change plan", () => {
     const next = { key: "free", name: "Free", starts_at: FEB, until: null };
     show(onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } }), "pro");
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-    expect(dialog).toHaveTextContent("Your plan moves to Free on 1 Feb 2027. To change that, write to us.");
+    expect(dialog).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & billing first.");
     expect(within(dialog).queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
 
@@ -254,16 +254,102 @@ describe("where Change plan opens from", () => {
     const next = { key: "pro", name: "Pro", starts_at: FEB, until: null };
     const e = onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } });
     render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
-    expect(screen.getByText("Your plan moves to Pro on 1 Feb 2027.")).toBeInTheDocument();
+    expect(screen.getByText("Your plan moves to Pro on 1 February 2027.")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Lower plans" })).queryByRole("button")).toBeNull();
     expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
   });
 
-  it("Plan & usage shows no lower plans to a member", () => {
-    const e = onBusiness();
+  it("Plan & usage offers no plan change to anyone but the owner or an admin", () => {
+    const next = { key: "pro", name: "Pro", starts_at: FEB, until: null };
+    const e = onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } });
     act(() => resetEntitlementsForTests(e));
-    render(<PlanPageV2 e={e} role="member" workspace="Acme" onKey={vi.fn()} />);
-    expect(screen.queryByRole("region", { name: "Lower plans" })).toBeNull();
+    for (const role of ["member", "viewer"]) {
+      const { unmount } = render(<PlanPageV2 e={e} role={role} workspace="Acme" onKey={vi.fn()} />);
+      expect(screen.queryByRole("region", { name: "Lower plans" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Higher plans" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Cancel this change" })).toBeNull();
+      expect(screen.getByText("Your plan moves to Pro on 1 February 2027.")).toBeInTheDocument();
+      unmount();
+    }
+    render(<PlanPageV2 e={e} role="admin" workspace="Acme" onKey={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Cancel this change" })).toBeInTheDocument();
+  });
+});
+
+describe("cancelling a change waiting to start", () => {
+  const next = { key: "free", name: "Free", starts_at: FEB, until: null };
+  const waiting = () => onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } });
+
+  it("asks Stay on Business?, then cancels, says so and reads the plan again", async () => {
+    const run = vi.fn(async (fn: () => Promise<unknown>) => fn());
+    respondWith("plan_change_cancel", () => ({ result: "cancelled", request: { id: "01JG", plan: "free", status: "declined", message: null, payment_instructions: null,
+      created_at: FEB, decided_at: FEB, reply: "Cancelled by you", change: "lower", starts_at: FEB } }));
+    const e = waiting();
+    act(() => resetEntitlementsForTests(e));
+    render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} run={run} />);
     expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel this change" }));
+    const ask = screen.getByRole("alertdialog", { name: "Stay on Business?" });
+    expect(ask).toHaveTextContent("The change is cancelled and nothing else changes. If you paid for it, write to us and we will refund it.");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep the change" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(callsOf("plan_change_cancel")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel this change" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel this change" }));
+    await waitFor(() => expect(callsOf("plan_change_cancel")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(run).toHaveBeenCalledWith(expect.any(Function), "Change cancelled");
+    expect(callsOf("entitlements_get").length).toBeGreaterThan(0);
+  });
+
+  it("says why it could not: started already, nothing waiting, not allowed", async () => {
+    const answers = [{ result: "started" }, { result: "none_waiting" }, { result: "not_allowed", message: "x" }];
+    respondWith("plan_change_cancel", () => answers.shift());
+    const e = waiting();
+    act(() => resetEntitlementsForTests(e));
+    render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel this change" }));
+    const press = () => fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel this change" }));
+    press();
+    expect(await screen.findByText("This change has started already.")).toBeInTheDocument();
+    press();
+    expect(await screen.findByText("No plan change is waiting.")).toBeInTheDocument();
+    press();
+    expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
+  });
+
+  it("the request card says the move waiting, and a move cancelled", () => {
+    const approved = { id: "01JG", plan: "free", status: "approved", message: null, payment_instructions: null, created_at: FEB,
+      decided_at: new Date().toISOString(), reply: null, change: "lower", starts_at: FEB, approved_plan: "free" };
+    const e = { ...waiting(), upgrade_request: approved };
+    const { unmount } = render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
+    const card = screen.getByTestId("upgrade-request");
+    expect(card).toHaveTextContent("You move to Free on 1 February 2027");
+    expect(card).toHaveTextContent("Your plan stays as it is until then. Nothing is deleted.");
+    unmount();
+
+    const cancelled = { ...approved, status: "declined", reply: "Cancelled by you" };
+    const { unmount: gone } = render(<PlanPageV2 e={{ ...onBusiness(), upgrade_request: cancelled }} role="owner" workspace="Acme" onKey={vi.fn()} />);
+    const after = screen.getByTestId("upgrade-request");
+    expect(after).toHaveTextContent("Your move to Free is cancelled");
+    expect(after).toHaveTextContent("You stay on your plan. Nothing is deleted.");
+    expect(after).not.toHaveTextContent("couldn't confirm your payment");
+    gone();
+
+    const byStaff = { ...cancelled, reply: "Our team changed your plan, so the change you asked for no longer applies." };
+    render(<PlanPageV2 e={{ ...onBusiness(), upgrade_request: byStaff }} role="owner" workspace="Acme" onKey={vi.fn()} />);
+    expect(screen.getByTestId("upgrade-request")).toHaveTextContent("Our team changed your plan, so the change you asked for no longer applies.");
+  });
+
+  it("in Urdu", async () => {
+    await setLanguage("ur", { root: false });
+    const e = waiting();
+    act(() => resetEntitlementsForTests(e));
+    render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "یہ تبدیلی منسوخ کریں" }));
+    const ask = screen.getByRole("alertdialog");
+    expect(ask.textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Business پر ہی رہیں؟");
+    expect(within(ask).getByRole("button", { name: "تبدیلی برقرار رکھیں" })).toBeInTheDocument();
   });
 });

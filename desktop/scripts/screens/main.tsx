@@ -262,6 +262,11 @@ function entitlementsHere() {
     // Contract 2.0.0-ap ("&plandown=1"): Ultra paid until PLAN_END, Pro and Free below it, the recordings over Pro's
     // storage; "&plannext=1": a move to Pro waiting to start when Ultra ends.
     e.plan = { ...e.plan!, expires_at: PLAN_END, ...(params.get("plannext") === "1" ? { next: { key: "pro", name: "Pro", starts_at: PLAN_END, until: null } } : {}) };
+    // The move waiting, as its request says it (approved this morning, starting when Ultra ends).
+    if (params.get("plannext") === "1") {
+      e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
+        decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
+    }
     e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower" }));
     e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
     e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
@@ -281,7 +286,7 @@ function planChangePreview(plan: string) {
   return {
     plan: card, change: "lower", current: { key: "ultra", name: "Ultra", expires_at: PLAN_END },
     allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
-    storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB },
+    storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
     monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },
     devices: { used: 3, limit: free ? 2 : 5, over: free },
     seats: { used: 2, limit: 1, over: true },
@@ -393,6 +398,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   upgrade_request_proof_file: () => ({ mime: "image/png", data: receiptPicture() }),
   upgrade_receipt_pick: () => [],
   upgrade_request_create: ({ plan }) => makeUpgradeRequest("awaiting_payment", { plan: String(plan) }),
+  plan_change_cancel: () => ({ result: "cancelled", request: makeUpgradeRequest("cancelled", { plan: "pro", change: "lower", starts_at: PLAN_END }) }),
   plan_change_preview: ({ plan }) => (planDown ? planChangePreview(String(plan)) : null),
   plan_change_request: ({ plan }) => (params.get("planmember") === "1" ? { result: "not_allowed", message: "" }
     : { result: "made", request: plan === "free"

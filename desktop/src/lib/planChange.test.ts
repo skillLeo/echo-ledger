@@ -70,7 +70,7 @@ describe("a change waiting to start", () => {
 
   it("says the plan and the day", () => {
     const e = onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next: { key: "pro", name: "Pro", starts_at: FEB, until: null } } });
-    expect(nextLine(e)).toBe("Your plan moves to Pro on 1 Feb 2027.");
+    expect(nextLine(e)).toBe("Your plan moves to Pro on 1 February 2027.");
     expect(nextLine(onBusiness())).toBeNull();
     expect(nextLine(null)).toBeNull();
   });
@@ -113,6 +113,14 @@ describe("what a lower plan changes", () => {
     expect(rows[1]).toMatchObject({ tone: null, sub: null });
   });
 
+  it("a plan without storage add-ons says so among what it does not have", () => {
+    const base = lowerPreview();
+    const rows = changeRows(lowerPreview({ storage: { ...base.storage!, addons_lost: true } }), onBusiness());
+    expect(rows.find((r) => r.id === "features")?.sub).toBe("Team workspace, Premium engines, Storage add-ons (yours run until they end)");
+    const only = changeRows(lowerPreview({ storage: { ...base.storage!, addons_lost: true }, features_lost: [] }), onBusiness());
+    expect(only.find((r) => r.id === "features")).toMatchObject({ title: "Pro does not have", sub: "Storage add-ons (yours run until they end)" });
+  });
+
   it("a higher plan says only a shorter keeping", () => {
     const rows = changeRows(lowerPreview({ change: "higher", plan: plan("ultra", "Ultra", "higher") }), onBusiness());
     expect(rows.map((r) => r.id)).toEqual(["keep"]);
@@ -125,10 +133,11 @@ describe("what a lower plan changes", () => {
   });
 
   it("the refusals in the window's words", () => {
-    expect(refusalLine({ result: "not_allowed", message: "Only the workspace's owner or an admin can change its plan." }, onBusiness()))
-      .toBe("Only the workspace's owner or an admin can change its plan.");
-    expect(refusalLine({ result: "waiting", plan: "pro", starts_at: FEB, message: "x" }, onBusiness())).toBe("Your plan moves to Pro on 1 Feb 2027. To change that, write to us.");
-    expect(refusalLine({ result: "waiting", plan: "pro", starts_at: null, message: "x" }, onBusiness())).toBe("A change to Pro is already set. To change that, write to us.");
+    expect(refusalLine({ result: "not_allowed", message: "x" }, onBusiness())).toBe("Only the owner or an admin can change this workspace's plan.");
+    expect(refusalLine({ result: "waiting", plan: "pro", starts_at: FEB, message: "x" }, onBusiness()))
+      .toBe("Your plan moves to Pro on 1 February 2027. To choose another plan, cancel that change on Plan & billing first.");
+    // Without a day, the server's own sentence.
+    expect(refusalLine({ result: "waiting", plan: "pro", starts_at: null, message: "Server words" }, onBusiness())).toBe("Server words");
     expect(refusalLine({ result: "needs_confirm", message: "x", retention_days: null }, onBusiness())).toBe("Tick the box to say you have read what happens to older recordings.");
   });
 
@@ -137,12 +146,12 @@ describe("what a lower plan changes", () => {
     const message = "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔";
     const rows = changeRows(lowerPreview({ retention_days: { ...lowerPreview().retention_days!, message } }), onBusiness());
     expect(rows[0].title).toBe("اسٹوریج");
-    expect(rows[0].sub).toBe("کچھ ڈیلیٹ نہیں ہوگا۔ نئی ریکارڈنگز آپ کی ڈیوائسز پر رہیں گی جب تک آپ جگہ خالی نہ کریں یا مزید اسٹوریج نہ لیں۔");
+    expect(rows[0].sub).toBe("کچھ حذف نہیں ہوگا۔ نئی ریکارڈنگز آپ کی ڈیوائسز پر رہیں گی جب تک آپ جگہ خالی نہ کریں یا مزید اسٹوریج نہ لیں۔");
     expect(plain(rows.find((r) => r.id === "starts")?.sub)).toBe("تب تک آپ کا Business پلان رہے گا۔");
     const keep = rows.find((r) => r.id === "keep")!;
     expect([keep.title, plain(keep.value), keep.sub]).toEqual(["ریکارڈنگز کتنے دن رکھیں", "30 دن", message]);
     expect(rows.find((r) => r.id === "seats")?.sub).toBe("سب لوگ رہیں گے۔ کوئی نیا شامل نہیں ہو سکے گا۔");
     expect(plain(askLabel(lowerPreview({ payment: false }), "Free"))).toBe("Free پر جائیں");
-    expect(refusalLine({ result: "not_allowed", message: "x" }, onBusiness())).toBe("صرف ورک اسپیس کا مالک یا ایڈمن اس کا پلان بدل سکتا ہے۔");
+    expect(refusalLine({ result: "not_allowed", message: "x" }, onBusiness())).toBe("اس ورک اسپیس کا پلان صرف مالک یا ایڈمن تبدیل کر سکتا ہے۔");
   });
 });

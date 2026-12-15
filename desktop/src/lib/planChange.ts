@@ -2,9 +2,9 @@
 // plan what changes before anything is asked, in the web's words. Nothing is deleted by a lower plan: over its storage,
 // new recordings wait on the device. The one Change plan sheet opens from Settings › Storage and from Plan & usage.
 import { useSyncExternalStore } from "react";
-import type { Entitlements, PlanChangeAnswer, PlanChangePreview } from "./ipc";
+import type { Entitlements, PlanCancelAnswer, PlanChangeAnswer, PlanChangePreview } from "./ipc";
 import { featureWords, planName } from "./entitlements";
-import { count, fileSize, rowDateWithYear } from "./format";
+import { count, fileSize, rowDateWithYear, sentenceDate } from "./format";
 import { t, tc } from "../i18n";
 
 // ---- Opening the sheet from anywhere --------------------------------------------------------------------------------
@@ -44,21 +44,19 @@ function nameOf(e: Entitlements | null | undefined, key: string): string {
   return planName({ key, name: "" });
 }
 
-/** "Your plan moves to Pro on 1 Feb 2027.": the change approved to start when this plan ends; none without one. */
+/** "Your plan moves to Pro on 1 February 2027.": the change approved to start when this plan ends; none without one
+ * (or without its day). */
 export function nextLine(e: Entitlements | null | undefined): string | null {
   const next = e?.plan?.next;
-  if (!next) return null;
-  const plan = next.name || nameOf(e, next.key);
-  return next.starts_at
-    ? t("Your plan moves to :plan on :date.", { plan, date: rowDateWithYear(next.starts_at) })
-    : t("A change to :plan is already set. To change that, write to us.", { plan });
+  if (!next?.starts_at) return null;
+  return t("Your plan moves to :plan on :date.", { plan: next.name || nameOf(e, next.key), date: sentenceDate(next.starts_at) });
 }
 
-/** The same change said where nothing more can be asked: "… To change that, write to us." */
-export function waitingLine(plan: string, startsAt: string | null): string {
-  return startsAt
-    ? t("Your plan moves to :plan on :date. To change that, write to us.", { plan, date: rowDateWithYear(startsAt) })
-    : t("A change to :plan is already set. To change that, write to us.", { plan });
+/** The same change said where nothing more can be asked, with how to choose another plan (the web's words); without
+ * its day, `fallback` (the server's sentence). */
+export function waitingLine(plan: string, startsAt: string | null, fallback: string | null = null): string | null {
+  if (!startsAt) return fallback;
+  return t("Your plan moves to :plan on :date. To choose another plan, cancel that change on Plan & billing first.", { plan, date: sentenceDate(startsAt) });
 }
 
 /** The ask button: "Move to Free" when there is nothing to pay, else "Request Pro" (the web's words). */
@@ -68,14 +66,23 @@ export function askLabel(preview: PlanChangePreview | null, plan: string): strin
 
 /** Only the workspace's owner or an admin may change its plan (`403 not_allowed`, `allowed: false`). */
 export function notAllowedLine(): string {
-  return t("Only the workspace's owner or an admin can change its plan.");
+  return t("Only the owner or an admin can change this workspace's plan.");
+}
+
+/** Why a change waiting to start was not cancelled, in the window's words. */
+export function cancelRefusalLine(answer: Exclude<PlanCancelAnswer, { result: "cancelled" }>): string {
+  switch (answer.result) {
+    case "not_allowed": return notAllowedLine();
+    case "none_waiting": return t("No plan change is waiting.");
+    case "started": return t("This change has started already.");
+  }
 }
 
 /** A refusal to ask, in the window's words (the server's are English). */
 export function refusalLine(answer: Exclude<PlanChangeAnswer, { result: "made" }>, e: Entitlements | null | undefined): string {
   switch (answer.result) {
     case "not_allowed": return notAllowedLine();
-    case "waiting": return waitingLine(answer.plan ? nameOf(e, answer.plan) : t("another plan"), answer.starts_at);
+    case "waiting": return waitingLine(answer.plan ? nameOf(e, answer.plan) : "", answer.starts_at, answer.message) ?? answer.message;
     case "needs_confirm": return t("Tick the box to say you have read what happens to older recordings.");
   }
 }
@@ -144,11 +151,9 @@ export function changeRows(preview: PlanChangePreview, e: Entitlements | null | 
   if (keep?.shorter && keep.new !== null) {
     rows.push({ id: "keep", title: t("Keep recordings for"), value: tc(":days days", keep.new, { days: count(keep.new) }), sub: keep.message?.trim() || null, tone: "warning" });
   }
-  if (lower && preview.features_lost.length > 0) {
-    rows.push({
-      id: "features", title: t(":plan does not have", { plan: name }), value: null,
-      sub: preview.features_lost.map((f) => featureWords(e, f).name).join(t(", ")), tone: null,
-    });
-  }
+  // The features that go, and storage add-ons when the plan takes none (those running keep running until they end).
+  const lost = lower ? preview.features_lost.map((f) => featureWords(e, f).name) : [];
+  if (lower && storage?.addons_lost) lost.push(t("Storage add-ons (yours run until they end)"));
+  if (lost.length > 0) rows.push({ id: "features", title: t(":plan does not have", { plan: name }), value: null, sub: lost.join(t(", ")), tone: null });
   return rows;
 }

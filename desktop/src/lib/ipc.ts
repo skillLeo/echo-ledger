@@ -330,7 +330,8 @@ export interface PlanChangePreview {
   needs_confirm: boolean | null;
   starts_at: string | null;
   waiting: NextPlan | null;
-  storage: { used_bytes: number; total_bytes: number | null; over: boolean; over_bytes: number } | null;
+  /** `addons_lost`: the plan takes no storage add-ons (those running keep running until they end). */
+  storage: { used_bytes: number; total_bytes: number | null; over: boolean; over_bytes: number; addons_lost?: boolean } | null;
   monthly_minutes: PlanChangeCount | null;
   devices: PlanChangeCount | null;
   seats: PlanChangeCount | null;
@@ -360,6 +361,12 @@ export type PlanChangeAnswer =
   | { result: "not_allowed"; message: string }
   | { result: "needs_confirm"; message: string; retention_days: PlanChangeKeeping | null }
   | { result: "waiting"; plan: string | null; starts_at: string | null; message: string };
+/** What cancelling the change waiting to start says (since 2.0.0-ap). */
+export type PlanCancelAnswer =
+  | { result: "cancelled"; request: UpgradeRequest }
+  | { result: "not_allowed"; message: string }
+  | { result: "none_waiting" }
+  | { result: "started" };
 
 /** The Ready check (Phase 1C): one check per thing that can stop the next call from being recorded. */
 export type ReadyFixAction = "sign_in" | "allow_microphone" | "allow_system_audio" | "open_sound_settings" | "software_update"
@@ -2334,6 +2341,7 @@ export const api = {
   /** Since 2.0.0-ap: what moving to `plan` would do (none from an older server), and asking for it. */
   planChangePreview: (plan: string) => invoke<PlanChangePreview | null>("plan_change_preview", { plan }),
   requestPlanChange: (plan: string, confirmRetention: boolean) => invoke<PlanChangeAnswer>("plan_change_request", { plan, confirmRetention }),
+  cancelPlanChange: () => invoke<PlanCancelAnswer>("plan_change_cancel"),
   latestUpgradeRequest: () => invoke<UpgradeRequest | null>("upgrade_request_latest"),
   // Payment receipts (since v1.7): the core reads, checks and strips each file, and fetches their pictures.
   pickReceipts: () => invoke<string[]>("upgrade_receipt_pick"),

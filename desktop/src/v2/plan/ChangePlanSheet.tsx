@@ -9,7 +9,7 @@ import {
   noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, priceText, refreshEntitlements, requestStage, useEntitlements,
 } from "../../lib/entitlements";
 import { askLabel, changeRows, closeChangePlan, notAllowedLine, refusalLine, useChangePlan, waitingLine } from "../../lib/planChange";
-import { rupees, rowDateWithYear } from "../../lib/format";
+import { rupees, sentenceDate } from "../../lib/format";
 import { Button, Checkbox, Dialog, Loading, Radio, Skeleton } from "../components";
 import { language, lineDir, t } from "../../i18n";
 import "./plan.css";
@@ -83,6 +83,7 @@ function ChangePlan({ e, initial }: { e: Entitlements; initial: string | null })
   const loaded = preview && preview.plan === chosen ? preview : null;
   const data = loaded?.data ?? null;
   const waiting = e.plan?.next ?? data?.waiting ?? null;
+  const waitingText = waiting ? waitingLine(waiting.name || waiting.key, waiting.starts_at) : null;
   const allowed = data?.allowed !== false && refused !== "not_allowed";
   const needsConfirm = allowed && (data?.needs_confirm === true || mustConfirm);
   const rows = data && allowed ? changeRows(data, e) : [];
@@ -123,7 +124,7 @@ function ChangePlan({ e, initial }: { e: Entitlements; initial: string | null })
 
   if (done) {
     const doneName = planName(e.plans.find((p) => p.key === done.plan) ?? { key: done.plan, name: "" });
-    const line = done.starts_at ? t("Your plan moves to :plan on :date.", { plan: doneName, date: rowDateWithYear(done.starts_at) }) : t("You're on :plan.", { plan: doneName });
+    const line = done.starts_at ? t("Your plan moves to :plan on :date.", { plan: doneName, date: sentenceDate(done.starts_at) }) : t("You're on :plan.", { plan: doneName });
     return (
       <Dialog open title={t("Change plan")} onClose={closeChangePlan} actions={<Button variant="primary" onClick={closeChangePlan}>{t("Done")}</Button>}>
         <div className="el-change-plan__done" role="status" data-testid="change-plan-done">
@@ -153,7 +154,7 @@ function ChangePlan({ e, initial }: { e: Entitlements; initial: string | null })
           : <Button variant="primary" loading={busy} disabled={!loaded || (isLower && !!loaded.error) || (needsConfirm && !confirmed)} onClick={() => void ask()}>{askLabel(data, name)}</Button>)}
       </>}>
       <div className="el-change-plan" data-testid="change-plan">
-        {waiting && <p className="el-change-plan__note" dir={lineDir(waitingLine(waiting.name || waiting.key, waiting.starts_at))}>{waitingLine(waiting.name || waiting.key, waiting.starts_at)}</p>}
+        {waitingText && <p className="el-change-plan__note" dir={lineDir(waitingText)}>{waitingText}</p>}
         {!allowed && refused !== "not_allowed" && <p className="el-change-plan__note" dir={lineDir(notAllowedLine())}>{notAllowedLine()}</p>}
         {groups.filter(([, , plans]) => plans.length > 0).map(([id, title, plans]) => (
           <div key={id} className="el-change-plan__group">
