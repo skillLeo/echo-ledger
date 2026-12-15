@@ -138,7 +138,7 @@ mod tests {
         let stale = file(dir.path(), "d.flac", mb, 8 * day);
         let leftover = file(dir.path(), "x.ogg", mb, 2 * LEFTOVER_AGE);
         let working = file(dir.path(), "y.flac-part", mb, Duration::ZERO);
-        let just_made = file(dir.path(), "e.flac", 50 * mb, Duration::ZERO);
+        let just_made = file(dir.path(), "e.flac", 100 * mb, Duration::ZERO);
 
         prune(dir.path(), Some(&just_made), SystemTime::now());
 
