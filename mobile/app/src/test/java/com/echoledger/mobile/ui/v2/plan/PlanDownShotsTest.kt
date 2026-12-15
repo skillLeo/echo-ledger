@@ -102,14 +102,15 @@ class PlanDownShotsTest : ScreenTest() {
     private fun urduKeeping(p: PlanChangeDto, urdu: Boolean) =
         if (urdu) p.copy(retentionDays = p.retentionDays.copy(message = PlanDownFixtures.URDU_KEEPING)) else p
 
+    /** The plan text (feature names, descriptions) in the screen's language, as the server sends it since 2.0.0-ap. */
     private fun change(
-        offer: PlanOfferDto,
+        offer: (Boolean) -> PlanOfferDto,
         preview: (Boolean) -> PlanChangeDto,
         answer: PlanAsk = PlanAsk.Asked(PlanDownFixtures.approvedFree())
     ) = screen { urdu ->
         PlanChangePage(
-            PlanDownFixtures.business(),
-            offer,
+            PlanDownFixtures.business(urdu = urdu),
+            offer(urdu),
             load = { PlanPreview.Ready(preview(urdu)) },
             ask = { _, _ -> answer },
             onPay = {},
@@ -119,9 +120,9 @@ class PlanDownShotsTest : ScreenTest() {
 
     @Test
     fun planAndUsageWithAChangeWaiting() {
-        screen {
+        screen { urdu ->
             PlanPage(
-                PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", PlanDownFixtures.STARTS)),
+                PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", PlanDownFixtures.STARTS), urdu = urdu),
                 highlight = null,
                 onBack = {},
                 onOpenKey = {},
@@ -136,9 +137,9 @@ class PlanDownShotsTest : ScreenTest() {
 
     @Test
     fun stayOnBusiness() {
-        screen {
+        screen { urdu ->
             PlanPage(
-                PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", PlanDownFixtures.STARTS)),
+                PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", PlanDownFixtures.STARTS), urdu = urdu),
                 highlight = null,
                 onBack = {},
                 onOpenKey = {},
@@ -155,8 +156,8 @@ class PlanDownShotsTest : ScreenTest() {
 
     @Test
     fun planAndUsageListsLowerPlans() {
-        screen {
-            PlanPage(PlanDownFixtures.business(), highlight = null, onBack = {
+        screen { urdu ->
+            PlanPage(PlanDownFixtures.business(urdu = urdu), highlight = null, onBack = {
             }, onOpenKey = {}, onFlow = {}, cancelRequest = { null }, canPay = true)
         }
         shoot("plan-and-usage", "Lower plans", "چھوٹے پلان")
@@ -164,19 +165,19 @@ class PlanDownShotsTest : ScreenTest() {
 
     @Test
     fun changeToPro() {
-        change(PlanDownFixtures.pro, { urduKeeping(PlanDownFixtures.toPro(), it) })
+        change({ PlanDownFixtures.pro }, { urduKeeping(PlanDownFixtures.toPro(), it) })
         shoot("change-to-pro", "Request Pro", "Pro کی درخواست کریں")
     }
 
     @Test
     fun changeToFree() {
-        change(PlanDownFixtures.free, { PlanDownFixtures.toFree() })
+        change(PlanDownFixtures::free, { PlanDownFixtures.toFree() })
         shoot("change-to-free", "Move to Free", "Free پر جائیں")
     }
 
     @Test
     fun movedToFree() {
-        change(PlanDownFixtures.free, { PlanDownFixtures.toFree() })
+        change(PlanDownFixtures::free, { PlanDownFixtures.toFree() })
         shoot("moved-to-free", "Move to Free", "Free پر جائیں") { ur ->
             if (ur) "Free پر جائیں" to "تب تک آپ کا پلان ویسا ہی رہے گا" else "Move to Free" to "Your plan stays as it is until then."
         }

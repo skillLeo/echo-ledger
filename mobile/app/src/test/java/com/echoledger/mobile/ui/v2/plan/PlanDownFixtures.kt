@@ -15,24 +15,31 @@ object PlanDownFixtures {
 
     val pro = PlanOfferDto("pro", "Pro", pricePkr = 2999, priceText = "Rs 2,999 a month", change = "lower")
     val free = PlanOfferDto("free", "Free", description = "Transcripts use your own free Groq key.", change = "lower")
+
+    /** Free as the server sends it to a person whose app speaks Urdu (its description in Urdu). */
+    val freeUrdu = free.copy(description = "ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔")
+
+    fun free(urdu: Boolean) = if (urdu) freeUrdu else free
     val ultra = PlanOfferDto("ultra", "Ultra", pricePkr = 24999, priceText = "Rs 24,999 a month", change = "higher")
 
-    fun business(role: String = "owner", next: PlanNextDto? = null) = PlanState(
+    /** The feature names in the person's app language, as the entitlements send them. */
+    private fun names(urdu: Boolean) = if (urdu) {
+        listOf("ٹیم ورک اسپیس", "پریمیم انجن", "لائیو ترجمہ", "اے آئی نوٹس", "EchoLedger پر ٹرانسکرپشن")
+    } else {
+        listOf("Team workspace", "Premium engines", "Live Translate", "AI notes", "Transcription on EchoLedger")
+    }
+
+    fun business(role: String = "owner", next: PlanNextDto? = null, urdu: Boolean = false) = PlanState(
         name = "Business",
         key = "business",
         role = role,
         workspace = "Bilal Traders",
         expiresAt = STARTS,
         next = next,
-        features = mapOf(
-            "team" to FeatureDto(true, "Team workspace"),
-            "premium_engines" to FeatureDto(true, "Premium engines"),
-            "live_translate" to FeatureDto(true, "Live Translate"),
-            "ai_notes" to FeatureDto(true, "AI notes"),
-            "platform_transcription" to FeatureDto(true, "Transcription on EchoLedger")
-        ),
+        features = listOf("team", "premium_engines", "live_translate", "ai_notes", "platform_transcription")
+            .zip(names(urdu)) { key, name -> key to FeatureDto(true, name) }.toMap(),
         offers = listOf(
-            free,
+            free(urdu),
             pro,
             PlanOfferDto("business", "Business", pricePkr = 12499, priceText = "Rs 12,499 a month", change = "current"),
             ultra
