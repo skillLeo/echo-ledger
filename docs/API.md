@@ -902,6 +902,9 @@ The run (`recordings:retention`, daily at 03:00 PKT, 500 at a time; stopped part
   teammate it was sent to).
 - Until an admin turns off Admin › Settings › Storage › Retention dry run (on by default), the run only logs how many
   recordings it would move and their ids (never their content), moves nothing and warns nobody.
+- Every run, dry or real, leaves a record in Admin › Activity log (`retention_run`, by the system): how many
+  recordings it moved or would move, by scope and people, and the first 200 of their ids (the rest counted), never
+  their content. So the dry run can be read without changing the server's log level.
 - Projects: `keep_forever` on every project object; `PATCH /api/clients/{id}` `{"keep_forever": true | false}` for the
   project's maker, like its other fields.
 
@@ -1169,15 +1172,19 @@ SHA-256, encrypts the file at rest, and starts the final transcript when every r
 `ready`. Small recordings are assembled within the request (`ready`); larger ones are assembled by the queue
 (`assembling`): poll `GET /api/recordings/{id}`.
 - **Stored once per person (STO-E):** when the same person already has the very same file (same SHA-256 and size)
-  stored for a recording that is not in Trash, the new recording reads that stored copy instead of a second one, and
-  adds nothing to their storage (`GET /api/storage`). Nothing changes for the client: the answer, the playback link and
-  the recording's `size_bytes` are as for any upload. Never across people. Deleting one of the recordings keeps the
-  file while another still uses it. Two identical uploads finishing at the same moment may each keep a file (both
-  counted); nothing is lost. Files stored before are not converted or merged (converting old uploads in the background
-  is deferred). Server switch: `ECHOLEDGER_DEDUPE_RECORDINGS=false` stores every upload as its own file again.
+  stored for a recording in the same workspace that is not in Trash, the new recording reads that stored copy instead
+  of a second one, and adds nothing to their storage (`GET /api/storage`). Nothing changes for the client: the answer,
+  the playback link and the recording's `size_bytes` are as for any upload. Never across people or workspaces.
+  Deleting one of the recordings keeps the file while another still uses it. Two identical uploads finishing at the
+  same moment may each keep a file (both counted); nothing is lost. Files stored before are not converted or merged
+  (converting old uploads in the background is deferred). Server switch: `ECHOLEDGER_DEDUPE_RECORDINGS=false` stores
+  every upload as its own file again.
   **Before rolling the server code back past STO-E**, set that switch and run `php artisan recordings:unshare`: it gives
-  every recording that shares a file its own file again (safe to run again), and the migration
-  `2027_01_12_000001_add_shared_file_to_recordings` refuses to roll back until it has.
+  every recording that shares a file its own file again (safe to run again; a file a stopped run left behind is
+  erased by a run an hour or more later), and the migration `2027_01_12_000001_add_shared_file_to_recordings` refuses
+  to roll back until it has. The command refuses while the switch is still on (`--force` runs it anyway). A recording
+  whose shared file is no longer stored cannot get a copy: the command lists it and fails; `--forget-missing` marks
+  such recordings as having no audio (`failed`, no stored file), so the rollback can go on.
 - `422 {"message": "Upload is incomplete.", "code": "upload_incomplete", "missing_chunks": [3, 4]}` when chunks are missing.
 - `422 {"message": "The uploaded file did not match its checksum. Send it again.", "code": "verification_failed"}`
   **(since v1.1)** when the assembled file fails the size or SHA-256 check. The parts are discarded, the upload

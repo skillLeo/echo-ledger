@@ -374,9 +374,9 @@ final class ChunkedUploadService
 
     /**
      * Stores a verified upload once per person (STO-E, docs/PLAN_STORAGE.md §2): when the same person already has the
-     * very same file (same SHA-256 and size) stored for a recording that is not in Trash, the new recording reads that
-     * file and adds nothing to their storage; otherwise it is encrypted as its own file. Never across people. Off
-     * (`echoledger.dedupe_recordings`): every upload stores its own file.
+     * very same file (same SHA-256 and size) stored for a recording in the same workspace that is not in Trash, the new
+     * recording reads that file and adds nothing to their storage; otherwise it is encrypted as its own file. Never
+     * across people or workspaces. Off (`echoledger.dedupe_recordings`): every upload stores its own file.
      *
      * Two identical uploads finishing at the same moment may both find no stored copy: then each keeps its own file and
      * both count. Nothing is lost; the next identical upload reads the earlier of the two.
@@ -389,19 +389,22 @@ final class ChunkedUploadService
     }
 
     /**
-     * Points [$recording] at the same person's stored copy of its file. The copy's file is looked for first (on S3 a
-     * request, never made while rows are locked); then the copy's row is locked and read again, so a delete running at
-     * the same time either sees this recording using the file (and keeps it) or has already removed the row (and this
-     * recording keeps its own file).
+     * Points [$recording] at the same person's stored copy of its file in the same workspace. The copy's file is looked
+     * for first (on S3 a request, never made while rows are locked); then the copy's row is locked and read again, so a
+     * delete running at the same time either sees this recording using the file (and keeps it) or has already removed
+     * the row (and this recording keeps its own file).
      */
     private function reuseStoredFile(Recording $recording): bool
     {
-        $userId = CaptureSession::acrossPeople()->withTrashed()->whereKey($recording->capture_session_id)->value('user_id');
-        if ($userId === null) {
+        $owner = CaptureSession::acrossPeople()->withTrashed()->whereKey($recording->capture_session_id)->first(['user_id', 'workspace_id']);
+        if ($owner === null) {
             return false;
         }
-        $copies = function () use ($recording, $userId) {
-            $live = CaptureSession::acrossPeople()->where('user_id', $userId)->whereNull('audio_deleted_at')->whereNull('media_erased_at')->select('id');
+        $copies = function () use ($recording, $owner) {
+            // Within one workspace only: each workspace's storage counts its own files, and leaving or deleting one
+            // never moves another's totals.
+            $live = CaptureSession::acrossPeople()->where('user_id', $owner->user_id)->where('workspace_id', $owner->workspace_id)
+                ->whereNull('audio_deleted_at')->whereNull('media_erased_at')->select('id');
 
             return Recording::query()->whereKeyNot($recording->id)
                 ->where('sha256', $recording->sha256)->where('declared_size_bytes', $recording->declared_size_bytes)

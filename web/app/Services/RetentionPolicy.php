@@ -78,6 +78,9 @@ final class RetentionPolicy
     /** Recordings the run reads at a time (tests make it small to cross chunks). */
     public static int $chunk = 500;
 
+    /** How many of a run's recording ids its activity log record lists (the rest are counted). */
+    public static int $auditIds = 200;
+
     /** @var array<int, true>|null owners who chose "Everything" */
     private ?array $everything = null;
 
@@ -203,6 +206,15 @@ final class RetentionPolicy
         Log::info($dryRun ? 'Retention dry run: nothing was moved' : 'Retention moved recordings to Trash', [
             'recordings' => count($done), 'audio_only' => $scopes['audio'] ?? 0, 'everything' => $scopes['all'] ?? 0,
             'people' => count($people), 'ids' => array_slice(array_keys($done), 0, 1000),
+        ]);
+        // Production logs only warnings: the record staff read in the activity log, every run, dry or real.
+        $summary = $dryRun
+            ? sprintf('Retention dry run: %d recordings of %d people would move to Trash; nothing was moved', count($done), count($people))
+            : sprintf('Retention moved %d recordings of %d people to Trash', count($done), count($people));
+        app(AuditLog::class)->record('retention_run', null, null, $summary, [
+            'dry_run' => $dryRun, 'recordings' => count($done), 'audio_only' => $scopes['audio'] ?? 0, 'everything' => $scopes['all'] ?? 0,
+            'people' => count($people), 'ids' => array_slice(array_keys($done), 0, self::$auditIds),
+            'ids_left_out' => max(0, count($done) - self::$auditIds),
         ]);
         if (! $dryRun) {
             // Each person's storage counted once, at the end.

@@ -19,7 +19,9 @@ use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -288,6 +290,8 @@ it('gives every shared recording its own file again before a rollback, and runni
     $gone->delete();
     emptyUndoBin();
     expect(stoeStoredFiles())->toHaveCount(2);
+    // The rollback's steps: sharing off first.
+    config(['echoledger.dedupe_recordings' => false]);
 
     $this->artisan('recordings:unshare')->assertSuccessful();
 
@@ -427,20 +431,34 @@ it('erases a person\'s shared audio with their account, and nobody else\'s', fun
     expect(stoeStoredFiles())->toBe([$bobs->stored_path])->and(stoePlays($bobs->fresh()))->toBe($plain);
 });
 
-it('keeps audio the person still uses in another workspace when a workspace is deleted', function () {
+it('never shares a file between two workspaces of the same person, so each workspace counts its own', function () {
+    $owner = Fx::user();
+    $team = app(Workspaces::class)->createFor($owner, 'Second team');
+    $plain = 'TWO-WORKSPACES-'.random_bytes(4000);
+    $home = stoeUpload(Fx::session($owner, Fx::device($owner)), $plain);
+    $inTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
+
+    expect($inTeam->stored_path)->not->toBe($home->stored_path)
+        ->and($inTeam->shared_file_of)->toBeNull()
+        ->and((int) $inTeam->stored_size_bytes)->toBeGreaterThan(0)
+        ->and(stoeStoredFiles())->toHaveCount(2)
+        ->and(stoePlays($inTeam))->toBe($plain);
+});
+
+it('erases a deleted workspace\'s shared audio and keeps the person\'s own copy in another workspace', function () {
     $owner = Fx::user();
     $team = app(Workspaces::class)->createFor($owner, 'Short-lived team');
     $plain = 'ERASE-WORKSPACE-'.random_bytes(4000);
     $inTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
+    $againInTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
     $home = stoeUpload(Fx::session($owner, Fx::device($owner)), $plain);
-    expect($home->stored_path)->toBe($inTeam->stored_path);
+    expect($againInTeam->stored_path)->toBe($inTeam->stored_path)->and($home->stored_path)->not->toBe($inTeam->stored_path);
 
     app(WorkspaceEraser::class)->erase($team->fresh(), $owner->fresh());
 
-    expect(stoeStoredFiles())->toBe([$inTeam->stored_path])
-        ->and((int) $home->fresh()->stored_size_bytes)->toBe((int) $inTeam->stored_size_bytes)
+    expect(stoeStoredFiles())->toBe([$home->stored_path])
         ->and(stoePlays($home->fresh()))->toBe($plain)
-        ->and(stoeCounter($owner))->toBe((int) $inTeam->stored_size_bytes);
+        ->and(stoeCounter($owner))->toBe((int) $home->stored_size_bytes);
 });
 
 it('restores audio from Trash after the recording its file was encrypted for is gone', function () {
@@ -495,5 +513,96 @@ it('hands the bytes to a live duplicate before one in Trash, and keeps the file 
         ->and(app(StorageMeter::class)->count($user->id)['trash'])->toBe((int) $carrier->stored_size_bytes);
     emptyUndoBin();
     expect(Storage::disk('recordings')->exists((string) $carrier->stored_path))->toBeFalse()
+        ->and(stoeCounter($user))->toBe($bytes);
+});
+
+it('refuses to unshare while sharing is still on, unless forced', function () {
+    $user = Fx::user();
+    $plain = 'UNSHARE-ON-'.random_bytes(3000);
+    stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+
+    $this->artisan('recordings:unshare')->expectsOutputToContain('ECHOLEDGER_DEDUPE_RECORDINGS=false')->assertFailed();
+    expect($second->fresh()->shared_file_of)->not->toBeNull()->and(stoeStoredFiles())->toHaveCount(1);
+
+    $this->artisan('recordings:unshare', ['--force' => true])->assertSuccessful();
+    expect($second->fresh()->shared_file_of)->toBeNull()->and(stoePlays($second->fresh()))->toBe($plain);
+});
+
+it('gives a way out when the file a recording shares is no longer stored, so the rollback is never stuck', function () {
+    $user = Fx::user();
+    $plain = 'UNSHARE-MISSING-'.random_bytes(3000);
+    $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    $kept = 'UNSHARE-KEPT-'.random_bytes(3000);
+    stoeUpload(Fx::session($user, Fx::device($user)), $kept);
+    $keptCopy = stoeUpload(Fx::session($user, Fx::device($user)), $kept);
+    config(['echoledger.dedupe_recordings' => false]);
+    Storage::disk('recordings')->delete((string) $first->stored_path);
+
+    // Stops and says how to go on; the recording whose file is there gets its own file anyway.
+    $this->artisan('recordings:unshare')->expectsOutputToContain('--forget-missing')->assertFailed();
+    expect($second->fresh()->shared_file_of)->not->toBeNull()
+        ->and($keptCopy->fresh()->shared_file_of)->toBeNull()
+        ->and(stoePlays($keptCopy->fresh()))->toBe($kept);
+
+    // The way out: the audio is gone already, so the recording is marked as having none, and nothing shares any more.
+    $this->artisan('recordings:unshare', ['--forget-missing' => true])->assertSuccessful();
+    $row = $second->fresh();
+    expect(Recording::query()->whereNotNull('shared_file_of')->count())->toBe(0)
+        ->and($row->stored_path)->toBeNull()
+        ->and($row->stored_size_bytes)->toBeNull()
+        ->and($row->upload_status)->toBe(UploadStatus::Failed)
+        ->and(stoePlays($keptCopy->fresh()))->toBe($kept);
+});
+
+it('erases on the next run a file a stopped run left with nobody reading it', function () {
+    $user = Fx::user();
+    $plain = 'UNSHARE-CRASH-'.random_bytes(4000);
+    $gone = Fx::session($user, Fx::device($user));
+    $original = stoeUpload($gone, $plain);
+    $heir = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
+    $gone->delete();
+    emptyUndoBin();
+    config(['echoledger.dedupe_recordings' => false]);
+    expect(stoeStoredFiles())->toBe([$original->stored_path]);
+
+    // The process stops right after the heir's row points at its own file, before the old file is erased.
+    $stopped = false;
+    Event::listen(TransactionCommitted::class, function () use (&$stopped): void {
+        if (! $stopped) {
+            $stopped = true;
+            throw new RuntimeException('stopped');
+        }
+    });
+    $this->artisan('recordings:unshare')->assertFailed();
+    expect($heir->fresh()->stored_path)->toBe(ChunkedUploadService::storedPathFor($heir))
+        ->and(Recording::query()->where('stored_path', $original->stored_path)->exists())->toBeFalse()
+        ->and(stoeStoredFiles())->toHaveCount(2);
+
+    // A run while the stopped one may still be going leaves its file alone; a later one erases it.
+    $this->artisan('recordings:unshare')->assertSuccessful();
+    expect(Storage::disk('recordings')->exists((string) $original->stored_path))->toBeTrue();
+    $this->travel(2)->hours();
+    $this->artisan('recordings:unshare')->assertSuccessful();
+    expect(stoeStoredFiles())->toBe([ChunkedUploadService::storedPathFor($heir)])
+        ->and(stoePlays($heir->fresh()))->toBe($plain);
+});
+
+it('has the night\'s recount count a file where it is still played when the row carrying it went to Trash without its events', function () {
+    $user = Fx::user();
+    $plain = 'RECOUNT-TRASH-'.random_bytes(4000);
+    $firstSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
+    $first = stoeUpload($firstSession, $plain);
+    $second = stoeUpload(Fx::session($user, Fx::device($user), ['status' => 'completed']), $plain);
+    $bytes = (int) $first->stored_size_bytes;
+    // To Trash by a query (no events): the carrier is in Trash, the duplicate still plays the file.
+    DB::table('capture_sessions')->where('id', $firstSession->id)->update(['audio_deleted_at' => now()]);
+
+    $this->artisan('storage:recount')->assertSuccessful();
+
+    expect((int) $second->fresh()->stored_size_bytes)->toBe($bytes)
+        ->and((int) $first->fresh()->stored_size_bytes)->toBe(0)
+        ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => $bytes, 'trash' => 0])
         ->and(stoeCounter($user))->toBe($bytes);
 });
