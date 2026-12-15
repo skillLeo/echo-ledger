@@ -184,6 +184,15 @@ export interface EntitlementPlan {
   color: string | null;
   expires_at: string | null;
   trial_minutes_left: number | null;
+  /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
+  next?: NextPlan | null;
+}
+/** A plan change waiting to start (`plan.next`, the preview's `waiting`; since 2.0.0-ap). */
+export interface NextPlan {
+  key: string;
+  name: string;
+  starts_at: string | null;
+  until: string | null;
 }
 export interface FeatureEntitlement {
   enabled: boolean;
@@ -225,6 +234,9 @@ export interface UpgradeRequest {
   currency?: string | null;
   payment?: PaymentState | null;
   timeline?: TimelineStep[];
+  /** Since 2.0.0-ap: `higher` or `lower` as it was when asked, and when the approved plan starts (none until approved). */
+  change?: "higher" | "lower" | string | null;
+  starts_at?: string | null;
 }
 /** Where a request stands (since v1.7), computed by the server. */
 export type PaymentStage = "awaiting_payment" | "in_review" | "needs_receipt" | "approved" | "declined" | "cancelled";
@@ -301,7 +313,53 @@ export interface OfferedPlan {
   description: string | null;
   features: string[];
   limits: Record<string, number | null>;
+  /** Since 2.0.0-ap: against the plan in use; none from an older server, where the window ranks the plans itself. */
+  change?: "current" | "higher" | "lower" | null;
 }
+
+/** `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to a plan would do; a part the core could not read is none. */
+export interface PlanChangePreview {
+  plan: OfferedPlan | null;
+  change: "current" | "higher" | "lower" | null;
+  current: { key: string; name: string; expires_at: string | null } | null;
+  /** false: this person may not ask for any change (`403 not_allowed`). */
+  allowed: boolean | null;
+  /** false: nothing to pay, approved at once. */
+  payment: boolean | null;
+  /** true: asking needs the box ticked (`confirm_retention`). */
+  needs_confirm: boolean | null;
+  starts_at: string | null;
+  waiting: NextPlan | null;
+  storage: { used_bytes: number; total_bytes: number | null; over: boolean; over_bytes: number } | null;
+  monthly_minutes: PlanChangeCount | null;
+  devices: PlanChangeCount | null;
+  seats: PlanChangeCount | null;
+  retention_days: PlanChangeKeeping | null;
+  features_lost: string[];
+}
+export interface PlanChangeCount {
+  used: number;
+  limit: number | null;
+  over: boolean;
+}
+export interface PlanChangeKeeping {
+  now: number | null;
+  new: number | null;
+  shorter: boolean;
+  scope?: string | null;
+  recordings?: number;
+  bytes?: number;
+  warn_days?: number | null;
+  trash_days?: number | null;
+  /** A sentence in the person's app language, shown as it is. */
+  message: string | null;
+}
+/** What asking for a plan says (since 2.0.0-ap). */
+export type PlanChangeAnswer =
+  | { result: "made"; request: UpgradeRequest }
+  | { result: "not_allowed"; message: string }
+  | { result: "needs_confirm"; message: string; retention_days: PlanChangeKeeping | null }
+  | { result: "waiting"; plan: string | null; starts_at: string | null; message: string };
 
 /** The Ready check (Phase 1C): one check per thing that can stop the next call from being recorded. */
 export type ReadyFixAction = "sign_in" | "allow_microphone" | "allow_system_audio" | "open_sound_settings" | "software_update"
@@ -2273,6 +2331,9 @@ export const api = {
   openGroqConsole: () => invoke<void>("groq_console_open"),
   requestUpgrade: (plan: string, message: string | null, promoCode: string | null = null) => invoke<UpgradeRequest>("upgrade_request_create", { plan, message, promoCode }),
   checkPromoCode: (code: string, plan: string | null) => invoke<PromoAnswer>("promo_code_check", { code, plan }),
+  /** Since 2.0.0-ap: what moving to `plan` would do (none from an older server), and asking for it. */
+  planChangePreview: (plan: string) => invoke<PlanChangePreview | null>("plan_change_preview", { plan }),
+  requestPlanChange: (plan: string, confirmRetention: boolean) => invoke<PlanChangeAnswer>("plan_change_request", { plan, confirmRetention }),
   latestUpgradeRequest: () => invoke<UpgradeRequest | null>("upgrade_request_latest"),
   // Payment receipts (since v1.7): the core reads, checks and strips each file, and fetches their pictures.
   pickReceipts: () => invoke<string[]>("upgrade_receipt_pick"),

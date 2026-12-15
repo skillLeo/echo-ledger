@@ -60,6 +60,7 @@ import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { accountLanguage, useFollowLanguage } from "../../i18n/language";
 import { isLocked, lowestPlan, planName, OPEN_SECTION_EVENT, forgetEntitlements, openRequest as openUpgradeRequest, openUpgradeSheet, plansAbove, refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import { UpgradeSheet } from "./Upgrade";
+import { ChangePlanSheet } from "../../v2/plan/ChangePlanSheet";
 import { isHoldMessage, ServerBanners } from "./ServerBanners";
 import { ShareNotice } from "./PrivacySettings";
 import { Notice, NoticeLook } from "../../components/Notice";
@@ -1505,6 +1506,7 @@ export default function MainApp() {
         </Suspense>
       )}
       <UpgradeSheet />
+      <ChangePlanSheet />
       <FreeUpHost notify={notify} />
       {status && <StorageFullSheet space={status.storage} onGetMore={() => openGetMore(entitlements, status.storage)} />}
       <ConfirmHost />

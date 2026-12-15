@@ -204,13 +204,29 @@ export function mergeRequest(known: UpgradeRequest | null | undefined, next: Upg
   return merged;
 }
 
-/** The plans above the current one, cheapest first (Free sees Pro and Ultra, Pro sees Ultra, Ultra none). */
+/** Whether the server says each plan's place against this one (`change`, since 2.0.0-ap). */
+function serverRanks(e: Entitlements): boolean {
+  return e.plans.length > 0 && e.plans.every((p) => p.change === "current" || p.change === "higher" || p.change === "lower");
+}
+
+/**
+ * The plans above the current one, cheapest first (Free sees Pro and Ultra, Pro sees Ultra, Ultra none): the server's
+ * `change` since 2.0.0-ap, else (an older server) the app's own ranking.
+ */
 export function plansAbove(e: Entitlements | null | undefined): OfferedPlan[] {
   if (!e) return [];
+  if (serverRanks(e)) return e.plans.filter((p) => p.change === "higher");
   const paid = e.plans.filter((p) => p.key !== "free" && p.price_pkr !== 0);
   const here = paid.findIndex((p) => p.key === e.plan?.key);
   if (here >= 0) return paid.slice(here + 1);
   return e.plan && e.plan.key !== "free" && isTopPlan(e) ? [] : paid;
+}
+
+/** The plans below the current one, nearest first (Business sees Pro, then Free). Only the server says them (`change`,
+ * since 2.0.0-ap): an older server lists none. */
+export function plansBelow(e: Entitlements | null | undefined): OfferedPlan[] {
+  if (!e || !serverRanks(e)) return [];
+  return e.plans.filter((p) => p.change === "lower").reverse();
 }
 
 /** Whether this person is on the top plan (Ultra): every feature the server names is on. */

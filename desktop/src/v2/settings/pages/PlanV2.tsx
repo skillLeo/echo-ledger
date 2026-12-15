@@ -1,12 +1,14 @@
 // Settings › Plan & usage in the new look, with today's data and rules (Upgrade.tsx): the plan with its one main
 // button, an open or recent upgrade request stage by stage, this month's meters, what the plan includes and every
-// feature, the plans above it, and payments. Buying goes through today's upgrade flow (openUpgradeSheet).
+// feature, the plans above it, the plans below it (since 2.0.0-ap, through Change plan, which says what changes first),
+// and payments. Buying goes through today's upgrade flow (openUpgradeSheet).
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
+import { nextLine, openChangePlan } from "../../../lib/planChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
@@ -259,6 +261,8 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
   const isFree = !plan || plan.key === "free";
   const top = isTopPlan(e);
   const above = plansAbove(e);
+  const below = plansBelow(e);
+  const moves = nextLine(e);
   const allowed = canUpgrade(role);
   const quiet = !!open || !allowed;
   const current = e.plans.find((p) => p.key === plan?.key) ?? null;
@@ -304,11 +308,13 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
               {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: rowDateWithYear(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
               {allowed && !open && top && <Line text={t("You're on our top plan.")} />}
+              {moves && <Line className="el-plan-card__next" text={moves} />}
             </div>
-            {allowed && !open && next && (
+            {allowed && !open && (next || (below.length > 0 && !plan?.next)) && (
               <div className="el-plan-card__actions" id="setting-plan.upgrade" data-setting="plan.upgrade" tabIndex={-1}>
-                <Button variant="primary" onClick={() => flow(next.key)}>{isFree ? t("Upgrade") : t("Upgrade to :plan", { plan: planName(next) })}</Button>
+                {next && <Button variant="primary" onClick={() => flow(next.key)}>{isFree ? t("Upgrade") : t("Upgrade to :plan", { plan: planName(next) })}</Button>}
                 {isFree && above.length > 0 && <Button variant="quiet" onClick={scrollToPlans}>{t("Compare plans")}</Button>}
+                {below.length > 0 && !plan?.next && <Button variant={next ? "quiet" : "secondary"} onClick={() => openChangePlan(null)}>{t("Change plan")}</Button>}
               </div>
             )}
           </div>
@@ -345,7 +351,7 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
       {matrix && <FeatureTable e={e} />}
       {allowed && above.length > 0 && (
         <section className="el-group" id="plans-above" aria-labelledby="plans-head">
-          <SectionTitle id="plans-head">{t("Plans")}</SectionTitle>
+          <SectionTitle id="plans-head">{below.length > 0 ? t("Higher plans") : t("Plans")}</SectionTitle>
           {above.map((p, i) => {
             const below = i > 0 ? above[i - 1] : current;
             return (
@@ -362,6 +368,21 @@ export function PlanPageV2({ e, role, workspace, onKey }: { e: Entitlements; rol
               </Card>
             );
           })}
+        </section>
+      )}
+      {allowed && below.length > 0 && (
+        <section className="el-group" id="plans-below" aria-labelledby="plans-below-head">
+          <SectionTitle id="plans-below-head">{t("Lower plans")}</SectionTitle>
+          {below.map((p) => (
+            <Card key={p.key}>
+              <div className="el-plan-card" data-testid={`plan-${p.key}`}>
+                <div className="el-plan-card__head"><span className="el-title-s">{planName(p)}</span>{planPrice(p) && <span className="el-secondary el-tabular">{planPrice(p)}</span>}</div>
+                {p.key === "free" && <div className="el-plan-card__body el-secondary"><Line text={t("Transcripts use your own free Groq key.")} /></div>}
+                {/* What changes is said in Change plan, before anything is asked; nothing more while a change waits to start. */}
+                {!open && !e.plan?.next && <div className="el-plan-card__actions"><Button onClick={() => openChangePlan(p.key)}>{t("Choose :plan", { plan: planName(p) })}</Button></div>}
+              </div>
+            </Card>
+          ))}
         </section>
       )}
       {cancelling && (
