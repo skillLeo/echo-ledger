@@ -4,7 +4,7 @@
 // what its plan leaves out).
 import { useSyncExternalStore } from "react";
 import { api, type Entitlements, type OfferedPlan, type PaymentStage, type PromoCheck, type UpgradeRequest } from "./ipc";
-import { language, wordsIn, type Lang } from "../i18n";
+import { wordsIn, type Lang } from "../i18n";
 
 /** undefined: not read yet; null: an older server (or signed out). */
 let current: Entitlements | null | undefined = undefined;
@@ -147,22 +147,17 @@ export function featureWords(e: Entitlements | null | undefined, feature: string
   const { t } = wordsIn(lang);
   const known = PAID_FEATURES.find(([key]) => key === feature);
   const fromServer = OWN_WORDS_ONLY.has(feature) ? undefined : e?.features[feature];
-  // The server's own Urdu when it sends it (name_ur, description_ur), as it is.
-  const urdu = (lang ?? language()) === "ur" && fromServer;
-  const nameUr = urdu ? fromServer.name_ur?.trim() : undefined;
-  const descriptionUr = urdu ? fromServer.description_ur?.trim() : undefined;
   const description = fromServer?.description?.trim() || known?.[2] || "";
   return {
-    name: nameUr || t(fromServer?.name?.trim() || known?.[1] || titleCase(feature.replace(/_/g, " "))),
-    description: descriptionUr || (description && t(description)),
+    name: t(fromServer?.name?.trim() || known?.[1] || titleCase(feature.replace(/_/g, " "))),
+    description: description && t(description),
   };
 }
 
-/** A plan's description in the window's language: the server's Urdu (`description_ur`) when it sends it, else its
- * words; none without either. */
-export function planDescription(plan: Pick<OfferedPlan, "description" | "description_ur">, lang: Lang = language()): string | null {
-  const urdu = lang === "ur" ? plan.description_ur?.trim() : null;
-  return urdu || plan.description?.trim() || null;
+/** A plan's description as the server sends it: in the person's app language since 2.0.0-ap (a description staff
+ * wrote themselves stays as written); none without one. */
+export function planDescription(plan: Pick<OfferedPlan, "description">): string | null {
+  return plan.description?.trim() || null;
 }
 
 /** Every feature the answer names, in the server's (the registry's) order, and how many of them the plan has. */

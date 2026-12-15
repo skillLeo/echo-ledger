@@ -159,17 +159,14 @@ describe("what a lower plan changes", () => {
 describe("words the server sends in the person's language", () => {
   afterEach(() => resetLanguageForTests());
 
-  it("uses a plan's and a feature's Urdu when there is one, else its English", async () => {
-    const pro = { ...plan("pro", "Pro", "lower"), description: "For one person.", description_ur: "ایک فرد کے لیے۔" };
+  it("shows a plan's description and a feature's words as the server sends them, in the person's language", async () => {
+    const pro = { ...plan("pro", "Pro", "lower"), description: "ایک فرد کے لیے۔" };
     const e = makeEntitlements({ features: { ...makeEntitlements().features,
-      views: { enabled: false, name: "Transcript views", name_ur: "ٹرانسکرپٹ کے انداز", description: "Read it.", description_ur: "پڑھیں۔", cost: "paid", lowest_plan: "pro" } } });
-    expect(planDescription(pro)).toBe("For one person.");
-    expect(featureWords(e, "views").name).toBe("Transcript views");
+      views: { enabled: false, name: "ٹرانسکرپٹ کے انداز", description: "پڑھیں۔", cost: "paid", lowest_plan: "pro" } } });
     await setLanguage("ur", { root: false });
     expect(planDescription(pro)).toBe("ایک فرد کے لیے۔");
     expect(featureWords(e, "views")).toEqual({ name: "ٹرانسکرپٹ کے انداز", description: "پڑھیں۔" });
-    expect(planDescription({ ...pro, description_ur: "  " })).toBe("For one person.");
-    expect(planDescription({ ...pro, description: null, description_ur: null })).toBeNull();
+    expect(planDescription({ ...pro, description: "  " })).toBeNull();
   });
 
   it("never leaves a full stop alone on a line", () => {
