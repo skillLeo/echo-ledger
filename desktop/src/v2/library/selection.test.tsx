@@ -1020,27 +1020,43 @@ describe("Trash, Undo and the limits", () => {
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Nothing was moved to Trash.");
   });
 
-  it("more than 200 picked: the actions wait and the bar says why; Transcribe says its 50", async () => {
+  // 201 recordings, and every change draws all their rows again (about 70 ms here, many times that on a busy runner): so
+  // each check is a test of its own, and 51 are picked with a click and a Shift-click rather than 51 clicks (D-302).
+  const over200 = async () => {
     const many = Array.from({ length: 201 }, (_, i) => makeItem(`r${i}`, { title: `Call ${i}`, started_at: at(17, 8), status: "uploaded", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }));
     respond("library_list", many);
     respond("library_refresh", many);
     await show();
     fireEvent.keyDown(document.body, { key: "a", metaKey: true });
+  };
+  const pickedRows = () => rows().filter((r) => r.getAttribute("aria-pressed") === "true");
+
+  it("more than 200 picked: the actions wait and the bar says why", async () => {
+    await over200();
+    expect(pickedRows()).toHaveLength(201);
     // Mark as read or unread takes any number (contract 2.0.0-y), so the line says what waits.
     expect(bar()).toHaveTextContent("Over 200: only Mark as read or unread. Unselect 1 for the rest");
     expect(within(bar()).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(bar()).getByRole("button", { name: "Move to project" })).toBeDisabled();
+  });
+
+  it("Transcribe says its 50: 51 picked wait, 50 go", async () => {
+    await over200();
     fireEvent.click(within(bar()).getByRole("checkbox", { name: "Unselect all" }));
-    for (const r of rows().slice(0, 51)) fireEvent.click(r);
+    fireEvent.click(rows()[0]);
+    fireEvent.click(rows()[50], { shiftKey: true });
+    expect(pickedRows()).toHaveLength(51);
     expect(within(bar()).getByRole("button", { name: "Transcribe (50 at a time)" })).toBeDisabled();
     fireEvent.click(rows()[51]);
     fireEvent.click(rows()[51]);
     expect(within(bar()).getByRole("button", { name: "Transcribe (50 at a time)" })).toBeDisabled();
     fireEvent.click(rows()[50]);
+    expect(pickedRows()).toHaveLength(50);
     expect(within(bar()).getByRole("button", { name: "Transcribe" })).toBeEnabled();
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    // Over 200: the Delete key and a right-click on a picked row say the limit and do nothing else.
-    fireEvent.keyDown(document.body, { key: "a", metaKey: true });
+  });
+
+  it("over 200, the Delete key and a right-click on a picked row say the limit and do nothing else", async () => {
+    await over200();
     fireEvent.keyDown(rows()[0], { key: "Delete" });
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([]);
@@ -1050,7 +1066,7 @@ describe("Trash, Undo and the limits", () => {
     // Mark as unread first (any number, contract 2.0.0-y), then the limit for the rest.
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Mark as unreadCtrl+Shift+U", "Over 200: only Mark as read or unread. Unselect 1 for the rest"]);
     expect(within(menu).getAllByRole("menuitem")[1]).toHaveAttribute("aria-disabled", "true");
-  }, 30_000);
+  });
 });
 
 describe("Copy for AI's header", () => {
