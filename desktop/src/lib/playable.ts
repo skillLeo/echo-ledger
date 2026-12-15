@@ -32,12 +32,17 @@ export function cannotPlayOgg(probe: Pick<HTMLAudioElement, "canPlayType"> = doc
 
 /** Whether the detail's audio needs the app's playable copy here: while it is made, the player says "Preparing audio…". */
 export function needsPlayableCopy(detail: Record<string, unknown>, probe?: Pick<HTMLAudioElement, "canPlayType">): boolean {
-  return typeof detail.playback_url === "string" && typeof primary(detail)?.id === "string" && OGG.some((m) => primaryMime(detail).startsWith(m)) && cannotPlayOgg(probe);
+  return typeof detail.playback_url === "string" && typeof detail.id === "string" && typeof primary(detail)?.id === "string" && OGG.some((m) => primaryMime(detail).startsWith(m)) && cannotPlayOgg(probe);
 }
 
-/** The player's URL of the playable copy of recording [id]'s audio at [url]. Throws when it cannot be made. */
-export async function playableCopy(id: string, url: string): Promise<string> {
-  return convertFileSrc(await api.playableAudio(id, url));
+/**
+ * The player's URL of the playable copy of session [session]'s recording [id], audio at [url]. [fresh]: the copy failed
+ * in the player, so it is thrown away and made again, and its URL is new so the player loads it anew. Throws when it
+ * cannot be made.
+ */
+export async function playableCopy(session: string, id: string, url: string, fresh = false): Promise<string> {
+  const src = convertFileSrc(await api.playableAudio(session, id, url, fresh));
+  return fresh ? `${src}?v=${Date.now()}` : src;
 }
 
 /**
@@ -50,16 +55,21 @@ export function playbackUrlNow(detail: Record<string, unknown>, later: (url: str
   const url = typeof detail.playback_url === "string" ? detail.playback_url : null;
   if (!url || !needsPlayableCopy(detail)) return url;
   // The copy is the recording's: its audio never changes once uploaded.
-  void playableCopy(String(primary(detail)?.id), url).catch(() => url).then(later);
+  void playableCopy(String(detail.id), String(primary(detail)?.id), url).catch(() => url).then(later);
   return null;
 }
 
 /**
- * After the player failed on [failed]: the session's detail read again gives a fresh link (or its copy, made as
- * playbackUrlNow does) to [use] when it differs from the one that failed; otherwise [expired].
+ * After the player failed on [failed]: the session's detail read again gives a fresh link to [use] when it differs
+ * from the one that failed; otherwise [expired]. Where the app's copy is played, the copy that failed is made again
+ * from the fresh link (a copy damaged on this computer is no expired link), and [expired] only when it cannot be.
  */
 export function retryPlayback(detail: Record<string, unknown>, failed: string | null, use: (url: string) => void, expired: () => void): void {
   if (typeof detail.playback_url !== "string" || !detail.playback_url) return expired();
+  if (needsPlayableCopy(detail)) {
+    void playableCopy(String(detail.id), String(primary(detail)?.id), detail.playback_url, true).then(use, expired);
+    return;
+  }
   const settle = (url: string) => (url !== failed ? use(url) : expired());
   const now = playbackUrlNow(detail, settle);
   if (now !== null) settle(now);
