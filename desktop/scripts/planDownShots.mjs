@@ -5,7 +5,7 @@
 // English and in Urdu (right to left), on a Mac, light and dark, at 1280 × 800, in the screens fixture with
 // &plan=ultra&plandown=1. Each picture is docs/design/screens/desktop/plan-down/<scene>-<lang>-<theme>.png. The run
 // fails when a scene doesn't show, when the Urdu window isn't right to left, or when the sheet's words run out of it.
-//   node scripts/planDownShots.mjs            (ONLY=change-pro,change-free takes those scenes only)
+//   node scripts/planDownShots.mjs            (ONLY=change-pro,change-free takes those scenes only; LANGS=ur one language)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -35,7 +35,7 @@ const SCENES = [
   ["storage-change-plan-waiting", "&storage=normal&plannext=1", "storage", "storage", "[data-testid=change-plan] .el-change-plan__waiting"],
 ];
 try {
-  for (const lang of ["en", "ur"]) {
+  for (const lang of (process.env.LANGS ?? "en,ur").split(",")) {
     for (const theme of ["light", "dark"]) {
       for (const [scene, query, section, press, must] of SCENES.filter(([scene]) => !process.env.ONLY || process.env.ONLY.split(",").includes(scene))) {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
