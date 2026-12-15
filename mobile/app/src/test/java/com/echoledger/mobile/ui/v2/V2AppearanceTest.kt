@@ -108,9 +108,9 @@ class V2AppearanceTest : ScreenTest() {
 
     /** v2.1 UX-16: each group's title as text only (its one line under it is gone); Account has this month's minutes. */
     @Test
-    fun everyGroupHasItsTitleAndAccountShowsThisMonthsMinutesAsAPlainBar() {
+    fun everyGroupHasItsTitleAndAccountHasThisMonthsMinutes() {
         // UX-11, two levels: the root has one row per group, its title with its one line under it (as on the computer);
-        // this month's minutes are on Account & plan's page, as a plain bar (that page is where they live).
+        // this month's minutes are on Account & plan's page, a plain bar (review round 2: the page is where they are).
         vm.updateSettings { it.copy(plan = PlanState(usedMinutes = 120, monthlyMinutes = 300)) }
         pumpUntil("the minutes") { vm.settings.value.plan.usedMinutes == 120L }
         show {
@@ -132,7 +132,7 @@ class V2AppearanceTest : ScreenTest() {
         list.performScrollToNode(hasText(account))
         tap(account)
         compose.onNodeWithText("120 of 300 minutes used").assertExists()
-        // The bar is plain here: this page is where the minutes are, so a tap would lead nowhere new.
+        compose.onNodeWithText("This month").assertExists()
         assertTrue(compose.onAllNodes(hasText("This month") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 
