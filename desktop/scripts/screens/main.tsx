@@ -267,7 +267,11 @@ function entitlementsHere() {
       e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
         decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
     }
-    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower" }));
+    // The server's Urdu for the plans' descriptions, as it sends it.
+    const DESCRIPTION_UR: Record<string, string> = {
+      pro: "آپ کے لیے ٹرانسکرپٹس، رومن اردو اور انگریزی انداز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
+    };
+    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower", description_ur: DESCRIPTION_UR[p.key] ?? null }));
     e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
     e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
   }

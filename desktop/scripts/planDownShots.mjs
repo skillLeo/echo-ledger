@@ -32,6 +32,7 @@ const SCENES = [
   ["change-free-done", "", "plan", "free", "[data-testid=change-plan-done]"],
   ["storage-change-plan", "&storage=normal", "storage", "storage", "[data-testid=change-plan] [role=radiogroup]"],
   ["change-member", "&planmember=1", "plan", "pro", "[data-testid=change-plan] .el-change-plan__note"],
+  ["storage-change-plan-waiting", "&storage=normal&plannext=1", "storage", "storage", "[data-testid=change-plan] .el-change-plan__waiting"],
 ];
 try {
   for (const lang of ["en", "ur"]) {
