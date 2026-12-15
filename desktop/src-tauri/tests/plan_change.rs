@@ -210,3 +210,18 @@ async fn a_change_waiting_to_start_is_cancelled_or_says_why_not() {
     let wire = serde_json::to_value(PlanCancelAnswer::Started).unwrap();
     assert_eq!(wire, json!({"result": "started"}));
 }
+
+#[test]
+fn the_server_s_urdu_for_plans_and_features_reaches_the_window() {
+    let e: Entitlements = serde_json::from_value(json!({
+        "features": {"views": {"enabled": false, "name": "Transcript views", "name_ur": "ٹرانسکرپٹ کے انداز", "description": "Read it.", "description_ur": "پڑھیں۔"}},
+        "plans": [{"key": "pro", "name": "Pro", "description": "For one person.", "description_ur": "ایک فرد کے لیے۔", "change": "lower"},
+                  {"key": "free", "name": "Free", "description_ur": 7}]
+    }))
+    .unwrap();
+    let wire = serde_json::to_value(&e).unwrap();
+    assert_eq!(wire["features"]["views"]["name_ur"], "ٹرانسکرپٹ کے انداز");
+    assert_eq!(wire["features"]["views"]["description_ur"], "پڑھیں۔");
+    assert_eq!(wire["plans"][0]["description_ur"], "ایک فرد کے لیے۔");
+    assert!(wire["plans"][1]["description_ur"].is_null(), "anything but words is none");
+}

@@ -1157,6 +1157,11 @@ pub struct FeatureEntitlement {
     pub name: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub description: Option<String>,
+    /// The server's Urdu for the name and the description, when it sends them.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub name_ur: Option<String>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub description_ur: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub cost: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -1506,6 +1511,9 @@ pub struct OfferedPlan {
     pub highlights: Vec<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub description: Option<String>,
+    /// The server's Urdu for the description, when it sends it.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub description_ur: Option<String>,
     #[serde(default, deserialize_with = "lenient_list")]
     pub features: Vec<String>,
     /// Each limit's number, `null` for no limit; anything else is left out.
