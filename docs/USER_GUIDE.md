@@ -879,13 +879,89 @@ while a recording runs.
 limit reached, an answer to your upgrade request, and calls waiting for **Keep** or **Discard**. Finished transcripts,
 new devices and shares are listed but not counted. Above nine it says **9+**.
 
-## 14. Keep recordings for a set time (retention)
+## 14. Storage (since 2.2.0)
 
-- In **Settings → Storage and retention**, choose how long recordings are kept: **7**, **14**, **30** days or a
-  number of your own. A client can have its own time. A recording marked **Keep** is never removed.
-- Deleted recordings wait in **Recently deleted** for the time your server keeps them (48 hours unless your admin
-  changed it). You can restore them there. After that they are
-  gone for good, and nobody can play or share them in between.
+Every plan comes with storage. **Settings → Storage** shows it on the phone, the computer and the web console, the same
+everywhere:
+
+- **Your storage:** a bar with how much is used, and what uses it: **Audio**, **Screen moments**, **Files** and
+  **Trash**.
+- **Plan**, with **Change plan** (see "Change plan: higher or lower" below).
+- **Extra storage:** the storage add-ons you have, with their dates, and **Get more storage**.
+- **Free up space**, **Keep recordings for**, **What to delete** and **Trash** (below).
+
+When storage is nearly full, a banner says so on every screen, with **Free up space** and **Get more storage**
+(**Hide for a day** hides it). You also get a notification and an email. When it is full, the Storage page says what
+happens to new recordings on your plan, for example "When storage is full, new recordings stay on your phone or
+computer for up to 7 days and upload once there's space." Playing, reading, search and export keep working.
+
+### Free up space
+
+1. Open **Settings → Storage → Free up space**.
+2. Choose what to remove:
+   - **Delete old audio of transcribed recordings**, **Older than** 30, 60, 90, 180 or 365 days;
+   - **Delete audio of large imported files you've already transcribed**;
+   - **Empty Trash**.
+3. The apps count first and the button says how much you get back, for example **Free 1.2 GB**. In the web console
+   press **Check what can be freed** first.
+
+Audio goes to the Trash. Transcripts, notes and screens stay. **Empty Trash** can't be undone, so it asks first.
+
+### Get more storage
+
+**Settings → Storage → Get more storage** adds storage to your plan; your plan stays as it is. On the phone and the
+computer it opens the website. It says **Upgrade** when your plan takes no add-ons.
+
+1. Choose a size under **Storage add-ons**, then **Pay for** 1 month (or 1 year, when offered).
+2. Press **Request 5 GB storage** (the size you chose). Pay by bank transfer with the request's reference code, then
+   add the receipt, as for a plan (section 15a).
+3. Once approved, the storage is yours at once, until the end of the month or year.
+
+3 days before an add-on ends, and on its last day, you get an email and a notification with **Renew**. Renewing is a new
+request: approved before the end date, the new period starts when the old one ends, with no gap. If you don't renew,
+the add-on just ends. Nothing you stored is deleted.
+
+### Keep recordings for
+
+**Settings → Storage → Keep recordings for** sets how long recordings stay. It is the same on all your devices.
+
+- Choose **7**, **14**, **30**, **60** or **90 days**, **Custom…** (a number of days), **Never delete** or your plan's
+  default. Your plan sets the longest choice; longer ones say **Available on** with the plan that has them.
+- **What to delete:** **Audio only** keeps transcripts, summaries and screen moments (recommended), or **Everything**.
+- A shorter time first says how many recordings move now. Press **Move to Trash** to confirm, or **Cancel**.
+- Never removed by this: recordings marked **Keep forever**, projects kept forever, and recordings still uploading or
+  transcribing.
+
+**3 days before**, the Activity list gets one item a day, for example "12 recordings will lose their audio in 3 days".
+You also get a notification and an email with **Open recordings** and **Change Keep recordings for**. Mark the ones you
+need as **Keep forever**, or keep a whole project in its settings.
+
+On the day, they move to the **Trash**. Trash keeps them for 7 days (unless your admin changed it), so you can still
+bring them back. After that they are erased for good.
+
+### Change plan: higher or lower
+
+Only the workspace's owner or an admin can change its plan. Anyone else sees "Only the owner or an admin can change
+this workspace's plan."
+
+1. Open **Change plan**: under **Settings → Storage**, under **Plan & usage** in the apps, or under **Settings → Plan &
+   billing** in the web console. It lists **Higher plans**, then **Lower plans**.
+2. Choose a plan. **What changes** shows what is different before anything is sent: **Starts**, **Storage**,
+   **Transcription minutes**, **Devices**, **Team members**, **Keep recordings for**, and what the new plan does not
+   have.
+3. If the new plan keeps recordings for fewer days, tick **I understand that older recordings will move to Trash.**
+   The button stays off until you do.
+4. A higher plan: **Request Pro** (the plan's name), then pay as in section 15a. It starts once approved.
+5. A lower plan: while a paid plan runs, the lower one starts only when the paid one ends ("Until then you keep Pro.").
+   A plan that costs nothing needs no payment: press **Move to Free**. A lower plan with a price is paid like a higher
+   one.
+
+Nothing is deleted when you move to a smaller plan. If your recordings are over its storage, new ones wait on your
+devices until you free up space or get more storage.
+
+**While a change waits**, your plan says "Your plan moves to Free on 1 January 2027." and shows **Cancel this change**
+instead of **Change plan**. Press it, then **Cancel this change** again to stay on your plan (or **Keep the change**).
+If you paid for it, write to us and we refund it.
 
 ## 15. Usage and budget
 
@@ -929,14 +1005,17 @@ new devices and shares are listed but not counted. Above nine it says **9+**.
 During a meeting, the computer app keeps what was on the shared screen at each moment, so you (and an AI reading
 the transcript) know what "this page" or "click here" meant.
 
-- **Turn it on** in the computer app: **Account → Calls & meetings → Screen moments**. On a Mac, allow EchoLedger under **System
+- **Where:** in the computer app, **Settings → Recording → Screen moments**. **Keep screen moments** is on, and
+  **Screens on during** is **Calls** (since 2.2.0): screens are off for voice notes, dictation and recordings you start
+  yourself, and on during calls. Choose **Calls and meetings you start** to keep screens for those too. The recording
+  controls still turn screens on or off for each recording. On a Mac, allow EchoLedger under **System
   Settings → Privacy & Security → Screen & System Audio Recording**. From macOS 15, macOS asks again about once a month
   whether EchoLedger may still see your screen: choose **Allow**. If you miss it, screen moments pause and the recording
   goes on. On Windows 10 a thin yellow border shows around what is captured; Windows 11 shows none.
 - **On a Mac after an update:** if screen moments stop, open System Settings › Privacy & Security › Screen & System
   Audio Recording and turn EchoLedger off and on again, or remove it with − and add it back. Settings › Screen moments
   says when this happened.
-- **What is kept:** only during a meeting EchoLedger detected, or a recording you started, and by default only the
+- **What is kept:** only during a call (or a meeting you start, if you chose that), and by default only the
   meeting's window (Zoom, Teams, Google Meet in a browser, WhatsApp). A screen is kept when the picture changes and
   settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like: at most one every
   5 seconds and 200 a meeting, sharp at the window's own size where it fits. **Capture screen now** on the recording
@@ -959,6 +1038,12 @@ the transcript) know what "this page" or "click here" meant.
 - **For your AI:** **Copy for AI** adds a line like "[Screen 7 at 14:32: the invoice page]" at each screen.
   **Export → Meeting pack** makes a PDF (the transcript with each screen at its moment; Claude and ChatGPT read both)
   or a ZIP with the transcript, the pictures and, if you like, the audio.
+- **For AI, with screens** (since 2.2.0 in the apps): the transcript with every screen at the moment it was taken,
+  labelled like "[Screen 7 at 14:32]". The **ZIP** is for AI tools that read files (README.md, transcript.md,
+  transcript.txt and a screens folder); the **PDF** is for AI chat apps.
+  - On the computer: on a recording, **⋯ → Export → For AI, with screens → ZIP** or **PDF**, then choose where to save.
+  - On the phone: the recording's menu, **Export → For AI, with screens**. The share sheet opens when it is ready.
+  - In the web console: **Download → For AI, with screens**.
 
 ## 15c. Ask an AI assistant about your recordings (since v1.5)
 
@@ -967,6 +1052,12 @@ call?". They read what you can open in the apps, and nothing else: they cannot r
 anything. You disconnect them under **Profile → Connected apps**.
 
 The connector shows how to add it, what the AI can and cannot see, and example questions when you set it up.
+
+## 15d. Smaller call audio on the computer (since 2.2.0)
+
+The computer app now saves call audio in a smaller format, as the phone already did: a third to a quarter of the size
+it was. Recordings take far less of your storage and upload faster. There is nothing to set. Older recordings stay as
+they were. On a Mac older than macOS 15.4, the app makes a copy it can play by itself the first time you play one.
 
 ## 16. Live Translate: games and videos
 
