@@ -16,7 +16,7 @@ tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 # Versions pinned in lockstep with the npm packages (docs/research/desktop-tauri.md §1).
-tauri = { version = "2.12.5", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.12.5", features = ["tray-icon", "image-png", "protocol-asset"] }
 tauri-plugin-single-instance = "=2.5.4"
 tauri-plugin-global-shortcut = "=2.4.1"
 tauri-plugin-autostart = "=2.7.0"

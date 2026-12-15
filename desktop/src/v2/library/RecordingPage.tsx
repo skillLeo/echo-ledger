@@ -22,7 +22,7 @@ import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
-import { playbackUrlNow } from "../../lib/playable";
+import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
@@ -134,7 +134,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [renaming, setRenaming] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<Tab>("transcript");
-  const [detail, setDetail] = useState<Load<{ url: string | null; names: Record<string, string>; bookmarks: Bookmark[]; sizeBytes: number | null }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[]; sizeBytes: number | null }>>({ state: "loading" });
   // An expired playback link is asked for again once (classic's); a second failure says so.
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const refreshedLink = useRef(false);
@@ -227,8 +227,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       setDetail({
         state: "ready",
         value: {
-          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later.
-          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url } } : s))),
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
+          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
+          preparing: needsPlayableCopy(d),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
           sizeBytes: primarySize(d),
@@ -697,11 +698,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (refreshedLink.current) return setPlaybackError(playbackExpired());
     refreshedLink.current = true;
     const failed = detail.state === "ready" ? detail.value.url : null;
-    api.session(item.id).then((d) => {
-      const next = typeof d.playback_url === "string" ? d.playback_url : null;
-      if (next && next !== failed) setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url: next } } : s));
-      else setPlaybackError(playbackExpired());
-    }).catch(() => setPlaybackError(playbackExpired()));
+    api.session(item.id).then((d) => retryPlayback(d, failed,
+      (next) => setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url: next, preparing: false } } : s)),
+      () => setPlaybackError(playbackExpired()))).catch(() => setPlaybackError(playbackExpired()));
   };
   const engine = transcribedIn(item.transcript);
   // A quick transcript (a backup engine wrote it) offers Improve; the line also says how far one is, and how it ended.
@@ -1089,6 +1088,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
                 onLoadedMetadata={(e) => setMediaSeconds(e.currentTarget.duration)}
                 onEnded={() => setPlaying(false)} onTimeUpdate={(e) => timeUpdate(e.currentTarget)} onError={audioError} />
             )}
+            {detail.state === "ready" && !detail.value.url && detail.value.preparing && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackError && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackError}</Banner>}
             <Waveform bars={waveBars} marks={bookmarks.map((b) => ({ id: b.id, atMs: b.at_ms, title: `${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}${b.note ? ` · ${b.note}` : ""}` }))}
               durationMs={durationS * 1000} nowMs={position * 1000} onSeek={(ms) => seek(ms / 1000)} onMenu={waveMenu} />

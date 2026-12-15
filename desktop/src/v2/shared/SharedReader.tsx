@@ -25,7 +25,7 @@ import { SourceAvatar } from "../library/SourceAvatar";
 import { FindBar } from "../library/TranscriptToolsV2";
 import { aiHeader } from "../library/organise";
 import { quoted, sentLine, sharedTitle, when } from "./model";
-import { playbackUrlNow } from "../../lib/playable";
+import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 type ShowAs = "original" | TranscriptView;
@@ -60,7 +60,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const session = item.session!;
   const title = sharedTitle(item);
   const transcriptId = session.transcript?.final_transcript_id ?? session.transcript?.live_transcript_id ?? null;
-  const [detail, setDetail] = useState<Load<{ url: string | null; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -94,8 +94,9 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
       setDetail({
         state: "ready",
         value: {
-          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later.
-          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url } } : s))),
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
+          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
+          preparing: needsPlayableCopy(d),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
         },
@@ -194,11 +195,9 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     if (refreshed.current) return setPlaybackExpired(true);
     refreshed.current = true;
     const failed = detail.state === "ready" ? detail.value.url : null;
-    api.session(session.id).then((d) => {
-      const next = typeof d.playback_url === "string" ? d.playback_url : null;
-      if (next && next !== failed) setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url: next } } : s));
-      else setPlaybackExpired(true);
-    }).catch(() => setPlaybackExpired(true));
+    api.session(session.id).then((d) => retryPlayback(d, failed,
+      (next) => setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url: next, preparing: false } } : s)),
+      () => setPlaybackExpired(true))).catch(() => setPlaybackExpired(true));
   };
 
   // Space plays or pauses, the arrows jump 5 s and Shift with an arrow 10 s; Cmd/Ctrl+F opens Find. Never while typing.
@@ -321,6 +320,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
                 onDurationChange={(e) => setMediaSeconds(e.currentTarget.duration)} onEnded={() => setPlaying(false)}
                 onTimeUpdate={(e) => timeUpdate(e.currentTarget)} onError={audioError} />
             )}
+            {!url && detail.state === "ready" && detail.value.preparing && !playbackExpiredNow && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackExpiredNow && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackExpired()}</Banner>}
             <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
               onSkip={(s) => seek(position + s)}

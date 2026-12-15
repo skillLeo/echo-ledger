@@ -44,7 +44,7 @@ import { NO_TARGET, type Notify } from "../../lib/notice";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { confirmAction } from "../../lib/confirm";
 import { useChipKey } from "../../lib/chipSelect";
-import { playbackUrlNow } from "../../lib/playable";
+import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 
 type SourceFilter = "all" | "phone" | "desktop" | "web";
 
@@ -74,7 +74,6 @@ const isTranscribing = (status?: string | null): boolean => !!status && IN_FLIGH
 const readKey = (id: string, changed: string | null, recheck: number): string => `${id}|${changed ?? ""}|${recheck}`;
 
 const PLAYBACK_EXPIRED = "Playback link expired. Open the recording again.";
-const playbackUrlOf = (detail: Record<string, unknown>): string | null => (typeof detail.playback_url === "string" ? detail.playback_url : null);
 
 /** How often the Library asks whether the Show as views are written yet. */
 const VIEWS_POLL_MS = 5_000;
@@ -242,6 +241,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     api.unsureMarkers().then((m) => { if (m) setUnsure({ ...DEFAULT_UNSURE, ...m }); }).catch(() => undefined);
   }, []);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
+  // STO-E: the app's playable copy of the audio is being made (a Mac whose web view cannot play Ogg).
+  const [preparingAudio, setPreparingAudio] = useState(false);
   // What the audio file says its length is (E1): the player's length when the server has none yet.
   const [mediaSeconds, setMediaSeconds] = useState<number | null>(null);
   useEffect(() => setMediaSeconds(null), [playbackUrl]);
@@ -521,6 +522,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setTranscript(null);
     setTranscriptError(false);
     setPlaybackUrl(null);
+    setPreparingAudio(false);
     setBookmarks([]);
     setSpeakerNames({});
     setPlaybackError(null);
@@ -551,8 +553,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
         .session(current.id)
         .then((d) => {
           if (!latest()) return;
-          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later.
-          setPlaybackUrl(playbackUrlNow(d, (url) => latest() && setPlaybackUrl(url)));
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
+          setPreparingAudio(needsPlayableCopy(d));
+          setPlaybackUrl(playbackUrlNow(d, (url) => {
+            if (!latest()) return;
+            setPlaybackUrl(url);
+            setPreparingAudio(false);
+          }));
           setBookmarks(bookmarksOf(d));
           const names = d.speaker_names;
           setSpeakerNames(names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {});
@@ -615,9 +622,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       .session(current.id)
       .then((d) => {
         if (token !== selection.current) return;
-        const next = playbackUrlOf(d);
-        if (next && next !== failedUrl) setPlaybackUrl(next);
-        else expired();
+        retryPlayback(d, failedUrl, (next) => token === selection.current && setPlaybackUrl(next), expired);
       })
       .catch(expired);
   };
@@ -1766,6 +1771,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                 )}
                 {current.client && !readOnly && <CallNotesSection key={`notes-${current.id}`} sessionId={current.id} clientName={current.client.name} onSeek={seek} notify={notify} />}
               </div>
+              {!playbackUrl && preparingAudio && <p className="muted small" role="status">Preparing audio…</p>}
               {playbackUrl && (
                 <PlayerDock playing={playing} nowMs={nowMs} durationMs={durationMs} onToggle={togglePlay} onSkip={skipBy}
                   below={<PlayerControls rate={rate} onRate={changeRate} skipSilence={skipSilence} onSkipSilence={setSkipSilence} follow={follow} onFollow={setFollow} />}>

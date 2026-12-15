@@ -10,7 +10,7 @@
 //! - Streamed from the channel WAVs one frame at a time, so memory stays flat however long the recording is.
 
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use unsafe_libopus::{
@@ -139,6 +139,8 @@ fn encode_streaming(mut sources: Vec<Samples<'_>>, bits_per_channel: i32, out: &
     let mut pcm = vec![0i16; FRAME * channels];
     let mut packet = vec![0u8; MAX_PACKET];
     let mut ended = vec![false; channels];
+    // Packets waiting for their page. A page is written only when the next packet arrives, so the last packet always
+    // waits for the last page, which is never empty.
     let mut pending: Vec<Vec<u8>> = Vec::with_capacity(PACKETS_PER_PAGE);
     // Input samples per channel read so far, and frames handed to the encoder.
     let (mut total, mut frames) = (0u64, 0u64);
@@ -173,13 +175,15 @@ fn encode_streaming(mut sources: Vec<Samples<'_>>, bits_per_channel: i32, out: &
             break;
         }
         let size = encoder.encode(&pcm, channels, &mut packet)?;
-        frames += 1;
-        pending.push(packet[..size].to_vec());
-        if pending.len() == PACKETS_PER_PAGE {
+        let full = pending.len() == PACKETS_PER_PAGE || segments(&pending) + segments_of(size) > MAX_SEGMENTS;
+        if full {
+            // The page ends where its last packet does: every frame encoded so far, this one not yet.
             let refs: Vec<&[u8]> = pending.iter().map(Vec::as_slice).collect();
             ogg.page(&refs, frames * FRAME as u64 * GRANULE_PER_SAMPLE, PageKind::Middle)?;
             pending.clear();
         }
+        frames += 1;
+        pending.push(packet[..size].to_vec());
     }
     // The last page's granule position says where the audio ends, so the padding is not played (RFC 7845 §4).
     let end = u64::from(pre_skip) + total * GRANULE_PER_SAMPLE;
@@ -224,6 +228,18 @@ enum PageKind {
     Last,
 }
 
+/// An Ogg page lists at most 255 lacing values (RFC 3533 §6).
+const MAX_SEGMENTS: usize = 255;
+
+/// Lacing values a packet of `len` bytes takes: one per 255 bytes, and one below 255 that ends it.
+fn segments_of(len: usize) -> usize {
+    len / 255 + 1
+}
+
+fn segments(packets: &[Vec<u8>]) -> usize {
+    packets.iter().map(|p| segments_of(p.len())).sum()
+}
+
 /// Writes Ogg pages (RFC 3533) holding whole packets.
 struct OggWriter<W: Write> {
     out: W,
@@ -242,7 +258,7 @@ impl<W: Write> OggWriter<W> {
             lacing.extend(std::iter::repeat_n(255u8, packet.len() / 255));
             lacing.push((packet.len() % 255) as u8);
         }
-        if lacing.len() > 255 {
+        if lacing.len() > MAX_SEGMENTS {
             return Err("an Ogg page would hold more than 255 segments".into());
         }
         let mut page = Vec::with_capacity(27 + lacing.len() + packets.iter().map(|p| p.len()).sum::<usize>());
@@ -297,13 +313,25 @@ pub fn is_ogg_opus(bytes: &[u8]) -> bool {
 /// mixed: for playing it where the system's web view cannot (WebKit before macOS 15.4 plays no Ogg). Mapping families
 /// 0 and 1, packets spanning pages, the pre-skip and the end trim are handled; anything else is an error.
 pub fn decode_ogg_opus_mono(bytes: &[u8]) -> Result<Vec<i16>, String> {
-    let mut packets = OggPackets::new(bytes);
+    let mut mono = Vec::new();
+    decode_ogg_opus_mono_into(bytes, |samples| {
+        mono.extend_from_slice(samples);
+        Ok(())
+    })?;
+    Ok(mono)
+}
+
+/// [`decode_ogg_opus_mono`] as a stream: the file is read page by page and the audio handed to `sink` as it is
+/// decoded, so memory stays flat however long the recording is (one page, about a second, is held back until it is
+/// known whether it is the last: the end trim applies to it). Returns the samples handed over.
+pub fn decode_ogg_opus_mono_into(reader: impl Read, mut sink: impl FnMut(&[i16]) -> Result<(), String>) -> Result<u64, String> {
+    let mut packets = OggPackets::new(reader);
     let (head, _) = packets.next().ok_or("not an Ogg file")??;
     if head.len() < 19 || &head[..8] != b"OpusHead" {
         return Err("not an Ogg Opus file".into());
     }
     let channels = usize::from(head[9]);
-    let pre_skip = usize::from(u16::from_le_bytes([head[10], head[11]])) / GRANULE_PER_SAMPLE as usize;
+    let pre_skip = u64::from(u16::from_le_bytes([head[10], head[11]])) / GRANULE_PER_SAMPLE;
     let (streams, coupled, mapping) = match head[18] {
         0 if (1..=2).contains(&channels) => (1, i32::from(channels == 2), vec![0u8, 1]),
         1 if head.len() >= 21 + channels && (1..=8).contains(&channels) => {
@@ -316,31 +344,71 @@ pub fn decode_ogg_opus_mono(bytes: &[u8]) -> Result<Vec<i16>, String> {
 
     // 120 ms is the longest Opus packet: 1,920 samples at 16 kHz.
     let mut frame = vec![0i16; 1_920 * channels];
-    let mut mono = Vec::new();
+    // Samples decoded so far (before the pre-skip is dropped), handed over, of the page being read, and of the page
+    // before it (held back until another page follows it).
+    let (mut decoded, mut written) = (0u64, 0u64);
+    let mut page: Vec<i16> = Vec::new();
+    let mut held: Vec<i16> = Vec::new();
     let mut end: Option<u64> = None;
     for packet in packets {
         let (packet, granule) = packet?;
         let n = decoder.decode(&packet, &mut frame)?;
         for samples in frame[..n * channels].chunks_exact(channels) {
-            let sum: i32 = samples.iter().map(|&s| i32::from(s)).sum();
-            mono.push((sum / channels as i32) as i16);
+            decoded += 1;
+            if decoded > pre_skip {
+                let sum: i32 = samples.iter().map(|&s| i32::from(s)).sum();
+                page.push((sum / channels as i32) as i16);
+            }
         }
         if let Some(granule) = granule {
             end = Some(granule);
+            if !held.is_empty() {
+                sink(&held)?;
+                written += held.len() as u64;
+            }
+            held = std::mem::take(&mut page);
         }
     }
-    let end = end.map_or(mono.len(), |g| usize::try_from(g / GRANULE_PER_SAMPLE).unwrap_or(usize::MAX)).min(mono.len());
-    Ok(mono.get(pre_skip.min(end)..end).unwrap_or_default().to_vec())
+    held.append(&mut page);
+    // The last page's granule position says where the audio ends (RFC 7845 §4): the encoder's padding is not played.
+    let last = end.map_or(u64::MAX, |g| (g / GRANULE_PER_SAMPLE).saturating_sub(pre_skip));
+    let keep = usize::try_from(last.saturating_sub(written)).unwrap_or(usize::MAX).min(held.len());
+    if keep > 0 {
+        sink(&held[..keep])?;
+    }
+    Ok(written + keep as u64)
 }
 
 /// Writes a mono FLAC of an Ogg Opus file for playing it where the web view cannot play Ogg (see
-/// [`decode_ogg_opus_mono`]); WebKit has played FLAC since macOS 11.
+/// [`decode_ogg_opus_mono`]); WebKit has played FLAC since macOS 11. Streamed both ways: decoded page by page into a
+/// WAV beside `out`, then encoded block by block, so a long recording takes no more memory than a short one.
 pub fn playable_flac(source: &Path, out: &Path) -> Result<(), String> {
-    let bytes = std::fs::read(source).map_err(|e| e.to_string())?;
-    if !is_ogg_opus(&bytes) {
+    let mut file = File::open(source).map_err(|e| e.to_string())?;
+    let mut start = Vec::with_capacity(37);
+    (&mut file).take(37).read_to_end(&mut start).map_err(|e| e.to_string())?;
+    if !is_ogg_opus(&start) {
         return Err("This audio is not Ogg Opus.".into());
     }
-    super::writer::encode_mono_flac(&decode_ogg_opus_mono(&bytes)?, out)
+    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    let wav = out.with_extension("decoding.wav");
+    let result = (|| {
+        let spec = hound::WavSpec { channels: 1, sample_rate: TARGET_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(&wav, spec).map_err(|e| e.to_string())?;
+        decode_ogg_opus_mono_into(BufReader::new(file), |samples| {
+            let mut block = writer.get_i16_writer(samples.len() as u32);
+            for &s in samples {
+                block.write_sample(s);
+            }
+            block.flush().map_err(|e| e.to_string())
+        })?;
+        writer.finalize().map_err(|e| e.to_string())?;
+        super::writer::encode_mono_flac_from_wav(&wav, out)
+    })();
+    let _ = std::fs::remove_file(&wav);
+    if result.is_err() {
+        let _ = std::fs::remove_file(out);
+    }
+    result
 }
 
 /// libopus' multistream decoder at 16 kHz, freed on drop.
@@ -378,48 +446,45 @@ impl Drop for Decoder {
     }
 }
 
-/// The packets of the first logical stream of an Ogg file (RFC 3533), each with the granule position of the page it
-/// ends on when it is that page's last packet.
-struct OggPackets<'a> {
-    bytes: &'a [u8],
-    at: usize,
+/// The packets of the first logical stream of an Ogg file (RFC 3533), read page by page, each with the granule position
+/// of the page it ends on when it is that page's last packet.
+struct OggPackets<R: Read> {
+    reader: R,
     serial: Option<u32>,
     ready: std::collections::VecDeque<(Vec<u8>, Option<u64>)>,
     partial: Vec<u8>,
 }
 
-impl<'a> OggPackets<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, at: 0, serial: None, ready: Default::default(), partial: Vec::new() }
+impl<R: Read> OggPackets<R> {
+    fn new(reader: R) -> Self {
+        Self { reader, serial: None, ready: Default::default(), partial: Vec::new() }
     }
 
     /// Reads the next page into `ready`; false at the end of the file.
     fn page(&mut self) -> Result<bool, String> {
-        let b = self.bytes;
-        if self.at >= b.len() {
-            return Ok(false);
+        let mut head = [0u8; 27];
+        match self.reader.read(&mut head[..1]) {
+            Ok(0) => return Ok(false),
+            Ok(_) => {}
+            Err(e) => return Err(e.to_string()),
         }
-        let head = b.get(self.at..self.at + 27).ok_or("an Ogg page is cut short")?;
+        self.reader.read_exact(&mut head[1..]).map_err(|_| "an Ogg page is cut short")?;
         if &head[..4] != b"OggS" {
             return Err("damaged Ogg page".into());
         }
         let granule = u64::from_le_bytes(head[6..14].try_into().map_err(|_| "damaged Ogg page")?);
         let serial = u32::from_le_bytes(head[14..18].try_into().map_err(|_| "damaged Ogg page")?);
-        let count = usize::from(head[26]);
-        let lacing = b.get(self.at + 27..self.at + 27 + count).ok_or("an Ogg page is cut short")?;
-        let mut offset = self.at + 27 + count;
-        let body: usize = lacing.iter().map(|&l| usize::from(l)).sum();
-        if offset + body > b.len() {
-            return Err("an Ogg page is cut short".into());
-        }
-        self.at = offset + body;
+        let mut lacing = vec![0u8; usize::from(head[26])];
+        self.reader.read_exact(&mut lacing).map_err(|_| "an Ogg page is cut short")?;
+        let mut body = vec![0u8; lacing.iter().map(|&l| usize::from(l)).sum()];
+        self.reader.read_exact(&mut body).map_err(|_| "an Ogg page is cut short")?;
         if *self.serial.get_or_insert(serial) != serial {
             return Ok(true); // another logical stream: skipped
         }
         let ends: usize = lacing.iter().filter(|&&l| l < 255).count();
-        let mut ended = 0;
-        for &l in lacing {
-            self.partial.extend_from_slice(&b[offset..offset + usize::from(l)]);
+        let (mut ended, mut offset) = (0, 0);
+        for &l in &lacing {
+            self.partial.extend_from_slice(&body[offset..offset + usize::from(l)]);
             offset += usize::from(l);
             if l < 255 {
                 ended += 1;
@@ -433,7 +498,7 @@ impl<'a> OggPackets<'a> {
     }
 }
 
-impl Iterator for OggPackets<'_> {
+impl<R: Read> Iterator for OggPackets<R> {
     type Item = Result<(Vec<u8>, Option<u64>), String>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -485,7 +550,7 @@ mod tests {
         // A 300-byte packet: 255 bytes on the first page (no packet ends there: granule all ones), 45 on the second.
         let mut bytes = page(0x02, u64::MAX, 0, &[255], &[1; 255]);
         bytes.extend(page(0x01, 960, 1, &[45, 3], &[[1u8; 45].as_slice(), &[2; 3]].concat()));
-        let packets: Vec<_> = OggPackets::new(&bytes).map(Result::unwrap).collect();
+        let packets: Vec<_> = OggPackets::new(bytes.as_slice()).map(Result::unwrap).collect();
         assert_eq!(packets.len(), 2);
         assert_eq!((packets[0].0.len(), packets[0].1), (300, None));
         assert_eq!((packets[1].0.clone(), packets[1].1), (vec![2, 2, 2], Some(960)));

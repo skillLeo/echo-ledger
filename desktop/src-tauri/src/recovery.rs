@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::audio::recorder::encode_upload;
+use crate::audio::recorder::{encode_upload, opus_marker};
 use crate::audio::types::TARGET_RATE;
 use crate::net::sync::paths;
 use crate::net::uploader::UploadQueue;
@@ -212,7 +212,11 @@ fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_ch
     if frames < TARGET_RATE as u64 {
         return if std::fs::remove_dir_all(dir).is_ok() { Folder::Removed } else { Folder::Left };
     }
-    let finished = UPLOAD_FILES.iter().any(|file| dir.join(file).is_file());
+    // An Ogg left by an encoding that stopped the app (its marker still there) is not a finished file.
+    let finished = UPLOAD_FILES.iter().any(|file| {
+        let stem = file.split('.').next().unwrap_or_default();
+        dir.join(file).is_file() && !(file.ends_with(".ogg") && opus_marker(dir, stem).exists())
+    });
     let encoded = if in_person { encode_upload(dir, &[&mic]) } else { encode_upload(dir, &[&mic, &system]) };
     let primary = match encoded {
         Ok(primary) => primary,
@@ -301,6 +305,24 @@ mod tests {
         assert_eq!(waiting[0].duration_ms, 3000);
 
         assert_eq!(recover(data.path(), later), Recovery::default(), "a second start finds nothing new");
+    }
+
+    #[test]
+    fn a_recording_whose_opus_encoding_stopped_the_app_is_recovered_as_flac() {
+        // A release build aborts on a panic: the half-written Ogg and the marker are what such a crash leaves.
+        let data = tempfile::tempdir().unwrap();
+        let dir = recording(data.path(), "crashed", 3.0);
+        std::fs::write(dir.join("recording.ogg"), b"OggS half written").unwrap();
+        std::fs::write(opus_marker(&dir, "recording"), b"").unwrap();
+
+        let done = recover(data.path(), Utc::now() + Duration::minutes(2));
+
+        assert_eq!(done.recovered, vec!["crashed".to_string()]);
+        assert_eq!(done.cut_short, vec!["crashed".to_string()], "the broken Ogg was not a finished file");
+        assert!(!dir.join("recording.ogg").exists(), "the broken Ogg is gone");
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        assert_eq!(waiting[0].to_upload().primary, dir.join("recording.flac"), "straight to FLAC, never Opus again");
+        assert!(claxon::FlacReader::open(dir.join("recording.flac")).is_ok());
     }
 
     #[test]

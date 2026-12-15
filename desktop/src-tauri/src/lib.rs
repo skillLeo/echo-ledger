@@ -38,6 +38,7 @@ pub mod notifications;
 pub mod overlay;
 pub mod owner;
 pub mod pending;
+pub mod playback_cache;
 pub mod permissions;
 pub mod plan;
 pub mod privacy;

@@ -6,8 +6,8 @@ mod common;
 use std::path::Path;
 
 use desktop_lib::audio::mock::MockSource;
-use desktop_lib::audio::opus::{CALL_BITS_PER_CHANNEL, decode_ogg_opus_mono, encode_opus, is_ogg_opus, playable_flac};
-use desktop_lib::audio::recorder::{Recorder, RecordingOutput};
+use desktop_lib::audio::opus::{CALL_BITS_PER_CHANNEL, decode_ogg_opus_mono, decode_ogg_opus_mono_into, encode_opus, is_ogg_opus, playable_flac};
+use desktop_lib::audio::recorder::{Recorder, RecordingOutput, encode_upload, opus_marker};
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::writer::{encode_stereo_flac, read_mono_i16};
 use unsafe_libopus::{OPUS_OK, opus_decode, opus_decoder_create, opus_decoder_destroy};
@@ -310,6 +310,100 @@ fn the_last_page_says_where_the_audio_ends() {
     assert_eq!(decoded.audio[0].len(), 40_123, "a player plays exactly the input's length");
 }
 
+#[test]
+fn a_recording_of_exactly_fifty_frames_still_ends_on_a_page_with_audio() {
+    // 50 frames of 20 ms is one full page. The encoder's lookahead (104 samples at 16 kHz) is flushed too, so this many
+    // samples make exactly 50 packets: the page must not be written full and then followed by an empty last one.
+    for pages in [1usize, 2] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.ogg");
+        let samples = speechlike(3, 7);
+        let length = pages * 50 * 320 - 104;
+        encode_opus(&[&samples[..length]], None, &path).unwrap();
+        let decoded = decode(&path);
+        let audio_pages = &decoded.pages[2..];
+        assert_eq!(audio_pages.iter().map(|p| p.packets.len()).sum::<usize>(), pages * 50, "{pages} page(s) of packets");
+        assert!(audio_pages.iter().all(|p| !p.packets.is_empty()), "no page without a packet, the last one least of all");
+        assert_eq!(decoded.pages.last().unwrap().granule, 312 + length as u64 * 3);
+        assert_eq!(decoded.audio[0].len(), length);
+    }
+}
+
+#[test]
+fn loud_audio_at_the_highest_bitrate_keeps_every_page_within_255_segments() {
+    // At 255 kbit/s a side a 20 ms stereo packet takes over 1,000 bytes: 50 of them would need far more than the 255
+    // lacing values a page can list.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("call.ogg");
+    let noise: Vec<i16> = common::pseudo_random_bytes(2 * TARGET_RATE as usize * 2, 3).as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    encode_opus(&[&noise, &noise.iter().rev().copied().collect::<Vec<_>>()], Some(255_000), &path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let decoded = decode(&path);
+    assert!(decoded.pages.len() > 4, "split over more pages than one a second");
+    let mut at = 0;
+    while at < bytes.len() {
+        let count = bytes[at + 26] as usize;
+        assert!(count <= 255);
+        at += 27 + count + bytes[at + 27..at + 27 + count].iter().map(|&l| l as usize).sum::<usize>();
+    }
+    assert_eq!(decoded.audio[0].len(), noise.len());
+}
+
+// ---- The upload file and a crash -----------------------------------------------------------------------------------
+
+fn channel_wavs(dir: &Path, seconds: usize) -> (std::path::PathBuf, std::path::PathBuf) {
+    let spec = hound::WavSpec { channels: 1, sample_rate: TARGET_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let paths = (dir.join("mic.wav"), dir.join("system.wav"));
+    for (n, path) in [&paths.0, &paths.1].into_iter().enumerate() {
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for s in speechlike(seconds, 20 + n as u64) {
+            w.write_sample(s).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+    paths
+}
+
+#[test]
+fn the_upload_file_is_opus_and_leaves_no_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mic, system) = channel_wavs(dir.path(), 2);
+    let primary = encode_upload(dir.path(), &[&mic, &system]).unwrap();
+    assert_eq!(primary, dir.path().join("recording.ogg"));
+    assert!(!opus_marker(dir.path(), "recording").exists(), "removed once it worked");
+}
+
+#[test]
+fn an_opus_encoding_that_stopped_the_app_goes_straight_to_flac_next_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mic, system) = channel_wavs(dir.path(), 2);
+    std::fs::write(dir.path().join("recording.ogg"), b"OggS half written").unwrap();
+    std::fs::write(opus_marker(dir.path(), "recording"), b"").unwrap();
+
+    let primary = encode_upload(dir.path(), &[&mic, &system]).unwrap();
+
+    assert_eq!(primary, dir.path().join("recording.flac"));
+    assert!(!dir.path().join("recording.ogg").exists(), "the half-written Ogg is gone");
+    assert_eq!(claxon::FlacReader::open(&primary).unwrap().streaminfo().channels, 2);
+    // A voice note the same way.
+    std::fs::write(opus_marker(dir.path(), "voice-note"), b"").unwrap();
+    assert_eq!(encode_upload(dir.path(), &[&mic]).unwrap(), dir.path().join("voice-note.flac"));
+}
+
+#[test]
+fn an_opus_encoding_that_fails_falls_back_to_flac() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mic, system) = channel_wavs(dir.path(), 2);
+    // Something in the way of the Ogg file: the encoder cannot write it.
+    std::fs::create_dir(dir.path().join("recording.ogg")).unwrap();
+
+    let primary = encode_upload(dir.path(), &[&mic, &system]).unwrap();
+
+    assert_eq!(primary, dir.path().join("recording.flac"));
+    let reader = claxon::FlacReader::open(&primary).unwrap();
+    assert_eq!((reader.streaminfo().channels, reader.streaminfo().samples), (2, Some(2 * TARGET_RATE as u64)));
+}
+
 // ---- Playing it where the web view cannot ----------------------------------------------------------------------------
 
 #[test]
@@ -344,6 +438,20 @@ fn the_playable_copy_is_a_flac_of_the_audio() {
     let reader = claxon::FlacReader::open(&flac).unwrap();
     assert_eq!((reader.streaminfo().channels, reader.streaminfo().sample_rate), (1, 16_000));
     assert_eq!(reader.streaminfo().samples, Some(samples.len() as u64));
+
+    // Streamed: handed over a page at a time, never as one buffer, and the same samples as decoding it whole.
+    let mut pieces = 0;
+    let mut streamed = Vec::new();
+    let total = decode_ogg_opus_mono_into(std::fs::File::open(&ogg).unwrap(), |s| {
+        pieces += 1;
+        streamed.extend_from_slice(s);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(total, samples.len() as u64);
+    assert!(pieces > 1, "{pieces} piece(s)");
+    assert_eq!(streamed, decode_ogg_opus_mono(&std::fs::read(&ogg).unwrap()).unwrap());
+    assert!(!dir.path().join("note.decoding.wav").exists(), "the WAV between the two is removed");
 
     // Anything else is refused, not turned into noise.
     assert!(playable_flac(&flac, &dir.path().join("again.flac")).is_err());

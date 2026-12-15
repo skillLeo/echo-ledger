@@ -1795,30 +1795,39 @@ pub async fn save_audio(app: AppHandle, id: String) -> AppResult<Option<String>>
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-/// A recording's audio as FLAC bytes for the player, where the web view cannot play Ogg Opus (STO-E: the desktop
+/// A recording's audio as a FLAC file for the player, where the web view cannot play Ogg Opus (STO-E: the desktop
 /// uploads Ogg Opus, as the phone always has; WebKit plays Ogg only from macOS 15.4). The signed playback link is
-/// downloaded, decoded here and the copies removed at once; the player makes a blob of the answer.
+/// downloaded and decoded as a stream into the app's cache, once per recording (`playback_cache`); the answer is the
+/// file's path, which the player reads through the asset protocol.
 #[tauri::command]
-pub async fn playable_audio(app: AppHandle, url: String) -> AppResult<tauri::ipc::Response> {
+pub async fn playable_audio(app: AppHandle, id: String, url: String) -> AppResult<String> {
+    use crate::playback_cache;
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let dir = app.path().app_cache_dir().unwrap_or_else(|_| state.data_dir.clone()).join("playback");
-    std::fs::create_dir_all(&dir)?;
-    let name = uuid::Uuid::new_v4().to_string();
-    let (source, flac) = (dir.join(format!("{name}.ogg")), dir.join(format!("{name}.flac")));
-    let made = async {
-        state.api()?.download_audio(&url, &source).await?;
-        let (from, to) = (source.clone(), flac.clone());
-        tokio::task::spawn_blocking(move || crate::audio::opus::playable_flac(&from, &to))
-            .await
-            .map_err(|e| AppError::msg(e.to_string()))?
-            .map_err(AppError::msg)?;
-        AppResult::Ok(std::fs::read(&flac)?)
+    let name = playback_cache::file_name(&id).ok_or_else(|| AppError::msg("This recording cannot be played here."))?;
+    let root = playback_cache::root(&app.path().app_cache_dir().map_err(|e| AppError::msg(e.to_string()))?);
+    if let Some(path) = playback_cache::cached(&root, &name) {
+        return Ok(path.to_string_lossy().into_owned());
     }
-    .await;
-    let _ = std::fs::remove_file(&source);
-    let _ = std::fs::remove_file(&flac);
-    made.map(tauri::ipc::Response::new)
+    std::fs::create_dir_all(&root)?;
+    // Its own name: two players asking at once each make a copy, and the last one moved in place is the one kept.
+    let download = root.join(format!("{id}.{}.ogg", uuid::Uuid::new_v4()));
+    if let Err(e) = state.api()?.download_audio(&url, &download).await {
+        let _ = std::fs::remove_file(&download);
+        return Err(e);
+    }
+    let (dir, file) = (root.clone(), name.clone());
+    let path = tokio::task::spawn_blocking(move || {
+        let made = playback_cache::finish(&dir, &file, &download);
+        if let Ok(path) = &made {
+            playback_cache::prune(&dir, Some(path), std::time::SystemTime::now());
+        }
+        made
+    })
+    .await
+    .map_err(|e| AppError::msg(e.to_string()))?
+    .map_err(AppError::msg)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
@@ -1863,10 +1872,14 @@ fn forget_avatars(app: &AppHandle) {
     crate::my_account::clear_avatars(&app.state::<AppState>().data_dir);
 }
 
-/// Send to WhatsApp's share copies (F6) are this account's: removed on sign-out and when an account signs in.
+/// Send to WhatsApp's share copies (F6) are this account's: removed on sign-out and when an account signs in. So are
+/// the player's copies of recordings (STO-E, `playback_cache`).
 fn forget_whatsapp_shares(app: &AppHandle) {
     let state = app.state::<AppState>();
     crate::share_sheet::clear_all(&crate::share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir));
+    if let Ok(cache) = app.path().app_cache_dir() {
+        crate::playback_cache::clear_all(&crate::playback_cache::root(&cache));
+    }
 }
 
 /// Send to WhatsApp (v1.6, P5.5): opens `wa.me` with the text (WhatsApp, else WhatsApp Web). True when the text was
