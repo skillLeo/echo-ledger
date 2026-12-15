@@ -4,8 +4,9 @@
 // the card held by the core (its deadline moved on while the mouse rests there), a long name, "Deleted · Undo",
 // back-to-back calls in the grouped card, and the card next to a pill at the left and the right edge of a screen.
 // Saves docs/design/screens/desktop/ux-12/<before|after>-<state>[-<design>]-<theme>-<lang>.png, and fails (naming the
-// picture) when a text of the card is cut, the card does not fit whole in its window (its foot and its shadow's room;
-// the window grows as the core grows it when the card asks), or, in Urdu, the small card's window isn't right to left.
+// picture) when a text of the card is cut, what was done to a call breaks onto two lines, the card does not fit whole
+// in its window (its foot and its shadow's room; the window grows as the core grows it when the card asks), or, in
+// Urdu, the small card's window isn't right to left.
 // The small card speaks what the main window keeps on this computer (localStorage "echoledger-language"), set here
 // before the page loads; the window as before is English in either language.
 //   node scripts/ux12Card.mjs [--only=after-card,before-card]
@@ -125,6 +126,15 @@ try {
               if (fit.height !== WINDOW_HEIGHT[screen.split("&")[0]]) console.log(`${name}: the window grew to ${fit.height} px`);
             }
             await (desk ? page.locator(".screens-canvas") : window).screenshot({ path: join(out, `${name}.png`) });
+            // What was done to a call reads on one line, never broken in two beside the buttons (in Urdu too).
+            const broken = await page.evaluate(() => [...document.querySelectorAll(".screens-window:nth-child(2) .el-aftercall__done--row .el-body-strong")].filter((e) => {
+              const range = document.createRange();
+              range.selectNodeContents(e);
+              const line = Number.parseFloat(getComputedStyle(e).lineHeight) || 20;
+              const tops = [...range.getClientRects()].map((r) => r.top);
+              return tops.length > 1 && Math.max(...tops) - Math.min(...tops) > line / 2;
+            }).map((e) => e.textContent));
+            for (const b of broken) problems.push(`${name}: “${b}” breaks onto two lines`);
             const { cut } = await cutTexts(page, ".screens-window:nth-child(2)", DATA);
             for (const c of cut) problems.push(`${name}: cut ${c.what} “${c.text}”: ${c.why}`);
             console.log(`${name}.png${cut.length ? ` (${cut.length} cut)` : ""}`);
