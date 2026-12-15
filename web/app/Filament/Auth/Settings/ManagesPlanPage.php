@@ -54,7 +54,10 @@ trait ManagesPlanPage
         }
         $matrixPlans = array_values(array_filter($offered, fn (Plan $p): bool => $p->key !== 'personal'));
         $features = app(Entitlements::class)->features($context->workspaceId(), $context->user->id);
-        $history = UpgradeRequest::query()->forPlans()->where('user_id', $context->user->id)->orderByDesc('created_at')->limit(5)->get();
+        // Payments only: a move to a lower plan with nothing to pay is no payment (Plan & billing says when it starts).
+        $history = UpgradeRequest::query()->forPlans()->where('user_id', $context->user->id)
+            ->where(fn ($q) => $q->whereNull('direction')->orWhere('direction', '!=', UpgradeRequest::LOWER)->orWhere('amount_due_pkr', '>', 0))
+            ->orderByDesc('created_at')->limit(5)->get();
         $planNames = UpgradeFlow::planNames($history->pluck('plan')->all());
         $trial = app(Entitlements::class)->trialMinutesLeft($context->workspaceId(), $context->user->id);
         $owner = $context->flag('member') && $workspace !== null ? User::query()->find(Entitlements::ownerOf($workspace->id)) : null;

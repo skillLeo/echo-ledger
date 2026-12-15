@@ -77,7 +77,9 @@ final class PlanChange
         $devices = $this->entitlements->limitOn($plan, $userId, 'devices');
         $seatsUsed = $this->limits->seatsUsed($workspaceId);
         $seats = $this->entitlements->limitOn($plan, $userId, 'seats');
-        $keeping = $this->keeping($user, $workspaceId, $plan);
+        $allowed = UpgradeRequests::mayChange($user, $workspaceId);
+        // Only the owner or an admin sees the workspace's figures; anyone else only their own.
+        $keeping = $this->keeping($user, $workspaceId, $plan, $allowed);
         $lost = array_values(array_filter(Features::paid(), fn (string $f): bool => $this->entitlements->allows($workspaceId, $userId, $f)
             && ! $this->entitlements->allowsOn($plan, $userId, $f)));
 
@@ -86,7 +88,7 @@ final class PlanChange
             'change' => $change,
             'current' => ['key' => $current->key, 'name' => $current->name, 'expires_at' => UpgradeRequests::paidEnd($workspaceId)?->toAtomString()],
             // A plan change is the workspace's owner's or an admin's to ask for (else `403 not_allowed`).
-            'allowed' => UpgradeRequests::mayChange($user, $workspaceId),
+            'allowed' => $allowed,
             // true: asking needs `confirm_retention` (any change that keeps the workspace's recordings for fewer days).
             'needs_confirm' => $keeping['shorter'],
             // false: nothing to pay, the request is approved at once.
@@ -113,11 +115,12 @@ final class PlanChange
      * recordings there (each with their own choice, within the plan's limits). Shorter for anyone: what would move to
      * Trash today, summed over them, the warning before and a sentence in [$user]'s app language; asking then needs
      * `confirm_retention` (UpgradeRequests::create()). `now` and `new` are [$user]'s own, or when the keeping gets
-     * shorter, those of the shortest new period.
+     * shorter, those of the shortest new period. Without [$everyone] (someone who may not change the plan) only
+     * [$user]'s own recordings count: other people's figures are not theirs to see.
      *
      * @return array{now: int|null, new: int|null, shorter: bool, scope: string, recordings: int, bytes: int, warn_days: int, trash_days: int, message: string|null}
      */
-    public function keeping(User $user, int $workspaceId, Plan $plan): array
+    public function keeping(User $user, int $workspaceId, Plan $plan, bool $everyone = true): array
     {
         $now = $this->retention->effectiveDays($user, $workspaceId);
         $new = $this->retention->effectiveDays($user, $workspaceId, $plan);
@@ -125,7 +128,7 @@ final class PlanChange
         $shorter = false;
         $recordings = 0;
         $bytes = 0;
-        foreach ($this->people($user, $workspaceId) as $person) {
+        foreach ($everyone ? $this->people($user, $workspaceId) : [$user] as $person) {
             $theirNow = $this->retention->effectiveDays($person, $workspaceId);
             $theirNew = $this->retention->effectiveDays($person, $workspaceId, $plan);
             if ($theirNew === null || ($theirNow !== null && $theirNew >= $theirNow)) {

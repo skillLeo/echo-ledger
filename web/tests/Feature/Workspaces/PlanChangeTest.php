@@ -387,6 +387,10 @@ describe('a lower plan that keeps recordings for fewer days', function () {
         CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->update(['created_at' => now()->subDays(60), 'workspace_id' => $this->workspace->id]);
 
         $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertJsonPath('data.retention_days.recordings', 3);
+        // A member, who may not change the plan, sees only their own (none), never the others' counts.
+        [, $memberToken] = planChangeAdmin($this->workspace, WorkspaceRole::Member);
+        $this->api($memberToken)->getJson('/api/v1/plan-change?plan=free')->assertOk()->assertJsonPath('data.allowed', false)
+            ->assertJsonPath('data.retention_days.recordings', 0)->assertJsonPath('data.retention_days.bytes', 0);
         // A plan above that keeps only 14 days: asking for it needs the box too.
         $this->workspace->forceFill(['plan_id' => Plan::query()->where('key', 'pro')->value('id')])->save();
         Plan::query()->where('key', 'business')->update(['max_retention_days' => 14, 'retention_days' => 14]);
@@ -464,10 +468,10 @@ function planChangeWeb(User $user): void
     test()->actingAs($user->fresh(), 'web');
 }
 
-function planChangeAdmin(Workspace $workspace): array
+function planChangeAdmin(Workspace $workspace, WorkspaceRole $role = WorkspaceRole::Admin): array
 {
     $admin = withoutWorkspace(Fx::user());
-    app(Workspaces::class)->addMember($workspace, $admin, WorkspaceRole::Admin);
+    app(Workspaces::class)->addMember($workspace, $admin, $role);
     $admin->forceFill(['current_workspace_id' => $workspace->id])->save();
 
     return [$admin->fresh(), Fx::token(Fx::device($admin->fresh()))];
@@ -604,8 +608,9 @@ describe('cancelling a change waiting to start', function () {
         planChangeWaitingFree($this);
         planChangeWeb($this->person);
 
+        // A move to Free costs nothing, so Payments does not list it.
         Livewire::test(EditProfile::class, ['subpage' => 'plan'])->assertSee('Cancel this change')->assertDontSee('Change plan')
-            ->callAction('cancelPlanChange');
+            ->assertDontSee('Free, 1 month')->callAction('cancelPlanChange');
 
         expect(UpgradeRequests::waitingFor($this->workspace->id))->toBeNull();
         SettingsContext::forget();
