@@ -55,24 +55,18 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
-import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
 /** "1 Feb 2027" in the screen's language with 0-9 digits; null for no date. */
-internal fun planChangeDay(iso: String?, locale: Locale): String? = PlanFormat.calendarDay(iso)?.let {
-    LibraryModel.latinDigits(it.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale)))
-}
+internal fun planChangeDay(iso: String?, locale: Locale): String? = PlanFormat.dateWithYear(iso, locale = locale)
 
 /** "1 February 2027" in the screen's language with 0-9 digits (the web's long date in its sentences); null for no date. */
-fun planChangeLongDay(iso: String?, locale: Locale): String? = PlanFormat.calendarDay(iso)?.let {
-    LibraryModel.latinDigits(it.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale)))
-}
+fun planChangeLongDay(iso: String?, locale: Locale): String? = PlanFormat.longDate(iso, locale = locale)
 
 /** The words for an answer that is not a request (contract 2.0.0-ap): never the server's English on an Urdu screen. */
 internal fun planAskWords(res: Resources, plan: PlanState, answer: PlanAsk, locale: Locale): String? = when (answer) {

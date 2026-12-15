@@ -1,5 +1,7 @@
 package com.echoledger.mobile.core
 
+import com.echoledger.mobile.ui.v2.plan.planChangeDay
+import com.echoledger.mobile.ui.v2.plan.planChangeLongDay
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
@@ -31,5 +33,15 @@ class PlanFormatDatesTest {
         assertEquals("9 Sep 2026", PlanFormat.dateWithYear(iso, utc, locale = Locale.UK))
         assertEquals("9 Sep", PlanFormat.shortDate(iso, utc, today, locale = Locale.UK))
         assertEquals("9 September 2026", PlanFormat.longDate(iso, utc, locale = Locale.UK))
+    }
+
+    @Test
+    fun `the plan change page's dates follow the same rule`() {
+        val iso = "2026-09-09T00:00:00+05:00"
+
+        assertEquals("9 Sep 2026", planChangeDay(iso, Locale.UK))
+        assertEquals("9 September 2026", planChangeLongDay(iso, Locale.UK))
+        assertEquals("15 جنوری 2027", planChangeDay("2027-01-15T00:00:00+05:00", urdu))
+        assertEquals("15 جنوری 2027", planChangeLongDay("2027-01-15T00:00:00+05:00", urdu))
     }
 }
