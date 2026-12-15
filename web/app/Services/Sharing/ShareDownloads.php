@@ -50,7 +50,8 @@ final class ShareDownloads
                 throw new RuntimeException('Could not create the zip file.');
             }
             $primary = $session->recordings()->where('role', RecordingRole::Primary->value)->first();
-            if ($primary instanceof Recording && $primary->isReady()) {
+            // Audio in the Trash (since STO-B) is left out; the transcript still goes.
+            if ($primary instanceof Recording && $primary->isReady() && $session->audio_deleted_at === null) {
                 $audio = $this->uploads->decryptToTemp($primary);
                 $entry = $base.'.'.(self::EXTENSIONS[strtolower($primary->mime)] ?? 'audio');
                 $zip->addFile($audio, $entry);

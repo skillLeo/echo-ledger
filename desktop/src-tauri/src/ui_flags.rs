@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 18] = [
+pub const KNOWN: [&str; 19] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -43,6 +43,8 @@ pub const KNOWN: [&str; 18] = [
     // UX-12 (PLAN_V2_1_POLISH): the small after-call card next to the pill, a notification when it can't show
     // (after_call_card.rs).
     "v21_aftercall_card",
+    // UX-17 (PLAN_V2_1_POLISH): the Library's preview pane, a row opening beside the list from 1280 px.
+    "v21_preview_pane",
 ];
 
 /// The event the window hears when the cached flags change.

@@ -18,6 +18,7 @@
         "title": "Recording",
         "title_auto": false,
         "title_source": "app",
+        "file_name": null,
         "caller": null,
         "started_at": "2026-10-24T09:00:00+00:00",
         "ended_at": "2026-10-24T09:10:00+00:00",
@@ -63,6 +64,7 @@
             "state": "waiting_to_upload"
         },
         "processing_since": "2026-12-11T19:01:11+00:00",
+        "audio_deleted_at": null,
         "updated_at": "2026-12-11T19:01:11+00:00"
     },
     "recordings": [

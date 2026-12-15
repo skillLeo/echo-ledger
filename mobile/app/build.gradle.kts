@@ -231,9 +231,19 @@ roborazzi {
 tasks.withType<Test>().configureEach {
     // The full suite runs out of memory at Gradle's default of 512 MB (Robolectric keeps an SDK per test JVM).
     maxHeapSize = "1g"
+    // A test JVM starts afresh every 40 classes: kept for the whole run, the picture classes ran out of memory around
+    // class 280 of ~372 (the heap stays 1 GB, the machine is shared).
+    forkEvery = 40
     // A safety net: a test task that hangs (a held request, a thread that never ends) is stopped, never left running.
     timeout.set(Duration.ofMinutes(30))
     systemProperty("screenshots.dir", designScreens.absolutePath)
+    // Tests read the computer's actions and the computer's and website's Urdu (ActionsJsonTest, V2WordsTest): a change
+    // there runs them again, never a cached pass that missed the drift.
+    inputs.files(
+        rootProject.file("../desktop/src/v2/actions/actions.json"),
+        rootProject.file("../desktop/src/i18n/ur.json"),
+        rootProject.file("../web/lang/ur.json")
+    ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
     // The Google Play build runs its own tests (its merged manifest and switches) and the shared update rules; all
     // other code is shared and tested once, in the website build, whose behaviour those tests describe.
     if (name.startsWith("testPlay")) {

@@ -22,7 +22,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * The UX audit: a Trash the server could not give showed "Nothing deleted recently", as if it were empty. It says it
+ * The UX audit: a Trash the server could not give showed "Nothing deleted recently" (now "Trash is empty"), as if it were empty. It says it
  * could not be loaded (v2_trash_error), in the screen's language, and Try again asks again.
  */
 class TrashLoadErrorTest : ScreenTest() {
@@ -48,15 +48,15 @@ class TrashLoadErrorTest : ScreenTest() {
         server.on("GET", "/api/bin", FakeServer.json(500, """{"message":"Server Error"}"""))
         showTrash()
 
-        pumpUntil("the error") { shown("Couldn't load Recently deleted. Check the internet connection.") }
-        compose.onAllNodesWithText("Nothing deleted recently").assertCountEquals(0)
+        pumpUntil("the error") { shown("Couldn't load the trash. Check the internet connection.") }
+        compose.onAllNodesWithText("Trash is empty").assertCountEquals(0)
         compose.onNodeWithText("Try again").assertExists()
 
         language = EchoLanguage.Urdu
-        pumpUntil("the error in Urdu") { shown("حال ہی میں حذف شدہ لوڈ نہیں ہو سکیں۔ انٹرنیٹ کنکشن چیک کریں۔") }
+        pumpUntil("the error in Urdu") { shown("ردی لوڈ نہیں ہو سکی۔ انٹرنیٹ کنکشن چیک کریں۔") }
 
         server.on("GET", "/api/bin", FakeServer.json(200, """{"data":[]}"""))
         compose.onNodeWithText("دوبارہ کوشش کریں").performClick()
-        pumpUntil("an empty Trash, now that it loaded") { shown("حال ہی میں کچھ حذف نہیں ہوا") }
+        pumpUntil("an empty Trash, now that it loaded") { shown("ردی خالی ہے") }
     }
 }

@@ -32,14 +32,14 @@
         <item quantity="other">Transcribe them now, or keep only the audio and transcribe them later.</item>
     </plurals>
     <string name="v2_share_in_transcribe">Transcribe</string>
-    <string name="v2_share_in_audio_only">Audio only</string>
+    <string name="v2_share_in_audio_only">Save audio only</string>
     <plurals name="v2_share_in_saved_audio">
         <item quantity="one">Saved the voice note as audio.</item>
         <item quantity="other">Saved %1$d voice notes as audio.</item>
     </plurals>
     <plurals name="v2_share_in_sent">
         <item quantity="one">Sent the voice note for transcription. You\'ll be told when it is ready.</item>
-        <item quantity="other">Sent the %1$d voice notes for transcription. You\'ll be told when it is ready.</item>
+        <item quantity="other">Sent the %1$d voice notes for transcription. You\'ll be told when they are ready.</item>
     </plurals>
     <string name="v2_share_in_none">No audio found to transcribe</string>
     <string name="v2_share_in_sign_in">Open EchoLedger and sign in on this phone first</string>

@@ -237,6 +237,8 @@ class MainActivity : FragmentActivity() {
         var openItemCache by remember { mutableStateOf<LibraryItem?>(null) }
         var openAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
         var openSession by remember { mutableStateOf<String?>(null) }
+        // MOM-03: the call whose pictures the review sheet shows (the after-call notification's Add).
+        var reviewShots by rememberSaveable { mutableStateOf<String?>(null) }
         // A recording a link resolved to, while it is not in this phone's library yet (see the fallback below).
         var linkSession by remember { mutableStateOf<String?>(null) }
         var showSetup by rememberSaveable { mutableStateOf(false) }
@@ -431,6 +433,23 @@ class MainActivity : FragmentActivity() {
                 intent?.removeExtra(EXTRA_FIX)
             }
             open?.takeIf { it.startsWith(OPEN_SESSION_PREFIX) }?.let { openSession = it.removePrefix(OPEN_SESSION_PREFIX) }
+            // MOM-03: a screenshot taken during a call can be anything (a bank app, a private chat), so the
+            // notification's Add never adds unseen. The call's pictures open in the review sheet, over its recording's
+            // page once it is on the server and chosen, else over the calls waiting (Activity in the new design).
+            open?.takeIf { it.startsWith(OPEN_CALL_SHOTS_PREFIX) }?.removePrefix(OPEN_CALL_SHOTS_PREFIX)?.let { id ->
+                reviewShots = id
+                val rec = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (application as EchoLedgerApp).graph.recordings.get(id)
+                }
+                val session = rec?.serverSessionId?.takeIf { rec.state != "pending_decision" }
+                if (session != null) {
+                    openSession = session
+                } else {
+                    showItem(null)
+                    showSetup = false
+                    showWaiting = true
+                }
+            }
             open?.takeIf { it.startsWith(OPEN_SHARED_PREFIX) }?.let {
                 sharedNotes = it.removePrefix(OPEN_SHARED_PREFIX)
                 sharedFrom = intent?.getStringExtra(EXTRA_SOURCE_APP)
@@ -512,9 +531,11 @@ class MainActivity : FragmentActivity() {
         // Live Assist changes.
         val shortcutWords = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
         val assistOn = flags.isOn(UiFlags.LIVE_ASSIST)
-        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24).
+        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24). Only once the settings are read: the
+        // defaults before that would take them away at each start.
         val shortcutsReady = settings.paired && settings.onboardingDone
-        LaunchedEffect(shortcutWords, assistOn, shortcutsReady) {
+        LaunchedEffect(loaded, shortcutWords, assistOn, shortcutsReady) {
+            if (!loaded) return@LaunchedEffect
             withContext(Dispatchers.IO) { AppShortcuts.publish(this@MainActivity, shortcutWords, assistOn, shortcutsReady) }
         }
         var shellPlans by rememberSaveable { mutableStateOf(false) }
@@ -642,6 +663,21 @@ class MainActivity : FragmentActivity() {
         }
         CompositionLocalProvider(LocalUnlockPrompter provides prompter, com.echoledger.mobile.ui.design.LocalNotices provides notices) {
             upgradeLock?.let { lock -> com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, lock) { upgradeLock = null } }
+            // Only over the app itself: never over the app lock, the splash, onboarding or pairing (the request waits).
+            reviewShots?.takeIf { unlocked && settings.onboardingDone && settings.paired }?.let { id ->
+                com.echoledger.mobile.ui.v2.theme.EchoV2Theme(
+                    darkTheme = isDarkTheme(settings.themeMode),
+                    language = com.echoledger.mobile.ui.v2.shell.AppLook.language(
+                        com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings),
+                        com.echoledger.mobile.ui.v2.theme.systemEchoLanguage()
+                    ),
+                    phoneFont = settings.phoneFont
+                ) {
+                    com.echoledger.mobile.ui.v2.shell.AppLook.TextSize(settings.textSize) {
+                        com.echoledger.mobile.ui.v2.library.CallShotsReviewFor(id, onDone = { reviewShots = null })
+                    }
+                }
+            }
             if (showReady) {
                 ReadyCheckSheet(
                     vm,
@@ -977,7 +1013,9 @@ class MainActivity : FragmentActivity() {
                             },
                             openActivity = shellActivity,
                             openLibrary = shellLibrary,
-                            openShortcut = shellShortcut
+                            openShortcut = shellShortcut,
+                            // The Ready check or an upgrade over the shell: What's New and the tile offer wait.
+                            sheetOpen = showReady || upgradeLock != null
                         )
                     }
                 }
@@ -1059,7 +1097,7 @@ class MainActivity : FragmentActivity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         // Record now started from the record button or the New sheet: the icon's Record shortcut is ranked by it (v2.1
         // UX-24); not a stop, nor Live Assist's own record button.
-        if (!RecordingService.isRecording && from in RECORD_NOW_FROM) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
+        if (!RecordingService.isRecording && reportsRecordNow(from)) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
         runCatching { startForegroundService(RecordingService.intent(this, RecordingService.ACTION_TOGGLE, from = from)) }
         return true
     }
@@ -1067,6 +1105,9 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** The record button's and the New sheet's Record now ([toggleRecording]'s from), which the Record shortcut ranks by. */
         private val RECORD_NOW_FROM = setOf("record button", "record button (hold)", "record sheet")
+
+        /** A start from [from] is the person's own Record now (not Live Assist's record button, nor a stop). */
+        internal fun reportsRecordNow(from: String): Boolean = from in RECORD_NOW_FROM
 
         /** Intent extra naming the screen to open; see [OPEN_PENDING]. */
         const val EXTRA_OPEN = "open"
@@ -1096,6 +1137,12 @@ class MainActivity : FragmentActivity() {
 
         /** `session:<id>` opens that recording (an activity notification was tapped, B18). */
         const val OPEN_SESSION_PREFIX = "session:"
+
+        /**
+         * `call-shots:<local id>`: the after-call notification's Add screenshots (MOM-03). The call's pictures open in the
+         * review sheet to pick from, over the recording's page once it is on the server, else where the call waits.
+         */
+        const val OPEN_CALL_SHOTS_PREFIX = "call-shots:"
 
         /** `shared:<local id>,<local id>`: the voice notes just shared to EchoLedger from another app (since v1.3). */
         const val OPEN_SHARED_PREFIX = "shared:"

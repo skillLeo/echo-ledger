@@ -110,6 +110,20 @@ return [
             'after_commit' => false,
         ],
 
+        // Since 2.1 (AIX-01): For AI exports of large recordings on their own queue, so a long PDF never holds up
+        // transcription. A job may take up to 900 s (MakeAiExportJob::$timeout): this connection gives it back only after
+        // 960 s, so one is never made twice. Same driver as the default connection; its own worker (web/DEPLOY.md).
+        'ai-exports' => [
+            ...match (env('QUEUE_CONNECTION', 'database')) {
+                'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],
+                'sync' => ['driver' => 'sync'],
+                default => ['driver' => 'database', 'connection' => env('DB_QUEUE_CONNECTION'), 'table' => env('DB_QUEUE_TABLE', 'jobs')],
+            },
+            'queue' => 'ai-exports',
+            'retry_after' => 960,
+            'after_commit' => false,
+        ],
+
     ],
 
     /*

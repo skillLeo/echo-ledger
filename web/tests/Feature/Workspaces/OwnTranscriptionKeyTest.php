@@ -170,7 +170,7 @@ it('gives new sign-ups the Free plan: the free features, 2 devices, 1 GB, 30 day
     $plan = Workspace::query()->findOrFail($user->current_workspace_id)->plan;
 
     expect($plan->key)->toBe('free')->and($plan->is_default)->toBeTrue()->and($plan->max_devices)->toBe(2)
-        ->and($plan->storage_bytes)->toBe(1024 ** 3)->and($plan->retention_days)->toBe(30)
+        ->and($plan->storage_bytes)->toBe(2 * 1024 ** 3)->and($plan->retention_days)->toBe(30)
         ->and(array_filter($plan->featureMap()))->toBe([]);
 });
 

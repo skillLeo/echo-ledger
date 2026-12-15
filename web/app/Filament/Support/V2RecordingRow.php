@@ -14,6 +14,7 @@ use App\Models\SessionLabel;
 use App\Services\Library\LibraryFilters;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
+use App\Services\TranscriptEditor;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Support\Carbon;
 
@@ -102,7 +103,13 @@ final class V2RecordingRow
         $final = $session->relationLoaded('finalTranscript') ? $session->finalTranscript : null;
 
         // Since U19 in the view it opens in once made, where the row has the views (the API's preview_view).
-        return $final?->status === TranscriptStatus::Completed && filled($final->text) ? (TranscriptViews::rowPreview($final, 140)['text'] ?? $final->preview(140)) : null;
+        // LIST-07: no speaker when one spoke, else the speakers' names where known.
+        if ($final?->status !== TranscriptStatus::Completed || blank($final->text)) {
+            return null;
+        }
+        $names = app(TranscriptEditor::class)->speakerNames($session);
+
+        return TranscriptViews::rowPreview($final, 140, $names)['text'] ?? $final->preview(140, $names);
     }
 
     /** "Audio · N days left" shows from this many days left (the design: not a badge on every row). */

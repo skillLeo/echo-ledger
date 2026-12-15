@@ -15,6 +15,8 @@ use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\LiveAssist\AssistSettings;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Devices\Pages\ListDevices;
+use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Models\User;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\Library\LibraryFacets;
@@ -24,9 +26,10 @@ use App\Services\Workspaces\CurrentWorkspace;
 
 /**
  * The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout on the web): the rail of
- * places (Library, Projects, Live, Ask, Activity; at its foot Setup & health, Help, Settings and the avatar), each
- * place's panel of views and collections, and the page's own tabs. Settings has two levels (UX-11): the panel's
- * groups, then the group's page. Under ui_v2.shell with ui_v2.library (ConsoleV2::frame()); the earlier sidebar stays
+ * places (Library, Projects, Live, Ask, Activity; at its foot Help, Settings and the avatar), each place's panel of
+ * views and collections, and the page's own tabs. Settings has two levels (UX-11): the panel's groups, then the group's
+ * page. Setup & health is one of Settings' groups (DES-07, as on the desktop), and Settings carries its dot when
+ * something needs setting up. Under ui_v2.shell with ui_v2.library (ConsoleV2::frame()); the earlier sidebar stays
  * otherwise.
  */
 final class NavFrame
@@ -36,19 +39,21 @@ final class NavFrame
 
     /** The pages of each place, by route name. */
     private const ROUTES = [
-        'library' => ['filament.app.resources.sessions.*', 'filament.app.pages.shared-with-me', 'filament.app.pages.shares', 'filament.app.pages.request-links',
+        'library' => ['filament.app.resources.sessions.*', 'filament.app.pages.shared-with-me', 'filament.app.pages.shared-by-me', 'filament.app.pages.shares', 'filament.app.pages.request-links',
             'filament.app.pages.recently-deleted', 'filament.app.pages.search', 'filament.app.pages.upload'],
         'projects' => ['filament.app.resources.clients.*'],
         'live' => ['filament.app.pages.live', 'filament.app.pages.live-assist.*'],
         'ask' => ['filament.app.pages.ask'],
         'activity' => ['filament.app.pages.activity'],
         'settings' => ['filament.app.auth.profile', 'filament.app.pages.upgrade*', 'filament.app.pages.security', 'filament.app.pages.usage',
-            'filament.app.pages.workspace', 'filament.app.pages.help', 'filament.app.pages.live-assist.settings'],
+            'filament.app.pages.workspace', 'filament.app.pages.help', 'filament.app.pages.live-assist.settings',
+            'filament.app.resources.devices.*', 'filament.app.pages.get-the-apps'],
     ];
 
     /**
-     * Setup & health: the rail's own (at its foot, not one of Settings' groups), with no panel; its pages are its tabs.
-     * Devices is a settings page by address (profile/devices), Get the apps its own.
+     * Setup & health's pages, its tabs: one of Settings' groups (DES-07), whose pages stay pages of their own with
+     * these tabs rather than sections of the group's page. Devices is a settings page by address (profile/devices), Get
+     * the apps its own.
      */
     public const SETUP_PAGES = ['devices', '@get-the-apps'];
 
@@ -66,7 +71,8 @@ final class NavFrame
 
     /**
      * Settings' groups as the panel lists them (plan section 3), each with the settings pages the web has, in the order
-     * the group's page shows them as its sections (two levels, UX-11). Recording is the apps' own.
+     * the group's page shows them as its sections (two levels, UX-11). Recording is the apps' own. Setup & health's
+     * pages are its tabs (SETUP_PAGES), never sections of one page.
      */
     public const SETTINGS_GROUPS = [
         'transcription' => ['Transcription & language', ['language', 'transcription-key']],
@@ -75,20 +81,17 @@ final class NavFrame
         'notifications' => ['Notifications', ['notifications']],
         'appearance' => ['Appearance', ['appearance']],
         'account' => ['Account & plan', ['profile', 'plan', 'security', 'workspace']],
+        'setup' => ['Setup & health', self::SETUP_PAGES],
         'shortcuts' => ['Shortcuts', ['shortcuts']],
         'about' => ['About & help', ['help']],
     ];
 
-    /** The place the page belongs to (null on Home, which the logo opens; 'setup' for Setup & health, which has no panel). */
+    /** The place the page belongs to (null on Home, which the logo opens; Settings for Setup & health's pages too). */
     public static function place(): ?string
     {
         $route = request()->route()?->getName();
         if ($route === null) {
             return null;
-        }
-        if (request()->routeIs('filament.app.resources.devices.*', 'filament.app.pages.get-the-apps')
-            || (request()->routeIs('filament.app.auth.profile') && (string) (request()->route('subpage') ?? '') === 'devices')) {
-            return 'setup';
         }
         // Live Assist's settings are Live & overlays in Settings.
         if (request()->routeIs('filament.app.pages.live-assist.settings')) {
@@ -104,10 +107,11 @@ final class NavFrame
     }
 
     /**
-     * The rail: each place with its label, icon, home, badge, shortcut and whether you are in it; a place this console
-     * can't open shows with its reason (as the sidebar did).
+     * The rail: each place with its label, icon, home, badge, shortcut, dot and whether you are in it; a place this
+     * console can't open shows with its reason (as the sidebar did). Settings has the dot while something needs setting
+     * up (DES-07: Setup & health is in Settings).
      *
-     * @return array{places: list<array<string, mixed>>, setup: array<string, mixed>|null, here: string|null}
+     * @return array{places: list<array<string, mixed>>, here: string|null}
      */
     public static function rail(): array
     {
@@ -129,55 +133,159 @@ final class NavFrame
                 default => null,
             };
             $places[] = ['key' => $key, 'label' => (string) $module['label'], 'icon' => (string) $module['icon'], 'url' => $module['url'], 'reason' => $module['reason'] ?? null,
-                'badge' => $badge, 'shortcut' => $i + 1, 'active' => $here === $key];
+                'badge' => $badge, 'shortcut' => $i + 1, 'active' => $here === $key,
+                'dot' => $key === 'settings' && self::needsSetup() && self::setupTabs() !== []];
         }
-        $setup = self::setupPage();
 
-        return ['places' => $places, 'setup' => $setup, 'here' => $here];
+        return ['places' => $places, 'here' => $here];
     }
 
     /**
-     * Setup & health at the rail's foot (its own place, no panel), with a dot while setting up has a step open.
-     *
-     * @return array{label: string, url: string, active: bool, dot: bool}|null
+     * Whether setting up has a step open (Home's checklist shows then): the dot on Settings and on its Setup & health.
      */
-    private static function setupPage(): ?array
+    public static function needsSetup(): bool
     {
-        $tabs = self::setupTabs();
-        if ($tabs === []) {
-            return null;
-        }
-        $user = auth()->user();
-        $dot = $user instanceof User && app(OnboardingChecklist::class)->visibleTo($user);
+        return self::setupChecklist()['open'];
+    }
 
-        return ['label' => __('Setup & health'), 'url' => $tabs[0]['url'], 'active' => self::place() === 'setup', 'dot' => $dot];
+    /**
+     * The setup steps still open while Settings carries its dot (DES-07), each with where it is done, as Home's checklist
+     * has them: Setup & health lists them under its tabs, so the dot always leads to what clears it, Devices or not.
+     *
+     * @return list<array{id: string, title: string, url: string}>
+     */
+    public static function setupOpenSteps(): array
+    {
+        return self::setupChecklist()['steps'];
+    }
+
+    /**
+     * Home's checklist as Settings shows it, read once per request for the person (its steps' status included): the
+     * rail, the panel and the page each ask.
+     *
+     * @return array{open: bool, steps: list<array{id: string, title: string, url: string}>}
+     */
+    private static function setupChecklist(): array
+    {
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return ['open' => false, 'steps' => []];
+        }
+        $key = 'el.nav.setup.'.$user->id;
+        $cached = request()->attributes->get($key);
+        if (is_array($cached)) {
+            /** @var array{open: bool, steps: list<array{id: string, title: string, url: string}>} $cached */
+            return $cached;
+        }
+        $status = app(OnboardingChecklist::class)->shownStatus($user);
+        $steps = [];
+        foreach ($status === null ? [] : OnboardingChecklistWidget::stepsFor($user, $status) as $step) {
+            if (! $step['done']) {
+                $steps[] = ['id' => $step['id'], 'title' => $step['title'], 'url' => $step['url']];
+            }
+        }
+        $checklist = ['open' => $status !== null, 'steps' => $steps];
+        request()->attributes->set($key, $checklist);
+
+        return $checklist;
+    }
+
+    /** Reads the checklist again in this request, once it has changed (dismissed from Setup & health). */
+    public static function forgetSetup(): void
+    {
+        $user = auth()->user();
+        if ($user instanceof User) {
+            request()->attributes->remove('el.nav.setup.'.$user->id);
+        }
+    }
+
+    /** Setup & health's own words for search (DES-07), on its pages' entries: the group's name, in English and Urdu. */
+    public const SETUP_WORDS = ['keywords' => ['setup', 'set up', 'health', 'setup & health'], 'ru' => ['setup', 'sehat'], 'ur' => ['سیٹ اپ', 'صحت', 'سیٹ اپ اور صحت']];
+
+    /**
+     * A Settings entry as the new frame searches it: Setup & health's pages (Devices, and Get the apps on Help) are found
+     * by the group's name too, as they are its tabs there. Classic has no Setup & health and gets the entry as it is.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array<string, mixed>
+     */
+    public static function withSetupWords(array $entry): array
+    {
+        if (! in_array($entry['id'] ?? null, ['devices', 'help.apps'], true) || ! ConsoleV2::frame()) {
+            return $entry;
+        }
+        foreach (self::SETUP_WORDS as $key => $words) {
+            $entry[$key] = [...(array) ($entry[$key] ?? []), ...$words];
+        }
+
+        return $entry;
+    }
+
+    /** Setup & health's title, over its tabs on each of its pages (DES-07, the desktop's; UX-11: a group's page is titled by its group). */
+    public static function setupTitle(): string
+    {
+        return __(self::SETTINGS_GROUPS['setup'][0]);
+    }
+
+    /** Whether the Settings page [$subpage] is one of Setup & health's tabs in the new frame (Devices). */
+    public static function isSetupPage(string $subpage): bool
+    {
+        return ConsoleV2::frame() && in_array($subpage, self::SETUP_PAGES, true);
     }
 
     /**
      * Setup & health's pages as its tabs: Devices (signed in here and on your phone and computers) and Get the apps.
+     * The open one is worked out from [$page], the page being drawn, as a Livewire update (Sign in a device, the
+     * pairing poll, the table's sorting and paging) has no address of its own; with none, from the address (the frame).
      *
      * @return list<array{key: string, label: string, url: string, active: bool}>
      */
-    public static function setupTabs(): array
+    public static function setupTabs(mixed $page = null): array
     {
         $context = SettingsContext::current();
         if ($context === null) {
             return [];
         }
-        $routes = request()->route()?->getName() !== null;
-        $subpage = $routes && request()->routeIs('filament.app.auth.profile') ? (string) (request()->route('subpage') ?? '') : null;
-        $tabs = [];
-        foreach (self::SETUP_PAGES as $page) {
-            $item = $page === '@get-the-apps'
-                ? ['label' => __('Get the apps'), 'url' => GetTheApps::getUrl(), 'active' => $routes && request()->routeIs('filament.app.pages.get-the-apps')]
-                : self::settingsPage($context, $page, $subpage);
-            if ($item !== null) {
-                $tabs[] = ['key' => ltrim($page, '@'), 'label' => $item['label'], 'url' => $item['url'],
-                    'active' => $item['active'] || ($page === 'devices' && $routes && request()->routeIs('filament.app.resources.devices.*'))];
+        // The tabs are read once per request for the person: the rail's dot, the panel's group and the page each ask.
+        $key = 'el.nav.setup-tabs.'.$context->user->id;
+        $tabs = request()->attributes->get($key);
+        if (! is_array($tabs)) {
+            $tabs = [];
+            foreach (self::SETUP_PAGES as $slug) {
+                $item = $slug === '@get-the-apps' ? ['label' => __('Get the apps'), 'url' => GetTheApps::getUrl()] : self::settingsPage($context, $slug, null);
+                if ($item !== null) {
+                    $tabs[] = ['key' => ltrim($slug, '@'), 'label' => $item['label'], 'url' => $item['url']];
+                }
             }
+            request()->attributes->set($key, $tabs);
+        }
+        /** @var list<array{key: string, label: string, url: string}> $tabs */
+        $on = self::setupTabOf($page);
+
+        return array_map(fn (array $tab): array => [...$tab, 'active' => $tab['key'] === $on], $tabs);
+    }
+
+    /** Which of Setup & health's tabs [$page] is (null for none); with no page, the address's. */
+    private static function setupTabOf(mixed $page): ?string
+    {
+        if ($page !== null) {
+            return match (true) {
+                $page instanceof GetTheApps => 'get-the-apps',
+                $page instanceof ListDevices => 'devices',
+                $page instanceof EditProfile => in_array($page->subpage, self::SETUP_PAGES, true) ? $page->subpage : null,
+                default => null,
+            };
+        }
+        if (request()->route()?->getName() === null) {
+            return null;
         }
 
-        return $tabs;
+        return match (true) {
+            request()->routeIs('filament.app.pages.get-the-apps') => 'get-the-apps',
+            request()->routeIs('filament.app.resources.devices.*') => 'devices',
+            request()->routeIs('filament.app.auth.profile') && in_array((string) (request()->route('subpage') ?? ''), self::SETUP_PAGES, true) => (string) request()->route('subpage'),
+            default => null,
+        };
     }
 
     /**
@@ -205,10 +313,10 @@ final class NavFrame
     }
 
     /**
-     * Settings' groups the person can open: key, label, where it opens (its first page), its pages and whether you are
-     * in it.
+     * Settings' groups the person can open: key, label, where it opens (its first page), its pages, whether you are in
+     * it, and its mark (Setup & health's dot while something needs setting up, as on the rail's Settings).
      *
-     * @return list<array{key: string, label: string, url: string, active: bool, pages: list<array{label: string, url: string, active: bool}>}>
+     * @return list<array{key: string, label: string, url: string, active: bool, mark: bool, pages: list<array{label: string, url: string, active: bool}>}>
      */
     public static function settingsGroups(): array
     {
@@ -221,14 +329,21 @@ final class NavFrame
         $groups = [];
         foreach (self::SETTINGS_GROUPS as $key => [$label, $pages]) {
             $items = [];
-            foreach ($pages as $page) {
-                $item = match ($page) {
-                    '@assist-settings' => AssistSettings::canAccess() ? ['label' => __('Live Assist'), 'url' => AssistSettings::getUrl(),
-                        'active' => $routes && request()->routeIs('filament.app.pages.live-assist.settings')] : null,
-                    default => self::settingsPage($context, $page, $subpage),
-                };
-                if ($item !== null) {
-                    $items[] = $item;
+            if ($key === 'setup') {
+                // Setup & health (DES-07): its tabs, so it opens on the first (Devices).
+                foreach (self::setupTabs() as $tab) {
+                    $items[] = ['label' => $tab['label'], 'url' => $tab['url'], 'active' => $tab['active']];
+                }
+            } else {
+                foreach ($pages as $page) {
+                    $item = match ($page) {
+                        '@assist-settings' => AssistSettings::canAccess() ? ['label' => __('Live Assist'), 'url' => AssistSettings::getUrl(),
+                            'active' => $routes && request()->routeIs('filament.app.pages.live-assist.settings')] : null,
+                        default => self::settingsPage($context, $page, $subpage),
+                    };
+                    if ($item !== null) {
+                        $items[] = $item;
+                    }
                 }
             }
             if ($items === []) {
@@ -236,7 +351,7 @@ final class NavFrame
             }
             $active = collect($items)->contains('active', true) || ($key === 'account' && $routes && request()->routeIs(['filament.app.pages.upgrade*', 'filament.app.pages.security', 'filament.app.pages.usage', 'filament.app.pages.workspace']))
                 || ($key === 'about' && $routes && request()->routeIs('filament.app.pages.help'));
-            $groups[] = ['key' => $key, 'label' => __($label), 'url' => $items[0]['url'], 'active' => $active, 'pages' => $items];
+            $groups[] = ['key' => $key, 'label' => __($label), 'url' => $items[0]['url'], 'active' => $active, 'mark' => $key === 'setup' && self::needsSetup(), 'pages' => $items];
         }
 
         return $groups;
@@ -255,8 +370,8 @@ final class NavFrame
 
     /**
      * The settings group a page of Settings is in, with the group's pages this person has, in the group's order: the
-     * group's page shows each as a section (two levels, UX-11). Null for a page in no group (Devices is Setup &
-     * health's). Live Assist's settings are a page of their own, not a section.
+     * group's page shows each as a section (two levels, UX-11). Null for a page in no such group: Setup & health's
+     * (Devices) keep their own pages, with its tabs. Live Assist's settings are a page of their own, not a section.
      *
      * @return array{key: string, name: string, label: string, pages: list<string>}|null
      */
@@ -267,7 +382,7 @@ final class NavFrame
             return null;
         }
         foreach (self::SETTINGS_GROUPS as $key => [$label, $pages]) {
-            if (! in_array($page, $pages, true)) {
+            if ($key === 'setup' || ! in_array($page, $pages, true)) {
                 continue;
             }
             $own = array_values(array_filter($pages, function (string $slug) use ($context): bool {
@@ -283,14 +398,15 @@ final class NavFrame
     }
 
     /**
-     * Projects' panel: All projects, Pinned, Recent, + New project, then the projects as a tree with their counts.
+     * Projects' panel: All projects, Pinned, Recent, + New project, then the projects as a tree with their counts, and
+     * Archived (UX-09) last, open while the page shown is one of its projects or the projects list's Archived view.
      *
-     * @return array{views: list<array<string, mixed>>, create: string|null, projects: list<array<string, mixed>>}
+     * @return array{views: list<array<string, mixed>>, create: string|null, projects: list<array<string, mixed>>, archived: list<array<string, mixed>>, archivedOpen: bool}
      */
     public static function projectsPanel(): array
     {
         if (! ClientResource::canAccess()) {
-            return ['views' => [], 'create' => null, 'projects' => []];
+            return ['views' => [], 'create' => null, 'projects' => [], 'archived' => [], 'archivedOpen' => false];
         }
         $routes = request()->route()?->getName() !== null;
         $onList = $routes && request()->routeIs('filament.app.resources.clients.index');
@@ -302,7 +418,11 @@ final class NavFrame
         }
         $readOnly = ConsoleAccess::readOnly();
 
-        return ['views' => $views, 'create' => ! $readOnly && ClientResource::canCreate() ? ClientResource::getUrl('create') : null, 'projects' => ConsoleV2Nav::projects(500)];
+        // UX-09: the archived projects, folded last (as on the desktop).
+        $archived = ConsoleV2Nav::projects(500, archived: true);
+
+        return ['views' => $views, 'create' => ! $readOnly && ClientResource::canCreate() ? ClientResource::getUrl('create') : null, 'projects' => ConsoleV2Nav::projects(500),
+            'archived' => $archived, 'archivedOpen' => $view === 'archived' || in_array(true, array_column($archived, 'active'), true)];
     }
 
     /**

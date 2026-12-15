@@ -51,7 +51,7 @@ function navRail(string $html): string
     return substr($frame, 0, (int) (strpos($frame, 'id="v2-panels"') ?: strlen($frame)));
 }
 
-it('puts the logo (Home) and ● Record at the top of the rail, then Library, Projects, Live, Ask and Activity, and Setup, Help, Settings and the avatar at its foot', function () {
+it('puts the logo (Home) and ● Record at the top of the rail, then Library, Projects, Live, Ask and Activity, and Help, Settings and the avatar at its foot', function () {
     // docs/PLAN_NAV_3_LEVELS.md section 2: the rail replaces the sidebar; Trash is the Library panel's foot.
     $rail = navRail(navPage($this, $this->owner, $this->pages['library']));
     $at = fn (string $needle): int => (int) strpos($rail, $needle);
@@ -67,22 +67,26 @@ it('puts the logo (Home) and ● Record at the top of the rail, then Library, Pr
         ->and($at('data-module="activity"'))->toBeLessThan($at('class="v2-rail-foot"'))
         ->and($at('class="v2-rail-foot"'))->toBeLessThan($at('data-module="help"'))
         ->and($at('data-module="help"'))->toBeLessThan($at('data-module="settings"'))
-        ->and($at('data-module="settings"'))->toBeLessThan($at('class="v2-rail-avatar"'));
+        ->and($at('data-module="settings"'))->toBeLessThan($at('class="v2-rail-avatar"'))
+        // DES-07: Setup & health is one of Settings' groups, no item of the rail.
+        ->and($rail)->not->toContain('data-module="setup"');
     // Each place's shortcut in its tooltip, ⌘1…⌘6 (Ctrl off a Mac): Settings, at the foot, is the sixth.
     expect($rail)->toContain('title="Library (Ctrl 1)"')->toContain('title="Activity (Ctrl 5)"')->toContain('data-rail-shortcut="6"')
         ->and(navSidebar(navPage($this, $this->owner, $this->pages['library'])))->toMatch('~class="v2-panel-foot"><a href="[^"]*/app/recently-deleted"[^>]*data-place="trash">~');
 });
 
-it('lists the projects in the Projects panel with their counts, and My links and Request links in the Library panel', function () {
+it('lists the projects in the Projects panel with their counts, and Shared in the Library panel', function () {
     $projects = navSidebar(navPage($this, $this->owner, $this->pages['projects']));
-    // Qureshi Textiles holds two of the person's recordings (the third was deleted).
-    expect($projects)->toMatch('~data-project="[^"]+"><span class="v2-sb-label" dir="auto"><bdi>Qureshi Textiles</bdi></span><span class="v2-sb-subcount">2</span>~')
+    // Qureshi Textiles holds two of the person's recordings (the third was deleted); its name is isolated on its <bdi>
+    // alone, so a Latin name keeps the panel's side in Urdu.
+    expect($projects)->toMatch('~data-project="[^"]+"><span class="v2-sb-label"><bdi>Qureshi Textiles</bdi></span><span class="v2-sb-subcount">2</span>~')
         ->toMatch('~<section class="v2-panel" data-panel="projects" aria-label="Projects" x-bind:hidden~');
     $side = navSidebar(navPage($this, $this->owner, $this->pages['library']));
-    expect($side)->toContain('data-place="links"')->toContain('data-place="requests"')
-        ->toContain('href="https://echoledger.test/app/shares"')->toContain('href="https://echoledger.test/app/request-links"');
-    // On My links, that place is the one you are on, in the Library's panel.
-    expect(navSidebar(navPage($this, $this->owner, $this->pages['shares'])))->toMatch('~is-on" aria-current="page" data-place="links"~');
+    // Since UX-05 one Shared: My links and Request links are tabs of its By me (SharedTabsTest).
+    expect($side)->toContain('data-place="shared"')->toContain('href="https://echoledger.test/app/shared-with-me"')
+        ->not->toContain('data-place="links"')->not->toContain('data-place="requests"');
+    // On My links, Shared is the place you are on, in the Library's panel.
+    expect(navSidebar(navPage($this, $this->owner, $this->pages['shares'])))->toMatch('~is-on" aria-current="page" data-place="shared"~');
 });
 
 it('shows Activity in the rail with what needs you as its badge, and the Library with its needs-you count', function () {

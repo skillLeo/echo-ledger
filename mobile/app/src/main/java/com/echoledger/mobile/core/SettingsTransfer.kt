@@ -88,9 +88,11 @@ object SettingsTransfer {
         // The Record tile was offered after this phone's first recording, or added to its Quick Settings (v2.1).
         "recordedOnce",
         "recordTileAnswered",
+        "whatsNewSeen",
         // Where the control pill sits belongs to this phone's screen.
         "pillEdge",
         "pillY",
+        "pillYLandscape",
         "pillDot",
         "serverUrl",
         "pins",
@@ -134,6 +136,9 @@ object SettingsTransfer {
         // How this phone shows the Library, and what was opened on it (since v1.6).
         "libraryViews",
         "libraryOpened",
+        // The Projects list's sort and Recent, each account's own on this phone (UX-09).
+        "projectSorts",
+        "recentProjects",
         // What the server says now, and what was closed on this phone (since v1.6).
         "serverNotices",
         "closedAnnouncements",

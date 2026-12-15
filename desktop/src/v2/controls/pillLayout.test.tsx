@@ -16,6 +16,7 @@ const CALL: PillModel = {
 const NOTE: PillModel = { ...CALL, name: "Voice note", call: false, screens: null };
 const actions = (): PillActions => ({
   onCaptions: vi.fn(), onPause: vi.fn(), onStop: vi.fn(), onScreens: vi.fn(), onCapture: vi.fn(), onLanguage: vi.fn(), onChoice: vi.fn(),
+  onAutoSlides: vi.fn(),
 });
 const open = () => fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
 const buttonNames = () => [...document.querySelectorAll("#el-pill-controls button")].map((b) => b.getAttribute("aria-label"));
@@ -43,10 +44,11 @@ describe("one layout for every recording", () => {
     expect(document.getElementById("el-pill-controls")).toBeNull();
   });
 
-  it("a call opens to Pause, Stop, Captions, Capture screen and More, each with its name and shortcut; no screens switch, grey dot or Auto", () => {
+  it("a call opens to Pause, Stop, Captions, Screens, Capture screen and More, each with its name and shortcut; no grey dot or Auto", () => {
     render(<RecordingPill model={CALL} actions={actions()} />);
     open();
-    expect(buttonNames()).toEqual(["Pause recording", "Stop and save", "Turn captions on", "Capture screen now", "More"]);
+    // SCR-01: the screens button turns them on or off for the recording.
+    expect(buttonNames()).toEqual(["Pause recording", "Stop and save", "Turn captions on", "Turn screens off", "Capture screen now", "More"]);
     expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
     expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥⇧M)");
     expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
@@ -55,7 +57,6 @@ describe("one layout for every recording", () => {
     // Our own tooltip: a window that never takes focus may never show a title.
     expect(document.querySelectorAll("#el-pill-controls [title]")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Language/ }), "no Auto chip").toBeNull();
-    expect(screen.queryByRole("button", { name: /Screens on|Turn screens on/ }), "no screens switch").toBeNull();
     expect(document.querySelectorAll("#el-pill-controls button[disabled]"), "no greyed button").toHaveLength(0);
   });
 
@@ -183,8 +184,27 @@ describe("one layout for every recording", () => {
     const last = [...menu.querySelectorAll("[role^=menuitem]")].at(-1)!;
     expect(last).toHaveTextContent("Stop and delete");
     expect(last).toHaveClass("el-pill-menu__item--danger");
+    // For this meeting's app (MOM-01b), never the recording's pause of screens.
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
-    expect(a.onScreens).toHaveBeenCalledTimes(1);
+    expect(a.onAutoSlides).toHaveBeenCalledWith(false);
+    expect(a.onScreens).not.toHaveBeenCalled();
+  });
+
+  it("More shows the Live Assist card again while its session runs with the card hidden, and only then (PILL-06)", () => {
+    respondAll({ privacy_hide_all: undefined, privacy_move_to_other_display: undefined, privacy_open_check: undefined });
+    const a = { ...actions(), onShowAssist: vi.fn() };
+    const { unmount } = render(<RecordingPill model={CALL} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(items(screen.getByRole("menu"))).not.toContain("Show Live Assist card");
+    unmount();
+    render(<RecordingPill model={{ ...CALL, assistHidden: true }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = screen.getByRole("menu");
+    expect(items(menu).slice(2, 4)).toEqual(["Show captions", "Show Live Assist card"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Show Live Assist card" }));
+    expect(a.onShowAssist).toHaveBeenCalledTimes(1);
   });
 
   it("Hide from screen shares offers the menus' times in place of its list, the one in force ticked, and the way back", () => {

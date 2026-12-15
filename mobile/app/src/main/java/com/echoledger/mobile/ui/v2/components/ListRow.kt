@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -94,14 +95,16 @@ fun EchoListRow(
             )
             .then(
                 when {
+                    // Read as a button ("Double-tap to open"), as the computer's rows are.
                     onLongClick != null -> Modifier.combinedClickable(
                         onClickLabel = onClickLabel,
+                        role = Role.Button,
                         onLongClickLabel = onLongClickLabel,
                         onLongClick = onLongClick,
                         onClick = onClick ?: {}
                     )
 
-                    onClick != null -> Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
+                    onClick != null -> Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
 
                     else -> Modifier
                 }
@@ -132,8 +135,12 @@ fun EchoListRow(
                 titleEnd?.let { EchoRowTime(it) }
             }
             if (meta != null || metaEnd != null || status != null) {
+                // At the largest text sizes the status chip takes a line of its own, so the line's end (the length) is
+                // never cut short by it.
+                val statusApart = status != null && largeText()
+                if (statusApart) status?.invoke()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                    status?.invoke()
+                    if (!statusApart) status?.invoke()
                     Text(
                         meta.orEmpty(),
                         style = type.content(meta.orEmpty(), type.meta),
@@ -245,7 +252,9 @@ fun EchoSettingRow(
     content: Boolean = false,
     onClick: (() -> Unit)? = null,
     /** The icon in the warning colour: something needs the person (the line under the profile card). */
-    warning: Boolean = false
+    warning: Boolean = false,
+    /** For the line itself (the node a tap and TalkBack reach), where [modifier] is for its place. */
+    lineModifier: Modifier = Modifier
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
@@ -253,10 +262,10 @@ fun EchoSettingRow(
         // A value takes at most this share of the row, so long titles keep their room and short values hug the end.
         val valueMax = maxWidth * 0.45f
         Row(
-            Modifier
+            lineModifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = EchoTokens.Layout.rowMobile)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
                 .semantics(mergeDescendants = true) {}
                 .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalAlignment = Alignment.CenterVertically,

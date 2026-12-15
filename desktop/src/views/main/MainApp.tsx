@@ -32,9 +32,9 @@ import { runPicked } from "../../v2/actions/popup";
 import { registerAction } from "../../v2/actions/registry";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
+import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
-import { minutesLine } from "../../v2/settings/AccountCard";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { SPEAK_EVENT } from "../../lib/speak";
 import { LibraryView } from "./LibraryView";
@@ -74,7 +74,7 @@ import { noteRecentProject } from "../../v2/shell/recentProjects";
 import { readKept, writeKept } from "../../v2/shell/kept";
 import type { ActivityShow } from "../../v2/shell/PlacePanels";
 import * as Icons from "../../v2/components/icons";
-import { syncLibrary } from "../../v2/library/syncClock";
+import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
@@ -142,8 +142,8 @@ const HELP_GROUP = (() => {
  */
 const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context.waiting", inbox: "palette_context.no_project" };
 
-/** The pages in words, for a Back link that returns to one ("Library"). */
-const TAB_NAMES: Record<Tab, string> = { record: "Record page", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
+/** The pages in words, for a Back link that returns to one ("Library"); Record's page is Home (one name). */
+const TAB_NAMES: Record<Tab, string> = { record: "Home", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -177,7 +177,14 @@ const MENU_COMMANDS = [
 ] as const;
 
 export default function MainApp() {
-  const [status, setStatus] = useState<AppStatus | null>(null);
+  const [status, setStatusNow] = useState<AppStatus | null>(null);
+  // Statuses an action, an event or a page handed over (signing out's, say): a status read that was asked before one of
+  // them and answered after it is older than what shows, so it is dropped (it would put the signed-in app back).
+  const statusHanded = useRef(0);
+  const setStatus = useCallback((next: AppStatus) => {
+    statusHanded.current += 1;
+    setStatusNow(next);
+  }, []);
   const [tab, setTab] = useState<Tab>("library");
   // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts).
@@ -585,7 +592,10 @@ export default function MainApp() {
   const clearRequestFocus = useCallback(() => setRequestFocus(null), []);
 
   const refreshStatus = useCallback(() => {
-    api.status().then(setStatus).catch(() => undefined);
+    const asked = statusHanded.current;
+    api.status().then((next) => {
+      if (statusHanded.current === asked) setStatusNow(next);
+    }).catch(() => undefined);
   }, []);
 
   // C9: the status poll runs only while the window is on screen; the tray and events keep it current otherwise.
@@ -877,10 +887,13 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  const run = async <T,>(fn: () => Promise<T>, ok?: string, target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
+  // panel's status line shows it).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      if (ok) notify(ok, false, target);
+      const words = typeof ok === "function" ? ok() : ok;
+      if (words) notify(words, false, target);
       refreshStatus();
       return result;
     } catch (e) {
@@ -895,7 +908,11 @@ export default function MainApp() {
   const syncNow = useRef(() => undefined as unknown);
   syncNow.current = () => {
     if (!status?.paired || !restored || lock?.locked || setupDone === false || document.querySelector('[aria-modal="true"]')) return;
-    return syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true));
+    // A status line that shows the sync says how it went, an error too; without one (classic), or while it shows other
+    // news (a recording, a setup problem, upload trouble), a notice says the error.
+    return syncLibrary({ asked: true }).catch((e) => {
+      if (!syncSaid()) notify(errorMessage(e), true);
+    });
   };
   useEffect(() => {
     const on = () => void syncNow.current();
@@ -1124,13 +1141,15 @@ export default function MainApp() {
     }
   };
   const helpInV2 = ui.flags["ui_v2.shell"] && ui.flags["ui_v2.settings"] && helpV2Reachable(ui.flags);
-  const openHelp = () => {
+  // Help at a tab of its own (the avatar's Help: the guides; Keyboard shortcuts: the keys); elsewhere at the keys, as before.
+  const openHelpAt = (start: "guides" | "shortcuts") => {
     if (!helpInV2) return setHelp(true);
     const seq = ++navigations.current;
-    setHelpStart({ tab: "shortcuts", seq, from: tab === "settings" ? null : tab });
+    setHelpStart({ tab: start, seq, from: tab === "settings" ? null : tab });
     setTab("settings");
     setSettingsSection({ id: "help", seq });
   };
+  const openHelp = () => openHelpAt("shortcuts");
   openHelpRef.current = openHelp;
   const newProject = () => {
     setTab("projects");
@@ -1175,7 +1194,7 @@ export default function MainApp() {
     "help.setupHealth": () => openAccount(setupPage),
   };
   const signOut = async () => {
-    if (!(await confirmAction({ title: "Sign out of this computer?", body: signOutBody(status.pendingUploads) ?? undefined, confirm: "Sign out", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(status.pendingUploads) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
     const next = await run(api.unpair);
     if (next) setStatus(next);
   };
@@ -1285,7 +1304,7 @@ export default function MainApp() {
             folder={libraryFolder === "shared" ? null : libraryFolder} onFolder={() => setLibraryFolder(null)}
             scopeRequest={scopeRequest} onScope={setLibraryScope} onPlace={(p) => { libraryPlace.current = p; }} filtersRequest={filtersRequest}
             onItems={(items, read) => setLibraryItems({ items, read })}
-            onOpenProject={(id) => openProject(id)} initialOpen={restoredRecording} onOpenChange={rememberRecording}
+            onOpenProject={(id) => openProject(id)} initialOpen={restoredRecording} onOpenChange={rememberRecording} previewPane={ui.flags.v21_preview_pane}
             top={ui.flags["ui_v2.shell"] ? {
               status, onRecord: canRecord && !status.recording ? record : undefined, onActivity: () => goTo("activity"),
               onSetup: () => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic"),
@@ -1401,7 +1420,7 @@ export default function MainApp() {
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onMacCheck={() => setSettingsSection({ id: "help.mac_check", seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
                     {...(helpStart?.from && settingsSection?.seq === helpStart.seq
-                      ? { onBack: () => setTab(helpStart.from!), backLabel: TAB_NAMES[helpStart.from] }
+                      ? { onBack: () => setTab(helpStart.from!), backLabel: t(TAB_NAMES[helpStart.from]) }
                       // Two levels: back to its group's page (About & help), never to "Settings".
                       : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: t(HELP_GROUP.title) } : { onBack: onHome })} />
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
@@ -1438,7 +1457,7 @@ export default function MainApp() {
           folders={shownFolders(views?.folders, tab === "library" ? libraryFolder : null)} onFolder={openFolder}
           run={(fn, ok, target) => void run(fn, ok, target)} pages={pages}
           extra={{ upload: canRecord ? () => void pickImport() : undefined, newProject, requestLink: () => setRequestSheet({ projectId: null }),
-            invite: () => void api.openServerPage("app/workspace").catch((e) => notify(errorMessage(e), true)), account: openAccount, help: () => setHelp(true),
+            invite: () => void api.openServerPage("app/workspace").catch((e) => notify(errorMessage(e), true)), account: openAccount, help: openHelp,
             upgrade: entitlements && (upgradeOpen || plansAbove(entitlements).length > 0) ? { open: upgradeOpen, run: () => (upgradeOpen ? openUpgradeSheet(null, { step: "status" }) : openUpgradeSheet(null, { plan: plansAbove(entitlements)[0]?.key ?? null })) } : undefined }}
           settings={findSettings}
           onOpenRecording={(id, ms) => openRecording(id, ms)} />
@@ -1520,6 +1539,7 @@ export default function MainApp() {
                 // Only while the recording captures screens (a call with screen moments on), as the menu bar's.
                 screensOn: !!status.screensOn,
                 onCapture: () => void run(api.screensCaptureNow),
+                captureKeys: privacyNow.captureScreenShortcut,
                 onDiscard: () => void run(() => api.callChoice("delete")),
               } : undefined,
               // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line
@@ -1528,7 +1548,10 @@ export default function MainApp() {
               // updates.
               upkeep: {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
-                onSync: () => void syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true)),
+                // The line says how it went, an error too, unless it shows other news then (a notice says the error).
+                onSync: () => void syncLibrary({ asked: true }).catch((e) => {
+                  if (!syncSaid()) notify(errorMessage(e), true);
+                }),
                 onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
                   if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
                 }),
@@ -1537,22 +1560,33 @@ export default function MainApp() {
                   menuCommands.current["app.checkUpdates"]?.();
                 }),
               },
-              account: account ? [
-                // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
-                // The avatar's menu in the window's language (D-255).
-                { label: t("Account"), icon: Icons.UserIcon, onPick: () => openAccount("profile") },
-                { label: t("Plan & usage"), icon: Icons.PlanIcon, onPick: () => openAccount("plan") },
-                { label: t("Theme"), icon: Icons.AppearanceIcon, items: ([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as const).map(([value, label]) => ({ label: t(label), radio: true, checked: theme === value, onPick: () => chooseTheme(value) })) },
+              // The avatar's menu (DES-08 + UX-18): its header is NavShell's (the avatar, the name, the email, the plan); the
+              // items in the plan's order, in the window's language (D-255), the admin panel and the workspace before Sign out.
+              account: account ? accountMenuItems({
+                platform: status.platform === "macos" ? "macos" : "windows",
+                photo: account.avatar_version != null,
+                theme,
                 // UX-07: "Zoom  [−] 100% [+]", as Chrome's menu has it, next to Theme (the size: not the meeting app's name).
-                ...(zoomOn ? [{ label: t("actions_context.zoom"), icon: Icons.ZoomIcon, stepper: zoomStepper(zoomLevel) }] : []),
-                ...(shellWorkspace ? [
-                  { label: shellWorkspace.role ? `${shellWorkspace.name} · ${shellWorkspace.role}` : shellWorkspace.name, group: t("Workspace"), disabled: true },
-                  ...(shellWorkspace.invite ? [{ label: shellWorkspace.invite.locked ? t("Invite people (:locked)", { locked: shellWorkspace.invite.locked }) : t("Invite people"), icon: Icons.UsersIcon, group: t("Workspace"), onPick: shellWorkspace.invite.onPick }] : []),
-                  { label: t("Switch or manage in the browser"), icon: Icons.WebIcon, group: t("Workspace"), onPick: shellWorkspace.onManage },
-                ] : []),
-                ...(account.super_admin === true ? [{ label: t("Admin panel"), icon: Icons.LinkIcon, onPick: () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) }] : []),
-                { label: t("Sign out"), icon: Icons.SignOutIcon, separator: true, onPick: () => void signOut() },
-              ] : undefined,
+                zoom: zoomOn ? zoomStepper(zoomLevel) : null,
+                more: [
+                  ...(account.super_admin === true ? [{ label: t("Admin panel"), icon: Icons.LinkIcon, onPick: () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) }] : []),
+                  ...(shellWorkspace ? [
+                    { label: shellWorkspace.role ? `${shellWorkspace.name} · ${shellWorkspace.role}` : shellWorkspace.name, group: t("Workspace"), disabled: true },
+                    ...(shellWorkspace.invite ? [{ label: shellWorkspace.invite.locked ? t("Invite people (:locked)", { locked: shellWorkspace.invite.locked }) : t("Invite people"), icon: Icons.UsersIcon, group: t("Workspace"), onPick: shellWorkspace.invite.onPick }] : []),
+                    { label: t("Switch or manage in the browser"), icon: Icons.WebIcon, group: t("Workspace"), onPick: shellWorkspace.onManage },
+                  ] : []),
+                ],
+                on: {
+                  addPhoto: () => openAccount("profile.picture"),
+                  editProfile: () => openAccount("profile"),
+                  theme: chooseTheme,
+                  plan: () => openAccount("plan"),
+                  settings: () => openNavPlace("settings", false),
+                  shortcuts: () => openHelpAt("shortcuts"),
+                  help: () => openHelpAt("guides"),
+                  signOut: () => void signOut(),
+                },
+              }) : undefined,
               panels: {
                 live: <Suspense fallback={null}><LivePanelV2 onPart={showLivePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
@@ -1577,7 +1611,7 @@ export default function MainApp() {
             }}
             onAdmin={account?.super_admin === true ? () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) : undefined}
             me={account ? { name: account.name || account.email, email: account.email, plan: entitlements?.plan?.name ?? null,
-              usage: minutesLine(entitlements?.limits.monthly_minutes?.used, entitlements?.limits.monthly_minutes?.limit), color: account.avatar_color ?? null, photo: avatarPhoto } : null}
+              usage: planMinutes(entitlements?.limits.monthly_minutes?.used, entitlements?.limits.monthly_minutes?.limit), color: account.avatar_color ?? null, photo: avatarPhoto } : null}
             notices={<Suspense fallback={null}><div className="el-root el-embedded">
               <AfterCallNoticeV2 text={status.afterCallNotice} onStatus={setStatus} />
               <ShareDefaultNotice text={status.shareNotice} />

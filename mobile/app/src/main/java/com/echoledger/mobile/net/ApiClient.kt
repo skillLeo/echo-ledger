@@ -1,6 +1,7 @@
 package com.echoledger.mobile.net
 
 import com.echoledger.mobile.data.ActivityResponse
+import com.echoledger.mobile.data.AiExportDto
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.AuthStartDto
 import com.echoledger.mobile.data.BinResponse
@@ -45,11 +46,15 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.UnreadAnswer
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.data.UsageReport
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -70,10 +75,27 @@ class NotPairedException : IOException("This phone is not signed in to an EchoLe
 /** A server id that may go into a request path as one segment. */
 private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,128}")
 
+/** The formats of Export ▸ For AI, with screens (since 2.1, AIX-01). */
+val AI_EXPORT_FORMATS = listOf("ai_zip", "ai_pdf")
+
+/** How often a queued export for AI is asked after, and for how long at most. */
+const val AI_EXPORT_POLL_MS = 2_000L
+const val AI_EXPORT_WAIT_MS = 15 * 60_000L
+
+/** An export for AI that the server could not make ([Reason.Failed], its words in [serverWords]), took too long, or whose link was not on this server. */
+class AiExportException(val reason: Reason, val serverWords: String? = null) :
+    IOException("The export for AI could not be made ($reason).") {
+    enum class Reason { Failed, TooSlow, OffServer }
+}
+
 const val HTTPS_ONLY = "The server address must use https://"
 const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minute."
 const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
+
+/** The names a recording's speakers have (`PUT /api/sessions/{id}/speakers`). */
+@kotlinx.serialization.Serializable
+data class SpeakerNamesResponse(@kotlinx.serialization.SerialName("speaker_names") val speakerNames: Map<String, String> = emptyMap())
 
 /** A server answer other than 2xx/401: `code` is the machine-readable reason, `retryAfterSeconds` the `Retry-After` delay. */
 class ApiException(
@@ -476,7 +498,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     suspend fun config(): ServerConfig = call(request("config").get().build(), ServerConfig.serializer())!!
 
-    suspend fun clients(): ClientsResponse = call(request("clients").get().build(), ClientsResponse.serializer())!!
+    /**
+     * `GET /api/clients`; with [archived], the archived projects too (`?archived=1`, since 2.0.0-ai, UX-09: an older
+     * server leaves the parameter unread and sends its usual list). [ClientsResponse.archiveKnown] says whether the
+     * projects carry `archived_at` (null included), which only a server that can archive sends.
+     */
+    suspend fun clients(archived: Boolean = false): ClientsResponse {
+        val raw = call(request(if (archived) "clients?archived=1" else "clients").get().build(), JsonObject.serializer())!!
+        val answer = try {
+            ApiJson.decodeFromJsonElement(ClientsResponse.serializer(), raw)
+        } catch (e: kotlinx.serialization.SerializationException) {
+            throw IOException(UNREADABLE_ANSWER, e)
+        } catch (e: IllegalArgumentException) {
+            throw IOException(UNREADABLE_ANSWER, e)
+        }
+        val known = (raw["data"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.containsKey("archived_at") == true }
+        return answer.copy(archiveKnown = known)
+    }
+
+    /**
+     * `POST /api/clients/{id}/archive` or `…/unarchive` (since 2.0.0-ai, UX-09), no body: archives a project with every
+     * subproject in it, or brings it back with them and every archived project above it. Both are idempotent and answer
+     * the project; `404 client_not_found` for one the person did not make, `403 not_allowed` for a viewer.
+     */
+    suspend fun setProjectArchived(id: String, archived: Boolean): ClientDto = call(
+        request("clients/${segment(id)}/${if (archived) "archive" else "unarchive"}").post(ByteArray(0).toRequestBody(jsonType)).build(),
+        ClientResponse.serializer()
+    )!!.data
 
     suspend fun sttToken(
         useCase: String,
@@ -554,6 +602,15 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("usage").post(body).build(), null as KSerializer<Unit>?)
     }
 
+    /** ADM-01 (`POST /api/v1/stt/refusals`): the speech provider refused a live session ([kind] `no_credit` or `bad_key`) → `204`. */
+    suspend fun reportSttRefusal(kind: String, source: String = SttRefusals.SOURCE) {
+        val body = buildJsonObject {
+            put("kind", kind)
+            put("source", source)
+        }.toString().toRequestBody(jsonType)
+        call(request("v1/stt/refusals").post(body).build(), null as KSerializer<Unit>?)
+    }
+
     suspend fun postTranscript(sessionId: String, transcript: DeviceTranscript) {
         val body = ApiJson.encodeToString(DeviceTranscript.serializer(), transcript).toRequestBody(jsonType)
         call(request("sessions/$sessionId/transcripts").post(body).build(), null as KSerializer<Unit>?)
@@ -595,6 +652,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     suspend fun deleteScreen(sessionId: String, screenId: String) {
         call(request("sessions/$sessionId/screens/$screenId").delete().build(), null as KSerializer<Unit>?)
+    }
+
+    /**
+     * `POST /api/sessions/{id}/screens` (since v1.5): one picture at [atMs] of the recording. The same picture again is the
+     * same screen (the server knows it by [sha256]); 403 `feature_not_in_plan` without screen moments in the plan.
+     */
+    suspend fun uploadScreen(
+        sessionId: String,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        atMs: Long,
+        width: Int,
+        height: Int,
+        sha256: String,
+        trigger: String = "manual"
+    ): com.echoledger.mobile.data.ScreenDto {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("image", name, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("at_ms", atMs.toString())
+            .addFormDataPart("width", width.toString())
+            .addFormDataPart("height", height.toString())
+            .addFormDataPart("trigger", trigger)
+            .addFormDataPart("sha256", sha256)
+            .build()
+        val req = request("sessions/$sessionId/screens").post(body).build()
+        return call(req, com.echoledger.mobile.data.ScreenResponse.serializer())!!.data
     }
 
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
@@ -706,7 +790,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     /** `GET /api/transcripts/{id}/export`: the file and the name the server gives it; [view] a Show as view (since v1.2). */
     suspend fun export(transcriptId: String, format: String, view: String? = null): Pair<ByteArray, String> = withContext(Dispatchers.IO) {
-        val target = url("transcripts/$transcriptId/export").toHttpUrl().newBuilder().addQueryParameter("format", format)
+        val target = url("transcripts/${segment(transcriptId)}/export").toHttpUrl().newBuilder().addQueryParameter("format", format)
             .apply { view?.let { addQueryParameter("view", it) } }.build()
         val req = Request.Builder().url(target).apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
         http.newCall(req).execute().use { resp ->
@@ -714,6 +798,81 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             val name = ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: "transcript.$format"
             resp.body.bytes() to name
         }
+    }
+
+    /**
+     * Export ▸ For AI, with screens (since 2.1, AIX-01): `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf`, the
+     * transcript with its screens as one file, saved into [dir] under the server's name and streamed to disk. A small
+     * recording's file comes at once. A large one is made on the server's queue (`202`): [onQueued] is told, then
+     * `GET /api/ai-exports/{id}` is asked every [pollMs] until it is ready (fetched from its signed link without the
+     * token, and only from this server) or failed, for at most [waitMs]. Its failures are [AiExportException]s.
+     */
+    suspend fun exportForAi(
+        transcriptId: String,
+        format: String,
+        dir: File,
+        pollMs: Long = AI_EXPORT_POLL_MS,
+        waitMs: Long = AI_EXPORT_WAIT_MS,
+        onQueued: () -> Unit = {}
+    ): File {
+        require(format in AI_EXPORT_FORMATS) { "Not an export for AI: $format" }
+        val fallback = "transcript (for AI).${if (format == "ai_pdf") "pdf" else "zip"}"
+        val target = url("transcripts/${segment(transcriptId)}/export").toHttpUrl().newBuilder().addQueryParameter("format", format).build()
+        val req = Request.Builder().url(target).apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
+        var queued: AiExportDto? = null
+        val now = withContext(Dispatchers.IO) {
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 202) {
+                    queued = parse(resp, AiExportDto.serializer())
+                    null
+                } else {
+                    if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+                    saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: fallback)
+                }
+            }
+        }
+        if (now != null) return now
+        var job = queued ?: throw IOException(UNREADABLE_ANSWER)
+        onQueued()
+        var waited = 0L
+        while (true) {
+            when (job.status) {
+                "ready" -> {
+                    val link = job.url ?: throw IOException(UNREADABLE_ANSWER)
+                    if (!onServer(link)) throw AiExportException(AiExportException.Reason.OffServer)
+                    val name = job.filename?.let(ExportNames::clean) ?: fallback
+                    return withContext(Dispatchers.IO) {
+                        // A signed link: it needs no token, and none is sent.
+                        http.newCall(Request.Builder().url(link).get().build()).execute().use { resp ->
+                            if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+                            saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: name)
+                        }
+                    }
+                }
+
+                "failed" -> throw AiExportException(AiExportException.Reason.Failed, job.error)
+            }
+            if (waited >= waitMs) throw AiExportException(AiExportException.Reason.TooSlow)
+            delay(pollMs)
+            waited += pollMs
+            job = call(request("ai-exports/${segment(job.id)}").get().build(), AiExportDto.serializer())!!
+        }
+    }
+
+    /** Writes [resp]'s body to [name] in [dir] through a `.part` file, so a cut download leaves no half file. */
+    private fun saveBody(resp: Response, dir: File, name: String): File {
+        dir.mkdirs()
+        val file = File(dir, name)
+        val part = File(dir, "$name.part")
+        try {
+            resp.body.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (file.exists()) file.delete()
+            if (!part.renameTo(file)) throw IOException("The export could not be saved on this phone.")
+        } catch (e: Exception) {
+            part.delete()
+            throw e
+        }
+        return file
     }
 
     /** `POST /api/sessions/{id}/shares`: the new link with its URL (shown once). */
@@ -913,13 +1072,28 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("clients").post(body).build(), ClientResponse.serializer())!!.data
     }
 
-    /** `PATCH /api/clients/{id}`: rename and/or move a project ([toTop] moves it to the top level). */
-    suspend fun updateProject(id: String, name: String? = null, parentId: String? = null, toTop: Boolean = false): ClientDto {
+    /** `PATCH /api/clients/{id}`: rename, move ([toTop] moves it to the top level) and/or pin a project. */
+    suspend fun updateProject(
+        id: String,
+        name: String? = null,
+        parentId: String? = null,
+        toTop: Boolean = false,
+        pinned: Boolean? = null
+    ): ClientDto {
         val body = buildJsonObject {
             name?.let { put("name", it) }
+            pinned?.let { put("pinned", it) }
             if (toTop) put("parent_id", kotlinx.serialization.json.JsonNull) else parentId?.let { put("parent_id", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
+    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+        val body = buildJsonObject {
+            put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+        }.toString().toRequestBody(jsonType)
+        return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
 
     /** `DELETE /api/clients/{id}`: its recordings go to No project, its subfolders up a level. */
@@ -1534,7 +1708,9 @@ object ExportNames {
                 part.startsWith("filename=") -> plain = part.removePrefix("filename=").trim('"')
             }
         }
-        val name = (extended ?: plain ?: return null).filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.')
-        return name.ifEmpty { null }
+        return clean(extended ?: plain ?: return null)
     }
+
+    /** [name] without what a file system refuses or a path could be made of; null when nothing is left. */
+    fun clean(name: String): String? = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.').ifEmpty { null }
 }

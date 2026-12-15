@@ -40,9 +40,14 @@ function secDeviceGuardedRoutes(): array
         'DELETE upgrade-requests/{id}/proofs/{proof}' => ['DELETE', '/api/upgrade-requests/'.Fx::MISSING_ID.'/proofs/'.Fx::MISSING_ID, 'sessions:write'],
         'POST upgrade-requests/{id}/paid' => ['POST', '/api/upgrade-requests/'.Fx::MISSING_ID.'/paid', 'sessions:write'],
         'POST upgrade-requests/{id}/cancel' => ['POST', '/api/upgrade-requests/'.Fx::MISSING_ID.'/cancel', 'sessions:write'],
+        // Since STO-D: storage add-ons, the packs and asking for one.
+        'GET v1/storage/addons' => ['GET', '/api/v1/storage/addons', 'library:read'],
+        'POST v1/storage/addon-requests' => ['POST', '/api/v1/storage/addon-requests', 'sessions:write'],
         'POST promo-codes/check' => ['POST', '/api/promo-codes/check', 'config:read'],
         'GET clients' => ['GET', '/api/clients', 'library:read'],
         'DELETE clients/{id}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID, 'sessions:write'],
+        'POST clients/{id}/archive' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/archive', 'sessions:write'],
+        'POST clients/{id}/unarchive' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/unarchive', 'sessions:write'],
         'GET clients/{id}/rules' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/rules', 'library:read'],
         'POST clients/{id}/rules' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/rules', 'sessions:write'],
         'DELETE clients/{id}/rules/{rule}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID.'/rules/1', 'sessions:write'],
@@ -102,6 +107,8 @@ function secDeviceGuardedRoutes(): array
         'GET transcripts/{id}/revisions' => ['GET', '/api/transcripts/'.Fx::MISSING_ID.'/revisions', 'library:read'],
         'GET search' => ['GET', '/api/search?q=invoice', 'library:read'],
         'GET transcripts/{id}/export' => ['GET', '/api/transcripts/'.Fx::MISSING_ID.'/export?format=txt', 'library:read'],
+        // Since 2.1 (AIX-01): a For AI export made on the queue.
+        'GET ai-exports/{id}' => ['GET', '/api/ai-exports/'.Fx::MISSING_ID, 'library:read'],
         'GET transcripts/{id}/views' => ['GET', '/api/transcripts/'.Fx::MISSING_ID.'/views', 'library:read'],
         'POST transcripts/{id}/views' => ['POST', '/api/transcripts/'.Fx::MISSING_ID.'/views', 'sessions:write'],
         'GET sessions/{id}/shares' => ['GET', '/api/sessions/'.Fx::MISSING_ID.'/shares', 'library:read'],
@@ -283,8 +290,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-p: the five saved view routes and the filter counts; 2.0.0-r: the badge, the Activity's groups and Retry all;
     // 2.0.0-t: Mark as unread (DELETE sessions/{id}/opened); 2.0.0-w: the five call rules routes; 2.0.0-x: three more;
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
-    // 2.0.0-ad: the refused live sessions.
-    expect($guarded)->toBe(194);
+    // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
+    // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one.
+    expect($guarded)->toBe(202);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

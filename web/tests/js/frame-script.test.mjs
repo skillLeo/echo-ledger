@@ -99,6 +99,20 @@ function page(width) {
         close() { this.isOpen = false; if (! this.isMobile) this.isOpenDesktop = false; },
         open() { this.isOpen = true; if (! this.isMobile) this.isOpenDesktop = true; },
     };
+    // Alpine's reactivity for what a frame watches in the store: a change queues its watchers, which run before the
+    // browser draws (Alpine flushes them in a microtask), as p.draw() does first.
+    const watchers = [];
+    const effects = [];
+    let mobile = false;
+    Object.defineProperty(sidebar, 'isMobile', {
+        enumerable: true,
+        get: () => mobile,
+        set: (value) => {
+            if (value === mobile) return;
+            mobile = value;
+            watchers.filter((w) => w.what === '$store.sidebar.isMobile').forEach((w) => effects.push(() => w.fn(value)));
+        },
+    });
     Object.assign(win, {
         innerWidth: width,
         matchMedia(query) {
@@ -137,14 +151,21 @@ function page(width) {
     p.frame = (config) => {
         const f = data.elV2Frame(config);
         f.$root = new FakeElement(p, 'frame');
-        f.$watch = () => {};
+        f.$watch = (what, fn) => watchers.push({ frame: f, what, fn });
         f.$nextTick = (fn) => ticks.push(fn);
+        // Alpine drops a component's watchers with it.
+        const destroy = f.destroy.bind(f);
+        f.destroy = () => {
+            destroy();
+            watchers.splice(0, watchers.length, ...watchers.filter((w) => w.frame !== f));
+        };
         f.init();
         return f;
     };
     // Alpine updates the page and the browser draws it: the frame inert while Filament's sidebar is the phone's drawer,
     // closed (filamentSidebar's isHidden), and focus in it falls to the body.
     p.draw = () => {
+        for (let round = 0; round < 10 && effects.length; round++) effects.splice(0).forEach((fn) => fn());
         const inert = sidebar.isMobile && ! sidebar.isOpen;
         p.inside?.forEach((el) => { el.inert = inert; });
         if (inert && p.inside?.includes(document.activeElement)) document.activeElement = document.body;
@@ -241,9 +262,11 @@ test('an open flyout stays open on livewire:navigated and across 1024 px, and cl
     p.settle();
     assert.equal(frame.flyout, 'projects', 'navigated closed the flyout');
     assert.equal(p.sidebar.isMobile, false);
-    // Narrower than 1024 px: Filament's sidebar is the phone's drawer for a moment (the frame inert, focus on the body).
+    // Narrower than 1024 px: Filament's sidebar says it is the phone's drawer, and the frame puts it back before the
+    // browser draws (never inert, focus stays).
     p.resize(1000);
-    assert.equal(p.document.activeElement, p.document.body, 'the page did not lose focus for a moment');
+    assert.equal(p.sidebar.isMobile, false, 'the rail was the phone\'s drawer (inert) for a moment');
+    assert.equal(p.document.activeElement, link, 'the page lost focus for a moment');
     p.settle();
     assert.equal(frame.mode, 'flyout');
     assert.equal(frame.flyout, 'projects', 'crossing 1024 px closed the flyout');
@@ -262,4 +285,48 @@ test('an open flyout stays open on livewire:navigated and across 1024 px, and cl
     assert.equal(frame.flyout, null);
     assert.equal(p.sidebar.isMobile, true);
     assert.equal(p.sidebar.isOpen, false);
+});
+
+test('outside the drawer, the sidebar Filament makes the phone\'s drawer at 1024 px is put back before the browser draws', () => {
+    for (const [from, pinned] of [[1100, false], [1100, true], [900, true]]) {
+        const p = page(from);
+        if (pinned) p.win.localStorage.setItem('el-nav:' + scope + ':pinned:small', '1');
+        const frame = p.frame(config());
+        const link = new FakeElement(p, 'rail link');
+        p.inside = [link, frame.$root];
+        p.navigated();
+        p.settle();
+        link.focus();
+        const open = p.sidebar.isOpen;
+        // Across 1024 px each way: no frame drawn as the phone's drawer in between, nothing left waiting on a timer.
+        for (const to of from >= 1024 ? [1000, 1100] : [1050, 900]) {
+            p.resize(to);
+            assert.equal(p.sidebar.isMobile, false, `${from} to ${to}, pinned ${pinned}: drawn as the phone's drawer`);
+            assert.equal(p.sidebar.isOpen, open, `${from} to ${to}, pinned ${pinned}: the panel changed`);
+            assert.equal(p.document.activeElement, link, `${from} to ${to}, pinned ${pinned}: focus fell to the body`);
+            assert.equal(p.timers.length, 0, `${from} to ${to}, pinned ${pinned}: the frame waits on a timer`);
+        }
+    }
+});
+
+test('a new way with a flyout open closes it as the toggle does: focus goes back to what opened it', () => {
+    const p = page(1100);
+    const frame = p.frame(config());
+    p.navigated();
+    p.settle();
+    const rail = new FakeElement(p, 'projects rail icon');
+    const link = new FakeElement(p, 'flyout link');
+    p.inside = [rail, link, frame.$root];
+    const how = [];
+    const close = frame.closeFlyout.bind(frame);
+    frame.closeFlyout = (way) => { how.push(way); close(way); };
+    frame.openFlyout('projects', rail);
+    p.settle();
+    link.focus();
+    p.resize(1250);
+    p.settle();
+    assert.equal(frame.mode, 'dock');
+    assert.equal(frame.flyout, null);
+    assert.deepEqual(how, ['toggle']);
+    assert.equal(p.document.activeElement, rail, 'focus stayed in the closed flyout');
 });

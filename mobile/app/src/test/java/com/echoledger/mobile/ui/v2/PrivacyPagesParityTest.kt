@@ -340,19 +340,17 @@ class PrivacyPagesParityTest : ScreenTest() {
                 }
             }
         }
-        press("Storage")
+        // UX-11, two levels: Storage is a section of Privacy & data's page.
+        press("Privacy & data")
         waitFor("Deleted recordings can be restored for 30 days.")
         compose.onNode(hasText("Recordings are deleted after 30 days unless kept.")).assertExists()
         vm.updateSettings { it.copy(trashKeepHours = 48) }
         waitFor("Deleted recordings can be restored for 48 hours.")
-        // Privacy & data's Export or delete my data opens Your data (v2, under Sign-in & security) with the export lit.
-        press("Back")
-        press("Privacy & data")
-        press("Export or delete my data")
+        // Your data is part of Privacy & data's page (as on the computer): Export my data and Delete my account, in place
+        // of today's button that opened another page.
         waitFor("Export my data")
-        assertTrue(compose.onAllNodes(hasText("classic account")).fetchSemanticsNodes().isEmpty())
-        val lit = androidx.compose.ui.test.SemanticsMatcher.expectValue(com.echoledger.mobile.ui.v2.settings.Highlighted, true)
-        compose.onNode(lit and androidx.compose.ui.test.hasAnyDescendant(hasText("Export my data")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("Delete my account…") and hasClickAction()).assertExists()
+        assertTrue(compose.onAllNodes(hasText("Export or delete my data")).fetchSemanticsNodes().isEmpty())
     }
 
     private fun waitFor(words: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty() }

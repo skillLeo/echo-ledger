@@ -43,6 +43,8 @@ use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\ShareBarsController;
 use App\Http\Controllers\Api\ShareCheckController;
 use App\Http\Controllers\Api\ShareController;
+use App\Http\Controllers\Api\StorageAddonController;
+use App\Http\Controllers\Api\StorageController;
 use App\Http\Controllers\Api\SttRefusalController;
 use App\Http\Controllers\Api\SttTokenController;
 use App\Http\Controllers\Api\SttWebhookController;
@@ -185,6 +187,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('views/{id}', [SavedViewController::class, 'destroy'])->name('api.views.destroy');
             Route::post('clients', [OrganiseController::class, 'storeClient'])->middleware($own)->name('api.clients.store');
             Route::patch('clients/{id}', [OrganiseController::class, 'updateClient'])->middleware($own)->name('api.clients.update');
+            // Since 2.0.0-ai (UX-09): archive a project with its subprojects, and bring it back.
+            Route::post('clients/{id}/archive', [OrganiseController::class, 'archiveClient'])->middleware($own)->name('api.clients.archive');
+            Route::post('clients/{id}/unarchive', [OrganiseController::class, 'unarchiveClient'])->middleware($own)->name('api.clients.unarchive');
             // Projects (v1.5): deleting one sends its recordings to the Inbox and its subfolders up a level.
             Route::delete('clients/{id}', [OrganiseController::class, 'destroyClient'])->middleware($own)->name('api.clients.destroy');
             // Filing rules (v1.5): title, app and contact rules that file a recording ending without a project.
@@ -213,6 +218,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('me/transcription-key', [EntitlementsController::class, 'deleteKey'])->name('api.me.transcription-key.delete');
             // Upgrade requests (v1.6): ask for a plan, one waiting at a time.
             Route::post('upgrade-requests', [UpgradeRequestController::class, 'store'])->middleware('throttle:upgrade-request')->name('api.upgrade-requests.store');
+            // Since STO-D: ask for a storage add-on, paid and decided as an upgrade request; one waiting at a time.
+            Route::post('v1/storage/addon-requests', [StorageAddonController::class, 'store'])->middleware('throttle:upgrade-request')->name('api.v1.storage.addon-requests.store');
             // Payment receipts (v1.7): send a receipt, take one back, say it is paid, or cancel; 20 an hour, 60 a day per person.
             Route::middleware('throttle:upgrade-payment')->group(function (): void {
                 Route::post('upgrade-requests/{id}/proofs', [UpgradeRequestController::class, 'storeProof'])->name('api.upgrade-requests.proofs.store');
@@ -256,6 +263,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('account', [AccountController::class, 'destroy'])->name('api.account.destroy');
             Route::post('sessions/{id}/restore', [BinController::class, 'restore'])->whereUlid('id')->middleware($own)->name('api.sessions.restore');
             Route::delete('bin/{id}', [BinController::class, 'destroy'])->middleware($own)->name('api.bin.destroy');
+            // Since 2.0.0-al (STO-B): Free up space, counted first (preview) then done; the person's own recordings only.
+            Route::post('v1/storage/free-up', [StorageController::class, 'freeUp'])->middleware([$own, 'throttle:60,1'])->name('api.storage.free-up');
+            Route::post('sessions/{id}/audio/restore', [StorageController::class, 'restoreAudio'])->whereUlid('id')->middleware($own)->name('api.sessions.audio.restore');
             Route::post('sessions/{id}/markers', [SessionController::class, 'storeMarker'])->whereUlid('id')->middleware($own)->name('api.sessions.markers.store');
             // Since 2.0.0-j throttled like "Transcribe": on an audio-only recording it starts the first transcript.
             Route::post('sessions/{id}/retranscribe', [SessionController::class, 'retranscribe'])->whereUlid('id')->middleware([$own, 'throttle:transcribe'])->name('api.sessions.retranscribe');
@@ -301,6 +311,10 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('sessions/transcribe-estimate', [TranscribeLaterController::class, 'estimate'])->name('api.sessions.transcribe.estimate');
             Route::get('bin', [BinController::class, 'index'])->name('api.bin');
             Route::get('storage', [BinController::class, 'storage'])->name('api.storage');
+            // Since 2.0.0-al (STO-B): the person's storage: used, total, breakdown, level and hours left.
+            Route::get('v1/storage', [StorageController::class, 'show'])->name('api.v1.storage');
+            // Since STO-D: the storage add-ons the person may buy, theirs, and their newest storage request.
+            Route::get('v1/storage/addons', [StorageAddonController::class, 'index'])->name('api.v1.storage.addons');
             Route::get('activity', [ActivityController::class, 'index'])->name('api.activity');
             Route::post('activity/read', [ActivityController::class, 'read'])->name('api.activity.read');
             // Since 2.0.0-r (BE-04): the one number on the Activity icon.
@@ -319,6 +333,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('transcripts/{id}', [LibraryController::class, 'transcript'])->name('api.transcripts.show');
             Route::get('transcripts/{id}/revisions', [TranscriptEditController::class, 'revisions'])->name('api.transcripts.revisions');
             Route::get('transcripts/{id}/export', [ExportController::class, 'show'])->name('api.transcripts.export');
+            // Since 2.1 (AIX-01): a For AI export of a large recording, made on the queue.
+            Route::get('ai-exports/{id}', [ExportController::class, 'aiExport'])->whereUlid('id')->name('api.ai-exports.show');
             Route::get('transcripts/{id}/views', [TranscriptViewsController::class, 'show'])->name('api.transcripts.views');
             Route::get('sessions/{id}/shares', [ShareController::class, 'index'])->whereUlid('id')->name('api.sessions.shares');
             Route::get('shares', [ShareController::class, 'all'])->name('api.shares');

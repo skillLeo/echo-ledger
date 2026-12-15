@@ -19,6 +19,11 @@ reconciler and the 30-day retention cleanup.
 - Recommended PHP limits: `post_max_size >= 8M` (chunks are ≤ 5 MiB raw bodies), `upload_max_filesize >= 4M`
   (since v1.5 a screen moment is a multipart upload of up to 3 MB), `memory_limit >= 256M` (playback decrypts in
   memory; a large screen is decoded by GD for its thumbnail), `max_execution_time >= 60` for web requests.
+- Since 2.1 (AIX-01) the For AI PDF is made with mPDF (`mpdf/mpdf`, GPL-2.0, server only, never in the apps; it
+  brings `setasign/fpdi`, `mpdf/psr-log-aware-trait` and `mpdf/psr-http-message-shim`, and `myclabs/deep-copy` is now
+  needed outside dev): upload the new `vendor/` once. It writes its font cache to `storage/framework/cache/mpdf`, and
+  a large recording's export is made by its own queue worker (`ai-exports`, below), which may use up to 1 GB while it
+  writes the PDF.
 
 ## First deploy
 1. Upload the `web/` folder above `public_html` and point the domain's document root at `web/public`.
@@ -55,6 +60,20 @@ reconciler and the 30-day retention cleanup.
 9. `php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan filament:optimize`
 10. In **Admin → API Credentials** paste the AssemblyAI API key and press **Generate** for the webhook secret.
    In **Admin → Settings** pick providers per use-case and add the certificate pins (see below).
+
+## Imported files' names (contract 2.0.0-ah, LIST-07)
+- **Migration `2027_01_08_000001_add_file_name_to_capture_sessions`:** recordings get `file_name` (null for every one). For imports from before it, the
+  migration keeps the name where that is safe (nobody renamed the recording, the server did not title it, and its title
+  is still the file's name: a request link's own record of the name, or a phone's, recorder's or meeting app's naming
+  pattern); it changes no title. How many it kept is in the log ("LIST-07: kept the file name of earlier imports"). If
+  that part fails, the migration still finishes: the log says so ("…were not kept") and those imports keep their titles.
+- **After** the migration, give those imports their automatic titles (their transcripts are done, so nothing else will):
+  1. `php artisan echoledger:backfill-titles --dry-run` lists what would change; check that only file-name titles
+     ("WhatsApp Video 2026-12-02 at 12.07.41 (1)", "VID_20261102_123456") are in it.
+  2. `php artisan echoledger:backfill-titles` changes them and prints the log's name (undo: `--undo=<log name>`, as in
+     "Automatic titles for older recordings" under Updating).
+- **Rollback** (`migrate:rollback --step=1`) drops the column: the kept file names go; titles stay as they are then.
+- **Check after:** `GET /api/library?limit=5` with a device token carries `file_name` (null except for imports).
 
 ## Row indicators (contract 2.0.0-i)
 - **Migration `2026_12_21_000001`:** recordings get `important` (false for every one, with an index next to
@@ -94,6 +113,11 @@ The scheduler (`routes/console.php`) runs:
   --stop-when-empty --max-time=55 --tries=1 --timeout=420` every minute (`withoutOverlapping(10)`). Its connection
   (`config/queue.php` `assist-reports`) uses the same driver as `QUEUE_CONNECTION` with `retry_after` 480, longer than
   a report can take, so one is never made twice.
+- since 2.1 (AIX-01), For AI exports of large recordings on their own queue, so a long PDF never holds up
+  transcription: `queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900`
+  every minute (`withoutOverlapping(20)`). Its connection (`config/queue.php` `ai-exports`) uses the same driver as
+  `QUEUE_CONNECTION` with `retry_after` 960, longer than an export can take, so one is never made twice. Nothing else
+  to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md).
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
 - since B4, `assist:relay-check` every 5 minutes (`withoutOverlapping(5)`): one health check of the Live Assist relay
   (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Live Assist; nothing when no relay is set

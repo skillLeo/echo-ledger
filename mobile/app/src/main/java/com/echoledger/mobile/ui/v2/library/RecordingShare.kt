@@ -276,7 +276,11 @@ fun copiedWords(kind: CopyKind): String = stringResource(
 fun RecordingShareSheet(
     vm: MainViewModel,
     item: LibraryItem,
-    shareText: () -> String,
+    /**
+     * The transcript as text for Share transcript; it may be read from the server first (the Library's ⋮). Null: it
+     * could not be read, and nothing is shared (the sheet stays and says so).
+     */
+    shareText: suspend () -> String?,
     transcriptId: String?,
     hasAudio: Boolean,
     view: String?,
@@ -295,8 +299,6 @@ fun RecordingShareSheet(
         return
     }
     val target = remember { WhatsAppShare.target(WhatsAppShare.installed(context)) }
-    val savingVoice = stringResource(R.string.v2_rec_wa_saving)
-    val loading = EchoV2.strings.loading
     val say: (String) -> Unit = vm::showMessage
 
     // The WhatsApp choice being prepared: the sheet stays (its scope with it) until the message is handed over; closed
@@ -318,49 +320,113 @@ fun RecordingShareSheet(
         }
     }
     fun idle(action: () -> Unit): () -> Unit = { if (working == null) action() else waitNote() }
-    val free = working == null
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_share)) {
-        Column(Modifier.fillMaxWidth()) {
-            MenuRow(
-                EchoIcons.Share,
-                stringResource(R.string.v2_rec_share_text),
-                idle {
-                    onDismiss()
-                    shareTranscript(context, item.title.orEmpty(), shareText())
-                },
-                enabled = free
-            )
-            MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_share_link), idle { linkSheet = true }, enabled = free)
-            MenuRow(RecordingIcons.Send, stringResource(R.string.v2_rec_send), idle { sendSheet = true }, enabled = free)
-            if (transcriptId != null) {
-                EchoSectionHeader(
-                    stringResource(if (target == WhatsAppShare.BUSINESS) R.string.v2_rec_whatsapp_business else R.string.v2_rec_whatsapp)
-                )
-                suspend fun transcriptText(): String? = vm.export(transcriptId, "txt", view)?.readText()
-                MenuRow(EchoIcons.WhatsApp, stringResource(R.string.v2_rec_wa_text), {
-                    run("text") { transcriptText()?.let { WhatsAppShare.send(context, WhatsAppShare.textIntent(it, target), say) } }
-                }, busy = loading.takeIf { working == "text" }, enabled = free)
-                if (hasAudio) {
-                    MenuRow(EchoIcons.VoiceNote, stringResource(R.string.v2_rec_wa_voice), {
-                        run("voice") {
-                            val text = transcriptText() ?: return@run
-                            WhatsAppShare.sendTextAndVoice(
-                                context,
-                                text,
-                                target,
-                                save = { dir -> vm.downloadAudio(item.id, "EchoLedger recording", dir) },
-                                say = say
-                            )
+        suspend fun transcriptText(): String? = transcriptId?.let { vm.export(it, "txt", view)?.readText() }
+        ShareLines(
+            whatsApp = transcriptId != null,
+            business = target == WhatsAppShare.BUSINESS,
+            hasAudio = hasAudio,
+            working = working,
+            lines = ShareLineActions(
+                text = idle {
+                    // The sheet stays while the text is read (its scope with it), then hands it over; a text that could
+                    // not be read is said, and nothing is shared.
+                    working = "share"
+                    scope.launch {
+                        val text = shareText()
+                        working = null
+                        if (text == null) {
+                            say(context.getString(R.string.v2_rec_share_text_failed))
+                            return@launch
                         }
-                    }, busy = savingVoice.takeIf { working == "voice" }, enabled = free)
-                }
-                MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_wa_link), {
+                        onDismiss()
+                        shareTranscript(context, item.title.orEmpty(), text)
+                    }
+                },
+                link = idle { linkSheet = true },
+                send = idle { sendSheet = true },
+                whatsAppText = {
+                    run("text") { transcriptText()?.let { WhatsAppShare.send(context, WhatsAppShare.textIntent(it, target), say) } }
+                },
+                whatsAppVoice = {
+                    run("voice") {
+                        val text = transcriptText() ?: return@run
+                        WhatsAppShare.sendTextAndVoice(
+                            context,
+                            text,
+                            target,
+                            save = { dir -> vm.downloadAudio(item.id, "EchoLedger recording", dir) },
+                            say = say
+                        )
+                    }
+                },
+                whatsAppLink = {
                     run("link") {
                         val link = vm.createShare(item.id, 7L * 24 * 3600, null, includeAudio = hasAudio)?.url ?: return@run
                         WhatsAppShare.send(context, WhatsAppShare.textIntent(link, target), say)
                     }
-                }, busy = loading.takeIf { working == "link" }, enabled = free)
+                }
+            )
+        )
+    }
+}
+
+/** What the share sheet's lines do ([RecordingShareSheet] has the work; [ShareLines] the lines). */
+internal class ShareLineActions(
+    val text: () -> Unit,
+    val link: () -> Unit,
+    val send: () -> Unit,
+    val whatsAppText: () -> Unit,
+    val whatsAppVoice: () -> Unit,
+    val whatsAppLink: () -> Unit
+)
+
+/**
+ * The share sheet's lines, the phone's own (none is a command of actions.json): Share the transcript, Share link (who may
+ * open it, unlike the desktop's Copy link), Send to a teammate (the website's words), and under WhatsApp (or WhatsApp
+ * Business, [business]; once the transcript is ready, [whatsApp]) Text only, Text and voice ([hasAudio]) and a Link. While one is at work
+ * ([working]: "share", "text", "voice" or "link") it says so and the others wait.
+ */
+@Composable
+internal fun ShareLines(whatsApp: Boolean, business: Boolean, hasAudio: Boolean, working: String?, lines: ShareLineActions) {
+    val loading = EchoV2.strings.loading
+    val savingVoice = stringResource(R.string.v2_rec_wa_saving)
+    val free = working == null
+    Column(Modifier.fillMaxWidth()) {
+        MenuRow(
+            EchoIcons.Share,
+            stringResource(R.string.v2_rec_share_text),
+            lines.text,
+            busy = loading.takeIf { working == "share" },
+            enabled = free
+        )
+        MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_share_link), lines.link, enabled = free)
+        MenuRow(RecordingIcons.Send, stringResource(R.string.v2_rec_send), lines.send, enabled = free)
+        if (whatsApp) {
+            EchoSectionHeader(stringResource(if (business) R.string.v2_rec_whatsapp_business else R.string.v2_rec_whatsapp))
+            MenuRow(
+                EchoIcons.WhatsApp,
+                stringResource(R.string.v2_rec_wa_text),
+                lines.whatsAppText,
+                busy = loading.takeIf { working == "text" },
+                enabled = free
+            )
+            if (hasAudio) {
+                MenuRow(
+                    EchoIcons.VoiceNote,
+                    stringResource(R.string.v2_rec_wa_voice),
+                    lines.whatsAppVoice,
+                    busy = savingVoice.takeIf { working == "voice" },
+                    enabled = free
+                )
             }
+            MenuRow(
+                RecordingIcons.Link,
+                stringResource(R.string.v2_rec_wa_link),
+                lines.whatsAppLink,
+                busy = loading.takeIf { working == "link" },
+                enabled = free
+            )
         }
     }
 }
@@ -396,7 +462,14 @@ internal suspend fun copyForAi(vm: MainViewModel, context: Context, items: List<
 internal const val COPY_AT_ONCE = 4
 
 /** One recording's part of Copy for AI (header and lines, no note); null without a finished transcript. */
-private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings): String? {
+private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings): String? =
+    transcriptPart(vm, item, settings, CopyKind.ForAi)
+
+/**
+ * [item]'s finished transcript as [kind]'s text, in its default view (as Copy and Copy for AI give it); null when it has
+ * none or it could not be read.
+ */
+internal suspend fun transcriptPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings, kind: CopyKind): String? {
     run {
         val summary = item.transcript ?: return null
         val id = summary.finalTranscriptId?.takeIf { summary.finalStatus == "completed" } ?: return null
@@ -414,7 +487,7 @@ private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: App
         }
         val screens = if ((item.screenCount ?: 0) > 0) vm.screens(item.id) else emptyList()
         return RecordingCopy.text(
-            CopyKind.ForAi,
+            kind,
             item,
             transcript.segments,
             shown,

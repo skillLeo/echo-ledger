@@ -45,6 +45,18 @@ pub enum AskWhen {
     Start,
 }
 
+/// Which recordings keep screens while screen moments are on (SCR-01). Voice notes and dictation never do.
+/// `calls` (the default): a call (detected, or a meeting app on when the recording started or during it); a recording
+/// started by hand with no call on starts with screens off. `all_meetings`: every two-sided recording, also those
+/// started by hand. The pill turns them on or off for the recording it controls either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreensDuring {
+    #[default]
+    Calls,
+    AllMeetings,
+}
+
 /// "After each call" as Settings shows it: one choice of four. "Don't record calls" (`off`) is "Record calls
 /// automatically" turned off (`auto_mode`): nothing is recorded by itself, a call recorded by hand still is, and the
 /// choice made before (`after_call`) is kept for it and comes back when calls are recorded again.
@@ -350,8 +362,14 @@ pub struct Settings {
     pub pill_position: Option<PillPosition>,
     /// Where the pill was last left on each display, the newest first (the pill moved to a display goes back there).
     pub pill_displays: Vec<crate::overlay::geometry::DisplaySpot>,
-    /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre.
+    /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre. Used while no
+    /// pill is on the screen; with the pill, [`Self::assist_card_offset`].
     pub assist_card_position: Option<PillPosition>,
+    /// Where the person left the Live Assist card relative to the pill's window (its top-left from the pill's, logical
+    /// px; PILL-06, `overlay::stack`); none: in the pill's stack.
+    pub assist_card_offset: Option<PillPosition>,
+    /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
+    pub caption_offset: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
@@ -395,6 +413,12 @@ pub struct Settings {
     pub screen_target: String,
     /// Apps never captured, by process or app name; password managers by default.
     pub screen_excluded_apps: Vec<String>,
+    /// Meeting apps (a recording's source app: `zoom`, `google_meet`…) whose slides are not captured automatically
+    /// (the pill's "Capture slides automatically", MOM-01); only "Capture screen now" keeps a screen of them.
+    pub screen_auto_off: Vec<String>,
+    /// Which recordings start with screens on (SCR-01): calls only, unless the person chose every meeting. A file from
+    /// before it has none, so it reads as calls; a `screenMoments: false` there stays off.
+    pub screens_during: ScreensDuring,
 }
 
 impl Default for Settings {
@@ -443,6 +467,8 @@ impl Default for Settings {
             pill_position: None,
             pill_displays: Vec::new(),
             assist_card_position: None,
+            assist_card_offset: None,
+            caption_offset: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
             input_device: None,
@@ -465,6 +491,8 @@ impl Default for Settings {
             screen_moments: true,
             screen_target: crate::screens::privacy::MEETING_WINDOW.into(),
             screen_excluded_apps: crate::screens::privacy::DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect(),
+            screen_auto_off: Vec::new(),
+            screens_during: ScreensDuring::Calls,
         }
     }
 }

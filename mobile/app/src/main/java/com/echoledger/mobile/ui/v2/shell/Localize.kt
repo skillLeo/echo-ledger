@@ -38,6 +38,14 @@ object VmMessages {
         com.echoledger.mobile.core.Problems.OFFLINE to R.string.v2_vm_offline_check,
         com.echoledger.mobile.core.Problems.SERVER to R.string.v2_vm_server_problem,
         com.echoledger.mobile.core.Problems.CERTIFICATE to R.string.v2_vm_certificate,
+        // A project's change refused (UX-09, 2.0.0-ai): archived, a viewer's role, gone or someone else's.
+        com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED to R.string.v2_vm_project_archived,
+        com.echoledger.mobile.core.Problems.PROJECT_NOT_ALLOWED to R.string.v2_vm_project_not_allowed,
+        com.echoledger.mobile.core.Problems.PROJECT_NOT_FOUND to R.string.v2_vm_project_not_found,
+        "The project could not be archived." to R.string.v2_vm_project_not_archived,
+        "The project could not be unarchived." to R.string.v2_vm_project_not_unarchived,
+        "The project could not be pinned." to R.string.v2_vm_project_not_pinned,
+        "The project could not be unpinned." to R.string.v2_vm_project_not_unpinned,
         "The design could not be changed. Try again." to R.string.v2_vm_design_failed,
         "Could not sign in" to R.string.v2_vm_could_not_sign_in,
         "Could not start the capture helper through Shizuku." to R.string.v2_vm_shizuku_start_failed,
@@ -114,6 +122,7 @@ object VmMessages {
         "The notes could not be started." to R.string.v2_vm_ws_the_notes_could_not_be_started,
         "The project could not be deleted." to R.string.v2_vm_ws_the_project_could_not_be_deleted,
         "The project could not be moved." to R.string.v2_vm_ws_the_project_could_not_be_moved,
+        "The project could not be pinned." to R.string.v2_vm_ws_the_project_could_not_be_pinned,
         "The project could not be renamed." to R.string.v2_vm_ws_the_project_could_not_be_renamed,
         "The project's workspace could not be loaded." to R.string.v2_vm_ws_the_project_s_workspace_could_not_be_loa,
         "The report could not be sent." to R.string.v2_vm_ws_the_report_could_not_be_sent,
@@ -132,9 +141,10 @@ object VmMessages {
 
     /**
      * The view model's sentences with a value in them: the exact Kotlin template in MainViewModel.kt (the test finds
-     * each there), the pattern that reads it back, and the key that says it in the screen's language.
+     * each there), the pattern that reads it back, and the key that says it in the screen's language: a plurals
+     * resource when [plural], counted by the number the pattern found ("1 recording moved to trash").
      */
-    class Template(val source: String, val pattern: Regex, val key: Int, val sample: String? = null)
+    class Template(val source: String, val pattern: Regex, val key: Int, val sample: String? = null, val plural: Boolean = false)
 
     val templates = listOf(
         Template("Signed in to \${payload.url.removePrefix(\"https://\")}", Regex("""Signed in to (.+)"""), R.string.v2_vm_signed_in_to),
@@ -147,7 +157,7 @@ object VmMessages {
             R.string.v2_vm_project_deleted_moved,
             sample = "Project deleted · 3 recordings moved to No project"
         ),
-        Template("\$changed deleted", Regex("""(\d+) deleted"""), R.string.v2_vm_many_deleted),
+        Template("\$changed deleted", Regex("""(\d+) deleted"""), R.plurals.v2_vm_many_deleted, plural = true),
         Template("\$changed recordings updated", Regex("""(\d+) recordings updated"""), R.string.v2_vm_many_updated),
         Template("Added “\${term.trim()}” to the vocabulary", Regex("""Added “(.+)” to the vocabulary"""), R.string.v2_vm_term_added)
     )
@@ -162,7 +172,14 @@ object VmMessages {
         exact[english]?.let { return res.getString(it) }
         for (t in templates) {
             // The value sits between the sentence's own isolate marks: it can't close them early or leave one open.
-            t.pattern.matchEntire(english)?.let { m -> return res.getString(t.key, AccountFormat.balanced(m.groupValues[1])) }
+            t.pattern.matchEntire(english)?.let { m ->
+                val value = AccountFormat.balanced(m.groupValues[1])
+                return if (t.plural) {
+                    res.getQuantityString(t.key, m.groupValues[1].toIntOrNull() ?: 0, value)
+                } else {
+                    res.getString(t.key, value)
+                }
+            }
         }
         return english
     }

@@ -436,7 +436,7 @@ const pages = {
     // listTop: the guard of docs/PLAN_LIBRARY_FILTERS.md section 4 (below).
     // reach: every one of these is in the rail or can be scrolled to in the open place's panel, and focused from
     // either end, and is then seen, not covered (below).
-    'lf-window': { path: '/app/sessions', full: false, listTop: true, reach: ['[data-place]', '[data-new-view]', '[data-label]', '[data-new-label]', '[data-module=library]', '[data-module=projects]', '[data-module=live]', '[data-module=ask]', '[data-module=activity]', '[data-module=settings]', '[data-module=help]', '[data-module=setup]'] },
+    'lf-window': { path: '/app/sessions', full: false, listTop: true, reach: ['[data-place]', '[data-new-view]', '[data-label]', '[data-new-label]', '[data-module=library]', '[data-module=projects]', '[data-module=live]', '[data-module=ask]', '[data-module=activity]', '[data-module=settings]', '[data-module=help]'] },
     // The three levels (docs/PLAN_NAV_3_LEVELS.md): each place with its panel, the flyout, the filters beside or over
     // the list, Settings' inner list, and the browser checks of section 8 (navChecks, below).
     'nav-library': { path: '/app/sessions', full: false, listTop: true, checks: (page, width) => navChecks(page, width) },
@@ -444,9 +444,13 @@ const pages = {
     'nav-live': { path: '/app/live', full: false },
     'nav-ask': { path: '/app/ask', full: false },
     'nav-activity': { path: '/app/activity?show=needs_you', full: false },
-    'nav-settings': { path: '/app/settings/profile', full: false },
-    // Setup & health, the rail's own place (no panel): Devices and Get the apps as its tabs.
-    'nav-setup': { path: '/app/settings/devices', full: false },
+    // Settings with its panel: the rail without a Setup of its own, Settings' amber dot and Setup & health's row with its
+    // mark while something needs setting up (DES-07); the row can be reached in the panel.
+    'nav-settings': { path: '/app/settings/profile', full: false, reach: ['[data-module=settings]', '[data-settings-group=setup]'] },
+    // Setup & health, one of Settings' groups (DES-07): titled by the group, Devices and Get the apps its tabs, the setup
+    // steps still open under them while Settings has its dot.
+    'nav-setup': { path: '/app/settings/devices', full: false, reach: ['[data-settings-group=setup]'] },
+    'nav-setup-apps': { path: '/app/get-the-apps', full: false, reach: ['[data-settings-group=setup]'] },
     // Under the flyout width (1024): each place folded to the rail, and its panel open over the page from its icon.
     'nav-flyout': { path: '/app/sessions', full: false, click: '[data-rail="library"]' },
     'nav-projects-flyout': { path: '/app/clients', full: false, click: '[data-rail="projects"]' },
@@ -516,6 +520,10 @@ const pages = {
     'upgrade-pay': { path: async (page) => requestPath(page, '/pay') },
     'upgrade-receipt': { path: async (page) => requestPath(page, '/receipt') },
     'upgrade-status': { path: async (page) => requestPath(page, '') },
+    // STO-D: storage add-ons. Get more storage, and the account's storage request (pay, receipt, status) when it has one.
+    'storage-more': { path: '/app/settings/storage/more' },
+    'storage-addon-pay': { path: async (page) => storageRequestPath(page, '/pay') },
+    'storage-addon-status': { path: async (page) => storageRequestPath(page, '') },
     // The shell itself: the rail, Find a page, the palette, the + menu, the avatar menu, Help & shortcuts.
     'shell-rail': { path: '/app/sessions', run: "Alpine.store('sidebar').close()", after: "Alpine.store('sidebar').open()", full: false, wide: true },
     'shell-find': { path: '/app', run: "(() => { const f = document.querySelector('.el-sb-find-box input'); f.focus(); f.value = 'dev'; f.dispatchEvent(new Event('input', { bubbles: true })); })()", full: false, wide: true },
@@ -531,6 +539,7 @@ const pages = {
     'admin-customer': { path: async (page) => `/admin/customers/${await firstCustomer(page)}` },
     'admin-plans': { path: '/admin/plans' },
     'admin-upgrade-requests': { path: '/admin/upgrade-requests' },
+    'admin-storage-addons': { path: '/admin/storage-addons' },
     'admin-usage': { path: '/admin/server-usage' },
     'admin-sign-up': { path: '/admin/sign-up' },
     'admin-staff': { path: '/admin/staff' },
@@ -551,6 +560,17 @@ async function requestPath(page, tail) {
         const match = html.match(/\/app\/settings\/plan\/requests\/([0-9a-z]{26})/i);
         return match ? `/app/settings/plan/requests/${match[1]}${tail}` : '';
     }, [`${base}/app/settings/plan`, tail]);
+}
+
+// The address of the account's storage add-on request (from Settings › Storage), plus [$tail]; '' when it has none.
+async function storageRequestPath(page, tail) {
+    // A new context's page is still blank: open the site first, so the fetch is same-origin.
+    if (!page.url().startsWith(base)) await page.goto(`${base}/app/settings/storage`, { waitUntil: 'load' });
+    return page.evaluate(async ([url, tail]) => {
+        const html = await (await fetch(url)).text();
+        const match = html.match(/\/app\/settings\/plan\/requests\/([0-9a-z]{26})/i);
+        return match ? `/app/settings/plan/requests/${match[1]}${tail}` : '';
+    }, [`${base}/app/settings/storage`, tail]);
 }
 
 // The first Library row whose title matches (the demo data: php artisan db:seed --class=ConsoleTourSeeder).

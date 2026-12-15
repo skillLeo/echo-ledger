@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Upgrade;
 
-use App\Filament\Auth\EditProfile;
 use App\Filament\Support\UpgradeFlow;
 use App\Services\Entitlements\PaymentDetails;
 use App\Services\Entitlements\UpgradeRequests;
@@ -93,7 +92,7 @@ class PayForPlan extends RequestPage
             'stage' => UpgradeFlow::stage($request),
             'receiptUrl' => UpgradeFlow::receiptUrl($request),
             'statusUrl' => UpgradeFlow::statusUrl($request),
-            'backUrl' => EditProfile::settingsUrl('plan'),
+            'backUrl' => $this->backUrl(),
         ];
     }
 }

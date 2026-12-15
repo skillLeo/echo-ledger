@@ -24,6 +24,7 @@
             "title": "Retainer check-in",
             "title_auto": false,
             "title_source": "own",
+            "file_name": null,
             "caller": null,
             "started_at": "2026-11-22T10:15:00+00:00",
             "ended_at": "2026-11-22T10:15:19+00:00",
@@ -74,6 +75,7 @@
                 "state": "transcribed"
             },
             "processing_since": "2026-11-23T01:10:29+00:00",
+            "audio_deleted_at": null,
             "updated_at": "2026-11-23T01:10:29+00:00"
         }
     ],

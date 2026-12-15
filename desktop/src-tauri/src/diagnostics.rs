@@ -163,7 +163,7 @@ mod tests {
     }
 
     fn check(id: &'static str, label: &'static str, ok: bool, detail: Option<&str>, advisory: bool) -> ReadyCheck {
-        ReadyCheck { id, label, ok, detail: detail.map(str::to_string), fix: None, critical: false, advisory }
+        ReadyCheck { id, label, ok, detail: detail.map(str::to_string), sentence: None, fix: None, critical: false, advisory }
     }
 
     fn inputs() -> DiagnosticInputs {

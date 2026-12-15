@@ -16,7 +16,7 @@ import { LucideChevronLeftIcon, LucideChevronRightIcon, LucideSearchIcon, Lucide
 import { SavedIndicator } from "../../components/Page";
 import { ConfirmDialog, LinkRow, Section, Tag, highlightSetting, rowAttrs } from "./SettingsControls";
 import { CallSitesPage, CallsPage, CaptionStylePage, CaptionsPage, MicrophonePage, callAppsValue } from "./CaptureSettings";
-import { ExcludedAppsPage, ScreenMomentsPage } from "./ScreenSettings";
+import { ExcludedAppsPage, ScreenMomentsPage, screensRule } from "./ScreenSettings";
 import { HistoryPage, ReplacementsPage, SnippetsPage, VoicePage } from "./DictationSettings";
 import { DevicesPage, LockPage, NotificationsPage, SignInActivityPage, StoragePage, notificationsValue, storageValue } from "./SecuritySettings";
 import { ConsentPage, PrivacyPage, ProfilePage, SecurityPage, roleOf, useAccount, workspaceLine } from "./AccountSettings";
@@ -26,6 +26,7 @@ import { AccountHeader, StateRow, stateRow } from "./ProfileCard";
 import { MacCheckCard } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
+import { tc } from "../../i18n";
 
 /** Root rows that are a single setting but open a page of their own on the desktop (a select needs room). */
 const ROW_PAGES: ReadonlySet<string> = new Set(["transcription.language"]);
@@ -106,12 +107,13 @@ export function settingsPages(available: (entry: SettingEntry) => boolean): { id
     .map((e) => ({ id: `settings-${e.id}`, label: e.title, group: `Settings › ${e.root ?? ""}`.replace(/ › $/, ""), keywords: ["settings", ...(e.keywords ?? [])].join(" "), page: e.id }));
 }
 
-/** "Sign out of this computer?" and, when recordings wait, what happens to them. */
+/**
+ * "Sign out of this computer?" and, when recordings wait, what happens to them, in the window's language (English in
+ * classic; Urdu in the new look's Urdu, FIX-09).
+ */
 export function signOutBody(pending: number): string | null {
   if (pending <= 0) return null;
-  return pending === 1
-    ? "1 recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again."
-    : `${pending} recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.`;
+  return tc(":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.", pending);
 }
 
 /** The width of an element, followed as it changes (wide when it can't be measured). */
@@ -293,7 +295,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
       case "calls": return s ? callAppsValue(s) : "";
       case "mic": return s ? (s.inputDevice ? inputs.find((d) => d.id === s.inputDevice)?.name ?? "Chosen microphone" : "Automatic") : "";
       case "captions": return s ? (s.captionsOnRecord ? "On" : "Off") : "";
-      case "screen": return isLocked(e, "screen_moments") ? <Tag>{planName(lowestPlan(e, "screen_moments"))}</Tag> : s ? (s.screenMoments ? "On" : "Off") : "";
+      case "screen": return isLocked(e, "screen_moments") ? <Tag>{planName(lowestPlan(e, "screen_moments"))}</Tag> : s ? screensRule(s) : "";
       case "voice": return s?.shortcuts.dictation ? prettyShortcut(s.shortcuts.dictation, status.platform) : "";
       case "transcription.language": return s ? languageValue(s.transcriptionLanguage) : "";
       case "words": return s ? (s.clientId ? clients.find((c) => c.id === s.clientId)?.name ?? "A project" : "None") : "";

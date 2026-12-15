@@ -406,4 +406,10 @@ fn the_chip_marks_only_a_recording_it_started_and_a_crashed_one_the_person_start
     let start = &source[source.find("pub async fn start_call_recording_with(").unwrap()..];
     assert!(start[..start.find("\n}\n").unwrap()]
         .contains("if crate::call_guard::by_hand(RecordingMode::Call, source_app, auto) {\n        crate::recovery::mark_by_hand("));
+    // Record now's recording in the room is marked the same way where the microphone starts (REC-02); a voice note is not.
+    assert!(desktop_lib::call_guard::by_hand(RecordingMode::MicNote, desktop_lib::call_guard::IN_PERSON_SOURCE, false));
+    assert!(!desktop_lib::call_guard::by_hand(RecordingMode::MicNote, "voice_note", false));
+    let mic = &source[source.find("fn start_microphone_or_sound(").unwrap()..];
+    assert!(mic[..mic.find("\n}\n").unwrap()]
+        .contains("if crate::call_guard::by_hand(mode, source_app, false) {\n        crate::recovery::mark_by_hand("));
 }

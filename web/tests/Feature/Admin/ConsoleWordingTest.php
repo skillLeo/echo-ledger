@@ -145,6 +145,8 @@ describe('the word for a folder', function () {
             'app/Stt/TranscriptNormalizer.php' => ['Client'],
             'app/Services/Callers/CallerMatcher.php' => ['Client'],
             'app/Services/Accuracy/ReferenceText.php' => ['(?:speaker(?:[ _-]?[0-9a-z]{1,3})?|me|client)'],
+            // The stored speaker labels a Library row's snippet reads (LIST-07), the second channel's among them.
+            'app/Models/Transcript.php' => ['/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/'],
             'app/Filament/Admin/Pages/Settings.php' => ['Both (Me + Client)', 'Client only (half the streaming cost)'],
             'app/Services/SettingsSearch.php' => ['engine provider channels client only cost streaming'],
             // Live Assist's meeting types (v1.9): the clients people meet, as docs/API_ASSIST.md names them.

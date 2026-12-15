@@ -14,6 +14,8 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   "library_context.values_separator": ", ",
   // A filter section's dot while it is on (a filter applied, لگا ہے; ur.json's "On" is a switch's, آن).
   "library_context.filter_on": "on",
+  // Sort & display › Preview pane (UX-17): the pane is on the end side, so right to left it is on the left (بائیں).
+  "library_context.preview_right": "Right",
   // The word Upgrade inside a Plan & usage meter's line ("… of your minutes. Upgrade."): in Urdu the noun alone (اپ
   // گریڈ), the sentence says کریں after it; the button Upgrade is the verb (اپ گریڈ کریں).
   "plan_context.upgrade": "Upgrade",
@@ -42,8 +44,8 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   // The new design's Record command: the verb (ریکارڈ کریں), where the rail's Record is the place (ur.json's "Record",
   // ریکارڈ).
   "palette_context.record": "Record",
-  // D-261: the Record page's heading, Home in English, named in Urdu as the Record menu and the window's search name the
-  // page (ریکارڈ کا صفحہ); and its and Live's Record button, the verb (ریکارڈ کریں), where the rail's Record is the place.
+  // D-261: the Record page's heading, Home, named in Urdu as Record's menu and the window's search name the page (ہوم,
+  // REC-04: one name); and its and Live's Record button, the verb (ریکارڈ کریں), where the rail's Record is the place.
   "home_context.title": "Home",
   "home_context.record": "Record",
   // A project's page (D-261): a memory line's kind Change is a change that was made (تبدیلی), not the verb (ur.json's

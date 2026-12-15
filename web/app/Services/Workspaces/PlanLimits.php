@@ -17,6 +17,7 @@ use App\Models\WorkspaceInvitation;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAccount;
 use App\Services\Usage\UsagePeriod;
 use Illuminate\Support\Facades\DB;
 
@@ -35,7 +36,8 @@ final class PlanLimits
 {
     public const MINUTES_MESSAGE = 'Monthly limit reached — raise it in Settings';
 
-    public const STORAGE_MESSAGE = 'Storage limit reached — raise it in Settings';
+    /** Since STO-B the words of `507 storage_full`. */
+    public const STORAGE_MESSAGE = StorageAccount::FULL_MESSAGE;
 
     public const DEVICES_MESSAGE = 'Device limit reached — raise it in Settings';
 
@@ -123,11 +125,16 @@ final class PlanLimits
         }
     }
 
+    /**
+     * Since STO-B storage is the person's (App\Services\Storage\StorageAccount): `507 storage_full` when their account is
+     * full or [$incomingBytes] do not fit. The person is [$userId], else the workspace's owner (a request link's sender
+     * fills its owner's account).
+     */
     public function assertStorage(int $workspaceId, int $incomingBytes, ?int $userId = null): void
     {
-        $limit = $this->limit($workspaceId, 'storage_bytes', $userId);
-        if ($limit !== null && $this->storageUsed($workspaceId) + max(0, $incomingBytes) > $limit) {
-            throw new ApiError(403, 'storage_limit_reached', self::STORAGE_MESSAGE, ['limit' => 'storage_bytes']);
+        $userId ??= Entitlements::ownerOf($workspaceId);
+        if ($userId !== null) {
+            app(StorageAccount::class)->assertRoom($userId, $incomingBytes);
         }
     }
 

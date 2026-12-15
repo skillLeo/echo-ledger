@@ -22,6 +22,7 @@ import com.echoledger.mobile.ui.v2.components.RowAvatarLookKey
 import com.echoledger.mobile.ui.v2.components.contactAvatarIndex
 import com.echoledger.mobile.ui.v2.components.contactKey
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.TRANSCRIBING_RING_TAG
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -153,6 +154,42 @@ class LibraryRowsTest : ScreenTest() {
         assertEquals(1, all("Important, Clients, Home").size)
         listOf("Clients, Home", "Pinned", "3 screens").forEach { assertTrue(it, all(it).isEmpty()) }
         assertTrue(compose.onAllNodesWithText("42:10", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /**
+     * UX-16 part 2: a state on line 2 takes the snippet's place, beside it only the project; in the plan's words, as on
+     * the computer: grey "Audio only", never an "Untranscribed" chip.
+     */
+    @Test
+    fun aStateOnLineTwoTakesTheSnippetsPlaceWithOnlyTheProjectBesideIt() {
+        seed(
+            ServerFixtures.libraryItem("01JA", title = "Bilal Traders", finalStatus = null),
+            ServerFixtures.libraryItem("01JB", title = "Rehman Textiles", preview = "Sent the samples today")
+        )
+        val waiting = compose.onNode(row("Bilal Traders")).fetchSemanticsNode()
+        assertTrue(hasText("Audio only", substring = true).matches(waiting))
+        assertTrue(!hasText("Untranscribed", substring = true).matches(waiting))
+        assertTrue(hasText("Acme Holdings", substring = true).matches(waiting))
+        assertTrue("no snippet beside the state", !hasText("Thanks for calling", substring = true).matches(waiting))
+        // A transcribed row keeps its snippet.
+        val done = compose.onNode(row("Rehman Textiles")).fetchSemanticsNode()
+        assertTrue(hasText("Sent the samples today", substring = true).matches(done))
+        assertTrue(!hasText("Audio only", substring = true).matches(done))
+    }
+
+    /** UX-16 part 2, as on the computer: "Transcribing…" in grey after a small ring, never the teal "Transcribing" chip. */
+    @Test
+    fun aTranscribingRowSaysTranscribingAfterItsRingWithNoChip() {
+        seed(ServerFixtures.libraryItem("01JA", title = "Weekly sync", finalStatus = "processing"))
+        val bounds = compose.onNode(row("Weekly sync")).fetchSemanticsNode().boundsInRoot
+        val words = compose.onAllNodesWithText("Transcribing…", useUnmergedTree = true).fetchSemanticsNodes()
+            .single { it.boundsInRoot.center.y in bounds.top..bounds.bottom }
+        val ring = compose.onAllNodes(hasTestTag(TRANSCRIBING_RING_TAG), useUnmergedTree = true).fetchSemanticsNodes()
+            .single { it.boundsInRoot.center.y in bounds.top..bounds.bottom }
+        assertTrue("the ring comes first", ring.boundsInRoot.right <= words.boundsInRoot.left)
+        assertTrue("the ring is small", ring.boundsInRoot.width < words.boundsInRoot.height * 2)
+        // The chip's word had no "…": it is nowhere.
+        assertTrue(compose.onAllNodes(hasText("Transcribing"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
     /** Review of UX-16: away from the Pinned header (Group by None, App…), a pinned row carries its pin. */

@@ -36,6 +36,70 @@
         <p style="font-size:.85rem;opacity:.8;margin-top:.5rem">Their own features and limits: {{ $overrides }}</p>
     </x-filament::section>
 
+    {{-- Since STO-B: the person's storage, sizes and counts only. --}}
+    @php
+        $fmt = fn (int $b): string => \App\Support\Formats::bytes($b);
+        $at = app(\App\Services\Storage\StorageAlertSettings::class)->percents();
+        $levelNames = ['notice' => 'Notice ('.$at['notice'].'%)', 'warning' => 'Warning ('.$at['warning'].'%)', 'urgent' => 'Urgent ('.$at['urgent'].'%)', 'full' => 'Full'];
+        $barColor = match ($storage['level']) { 'full', 'urgent' => '#dc2626', 'warning' => '#d97706', 'notice' => '#2563eb', default => '#16a34a' };
+    @endphp
+    <x-filament::section heading="Storage" compact data-customer-storage>
+        <p style="font-size:.95rem;font-weight:600;font-variant-numeric:tabular-nums">
+            {{ $fmt($storage['used']) }} of {{ $storage['total'] === null ? 'Unlimited' : $fmt($storage['total']) }}
+            @if ($storage['percent'] !== null) · {{ rtrim(rtrim(number_format($storage['percent'], 1), '0'), '.') }}% @endif
+            · {{ $storage['level'] === null ? 'No alert' : $levelNames[$storage['level']] }}
+        </p>
+        @if ($storage['percent'] !== null)
+            <div style="height:.5rem;border-radius:999px;background:var(--gray-200);margin:.5rem 0;overflow:hidden" role="img" aria-label="{{ $storage['percent'] }}% used">
+                <div style="height:100%;width:{{ min(100, $storage['percent']) }}%;background:{{ $barColor }}"></div>
+            </div>
+        @endif
+        <table style="width:100%;font-size:.85rem;border-collapse:collapse;margin-top:.5rem">
+            <tbody>
+                <tr><td style="{{ $cell }}">Audio</td><td style="{{ $cell }}text-align:right;font-variant-numeric:tabular-nums">{{ $fmt($storage['parts']['audio']) }}</td></tr>
+                <tr><td style="{{ $cell }}">Screen moments</td><td style="{{ $cell }}text-align:right;font-variant-numeric:tabular-nums">{{ $fmt($storage['parts']['screens']) }}</td></tr>
+                <tr><td style="{{ $cell }}">Files</td><td style="{{ $cell }}text-align:right;font-variant-numeric:tabular-nums">{{ $fmt($storage['parts']['files']) }}</td></tr>
+                <tr><td style="{{ $cell }}">Trash</td><td style="{{ $cell }}text-align:right;font-variant-numeric:tabular-nums">{{ $fmt($storage['parts']['trash']) }}</td></tr>
+                <tr><td style="{{ $cell }}">Recordings</td><td style="{{ $cell }}text-align:right;font-variant-numeric:tabular-nums">{{ number_format($storage['recordings']) }}</td></tr>
+            </tbody>
+        </table>
+        <p style="font-size:.85rem;opacity:.8;margin-top:.5rem">
+            Plan {{ $storage['plan'] === null ? 'Unlimited' : $fmt($storage['plan']) }}{{ $storage['own'] ? ' (their own limit)' : '' }}
+            · bonus {{ $fmt($storage['bonus']) }} · add-ons {{ $fmt($storage['addons']) }}
+        </p>
+        @if ($storage['bonuses']->isNotEmpty())
+            <table style="width:100%;font-size:.85rem;border-collapse:collapse;margin-top:.5rem" data-storage-bonuses>
+                <thead><tr><th style="{{ $head }}">Bonus</th><th style="{{ $head }}">Until</th><th style="{{ $head }}">Reason</th><th style="{{ $head }}">By</th></tr></thead>
+                <tbody>
+                    @foreach ($storage['bonuses'] as $bonus)
+                        <tr>
+                            <td style="{{ $cell }}">{{ $fmt($bonus->bytes) }}</td>
+                            <td style="{{ $cell }}">{{ $bonus->expires_at?->format('M j, Y') ?? 'No end' }}{{ $bonus->expires_at?->isPast() ? ' (ended)' : '' }}</td>
+                            <td style="{{ $cell }}" dir="auto">{{ $bonus->reason }}</td>
+                            <td style="{{ $cell }}opacity:.7">{{ $bonus->grantedBy?->name ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+        {{-- Since STO-D: the storage add-ons they bought. --}}
+        @if ($storage['addonList']->isNotEmpty())
+            <table style="width:100%;font-size:.85rem;border-collapse:collapse;margin-top:.5rem" data-storage-addons>
+                <thead><tr><th style="{{ $head }}">Add-on</th><th style="{{ $head }}">From</th><th style="{{ $head }}">Until</th><th style="{{ $head }}">State</th></tr></thead>
+                <tbody>
+                    @foreach ($storage['addonList'] as $addon)
+                        <tr>
+                            <td style="{{ $cell }}">+{{ $fmt($addon->bytes) }}{{ $addon->pack ? ' · '.$addon->pack->name : '' }}</td>
+                            <td style="{{ $cell }}">{{ $addon->starts_at->format('M j, Y') }}</td>
+                            <td style="{{ $cell }}">{{ $addon->ends_at?->format('M j, Y') ?? 'No end' }}</td>
+                            <td style="{{ $cell }}">{{ $addon->isRunning() ? 'Running' : match ($addon->ended_reason) { 'refunded' => 'Refunded', 'ended' => 'Ended by staff', default => 'Ended' } }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    </x-filament::section>
+
     <x-filament::section heading="Devices" compact>
         @if ($devices->isEmpty())
             <p style="font-size:.85rem;opacity:.7">No devices.</p>

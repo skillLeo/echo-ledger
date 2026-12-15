@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Models\AiExport;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
+use App\Models\CaptureSession;
 use App\Models\LabelList;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
@@ -26,6 +28,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
@@ -107,6 +110,7 @@ const ISO_WEB_BYPASS = [
     'account.email.restore' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.email.restore.store' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.export.download' => 'signed, expiring link of one person\'s own data export',
+    'ai-exports.download' => 'signed, expiring link of one person\'s own For AI export (since 2.1)',
     'legal.terms' => 'public legal page: no workspace data',
     'sign-up' => 'a redirect to the sign-up or sign-in page, before any workspace',
     'legal.privacy' => 'public legal page: no workspace data',
@@ -194,9 +198,13 @@ function isoWorld(bool $sameWorkspace = false): array
     // Since 2.0.0-x: an offer Bob turned down, naming the same person.
     CallDeclinedOffer::query()->create(['user_id' => $bob->id, 'kind' => 'contact', 'number' => '+923009990001', 'name' => 'BOB-SECRET-CLIENT declined',
         'match_key' => '+923009990001', 'declined_at' => now()]);
+    // Since 2.1 (AIX-01): a For AI export of Bob's recording, made on the queue.
+    $aiExport = AiExport::query()->create(['user_id' => $bob->id, 'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id,
+        'transcript_id' => $transcript->id, 'format' => 'ai_zip', 'status' => 'ready', 'filename' => 'BOB-SECRET-TITLE (for AI).zip',
+        'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
@@ -268,6 +276,8 @@ function isoApiCases(array $b): array
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
+        'api.clients.archive' => ['POST', "/api/clients/{$b['client']->id}/archive", [], 404],
+        'api.clients.unarchive' => ['POST', "/api/clients/{$b['client']->id}/unarchive", [], 404],
         'api.clients.rules' => ['GET', "/api/clients/{$b['client']->id}/rules", [], 404],
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],
@@ -309,6 +319,8 @@ function isoApiCases(array $b): array
         'api.clients.send' => ['POST', "/api/clients/{$b['client']->id}/send", ['to' => [$b['bob']->email]], 404],
         // What was sent is the sender's own list: Bob's to someone is not Alice's to read or take back.
         'api.sent' => ['GET', "/api/sent?session_id={$s}", [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data') === []],
+        // Since 2.0.0-af: with neither, everything the caller sent in their workspace, and nothing Bob sent.
+        'api.sent.all' => ['GET', '/api/sent', [], 'list'],
         'api.sent.destroy' => ['DELETE', "/api/sent/{$b['sent']->id}", [], 404],
         // Shared with me is the person's own list: nothing of B was sent to A.
         'api.shared' => ['GET', '/api/shared-with-me', [], 'list'],
@@ -339,6 +351,15 @@ function isoApiCases(array $b): array
         'api.views.order' => ['PUT', '/api/views/order', ['ids' => [$b['bobView']['id']]], fn (TestResponse $r): bool => $r->status() === 422],
         'api.bin' => ['GET', '/api/bin', [], 'list'],
         'api.storage' => ['GET', '/api/storage', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings_count') === 1],
+        // Since STO-B: always the device's own person's storage, and freeing up only ever touches their own recordings.
+        'api.v1.storage' => ['GET', '/api/v1/storage', [], fn (TestResponse $r): bool => $r->status() === 200
+            && $r->json('data.used_bytes') === app(StorageMeter::class)->count($b['alice']->id)['total']],
+        'api.storage.free-up' => ['POST', '/api/v1/storage/free-up', ['preview' => false, 'old_audio_days' => 0, 'large_imports' => true, 'large_min_mb' => 1, 'empty_trash' => true,
+            'user_id' => $b['bob']->id, 'session_id' => $s], fn (TestResponse $r): bool => $r->status() === 200
+            && unscoped(fn (): bool => CaptureSession::query()->withTrashed()->whereKey($b['binned']->id)->exists()
+                && CaptureSession::query()->whereKey($s)->whereNull('audio_deleted_at')->exists())],
+        // Since STO-B: only the person's own audio comes back from Trash; anyone else's recording is not found.
+        'api.sessions.audio.restore' => ['POST', "/api/sessions/{$s}/audio/restore", [], 404],
         'api.activity' => ['GET', '/api/activity', [], 'list'],
         'api.activity.read' => ['POST', '/api/activity/read', [], 'list'],
         // Since 2.0.0-r: the badge counts the person's own only (tests/Feature/Api/BadgeTest.php).
@@ -373,6 +394,10 @@ function isoApiCases(array $b): array
         'api.transcripts.show' => ['GET', "/api/transcripts/{$t}", [], 404],
         'api.transcripts.revisions' => ['GET', "/api/transcripts/{$t}/revisions", [], 404],
         'api.transcripts.export' => ['GET', "/api/transcripts/{$t}/export?format=txt", [], 404],
+        // Since 2.1 (AIX-01): For AI, with screens, and a For AI export of Bob's made on the queue.
+        'api.transcripts.export.ai_zip' => ['GET', "/api/transcripts/{$t}/export?format=ai_zip", [], 404],
+        'api.transcripts.export.ai_pdf' => ['GET', "/api/transcripts/{$t}/export?format=ai_pdf", [], 404],
+        'api.ai-exports.show' => ['GET', "/api/ai-exports/{$b['aiExport']->id}", [], 404],
         'api.transcripts.views' => ['GET', "/api/transcripts/{$t}/views", [], 404],
         'api.transcripts.views.make' => ['POST', "/api/transcripts/{$t}/views", [], 404],
         'api.sessions.shares' => ['GET', "/api/sessions/{$s}/shares", [], 404],
@@ -423,6 +448,11 @@ function isoApiCases(array $b): array
         'api.upgrade-requests.proofs.destroy' => ['DELETE', "/api/upgrade-requests/{$b['upgrade']->id}/proofs/{$b['proof']->id}", [], 404],
         'api.upgrade-requests.paid' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/paid", ['payment_reference' => 'HIJACK'], 404],
         'api.upgrade-requests.cancel' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/cancel", [], 404],
+        // Since STO-D: the storage add-ons list shows A's own requests only (none), and asking never makes one for B.
+        'api.v1.storage.addons' => ['GET', '/api/v1/storage/addons', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data.request') === null],
+        'api.v1.storage.addon-requests.store' => ['POST', '/api/v1/storage/addon-requests', ['addon_id' => 999999, 'user_id' => $b['bob']->id],
+            fn (TestResponse $r): bool => in_array($r->status(), [403, 404], true)
+                && unscoped(fn (): bool => UpgradeRequest::query()->where('kind', UpgradeRequest::KIND_STORAGE)->doesntExist())],
         'api.account.destroy' => ['DELETE', '/api/account', [], fn (TestResponse $r): bool => $r->status() === 422 && $r->json('code') === 'validation_failed'],
         'api.account.export' => ['POST', '/api/account/export', [], fn (TestResponse $r): bool => $r->status() === 202],
         'api.account.export.show' => ['GET', '/api/account/export/'.ISO_MISSING_EXPORT, [], 404],

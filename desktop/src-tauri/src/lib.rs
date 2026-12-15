@@ -31,6 +31,7 @@ pub mod native_feel;
 pub mod native_menu;
 pub mod dock;
 pub mod taskbar;
+pub mod thumbs;
 pub mod my_account;
 pub mod net;
 pub mod notifications;
@@ -48,6 +49,7 @@ pub mod recovery;
 pub mod refusal;
 pub mod screens;
 pub mod secret_copy;
+pub mod sentence;
 pub mod settings;
 pub mod share_sheet;
 pub mod sharing;
@@ -103,6 +105,8 @@ pub struct AppState {
     pub dictation_text: Mutex<Vec<String>>,
     pub dictation: Mutex<Option<audio::MicStream>>,
     pub dictation_stop_requested: AtomicBool,
+    /// The dictation box's cancels, which a start or a finish still waiting checks (PILL-06).
+    pub dictation_cancels: dictation::Cancels,
     pub auto_started: AtomicBool,
     pub recording_started_at: Mutex<Option<Instant>>,
     pub library: tokio::sync::Mutex<LibraryCache>,
@@ -139,8 +143,9 @@ pub struct AppState {
     /// The call (its client_ref) whose captions start once the voice note it took over is kept; cleared when the
     /// person turns captions on or off meanwhile.
     pub captions_for_call: Mutex<Option<String>>,
-    /// A voice note a call took over, still being kept while the call records: Quit waits for it.
-    pub note_finishing: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// The voice notes calls took over that are still being kept (each one's client_ref, and its keeping once it runs),
+    /// registered when its capture is detached: Quit waits for them, and a new recording leaves their caption turns.
+    pub note_saves: Mutex<Vec<(String, Option<tauri::async_runtime::JoinHandle<()>>)>>,
     /// A test recording (B5) is running.
     pub capture_test: AtomicBool,
     /// App lock (B16): locked at start when the lock is on.
@@ -230,6 +235,7 @@ impl AppState {
             dictation_text: Mutex::new(Vec::new()),
             dictation: Mutex::new(None),
             dictation_stop_requested: AtomicBool::new(false),
+            dictation_cancels: dictation::Cancels::default(),
             auto_started: AtomicBool::new(false),
             recording_started_at: Mutex::new(None),
             library: tokio::sync::Mutex::new(library),
@@ -250,7 +256,7 @@ impl AppState {
             ticker_running: AtomicBool::new(false),
             recording_switch: AtomicBool::new(false),
             captions_for_call: Mutex::new(None),
-            note_finishing: Mutex::new(None),
+            note_saves: Mutex::new(Vec::new()),
             capture_test: AtomicBool::new(false),
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
@@ -593,6 +599,8 @@ pub fn run() {
             overlay::spawn_clickthrough_poll(handle.clone());
             // No pill is left from before with nothing recording.
             actions::close_orphan_pill(&handle);
+            // Nor a call's toast in the Action Centre that nothing answers now (Windows).
+            after_call_card::clear_left_over(&handle);
             let errors = shortcuts::register_all(&handle, &settings.shortcuts);
             *app.state::<AppState>().shortcut_errors.lock().unwrap() = errors;
             detect::spawn_auto_mode(handle.clone());
@@ -760,6 +768,7 @@ pub fn run() {
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
+            commands::dictation_cancel,
             commands::retry_captions,
             commands::mic_users,
             commands::mic_last_not_recorded,
@@ -784,6 +793,8 @@ pub fn run() {
             commands::assist_feedback,
             commands::assist_shown,
             commands::assist_card_hide,
+            commands::assist_card_show,
+            commands::assist_card_drag,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,
@@ -830,6 +841,7 @@ pub fn run() {
             commands::transcript_revisions,
             commands::speakers_rename,
             commands::export_transcript,
+            commands::export_for_ai,
             commands::lock_status,
             commands::lock_now,
             commands::lock_touch,
@@ -904,6 +916,7 @@ pub fn run() {
             commands::screens_status,
             commands::screens_pause,
             commands::screens_capture_now,
+            commands::screens_set_automatic,
             commands::screens_permission,
             commands::session_screens,
             commands::client_screens,
@@ -1048,8 +1061,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         #[cfg(not(windows))]
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
-        // The Live Assist card was dragged: its place is kept for the next session.
+        // The Live Assist card moved: a drag the person started on its bar is kept for the next session.
         WindowEvent::Moved(_) if window.label() == assist::live::WINDOW => assist::live::card_moved(window.app_handle()),
+        // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
+        WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         WindowEvent::Destroyed => {
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());

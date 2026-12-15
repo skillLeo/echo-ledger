@@ -5,7 +5,7 @@
 // the account's language (src/i18n); what goes to the clipboard for an assistant (Copy for AI's header) stays English,
 // as the web's.
 import { useEffect, useId, useRef, useState } from "react";
-import { api, errorMessage, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem, type ExportFormat, type MeetingPackFormat, type TranscribeEstimate, type TranscriptDetail, type TranscriptView, type WhatsAppVoiceOutcome } from "../../lib/ipc";
+import { api, errorMessage, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem, type ExportFormat, type AiExportFormat, type MeetingPackFormat, type TranscribeEstimate, type TranscriptDetail, type TranscriptView, type WhatsAppVoiceOutcome } from "../../lib/ipc";
 import { defaultViewOf, viewName } from "../../lib/progress";
 export { shownExportView } from "../../lib/progress";
 import { transcriptText, copiedTranscript, DEFAULT_UNSURE, formatDuration, formatTime, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
@@ -52,16 +52,53 @@ function packLabel(id: string): string {
   return t("Meeting pack (.zip)");
 }
 
-/** One recording's Export items: every format in the view on screen, then the meeting packs (given only for a recording with at least one screen). */
-export function recordingExportItems({ exportAs, packAs, view }: {
+/**
+ * Export ▸ For AI, with screens (since 2.1, AIX-01): the server's one package of the transcript and the screens, as a
+ * ZIP (agent tools read its files) or a PDF (chat apps read it with its pictures). Offered with or without screens.
+ */
+export const AI_EXPORT_FORMATS: readonly { format: AiExportFormat; readonly label: string }[] = [
+  { format: "ai_zip", get label() { return t("ZIP (.zip)"); } },
+  { format: "ai_pdf", get label() { return t("PDF (.pdf)"); } },
+];
+
+/**
+ * One recording's Export items: every format in the view on screen, then the meeting packs (given only for a
+ * recording with at least one screen), then For AI, with screens (when `aiAs` is given).
+ */
+export function recordingExportItems({ exportAs, packAs, aiAs, view }: {
   exportAs: (format: ExportFormat) => void;
   packAs?: (format: MeetingPackFormat, withAudio: boolean) => void;
+  aiAs?: (format: AiExportFormat) => void;
   view: string | null;
 }): MenuItem[] {
   return [
     ...EXPORT_FORMATS.map(({ format, label }) => ({ label, group: view ? t("As :view", { view }) : t("Transcript"), onPick: () => exportAs(format) })),
     ...(packAs ? PACKS.map(([id, format, withAudio]) => ({ label: packLabel(id), group: t("With the screens"), onPick: () => packAs(format, withAudio) })) : []),
+    ...(aiAs ? AI_EXPORT_FORMATS.map(({ format, label }) => ({ label, group: t("For AI, with screens"), onPick: () => aiAs(format) })) : []),
   ];
+}
+
+/**
+ * Saves a recording's export for AI where the person chooses: says it is being made (a long recording waits for the
+ * server's queue), then where it went; nothing on cancel.
+ */
+export async function exportForAi(transcriptId: string, format: AiExportFormat, say: Say): Promise<void> {
+  say(t("Preparing the export for AI…"));
+  try {
+    const path = await api.exportForAi(transcriptId, format);
+    if (path) say(t("Saved to :path", { path }));
+  } catch (e) {
+    // The app's own sentences (failed, too slow) in the app's language; the server's words as they come.
+    sayProblem(say, t(errorMessage(e)));
+  }
+}
+
+/**
+ * The transcript Export ▸ For AI, with screens exports (AIX-01): the recording's final transcript once it is finished,
+ * as on the console and the phone; never its live one. None: the entry is not offered.
+ */
+export function aiTranscriptOf(item: Pick<LibraryItem, "transcript">): string | null {
+  return item.transcript?.final_status === "completed" ? item.transcript.final_transcript_id ?? null : null;
 }
 
 /** Says something in the page's toast; `error`: a problem (a newer message waits for it instead of replacing it). */

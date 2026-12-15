@@ -301,11 +301,22 @@ export interface OfferedPlan {
 /** The Ready check (Phase 1C): one check per thing that can stop the next call from being recorded. */
 export type ReadyFixAction = "sign_in" | "allow_microphone" | "allow_system_audio" | "open_sound_settings" | "software_update"
   | "turn_on_auto_mode" | "turn_on_apps" | "restart_detection" | "open_shortcuts" | "open_share_privacy";
+/**
+ * A core line with values (a version, a level, an error, a list), said in the window's language (D-295): the English
+ * line with `:name` where each value goes; a list's items are said one by one. The line filled in, in English, is the
+ * check's `detail` (what Copy report copies).
+ */
+export interface CoreSentence {
+  line: string;
+  values: Record<string, string | string[]>;
+}
 export interface ReadyCheck {
   id: "account" | "microphone" | "microphone_permission" | "other_side" | "detection" | "shortcuts" | "overlay_protection";
   label: string;
   ok: boolean;
   detail: string | null;
+  /** The detail as a line with values; none for a fixed one. */
+  sentence?: CoreSentence;
   fix: { label: string; action: ReadyFixAction } | null;
   /** Shown with its state and fix, but never makes the computer "Not ready" (shortcuts, screen sharing; since v2.0). */
   advisory: boolean;
@@ -483,6 +494,8 @@ export interface Settings {
   pillPosition: PillPosition | null;
   pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
+  assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
+  captionOffset: PillPosition | null; // the same for the captions
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -506,10 +519,14 @@ export interface Settings {
   screenMoments: boolean;
   screenTarget: ScreenTarget;
   screenExcludedApps: string[];
+  screenAutoOff: string[];
+  screensDuring: ScreensDuring; // SCR-01: calls (the default), or every meeting, also one started by hand
 }
 
 /** What screen moments capture (since v1.5): the meeting app's window, or the whole screen it is on. */
 export type ScreenTarget = "meeting_window" | "whole_screen";
+/** Which recordings start with screens on (SCR-01): voice notes and dictation never keep any. */
+export type ScreensDuring = "calls" | "all_meetings";
 
 /** One notification of the activity centre (B18). */
 export interface ActivityItem {
@@ -698,6 +715,7 @@ export interface SettingsPatch {
   screenMoments?: boolean;
   screenTarget?: ScreenTarget;
   screenExcludedApps?: string[];
+  screensDuring?: ScreensDuring;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -776,6 +794,8 @@ export interface CheckItem {
   title: string;
   state: CheckState;
   detail: string;
+  /** The detail as a line with values; none for a fixed one. */
+  sentence?: CoreSentence;
   /** A button to the System Settings pane that fixes it, or, with `reopen`, Quit & reopen (Screen Recording allowed while
    * EchoLedger ran). */
   fix: { label: string; settings: SettingsPane; reopen?: boolean } | null;
@@ -1002,6 +1022,9 @@ export interface LibraryItem {
   /** Where `title` came from (since 2.0.0-k): a person's own rename, the person called ("Call with …"), the automatic
    * title, or the app's name for an untitled recording. Missing on older servers. */
   title_source?: "own" | "person" | "auto" | "app";
+  /** The name of the file an imported recording came from, for Details (since 2.0.0-ah); null when not imported, missing
+   * on older servers. The title is the automatic one. */
+  file_name?: string | null;
   /** Who the call was with, when known (since v1.2): a call app's window title, the phone's contacts… */
   caller?: { name?: string | null; number?: string | null; source?: string | null } | null;
   started_at?: string;
@@ -1638,6 +1661,8 @@ export interface RecordingState {
   bluetoothMic: boolean;
   /** Screen moments of the recording (v1.5); null while they are off for it. */
   screens: ScreensPill | null;
+  /** "Capture slides automatically" for this meeting's app (MOM-01): on unless turned off for that app. */
+  screensAuto?: boolean;
   /** What the system does not let this recording use (since v1.5). */
   missing?: MissingPermission[];
   /** One of its devices is gone, or changed a moment ago (since v1.5). */
@@ -1650,14 +1675,16 @@ export interface RecordingState {
   startBanner?: boolean;
   /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
   switching?: boolean;
+  /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
+  assistCardHidden?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }
 
 /** Why screen moments are paused (since v1.5): by the person, the recording paused, the meeting window minimised or
- * hidden, no meeting window, an excluded app showing, macOS permission missing, 120 this hour, the project being read,
- * or (since v2.0) the server keeping no more screens of this recording (`409 too_many_screens`). */
-export type ScreenHoldReason = "you" | "recording_paused" | "minimised" | "no_window" | "excluded_app" | "permission" | "hour_cap" | "starting" | "limit";
+ * hidden, no meeting window, an excluded app showing, macOS permission missing, or the project being read. No cap an
+ * hour, and the server's limit refuses one screen without pausing the rest (MOM-01b). */
+export type ScreenHoldReason = "you" | "recording_paused" | "minimised" | "no_window" | "excluded_app" | "permission" | "starting";
 
 /** The recording pill's Screens chip: on, or paused and why, and how many screens were kept. */
 export interface ScreensPill {
@@ -1756,6 +1783,8 @@ export interface ProjectScreensPage {
 
 /** Export → Meeting pack: the print page (Save as PDF in the browser) or a ZIP with the pictures. */
 export type MeetingPackFormat = "pdf" | "zip";
+/** Export ▸ For AI, with screens (since 2.1, AIX-01): a ZIP for agent tools, a PDF for chat apps. */
+export type AiExportFormat = "ai_zip" | "ai_pdf";
 
 /** "Transcribing…", "Saved as audio · Transcribe", "Deleted", each with Undo; `until` is when it goes and the choice is
  * applied. `offerAlways`: "Always do this?" [Yes] sets After each call to it (offered once). */
@@ -2456,6 +2485,10 @@ export const api = {
   assistShown: (suggestionId: string, renderMs: number) => invoke<void>("assist_shown", { suggestionId, renderMs }),
   /** Hides the card; the session goes on. */
   assistCardHide: () => invoke<void>("assist_card_hide"),
+  /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
+  assistCardShow: () => invoke<void>("assist_card_show"),
+  /** The pointer went down on the card's bar: the drag that follows is the person's, its place saved (PILL-06). */
+  assistCardDrag: () => invoke<void>("assist_card_drag"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */
@@ -2476,6 +2509,9 @@ export const api = {
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>
     invoke<string | null>("export_transcript", { id, format, timestamps, speakers, view }),
+  /** Export ▸ For AI, with screens (since 2.1): the server's package of the transcript and its screens, saved where the
+   *  person chooses (null when they cancel). A large recording is made on the server's queue first; the core waits. */
+  exportForAi: (id: string, format: AiExportFormat) => invoke<string | null>("export_for_ai", { id, format }),
   /** The recording's audio file, saved where the person chooses; null when they cancel. */
   saveAudio: (id: string) => invoke<string | null>("save_audio", { id }),
   /** Send to WhatsApp → Text and voice (v1.6): the audio saved in Downloads without a dialog; its path. */
@@ -2494,6 +2530,8 @@ export const api = {
   revokeShare: (id: string) => invoke<void>("share_revoke", { id }),
   addToVocabulary: (term: string, clientId: string | null) => invoke<{ keyterms: string[] }>("vocabulary_add", { term, clientId }),
   dictationHistory: () => invoke<DictationHistoryEntry[]>("dictation_history"),
+  /** The dictation box's × and Esc: the dictation ends without typing anything (or the refused box closes). */
+  dictationCancel: () => invoke<void>("dictation_cancel"),
   lockStatus: () => invoke<LockStatus>("lock_status"),
   lockNow: () => invoke<LockStatus>("lock_now"),
   lockTouch: () => invoke<void>("lock_touch"),
@@ -2547,6 +2585,8 @@ export const api = {
   screensPause: (paused: boolean) => invoke<RecordingState>("screens_pause", { paused }),
   /** "Capture screen now": the recording keeps the screen at its next sample; `recording:state` then has the count. */
   screensCaptureNow: () => invoke<RecordingState>("screens_capture_now"),
+  /** The pill's "Capture slides automatically" for the running meeting's app, remembered for its next calls. */
+  screensSetAutomatic: (on: boolean) => invoke<RecordingState>("screens_set_automatic", { on }),
   /** macOS: asks for Screen Recording, or opens System Settings once it was refused; true when allowed. */
   screensPermission: () => invoke<boolean>("screens_permission"),
   /** A recording's screens in time order; null on a server without screen moments. */

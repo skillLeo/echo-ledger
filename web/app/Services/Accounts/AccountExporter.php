@@ -169,8 +169,9 @@ final class AccountExporter
     {
         $folder = $this->uniqueName('recordings/'.$session->started_at->format('Y-m-d').' '.self::safe($session->displayTitle(), 60));
         $files = [];
-        foreach ($session->recordings()->get() as $recording) {
+        foreach ($session->audio_deleted_at !== null ? [] : $session->recordings()->get() as $recording) {
             /** @var Recording $recording */
+            // (Audio in Trash is not exported: it waits to be restored or erased.)
             if (! $recording->isReady() || $recording->stored_path === null || ! Storage::disk('recordings')->exists($recording->stored_path)) {
                 continue;
             }

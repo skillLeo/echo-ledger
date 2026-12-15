@@ -18,7 +18,9 @@ class SystemBarsThemeTest : AppTest() {
     /**
      * Whether the bars draw dark-on-light icons once the saved theme is applied. The theme arrives with the settings, a
      * moment after the window shows the phone's own (P-103): after the five idles the test always had, it waits for
-     * [expected] (up to 5 s, the looper idled each time) and returns what the bars show then, so a theme never applied fails.
+     * [expected] (up to 5 s) and returns what the bars show then, so a theme never applied fails. Each turn lets one frame
+     * pass on the looper's clock: settings read after the first frames are applied by a recomposition, which waits for the
+     * next frame, and a plain idle never moves the clock to it.
      */
     private fun barsAreLight(themeMode: String, expected: Boolean): Boolean {
         runBlocking { app.graph.settings.update { it.copy(themeMode = themeMode, onboardingDone = true) } }
@@ -30,10 +32,15 @@ class SystemBarsThemeTest : AppTest() {
         repeat(5) { shadowOf(activity.mainLooper).idle() }
         val until = System.nanoTime() + 5_000_000_000L
         while (true) {
-            shadowOf(activity.mainLooper).idle()
+            shadowOf(activity.mainLooper).idleFor(java.time.Duration.ofMillis(FRAME_MS))
             if (light() == expected || System.nanoTime() > until) return light()
             Thread.sleep(10)
         }
+    }
+
+    private companion object {
+        /** One frame at 60 Hz. */
+        const val FRAME_MS = 16L
     }
 
     @Test

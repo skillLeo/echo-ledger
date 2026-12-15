@@ -1,12 +1,21 @@
 //! One pill, one recording: the recording controls belong to the recording that runs now and to nothing else. They
 //! close when it ends (Stop, Stop and delete, Quit), when its writer stops by itself (the watchdog), and at start when
-//! nothing records; a call that starts during a voice note saves the note and carries on in the same pill. The
-//! decisions are pure and tested here; actions.rs and overlay/mod.rs act on them.
+//! nothing records; a call that starts during a voice note, or during Record now's recording in the room, saves it and
+//! carries on in the same pill. The decisions are pure and tested here; actions.rs and overlay/mod.rs act on them.
 
 use crate::audio::RecordingMode;
 
 /// What the pill says for a moment after the voice note it showed was saved for a call that started.
 pub const NOTE_SAVED: &str = "Voice note saved";
+
+/// The same for Record now's recording in the room (REC-02): a Recording, never a voice note.
+pub const RECORDING_SAVED: &str = "Recording saved";
+
+/// What the pill says once the recording a call took over was saved (pure), in English (`words::tr` says it in the
+/// window's language): a recording in the room is a Recording, anything else a voice note.
+pub fn saved_notice(mode: RecordingMode, source_app: &str) -> &'static str {
+    if crate::call_guard::recording_mode(mode, source_app).is_some() { RECORDING_SAVED } else { NOTE_SAVED }
+}
 
 /// How long "Recording stopped · saved 0:12" stays before the pill closes.
 pub const STOPPED_NOTICE_MS: u64 = 5_000;
@@ -19,7 +28,8 @@ pub const RECOVERED_NOTE: &str = "Recovered after a problem";
 pub enum CallStart {
     /// Nothing records: the call starts.
     Start,
-    /// A voice note records: it is saved first, then the call starts in the same pill.
+    /// A voice note, or Record now's recording in the room, records: it is saved first (kept as Stop keeps it), then the
+    /// call starts in the same pill.
     SaveNoteFirst,
     /// A call already records: nothing changes.
     AlreadyRecording,
@@ -70,6 +80,16 @@ mod tests {
     fn a_call_starting_during_a_voice_note_saves_the_note_first() {
         assert_eq!(call_start(Some(RecordingMode::MicNote)), CallStart::SaveNoteFirst, "a note into the microphone");
         assert_eq!(call_start(Some(RecordingMode::VoiceNote)), CallStart::SaveNoteFirst, "a note of this computer's sound");
+    }
+
+    #[test]
+    fn a_call_starting_during_a_recording_in_the_room_saves_it_first_and_names_it_a_recording() {
+        // Record now's recording in the room (REC-02) is handed over as a voice note is (one recording at a time): it
+        // is kept as Stop keeps it, the call starts in the same pill, which says it was a Recording, never a voice note.
+        assert_eq!(call_start(Some(RecordingMode::MicNote)), CallStart::SaveNoteFirst, "the microphone alone, handed over");
+        assert_eq!(saved_notice(RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE), "Recording saved");
+        assert_eq!(saved_notice(RecordingMode::MicNote, "voice_note"), "Voice note saved", "New voice note's");
+        assert_eq!(saved_notice(RecordingMode::VoiceNote, "voice_note"), "Voice note saved", "this computer's sound");
     }
 
     #[test]

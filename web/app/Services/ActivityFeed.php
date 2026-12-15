@@ -63,11 +63,22 @@ final class ActivityFeed
 
     /**
      * Since v1.6 also the person's upgrade request decided, the super admin's new request and unusual use; since v1.7
-     * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record.
+     * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record; since STO-D a
+     * storage add-on asked for, approved or declined.
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
-        self::SERVER_PROBLEM];
+        self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
+        'storage_addon_ending', 'storage_addon_ended'];
+
+    /**
+     * Since STO-B (docs/PLAN_STORAGE.md §3): the person's storage level (notice, warning, urgent, full) or a recording
+     * that could not be saved because it is full. One item per person (STORAGE_ALERT_KEY): each alert brings it back
+     * unread with the newest words, and it is resolved as soon as space is freed.
+     */
+    public const STORAGE_ALERT = 'storage_alert';
+
+    private const STORAGE_ALERT_KEY = 'storage_alert';
 
     /**
      * Since W-INC-1125 (contract 2.0.0-v): the server's PHP lacks what uploads need, for the super admins only. One open
@@ -272,6 +283,10 @@ final class ActivityFeed
      */
     public function planLimitChanged(int $workspaceId, string $limit): void
     {
+        // Since STO-B storage is the person's, told by StorageAlerts at its own levels and counts.
+        if ($limit === self::LIMIT_STORAGE) {
+            return;
+        }
         try {
             $limits = app(PlanLimits::class);
             $plan = $limits->plan($workspaceId);
@@ -583,6 +598,44 @@ final class ActivityFeed
         }
     }
 
+    /**
+     * The storage alert of [$level] for [$user] (STO-B): the item comes back unread at the top with these words and
+     * `repeat_count` one more (each one is a notification on the person's devices).
+     *
+     * @param  array{key: string, params: array<string, mixed>}  $title
+     * @param  array{key: string, params: array<string, mixed>}  $body
+     */
+    public function storageAlert(User $user, string $level, array $title, array $body, string $url): void
+    {
+        try {
+            $data = self::make($title, $body, self::STORAGE_ALERT, null, null, $url, ['level' => $level])
+                ->icon($level === 'notice' ? 'heroicon-o-circle-stack' : 'heroicon-o-exclamation-triangle')->toDatabase()->data;
+            $existing = $user->notifications()->where('dedupe_key', self::STORAGE_ALERT_KEY)->first();
+            if ($existing instanceof DatabaseNotification) {
+                $existing->forceFill(['data' => $data, 'read_at' => null, 'resolved_at' => null, 'repeat_count' => (int) $existing->getAttribute('repeat_count') + 1,
+                    'created_at' => now(), 'updated_at' => now()])->save();
+
+                return;
+            }
+            $user->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
+                'read_at' => null, 'dedupe_key' => self::STORAGE_ALERT_KEY, 'repeat_count' => 1]);
+        } catch (Throwable $e) {
+            self::reportSafely($e, 'A storage alert was not written');
+        }
+    }
+
+    /** Space was freed (STO-B): the storage item is read and resolved, so no device shows it any more. */
+    public function storageAlertResolved(int $userId): void
+    {
+        try {
+            DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $userId)
+                ->where('dedupe_key', self::STORAGE_ALERT_KEY)->whereNull('resolved_at')
+                ->update(['resolved_at' => now(), 'read_at' => DB::raw('COALESCE(read_at, CURRENT_TIMESTAMP)')]);
+        } catch (Throwable $e) {
+            self::reportSafely($e, 'A storage alert was not resolved');
+        }
+    }
+
     public static function kindOf(DatabaseNotification $n): ?string
     {
         $kind = $n->data['viewData']['kind'] ?? null;
@@ -701,6 +754,8 @@ final class ActivityFeed
             'resolved' => $n->getAttribute('resolved_at') !== null,
             // Since v1.8 a missed recording also says why, and which one (docs/API.md `POST /api/devices/missed-recordings`).
             ...($kind === 'missed_recording' ? ['reason' => $string('reason'), 'missed_recording_id' => $string('missed_recording_id')] : []),
+            // Since STO-B: which storage level the item is about (notice, warning, urgent, full, refused).
+            ...($kind === self::STORAGE_ALERT ? ['level' => $string('level')] : []),
         ];
     }
 

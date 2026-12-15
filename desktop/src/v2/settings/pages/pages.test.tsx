@@ -492,6 +492,18 @@ describe("Screen moments v2", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Never capture these apps" })).toBeInTheDocument();
   });
 
+  it("SCR-01: Keep screen moments says the rule in one plain line, and Screens on during chooses calls or every meeting", async () => {
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    await show("screen");
+    expect(screen.getByTestId("screens-rule")).toHaveTextContent("Screens: off, on during calls");
+    const during = screen.getByRole("combobox", { name: /^Screens on during/ });
+    expect(during).toHaveTextContent("Calls");
+    fireEvent.click(during);
+    fireEvent.click(screen.getByRole("option", { name: "Calls and meetings you start" }));
+    await act(flushAsync);
+    expect(patches().some((p) => p.screensDuring === "all_meetings")).toBe(true);
+  });
+
   it("UX-10: a one-line intro, each row its own line, and Learn more (closed) keeps what screen moments are and this platform's notes", async () => {
     resetEntitlementsForTests(sampleEntitlements("pro"));
     await show("screen");
@@ -586,6 +598,8 @@ describe("Appearance v2", () => {
     window.addEventListener("echoledger:preferences", followed);
     await show("appearance");
     const group = (name: string) => within(screen.getByRole("radiogroup", { name }));
+    // The account menu's order (DES-08): Light, Dark, System.
+    expect(group("Theme").getAllByRole("radio").map((r) => r.textContent)).toEqual(["Light", "Dark", "System"]);
     fireEvent.click(group("Theme").getByRole("radio", { name: "Dark" }));
     fireEvent.click(group("Sidebar style").getByRole("radio", { name: "Soft grey" }));
     fireEvent.click(group("Density").getByRole("radio", { name: "Compact" }));
@@ -1041,7 +1055,7 @@ describe("parity with today's Settings pages, in every state", () => {
   const SCREENS_OK: ScreensStatus = { supported: true, platform: "windows", borderless: false, permission: true, inPlan: true, onServer: true };
   const SCREEN_LINES = [
     screensBlocked({ ...SCREENS_OK, onServer: false })!, screensBlocked({ ...SCREENS_OK, inPlan: false })!, screensBlocked({ ...SCREENS_OK, supported: false })!,
-    setting("screen.enabled").description!,
+    setting("screen.enabled").description!, "Screens: off, on during calls", "Screens: off", "Screens: on during calls and meetings you start",
     TARGET_HINT.meeting_window, TARGET_HINT.whole_screen + WINDOWS_WHOLE_SCREEN, TARGET_HINT.whole_screen,
     "Windows 11 captures without the yellow border. If it still shows, allow borderless capture for EchoLedger in Windows Settings.",
     "Windows 10 draws a yellow border around the meeting window while screens are on. Windows 11 captures without it.",
@@ -1120,7 +1134,7 @@ describe("parity with today's Settings pages, in every state", () => {
         ...(screens.permission === false ? [{ name: "Allow Screen Recording, refused", today: press("Allow Screen Recording") }] : []),
         reset,
       ],
-      map: { "combobox: Capture": ["combobox", /^Capture/], "button: Never capture these apps0 apps": ["button", "Never capture these apps"],
+      map: { "combobox: Capture": ["combobox", /^Capture/], "combobox: Screens on during": ["combobox", /^Screens on during/], "button: Never capture these apps0 apps": ["button", "Never capture these apps"],
         "button: Never capture these apps3 apps": ["button", "Never capture these apps"], "button: Keep screen moments, in Pro": ["button", "Keep screen moments, in Pro"] },
       stalesOk: true, lines: SCREEN_LINES,
     })),

@@ -54,6 +54,8 @@ fn customised() -> Settings {
         pill_position: Some(PillPosition { x: -1_520, y: 64 }),
         pill_displays: vec![crate::overlay::geometry::DisplaySpot { display: [-1_920, 0, 1_920, 1_040], at: PillPosition { x: -1_520, y: 64 } }],
         assist_card_position: Some(PillPosition { x: 880, y: 40 }),
+        assist_card_offset: Some(PillPosition { x: -104, y: 92 }),
+        caption_offset: Some(PillPosition { x: 40, y: -160 }),
         ask_unknown_apps: true,
         site_rules: vec![crate::detect::sites::SiteRule {
             id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f".into(),
@@ -96,6 +98,8 @@ fn customised() -> Settings {
         screen_moments: false,
         screen_target: "whole_screen".into(),
         screen_excluded_apps: vec!["Signal.exe".into()],
+        screen_auto_off: vec!["zoom".into()],
+        screens_during: ScreensDuring::AllMeetings,
     }
 }
 // ---- Defaults --------------------------------------------------------------------------------------------------
@@ -153,6 +157,22 @@ fn screen_moments_settings_load_tolerantly() {
 }
 
 #[test]
+fn screens_are_on_during_calls_by_default_and_a_choice_the_person_made_stays() {
+    assert_eq!(Settings::default().screens_during, ScreensDuring::Calls, "off for a meeting started by hand, on during calls");
+    // A file from before SCR-01: the new default; screens turned off there stay off.
+    let before = Settings::from_value(json!({"screenMoments": true, "deviceId": "d1"}));
+    assert!(before.screen_moments);
+    assert_eq!(before.screens_during, ScreensDuring::Calls);
+    let off = Settings::from_value(json!({"screenMoments": false, "deviceId": "d1"}));
+    assert!(!off.screen_moments, "an explicit off is kept");
+    // Every meeting, once chosen, is kept; a value this version doesn't know keeps the default.
+    let every = Settings::from_value(json!({"screensDuring": "all_meetings"}));
+    assert_eq!(every.screens_during, ScreensDuring::AllMeetings);
+    assert_eq!(serde_json::to_value(&every).unwrap()["screensDuring"], "all_meetings");
+    assert_eq!(Settings::from_value(json!({"screensDuring": "sometimes"})).screens_during, ScreensDuring::Calls);
+}
+
+#[test]
 fn defaults_are_what_a_missing_or_empty_object_deserialises_to() {
     assert_eq!(
         serde_json::from_value::<Settings>(json!({})).unwrap(),
@@ -177,12 +197,14 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "appLock",
             "askUnknownApps",
             "askWhen",
+            "assistCardOffset",
             "assistCardPosition",
             "autoMode",
             "autoRecordApps",
             "autostart",
             "browserAutomation",
             "captionLines",
+            "captionOffset",
             "captionStyle",
             "captionsOnRecord",
             "cardHintSeen",
@@ -219,9 +241,11 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "quietFrom",
             "quietHours",
             "quietTo",
+            "screenAutoOff",
             "screenExcludedApps",
             "screenMoments",
             "screenTarget",
+            "screensDuring",
             "sendDiagnostics",
             "serverUrl",
             "shareNotice",
@@ -235,7 +259,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 63, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display and the shortcuts' version");
+    assert_eq!(keys.len(), 67, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), and which recordings keep screens (SCR-01)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -583,6 +607,15 @@ fn the_hide_all_shortcut_is_added_to_an_older_file() {
     assert_eq!(s.shortcuts.get(&Action::HideAll).map(String::as_str), Some("CommandOrControl+Alt+Shift+P"));
     let cleared = Settings::from_value(json!({"shortcuts": {"hide_all": ""}}));
     assert_eq!(cleared.shortcuts.get(&Action::HideAll).map(String::as_str), Some(""), "a cleared one stays cleared");
+}
+
+#[test]
+fn slides_are_captured_automatically_for_every_app_until_turned_off_for_one() {
+    assert!(Settings::default().screen_auto_off.is_empty());
+    let s = Settings::from_value(json!({"screenAutoOff": ["zoom"]}));
+    assert_eq!(s.screen_auto_off, ["zoom"]);
+    let wrong = Settings::from_value(json!({"screenAutoOff": "zoom"}));
+    assert!(wrong.screen_auto_off.is_empty(), "a value of the wrong type keeps the default");
 }
 
 #[test]

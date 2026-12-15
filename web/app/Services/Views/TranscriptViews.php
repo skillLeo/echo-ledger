@@ -268,11 +268,14 @@ final class TranscriptViews
      * Since 2.0.0-n (U19): a Library row's preview in the view the recording opens in (Roman Urdu for Urdu and mixed
      * calls) once that view is made, from what is stored (a row loads no lines): the view's lines in order, one a line,
      * at most [$length] characters. Null while the view is not made, was made before the last edit, or the recording
-     * opens in its original words; the row then shows the transcript's own words.
+     * opens in its original words; the row then shows the transcript's own words. LIST-07: each view line i starts
+     * with the speaker of the transcript's line i, by the same rule as Transcript::previewOf (nobody when one spoke,
+     * else the name where known, [$names] label => name, else the label).
      *
+     * @param  array<string, string>  $names
      * @return array{text: string, view: string}|null
      */
-    public static function rowPreview(?Transcript $transcript, int $length = 160): ?array
+    public static function rowPreview(?Transcript $transcript, int $length = 160, array $names = []): ?array
     {
         if ($transcript === null || $transcript->status !== TranscriptStatus::Completed) {
             return null;
@@ -293,7 +296,16 @@ final class TranscriptViews
         }
         $lines = $views[$default];
         ksort($lines, SORT_NUMERIC);
-        $text = trim(implode("\n", array_filter(array_map(fn ($l): string => is_string($l) ? trim($l) : '', $lines), fn (string $l): bool => $l !== '')));
+        // Who said each line, from the start of the transcript's own text (what a row loads of it).
+        $head = Transcript::speakerLines((string) $transcript->getAttribute('text'), $names);
+        $said = [];
+        foreach ($lines as $i => $line) {
+            $words = is_string($line) ? trim($line) : '';
+            if ($words !== '') {
+                $said[] = Transcript::spokenBy($head['lines'][(int) $i][0] ?? null, $words, $head['speakers'], $names);
+            }
+        }
+        $text = trim(implode("\n", $said));
 
         return $text === '' ? null : ['text' => mb_strimwidth($text, 0, $length, '…'), 'view' => $default];
     }

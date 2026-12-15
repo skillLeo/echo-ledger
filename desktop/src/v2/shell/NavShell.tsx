@@ -19,7 +19,7 @@ import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { t } from "../../i18n";
 import { RecordButton } from "./RecordButton";
 import { useRailKeys } from "./railKeys";
-import { available, matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
+import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
@@ -123,6 +123,8 @@ export type NavShellProps = {
   screensOn?: boolean;
   /** Capture the screen now (Record's menu, while `screensOn`). */
   onCapture?: () => void;
+  /** Capture screen now's keys as the person set them (Settings › Shortcuts, Tauri's form); "" when cleared. */
+  captureKeys?: string;
   /** Stop and delete the running recording, as the pill's menu does (Deleted · Undo). */
   onDiscard?: () => void;
   onUpload?: () => void;
@@ -154,7 +156,7 @@ export type NavShellProps = {
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
   useEffect(() => {
@@ -420,14 +422,14 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const mac = searchKeys?.startsWith("⌘") ?? false;
   // Record's menu (REC-01), every item an action of actions.json (UX-21). Not recording: Record now, New voice note,
   // Import audio files…, the Auto-record tick. While recording: Stop recording, Pause (or Resume) recording, Capture
-  // screen now (while the recording captures screens: actions.json's screensOn), Stop and delete, then Record now greyed
-  // and Import. Home is not in it (it records
-  // nothing): ⌘K and the title row's search have it.
+  // screen now (while the recording captures screens; greyed while paused, with the keys the person set), Stop and
+  // delete, then Record now greyed and Import. Home is not in it (it records nothing): ⌘K and the title row's search
+  // have it (Go to Home).
   const recordState = !stops ? "idle" : paused ? "paused" : "recording";
-  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn } };
+  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn, captureScreenShortcut: captureKeys } };
   const recordMenu = menuItems([
     ...(stops
-      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && available("live.captureScreen", recordCtx) ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
+      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && screensOn ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
         "-", "file.newRecording", ...(onUpload ? ["file.importAudio"] : [])]
       : [...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : [])]),
     "-", ...(callRecording ? ["live.autoRecord"] : []),
@@ -557,8 +559,10 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   );
   // The avatar's menu (DES-08): in a short window Help comes first in it; when not even More fits (UX-07), the
   // places before them, set apart by a hairline.
+  // Help only once: the account's own menu has it (UX-18).
+  const helpInAccount = (account ?? []).some((item) => item.action === "help.help");
   const rest: MenuItem[] = [
-    ...(short && onHelp ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : []),
+    ...(short && onHelp && !helpInAccount ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : []),
     ...(account ?? []),
   ];
   const accountItems: MenuItem[] = inAccount.length
@@ -603,15 +607,18 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           {railPlace("settings")}
           {me && account && (
             <div className="el-rail__me">
-              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start"
+              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start" up
                 header={(
                   <div className="el-account-head">
                     <Avatar initials={initials(me.name, me.email)} size="menu" color={me.color} seed={me.email} photo={me.photo} />
                     <div className="el-account-head__who">
                       {/* The spaces between the lines are for assistive tools (the menu's description); a column draws none. */}
-                      <span className="el-account-head__name" dir="auto">{me.name}</span>
-                      {me.name !== me.email && <>{" "}<span className="el-account-head__line" dir="auto">{me.email}</span></>}
-                      {(me.plan || me.usage) && <>{" "}<span className="el-account-head__line" dir="auto">{[me.plan, me.usage].filter(Boolean).join(" · ")}</span></>}
+                      {/* Each line at the menu's start in the window's direction; the name, the email and the plan's name (as
+                          written) isolated in it, so an Urdu line reads right to left around them. */}
+                      <span className="el-account-head__name"><bdi>{me.name}</bdi></span>
+                      {me.name !== me.email && <>{" "}<span className="el-account-head__line"><bdi dir="ltr">{me.email}</bdi></span></>}
+                      {(me.plan || me.usage) && <>{" "}<span className="el-account-head__line" data-testid="account-plan">
+                        {me.plan && <bdi>{me.plan}</bdi>}{me.plan && me.usage ? " · " : null}{me.usage}</span></>}
                     </div>
                   </div>
                 )}

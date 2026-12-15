@@ -370,6 +370,11 @@ pub struct ScreenUpload {
     pub height: u32,
     pub trigger: String,
     pub sha256: String,
+    /// The text read on the picture on this computer (since 2.0.0-ak, MOM-01c; `screens::ocr`); none sends none.
+    pub ocr_text: Option<String>,
+    /// The app and window it shows (since 2.1, AIX-01; `screens::about_screen`); none sends none.
+    pub app: Option<String>,
+    pub window_title: Option<String>,
 }
 
 /// Deserialises an optional value, turning a value of the wrong shape into `None` instead of failing the parent.
@@ -541,6 +546,25 @@ pub struct AccountExport {
     pub url: Option<String>,
     #[serde(default)]
     pub expires_at: Option<String>,
+}
+
+/// An export for AI the server makes on its queue (since 2.1, AIX-01): the `202` of
+/// `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf` and `GET /api/ai-exports/{id}`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AiExport {
+    pub id: String,
+    /// `making`, `ready` or `failed`.
+    pub status: String,
+    /// The signed link to the file (no token), once `ready`.
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    /// Why it failed, in the person's words.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

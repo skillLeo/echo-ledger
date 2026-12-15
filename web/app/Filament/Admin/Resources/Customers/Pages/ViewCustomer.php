@@ -18,13 +18,19 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Scopes\WorkspaceScope;
+use App\Models\StorageBonus;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Models\UserAddon;
 use App\Models\Workspace;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
+use App\Services\Storage\StorageAccount;
+use App\Services\Storage\StorageAddons;
+use App\Services\Storage\StorageAdmin;
+use App\Services\Storage\StorageMeter;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DateTimePicker;
@@ -110,6 +116,65 @@ class ViewCustomer extends ViewRecord
                     app(AuditLog::class)->record('entitlements_changed', $this->staff()->id, $user, 'Features and limits changed for '.Str::limit($user->email, 120, ''));
                     Notification::make()->title('Saved')->success()->send();
                 }),
+            // Since STO-B (docs/PLAN_STORAGE.md §6): the person's storage; sizes and counts only, never content.
+            ActionGroup::make([
+                Action::make('storageBonus')->label('Give bonus storage')->icon(Heroicon::OutlinedGift)
+                    ->authorize($manage)
+                    ->modalDescription('On top of their plan, until the date you pick (or for good). The reason is kept with it and in the activity log.')
+                    ->schema([
+                        TextInput::make('gb')->label('Storage (GB)')->numeric()->required()->minValue(0.1)->maxValue(100000)->step(0.5),
+                        DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),
+                        TextInput::make('reason')->label('Reason')->required()->maxLength(500),
+                    ])
+                    ->action(function (array $data): void {
+                        $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
+                        app(StorageAdmin::class)->giveBonus($this->customer(), (float) $data['gb'], $until, (string) $data['reason'], $this->staff());
+                        Notification::make()->title('Bonus storage given')->success()->send();
+                    }),
+                Action::make('storageLimit')->label('Change storage limit')->icon(Heroicon::OutlinedCircleStack)
+                    ->authorize($manage)
+                    ->modalDescription('For this person only, instead of their plan\'s storage. Lowering it below what they use deletes nothing: their account is full until they free up space.')
+                    ->fillForm(fn (): array => ['gb' => $this->storageLimitText()])
+                    ->schema([
+                        TextInput::make('gb')->label('Storage limit (GB)')->placeholder('The plan\'s')->maxLength(12)
+                            ->helperText('A number of GB, "none" for Unlimited, or empty for the plan\'s.')
+                            ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                                $value = trim((string) $value);
+                                if ($value !== '' && strtolower($value) !== 'none' && (! is_numeric($value) || (float) $value < 0 || (float) $value > 1000000)) {
+                                    $fail('Write a number of GB, "none" for Unlimited, or leave it empty.');
+                                }
+                            }),
+                    ])
+                    ->action(function (array $data): void {
+                        app(StorageAdmin::class)->setLimit($this->customer(), isset($data['gb']) ? (string) $data['gb'] : null, $this->staff());
+                        Notification::make()->title('Storage limit saved')->success()->send();
+                    }),
+                Action::make('storageReminder')->label('Send a storage reminder')->icon(Heroicon::OutlinedBellAlert)
+                    ->authorize($manage)
+                    ->requiresConfirmation()
+                    ->modalDescription('A notification on their devices and an email about how full their storage is, now.')
+                    ->action(function (): void {
+                        $sent = app(StorageAdmin::class)->sendReminder($this->customer(), $this->staff());
+                        Notification::make()->title($sent ? 'Reminder sent' : 'Their storage is not near full: nothing to remind')->{$sent ? 'success' : 'warning'}()->send();
+                    }),
+                // Since STO-D: a storage add-on ended now, as a refund or otherwise; nothing they stored is deleted.
+                Action::make('storageAddonEnd')->label('End a storage add-on')->icon(Heroicon::OutlinedReceiptRefund)
+                    ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
+                    ->visible(fn (): bool => UserAddon::query()->where('user_id', $this->customer()->id)->running()->exists())
+                    ->modalDescription('It stops counting at once. Nothing they stored is deleted: if they are over their storage, new recordings wait until they free up space.')
+                    ->schema([
+                        Select::make('addon')->label('Add-on')->required()->selectablePlaceholder(false)
+                            ->options(fn (): array => UserAddon::query()->where('user_id', $this->customer()->id)->running()->orderBy('ends_at')->get()
+                                ->mapWithKeys(fn (UserAddon $a): array => [$a->id => StorageAddons::label($a->bytes).($a->ends_at !== null ? ' until '.$a->ends_at->format('M j, Y') : '')])->all()),
+                        Select::make('reason')->label('Why')->required()->selectablePlaceholder(false)->default('refunded')
+                            ->options(['refunded' => 'Refunded', 'ended' => 'Ended for another reason']),
+                    ])
+                    ->action(function (array $data): void {
+                        $addon = UserAddon::query()->where('user_id', $this->customer()->id)->findOrFail((int) $data['addon']);
+                        app(StorageAddons::class)->end($addon, $this->staff(), (string) $data['reason']);
+                        Notification::make()->title('Storage add-on ended')->success()->send();
+                    }),
+            ])->label('Storage')->icon(Heroicon::OutlinedCircleStack)->button()->color('gray'),
             Action::make('addNote')->label('Add note')->icon(Heroicon::OutlinedChatBubbleBottomCenterText)->color('gray')
                 ->authorize($manage)
                 ->modalDescription('For staff only; the person never sees it.')
@@ -251,7 +316,44 @@ class ViewCustomer extends ViewRecord
                 ? CaptureSession::acrossPeople()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $user->id)->latest('started_at')->limit(30)->get()
                 : collect(),
             'canSupport' => StaffAccess::can('customers.support'),
+            'storage' => $this->storageData(),
         ];
+    }
+
+    /** @return array<string, mixed> Storage: used of total, by part, the level, the bonuses (sizes and counts only) */
+    private function storageData(): array
+    {
+        $user = $this->customer();
+        $account = app(StorageAccount::class);
+        $parts = app(StorageMeter::class)->count($user->id);
+        $total = $account->totalBytes($user->id);
+
+        return [
+            'used' => $parts['total'],
+            'total' => $total,
+            'percent' => StorageAccount::percent($parts['total'], $total),
+            'parts' => $parts,
+            'level' => $account->level($parts['total'], $total),
+            'plan' => $account->planBytes($user->id),
+            'bonus' => $account->bonusBytes($user->id),
+            'addons' => $account->addonBytes($user->id),
+            'recordings' => (int) DB::table('capture_sessions')->where('user_id', $user->id)->whereNull('deleted_at')->count(),
+            'bonuses' => StorageBonus::query()->with('grantedBy:id,name')->where('user_id', $user->id)->latest('id')->limit(20)->get(),
+            // Since STO-D: the storage add-ons they bought, newest first.
+            'addonList' => UserAddon::query()->with('pack:id,name')->where('user_id', $user->id)->latest('id')->limit(20)->get(),
+            'own' => array_key_exists('storage_bytes', app(Entitlements::class)->overrides($user->id)['limits']),
+        ];
+    }
+
+    /** The person's own storage limit as the form writes it: GB, "none", or empty for the plan's. */
+    private function storageLimitText(): ?string
+    {
+        $limits = app(Entitlements::class)->overrides($this->customer()->id)['limits'];
+        if (! array_key_exists('storage_bytes', $limits)) {
+            return null;
+        }
+
+        return $limits['storage_bytes'] === null ? 'none' : (string) round((int) $limits['storage_bytes'] / StorageAdmin::GB, 2);
     }
 
     private function customer(): User

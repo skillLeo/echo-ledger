@@ -82,7 +82,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     if (broughtBack && !confirmedOnServer(api, id)) return Result.retry()
                     // The server now holds the (encrypted) copy, so the phone's goes, in one step with the check that
                     // it was not discarded meanwhile; if it was, the server's copy goes too (the phone's with the Discard).
-                    if (graph.recordings.deleteIf(id) { it.state != Decisions.DISCARDING } == null) {
+                    if (graph.recordings.deleteIf(id, uploaded = true) { it.state != Decisions.DISCARDING } == null) {
                         discardedMeanwhile(id)
                         return Result.success()
                     }
@@ -90,6 +90,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     com.echoledger.mobile.calls.PhoneAppRecordings.uploaded(applicationContext, id)
                     // Sent from its after-call notification (v2.1): that notification will say "Transcript ready".
                     session?.let { com.echoledger.mobile.notify.AfterCallNotice.uploaded(applicationContext, id, it) }
+                    // Its screenshots, when the after-call notification's Add asked for them (MOM-03).
+                    session?.let { com.echoledger.mobile.calls.AddScreenshotsWorker.uploaded(applicationContext, id, it) }
                     runCatching { graph.library.refresh() }
                     WidgetStateStore.refresh(applicationContext)
                     // A kept call no longer waits on the server: Activity's number is read again (UX-08).

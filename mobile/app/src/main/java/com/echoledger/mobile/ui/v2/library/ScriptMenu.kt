@@ -36,6 +36,9 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 /** The scripts the menu lists after Original, in its order (the desktop's View › Transcript › Script: Urdu · Roman Urdu). */
 private val SCRIPTS = listOf(ShowAs.URDU, ShowAs.ROMAN, ShowAs.ENGLISH)
 
+/** The scripts actions.json has (View › Script); Original and English are the phone's own. */
+private val SCRIPT_ACTIONS = mapOf(ShowAs.URDU to PhoneAction.ScriptUrdu, ShowAs.ROMAN to PhoneAction.ScriptRomanUrdu)
+
 /** A script's name in the screen's language ("Urdu", "Roman Urdu"; اردو, رومن اردو). */
 @Composable
 fun scriptWords(view: ShowAs): String = if (view == ShowAs.URDU) stringResource(R.string.v2_rec_script_urdu) else viewWords(view)
@@ -68,14 +71,18 @@ fun ScriptMenu(available: List<String>, selected: ShowAs, views: TranscriptViews
                     Column {
                         options.forEach { option ->
                             val chosen = option == selected
+                            // A script actions.json has says that action's words; Original and English are the phone's own.
+                            val action = SCRIPT_ACTIONS[option]
+                            val words = action?.let { stringResource(it.label) } ?: scriptWords(option)
                             DropdownMenuItem(
-                                text = { Text(scriptWords(option), style = EchoV2.type.body, color = c.textPrimary) },
+                                text = { Text(words, style = EchoV2.type.body, color = c.textPrimary) },
                                 trailingIcon = if (chosen) ({ Icon(EchoIcons.Check, null, tint = c.accentText) }) else null,
                                 onClick = {
                                     open = false
                                     onPick(option)
                                 },
                                 modifier = Modifier.semantics { this.selected = chosen }
+                                    .then(action?.let { Modifier.actionId(it) } ?: Modifier)
                             )
                         }
                     }

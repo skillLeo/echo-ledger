@@ -90,6 +90,11 @@ pub trait Grab {
     fn target(&self) -> Target;
     /// The newest frame since the capture opened; `None` until the system delivered one.
     fn grab(&mut self) -> Result<Option<Frame>, String>;
+    /// A screen being kept, at the target's full pixel size, where [`Grab::grab`] samples it smaller (macOS); `None`:
+    /// the sample is already full size (Windows) and is kept as it is.
+    fn grab_full(&mut self) -> Result<Option<Frame>, String> {
+        Ok(None)
+    }
 }
 
 /// The system's screen capture. The capture thread reaches Windows.Graphics.Capture and ScreenCaptureKit only through
@@ -110,6 +115,11 @@ pub trait ScreenSystem: Send + Sync {
     fn find_target(&self, wanted: &Wanted<'_>) -> Result<Target, HoldReason>;
     /// Opens a capture of `target`.
     fn open(&self, target: Target) -> Result<Box<dyn Grab>, String>;
+    /// The title of `target` when it is the meeting window the capture picked last ([`chosen_title`]); none for a
+    /// whole screen.
+    fn window_title(&self, _target: Target) -> Option<String> {
+        None
+    }
 }
 
 /// The capture of this computer: Windows.Graphics.Capture on Windows, ScreenCaptureKit on macOS, none elsewhere.
@@ -161,6 +171,10 @@ impl ScreenSystem for Native {
             let _ = wanted;
             Err(HoldReason::NoWindow)
         }
+    }
+
+    fn window_title(&self, target: Target) -> Option<String> {
+        chosen_title(target)
     }
 
     fn open(&self, target: Target) -> Result<Box<dyn Grab>, String> {
@@ -228,6 +242,31 @@ pub fn displays_of(frame: Bounds, nearest: isize, monitors: &[(isize, Bounds)]) 
     let mut out = vec![nearest];
     out.extend(monitors.iter().filter(|(id, m)| *id != nearest && m.meets(&frame)).map(|(id, _)| *id));
     out
+}
+
+/// The meeting window [`choose_noting`] picked last on this computer, with its title (AIX-01: a kept screen says the
+/// window it shows). Never a whole screen, which may show any window.
+static CHOSEN: std::sync::Mutex<Option<(Target, String)>> = std::sync::Mutex::new(None);
+
+/// The title of `target` when it is a window of the meeting app in `snapshot` (pure); none for a whole screen or any
+/// other window.
+pub fn window_title_of(target: Target, snapshot: &Snapshot) -> Option<String> {
+    let Target::Window(id) = target else { return None };
+    snapshot.windows.iter().find(|w| w.id == id && w.meeting).map(|w| w.facts.title.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// [`choose`], remembering the picked meeting window's title for [`chosen_title`] (both backends choose with it).
+#[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+pub fn choose_noting(wanted: &Wanted<'_>, snapshot: &Snapshot) -> Result<Target, HoldReason> {
+    let chosen = choose(wanted, snapshot);
+    let noted = chosen.as_ref().ok().and_then(|&target| window_title_of(target, snapshot).map(|title| (target, title)));
+    *CHOSEN.lock().unwrap_or_else(|p| p.into_inner()) = noted;
+    chosen
+}
+
+/// The title of the meeting window last chosen, when that is `target`.
+pub fn chosen_title(target: Target) -> Option<String> {
+    CHOSEN.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(t, _)| *t == target).map(|(_, title)| title.clone())
 }
 
 /// The window or screen to capture, from what the system shows (pure; both backends decide with it). An excluded
@@ -467,5 +506,24 @@ mod tests {
         assert_eq!(choose(&wanted(WHOLE_SCREEN, Some(&meet), &excluded()), &desktop), Err(HoldReason::ExcludedApp));
         desktop.windows[2].displays = vec![2];
         assert_eq!(choose(&wanted(WHOLE_SCREEN, Some(&meet), &excluded()), &desktop), Ok(Target::Display(1)));
+    }
+
+    #[test]
+    fn a_screen_of_the_meeting_window_is_named_by_its_title_and_a_whole_screen_by_none() {
+        let zoom = tree(SourceApp::Zoom, "Zoom.exe", false);
+        let desktop = windows_desktop();
+        let target = choose_noting(&wanted(MEETING_WINDOW, Some(&zoom), &excluded()), &desktop).unwrap();
+        assert_eq!(window_title_of(target, &desktop).as_deref(), Some("Zoom Meeting"));
+        assert_eq!(chosen_title(target).as_deref(), Some("Zoom Meeting"));
+        // Another window, or the whole screen: no title (it may show anything, an excluded app's window too).
+        assert_eq!(window_title_of(Target::Window(200), &desktop), None, "Bitwarden is not the meeting's");
+        assert_eq!(window_title_of(Target::Display(1), &desktop), None);
+        let whole = choose_noting(&wanted(WHOLE_SCREEN, Some(&zoom), &excluded()), &desktop).unwrap();
+        assert_eq!(chosen_title(whole), None);
+        assert_eq!(chosen_title(target), None, "the last choice is the one remembered");
+        // A capture that holds remembers nothing.
+        let zoom_excluded = vec!["Zoom".to_string()];
+        assert!(choose_noting(&wanted(MEETING_WINDOW, Some(&zoom), &zoom_excluded), &desktop).is_err());
+        assert_eq!(chosen_title(target), None);
     }
 }

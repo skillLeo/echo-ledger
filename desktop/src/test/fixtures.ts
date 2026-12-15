@@ -140,6 +140,8 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     pillPosition: null,
     pillDisplays: [],
     assistCardPosition: null,
+    assistCardOffset: null,
+    captionOffset: null,
     browserAutomation: false,
     autoRecordApps: {},
     captionStyle: { size: "medium", width: "normal", opacity: 85, compact: false, autoHideSeconds: 0, meColor: null, clientColor: null },
@@ -163,6 +165,8 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     screenMoments: true,
     screenTarget: "meeting_window",
     screenExcludedApps: ["1Password", "Bitwarden", "KeePass"],
+    screenAutoOff: [],
+    screensDuring: "calls",
     ...overrides,
   };
 }

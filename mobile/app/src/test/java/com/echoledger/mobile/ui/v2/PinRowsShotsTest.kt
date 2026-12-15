@@ -8,7 +8,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -19,7 +23,9 @@ import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.ACTION_TAG
 import com.echoledger.mobile.ui.v2.library.ActionIconKey
+import com.echoledger.mobile.ui.v2.library.PhoneAction
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -28,6 +34,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -36,8 +43,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * PIN-01 on the Library, in English and Urdu, light and dark: an important row's star beside its length
  * (after-library-star-*.png), and a pinned row held part way through its swipe, whose back offers Unpin with the
- * crossed-out pin (after-row-swipe-*.png). Written to docs/design/screens/phone/pin-01 when recording, otherwise only
- * drawn. A memory line's Unpin is in docs/v2/gate3/phone/app/workspace-memory-*.png (WorkspaceTest).
+ * crossed-out pin (after-row-swipe-*.png), and a row held toward the trash (after-row-swipe-trash-*.png). Written
+ * to docs/design/screens/phone/pin-01 when recording, otherwise only drawn. A memory line's Unpin is in
+ * docs/v2/gate3/phone/app/workspace-memory-*.png (WorkspaceTest).
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h852dp-xhdpi")
@@ -117,8 +125,9 @@ class PinRowsShotsTest : ScreenTest() {
     }
 
     /**
-     * The pinned row held part way toward its end (the left edge in English, the right in Urdu): its back offers
-     * Unpin with the crossed-out pin. One variant a test, so the held finger never has to let go (which would unpin).
+     * The pinned row held half way toward its end (the left edge in English, the right in Urdu): its back offers
+     * Unpin with the crossed-out pin, its words whole. One variant a test, so the held finger never has to let go (which
+     * would unpin).
      */
     private fun heldSwipe(d: Boolean, l: EchoLanguage) {
         draw()
@@ -126,12 +135,45 @@ class PinRowsShotsTest : ScreenTest() {
         compose.onNodeWithText("Karachi Cargo", substring = true).performTouchInput {
             val rtl = l == EchoLanguage.Urdu
             down(if (rtl) centerRight - Offset(width * 0.1f, 0f) else centerLeft + Offset(width * 0.1f, 0f))
-            moveBy(Offset(if (rtl) -width * 0.3f else width * 0.3f, 0f))
+            moveBy(Offset(if (rtl) -width * 0.5f else width * 0.5f, 0f))
         }
         compose.waitForIdle()
         compose.onNode(SemanticsMatcher.expectValue(ActionIconKey, EchoIcons.Unpin.name)).assertExists()
         if (record) captureScreenRoboImage(File(out, "after-row-swipe-$variant.png").path)
     }
+
+    /**
+     * A row held half way toward its start (the right edge in English, the left in Urdu): its back offers Move to trash
+     * with the bin, in actions.json's words, whole (after-row-swipe-trash-*.png).
+     */
+    private fun heldTrashSwipe(d: Boolean, l: EchoLanguage) {
+        draw()
+        val variant = showing(d, l)
+        compose.onNodeWithText("Karachi Cargo", substring = true).performTouchInput {
+            val rtl = l == EchoLanguage.Urdu
+            down(if (rtl) centerLeft + Offset(width * 0.1f, 0f) else centerRight - Offset(width * 0.1f, 0f))
+            moveBy(Offset(if (rtl) width * 0.5f else -width * 0.5f, 0f))
+        }
+        compose.waitForIdle()
+        // Every row has its back; the one held shows the bin, named as actions.json's Move to trash.
+        val row = compose.onNode(hasText("Karachi Cargo", substring = true) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        fun onRow(nodes: List<SemanticsNode>) = nodes.any { it.boundsInRoot.center.y in row.top..row.bottom }
+        assertTrue(onRow(compose.onAllNodes(SemanticsMatcher.expectValue(ActionIconKey, EchoIcons.Delete.name)).fetchSemanticsNodes()))
+        assertTrue(onRow(compose.onAllNodesWithTag(ACTION_TAG + PhoneAction.SwipeToTrash.id, useUnmergedTree = true).fetchSemanticsNodes()))
+        if (record) captureScreenRoboImage(File(out, "after-row-swipe-trash-$variant.png").path)
+    }
+
+    @Test
+    fun aRowsTrashSwipeLightEnglish() = heldTrashSwipe(false, EchoLanguage.English)
+
+    @Test
+    fun aRowsTrashSwipeDarkEnglish() = heldTrashSwipe(true, EchoLanguage.English)
+
+    @Test
+    fun aRowsTrashSwipeLightUrdu() = heldTrashSwipe(false, EchoLanguage.Urdu)
+
+    @Test
+    fun aRowsTrashSwipeDarkUrdu() = heldTrashSwipe(true, EchoLanguage.Urdu)
 
     @Test
     fun aPinnedRowsSwipeLightEnglish() = heldSwipe(false, EchoLanguage.English)

@@ -489,6 +489,9 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::secret_copy::clear_now(&app).await;
     state.token_store.forget().map_err(AppError::Keychain)?;
     *state.token.lock().unwrap() = None;
+    // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
+    // here (an older write is left out, and a write reads the token as it writes).
+    crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
@@ -984,6 +987,8 @@ pub struct SettingsPatch {
     screen_target: Option<String>,
     /// Full replacement of the excluded apps.
     screen_excluded_apps: Option<Vec<String>>,
+    /// `calls` or `all_meetings` (SCR-01): which recordings start with screens on.
+    screens_during: Option<crate::settings::ScreensDuring>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1010,7 +1015,8 @@ impl SettingsPatch {
         if let Some(v) = &self.dictation_output && (v == "type" || v == "clipboard") { s.dictation_output = v.clone(); }
         if let Some(v) = &self.client_id { s.client_id = v.clone(); }
         if let Some(v) = self.consent_acknowledged { s.consent_acknowledged = v; }
-        if let Some(v) = self.overlay_corner { s.overlay_corner = v; }
+        // A corner picked in Settings is where the captions go: a place kept beside the pill is forgotten (PILL-06).
+        if let Some(v) = self.overlay_corner { s.overlay_corner = v; s.caption_offset = None; }
         if let Some(v) = self.ask_unknown_apps { s.ask_unknown_apps = v; }
         if let Some(v) = &self.site_rules { s.site_rules = v.clone(); }
         if let Some(v) = self.browser_automation { s.browser_automation = v; }
@@ -1040,6 +1046,7 @@ impl SettingsPatch {
         if let Some(v) = self.screen_moments { s.screen_moments = v; }
         if let Some(v) = &self.screen_target { s.screen_target = crate::settings::screen_target_or_default(Some(v)).to_string(); }
         if let Some(v) = &self.screen_excluded_apps && let Ok(clean) = crate::screens::privacy::clean_excluded(v) { s.screen_excluded_apps = clean; }
+        if let Some(v) = self.screens_during { s.screens_during = v; }
     }
 }
 
@@ -1099,7 +1106,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     }
     let state = app.state::<AppState>();
     let hiding_before = state.settings().hide_from_sharing;
+    let lock_before = state.settings().app_lock;
     let updated = state.update_settings(|s| patch.apply(s))?;
+    // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
+    if updated.app_lock != lock_before {
+        crate::taskbar::recent_now(&app);
+    }
     // Hide EchoLedger's live words follows the account while its choices are kept (2.0.0-x): a change here goes.
     if let Some(hide) = crate::call_prefs::hide_live_words_changed(hiding_before, updated.hide_from_sharing) {
         crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
@@ -1127,7 +1139,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     } else if let Some(corner) = patch.overlay_corner
         && let Some(w) = app.get_webview_window(crate::overlay::OVERLAY)
     {
-        redock(&w, corner);
+        // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it.
+        if crate::lifecycle::on_screen(&app, crate::overlay::PILL) {
+            crate::overlay::restack_later(&app);
+        } else {
+            redock(&w, corner);
+        }
     }
     crate::actions::emit_status(&app);
     Ok(updated)
@@ -1195,6 +1212,10 @@ pub fn overlay_set_hit_regions(window: WebviewWindow, regions: Vec<RectPx>, scal
 /// After the user drags the overlay: snap to the nearest corner of its monitor's work area and remember it.
 #[tauri::command]
 pub fn overlay_snap(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
+    // Dragged with the pill on the screen: the captions keep that place relative to the pill (PILL-06), not a corner.
+    if window.label() == crate::overlay::OVERLAY && crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY) {
+        return Ok(());
+    }
     let Some(corner) = crate::overlay::nearest_corner_of(&window) else { return Ok(()) };
     redock(&window, corner);
     if window.label() == crate::overlay::OVERLAY {
@@ -1302,6 +1323,13 @@ pub fn retry_captions(app: AppHandle) -> AppStatus {
     status(&app)
 }
 
+/// The dictation box's × (and Esc over it): the dictation ends without typing anything, or the box that says why it could
+/// not start closes.
+#[tauri::command]
+pub fn dictation_cancel(app: AppHandle) {
+    crate::dictation::cancel(&app);
+}
+
 /// The overlay's close button: always hides captions, whatever state they are in (a recording keeps running).
 #[tauri::command]
 pub fn hide_captions(app: AppHandle) -> AppStatus {
@@ -1357,6 +1385,8 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
         other => other?,
     };
     cache.save(&paths::library(&state.data_dir))?;
+    // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
+    crate::taskbar::recent_maybe_changed(app, &cache.items);
     let _ = app.emit("library:updated", changed);
     Ok(changed)
 }
@@ -1524,6 +1554,8 @@ pub struct RecordingState {
     pub bluetooth_mic: bool,
     /// Screen moments of the recording (v1.5): on, or paused and why, and how many were kept; none while off.
     pub screens: Option<crate::screens::ScreensPill>,
+    /// "Capture slides automatically" for this meeting's app (MOM-01; remembered per app, on by default).
+    pub screens_auto: bool,
     /// What the system does not let this recording use, and what it holds without it (Phase 1B).
     pub missing: Vec<crate::permissions::Missing>,
     /// One of its devices is gone, or changed a moment ago (Phase 1B).
@@ -1539,6 +1571,8 @@ pub struct RecordingState {
     pub default_choice: Option<crate::after_call::CallChoice>,
     /// A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill.
     pub switching: bool,
+    /// A Live Assist session runs and its card is hidden: the pill's More menu offers "Show Live Assist card" (PILL-06).
+    pub assist_card_hidden: bool,
 }
 
 /// `main:navigate`: which view the main window opens on.
@@ -1575,6 +1609,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         language: info.as_ref().and_then(|i| state.recording_language(&i.client_ref)),
         bluetooth_mic: info.is_some() && state.bluetooth_mic.load(std::sync::atomic::Ordering::SeqCst),
         screens: info.as_ref().and_then(|_| state.screens.pill()),
+        screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),
         missing: if info.is_some() { state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clone() } else { Vec::new() },
         device_note: if info.is_some() { state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(std::time::Instant::now()) } else { None },
         caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
@@ -1582,6 +1617,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
         default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
+        assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
     }
 }
 
@@ -1724,6 +1760,24 @@ pub async fn export_transcript(app: AppHandle, id: String, format: String, times
     let Some(path) = crate::files::ask_save_path(&app, &filename, crate::files::format_label(&format)).await else { return Ok(None) };
     std::fs::write(&path, bytes)?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Export ▸ For AI, with screens (since 2.1, AIX-01): the transcript and the recording's screens as one package from
+/// the server (`ai_zip` for agent tools, `ai_pdf` for chat apps), saved where the person chooses. A large recording
+/// is made on the server's queue first; this waits for it, downloads it into a temporary file, and only then asks where
+/// to keep it. Returns the path, or `None` when they cancel (the download is deleted).
+#[tauri::command]
+pub async fn export_for_ai(app: AppHandle, id: String, format: String) -> AppResult<Option<String>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if !crate::net::api::AI_EXPORT_FORMATS.contains(&format.as_str()) {
+        return Err(AppError::msg("That export format is not available."));
+    }
+    // Downloaded whole first, then the dialog: no answer of the server is held open while the person picks a place.
+    let downloaded = state.api()?.download_ai_export(&id, &format, &std::env::temp_dir()).await?;
+    let label = crate::files::format_label(&format);
+    let saved = crate::net::api::keep_where_chosen(&downloaded.path, || crate::files::ask_save_path(&app, &downloaded.filename, label)).await?;
+    Ok(saved.map(|path| path.to_string_lossy().into_owned()))
 }
 
 /// Saves the recording's audio (its primary file) where the person chooses; `None` when they cancel.
@@ -2989,6 +3043,18 @@ pub fn screens_capture_now(app: AppHandle) -> AppResult<RecordingState> {
     asked.map(|()| now)
 }
 
+/// The pill's "Capture slides automatically": on or off for the running meeting's app, remembered for its next calls.
+#[tauri::command]
+pub fn screens_set_automatic(app: AppHandle, on: bool) -> AppResult<RecordingState> {
+    let state = app.state::<AppState>();
+    let Some(info) = state.capture.info() else { return Err(AppError::msg("No recording is running.")) };
+    let settings = state.update_settings(|s| s.screen_auto_off = crate::screens::with_automatic(&s.screen_auto_off, &info.source_app, on))?;
+    let _ = app.emit("settings:changed", &settings);
+    let now = recording_state_now(&app);
+    let _ = app.emit("recording:state", &now);
+    Ok(now)
+}
+
 /// macOS: asks for Screen Recording (the system asks once; after that only System Settings changes it, which opens
 /// then). True when it is allowed now; always true on Windows.
 #[tauri::command]
@@ -3607,6 +3673,18 @@ pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
 }
 
+/// The pointer went down on the card's bar: the drag that follows is the person's, and is saved (PILL-06).
+#[tauri::command]
+pub fn assist_card_drag(app: AppHandle) {
+    crate::assist::live::card_drag(&app);
+}
+
+/// The pill's More › Show Live Assist card: the running session's card comes back (PILL-06).
+#[tauri::command]
+pub fn assist_card_show(app: AppHandle) {
+    crate::assist::live::show_card(&app);
+}
+
 /// The card's state for a window opened mid-session (with the prep's `meeting_type`); `null` when none runs.
 #[tauri::command]
 pub fn assist_state(app: AppHandle) -> Option<crate::assist::card::Snapshot> {
@@ -3692,7 +3770,7 @@ pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckR
             return Err(AppError::msg(refusal));
         }
         if state.capture_test.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Err(AppError::msg("A test is already running."));
+            return Err(AppError::msg(crate::mac_check::TEST_RUNNING));
         }
         let runner = app.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {

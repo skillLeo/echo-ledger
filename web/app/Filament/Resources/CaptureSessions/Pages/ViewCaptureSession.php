@@ -19,6 +19,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingProgress;
 use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SendsToWhatsApp;
@@ -33,7 +34,6 @@ use App\Http\Controllers\AdminMediaController;
 use App\Jobs\MakeCallNotesJob;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
-use App\Models\Client;
 use App\Models\SessionOpen;
 use App\Models\Transcript;
 use App\Models\User;
@@ -518,7 +518,9 @@ class ViewCaptureSession extends ViewRecord
             ->fillForm(fn (): array => ['client_id' => $this->session()->client_id])
             ->schema([
                 Select::make('client_id')->label(__('Project'))->placeholder(__('No project'))
-                    ->options(fn (): array => Client::query()->where('workspace_id', $this->session()->workspace_id)->where('user_id', $this->session()->user_id)->orderByDesc('pinned')->orderBy('name')->pluck('name', 'id')->all()),
+                    // No archived project (UX-09) but the one it is in now, last and marked Archived.
+                    ->options(fn (): array => ProjectArchive::fileUnderOptions((int) $this->session()->workspace_id, $this->session()->user_id,
+                        $this->session()->client_id !== null ? (string) $this->session()->client_id : null)),
             ])
             ->modalSubmitActionLabel(__('Save'))
             ->action(function (array $data): void {
@@ -740,7 +742,7 @@ class ViewCaptureSession extends ViewRecord
             ->modalCancelActionLabel(__('Close'));
     }
 
-    /** @return array{audio: array{url: string, label: string}|null, links: array<string, list<array{label: string, url: string, print: bool}>>, pack: array<string, list<array{label: string, url: string, print: bool}>>, screens: int, views: array<string, string>, default: string, unsure: bool} */
+    /** @return array{audio: array{url: string, label: string}|null, links: array<string, list<array{label: string, url: string, print: bool}>>, pack: array<string, list<array{label: string, url: string, print: bool}>>, ai: list<array{label: string, url: string}>, screens: int, views: array<string, string>, default: string, unsure: bool} */
     private function downloadOptions(): array
     {
         $recording = $this->session()->primaryRecording;
@@ -766,6 +768,12 @@ class ViewCaptureSession extends ViewRecord
                 $pack[$view][] = ['label' => __('Meeting pack with audio (.zip)'), 'print' => false, 'url' => route('admin.sessions.pack', [...$at, 'format' => 'zip', 'include_audio' => 1])];
             }
         }
+        // Since 2.1 (AIX-01): For AI, with screens, the same package the apps export (the original words, always).
+        $finished = $transcript !== null && $this->session()->transcripts()->where('kind', TranscriptKind::Final->value)->where('status', TranscriptStatus::Completed->value)->exists();
+        $ai = $finished ? [
+            ['label' => __('ZIP (.zip)'), 'url' => route('admin.sessions.ai-export', ['session' => $this->session()->id, 'format' => 'zip'])],
+            ['label' => __('PDF (.pdf)'), 'url' => route('admin.sessions.ai-export', ['session' => $this->session()->id, 'format' => 'pdf'])],
+        ] : [];
         // Since U19 the view being read (the player tells the page; it opens in the default view once that is made).
         $default = $this->readingView;
 
@@ -776,6 +784,7 @@ class ViewCaptureSession extends ViewRecord
             ] : null,
             'links' => $links,
             'pack' => $pack,
+            'ai' => $ai,
             'screens' => $this->session()->screens()->count(),
             'views' => $views,
             'default' => array_key_exists($default, $views) ? $default : 'original',

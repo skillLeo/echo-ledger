@@ -9,7 +9,7 @@
     <string name="v2_search_recordings">Search recordings</string>
     <string name="v2_today">Today</string>
     <string name="v2_untranscribed">Untranscribed</string>
-    <string name="v2_trash">Recently deleted</string>
+    <string name="v2_trash">Trash</string>
     <string name="v2_yesterday">Yesterday</string>
     <string name="v2_transcribing">Transcribing</string>
     <string name="v2_uploading">Uploading</string>
@@ -28,11 +28,8 @@
     <string name="v2_delete">Delete</string>
     <string name="v2_cancel">Cancel</string>
     <string name="v2_restore">Restore</string>
-    <string name="v2_erase_now">Erase now</string>
-    <string name="v2_erase_title">Erase this recording now?</string>
-    <string name="v2_erase_body">The audio and the transcript are erased for good. This can\'t be undone.</string>
-    <string name="v2_trash_empty_title">Nothing deleted recently</string>
-    <string name="v2_trash_error">Couldn\'t load Recently deleted. Check the internet connection.</string>
+    <string name="v2_trash_empty_title">Trash is empty</string>
+    <string name="v2_trash_error">Couldn\'t load the trash. Check the internet connection.</string>
     <string name="v2_trash_keeps">Deleted recordings stay here for %1$s, then their audio and transcripts are erased.</string>
     <string name="v2_erases_on">Erased on %1$s</string>
     <string name="v2_share">Share</string>
@@ -170,6 +167,7 @@
     <string name="v2_vm_ws_the_notes_could_not_be_started">The notes could not be started.</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">The project could not be deleted.</string>
     <string name="v2_vm_ws_the_project_could_not_be_moved">The project could not be moved.</string>
+    <string name="v2_vm_ws_the_project_could_not_be_pinned">The project could not be pinned.</string>
     <string name="v2_vm_ws_the_project_could_not_be_renamed">The project could not be renamed.</string>
     <string name="v2_vm_ws_the_project_s_workspace_could_not_be_loa">The project could not be loaded.</string>
     <string name="v2_vm_ws_the_report_could_not_be_sent">The report could not be sent.</string>
@@ -189,9 +187,20 @@
     <string name="v2_vm_key_not_saved">The key could not be saved.</string>
     <string name="v2_vm_sign_in_first">Sign in on this phone first.</string>
     <string name="v2_vm_signed_in_as">Signed in as %1$s</string>
-    <string name="v2_vm_many_deleted">%1$s deleted</string>
+    <plurals name="v2_vm_many_deleted">
+        <item quantity="one">%1$s recording moved to trash</item>
+        <item quantity="other">%1$s recordings moved to trash</item>
+    </plurals>
     <string name="v2_vm_many_updated">%1$s recordings updated</string>
     <string name="v2_vm_signed_in_to">Signed in to %1$s</string>
     <string name="v2_vm_sent_many">Sent to %1$s people</string>
     <string name="v2_vm_term_added">Added “%1$s” to your custom words</string>
+    <!-- UX-09: archiving a project, and making or moving one into an archived one (2.0.0-ai). -->
+    <string name="v2_vm_project_archived">That project is archived. Unarchive it first.</string>
+    <string name="v2_vm_project_not_allowed">Your role in this workspace can\'t change projects.</string>
+    <string name="v2_vm_project_not_found">This project is gone, or only the person who made it can change it.</string>
+    <string name="v2_vm_project_not_archived">The project could not be archived.</string>
+    <string name="v2_vm_project_not_unarchived">The project could not be unarchived.</string>
+    <string name="v2_vm_project_not_pinned">The project could not be pinned.</string>
+    <string name="v2_vm_project_not_unpinned">The project could not be unpinned.</string>
 </resources>

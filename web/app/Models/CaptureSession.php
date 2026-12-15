@@ -48,6 +48,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $title
  * @property bool $title_auto the title was written by the server from what was said (since v1.5, Phase 1C)
  * @property bool $title_by_person the title was given by a person renaming the recording (since 2.0.0-k): it always wins
+ * @property string|null $file_name an imported file's name, for its Details (since 2.0.0-ah); null when not imported
  * @property string|null $language
  * @property Carbon $started_at
  * @property Carbon|null $ended_at
@@ -68,6 +69,8 @@ use Illuminate\Support\Carbon;
  * @property bool $keep_forever never deleted by the retention rules (B17)
  * @property bool $important flagged by the person (contract 2.0.0-i); changes nothing else
  * @property bool $transcribe the person's choice at create or finish (contract 1.8.0-e): false keeps it audio only
+ * @property int $size_bytes what the recording takes: its stored audio and screen moments (STO-B, StorageMeter)
+ * @property Carbon|null $audio_deleted_at when its audio went to Trash; the transcript and screens stay (STO-B, AudioBin)
  * @property Carbon|null $media_erased_at when a deleted recording's audio and text were erased (end of the undo bin)
  * @property-read Collection<int, SessionLabel> $labels
  * @property-read Collection<int, Screen> $screens
@@ -105,7 +108,7 @@ class CaptureSession extends Model
     protected $attributes = ['transcribe' => true];
 
     protected $fillable = [
-        'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'origin', 'client_ref', 'source_device', 'source_app', 'recording_mode', 'title', 'title_auto', 'language',
+        'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'origin', 'client_ref', 'source_device', 'source_app', 'recording_mode', 'title', 'title_auto', 'file_name', 'language',
         'started_at', 'ended_at', 'duration_ms', 'pauses', 'language_marks', 'speaker_names', 'status', 'pinned', 'keep_forever', 'important', 'transcribe', 'final_provider',
     ];
 
@@ -270,7 +273,18 @@ class CaptureSession extends Model
             return false;
         }
 
-        return $this->title_by_person || (! $this->title_auto && ! GenericTitles::is($title));
+        return $this->title_by_person || (! $this->title_auto && ! $this->titleNobodyChose());
+    }
+
+    /**
+     * Whether the stored title is one nobody chose (GenericTitles), or since 2.0.0-ah the own name of a file imported or
+     * sent through a request link, so the recording gets the automatic title. A title given by renaming is always the
+     * person's (title_by_person).
+     */
+    public function titleNobodyChose(): bool
+    {
+        return GenericTitles::is($this->title)
+            || (in_array($this->origin, [self::ORIGIN_IMPORTED, self::ORIGIN_REQUESTED], true) && GenericTitles::isFileName($this->title, $this->file_name));
     }
 
     /**
@@ -453,6 +467,8 @@ class CaptureSession extends Model
             'important' => 'boolean',
             'transcribe' => 'boolean',
             'media_erased_at' => 'datetime',
+            'size_bytes' => 'integer',
+            'audio_deleted_at' => 'datetime',
         ];
     }
 }

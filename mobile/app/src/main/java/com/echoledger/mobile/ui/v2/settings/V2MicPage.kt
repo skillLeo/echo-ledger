@@ -11,14 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,12 +51,12 @@ import com.echoledger.mobile.ui.granted
 import com.echoledger.mobile.ui.permissionIntent
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.launch
@@ -131,7 +128,6 @@ fun MicPage(
     },
     playBack: (ShortArray) -> AudioTrack? = CaptureHealth::play
 ) {
-    val c = EchoV2.colors
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
@@ -139,24 +135,22 @@ fun MicPage(
     val items = remember(refresh, helperConnected, settings.phoneCalls) { micPermissionItems(context, helperConnected, settings) }
     // Read again on resume, as the permission rows are: back from Android's settings, the test can start.
     val micAllowed = remember(refresh) { granted(context, Manifest.permission.RECORD_AUDIO) }
-    val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_mic), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "mic.source")) {
-                Group(stringResource(R.string.v2_mic_yours), stringResource(R.string.v2_mic_yours_help))
-                val current = MIC_SOURCES.firstOrNull { it.first == settings.micSource }?.first ?: MIC_SOURCES.first().first
-                Choices(stringResource(R.string.v2_mic_yours), MIC_SOURCES, current) { v -> update { it.copy(micSource = v) } }
-            }
-            Column(Modifier.highlightedIf(highlight == "mic.quality")) {
-                Group(stringResource(R.string.v2_mic_quality), stringResource(R.string.v2_mic_quality_help))
-                val current = QUALITIES.firstOrNull { it.first == settings.recordingKbps }?.first ?: QUALITIES.first().first
-                Choices(stringResource(R.string.v2_mic_quality), QUALITIES, current) { v -> update { it.copy(recordingKbps = v) } }
-            }
-            Column(Modifier.highlightedIf(highlight == "mic.input")) {
-                val from = stringResource(R.string.v2_mic_record_from)
-                Group(from, null)
-                val automatic = stringResource(R.string.v2_mic_automatic)
+    SettingsPageFrame(stringResource(R.string.v2_set_page_mic), onBack, modifier, id = "mic") {
+        Column(Modifier.highlightedIf(highlight == "mic.source")) {
+            Group(stringResource(R.string.v2_mic_yours), stringResource(R.string.v2_mic_yours_help))
+            val current = MIC_SOURCES.firstOrNull { it.first == settings.micSource }?.first ?: MIC_SOURCES.first().first
+            Choices(stringResource(R.string.v2_mic_yours), MIC_SOURCES, current) { v -> update { it.copy(micSource = v) } }
+        }
+        Column(Modifier.highlightedIf(highlight == "mic.quality")) {
+            Group(stringResource(R.string.v2_mic_quality), stringResource(R.string.v2_mic_quality_help))
+            val current = QUALITIES.firstOrNull { it.first == settings.recordingKbps }?.first ?: QUALITIES.first().first
+            Choices(stringResource(R.string.v2_mic_quality), QUALITIES, current) { v -> update { it.copy(recordingKbps = v) } }
+        }
+        Column(Modifier.highlightedIf(highlight == "mic.input")) {
+            val from = stringResource(R.string.v2_mic_record_from)
+            Group(from, null)
+            val automatic = stringResource(R.string.v2_mic_automatic)
+            EchoGroupCard {
                 (
                     listOf<Pair<String?, String>>(null to automatic) +
                         choices.map { ch -> ch.key to (inputWords(ch.key)?.let { stringResource(it) } ?: ch.label) }
@@ -166,17 +160,19 @@ fun MicPage(
                             settings.inputDevice == key,
                             { update { it.copy(inputDevice = key) } },
                             label,
-                            pad.semantics { contentDescription = "$from: $label" }
+                            Modifier.semantics { contentDescription = "$from: $label" }
                         )
                     }
-                if (settings.inputDevice != null && choices.none { it.key == settings.inputDevice }) {
-                    Note(stringResource(R.string.v2_mic_not_connected))
-                }
-                Note(stringResource(R.string.v2_mic_helper_note))
             }
-            Column(Modifier.highlightedIf(highlight == "mic.test")) {
-                MicTest(settings.inputDevice, recording, micAllowed, recordTest, playBack)
+            if (settings.inputDevice != null && choices.none { it.key == settings.inputDevice }) {
+                Note(stringResource(R.string.v2_mic_not_connected))
             }
+            Note(stringResource(R.string.v2_mic_helper_note))
+        }
+        Column(Modifier.highlightedIf(highlight == "mic.test")) {
+            MicTest(settings.inputDevice, recording, micAllowed, recordTest, playBack)
+        }
+        EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
             EchoSwitch(
                 settings.farSideWarning,
                 { on -> update { it.copy(farSideWarning = on) } },
@@ -184,23 +180,28 @@ fun MicPage(
                 supporting = stringResource(R.string.v2_mic_silent_help),
                 modifier = Modifier.highlightedIf(highlight == "mic.silent")
             )
-            Column(Modifier.highlightedIf(highlight == "mic.permissions")) {
-                EchoSectionHeader(stringResource(R.string.v2_mic_permissions))
-                items.forEach { item ->
-                    // Caller names is notification access: its own setting, lit on its own.
-                    Box(Modifier.highlightedIf(item.key == "caller_names" && highlight == "mic.callers")) {
-                        PermissionRow(item) {
-                            if (item.key == "helper") {
-                                onSetup()
-                            } else {
-                                permissionIntent(context, item.key)?.let { runCatching { context.startActivity(it) } }
+        }
+        Column(Modifier.highlightedIf(highlight == "mic.permissions")) {
+            EchoSectionHeader(stringResource(R.string.v2_mic_permissions))
+            EchoGroupCard {
+                // The rows have no space under them of their own: the last one keeps clear of the card's edge.
+                Column(Modifier.padding(bottom = EchoTokens.Space.s8)) {
+                    items.forEach { item ->
+                        // Caller names is notification access: its own setting, lit on its own.
+                        Box(Modifier.highlightedIf(item.key == "caller_names" && highlight == "mic.callers")) {
+                            PermissionRow(item) {
+                                if (item.key == "helper") {
+                                    onSetup()
+                                } else {
+                                    permissionIntent(context, item.key)?.let { runCatching { context.startActivity(it) } }
+                                }
                             }
                         }
                     }
                 }
             }
-            PageReset("mic", stringResource(R.string.v2_set_page_mic), update)
         }
+        PageReset("mic", stringResource(R.string.v2_set_page_mic), update)
     }
 }
 
@@ -211,17 +212,14 @@ private fun Group(title: String, help: String?) {
     help?.let { Note(it) }
 }
 
-/** A setting's few choices on the page, each named with its setting for TalkBack ("Recording quality: High"). */
+/** A setting's few choices on the page in one card, each named with its setting for TalkBack ("Recording quality: High"). */
 @Composable
 private fun <T> Choices(setting: String, options: List<Pair<T, Int>>, selected: T, onPick: (T) -> Unit) {
-    options.forEach { (value, words) ->
-        val label = stringResource(words)
-        EchoRadio(
-            selected == value,
-            { onPick(value) },
-            label,
-            Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).semantics { contentDescription = "$setting: $label" }
-        )
+    EchoGroupCard {
+        options.forEach { (value, words) ->
+            val label = stringResource(words)
+            EchoRadio(selected == value, { onPick(value) }, label, Modifier.semantics { contentDescription = "$setting: $label" })
+        }
     }
 }
 
@@ -242,30 +240,37 @@ private fun MicTest(
     var result by remember { mutableStateOf<MicTestResult?>(null) }
     var track by remember { mutableStateOf<AudioTrack?>(null) }
     DisposableEffect(Unit) { onDispose { track?.release() } }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.v2_mic_test), style = EchoV2.type.body, color = c.textPrimary)
-            Text(stringResource(R.string.v2_mic_test_help, CaptureHealth.TEST_SECONDS), style = EchoV2.type.meta, color = c.textSecondary)
+    // The test's row (its name and Test) is a row like the others, in a card; its levels and Play back sit under it.
+    EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.v2_mic_test), style = EchoV2.type.body, color = c.textPrimary)
+                Text(
+                    stringResource(R.string.v2_mic_test_help, CaptureHealth.TEST_SECONDS),
+                    style = EchoV2.type.meta,
+                    color = c.textSecondary
+                )
+            }
+            EchoButton(
+                stringResource(R.string.v2_mic_test_start, CaptureHealth.TEST_SECONDS),
+                {
+                    testing = true
+                    result = null
+                    scope.launch {
+                        result = runCatching { recordTest(context, inputDevice) { level = it } }.getOrNull()
+                        testing = false
+                    }
+                },
+                enabled = !recording && micAllowed,
+                loading = testing,
+                loadingText = stringResource(R.string.v2_mic_testing),
+                kind = EchoButtonKind.Secondary
+            )
         }
-        EchoButton(
-            stringResource(R.string.v2_mic_test_start, CaptureHealth.TEST_SECONDS),
-            {
-                testing = true
-                result = null
-                scope.launch {
-                    result = runCatching { recordTest(context, inputDevice) { level = it } }.getOrNull()
-                    testing = false
-                }
-            },
-            enabled = !recording && micAllowed,
-            loading = testing,
-            loadingText = stringResource(R.string.v2_mic_testing),
-            kind = EchoButtonKind.Secondary
-        )
     }
     if (testing) Level(stringResource(R.string.v2_mic_me), level)
     result?.let { r ->

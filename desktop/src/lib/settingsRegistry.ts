@@ -177,6 +177,8 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "captions.lines", title: "Lines", page: "captions.style", kind: "segmented", resettable: true,
     options: opts(["2", "2"], ["3", "3", true], ["5", "5"]), keywords: ["rows", "how many lines"], ru: ["lines"] },
   { id: "captions.position", title: "Position", page: "captions.style", kind: "choice", resettable: true,
+    // With the pill on the screen the captions are in its stack (PILL-06); this corner is theirs without it.
+    description: "Where captions sit when the pill is hidden.",
     options: opts(["bottom_right", "Bottom right", true], ["top_right", "Top right"], ["bottom_left", "Bottom left"], ["top_left", "Top left"]),
     keywords: ["top", "bottom", "place", "corner"], ru: ["upar", "neeche"], ur: ["اوپر", "نیچے"] },
   { id: "captions.width", title: "Width", page: "captions.style", kind: "segmented", resettable: true,
@@ -191,7 +193,10 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   { id: "screen", title: "Screen moments", page: null, root: "Recording", kind: "page", keywords: ["screenshots", "shared screen", "capture"], ru: ["screenshot"], ur: ["اسکرین"] },
   { id: "screen.enabled", title: "Keep screen moments", page: "screen", kind: "switch", resettable: true,
-    description: "The recording controls show when screens are on. One click there pauses them.", keywords: ["screen moments", "screenshots"] },
+    description: "The recording controls turn screens on or off for each recording.", keywords: ["screen moments", "screenshots"] },
+  // SCR-01: off for voice notes, dictation and meetings started by hand; on during calls, unless every meeting is chosen.
+  { id: "screen.during", title: "Screens on during", page: "screen", kind: "choice", resettable: true,
+    options: opts(["calls", "Calls", true], ["all_meetings", "Calls and meetings you start"]), keywords: ["calls only", "meetings", "by default", "voice notes"] },
   { id: "screen.target", title: "Capture", page: "screen", kind: "choice", resettable: true,
     options: opts(["meeting_window", "The meeting window", true], ["whole_screen", "The whole screen"]), keywords: ["meeting window", "whole screen"] },
   { id: "screen.border", title: "Capture border", page: "screen", kind: "info", requires: { os: "windows" }, keywords: ["yellow border", "windows"] },
@@ -267,7 +272,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "share_privacy.copy", title: "Copy diagnostics", page: "share_privacy", section: "Diagnostics", kind: "action", keywords: ["diagnostics", "copy", "support"], ru: ["copy karo"], ur: ["کاپی"] },
   { id: "appearance", title: "Appearance", page: null, root: "App", kind: "page", keywords: ["look", "display", "theme"], ru: ["shakal", "rang"], ur: ["ظاہری شکل"] },
   { id: "appearance.theme", title: "Theme", page: "appearance", kind: "segmented", resettable: true,
-    options: opts(["system", "System", true], ["light", "Light"], ["dark", "Dark"]), keywords: ["dark mode", "night mode", "light mode", "black"], ru: ["raat", "andhera", "roshni", "kala"], ur: ["ڈارک", "تھیم"] },
+    options: opts(["light", "Light"], ["dark", "Dark"], ["system", "System", true]), keywords: ["dark mode", "night mode", "light mode", "black"], ru: ["raat", "andhera", "roshni", "kala"], ur: ["ڈارک", "تھیم"] },
   { id: "appearance.sidebar", title: "Sidebar style", page: "appearance", kind: "segmented", resettable: true,
     options: opts(["light", "Light", true], ["dark", "Dark"], ["grey", "Soft grey"]), keywords: ["sidebar colour", "menu"] },
   { id: "appearance.density", title: "Density", page: "appearance", kind: "segmented", resettable: true,

@@ -24,6 +24,13 @@ Schedule::command('queue:work assist-reports --queue=assist-reports --stop-when-
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
 
+// Since 2.1 (AIX-01): For AI exports of large recordings on their own queue, one at a time (a PDF can take minutes).
+Schedule::command('queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900')
+    ->everyMinute()
+    ->withoutOverlapping(20)
+    ->runInBackground()
+    ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
+
 // Since v1.9: Live Assist's reservations left behind and reports that never came (AssistBudget, MakeAssistReportJob).
 Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 // Since B4: the relay's health once every 5 minutes, for the admin's up/down and uptime (7 days kept).
@@ -45,6 +52,14 @@ Schedule::command('recordings:recover')->everyFiveMinutes()->withoutOverlapping(
 Schedule::command('sessions:sweep-open')->everyFifteenMinutes()->withoutOverlapping(10);
 
 Schedule::command('recordings:retention')->hourly()->withoutOverlapping(30);
+
+// Since STO-B (docs/PLAN_STORAGE.md §2-§3): each person's storage level told by push and email, hourly within the admin's
+// counts and quiet hours; every counter counted again at night (02:30 server time, like the other nightly jobs), drift
+// corrected and logged.
+Schedule::command('storage:alerts')->hourly()->withoutOverlapping(30);
+Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
+// Since STO-D: storage add-ons whose period is over are written down as ended (they stop counting at their end).
+Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30);
 
 // Since v1.5: accounts past their 7-day deletion grace are erased; "Export my data" ZIPs go 24 hours after they are made.
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);

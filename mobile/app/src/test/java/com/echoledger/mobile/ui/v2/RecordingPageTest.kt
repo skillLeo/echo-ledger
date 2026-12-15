@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -164,13 +165,13 @@ class RecordingPageTest : ScreenTest() {
         open()
         openMenu()
         val rows = listOf(
-            "Organise", "Rename", "Move to project", "Labels", "Pin", "Keep forever",
-            "Transcript", "Re-transcribe…", "Export", "Delete"
+            "Organise", "Rename…", "Move to project", "Labels", "Pin", "Keep forever",
+            "Transcript", "Transcribe again…", "Export", "Move to trash…"
         )
         rows.forEach { compose.onAllNodesWithText(it).onFirst().assertExistsSafely(it) }
         // Delete is the last line of the menu.
         val tops = rows.associateWith { compose.onAllNodesWithText(it).fetchSemanticsNodes().last().boundsInRoot.top }
-        assertTrue(tops.toString(), tops.getValue("Delete") >= tops.values.max())
+        assertTrue(tops.toString(), tops.getValue("Move to trash…") >= tops.values.max())
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsSafely(what: String) =
@@ -203,7 +204,7 @@ class RecordingPageTest : ScreenTest() {
     fun renameFromTheMenuOrTheTitle() {
         open()
         openMenu()
-        press("Rename")
+        press("Rename…")
         compose.onNode(hasSetTextAction()).performTextReplacement("Acme pricing")
         press("Save")
         pumpUntil("renamed") { patches().any { it["title"]?.jsonPrimitive?.content == "Acme pricing" } }
@@ -231,7 +232,7 @@ class RecordingPageTest : ScreenTest() {
         pumpUntil("taken out") { patches().any { it.containsKey("client_id") && it["client_id"].toString() == "null" } }
         openMenu()
         press("Move to project")
-        press("New project")
+        press("New project…")
         compose.onNode(hasSetTextAction()).performTextReplacement("Noor Traders")
         press("Create")
         pumpUntil("moved to the new one") { patches().any { it["client_id"]?.jsonPrimitive?.content == "01JCLIENT0000000000000000N" } }
@@ -256,9 +257,9 @@ class RecordingPageTest : ScreenTest() {
         serveImprove(job("running", 35, language = "en"))
         open(item().let { it.copy(transcript = it.transcript!!.copy(finalLanguage = "ur", preview = "جی بالکل")) })
         openMenu()
-        press("Re-transcribe…")
+        press("Transcribe again…")
         press("English only")
-        pressLast("Improve")
+        pressLast("Transcribe again")
         compose.onNodeWithText("English only makes the engine translate", substring = true).assertExists()
         assertTrue(server.requestsTo("POST", "/api/sessions/.+/improve").isEmpty())
         press("Improve anyway")
@@ -1007,9 +1008,11 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         press("Export")
         listOf(
-            "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Subtitles (.vtt)", "JSON",
-            "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)"
+            "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)",
+            "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)", "For AI, with screens", "ZIP (.zip)", "PDF (.pdf)"
         ).forEach { compose.onNodeWithText(it).assertExists() }
+        // For AI, with screens (AIX-01) is the desktop's sub-menu: a group with its action id.
+        compose.onNode(hasTestTag("action:recording.exportForAi") and hasText("For AI, with screens")).assertExists()
         press("Word (.docx)")
         pumpUntil("export asked") { server.requestsTo("GET", "/api/transcripts/.+/export").isNotEmpty() }
         assertEquals("docx", server.requestsTo("GET", "/api/transcripts/.+/export").last().url.queryParameter("format"))
@@ -1018,9 +1021,16 @@ class RecordingPageTest : ScreenTest() {
         press("Meeting pack (ZIP)")
         pumpUntil("pack asked") { server.requestsTo("GET", "/api/sessions/.+/pack").isNotEmpty() }
         assertEquals("zip", server.requestsTo("GET", "/api/sessions/.+/pack").last().url.queryParameter("format"))
+        // For AI, with screens ▸ ZIP asks the server's one builder for its package.
+        openMenu()
+        press("Export")
+        press("ZIP (.zip)")
+        pumpUntil("export for AI asked") {
+            server.requestsTo("GET", "/api/transcripts/.+/export").any { it.url.queryParameter("format") == "ai_zip" }
+        }
         // Every format names the server's own one.
         assertEquals(
-            listOf("html", "docx", "txt", "md", "srt", "vtt", "json", "html", "html", "zip"),
+            listOf("html", "docx", "txt", "md", "srt", "vtt", "json", "html", "html", "zip", "ai_zip", "ai_pdf"),
             ExportFormat.entries.map { it.wire }
         )
     }
@@ -1042,11 +1052,11 @@ class RecordingPageTest : ScreenTest() {
             }
         }
         openMenu()
-        press("Delete")
-        compose.onNodeWithText("Delete this recording?").assertExists()
+        press("Move to trash…")
+        compose.onNodeWithText("Move this recording to trash?").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/sessions/.+").isEmpty())
-        // The dialog's own Delete (the last one on screen) confirms.
-        val deletes = compose.onAllNodes(hasText("Delete") and hasClickAction())
+        // The dialog's own Move to trash (the last one on screen) confirms.
+        val deletes = compose.onAllNodes(hasText("Move to trash") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         pumpUntil("deleted") { server.requestsTo("DELETE", "/api/sessions/.+").isNotEmpty() }
         assertTrue("the page has gone", !open)
@@ -1168,11 +1178,43 @@ class RecordingPageTest : ScreenTest() {
         )
         open()
         awaitText("Omar")
-        compose.onNodeWithText("Hi, thanks for calling.").performTouchInput { longClick() }
+        // UX-23: the speaker's name opens the line's menu (a long press on the words selects them).
+        compose.onAllNodesWithText("Omar").onFirst().performTouchInput { longClick() }
         compose.waitForIdle()
         press("Copy line")
         pumpUntil("line copied") { clipboard() == "Omar: Hi, thanks for calling." }
         awaitText("Line copied")
+    }
+
+    /** P-145: a screen's "What was said" names a speaker as the transcript does, never "Other side" beside "Omar". */
+    @Test
+    fun aScreensWhatWasSaidNamesTheSpeakerAsTheTranscriptDoes() {
+        server.on(
+            "GET",
+            "/api/sessions/${ServerFixtures.SESSION_ID}",
+            FakeServer.json(
+                200,
+                ServerFixtures.sessionDetail(playbackUrl = null).trimEnd().removeSuffix("}") + ""","speaker_names":{"Client":"Omar"}}"""
+            )
+        )
+        // One screen at 0:13, so both lines (0:00 Me, 0:12 Client) are said around it.
+        server.on(
+            "GET",
+            "/api/sessions/${ServerFixtures.SESSION_ID}/screens",
+            FakeServer.json(
+                200,
+                """{"data":[{"id":"01JS1","index":1,"at_ms":13000,"width":1600,"height":900,"description":"The rate sheet"}]}"""
+            )
+        )
+        open(item().copy(screenCount = 1))
+        awaitText("Omar")
+        val tile = hasContentDescription("The rate sheet", substring = true) and hasClickAction()
+        compose.waitUntil(5_000) { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tile).onFirst().performScrollTo().performClick()
+        awaitText("What was said")
+        // The viewer has replaced the page: every name on screen now is the viewer's.
+        compose.onAllNodes(hasText("Other side")).assertCountEquals(0)
+        assertTrue("the viewer names Omar", compose.onAllNodes(hasText("Omar")).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -1341,13 +1383,13 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodes(hasContentDescription("Play")).assertCountEquals(0)
         compose.onAllNodes(hasText("Share") and hasClickAction()).assertCountEquals(0)
         press("More")
-        compose.onAllNodesWithText("Re-transcribe…").assertCountEquals(0)
+        compose.onAllNodesWithText("Transcribe again…").assertCountEquals(0)
         androidx.test.espresso.Espresso.pressBack()
         compose.waitForIdle()
         press("Run capture test")
         assertEquals(1, captureTests)
-        press("Delete")
-        compose.onNodeWithText("Delete this recording?").assertExists()
+        press("Move to trash…")
+        compose.onNodeWithText("Move this recording to trash?").assertExists()
     }
 
     @Test

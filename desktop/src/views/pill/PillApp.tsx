@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
+import { pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
@@ -11,7 +11,8 @@ import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
 import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
-import { CaptionsIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
+import { CaptionsIcon, LucideMonitorOffIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
+import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
@@ -32,19 +33,6 @@ export const MARK_TRAY_MS = 6000;
 export const BLUETOOTH_NOTICE_MS = 8000;
 /** How long "Screens on" stays under the pill the first time screens are kept in a recording (v1.5). */
 export const SCREENS_NOTICE_MS = 6000;
-
-/** Why screens are paused, as the Screens chip says it (v1.5). */
-export const SCREEN_HOLD_TEXT: Record<ScreenHoldReason, string> = {
-  you: "paused by you",
-  recording_paused: "paused with the recording",
-  minimised: "paused while the meeting window is minimised or hidden",
-  no_window: "waiting for the meeting window",
-  excluded_app: "paused while an excluded app is on screen",
-  permission: "paused: macOS needs the Screen Recording permission",
-  hour_cap: "paused: 120 screens this hour",
-  starting: "starting",
-  limit: "paused: this recording has reached its limit",
-};
 
 /** With no word from the recorder for this long while the pill shows it running, the pill asks the core (watchdog). */
 export const WATCHDOG_MS = 3000;
@@ -73,24 +61,13 @@ export function stoppedLine(elapsedMs: number): string {
 type Heard = { id: string | null | undefined; elapsedMs: number; at: number };
 const NOT_HEARD: Heard = { id: undefined, elapsedMs: -1, at: 0 };
 
-/** Said once under the pill when the server keeps no more screens of the recording (`409 too_many_screens`). */
-export const SCREENS_LIMIT_NOTE = "Screens paused: this recording has reached its limit";
-
-/** "Screens on · 3 kept. Click to pause screens" */
-export function screensChipText(screens: ScreensPill): string {
-  const kept = screens.count === 1 ? "1 kept" : `${screens.count} kept`;
-  if (screens.on) return `Screens on · ${kept}. Click to pause screens`;
-  if (screens.reason === "you") return `Screens paused by you · ${kept}. Click to resume`;
-  return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
-}
-
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "slides" | "shares";
 
 /** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
 const FAILED: Record<Action, string> = {
   pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
-  screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
+  screens: "Couldn't capture the screen", slides: "Couldn't change automatic slides", shares: "Couldn't hide from screen shares",
 };
 /**
  * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says
@@ -104,8 +81,6 @@ export const SCREEN_PRESS_WORDS = [
   "Resume the recording to capture the screen.",
   "An app you keep out of screens is showing, so nothing was captured.",
   "Screens are still starting. Try again in a moment.",
-  "Enough screens for this hour. Try again in a few minutes.",
-  "This recording has kept all the screens it can.",
   "Couldn't capture the screen. Try again.",
 ];
 /** The new look's line for a failed press of Capture screen now: the core's sentence when it is one of its own. */
@@ -137,6 +112,9 @@ const FAILED_MS = 8000;
  */
 export default function PillApp() {
   const [rec, setRec] = useState<RecordingState | null>(null);
+  // The words given to t() (the screens button's, SCR-01) follow the main window's language; the pill keeps its own
+  // left-to-right layout, as media controls never mirror.
+  useKeptLanguage({ root: false });
   // The interface flags are read again at each recording's start, before the pill shows, and never in the middle of one
   // (v2/flags.ts): a flag turned on or off, or "Switch back to classic", reaches the next recording. `ui:flags` is
   // left alone, even the core's first answer, so the pill never changes its look during a recording.
@@ -163,9 +141,6 @@ export default function PillApp() {
   const [screensNotice, setScreensNotice] = useState(false);
   /** "Screens on" was shown for this recording (once each). */
   const screensShown = useRef(false);
-  const [limitNotice, setLimitNotice] = useState(false);
-  /** The screens limit was said for this recording (once each). */
-  const limitShown = useRef(false);
   /** The person dismissed what a missing permission means for this recording. */
   const [missingDismissed, setMissingDismissed] = useState(false);
   /** The keys of Stop and save, Capture screen now and Captions, as this computer writes them, for the tooltips. */
@@ -229,8 +204,6 @@ export default function PillApp() {
       setBluetooth(false);
       screensShown.current = false;
       setScreensNotice(false);
-      limitShown.current = false;
-      setLimitNotice(false);
       setMissingDismissed(false);
     }
     if (!state.active) {
@@ -248,10 +221,6 @@ export default function PillApp() {
     if (state.screens?.on && !screensShown.current) {
       screensShown.current = true;
       setScreensNotice(true);
-    }
-    if (state.screens?.reason === "limit" && !limitShown.current) {
-      limitShown.current = true;
-      setLimitNotice(true);
     }
   }, []);
 
@@ -381,11 +350,6 @@ export default function PillApp() {
     return () => window.clearTimeout(timer);
   }, [screensNotice]);
 
-  useEffect(() => {
-    if (!limitNotice) return;
-    const timer = window.setTimeout(() => setLimitNotice(false), SCREENS_NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [limitNotice]);
 
   // Dismissed is for what was on the line: something new going missing during the recording is said again.
   const missingKinds = (live?.missing ?? []).map((m) => `${m.kind}:${m.sentence}`).join();
@@ -444,7 +408,7 @@ export default function PillApp() {
   // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
   const up = !!opensTo?.up;
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
-  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
@@ -525,7 +489,7 @@ export default function PillApp() {
 
   const markNow = () => void run("mark", api.markMoment);
 
-  // One click pauses screens for this recording (the recording goes on); a pause by the person is undone the same way.
+  // One click turns screens off for this recording (the recording goes on), and on again the same way (SCR-01).
   const toggleScreens = () => {
     if (!rec?.screens || busy.current) return;
     const resume = rec.screens.reason === "you";
@@ -615,6 +579,7 @@ export default function PillApp() {
   }
 
   const paused = live.paused;
+  const screens = live.screens ? screensButton(live.screens) : null;
   const label = sourceLabel(live.sourceApp);
   const elapsed = formatTimer(elapsedAt(anchor, now));
   const [me, client] = live.levels;
@@ -634,17 +599,20 @@ export default function PillApp() {
               problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide, screensAuto: live.screensAuto,
+              assistHidden: !!live.assistCardHidden,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
               onCapture: () => void run("screens", captureNowV2, screenLine), onLanguage: cycleLanguage, onChoice: choose,
+              onAutoSlides: (on) => void run("slides", () => api.screensSetAutomatic(on)),
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
+              onShowAssist: () => void api.assistCardShow().catch(() => undefined),
             }} />
         </Suspense>
       </div>
@@ -706,10 +674,10 @@ export default function PillApp() {
               aria-label={`Language: ${languageLabel(live.language, "en")}. Click to change`} title={`Language: ${languageLabel(live.language, "en")} (click to change)`}>
               {languageChip(live.language, "en")}
             </button>
-            {live.screens && (
-              <button type="button" className={`rec-btn rec-screens${live.screens.on ? " on" : " held"}`} data-testid="pill-screens"
-                aria-label={screensChipText(live.screens)} title={screensChipText(live.screens)} onClick={toggleScreens}>
-                <MonitorIcon size={15} />
+            {screens && live.screens && (
+              <button type="button" className={`rec-btn rec-screens${live.screens.on ? " on" : screens.on ? " held" : " off"}`} data-testid="pill-screens"
+                aria-label={screens.name} title={screens.tip} onClick={toggleScreens}>
+                {screens.on ? <MonitorIcon size={15} /> : <LucideMonitorOffIcon size={15} />}
               </button>
             )}
             <PillButton label={live.captions ? "Turn captions off" : "Turn captions on"} pressed={live.captions} onClick={toggleCaptions}>
@@ -739,9 +707,10 @@ export default function PillApp() {
         </div>
       )}
       {tray === "notice" && (
-        <div className="mark-tray note" lang="en" data-testid="pill-notice" role="status">
+        <div className="mark-tray note" data-testid="pill-notice" role="status">
           <CheckIcon size={14} />
-          <span className="mark-text">{notice}</span>
+          {/* The core says it in the window's language (words.rs): Urdu reads right to left. */}
+          <span className="mark-text" dir="auto">{notice}</span>
         </div>
       )}
       {tray === "mark" && mark && (
@@ -774,13 +743,6 @@ export default function PillApp() {
           <MonitorIcon size={14} />
           <span className="mark-text">Screens on for this meeting</span>
           <button type="button" className="rec-text-btn" onClick={toggleScreens}>Pause</button>
-        </div>
-      )}
-      {tray === "limit" && (
-        <div className="mark-tray note" data-hit data-testid="screens-limit-notice" role="status">
-          <MonitorIcon size={14} />
-          <span className="mark-text">{SCREENS_LIMIT_NOTE}</span>
-          <button type="button" className="rec-btn" aria-label="Dismiss notice" title="Dismiss" onClick={() => setLimitNotice(false)}><MinimizeIcon size={14} /></button>
         </div>
       )}
       {tray === "bluetooth" && (

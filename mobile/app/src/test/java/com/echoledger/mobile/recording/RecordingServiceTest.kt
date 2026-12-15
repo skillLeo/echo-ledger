@@ -1,6 +1,7 @@
 package com.echoledger.mobile.recording
 
 import android.content.Intent
+import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.calls.DiscardLaterWorker
 import com.echoledger.mobile.capture.ICallListener
@@ -665,6 +666,10 @@ class RecordingServiceTest : AppTest() {
         assertEquals("phone_call", call.app)
         assertTrue(call.reached(CallJournal.Stage.BOTH_AUDIO))
         assertEquals(emptyList<LongRange>(), com.echoledger.mobile.calls.PendingImports.waiting(app))
+        // A call is not the voice note the Record tile's offer follows (v2.1 UX-24).
+        Thread.sleep(300)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertFalse(settings().recordedOnce)
     }
 
     @Test
@@ -706,6 +711,7 @@ class RecordingServiceTest : AppTest() {
         assertTrue("never changed during it", RecordingService.pillV2)
         controller.get().onStartCommand(toggle, 0, 2)
         pumpUntil("the recording to be saved") { !RecordingService.isRecording && app.graph.recordings.all().isNotEmpty() }
+        pumpUntil("the first recording by hand counted") { settings().recordedOnce }
 
         // The next recording reads the flags again.
         controller.get().onStartCommand(toggle, 0, 3)
@@ -807,19 +813,60 @@ class RecordingServiceTest : AppTest() {
     }
 
     @Test
-    fun `the shortcut and the tile open the voice note page when the app could not record from them`() {
+    fun `the shortcut and the tile open the app when it could not record from them`() {
         val tile = android.content.Intent(app, TileTrampolineActivity::class.java)
         // Not signed in.
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
         assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
         assertNull(shadowOf(app).nextStartedService)
-        // Signed in and set up, but no microphone permission.
+        // Signed in and set up, but no microphone permission: the Ready check, which asks for it.
         readyToRecord()
         shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
         buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
-        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertOpenedTheReadyCheckForTheMicrophone()
         assertNull(shadowOf(app).nextStartedService)
+    }
+
+    private fun assertOpenedTheReadyCheckForTheMicrophone() {
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(com.echoledger.mobile.MainActivity::class.java.name, opened?.component?.className)
+        assertEquals(com.echoledger.mobile.MainActivity.OPEN_READY, opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN))
+        assertEquals(
+            com.echoledger.mobile.core.ReadyFix.MICROPHONE.name,
+            opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_FIX)
+        )
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `when Android refuses the start, the shortcut opens the voice note page`() {
+        readyToRecord()
+        val refusing = TileTrampolineActivity.startService
+        TileTrampolineActivity.startService = { _, _ -> throw android.app.ForegroundServiceStartNotAllowedException("not now") }
+        try {
+            val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+                .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+            buildActivity(TileTrampolineActivity::class.java, shortcut).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+            assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        } finally {
+            TileTrampolineActivity.startService = refusing
+        }
+    }
+
+    @Test
+    fun `a start from the shortcut that cannot record opens the app, and nothing else does`() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        // The microphone permission went between the trampoline's check and the service's: the Ready check asks.
+        val service = start(null)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_START, from = "App shortcut"), 0, 2)
+        pumpUntil("the app opened") { shadowOf(app).peekNextStartedActivity() != null }
+        assertOpenedTheReadyCheckForTheMicrophone()
+        // A start with no such origin (the app's own button, which asks itself) opens nothing.
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_TOGGLE, from = "record button"), 0, 3)
+        Thread.sleep(300)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     /** A recording under way (the helper's, as the pill's tests). */
@@ -984,6 +1031,293 @@ class RecordingServiceTest : AppTest() {
             RecordingService.callToWarn(inCall, null, on.copy(phoneCalls = "ask"))
         )
         assertNull(RecordingService.callToWarn(android.media.AudioManager.MODE_NORMAL, sw, on))
+    }
+
+    // ---- PILL-08: the phone pill's service part --------------------------------------------------------------------
+
+    /** A microphone that gives a steady tone in real time (Robolectric's own gives silence as fast as it is read). */
+    private fun toneMicrophone() {
+        org.robolectric.shadows.ShadowAudioRecord.setSource(
+            object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource {
+                private var n = 0L
+
+                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    for (i in 0 until sizeInShorts) {
+                        audioData[offsetInShorts + i] = (kotlin.math.sin(2 * Math.PI * 440 * n++ / rate) * 0.2 * 32767).toInt().toShort()
+                    }
+                    Thread.sleep(sizeInShorts * 1000L / rate)
+                    return sizeInShorts
+                }
+            }
+        )
+    }
+
+    /** EchoLedger's floating windows on screen now (the pill, captions, cards), in the order they were added. */
+    private fun windows(): List<android.view.View> =
+        org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(
+            app.getSystemService(android.view.WindowManager::class.java)
+        ).views
+
+    /** The recording controls' windows on screen now (the pill). */
+    private fun pills(): List<android.view.View> = windows().filter {
+        (it.layoutParams as? android.view.WindowManager.LayoutParams)?.title?.toString() == "EchoLedger recording controls"
+    }
+
+    /** A recording service that has been created and given nothing to do yet. */
+    private fun created(): RecordingService =
+        buildService(RecordingService::class.java, Intent(app, RecordingService::class.java)).create().get()
+
+    /**
+     * Records on until the recording holds [ms] of sound: the main looper's clock moves on, so the service's ticks run
+     * and bring the pill's clock (the sound really recorded) up to date, while the microphone gives its tone in real time.
+     */
+    private fun recordFor(ms: Long) = pumpUntil("$ms ms recorded") {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        RecordingService.pillState.value.elapsedMs >= ms
+    }
+
+    /** A voice note recorded by hand with the microphone, from the Record button. */
+    private fun startVoiceNote(service: RecordingService, startId: Int) {
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_TOGGLE, from = "test"), 0, startId)
+        pumpUntil("the voice note to start") { RecordingService.isRecording && RecordingService.pillState.value.voiceNote }
+    }
+
+    /**
+     * Remove animations on in every test: a pill on the screen with a live recording pulses, a pulse asks for frames for
+     * ever, and [pumpUntil] would never see the main looper idle.
+     */
+    @org.junit.Before
+    fun stillPills() {
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
+
+    @org.junit.After
+    fun forgetCallerNamesAndMicrophone() {
+        com.echoledger.mobile.core.CallerNames.clear()
+        org.robolectric.shadows.ShadowAudioRecord.clearSource()
+    }
+
+    @Test
+    fun `only a voice note recorded by hand gives way to a call, and only when the capture helper can record it`() {
+        val note = com.echoledger.mobile.core.SourceApp.VOICE_NOTE.wire
+        assertTrue(RecordingService.givesWayToCall(note, fromCall = false, helperReady = true))
+        assertFalse("no helper: the voice note goes on", RecordingService.givesWayToCall(note, fromCall = false, helperReady = false))
+        assertFalse("a recording by hand during a call", RecordingService.givesWayToCall("other", fromCall = false, helperReady = true))
+        assertFalse("a call already", RecordingService.givesWayToCall("whatsapp", fromCall = true, helperReady = true))
+    }
+
+    @Test
+    fun `a voice note's choice on the pill becomes its transcribe flag, and nothing else changes`() {
+        val note = com.echoledger.mobile.core.SourceApp.VOICE_NOTE.wire
+        assertEquals(true, RecordingService.voiceNoteTranscribe(note, CallChoice.Pick.TRANSCRIBE))
+        assertEquals(false, RecordingService.voiceNoteTranscribe(note, CallChoice.Pick.AUDIO))
+        assertNull("no choice: transcribed as before", RecordingService.voiceNoteTranscribe(note, null))
+        assertNull(RecordingService.voiceNoteTranscribe(note, CallChoice.Pick.DELETE))
+        assertNull("a recording by hand during a call keeps its path", RecordingService.voiceNoteTranscribe("other", CallChoice.Pick.AUDIO))
+    }
+
+    /**
+     * PILL-01 on the phone: a WhatsApp call that begins during a voice note was not recorded (the voice note went on and
+     * recorded the call app's silence). Now the voice note is saved, the call recorded, in the one pill that was there.
+     */
+    @Test
+    fun `a call that begins during a voice note saves the voice note and records the call in the same pill`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val helper = ScriptedHelper(stereo(speech(4_000), speech(4_000)))
+        app.graph.helper.attach(helper, source = "adb")
+        val service = start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        startVoiceNote(service, startId = 2)
+        val voiceNote = RecordingService.pillState.value
+        assertFalse("a voice note offers no screenshot", voiceNote.inCall)
+        assertEquals(com.echoledger.mobile.core.SourceApp.VOICE_NOTE.wire, voiceNote.source)
+        val pillWindow = pills().single()
+        recordFor(1_500)
+
+        helper.listener!!.onCallStarted("com.whatsapp")
+        pumpUntil("the call to take over the pill") { RecordingService.pillState.value.source == "whatsapp" }
+
+        val call = RecordingService.pillState.value
+        assertEquals(PillState.Notice.VOICE_NOTE_SAVED, call.notice)
+        assertTrue("both sides of the call: the pill offers a screenshot", call.inCall)
+        assertTrue(call.call)
+        assertTrue(RecordingService.isRecording)
+        assertTrue("the same pill window, never closed and opened again", pills().single() === pillWindow)
+        pumpUntil("the voice note to be saved") { app.graph.recordings.all().any { it.sourceApp == "voice_note" } }
+        val saved = app.graph.recordings.all().single { it.sourceApp == "voice_note" }
+        assertEquals("queued", saved.state)
+        assertTrue("it kept what was said: ${saved.durationMs} ms", saved.durationMs >= 1_000)
+        assertTrue(CaptureLog.lines(app).any { it.contains("voice note saved: a call began (WhatsApp)") })
+        assertTrue(CaptureLog.lines(app).any { it.contains("stopped: a call began") })
+        assertTrue(
+            "the call is recorded",
+            CallJournal.book(app).calls.any { it.app == "whatsapp" && it.reached(CallJournal.Stage.STARTED) }
+        )
+
+        // The call ends: its pill goes with it, and none is left behind.
+        helper.listener!!.onCallEnded()
+        pumpUntil("the call to end") { !RecordingService.isRecording }
+        assertEquals(emptyList<android.view.View>(), pills())
+    }
+
+    @Test
+    fun `without the capture helper a call that begins during a voice note leaves the voice note going`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val helper = RecordingHelper()
+        app.graph.helper.attach(helper, source = "adb")
+        val service = start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
+        startVoiceNote(service, startId = 2)
+        app.graph.helper.lost(helper)
+
+        helper.listener!!.onCallStarted("com.whatsapp")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        val pill = RecordingService.pillState.value
+        assertTrue(RecordingService.isRecording)
+        assertTrue("still the voice note", pill.voiceNote)
+        assertNull(pill.notice)
+        assertTrue(app.graph.recordings.all().isEmpty())
+        assertFalse(CaptureLog.lines(app).any { it.contains("a call began") })
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
+        pumpUntil("the voice note to be saved") { app.graph.recordings.all().isNotEmpty() && !RecordingService.isRecording }
+    }
+
+    @Test
+    fun `a voice note's Save audio only or Transcribe on the pill is stored with it and sent as chosen`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val service = created()
+        val choices = listOf<Pair<CallChoice.Pick?, Boolean?>>(
+            CallChoice.Pick.AUDIO to false,
+            CallChoice.Pick.TRANSCRIBE to true,
+            null to null
+        )
+        for ((n, choice) in choices.withIndex()) {
+            val (chosen, transcribe) = choice
+            startVoiceNote(service, startId = 10 + n * 2)
+            assertTrue("a voice note chooses on its pill", RecordingService.pillState.value.choosable)
+            recordFor(800)
+            if (chosen != null) {
+                service.onPillEvent(PillEvent.Tap)
+                service.onPillEvent(PillEvent.More)
+                service.onPillEvent(PillEvent.Choose(chosen))
+                assertEquals(chosen.wire, RecordingService.pillState.value.choice)
+            }
+            val before = app.graph.recordings.all().map { it.id }.toSet()
+            service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 11 + n * 2)
+            pumpUntil("voice note ${n + 1} to be saved") {
+                !RecordingService.isRecording && app.graph.recordings.all().any { it.id !in before }
+            }
+            val saved = app.graph.recordings.all().single { it.id !in before }
+            assertEquals("voice_note", saved.sourceApp)
+            assertEquals("queued", saved.state)
+            assertEquals("chose $chosen", transcribe, saved.transcribe)
+            pumpUntil("voice note ${n + 1} to be sent at once") {
+                androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("upload-${saved.id}").get().isNotEmpty()
+            }
+        }
+        assertTrue(CaptureLog.lines(app).any { it.contains("voice note choice: audio (on the pill)") })
+    }
+
+    /** A WhatsApp call recorded through the helper (the pill on screen when overlays are allowed): the service and the recording id. */
+    private fun whatsAppCall(helper: ScriptedHelper): Pair<RecordingService, String> {
+        app.graph.helper.attach(helper, source = "adb")
+        val service = start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
+        helper.listener!!.onCallStarted("com.whatsapp")
+        pumpUntil("the call to start recording") { RecordingService.isRecording && RecordingService.pillState.value.inCall }
+        return service to CallJournal.book(app).calls.single().id
+    }
+
+    @Test
+    fun `the pill knows who the call is with, where it comes from, and learns a name that comes later`() {
+        com.echoledger.mobile.core.CallerNames.record("com.whatsapp", "Omar Khan", System.currentTimeMillis())
+        whatsAppCall(ScriptedHelper(stereo(speech(6_000), speech(6_000))))
+
+        val pill = RecordingService.pillState.value
+        assertEquals("Omar Khan", pill.who)
+        assertEquals("whatsapp", pill.source)
+        assertTrue("both sides of the call", pill.inCall)
+        assertFalse(pill.voiceNote)
+
+        // The call app's notification names someone else now (a group call renamed, a second line); on a tie the last wins.
+        com.echoledger.mobile.core.CallerNames.record("com.whatsapp", "Sara Ahmed", System.currentTimeMillis())
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("Sara Ahmed", RecordingService.pillState.value.who)
+    }
+
+    /**
+     * Take a screenshot (PILL-08): Android's own dialog is asked for with every EchoLedger window off the screen; its
+     * answer reaches the pill ("Screenshot saved", counted; "not taken"; nothing for Cancel), and the windows come back
+     * every time.
+     */
+    @Test
+    fun `Take a screenshot hides the windows, asks Android, tells the pill and brings the windows back`() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val (service, id) = whatsAppCall(ScriptedHelper(stereo(speech(8_000), speech(8_000))))
+        val pillWindow = pills().single()
+        assertTrue(RecordingService.running)
+
+        fun ask() {
+            service.onPillEvent(PillEvent.Tap)
+            service.onPillEvent(PillEvent.CaptureScreen)
+            val asked = shadowOf(app).nextStartedActivity
+            assertEquals(com.echoledger.mobile.screenshot.ScreenshotActivity::class.java.name, asked.component!!.className)
+            assertEquals(id, com.echoledger.mobile.screenshot.Screenshots.Request.from(asked)!!.recordingId)
+            assertTrue("never in Recents", asked.flags and Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS != 0)
+            assertEquals("no EchoLedger window in the picture", emptyList<android.view.View>(), windows())
+        }
+
+        fun answer(outcome: com.echoledger.mobile.screenshot.Screenshots.Outcome) {
+            service.onStartCommand(
+                RecordingService.intent(app, RecordingService.ACTION_SCREENSHOT)
+                    .putExtra(RecordingService.EXTRA_SHOT_OUTCOME, outcome.wire)
+                    .putExtra(RecordingService.EXTRA_SHOT_RECORDING, id),
+                0,
+                99
+            )
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+
+        ask()
+        answer(com.echoledger.mobile.screenshot.Screenshots.Outcome.SAVED)
+        assertEquals(1, RecordingService.pillState.value.shots)
+        assertEquals(PillState.Notice.SHOT_SAVED, RecordingService.pillState.value.notice)
+        assertEquals("the pill is back", 1, pills().size)
+        assertFalse("put back on the screen", pills().single() === pillWindow)
+
+        ask()
+        answer(com.echoledger.mobile.screenshot.Screenshots.Outcome.CANCELLED)
+        assertEquals("Cancel counts nothing", 1, RecordingService.pillState.value.shots)
+        assertEquals("and says nothing new", PillState.Notice.SHOT_SAVED, RecordingService.pillState.value.notice)
+        assertEquals(1, pills().size)
+
+        ask()
+        answer(com.echoledger.mobile.screenshot.Screenshots.Outcome.FAILED)
+        assertEquals(1, RecordingService.pillState.value.shots)
+        assertEquals(PillState.Notice.SHOT_FAILED, RecordingService.pillState.value.notice)
+        assertEquals(1, pills().size)
+        assertTrue("the recording never stopped", RecordingService.isRecording)
+        assertTrue(CaptureLog.lines(app).any { it.contains("screenshot: asked on the pill") })
+    }
+
+    @Test
+    fun `a voice note offers no screenshot, so the pill asks Android for nothing`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val service = created()
+        startVoiceNote(service, startId = 2)
+
+        service.onPillEvent(PillEvent.Tap)
+        service.onPillEvent(PillEvent.CaptureScreen)
+
+        assertNull(shadowOf(app).nextStartedActivity)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
+        pumpUntil("the voice note to be saved") { app.graph.recordings.all().isNotEmpty() && !RecordingService.isRecording }
     }
 
     @Test

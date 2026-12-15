@@ -15,6 +15,8 @@ import androidx.compose.ui.test.performScrollTo
 import com.echoledger.mobile.core.ReadyChip
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.recording.LiveRecording
+import com.echoledger.mobile.testsupport.awaitAppIcons
+import com.echoledger.mobile.testsupport.installWhatsAppStandIn
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.home.ChecklistItem
 import com.echoledger.mobile.ui.v2.home.HomeActions
@@ -145,6 +147,23 @@ class HomeTest {
         assertEquals(listOf(omar), discarded)
     }
 
+    /** P-151: in Urdu the ready chip says its whole sentence, "… کے لیے تیار", never cut after "کے لیے". */
+    @Test
+    fun inUrduTheReadyChipSaysItsWholeSentence() {
+        val state = HomeModel.state(HomeFixtures.facts(urdu = true))
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) { Home(state, Taps(), mutableListOf(), mutableListOf()) }
+        }
+        val ready = "کالز ریکارڈ کرنے کے لیے تیار"
+        val chip = compose.onNodeWithText(ready, useUnmergedTree = true).fetchSemanticsNode()
+        val laid = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        chip.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(laid)
+        assertEquals("the whole sentence on the chip's one line", ready.length, laid.single().getLineEnd(0))
+        // And its box as wide as the sentence: given less, the chip ends it in "…" (or, before, dropped "تیار").
+        val needs = laid.single().multiParagraph.intrinsics.maxIntrinsicWidth
+        assertTrue("the sentence needs $needs px, the chip gives it ${chip.size.width} px", chip.size.width >= needs - 1f)
+    }
+
     @Test
     fun anEmptyLibraryOffersToRecord() {
         val taps = Taps()
@@ -162,6 +181,9 @@ class HomeTest {
 
     @Test
     fun screenshots() {
+        // The waiting call and the recent rows show the app's own mark (FIX-07) on a phone with WhatsApp, always: the
+        // icon cache outlives a test class, so without this the mark came from whichever class ran before.
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>().installWhatsAppStandIn()
         var language by mutableStateOf(EchoLanguage.English)
         var dark by mutableStateOf(false)
         var which by mutableStateOf("home")
@@ -201,6 +223,8 @@ class HomeTest {
                     which = name
                     language = l
                     dark = d
+                    compose.waitForIdle()
+                    awaitAppIcons()
                     compose.waitForIdle()
                     val file = "$name-${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}.png"
                     compose.onRoot().captureRoboImage(File(File(outDir, folder), file))

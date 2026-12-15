@@ -307,7 +307,7 @@ test('UX-02: the top bar\'s ⊟ shows while the panel is off the screen, and in 
     assert.deepEqual(at({ mode: 'flyout', open: false }), { show: true, expanded: false });
     assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'library' }), { show: true, expanded: true });
     assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'projects' }), { show: true, expanded: false });
-    // The phone's drawer has the menu button; Home and Setup & health have no panel.
+    // The phone's drawer has the menu button; Home has no panel.
     assert.deepEqual(at({ mode: 'drawer', open: false }), { show: false, expanded: null });
     assert.deepEqual(at({ hasPanel: false, open: false }), { show: false, expanded: null });
     assert.deepEqual(at({ hasPanel: false, mode: 'flyout' }), { show: false, expanded: null });

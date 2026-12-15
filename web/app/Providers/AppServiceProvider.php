@@ -48,6 +48,7 @@ use App\Services\Screens\ScreenDescriber;
 use App\Services\SettingsRepository;
 use App\Services\Storage\ObjectStorageDisk;
 use App\Services\Storage\S3Adapter;
+use App\Services\Storage\StorageMeter;
 use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
 use App\Services\TranscriptionSpeed;
@@ -111,7 +112,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
         // icon, a place). The same path as <x-el.v2.icon name="pin"> (PinGlyphsTest keeps them one).
-        $this->callAfterResolving(IconFactory::class, fn (IconFactory $icons) => $icons->add('el', ['path' => resource_path('svg/el'), 'prefix' => 'el']));
+        // Once: the factory may be resolved again (a test booting the app anew), and a second "el" set is refused.
+        $this->callAfterResolving(IconFactory::class, function (IconFactory $icons): void {
+            if (! array_key_exists('el', $icons->all())) {
+                $icons->add('el', ['path' => resource_path('svg/el'), 'prefix' => 'el']);
+            }
+        });
         // Scoped = fresh per request and per queued job (no stale settings/secrets across jobs).
         $this->app->scoped(SettingsRepository::class);
         $this->app->scoped(CredentialVault::class);
@@ -202,6 +208,8 @@ class AppServiceProvider extends ServiceProvider
         AuditLog::listen();
         // The activity centre (B18).
         ActivityFeed::listen();
+        // Since STO-B: every person's storage counter follows each upload and delete.
+        StorageMeter::listen();
         // Since 2.0.0-p: the Library's filter counts are read again once a recording of the person changes.
         LibraryFacets::listen();
         Event::listen(JobProcessing::class, function (JobProcessing $event): void {

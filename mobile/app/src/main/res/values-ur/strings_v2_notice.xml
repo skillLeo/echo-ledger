@@ -122,7 +122,7 @@
     <string name="c_sharing_d">کسی نے آپ کے ساتھ ریکارڈنگ یا پروجیکٹ شیئر کیا</string>
     <string name="c_sharing_t">Ana نے ایک ریکارڈنگ شیئر کی</string>
     <string name="c_sharing_b">ہفتہ وار جائزہ · 32:10</string>
-    <string name="c_account">اکاؤنٹ اور سیکیورٹی</string>
+    <string name="c_account">اکاؤنٹ اور سکیورٹی</string>
     <string name="c_account_d">ایک نئی ڈیوائس سائن اِن ہوئی، اور اکاؤنٹ کی دوسری تبدیلیاں</string>
     <string name="c_account_t">نئی ڈیوائس سائن اِن ہوئی</string>
     <string name="c_account_b">Pixel 9 · ابھی</string>
@@ -146,4 +146,5 @@
     <string name="c_decisions_d">کال کے بعد پوچھتا ہے کہ اسے رکھیں یا نہیں، اور بتاتا ہے جب کوئی کال ریکارڈ نہ ہو سکے</string>
     <string name="c_after_call">کال کے بعد</string>
     <string name="c_after_call_d">ہر کال کے بعد خاموشی سے پوچھتا ہے کہ ٹرانسکرائب کریں یا حذف کریں</string>
+    <string name="n_taking_screenshot">اسکرین شاٹ لیا جا رہا ہے</string>
 </resources>

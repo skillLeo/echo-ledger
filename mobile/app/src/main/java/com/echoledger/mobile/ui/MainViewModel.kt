@@ -43,6 +43,7 @@ import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -101,7 +102,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _clients = MutableStateFlow<List<ClientDto>>(emptyList())
+
+    /** The projects of the default list: every one that isn't archived (UX-09), as `GET /api/clients` lists them. */
     val clients: StateFlow<List<ClientDto>> = _clients.asStateFlow()
+
+    private val _archivedClients = MutableStateFlow<List<ClientDto>>(emptyList())
+
+    /** The archived projects and their subprojects (UX-09, 2.0.0-ai), listed under Archived; empty on an older server. */
+    val archivedClients: StateFlow<List<ClientDto>> = _archivedClients.asStateFlow()
+
+    private val _archiveSupported = MutableStateFlow(false)
+
+    /** Whether the server's projects say when they were archived (2.0.0-ai): only then are Archive and Unarchive offered. */
+    val archiveSupported: StateFlow<Boolean> = _archiveSupported.asStateFlow()
+
+    /** The Projects list's sort and Recent while the account isn't known: kept for this session only (UX-09). */
+    private val _projectSortNow = MutableStateFlow(com.echoledger.mobile.ui.v2.workspace.ProjectSort.Name)
+    val projectSortNow: StateFlow<com.echoledger.mobile.ui.v2.workspace.ProjectSort> = _projectSortNow.asStateFlow()
+    private val _recentProjectsNow = MutableStateFlow<List<String>>(emptyList())
+    val recentProjectsNow: StateFlow<List<String>> = _recentProjectsNow.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -175,6 +194,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newAccount()
         graph.library.clear()
         graph.views.clear()
+        com.echoledger.mobile.calls.CallShotsStore.clearAccount(getApplication())
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
@@ -182,6 +202,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.accountEpoch.incrementAndGet()
         confirmedLanguage = null
         _clients.value = emptyList()
+        _archivedClients.value = emptyList()
+        _archiveSupported.value = false
+        _projectSortNow.value = com.echoledger.mobile.ui.v2.workspace.ProjectSort.Name
+        _recentProjectsNow.value = emptyList()
         _lists.value = emptyList()
         // One account's Activity number never shows for the next (UX-08): it is read again for it.
         _badge.value = null
@@ -719,6 +743,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The last sync could not reach the server (C6): the library shows a banner with Retry. */
     val offline: StateFlow<Boolean> = _offline.asStateFlow()
 
+    /** What the phone kept about call pictures (MOM-03) goes for recordings gone from the Library and the phone. */
+    private fun pruneCallShots() {
+        if (!graph.library.hasSynced()) return
+        val items = graph.library.items.value
+        val local = runCatching { graph.recordings.all().mapTo(HashSet()) { it.id } }.getOrNull() ?: return
+        com.echoledger.mobile.calls.CallShotsStore.prune(
+            getApplication(),
+            sessions = items.mapTo(HashSet()) { it.id },
+            localIds = local + items.mapNotNull { it.clientRef }
+        )
+    }
+
     /** Whether this phone has finished at least one library sync since it was paired. */
     fun hasSynced(): Boolean = graph.library.hasSynced()
 
@@ -790,6 +826,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val epoch = graph.accountEpoch.get()
                 runCatching { graph.api()?.account() }.getOrNull()?.let { keepAccount(it, turn, epoch) }
                 graph.library.refresh()
+                pruneCallShots()
                 // The calls waiting for Keep or Discard on any device, which the sync leaves out (Needs you lists them).
                 waitingReadAt = android.os.SystemClock.elapsedRealtime()
                 runCatching { graph.library.refreshWaiting() }
@@ -799,8 +836,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             com.echoledger.mobile.calls.MissedRecordingWorker.schedule(getApplication(), graph.settings.current())
             SelfUpdate.schedule(getApplication())
             val epoch = graph.accountEpoch.get()
-            val clients = withContext(Dispatchers.IO) { graph.api()?.clients()?.data.orEmpty() }
-            sameAccount(epoch) { _clients.value = clients }
+            val clients = withContext(Dispatchers.IO) { graph.api()?.clients(archived = true) }
+            sameAccount(epoch) { keepClients(clients) }
             WidgetStateStore.refresh(getApplication())
             _offline.value = false
         } catch (e: NotPairedException) {
@@ -925,6 +962,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _message.value = com.echoledger.mobile.core.Problems.text(e, "The export failed.")
             null
         }
+    }
+
+    /**
+     * Export ▸ For AI, with screens (since 2.1, AIX-01): the transcript with its screens as one ZIP or PDF ([format]
+     * `ai_zip` or `ai_pdf`) in the app's private `exports/` cache, to share. [onQueued]: a large recording is being made
+     * on the server, which can take a few minutes. The failure is the caller's to say ([aiExportProblem]).
+     */
+    suspend fun exportForAi(transcriptId: String, format: String, onQueued: () -> Unit = {}): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val api = graph.api() ?: throw IllegalStateException(com.echoledger.mobile.core.Problems.SIGN_IN)
+            val dir = File(getApplication<Application>().cacheDir, "exports").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            api.exportForAi(transcriptId, format, dir, onQueued = onQueued)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     /**
@@ -1284,13 +1337,87 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun reloadClients() {
         val epoch = graph.accountEpoch.get()
-        withContext(Dispatchers.IO) { runCatching { graph.api()?.clients()?.data }.getOrNull() }?.let {
-            sameAccount(epoch) {
-                _clients.value =
-                    it
-            }
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.clients(archived = true) }.getOrNull() }?.let {
+            sameAccount(epoch) { keepClients(it) }
         }
     }
+
+    /**
+     * A `GET /api/clients?archived=1` answer (UX-09): the default list, the archived projects apart, and whether this
+     * server can archive. An older server sends its usual list without `archived_at`: every project is in the default
+     * list and nothing is archived. Main thread only (through [sameAccount]).
+     */
+    private fun keepClients(answer: com.echoledger.mobile.data.ClientsResponse?) {
+        val all = answer?.data.orEmpty()
+        _clients.value = all.filter { it.archivedAt == null }
+        _archivedClients.value = all.filter { it.archivedAt != null }
+        _archiveSupported.value = answer?.archiveKnown == true
+    }
+
+    /**
+     * Archives a project with every subproject in it, or brings it back with them and any archived project above it
+     * (UX-09, 2.0.0-ai); the lists are read again so both are the server's. False, the reason in the message, when it
+     * was refused: a viewer, someone else's or a deleted project.
+     */
+    suspend fun setProjectArchived(id: String, archived: Boolean): Boolean {
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).setProjectArchived(id, archived) }
+                .onFailure {
+                    _message.value = com.echoledger.mobile.core.Problems.project(
+                        it,
+                        if (archived) "The project could not be archived." else "The project could not be unarchived."
+                    )
+                }.getOrNull()
+        } ?: return false
+        reloadClients()
+        return answer.id == id
+    }
+
+    /** The Projects list's sort for the account now (UX-09); before the account is known, for this session only. */
+    fun setProjectSort(sort: com.echoledger.mobile.ui.v2.workspace.ProjectSort) {
+        if (com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey(settings.value) == null) {
+            _projectSortNow.value = sort
+        } else {
+            updateSettings { com.echoledger.mobile.ui.v2.workspace.ProjectList.withSort(it, sort) }
+        }
+    }
+
+    /** A project was opened: first in Recent for the account now (UX-09); before the account is known, this session's. */
+    fun noteRecentProject(id: String) {
+        if (com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey(settings.value) == null) {
+            _recentProjectsNow.update { com.echoledger.mobile.ui.v2.workspace.ProjectList.noted(it, id) }
+        } else {
+            updateSettings { com.echoledger.mobile.ui.v2.workspace.ProjectList.withRecent(it, id) }
+        }
+    }
+
+    /**
+     * A project's Members (UX-09): its share links (null: a server without a project's links) and the teammates it was
+     * sent to, and those the projects it sits in ([within]) were sent to, as a send holds its folders. A server without
+     * Sent answers 404: nobody. Null when they couldn't be read.
+     */
+    suspend fun projectMembers(clientId: String, within: List<ClientDto>): com.echoledger.mobile.ui.v2.workspace.ProjectMembers? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val api = graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)
+                suspend fun <T> orIfMissing(missing: T, read: suspend () -> T): T = try {
+                    read()
+                } catch (e: ApiException) {
+                    if (e.status == 404) missing else throw e
+                }
+                // The links and every Sent read (this project's, then each one it sits in) at once, kept in that order.
+                kotlinx.coroutines.coroutineScope {
+                    val links = async { orIfMissing(null) { api.projectShares(clientId).data } }
+                    val sent = (listOf<ClientDto?>(null) + within).map { from ->
+                        async {
+                            orIfMissing(emptyList()) { api.sentOf(null, from?.id ?: clientId) }
+                                .map { com.echoledger.mobile.ui.v2.workspace.SentMember(it, from) }
+                        }
+                    }
+                    com.echoledger.mobile.ui.v2.workspace.ProjectMembers(links.await(), sent.awaitAll().flatten())
+                }
+            }.getOrNull()
+        }
 
     /** A new project, inside [parentId] when given; the list is reloaded so the counts and paths are the server's. */
     suspend fun createProject(name: String, parentId: String?): ClientDto? =
@@ -1301,6 +1428,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             it.updateProject(id, name = name.trim())
         } != null
         ).also { if (it) reloadClients() }
+
+    /** Names a recording's speaker ([key]: "Me", "Client", "Speaker 2"); its speakers' names now, null when it failed. */
+    suspend fun renameSpeaker(sessionId: String, key: String, name: String): Map<String, String>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.renameSpeakers(sessionId, mapOf(key to name.trim())) }.getOrNull()
+    }
+
+    /**
+     * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}` with `pinned`, the desktop's and the
+     * web's Pin; the list's menu and the project's page): the lists are read again so they are the server's. False, the
+     * reason in the message (archived, a viewer's role, a project gone), when it was refused.
+     */
+    suspend fun pinProject(id: String, pinned: Boolean): Boolean {
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).updateProject(id, pinned = pinned) }
+                .onFailure {
+                    _message.value = com.echoledger.mobile.core.Problems.project(
+                        it,
+                        if (pinned) "The project could not be pinned." else "The project could not be unpinned."
+                    )
+                }.getOrNull()
+        } ?: return false
+        reloadClients()
+        return answer.id == id
+    }
 
     /** Moves a project into [parentId], or to the top level when it is null. */
     suspend fun moveProject(id: String, parentId: String?): Boolean =
@@ -1510,6 +1661,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The plain words for a refused workspace call, by its code (never the server's text about its AI provider). */
     internal fun workspaceProblem(e: Throwable, failed: String): String = when ((e as? ApiException)?.code) {
         "ai_unavailable" -> AI_NOT_SET_UP
+
+        // Making or moving a project into an archived one (UX-09, 2.0.0-ai).
+        "project_archived" -> com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED
+
         else -> com.echoledger.mobile.core.VendorNames.plain(e.message, failed)
     }
 
@@ -1889,7 +2044,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Erases a binned recording now. */
     suspend fun eraseNow(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.eraseFromBin(id) ?: error("Not signed in") }
-            .onSuccess { _message.value = "Erased" }
+            .onSuccess {
+                // Gone for good: what the phone kept about its call's pictures (MOM-03) goes too.
+                com.echoledger.mobile.calls.CallShotsStore.forget(getApplication(), null, id)
+                _message.value = "Erased"
+            }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be erased.") }.isSuccess
     }
 
@@ -2146,7 +2305,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ends the first-run wizard for good; the consent box of its last step is recorded when ticked. */
     fun finishOnboarding(consent: Boolean = false) = updateSettings {
-        it.copy(onboardingDone = true, consentAcknowledged = it.consentAcknowledged || consent)
+        // Someone new to the app has nothing "new" to be told about (What's New is for an update).
+        it.copy(
+            onboardingDone = true,
+            consentAcknowledged = it.consentAcknowledged || consent,
+            whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE
+        )
     }
 
     /** Writes the portable settings (never the pairing, token or lock) to a file the user picked. */

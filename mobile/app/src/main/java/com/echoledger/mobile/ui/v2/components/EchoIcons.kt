@@ -11,10 +11,13 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -24,18 +27,22 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.FormatSize
@@ -63,8 +70,10 @@ import androidx.compose.material.icons.outlined.MicExternalOn
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MoveToInbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -73,6 +82,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.RestoreFromTrash
@@ -94,6 +104,8 @@ import androidx.compose.material.icons.outlined.Support
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -254,6 +266,13 @@ object EchoIcons {
     /** A recording made on a phone (the source mark's device badge): the phone itself, not a handset. */
     val DevicePhone: ImageVector get() = Icons.Outlined.Smartphone
 
+    /** Sign-in & security's own rows (UX-16): each its own icon, none shared with another row of Account & plan. */
+    val SignInEmail: ImageVector get() = Icons.Outlined.AlternateEmail
+    val SignInPassword: ImageVector get() = Icons.Outlined.Password
+    val SignInTwoStep: ImageVector get() = Icons.Outlined.VerifiedUser
+    val SignInMethods: ImageVector get() = Icons.Outlined.Fingerprint
+    val SignInSessions: ImageVector get() = Icons.Outlined.DevicesOther
+
     /** The Inbox smart folder: recordings in no project. */
     val Inbox: ImageVector get() = Icons.Outlined.Inbox
 
@@ -265,6 +284,21 @@ object EchoIcons {
 
     /** A request link (Request files). */
     val Link: ImageVector get() = Icons.Outlined.Link
+
+    /** Request files: the tray with an arrow going in (the desktop's RequestFilesIcon), apart from a link's own icon. */
+    val RequestFiles: ImageVector get() = Icons.Outlined.MoveToInbox
+
+    /** Send to a teammate (mirrors in right-to-left, as the desktop's). */
+    val Send: ImageVector get() = Icons.AutoMirrored.Outlined.Send
+
+    /** Archive a project: the box (UX-09). */
+    val Archive: ImageVector get() = Icons.Outlined.Archive
+
+    /** Unarchive: the box with the arrow out. */
+    val Unarchive: ImageVector get() = Icons.Outlined.Unarchive
+
+    /** New folder inside a project. */
+    val NewFolder: ImageVector get() = Icons.Outlined.CreateNewFolder
 
     /** A group meeting app (Teams). */
     val Groups: ImageVector get() = Icons.Outlined.Groups
@@ -286,6 +320,12 @@ object EchoIcons {
 
     /** Library › Unread. */
     val Unread: ImageVector get() = Icons.Outlined.MarkChatUnread
+
+    /** Mark as read: the open envelope (the desktop's MailOpenIcon). */
+    val Read: ImageVector get() = Icons.Outlined.Drafts
+
+    /** Restore and Retry (the desktop's RefreshIcon). */
+    val Refresh: ImageVector get() = Icons.Outlined.Refresh
 
     /** An open group folds up again. */
     val Collapse: ImageVector get() = Icons.Outlined.KeyboardArrowUp

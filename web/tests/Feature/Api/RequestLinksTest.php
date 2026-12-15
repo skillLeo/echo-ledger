@@ -155,6 +155,8 @@ describe('the page', function () {
             ->and($session->primaryRecording->sha256)->toBe(hash('sha256', $bytes))
             ->and($this->asToken($this->token)->getJson('/api/request-links')->json('data.0.received'))->toBe(1)
             ->and($this->getJson('/api/library/views')->json('folders.imported'))->toBe(1);
+        // LIST-07: the sent file's own name for Details; the title made of it is nobody's, so the automatic title wins.
+        expect($session->file_name)->toBe('Ali_voice note 3.wav')->and($session->titleNobodyChose())->toBeTrue();
     });
 
     it('puts sound sent through a link without a project in the Inbox and refuses documents there', function () {
@@ -257,8 +259,8 @@ describe('the page', function () {
 
         startUpload($this, $link['url'], wav(600_000), 'first.wav', 'audio/wav')->assertCreated();
         // The first is not finished, but its 600 KB are taken: a second one of that size does not fit.
-        startUpload($this, $link['url'], wav(600_000), 'second.wav', 'audio/wav')->assertForbidden()
-            ->assertJsonPath('code', 'storage_limit_reached')->assertJsonPath('message', 'This link cannot take more files right now.');
+        startUpload($this, $link['url'], wav(600_000), 'second.wav', 'audio/wav')->assertStatus(507)
+            ->assertJsonPath('code', 'storage_full')->assertJsonPath('message', 'This link cannot take more files right now.');
         startUpload($this, $link['url'], wav(300_000), 'small.wav', 'audio/wav')->assertCreated();
         expect(RequestUpload::query()->count())->toBe(2);
     });
@@ -368,6 +370,15 @@ describe('the page', function () {
 
         expect($page)->toContain("res.json.code !== 'upload_incomplete'")->toContain('missing = res.json.missing_chunks')
             ->toContain('res.status < 500')->toContain('The server could not finish this file now.');
+    });
+
+    it('has the page say a full account takes no more files, not that the server has trouble (since STO-B 507)', function () {
+        $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
+        $refusal = substr($page, (int) strpos($page, 'function refusal(res)'), 600);
+
+        // The storage_full check comes before the 5xx words, and falls back to the link's own sentence.
+        expect($refusal)->toContain("res.json.code === 'storage_full'")->toContain('This link cannot take more files right now.')
+            ->and(strpos($refusal, "'storage_full'"))->toBeLessThan((int) strpos($refusal, 'res.status >= 500'));
     });
 
     it('refuses a small Word file whose body would unpack into too much', function () {

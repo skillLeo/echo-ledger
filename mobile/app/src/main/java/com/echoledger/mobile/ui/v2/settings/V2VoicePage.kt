@@ -5,17 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,11 +38,12 @@ import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoChip
 import com.echoledger.mobile.ui.v2.components.EchoDialog
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
+import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -75,49 +72,60 @@ fun VoicePage(
     val context = LocalContext.current
     val c = EchoV2.colors
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_voice), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "voice.share")) {
-                EchoSectionHeader(stringResource(R.string.v2_vc_after_share))
-                Text(stringResource(R.string.v2_vc_after_share_help), style = EchoV2.type.caption, color = c.textSecondary, modifier = pad)
+    SettingsPageFrame(stringResource(R.string.v2_set_page_voice), onBack, modifier, id = "voice") {
+        Column(Modifier.highlightedIf(highlight == "voice.share")) {
+            EchoSectionHeader(stringResource(R.string.v2_vc_after_share))
+            Text(stringResource(R.string.v2_vc_after_share_help), style = EchoV2.type.caption, color = c.textSecondary, modifier = pad)
+            EchoGroupCard {
                 listOf(SharedNotes.OPEN to R.string.v2_vc_open, SharedNotes.STAY to R.string.v2_vc_stay).forEach { (value, words) ->
                     EchoRadio(
                         selected = settings.afterShare == value,
                         onClick = { update { it.copy(afterShare = value) } },
-                        label = stringResource(words),
-                        modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
+                        label = stringResource(words)
                     )
                 }
             }
-            Column(Modifier.highlightedIf(highlight == "voice.dictation")) {
-                Column(Modifier.highlightedIf(highlight == "voice.keyboard")) {
-                    EchoSectionHeader(stringResource(R.string.v2_vc_keyboard))
-                    Text(stringResource(R.string.v2_vc_keyboard_help), style = EchoV2.type.caption, color = c.textSecondary, modifier = pad)
-                    EchoButton(stringResource(R.string.v2_vc_keyboard_on), {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    }, pad, kind = EchoButtonKind.Secondary)
+        }
+        Column(Modifier.highlightedIf(highlight == "voice.dictation")) {
+            Column(Modifier.highlightedIf(highlight == "voice.keyboard")) {
+                EchoSectionHeader(stringResource(R.string.v2_vc_keyboard))
+                // Whether it is on now (the real setting, never an instruction), read again each time the page comes back.
+                var keyboardOn by remember { mutableStateOf(com.echoledger.mobile.dictation.VoiceKeyboardState.isOn(context)) }
+                androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    keyboardOn = com.echoledger.mobile.dictation.VoiceKeyboardState.isOn(context)
                 }
-                val mic = stringResource(R.string.v2_vc_mic)
-                Column(Modifier.highlightedIf(highlight == "voice.mic")) {
-                    Text(mic, style = EchoV2.type.label, color = c.textSecondary, modifier = pad)
-                    FlowRow(pad, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                        listOf(
-                            DICTATION_TAP to R.string.v2_set_value_tap_to_start,
-                            DICTATION_HOLD to R.string.v2_set_value_hold_to_talk
-                        ).forEach { (mode, words) ->
-                            val label = stringResource(words)
-                            EchoChip(
-                                label,
-                                settings.dictationMode == mode,
-                                { update { it.copy(dictationMode = mode) } },
-                                Modifier.semantics { contentDescription = "$mic: $label" }
-                            )
-                        }
+                EchoGroupCard {
+                    EchoSettingRow(
+                        stringResource(R.string.v2_vc_keyboard),
+                        value = stringResource(if (keyboardOn) R.string.v2_set_value_keyboard_on else R.string.v2_set_value_keyboard_off)
+                    )
+                }
+                Text(stringResource(R.string.v2_vc_keyboard_help), style = EchoV2.type.caption, color = c.textSecondary, modifier = pad)
+                EchoButton(stringResource(R.string.v2_vc_keyboard_on), {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }, pad, kind = EchoButtonKind.Secondary)
+            }
+            val mic = stringResource(R.string.v2_vc_mic)
+            Column(Modifier.highlightedIf(highlight == "voice.mic")) {
+                Text(mic, style = EchoV2.type.label, color = c.textSecondary, modifier = pad)
+                FlowRow(pad, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                    listOf(
+                        DICTATION_TAP to R.string.v2_set_value_tap_to_start,
+                        DICTATION_HOLD to R.string.v2_set_value_hold_to_talk
+                    ).forEach { (mode, words) ->
+                        val label = stringResource(words)
+                        EchoChip(
+                            label,
+                            settings.dictationMode == mode,
+                            { update { it.copy(dictationMode = mode) } },
+                            Modifier.semantics { contentDescription = "$mic: $label" }
+                        )
                     }
                 }
+            }
+            EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
                 EchoSwitch(
                     settings.dictationCleanup,
                     { on -> update { it.copy(dictationCleanup = on) } },
@@ -131,19 +139,19 @@ fun VoicePage(
                     stringResource(R.string.v2_vc_sounds),
                     modifier = Modifier.highlightedIf(highlight == "voice.sounds")
                 )
-                Text(stringResource(R.string.v2_vc_new_line), style = EchoV2.type.caption, color = c.textSecondary, modifier = pad)
             }
-            Column(Modifier.highlightedIf(highlight == "voice.replacements")) {
-                Replacements(settings.dictationReplacements) { list ->
-                    update { it.copy(dictationReplacements = DictationText.cleanReplacements(list)) }
-                }
-            }
-            Column(Modifier.highlightedIf(highlight == "voice.snippets")) {
-                Snippets(settings.dictationSnippets) { list -> update { it.copy(dictationSnippets = DictationText.cleanSnippets(list)) } }
-            }
-            Column(Modifier.highlightedIf(highlight == "voice.history")) { History(history) }
-            PageReset("voice", stringResource(R.string.v2_set_page_voice), update)
+            Text(stringResource(R.string.v2_vc_new_line), style = EchoV2.type.caption, color = c.textSecondary, modifier = pad)
         }
+        Column(Modifier.highlightedIf(highlight == "voice.replacements")) {
+            Replacements(settings.dictationReplacements) { list ->
+                update { it.copy(dictationReplacements = DictationText.cleanReplacements(list)) }
+            }
+        }
+        Column(Modifier.highlightedIf(highlight == "voice.snippets")) {
+            Snippets(settings.dictationSnippets) { list -> update { it.copy(dictationSnippets = DictationText.cleanSnippets(list)) } }
+        }
+        Column(Modifier.highlightedIf(highlight == "voice.history")) { History(history) }
+        PageReset("voice", stringResource(R.string.v2_set_page_voice), update)
     }
 }
 
@@ -187,8 +195,14 @@ private fun Replacements(list: List<Replacement>, onSave: (List<Replacement>) ->
     EchoSectionHeader(stringResource(R.string.v2_vc_replacements))
     Text(stringResource(R.string.v2_vc_replacements_help), style = EchoV2.type.caption, color = EchoV2.colors.textSecondary, modifier = pad)
     val nothing = stringResource(R.string.v2_vc_nothing)
-    list.forEach { r ->
-        SavedRow("${r.from} → ${r.to.ifEmpty { nothing }}", null, stringResource(R.string.v2_vc_remove_named, r.from)) { onSave(list - r) }
+    if (list.isNotEmpty()) {
+        EchoGroupCard {
+            list.forEach { r ->
+                SavedRow("${r.from} → ${r.to.ifEmpty { nothing }}", null, stringResource(R.string.v2_vc_remove_named, r.from)) {
+                    onSave(list - r)
+                }
+            }
+        }
     }
     Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
         EchoTextField(from, { from = it.take(DictationText.MAX_CHARS) }, stringResource(R.string.v2_vc_when_i_say))
@@ -214,7 +228,11 @@ private fun Snippets(list: List<Snippet>, onSave: (List<Snippet>) -> Unit) {
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
     EchoSectionHeader(stringResource(R.string.v2_vc_snippets))
     Text(stringResource(R.string.v2_vc_snippets_help), style = EchoV2.type.caption, color = EchoV2.colors.textSecondary, modifier = pad)
-    list.forEach { s -> SavedRow(s.trigger, s.text, stringResource(R.string.v2_vc_remove_named, s.trigger)) { onSave(list - s) } }
+    if (list.isNotEmpty()) {
+        EchoGroupCard {
+            list.forEach { s -> SavedRow(s.trigger, s.text, stringResource(R.string.v2_vc_remove_named, s.trigger)) { onSave(list - s) } }
+        }
+    }
     Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
         EchoTextField(trigger, { trigger = it.take(DictationText.MAX_CHARS) }, stringResource(R.string.v2_vc_phrase))
         EchoTextField(text, {
@@ -271,31 +289,34 @@ private fun History(history: DictationHistory) {
         EchoButton(stringResource(R.string.v2_vc_clear_history), { clearing = true }, pad, kind = EchoButtonKind.Quiet)
     }
     val copied = stringResource(R.string.v2_vc_copied)
-    entries.forEach { entry ->
-        Row(
-            Modifier.fillMaxWidth().padding(start = EchoTokens.Layout.pagePaddingMobile, end = EchoTokens.Space.s8),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    entry.text,
-                    style = EchoV2.type.content(entry.text, EchoV2.type.body),
-                    color = c.textPrimary,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    com.echoledger.mobile.ui.v2.library.LibraryModel.latinDigits(
-                        com.echoledger.mobile.ui.formatWhen(entry.at, locale = com.echoledger.mobile.ui.v2.account.appLocale())
-                    ),
-                    style = EchoV2.type.mono,
-                    color = c.textSecondary
-                )
+    if (entries.isEmpty()) return
+    EchoGroupCard {
+        entries.forEach { entry ->
+            Row(
+                Modifier.fillMaxWidth().padding(start = EchoTokens.Layout.pagePaddingMobile, end = EchoTokens.Space.s8),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        entry.text,
+                        style = EchoV2.type.content(entry.text, EchoV2.type.body),
+                        color = c.textPrimary,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        com.echoledger.mobile.ui.v2.library.LibraryModel.latinDigits(
+                            com.echoledger.mobile.ui.formatWhen(entry.at, locale = com.echoledger.mobile.ui.v2.account.appLocale())
+                        ),
+                        style = EchoV2.type.mono,
+                        color = c.textSecondary
+                    )
+                }
+                EchoButton(stringResource(R.string.v2_vc_copy), {
+                    copy(context, entry.text)
+                    scope.launch { toasts.show(copied) }
+                }, kind = EchoButtonKind.Quiet)
             }
-            EchoButton(stringResource(R.string.v2_vc_copy), {
-                copy(context, entry.text)
-                scope.launch { toasts.show(copied) }
-            }, kind = EchoButtonKind.Quiet)
         }
     }
 }

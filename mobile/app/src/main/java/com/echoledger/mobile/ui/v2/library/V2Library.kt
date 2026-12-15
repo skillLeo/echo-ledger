@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -79,6 +78,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -177,7 +177,9 @@ fun V2LibraryScreen(
     /** A call waiting for Transcribe or Delete, listed in Needs you: where the choice is made (Activity). */
     onReviewWaiting: () -> Unit = {},
     /** The tab it opens on, as one kept from before (tests); the person's own choice is kept across a rotation anyway. */
-    initialKind: LibraryKind = LibraryKind.ALL
+    initialKind: LibraryKind = LibraryKind.ALL,
+    /** A row menu's Ask about this recording (UX-23): the recording on its Ask tab; null: not offered. */
+    onAsk: ((LibraryItem) -> Unit)? = null
 ) {
     val text = v2Text
     // U19: each row's snippet comes in its default view (Roman Urdu) once ready (transcript.preview_view says which).
@@ -253,7 +255,7 @@ fun V2LibraryScreen(
     var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var folded by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val locale = screenLocale()
-    val now = remember(library) { ZonedDateTime.now() }
+    val now = remember(library) { AppClock.zonedNow() }
     val today = now.toLocalDate()
     val yesterday = stringResource(R.string.v2_lib_yesterday)
     val todayWord = stringResource(R.string.v2_lib_today)
@@ -462,9 +464,11 @@ fun V2LibraryScreen(
             }
         }
     }
-    fun act(action: SelectionAction) {
-        val ids = ticked.toList()
-        val items = visible.filter { it.id in ticked }
+    var rowMenu by remember { mutableStateOf<V2Row?>(null) }
+    var rowMenuPage by remember { mutableStateOf(RowPage.Menu) }
+
+    // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
+    fun act(action: SelectionAction, ids: List<String> = ticked.toList(), items: List<LibraryItem> = visible.filter { it.id in ticked }) {
         scope.launch {
             when (action) {
                 is SelectionAction.Move -> vm.bulk(ids, "move", clientId = action.clientId ?: "")
@@ -480,6 +484,15 @@ fun V2LibraryScreen(
                 is SelectionAction.Important -> vm.bulk(ids, if (action.on) "important" else "unimportant")
 
                 is SelectionAction.Export -> vm.exportSelected(ids, action.format)?.let { com.echoledger.mobile.ui.shareFile(context, it) }
+
+                is SelectionAction.ExportForAi -> {
+                    val transcriptId = items.singleOrNull()?.transcript?.takeIf { it.finalStatus == "completed" }?.finalTranscriptId
+                    if (transcriptId == null) {
+                        toasts.show(res.getString(R.string.v2_rec_export_not_ready))
+                    } else {
+                        shareExportForAi(vm, context, res, toasts, transcriptId, action.format)
+                    }
+                }
 
                 is SelectionAction.Rename -> ids.singleOrNull()?.let { vm.organise(it, title = action.title) }
 
@@ -520,10 +533,41 @@ fun V2LibraryScreen(
                     toasts.show(openedWords(res, run, action == SelectionAction.MarkRead))
                 }
             }
-            val keepsSelection = action is SelectionAction.Export || action is SelectionAction.CopyForAi ||
-                action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
+            val keepsSelection =
+                action is SelectionAction.Export || action is SelectionAction.ExportForAi || action is SelectionAction.CopyForAi ||
+                    action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
             if (!keepsSelection) picked = emptySet()
         }
+    }
+    rowMenu?.let { row ->
+        RowMenuSheet(
+            row.item,
+            row.title,
+            folders,
+            labels,
+            canTranscribe = LibraryModel.audioOnly(row.item),
+            onOpen = { onOpen(row.item) },
+            onAsk = onAsk?.takeIf { row.item.transcript?.finalStatus == "completed" }?.let { ask -> { ask(row.item) } },
+            onAction = { act(it, listOf(row.id), listOf(row.item)) },
+            onDismiss = { rowMenu = null },
+            startPage = rowMenuPage,
+            // Share is the recording's own share sheet, as on its page; the transcript's text is read when asked for, in
+            // its default view as Copy gives it (null, said, when it could not be read).
+            share = { dismiss ->
+                val transcriptId = row.item.transcript?.finalTranscriptId?.takeIf { row.item.transcript?.finalStatus == "completed" }
+                RecordingShareSheet(
+                    vm,
+                    row.item,
+                    shareText = {
+                        if (transcriptId == null) row.title else transcriptPart(vm, row.item, vm.settings.value, CopyKind.Text)
+                    },
+                    transcriptId = transcriptId,
+                    hasAudio = com.echoledger.mobile.core.ItemStatus.of(row.item) != com.echoledger.mobile.core.ItemStatus.NO_AUDIO,
+                    view = null,
+                    onDismiss = dismiss
+                )
+            }
+        )
     }
     if (sortOpen) {
         SortGroupSheet(choice, { sortOpen = false }) { change ->
@@ -731,7 +775,20 @@ fun V2LibraryScreen(
             title = title,
             onTitle = { menuOpen = true },
             place = place,
-            returnedTo = returnedTo
+            returnedTo = returnedTo,
+            onMenu = {
+                rowMenuPage = RowPage.Menu
+                rowMenu = it
+            },
+            onRowAction = { row, action ->
+                // TalkBack's Delete… asks first, the same question as the ⋮'s Delete….
+                if (action == SelectionAction.Delete) {
+                    rowMenuPage = RowPage.Delete
+                    rowMenu = row
+                } else {
+                    act(action, listOf(row.id), listOf(row.item))
+                }
+            }
         )
     )
     if (menuOpen) {
@@ -916,7 +973,11 @@ class LibraryTools(
     /** Which list this is (the view, its filters, tab and search): each keeps its own scroll position (UX-25). */
     val place: String = "",
     /** The recording come back to: a light tint and accessibility focus, so the person sees where they were. */
-    val returnedTo: String? = null
+    val returnedTo: String? = null,
+    /** A row's ⋮ (UX-23): the one-recording menu; null: rows have none. */
+    val onMenu: ((V2Row) -> Unit)? = null,
+    /** The menu's on/off lines and Delete as a row's TalkBack actions (UX-23). */
+    val onRowAction: ((V2Row, SelectionAction) -> Unit)? = null
 )
 
 /** LibraryGrouping's fixed English names in the screen's language. */
@@ -1233,6 +1294,8 @@ fun V2LibraryContent(
                                                 compact = tools.compact,
                                                 onOpen = { openRow(row) },
                                                 onLongClick = { tools.onToggle(row) },
+                                                onMenu = tools.onMenu?.takeIf { !selecting }?.let { menu -> { menu(row) } },
+                                                onAction = tools.onRowAction?.takeIf { !selecting }?.let { act -> { a -> act(row, a) } },
                                                 underPinned = g.key == PINNED_GROUP,
                                                 returned = back,
                                                 modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier
@@ -1264,45 +1327,54 @@ fun V2LibraryContent(
     }
     uploadMenu?.let { up ->
         EchoBottomSheet(onDismiss = { uploadMenu = null }, title = up.title) {
-            if (up.failed) {
-                MenuRow(EchoIcons.Sync, stringResource(R.string.v2_lib_upload_retry), {
+            UploadMenuContent(
+                failed = up.failed,
+                onRetry = {
                     uploadMenu = null
                     onRetryUpload(up.id)
-                })
-            }
-            MenuRow(EchoIcons.Delete, stringResource(R.string.v2_lib_upload_delete), {
-                uploadMenu = null
-                deletingUpload = up
-            }, danger = true)
+                },
+                onDeleteNow = {
+                    uploadMenu = null
+                    deletingUpload = up
+                }
+            )
         }
     }
     deletingUpload?.let { up ->
-        // It was never uploaded: this phone has its only copy (classic's question, bugs P-002 and P-004).
-        com.echoledger.mobile.ui.v2.components.EchoDialog(
-            title = stringResource(R.string.v2_lib_upload_delete_title),
+        // It was never uploaded: this phone has its only copy (classic's question, bugs P-002 and P-004), asked in
+        // Delete immediately's words as the line said them.
+        DeleteNowDialog(
             text = stringResource(R.string.v2_lib_upload_delete_body),
-            confirmLabel = text.delete,
-            onConfirm = {
+            onDelete = {
                 deletingUpload = null
                 onDeleteUpload(up.id)
             },
-            dismissLabel = text.cancel,
-            onDismiss = { deletingUpload = null },
-            destructive = true
+            onDismiss = { deletingUpload = null }
         )
     }
     actionsFor?.let { row ->
+        // Moves it at once, as the swipe does: the swipe's words, with no "…".
         EchoBottomSheet(onDismiss = { actionsFor = null }, title = row.title) {
-            EchoSettingRow(text.delete, icon = EchoIcons.Delete, onClick = {
+            ActionSettingRow(PhoneAction.SwipeToTrash) {
                 actionsFor = null
                 onDelete(row)
-            })
+            }
         }
     }
 }
 
 @Composable
 private fun SearchHeader(words: String) = EchoSectionHeader(words)
+
+/**
+ * A recording on its way to the server, its ⋮ (and long press): Retry (a failed one) and Delete immediately…, which
+ * asks first as this phone has the only copy. The lines without the sheet (tests).
+ */
+@Composable
+internal fun UploadMenuContent(failed: Boolean, onRetry: () -> Unit, onDeleteNow: () -> Unit) {
+    if (failed) MenuRow(PhoneAction.Retry, onRetry)
+    MenuRow(PhoneAction.DeleteNow, onDeleteNow, danger = true)
+}
 
 /**
  * Search over the page (v2.1 UX-14): ← and the field ("Search in All recordings"), focused as it opens; the list
@@ -1369,7 +1441,7 @@ private fun Modifier.collapsing(chips: ChipsOffset): Modifier = this
 /**
  * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", "Upload failed ·
  * Tap to retry" in red (a tap retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that
- * can be deleted has ⋮ and a long press for Retry upload and Delete recording…. Its avatar is a Library row's, with the
+ * can be deleted has ⋮ and a long press for Retry and Delete immediately…. Its avatar is a Library row's, with the
  * source app's real mark (FIX-07).
  */
 @Composable
@@ -1440,7 +1512,11 @@ private fun LibraryRow(
     returned: Boolean = false,
     /** Under the Pinned header (Group by Date): the header says it, so the row needs no pin of its own. */
     underPinned: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Its ⋮, the one-recording menu (UX-23): the long-press's visible twin. */
+    onMenu: (() -> Unit)? = null,
+    /** Pin, Important, Read and Delete, offered to TalkBack as the row's actions. */
+    onAction: ((SelectionAction) -> Unit)? = null
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -1459,10 +1535,11 @@ private fun LibraryRow(
     val quiet = row.status == RowStatus.Untranscribed &&
         androidx.compose.runtime.remember(row.id) { com.echoledger.mobile.calls.QuietSaved.has(context, row.item.id, row.item.clientRef) }
     val important = stringResource(R.string.v2_lib_important_mark)
+    val talkBack = rowActions(row, onMenu, onAction)
     EchoListRow(
         title = row.title,
         // A selected row is tinted all across, as classic's is; the row come back to is a light neutral grey.
-        modifier = modifier.then(
+        modifier = modifier.then(if (talkBack.isNotEmpty()) Modifier.semantics { customActions = talkBack } else Modifier).then(
             when {
                 selected == true -> Modifier.background(c.accentSoft)
                 returned -> Modifier.background(returnedTint(c)).semantics { this[ReturnedRow] = true }
@@ -1470,12 +1547,15 @@ private fun LibraryRow(
             }
         ),
         // A failed transcript or one with nothing heard says so in place of the meta line, as classic's row does;
-        // U19's converting line comes next. How long kept audio stays is in its details (v2.1 UX-16).
+        // U19's converting line comes next. How long kept audio stays is in its details (v2.1 UX-16). A state on the
+        // line (Untranscribed, Transcribing) takes the snippet's place: beside it only the project, so the line holds
+        // the state and at most two small things after it (UX-16 part 2).
         meta = when {
             problem != null -> null
             conversion != null -> conversion
             transcribing != null -> transcribing
             quiet -> stringResource(R.string.cc_quiet_saved)
+            row.status != RowStatus.Done -> row.item.client?.name?.takeIf { it.isNotBlank() }
             else -> row.meta
         },
         titleEnd = row.time,
@@ -1538,7 +1618,10 @@ private fun LibraryRow(
         plainTitle = row.item.opened == true,
         onLongClickLabel = stringResource(R.string.v2_lib_select),
         onLongClick = onLongClick,
-        onClick = onOpen
+        onClick = onOpen,
+        trailing = onMenu?.let { menu ->
+            { EchoIconButton(EchoIcons.More, stringResource(R.string.v2_row_menu, row.title), menu, tint = c.textSecondary) }
+        }
     )
 }
 
@@ -1556,6 +1639,40 @@ private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
     row.item.labels.isNotEmpty() -> EndMark.Label
     (row.item.screenCount ?: 0) > 0 -> EndMark.Screens
     else -> EndMark.None
+}
+
+/**
+ * TalkBack's actions for a row (UX-23), so "Actions available" offers what the ⋮ does, in the ⋮'s words
+ * ([rowTalkBack], actions.json's): its on/off lines as a tap would say them (PIN-01), Move to trash… (which asks
+ * first, as the ⋮'s does), and the whole menu.
+ */
+@Composable
+private fun rowActions(row: V2Row, onMenu: (() -> Unit)?, onAction: ((SelectionAction) -> Unit)?): List<CustomAccessibilityAction> {
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    val item = row.item
+    val menuLabel = stringResource(R.string.v2_row_menu, row.title)
+    return remember(item, onMenu, onAction, res, menuLabel) {
+        val (pin, important, reading, trash) = rowTalkBack(item)
+        listOfNotNull(
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(pin.label)) { act(SelectionAction.Pin(!item.pinned)).let { true } }
+            },
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(important.label)) {
+                    act(SelectionAction.Important(!item.important)).let { true }
+                }
+            },
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(reading.label)) {
+                    act(if (reading.stateOn) SelectionAction.MarkRead else SelectionAction.MarkUnread).let { true }
+                }
+            },
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(trash.label)) { act(SelectionAction.Delete).let { true } }
+            },
+            onMenu?.let { menu -> CustomAccessibilityAction(menuLabel) { menu().let { true } } }
+        )
+    }
 }
 
 /**
@@ -1579,7 +1696,7 @@ private fun rowProblem(row: V2Row, mark: EndMark, measurer: TextMeasurer): (@Com
 
 /** A Library row's status badge, short enough to leave room for its length and the mark before it (FIX-09). */
 private fun rowStatus(row: V2Row, mark: EndMark, text: V2Text, measurer: TextMeasurer): (@Composable () -> Unit)? =
-    statusBadge(row.status, text)?.let { badge -> { LeaveRoomForLength(row, mark, measurer, badge) } }
+    statusBadge(row.status, text, row.item.transcript?.finalProgress)?.let { badge -> { LeaveRoomForLength(row, mark, measurer, badge) } }
 
 /** [LeaveRoomForLength] for a Library [row]: its length, and the [mark] its end shows before it (see metaEnd). */
 @Composable
@@ -1598,7 +1715,9 @@ private fun LeaveRoomForLength(row: V2Row, mark: EndMark, measurer: TextMeasurer
  * follows it: the length [keep] and the mark before it (an icon when [keepMark], else the screens' icon and count when
  * [keepScreens] > 0). Long words, in Urdu or at the largest text, end in "…" instead of squeezing the length to one
  * letter a line. It never gets less than its dot, two letters and "…" ([LEAST_ROOM] at least): on the narrowest phone
- * at the largest text the length gives way before the status or the red line would vanish. [measurer] is the list's.
+ * at the largest text the length gives way before the status or the red line would vanish. From 150 % the status or
+ * red line has a line of its own (EchoListRow), with no length beside it, so it keeps the whole width. [measurer] is
+ * the list's.
  */
 @Composable
 private fun LeaveRoomForLength(
@@ -1610,10 +1729,11 @@ private fun LeaveRoomForLength(
 ) {
     val mono = EchoV2.type.mono
     val meta = EchoV2.type.meta
+    val ownLine = largeText()
     Box(
         Modifier.testTag(ROW_START_TAG).layout { measurable, constraints ->
             fun width(words: String, style: TextStyle = mono) = measurer.measure(words, style, density = this).size.width
-            val room = if (constraints.hasBoundedWidth) {
+            val room = if (constraints.hasBoundedWidth && !ownLine) {
                 // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
                 val length = width(keep) + (EchoTokens.Space.s8 * 2).roundToPx()
                 val icon = (EchoTokens.Icon.sm + EchoTokens.Space.s8).roundToPx()
@@ -1636,7 +1756,7 @@ private fun LeaveRoomForLength(
 }
 
 /** The least a row's status or red line keeps, about its dot, "…" and two letters at normal text (FIX-09 review). */
-private val LEAST_ROOM = 48.dp
+private val LEAST_ROOM = EchoTokens.Space.s48
 
 /** The status or red line at the start of a row's second line, for tests. */
 internal const val ROW_START_TAG = "row-start"
@@ -1679,13 +1799,42 @@ fun RowSourceLogo(row: V2Row) {
     )
 }
 
-/** At most one badge per row: only what needs attention. */
-private fun statusBadge(status: RowStatus, text: V2Text): (@Composable () -> Unit)? = when (status) {
-    RowStatus.Done -> null
-    RowStatus.Untranscribed -> ({ EchoStatus(text.untranscribed, EchoStatusKind.Neutral) })
-    RowStatus.Transcribing -> ({ EchoStatus(text.transcribing, EchoStatusKind.Accent) })
-    RowStatus.Failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+/**
+ * The state at the start of line 2, in the plan's words and as the computer's row has it: "Audio only" in grey,
+ * "Transcribing…" in grey after a small progress ring (how far the parts are), and only a failure as a badge, since it
+ * needs the person.
+ */
+private fun statusBadge(status: RowStatus, text: V2Text, progress: com.echoledger.mobile.data.ProgressDto?): (@Composable () -> Unit)? =
+    when (status) {
+        RowStatus.Done -> null
+        RowStatus.Untranscribed -> ({ StateWords(stringResource(R.string.v2_lib_audio_only)) })
+        RowStatus.Transcribing -> ({ TranscribingWords(progress) })
+        RowStatus.Failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+    }
+
+/** The small ring before a row's "Transcribing…" (tests find it by this tag; the ring itself is silent). */
+const val TRANSCRIBING_RING_TAG = "transcribing-ring"
+
+/** "Transcribing…" in grey after a small ring showing how many of its parts are done. */
+@Composable
+private fun TranscribingWords(progress: com.echoledger.mobile.data.ProgressDto?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+        androidx.compose.foundation.layout.Box(Modifier.testTag(TRANSCRIBING_RING_TAG)) {
+            com.echoledger.mobile.ui.v2.components.EchoProgressRing(progress?.takeIf { it.total > 0 }?.let { it.done * 100 / it.total })
+        }
+        StateWords(stringResource(R.string.v2_lib_state_transcribing))
+    }
 }
+
+/** A row's state in words, grey and on one line (it ends in "…" when the line is short of room). */
+@Composable
+private fun StateWords(words: String) = Text(
+    words,
+    style = EchoV2.type.meta,
+    color = EchoV2.colors.textSecondary,
+    maxLines = 1,
+    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+)
 
 /** How often the Library asks again while something is on its way (classic's LIVE_REFRESH_MS). */
 private const val LIVE_REFRESH_MS = 5_000L
