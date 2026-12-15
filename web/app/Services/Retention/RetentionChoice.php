@@ -143,14 +143,30 @@ final class RetentionChoice
         if (array_key_exists('scope', $input)) {
             $changes['retention_scope'] = $scope;
         }
-        $before = $this->previewIds($user, $user->retention_days === null ? null : (int) $user->retention_days, self::scope($user));
+        $oldDays = $user->retention_days === null ? null : (int) $user->retention_days;
+        $oldScope = self::scope($user);
+        $before = $this->previewIds($user, $oldDays, $oldScope);
         $user->forceFill($changes)->save();
         // The person saw what a shorter period (or Everything) moves and confirmed it: that was their warning, so it goes
         // at the next run. What the old choice already moved stays as it was. What the new choice no longer moves loses
         // its warning (a confirm included): a shorter limit later warns again first.
         $now = $this->previewIds($user, $user->retention_days === null ? null : (int) $user->retention_days, self::scope($user));
         $this->policy->forgetWarnings(array_values(array_diff($before, $now)));
+        if (self::longer($oldDays, $user->retention_days === null ? null : (int) $user->retention_days) || ($oldScope === 'all' && self::scope($user) === 'audio')) {
+            // Longer (or less to lose): what was warned and is not past the new date waits for a new warning.
+            $this->policy->forgetWarningsOfPerson((int) $user->id, $now);
+        }
         $this->policy->confirmed(array_values(array_diff($now, $before)));
+    }
+
+    /** Whether [$new] keeps recordings longer than [$old] (null = the plan's default, NEVER = never deleted). */
+    private static function longer(?int $old, ?int $new): bool
+    {
+        if ($old === $new || $old === self::NEVER) {
+            return false;
+        }
+
+        return $new === self::NEVER || $old === null || $new === null || $new > $old;
     }
 
     /**

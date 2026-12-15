@@ -55,12 +55,12 @@ final class RetentionWarningMail extends AccountMail
         $l = $this->language;
         $lines = [];
         if ($this->deleted > 0) {
-            $lines[] = trans_choice('On :day, around 03:00, :count recording moves to Trash with its transcript and notes.|On :day, around 03:00, :count recordings move to Trash with their transcripts and notes.', $this->deleted, ['count' => $this->deleted, 'day' => $this->day], $l);
+            $lines[] = trans_choice('On :day, around 03:00 (Pakistan time), :count recording moves to Trash with its transcript and notes.|On :day, around 03:00 (Pakistan time), :count recordings move to Trash with their transcripts and notes.', $this->deleted, ['count' => $this->deleted, 'day' => $this->day], $l);
         }
         if ($this->audio > 0) {
             $lines[] = $this->deleted > 0
                 ? trans_choice(':count recording you sent to a teammate loses only its audio; its transcript stays.|:count recordings you sent to teammates lose only their audio; their transcripts stay.', $this->audio, ['count' => $this->audio], $l)
-                : trans_choice('On :day, around 03:00, the audio of :count recording moves to Trash. Its transcript and notes stay.|On :day, around 03:00, the audio of :count recordings moves to Trash. Their transcripts and notes stay.', $this->audio, ['count' => $this->audio, 'day' => $this->day], $l);
+                : trans_choice('On :day, around 03:00 (Pakistan time), the audio of :count recording moves to Trash. Its transcript and notes stay.|On :day, around 03:00 (Pakistan time), the audio of :count recordings moves to Trash. Their transcripts and notes stay.', $this->audio, ['count' => $this->audio, 'day' => $this->day], $l);
         }
 
         return [

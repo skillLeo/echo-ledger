@@ -347,7 +347,7 @@ final class ActivityFeed
         };
         $notification = self::make($title, $body, 'retention_warning', null, null, null, ['deleted' => $deleted, 'audio' => $audio])->icon('heroicon-o-clock')->toDatabase();
         if ($today instanceof DatabaseNotification) {
-            $today->forceFill(['data' => $notification->data, 'read_at' => null, 'updated_at' => now()])->save();
+            $today->forceFill(['data' => $notification->data, 'read_at' => null, 'created_at' => now(), 'updated_at' => now()])->save();
 
             return false;
         }

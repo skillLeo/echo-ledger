@@ -1165,3 +1165,122 @@ describe('the warning email', function () {
         expect(warnedAt($old))->toBeNull()->and(retentionItems($this->user))->toHaveCount(0);
     });
 });
+
+describe('r4: one warning per person a run, on the right day', function () {
+    afterEach(function () {
+        RetentionPolicy::$chunk = 500;
+    });
+
+    it('tells each person once a run about everything, whatever chunk it was read in', function () {
+        Mail::fake();
+        RetentionPolicy::$chunk = 2;
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all'])->save();
+        $mate = retentionMate($this);
+        $sent = oldRecording($this, 120);
+        app(Teammates::class)->send($this->user, $sent, [$mate->email], null);
+        foreach (range(1, 4) as $i) {
+            oldRecording($this, 30);
+        }
+
+        runRetention($this, warned: false);
+
+        Mail::assertQueued(RetentionWarningMail::class, 1);
+        $mail = Mail::queued(RetentionWarningMail::class)->first();
+        $item = retentionItems($this->user)->first();
+        expect($mail->deleted)->toBe(4)->and($mail->audio)->toBe(1)
+            ->and($item->data['title'])->toBe('4 recordings will be deleted in 3 days')
+            ->and($item->data['viewData']['deleted'])->toBe(4)->and($item->data['viewData']['audio'])->toBe(1);
+    });
+
+    it('names the day the recordings really move, when the warning was given by the 03:00 run', function () {
+        Mail::fake();
+        $this->travelTo(now('Asia/Karachi')->addDay()->setTime(3, 0)->setTimezone(config('app.timezone')));
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $old = oldRecording($this, 30);
+
+        runRetention($this, warned: false);
+        $named = Mail::queued(RetentionWarningMail::class)->first()->day;
+        $movedOn = null;
+        foreach (range(1, 6) as $day) {
+            $this->travelTo(now('Asia/Karachi')->addDay()->setTime(3, 0)->setTimezone(config('app.timezone')));
+            runRetention($this, warned: false);
+            if (inTrash($old) === 'audio') {
+                $movedOn = now('Asia/Karachi')->locale('en')->translatedFormat('l j F');
+                break;
+            }
+        }
+
+        expect($movedOn)->not->toBeNull()->and($named)->toBe($movedOn);
+    });
+
+    it('says the time is Pakistan time, in English and Urdu', function (string $language, string $words) {
+        $mail = RetentionWarningMail::make($language, 0, 2, now());
+
+        expect(str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($mail->render())))->toContain($words);
+    })->with([['en', 'around 03:00 (Pakistan time)'], ['ur', '(پاکستانی وقت)']]);
+
+    it('brings the day\'s item back to the top when a later run adds to it', function () {
+        $this->travelTo(now()->startOfDay()->addHours(8));
+        $this->user->forceFill(['retention_days' => 7])->save();
+        oldRecording($this, 5);
+        $second = $this->makeReadySession($this->device, Fixtures::audio(3000), ['status' => 'completed']);
+        unscoped(fn () => CaptureSession::query()->whereKey($second->id)->update(['created_at' => now()->subDays(3)->subHours(22)]));
+        runRetention($this, warned: false);
+        $this->travel(3)->hours();
+
+        runRetention($this, warned: false);
+
+        expect(retentionItems($this->user)->first()->created_at->equalTo(now()->startOfSecond()))->toBeTrue();
+    });
+});
+
+describe('r4: a warning goes with the place it was given for', function () {
+    it('is forgotten when the recording moves to another project', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $project = Client::factory()->create(['user_id' => $this->user->id]);
+        $old = oldRecording($this, 30);
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->not->toBeNull();
+
+        unscoped(fn () => CaptureSession::query()->findOrFail($old->id)->update(['client_id' => $project->id]));
+
+        expect(warnedAt($old))->toBeNull();
+    });
+
+    it('is forgotten for every folder below a project that moves under another', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $moving = Client::factory()->create(['user_id' => $this->user->id]);
+        $below = Client::factory()->create(['user_id' => $this->user->id, 'parent_id' => $moving->id]);
+        $target = Client::factory()->create(['user_id' => $this->user->id]);
+        $other = Client::factory()->create(['user_id' => $this->user->id]);
+        $inside = oldRecording($this, 30, ['client_id' => $below->id]);
+        $outside = oldRecording($this, 30, ['client_id' => $other->id]);
+        runRetention($this, warned: false);
+
+        unscoped(fn () => Client::query()->findOrFail($moving->id)->update(['parent_id' => $target->id]));
+
+        expect(warnedAt($inside))->toBeNull()->and(warnedAt($outside))->not->toBeNull();
+    });
+
+    it('is forgotten at once for what a longer period no longer moves within 3 days', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $soon = oldRecording($this, 5);
+        runRetention($this, warned: false);
+        expect(warnedAt($soon))->not->toBeNull();
+
+        $this->putJson('/api/settings/retention', ['days' => 60])->assertOk();
+
+        expect(warnedAt($soon))->toBeNull();
+    });
+
+    it('keeps the warnings of what a shorter period still moves', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $soon = oldRecording($this, 5);
+        runRetention($this, warned: false);
+        $at = warnedAt($soon);
+
+        $this->putJson('/api/settings/retention', ['days' => 6])->assertOk();
+
+        expect(warnedAt($soon)?->equalTo($at))->toBeTrue();
+    });
+});

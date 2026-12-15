@@ -441,8 +441,9 @@ class CaptureSession extends Model
         // How it was filed (v1.5): a recording in no project is in the Inbox; a project set without saying how was
         // chosen by a person (moved, picked when recording or uploading). Contact matches and rules say so themselves.
         static::saving(function (CaptureSession $session): void {
-            // Keep forever turned on or off: a warning given before no longer counts (retention warns again first).
-            if ($session->exists && $session->isDirty('keep_forever')) {
+            // Keep forever turned on or off, or moved to another project: a warning given before no longer counts
+            // (retention warns again first).
+            if ($session->exists && $session->isDirty(['keep_forever', 'client_id'])) {
                 $session->retention_warned_at = null;
             }
             if ($session->client_id === null) {

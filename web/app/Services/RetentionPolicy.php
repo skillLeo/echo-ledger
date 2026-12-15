@@ -74,6 +74,9 @@ final class RetentionPolicy
      */
     public const WARNING_LASTS_DAYS = 7;
 
+    /** Recordings the run reads at a time (tests make it small to cross chunks). */
+    public static int $chunk = 500;
+
     /** @var array<int, true>|null owners who chose "Everything" */
     private ?array $everything = null;
 
@@ -155,9 +158,10 @@ final class RetentionPolicy
         $this->forgetWarningsOfKept();
         $candidates = $this->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at'), array_keys($this->everything()), [], false)
             ->withExists(['recordings as has_audio' => fn ($r) => $r->whereNotNull('stored_path')]);
-        $candidates->chunkById(500, function (Collection $sessions) use (&$done, $dryRun): void {
-            /** @var array<int, array{all: list<string>, audio: list<string>}> $toWarn */
-            $toWarn = [];
+        // Who to warn, collected over the whole run: each person is told once, about all of it (warn()).
+        /** @var array<int, array{all: list<string>, audio: list<string>, latest: Carbon}> $toWarn */
+        $toWarn = [];
+        $candidates->chunkById(self::$chunk, function (Collection $sessions) use (&$done, &$toWarn, $dryRun): void {
             foreach ($sessions as $session) {
                 /** @var CaptureSession $session */
                 $scope = $this->expiresScope($session);
@@ -183,14 +187,15 @@ final class RetentionPolicy
                         $done[(string) $session->id] = $row;
                     }
                 } elseif (! self::warningCounts($session->retention_warned_at)) {
-                    $toWarn[(int) $session->user_id] ??= ['all' => [], 'audio' => []];
+                    $toWarn[(int) $session->user_id] ??= ['all' => [], 'audio' => [], 'latest' => $due];
                     $toWarn[(int) $session->user_id][$scope][] = (string) $session->id;
+                    $toWarn[(int) $session->user_id]['latest'] = $toWarn[(int) $session->user_id]['latest']->max($due);
                 }
             }
-            foreach ($toWarn as $userId => $ids) {
-                $this->warn($userId, $ids);
-            }
         }, 'capture_sessions.id', 'id');
+        foreach ($toWarn as $userId => $warning) {
+            $this->warn($userId, ['all' => $warning['all'], 'audio' => $warning['audio']], $warning['latest']);
+        }
         $this->cache = null;
         $scopes = array_count_values(array_column($done, 'scope'));
         $people = array_unique(array_column($done, 'user'));
@@ -215,16 +220,18 @@ final class RetentionPolicy
      * fails the stamps roll back, so nothing counts as warned that its owner was not told about; the next run tries
      * again. The dry run never gets here.
      *
+     * [$latest]: the latest rules' date among them, for the day the email names (movesOn()).
+     *
      * @param  array{all: list<string>, audio: list<string>}  $ids
      */
-    private function warn(int $userId, array $ids): void
+    private function warn(int $userId, array $ids, Carbon $latest): void
     {
         $user = User::query()->find($userId);
         if (! $user instanceof User) {
             return;
         }
         try {
-            $stamped = DB::transaction(function () use ($user, $ids): int {
+            $stamped = DB::transaction(function () use ($user, $ids, $latest): int {
                 $counts = [];
                 foreach ($ids as $scope => $sessionIds) {
                     $counts[$scope] = 0;
@@ -237,7 +244,7 @@ final class RetentionPolicy
                 // The Activity item is also the push: each device turns it into a notification. The email goes with the
                 // day's first, queued here, so a queue that refuses it rolls the stamps back too.
                 if (app(ActivityFeed::class)->retentionWarning($user, $counts['all'], $counts['audio']) && $user->email !== '') {
-                    Mail::to($user->email)->queue(RetentionWarningMail::make(StorageAlerts::language($user), $counts['all'], $counts['audio'], self::nextRun()->addDays(self::WARN_DAYS)));
+                    Mail::to($user->email)->queue(RetentionWarningMail::make(StorageAlerts::language($user), $counts['all'], $counts['audio'], self::movesOn(now(), $latest)));
                 }
 
                 return array_sum($counts);
@@ -273,6 +280,19 @@ final class RetentionPolicy
                 ->orWhereExists(fn ($q) => self::keptProject($q))
                 ->orWhereExists(fn ($q) => self::transcribingNow($q)))
             ->update(['retention_warned_at' => null]);
+    }
+
+    /**
+     * Clears the warnings of [$userId]'s recordings except [$keep] (a longer period chosen: what it no longer moves
+     * within WARN_DAYS waits for a new warning).
+     *
+     * @param  list<string>  $keep
+     */
+    public function forgetWarningsOfPerson(int $userId, array $keep): void
+    {
+        $warned = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $userId)->whereNotNull('retention_warned_at')
+            ->pluck('id')->map(fn ($id): string => (string) $id)->all();
+        $this->forgetWarnings(array_values(array_diff($warned, $keep)));
     }
 
     /**
@@ -437,6 +457,26 @@ final class RetentionPolicy
         }
 
         return $at;
+    }
+
+    /**
+     * The run that moves what was warned at [$warnedAt] and is due by the rules at [$due]: the first daily run at or
+     * after both its date and WARN_DAYS after the warning, less the hour of slack moveGuarded allows.
+     */
+    public static function movesOn(Carbon $warnedAt, Carbon $due): Carbon
+    {
+        return self::runAtOrAfter($due->copy()->max($warnedAt->copy()->addDays(self::WARN_DAYS)->subHour()));
+    }
+
+    /** The first daily run (03:00 Pakistan time) at or after [$at]. */
+    private static function runAtOrAfter(Carbon $at): Carbon
+    {
+        $run = $at->copy()->setTimezone('Asia/Karachi')->setTime(3, 0);
+        if ($run->lt($at)) {
+            $run->addDay();
+        }
+
+        return $run->setTimezone(config('app.timezone'));
     }
 
     /** The next daily run: 03:00 Pakistan time (routes/console.php). */
