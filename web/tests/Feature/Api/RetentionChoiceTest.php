@@ -193,6 +193,29 @@ describe('the setting', function () {
             ->and($this->user->refresh()->retention_days)->toBeNull();
         $this->getJson('/api/settings/retention/preview?days=x')->assertStatus(422);
     });
+
+    it('previews a shared file as freed only when nothing still in use plays it (STO-E)', function () {
+        $old = oldRecording($this, 40);
+        $kept = oldRecording($this, 40, ['keep_forever' => true]);
+        $alsoOld = oldRecording($this, 40);
+        // The kept one and the other old one read the old one's stored file, as later uploads of the same file do.
+        $file = unscoped(fn () => Recording::query()->where('capture_session_id', $old->id)->sole());
+        foreach ([$kept, $alsoOld] as $session) {
+            unscoped(function () use ($session, $file): void {
+                $copy = Recording::query()->where('capture_session_id', $session->id)->sole();
+                Storage::disk('recordings')->delete((string) $copy->stored_path);
+                $copy->update(['stored_path' => $file->stored_path, 'stored_size_bytes' => 0, 'shared_file_of' => $file->id]);
+            });
+        }
+
+        // The kept recording still plays it: nothing is freed.
+        expect($this->getJson('/api/settings/retention/preview?days=30&scope=audio')->json())->toMatchArray(['recordings' => 2, 'bytes' => 0]);
+
+        // Without it, the file goes with the two that move, counted once.
+        unscoped(fn () => Recording::query()->where('capture_session_id', $kept->id)->delete());
+        expect($this->getJson('/api/settings/retention/preview?days=30&scope=audio')->json())
+            ->toMatchArray(['recordings' => 2, 'bytes' => (int) $file->stored_size_bytes]);
+    });
 });
 
 describe('the daily run', function () {

@@ -127,6 +127,7 @@ final class StorageMeter
     public function recountAll(bool $log = true): array
     {
         $this->recarrySharedFiles();
+        $this->handSharedFilesToLive();
         $this->recountSessions();
         $totals = $this->totalsByPerson();
         $people = 0;
@@ -180,6 +181,29 @@ final class StorageMeter
             }
             $after = (string) $paths->last();
         } while ($paths->count() === 500);
+    }
+
+    /**
+     * A shared file carried by a row in Trash while a recording still in use reads it (moved there without its events,
+     * by a query): the one in use carries it from now on (SharedFiles::handOver()), so it counts as in use, not Trash.
+     * 500 rows at a time in the order of their ids.
+     */
+    private function handSharedFilesToLive(): void
+    {
+        $shared = DB::table('recordings')->whereNotNull('shared_file_of')->whereNotNull('stored_path')->select('stored_path');
+        $after = '';
+        do {
+            $ids = DB::table('recordings as r')->join('capture_sessions as s', 's.id', '=', 'r.capture_session_id')
+                ->whereIn('r.stored_path', $shared)->where('r.stored_size_bytes', '>', 0)->where('r.id', '>', $after)
+                ->where(fn ($q) => $q->whereNotNull('s.deleted_at')->orWhereNotNull('s.audio_deleted_at'))
+                ->whereExists(fn ($q) => $q->selectRaw('1')->from('recordings as o')->join('capture_sessions as os', 'os.id', '=', 'o.capture_session_id')
+                    ->whereColumn('o.stored_path', 'r.stored_path')->whereNull('os.deleted_at')->whereNull('os.audio_deleted_at'))
+                ->orderBy('r.id')->limit(500)->pluck('r.id');
+            foreach (Recording::query()->whereIn('id', $ids)->get() as $carrier) {
+                app(SharedFiles::class)->handOver($carrier);
+            }
+            $after = (string) $ids->last();
+        } while ($ids->count() === 500);
     }
 
     /** Every recording's size_bytes from its stored audio and screens. */

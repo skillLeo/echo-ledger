@@ -13,6 +13,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\Teammates;
+use App\Services\Storage\SharedFiles;
 use App\Support\Api\FieldErrors;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -178,15 +179,11 @@ final class RetentionChoice
      */
     public function preview(User $user, ?int $days, string $scope): array
     {
-        $count = 0;
-        $bytes = 0;
-        foreach ($this->previewQueries($user, $days, $scope) as $query) {
-            $ids = (clone $query)->select('capture_sessions.id');
-            $count += $query->count();
-            $bytes += (int) Recording::query()->whereIn('capture_session_id', $ids)->whereNotNull('stored_path')->sum('stored_size_bytes');
-        }
+        $ids = $this->previewIds($user, $days, $scope);
+        // A file one of them shares with a recording that stays (STO-E) is not freed (SharedFiles::bytesLeavingUse()).
+        $bytes = app(SharedFiles::class)->bytesLeavingUse($ids);
 
-        return ['days' => $days ?? 0, 'scope' => $scope, 'recordings' => $count, 'bytes' => $bytes, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24)];
+        return ['days' => $days ?? 0, 'scope' => $scope, 'recordings' => count($ids), 'bytes' => $bytes, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24)];
     }
 
     /** @return list<string> the recordings preview() counts */
