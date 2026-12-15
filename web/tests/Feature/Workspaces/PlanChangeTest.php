@@ -687,6 +687,10 @@ describe('cancelling a change waiting to start', function () {
             && $m->reference === $request->reference_code && str_starts_with($m->amount, 'Rs '));
         expect(DB::table('notifications')->where('notifiable_id', User::query()->where('is_super_admin', true)->value('id'))->where('data', 'like', '%Refund due: Pro%')->exists())->toBeTrue();
 
+        // A name the customer wrote never becomes a link or a heading in the staff email.
+        $html = (new PlanChangeRefundMail('[Refund here](https://evil.example) # Urgent', 'nida@example.test', 'Pro', 'EL-1', 'Rs 2,999', 'https://app.example/admin'))->render();
+        expect($html)->not->toContain('href="https://evil.example"')->not->toContain('<h1>Urgent')->toContain('Refund here');
+
         // A move that cost nothing needs no refund.
         Mail::fake();
         planChangeWaitingFree($this);

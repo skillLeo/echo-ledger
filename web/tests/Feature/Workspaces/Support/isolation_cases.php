@@ -174,8 +174,9 @@ function isoWorld(bool $sameWorkspace = false): array
     $upgrade = UpgradeRequest::query()->create(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'pro', 'status' => UpgradeRequest::PENDING]);
     $proof = UpgradeRequestProof::query()->create(['upgrade_request_id' => $upgrade->id, 'user_id' => $bob->id, 'kind' => 'image', 'mime' => 'image/webp', 'name' => 'BOB-SECRET-RECEIPT.png',
         'bytes' => 1, 'sha256' => str_repeat('c', 64), 'path' => 'payment-proofs/bob.elr', 'thumb_path' => 'payment-proofs/bob-thumb.elr']);
-    // Since 2.0.0-ap: a plan change approved to start in Bob's workspace next month.
-    $bobWaiting = UpgradeRequest::query()->forceCreate(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'free', 'approved_plan' => 'free',
+    // Since 2.0.0-ap: a plan change approved to start in Bob's own workspace next month (in a shared workspace a
+    // change belongs to the workspace, its owner's to see and cancel, so there is none).
+    $bobWaiting = $sameWorkspace ? null : UpgradeRequest::query()->forceCreate(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'free', 'approved_plan' => 'free',
         'status' => UpgradeRequest::APPROVED, 'direction' => UpgradeRequest::LOWER, 'starts_at' => now()->addMonth(), 'decided_at' => now()]);
     // Since v1.8: a call Bob's phone saw but did not record.
     $missed = MissedRecording::query()->create(['user_id' => $bob->id, 'device_id' => $device->id, 'workspace_id' => $device->workspace_id, 'client_ref' => '7d1e0c2a-5b3f-4e8d-9a61-0f2b4c6d8e10',
@@ -214,7 +215,7 @@ function isoWorld(bool $sameWorkspace = false): array
 /** Every id of workspace B; none may appear in an answer to workspace A. */
 function isoIds(array $b): array
 {
-    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, $b['bobWaiting']->id, $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
+    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
 }
 
 /**
@@ -462,7 +463,7 @@ function isoApiCases(array $b): array
         // Since 2.0.0-ap: only the device's own workspace's waiting change; B's requests stay as they are.
         'api.v1.plan-change.cancel' => ['POST', '/api/v1/plan-change/cancel', [], fn (TestResponse $r): bool => $r->status() === 404
             && $r->json('code') === 'not_found' && unscoped(fn (): bool => UpgradeRequest::query()->whereKey($b['upgrade']->id)->value('status') === UpgradeRequest::PENDING
-                && UpgradeRequests::waitsToStart(UpgradeRequest::query()->findOrFail($b['bobWaiting']->id)))],
+                && ($b['bobWaiting'] === null || UpgradeRequests::waitsToStart(UpgradeRequest::query()->findOrFail($b['bobWaiting']->id))))],
         // Since STO-D: the storage add-ons list shows A's own requests only (none), and asking never makes one for B.
         'api.v1.storage.addons' => ['GET', '/api/v1/storage/addons', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data.request') === null],
         'api.v1.storage.addon-requests.store' => ['POST', '/api/v1/storage/addon-requests', ['addon_id' => 999999, 'user_id' => $b['bob']->id],
