@@ -11,6 +11,7 @@ use App\Models\UpgradeRequest;
 use App\Models\UpgradeRequestProof;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Support\AppVersionHeader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -37,8 +38,10 @@ final class UpgradeRequestController extends Controller
             // Since 2.0.0-ap: the person saw that a lower plan keeps recordings for fewer days (`422 needs_confirm`).
             'confirm_retention' => ['sometimes', 'boolean'],
         ]);
+        // Apps before the confirm box (CONFIRM_HIGHER_SINCE) can't answer needs_confirm for a higher plan: they ask as before.
+        $knowsBox = AppVersionHeader::atLeast(AppVersionHeader::of($request) ?? $device->app_version, UpgradeRequests::CONFIRM_HIGHER_SINCE);
         $created = $this->requests->create($device->user, $device->workspace_id, $data['plan'], $data['message'] ?? null, $data['promo_code'] ?? null,
-            (bool) ($data['confirm_retention'] ?? false));
+            (bool) ($data['confirm_retention'] ?? false), confirmHigher: $knowsBox);
 
         return response()->json($this->requests->payload($created, created: true), 201);
     }

@@ -11,6 +11,8 @@ use App\Mail\ExportReadyMail;
 use App\Mail\InvitationMail;
 use App\Mail\LoginAlertMail;
 use App\Mail\PlanChangeCancelledMail;
+use App\Mail\PlanChangeMovedMail;
+use App\Mail\PlanChangeRefundMail;
 use App\Mail\ResetPasswordMail;
 use App\Mail\SecurityChangeMail;
 use App\Mail\ShareReceivedMail;
@@ -59,6 +61,8 @@ function everyMail(): array
         'upgrade approved' => new UpgradeDecidedMail(true, 'Pro', 'Dec 9, 2026', null, "$u/admin"),
         'upgrade declined' => new UpgradeDecidedMail(false, 'Pro', null, 'Payment not received yet.', "$u/admin"),
         'plan change cancelled' => new PlanChangeCancelledMail('Pro', 'Business', 'Your plan was extended instead.', true, "$u/app"),
+        'plan change moved' => new PlanChangeMovedMail('Pro', 'Business', 'Feb 1, 2027', 'Mar 1, 2027', "$u/app"),
+        'plan change refund' => new PlanChangeRefundMail('Nida', 'nida@example.test', 'Pro', 'EL-76CQYG', 'Rs 2,999', "$u/admin/customers/1"),
         'unusual usage' => new UnusualUsageMail('Nida', 'nida@example.test', 7.5, 6, "$u/admin/plans"),
     ];
 }

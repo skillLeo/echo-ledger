@@ -6,7 +6,6 @@ namespace App\Console\Commands;
 
 use App\Models\Plan;
 use App\Models\Workspace;
-use App\Services\AuditLog;
 use App\Services\Entitlements\UpgradeRequests;
 use Illuminate\Console\Command;
 
@@ -21,21 +20,19 @@ final class EndPlans extends Command
 
     protected $description = 'Moves workspaces whose plan has ended to the default plan';
 
-    public function handle(AuditLog $audit, UpgradeRequests $requests): int
+    public function handle(UpgradeRequests $requests): int
     {
         $default = Plan::defaultPlan();
         $moved = 0;
         $started = 0;
         Workspace::query()->whereNotNull('plan_expires_at')->where('plan_expires_at', '<=', now())->orderBy('id')
-            ->each(function (Workspace $workspace) use ($default, $audit, $requests, &$moved, &$started): void {
-                if ($requests->startWaiting($workspace)) {
-                    $started++;
-
-                    return;
-                }
-                $workspace->forceFill(['plan_id' => $default->id, 'plan_expires_at' => null])->save();
-                $audit->record('plan_assigned', null, $workspace, "{$workspace->name}'s plan ended: back on {$default->name}");
-                $moved++;
+            ->each(function (Workspace $workspace) use ($default, $requests, &$moved, &$started): void {
+                // Under the workspace's row lock, read again (UpgradeRequests::endPlan()).
+                match ($requests->endPlan($workspace, $default)) {
+                    'started' => $started++,
+                    'default' => $moved++,
+                    default => null,
+                };
             });
         $this->info("{$moved} workspace(s) back on {$default->name}, {$started} on the plan they asked for.");
 

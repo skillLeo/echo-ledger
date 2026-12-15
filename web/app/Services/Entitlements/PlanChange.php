@@ -84,7 +84,7 @@ final class PlanChange
             && ! $this->entitlements->allowsOn($plan, $userId, $f)));
 
         return [
-            'plan' => [...Entitlements::planCard($plan), 'change' => $change],
+            'plan' => [...Entitlements::planCard($plan, StorageAlerts::language($user)), 'change' => $change],
             'change' => $change,
             'current' => ['key' => $current->key, 'name' => $current->name, 'expires_at' => UpgradeRequests::paidEnd($workspaceId)?->toAtomString()],
             // A plan change is the workspace's owner's or an admin's to ask for (else `403 not_allowed`).

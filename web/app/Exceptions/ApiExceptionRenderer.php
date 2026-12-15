@@ -104,11 +104,8 @@ final class ApiExceptionRenderer
         }
         $device = $request->user();
         $version = $device instanceof Device ? (AppVersionHeader::of($request) ?? $device->app_version) : $request->input('app_version');
-        if (! is_string($version) || preg_match('/^(\d+)\.(\d+)(?:\.(\d+))?/', $version, $m) !== 1) {
-            return false;
-        }
 
-        return version_compare("{$m[1]}.{$m[2]}.".($m[3] ?? '0'), $since, '>=');
+        return AppVersionHeader::atLeast(is_string($version) ? $version : null, $since);
     }
 
     /**

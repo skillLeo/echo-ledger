@@ -29,4 +29,14 @@ final class AppVersionHeader
 
         return $value !== '' && strlen($value) <= self::MAX_LENGTH && preg_match(self::PATTERN, $value) === 1 ? $value : null;
     }
+
+    /** Whether [$version] ("2.2.0", "2.2", "2.2.0-beta") is [$since] or later; an unknown version is not. */
+    public static function atLeast(?string $version, string $since): bool
+    {
+        if (! is_string($version) || preg_match('/^(\d+)\.(\d+)(?:\.(\d+))?/', $version, $m) !== 1) {
+            return false;
+        }
+
+        return version_compare("{$m[1]}.{$m[2]}.".($m[3] ?? '0'), $since, '>=');
+    }
 }

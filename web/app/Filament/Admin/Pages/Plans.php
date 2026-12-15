@@ -339,14 +339,13 @@ class Plans extends Page implements HasTable
                         $workspace = Workspace::query()->find((int) $data['workspace_id']);
                         if ($workspace instanceof Workspace) {
                             $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
-                            $before = app(Entitlements::class)->plan($workspace->id);
-                            $workspace->forceFill(['plan_id' => $record->id, 'plan_expires_at' => $until])->save();
-                            app(Entitlements::class)->forget();
-                            app(AuditLog::class)->record('plan_assigned', (int) auth()->id(), $workspace, "{$workspace->name} is now on the {$record->name} plan".($until !== null ? ' until '.$until->toDateString() : ''));
                             /** @var User $staff */
                             $staff = auth()->user();
-                            // Since 2.0.0-ap: a plan change waiting to start there moves to the new end, or is cancelled.
-                            $waiting = app(UpgradeRequests::class)->afterStaffChange($workspace->id, $before, $record, $until, $staff);
+                            // Since 2.0.0-ap, in one transaction under the workspace's lock: a plan change waiting to
+                            // start there moves to the new end, or is cancelled.
+                            $waiting = app(UpgradeRequests::class)->assignByStaff($workspace->id, $record, $until, $staff);
+                            app(Entitlements::class)->forget();
+                            app(AuditLog::class)->record('plan_assigned', (int) auth()->id(), $workspace, "{$workspace->name} is now on the {$record->name} plan".($until !== null ? ' until '.$until->toDateString() : ''));
                             Notification::make()->title(e("{$workspace->name} is now on {$record->name}"))
                                 ->body(match ($waiting) {
                                     'moved' => 'The plan change waiting there moved to the new end.', 'cancelled' => 'The plan change waiting there was cancelled; the customer is told.', default => null
