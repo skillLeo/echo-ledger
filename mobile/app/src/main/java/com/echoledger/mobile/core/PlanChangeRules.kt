@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * What changing plan would do (contract 2.0.0-ap, `GET /api/v1/plan-change`), as the rows the phone shows before the
- * person asks, in the web's order: when it starts, storage, transcription minutes, devices, team members, how long
+ * person asks, the web's rows in the web's order: when it starts, storage, transcription minutes, devices, team members, how long
  * recordings are kept, and the features the plan does not have. A limit the new plan doesn't have, or keeping that is
  * not shorter, has no row. Nothing is deleted by a change; the rows say what happens instead.
  */
@@ -23,7 +23,9 @@ object PlanChangeRules {
 
         /** Recordings kept for [days] on the new plan; [message] is the server's sentence, shown as it is. */
         data class Keep(val days: Long, val message: String?) : Row
-        data class Lost(val names: List<String>) : Row
+
+        /** The features the plan does not have, and [addons]: it takes no storage add-ons. */
+        data class Lost(val names: List<String>, val addons: Boolean = false) : Row
     }
 
     fun rows(p: PlanChangeDto, featureNames: Map<String, String>): List<Row> = buildList {
@@ -35,11 +37,10 @@ object PlanChangeRules {
         p.seats.limit?.takeIf { it > 1 || p.seats.used > 1 }?.let { add(Row.Seats(p.seats.used, it, p.seats.over)) }
         val keep = p.retentionDays
         keep.new?.takeIf { keep.shorter }?.let { add(Row.Keep(it, keep.message?.takeIf { m -> m.isNotBlank() })) }
-        if (p.featuresLost.isNotEmpty()) add(Row.Lost(p.featuresLost.map { featureNames[it]?.takeIf { n -> n.isNotBlank() } ?: words(it) }))
+        if (p.featuresLost.isNotEmpty() || p.storage.addonsLost) {
+            add(Row.Lost(p.featuresLost.map { featureNames[it]?.takeIf { n -> n.isNotBlank() } ?: words(it) }, p.storage.addonsLost))
+        }
     }
-
-    /** Over the new plan's storage: said first, above the rows (new recordings would wait on this phone). */
-    fun storageFirst(p: PlanChangeDto): Boolean = p.storage.over && p.storage.totalBytes != null
 
     /** "premium_engines" → "Premium engines": a feature the entitlements don't name. */
     private fun words(key: String): String = key.replace('_', ' ').trim().replaceFirstChar { it.titlecase() }
@@ -70,5 +71,30 @@ sealed interface PlanAsk {
         }
 
         private fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+}
+
+/** The answer to Cancel this change (`POST /api/v1/plan-change/cancel`, contract 2.0.0-ap). */
+sealed interface PlanCancel {
+    data class Done(val request: UpgradeRequestDto?) : PlanCancel
+
+    /** `409 plan_change_started`: the change started already. */
+    data object Started : PlanCancel
+
+    /** `404 not_found`: no change waits (or an older server). */
+    data object NoneWaiting : PlanCancel
+
+    /** `403 not_allowed`: only the owner or an admin. */
+    data object NotAllowed : PlanCancel
+
+    data class Failed(val text: String) : PlanCancel
+
+    companion object {
+        fun of(e: ApiException): PlanCancel? = when {
+            e.code == "plan_change_started" -> Started
+            e.code == "not_allowed" -> NotAllowed
+            e.status == 404 -> NoneWaiting
+            else -> null
+        }
     }
 }

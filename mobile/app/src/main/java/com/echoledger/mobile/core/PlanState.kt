@@ -108,6 +108,12 @@ data class PlanState(
     val lowerPlans: List<com.echoledger.mobile.data.PlanOfferDto>
         get() = if (marked) offers.filter { it.change == "lower" }.asReversed() else emptyList()
 
+    /**
+     * Whether this person may change the workspace's plan (contract 2.0.0-ap): its owner or an admin. A role the server
+     * did not say (an older server) leaves it to the server, as before.
+     */
+    val mayChangePlan: Boolean get() = role == null || role == "owner" || role == "admin"
+
     /** Free with the platform's engines off: the person transcribes with their own Groq key. */
     val isFree: Boolean get() = key == "free" || (key == null && name.equals("Free", ignoreCase = true))
 

@@ -824,6 +824,10 @@ data class PlanChangeDto(
 @Serializable
 data class PlanChangeResponse(val data: PlanChangeDto)
 
+/** `{"data": <request>}` (`POST /api/v1/plan-change/cancel`). */
+@Serializable
+data class UpgradeRequestResponse(val data: UpgradeRequestDto)
+
 @Serializable
 data class PlanChangeCurrentDto(val key: String = "", val name: String = "", @SerialName("expires_at") val expiresAt: String? = null)
 
@@ -832,7 +836,9 @@ data class PlanChangeStorageDto(
     @SerialName("used_bytes") val usedBytes: Long = 0,
     @SerialName("total_bytes") val totalBytes: Long? = null,
     val over: Boolean = false,
-    @SerialName("over_bytes") val overBytes: Long = 0
+    @SerialName("over_bytes") val overBytes: Long = 0,
+    /** The new plan takes no storage add-ons (the person's own run until they end). */
+    @SerialName("addons_lost") val addonsLost: Boolean = false
 )
 
 /** Minutes, devices or seats: what is used now against the new plan's limit (null: no limit). */

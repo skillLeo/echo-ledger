@@ -2589,6 +2589,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return com.echoledger.mobile.core.PlanAsk.Asked(answer)
     }
 
+    /** Cancel this change (since 2.0.0-ap): the change waiting to start is gone at once here, then the plan is read again. */
+    suspend fun cancelPlanChange(): com.echoledger.mobile.core.PlanCancel {
+        val request = try {
+            withContext(Dispatchers.IO) { graph.api()?.cancelPlanChange() }
+        } catch (e: ApiException) {
+            return com.echoledger.mobile.core.PlanCancel.of(e)
+                ?: com.echoledger.mobile.core.PlanCancel.Failed(com.echoledger.mobile.core.Problems.text(e, "That didn't work. Try again."))
+        } catch (e: Exception) {
+            return com.echoledger.mobile.core.PlanCancel.Failed("Can't reach the server. Try again.")
+        }
+        graph.settings.update { it.copy(plan = it.plan.copy(next = null, upgrade = request ?: it.plan.upgrade)) }
+        refresh()
+        return com.echoledger.mobile.core.PlanCancel.Done(request)
+    }
+
     /** What a receipt step did (since v1.7): the new state, or the words to show next to the button. */
     data class Attempt<T>(val value: T?, val error: String?)
 

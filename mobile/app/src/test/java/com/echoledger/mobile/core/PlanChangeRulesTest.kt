@@ -18,7 +18,7 @@ class PlanChangeRulesTest {
     private val sample = """{"data": {"plan": {"key":"pro","name":"Pro","change":"lower"}, "change": "lower",
        "current": {"key": "business", "name": "Business", "expires_at": "2027-02-01T00:00:00+05:00"},
        "allowed": true, "payment": true, "starts_at": "2027-02-01T00:00:00+05:00", "waiting": null,
-       "storage": {"used_bytes": 32212254720, "total_bytes": 21474836480, "over": true, "over_bytes": 10737418240},
+       "storage": {"used_bytes": 32212254720, "total_bytes": 21474836480, "over": true, "over_bytes": 10737418240, "addons_lost": true},
        "monthly_minutes": {"used": 820, "limit": 600, "over": true},
        "devices": {"used": 3, "limit": 5, "over": false},
        "seats": {"used": 4, "limit": 1, "over": true},
@@ -47,11 +47,10 @@ class PlanChangeRulesTest {
                     "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 12 recordings, 1.4 GB."
                 ),
                 // A feature the entitlements don't name keeps its key's words, never a blank.
-                Row.Lost(listOf("Team workspace", "Premium engines", "Live Translate", "AI notes"))
+                Row.Lost(listOf("Team workspace", "Premium engines", "Live Translate", "AI notes"), addons = true)
             ),
             rows
         )
-        assertTrue(PlanChangeRules.storageFirst(preview()))
     }
 
     @Test
@@ -66,7 +65,6 @@ class PlanChangeRulesTest {
               "needs_confirm":false,"features_lost":[]}}"""
         )
         assertEquals(listOf<Row>(Row.Starts(null, payment = false)), PlanChangeRules.rows(p, emptyMap()))
-        assertTrue(!PlanChangeRules.storageFirst(p))
     }
 
     private fun error(status: Int, body: String): ApiException {
@@ -102,5 +100,13 @@ class PlanChangeRulesTest {
         )
         // Anything else is the usual failure.
         assertNull(PlanAsk.of(error(429, """{"code":"rate_limited","message":"Too many."}""")))
+    }
+
+    @Test
+    fun `cancelling a waiting change names started, none waiting and not allowed`() {
+        assertEquals(PlanCancel.Started, PlanCancel.of(error(409, """{"code":"plan_change_started","message":"x"}""")))
+        assertEquals(PlanCancel.NoneWaiting, PlanCancel.of(error(404, """{"code":"not_found","message":"x"}""")))
+        assertEquals(PlanCancel.NotAllowed, PlanCancel.of(error(403, """{"code":"not_allowed","message":"x"}""")))
+        assertNull(PlanCancel.of(error(429, """{"code":"rate_limited","message":"x"}""")))
     }
 }

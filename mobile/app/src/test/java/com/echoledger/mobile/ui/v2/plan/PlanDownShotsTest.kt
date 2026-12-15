@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.core.PlanAsk
+import com.echoledger.mobile.core.PlanCancel
 import com.echoledger.mobile.data.PlanChangeDto
 import com.echoledger.mobile.data.PlanNextDto
 import com.echoledger.mobile.data.PlanOfferDto
@@ -30,6 +31,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -37,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Lower plans on the phone (contract 2.0.0-ap) in English and Urdu, light and dark: Plan & usage with Higher plans and
- * Lower plans and the change waiting on the plan card; Change plan to Pro (storage over first, what changes, the box
+ * Lower plans; the change waiting on the plan card with Cancel this change, and its "Stay on Business?"; Change plan to Pro (storage over first, what changes, the box
  * to tick); to Free (nothing to pay, Move to Free); and Free done. Written to docs/design/screens/phone/plan-down when
  * recording.
  */
@@ -73,7 +75,14 @@ class PlanDownShotsTest : ScreenTest() {
     private fun shown(words: String) = compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Each variant: drawn afresh, waited for [english] or [urdu], then [then] (a tap) and its words, then captured. */
-    private fun shoot(name: String, english: String, urdu: String, then: ((Boolean) -> Pair<String, String>)? = null) {
+    private fun shoot(
+        name: String,
+        english: String,
+        urdu: String,
+        /** A dialog over the page: the whole screen, every window. */
+        screen: Boolean = false,
+        then: ((Boolean) -> Pair<String, String>)? = null
+    ) {
         variants.forEach { (d, l) ->
             dark = d
             language = l
@@ -82,10 +91,11 @@ class PlanDownShotsTest : ScreenTest() {
             val words = if (ur) urdu else english
             pumpUntil("\"$words\"") { shown(words) }
             then?.invoke(ur)?.let { (button, after) ->
-                compose.onNode(hasText(button) and hasClickAction()).performClick()
+                compose.onAllNodes(hasText(button) and hasClickAction())[0].performClick()
                 pumpUntil("\"$after\"") { shown(after) }
             }
-            if (record) compose.onRoot().captureRoboImage(File(out, "$name-${variantName(d, l)}.png").path)
+            val file = File(out, "$name-${variantName(d, l)}.png").path
+            if (record) if (screen) captureScreenRoboImage(file) else compose.onRoot().captureRoboImage(file)
         }
     }
 
@@ -117,10 +127,30 @@ class PlanDownShotsTest : ScreenTest() {
                 onOpenKey = {},
                 onFlow = {},
                 cancelRequest = { null },
-                canPay = true
+                canPay = true,
+                cancelChange = { PlanCancel.Done(null) }
             )
         }
         shoot("plan-and-usage-waiting", "Your plan moves to Pro", "Pro ہو جائے گا")
+    }
+
+    @Test
+    fun stayOnBusiness() {
+        screen {
+            PlanPage(
+                PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", PlanDownFixtures.STARTS)),
+                highlight = null,
+                onBack = {},
+                onOpenKey = {},
+                onFlow = {},
+                cancelRequest = { null },
+                canPay = true,
+                cancelChange = { PlanCancel.Done(null) }
+            )
+        }
+        shoot("stay-on-business", "Cancel this change", "یہ تبدیلی منسوخ کریں", screen = true) { ur ->
+            if (ur) "یہ تبدیلی منسوخ کریں" to "Business پر ہی رہیں؟" else "Cancel this change" to "Stay on Business?"
+        }
     }
 
     @Test

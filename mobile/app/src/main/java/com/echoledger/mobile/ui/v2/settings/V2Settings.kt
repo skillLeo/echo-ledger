@@ -222,6 +222,7 @@ fun V2SettingsScreen(
                 onFlow = { flow = it },
                 cancelRequest = { id -> vm.cancelUpgradeRequest(id).error },
                 loadRequest = { vm.loadUpgradeRequest() },
+                cancelChange = { vm.cancelPlanChange() },
                 // On Account & plan this month's minutes are the bar above it and the devices Devices' own count.
                 elsewhere = if (LocalSettingsSection.current.inGroup) shownElsewhere(settings) else emptySet()
             )

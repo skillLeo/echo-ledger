@@ -56,7 +56,6 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.library.LibraryModel
-import com.echoledger.mobile.ui.v2.settings.planDays
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
@@ -70,6 +69,11 @@ internal fun planChangeDay(iso: String?, locale: Locale): String? = PlanFormat.c
     LibraryModel.latinDigits(it.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale)))
 }
 
+/** "1 February 2027" in the screen's language with 0-9 digits (the web's long date in its sentences); null for no date. */
+fun planChangeLongDay(iso: String?, locale: Locale): String? = PlanFormat.calendarDay(iso)?.let {
+    LibraryModel.latinDigits(it.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale)))
+}
+
 /** The words for an answer that is not a request (contract 2.0.0-ap): never the server's English on an Urdu screen. */
 internal fun planAskWords(res: Resources, plan: PlanState, answer: PlanAsk, locale: Locale): String? = when (answer) {
     is PlanAsk.Asked -> null
@@ -78,7 +82,7 @@ internal fun planAskWords(res: Resources, plan: PlanState, answer: PlanAsk, loca
 
     is PlanAsk.Waiting -> {
         val name = plan.nameOf(answer.plan)
-        planChangeDay(answer.startsAt, locale)?.let { res.getString(R.string.v2_chp_waiting, name, it) }
+        planChangeLongDay(answer.startsAt, locale)?.let { res.getString(R.string.v2_chp_waiting, name, it) }
             ?: res.getString(R.string.v2_chp_waiting_no_date, name)
     }
 
@@ -118,12 +122,13 @@ private sealed interface Shown {
 }
 
 /**
- * Change plan to a lower plan (contract 2.0.0-ap), before anything is asked: the plan, then over the new storage first
- * what that means (nothing is deleted; new recordings wait on this phone), then What changes (when it starts, storage,
- * minutes, devices, team, how long recordings are kept with the server's own sentence, the features it lacks), and,
- * for a shorter keeping, the box to tick. "Request Pro" goes on to the payment details; "Move to Free" has nothing to
- * pay and is done at once. The server's refusals (`not_allowed`, `plan_change_waiting`, `needs_confirm`) are said in
- * the screen's language. An older server has no preview: the plan and the button only.
+ * Change plan to a lower plan (contract 2.0.0-ap), before anything is asked: the plan, then What changes with the
+ * web's rows in the web's order (when it starts, storage, transcription minutes, devices, team members, how long
+ * recordings are kept with the server's own sentence, what the plan does not have), and, for a shorter keeping, the box
+ * to tick. "Request Pro" goes on to the payment details; "Move to Free" has nothing to pay and is done at once. The
+ * server's refusals (`not_allowed`, `plan_change_waiting`, `needs_confirm`) are said in the screen's language; someone
+ * who may not change the plan is told so and has no ask button. An older server has no preview: the plan and the
+ * button only.
  */
 @Composable
 fun PlanChangePage(
@@ -241,7 +246,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Asking(
             error?.let { EchoBanner(it, EchoBannerKind.Error) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.v2_up_to_pay), style = EchoV2.type.meta, color = c.textSecondary)
+                    Text(stringResource(R.string.v2_chp_to_pay), style = EchoV2.type.meta, color = c.textSecondary)
                     Text(
                         if (payment) {
                             offer.pricePkr?.let { PlanFormat.rupees(it) } ?: PlanFormat.price(offer.priceText, null, offer.price).orEmpty()
@@ -253,12 +258,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.Asking(
                     )
                 }
                 EchoButton(stringResource(R.string.v2_cancel), onClose, kind = EchoButtonKind.Quiet)
-                EchoButton(
-                    stringResource(if (payment) R.string.v2_up_request else R.string.v2_chp_move, offer.name),
-                    { onAsk(needsConfirm) },
-                    enabled = allowed && !waiting && (!needsConfirm || ticked),
-                    loading = sending
-                )
+                // Someone who may not change the plan has no ask button: the sentence above says who can.
+                if (allowed) {
+                    EchoButton(
+                        stringResource(if (payment) R.string.v2_up_request else R.string.v2_chp_move, offer.name),
+                        { onAsk(needsConfirm) },
+                        enabled = !waiting && (!needsConfirm || ticked),
+                        loading = sending
+                    )
+                }
             }
             if (payment && allowed &&
                 !waiting
@@ -269,25 +277,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.Asking(
     }
 }
 
-/** The preview's own part: the storage sentence first when over, who may ask, a change already waiting, What changes. */
+/** The preview's own part: who may ask, a change already waiting, then What changes as the web has it. */
 @Composable
 private fun Preview(plan: PlanState, offer: PlanOfferDto, p: PlanChangeDto, pad: Modifier) {
     val c = EchoV2.colors
     val res = LocalContext.current.resources
     val locale = screenLocale()
-    if (PlanChangeRules.storageFirst(p)) {
-        EchoBanner(
-            stringResource(
-                R.string.v2_chp_storage_over,
-                StorageRules.size(p.storage.usedBytes),
-                offer.name,
-                StorageRules.size(p.storage.totalBytes ?: 0)
-            ),
-            EchoBannerKind.Warning,
-            pad,
-            live = false
-        )
-    }
     if (!p.allowed) EchoBanner(stringResource(R.string.v2_chp_not_allowed), EchoBannerKind.Info, pad, live = false)
     p.waiting?.let { w ->
         EchoBanner(
@@ -329,14 +324,13 @@ private fun RowOf(res: Resources, plan: PlanState, offer: PlanOfferDto, row: Cha
         is ChangeRow.Storage -> line(
             stringResource(R.string.v2_pl_storage),
             stringResource(R.string.v2_pl_of, StorageRules.size(row.used), StorageRules.size(row.total)),
-            // Over it, the sentence above What changes says what happens.
-            null,
+            if (row.over) stringResource(R.string.v2_chp_storage_sub) else null,
             row.over
         )
 
         is ChangeRow.Minutes -> line(
             stringResource(R.string.v2_chp_minutes),
-            stringResource(R.string.v2_pl_of, number(row.used), stringResource(R.string.v2_pl_min, number(row.limit))),
+            stringResource(R.string.v2_chp_min_of, number(row.used), number(row.limit)),
             if (row.over) stringResource(R.string.v2_chp_minutes_over) else null,
             row.over
         )
@@ -349,18 +343,24 @@ private fun RowOf(res: Resources, plan: PlanState, offer: PlanOfferDto, row: Cha
         )
 
         is ChangeRow.Seats -> line(
-            stringResource(R.string.v2_pl_team),
+            stringResource(R.string.v2_chp_team),
             stringResource(R.string.v2_pl_of, number(row.used), number(row.limit)),
             if (row.over) stringResource(R.string.v2_chp_seats_over) else null,
             row.over
         )
 
-        is ChangeRow.Keep -> line(stringResource(R.string.v2_sto_keep_title), planDays(res, row.days), row.message, true)
+        is ChangeRow.Keep -> line(
+            stringResource(R.string.v2_sto_keep_title),
+            stringResource(R.string.v2_chp_days, number(row.days)),
+            row.message,
+            true
+        )
 
         is ChangeRow.Lost -> line(
             stringResource(R.string.v2_chp_lost, offer.name),
             null,
-            row.names.joinToString(stringResource(R.string.v2_chp_list_sep)),
+            (row.names + listOfNotNull(stringResource(R.string.v2_chp_addons_lost).takeIf { row.addons }))
+                .joinToString(stringResource(R.string.v2_chp_list_sep)),
             false
         )
     }
@@ -381,7 +381,7 @@ private fun Done(plan: PlanState, request: UpgradeRequestDto, onClose: () -> Uni
         Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Space.s48), tint = c.success)
         Text(
             if (later) {
-                stringResource(R.string.v2_chp_moves_to, name, planChangeDay(request.startsAt, locale).orEmpty())
+                stringResource(R.string.v2_chp_moves_to, name, planChangeLongDay(request.startsAt, locale).orEmpty())
             } else {
                 stringResource(R.string.v2_chp_done_now, name)
             },

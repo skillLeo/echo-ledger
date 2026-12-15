@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.core.PlanAsk
+import com.echoledger.mobile.core.PlanCancel
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.PlanChangeDto
 import com.echoledger.mobile.data.PlanNextDto
@@ -69,22 +70,33 @@ class PlanChangePageTest : ScreenTest() {
     private fun button(name: String) = compose.onNode(hasText(name) and hasClickAction())
 
     @Test
-    fun aLowerPlanSaysStorageFirstThenWhatChangesAndAsksOnlyOnceTheBoxIsTicked() {
+    fun aLowerPlanShowsTheWebsRowsAndAsksOnlyOnceTheBoxIsTicked() {
         page(PlanDownFixtures.pro, PlanPreview.Ready(PlanDownFixtures.toPro())) { PlanAsk.Asked(PlanDownFixtures.pendingPro()) }
-        waitFor("Your recordings use 30 GB. Pro has 20 GB. Nothing is deleted.")
-        val storage = compose.onNodeWithText("Your recordings use 30 GB", substring = true).fetchSemanticsNode().boundsInRoot.top
-        val starts = compose.onNodeWithText("Starts").fetchSemanticsNode().boundsInRoot.top
-        assertTrue("the storage sentence comes before What changes", storage < starts)
+        waitFor("What changes")
+        val order = listOf(
+            "Starts",
+            "Storage",
+            "Transcription minutes",
+            "Devices",
+            "Team members",
+            "Keep recordings for",
+            "Pro does not have"
+        )
+            .map { compose.onNodeWithText(it, substring = false, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals("the web's rows in the web's order", order.sorted(), order)
         listOf(
             "Until then you keep Business.",
             "1 Feb 2027",
+            "30 GB of 20 GB",
+            "Nothing is deleted. New recordings wait on your devices until you free up space or get more storage.",
             "820 of 600 min",
             "Transcription pauses until the 1st of next month.",
             "Everyone stays. Nobody new can join.",
             "Keep recordings for",
             "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 12 recordings, 1.4 GB.",
             "Pro does not have",
-            "Team workspace, Premium engines, Live Translate, AI notes",
+            "Team workspace, Premium engines, Live Translate, AI notes, Storage add-ons (yours run until they end)",
+            "30 days",
             "Rs 2,999",
             "You'll see our bank details on the next screen."
         ).forEach { assertTrue(it, shown(it)) }
@@ -106,24 +118,23 @@ class PlanChangePageTest : ScreenTest() {
         assertTrue(shown("Free does not have"))
         assertTrue(shown("Transcription on EchoLedger, Team workspace"))
         button("Move to Free").assertIsEnabled().performClick()
-        waitFor("Your plan moves to Free on 1 Feb 2027.")
+        waitFor("Your plan moves to Free on 1 February 2027.")
         assertTrue(shown("Your plan stays as it is until then. Nothing is deleted."))
         assertEquals(listOf("free" to false), asked)
         assertTrue("no payment step", paid.isEmpty())
     }
 
     @Test
-    fun someoneWhoMayNotChangeThePlanIsToldWhyAndCannotAsk() {
+    fun someoneWhoMayNotChangeThePlanIsToldWhyAndHasNoAskButton() {
         page(PlanDownFixtures.pro, PlanPreview.Ready(PlanDownFixtures.toPro(allowed = false))) { PlanAsk.NotAllowed }
-        waitFor("Only the workspace's owner or an admin can change its plan.")
-        compose.onNodeWithText("I understand that older recordings will move to Trash.").performClick()
-        button("Request Pro").assertIsNotEnabled()
+        waitFor("Only the owner or an admin can change this workspace's plan.")
+        assertFalse(shown("Request Pro"))
     }
 
     @Test
     fun aChangeAlreadyWaitingIsSaidAndTheButtonStaysOff() {
         page(PlanDownFixtures.pro, PlanPreview.Ready(PlanDownFixtures.toPro(waiting = true))) { PlanAsk.Waiting("free", STARTS) }
-        waitFor("Your plan moves to Free on 1 Feb 2027. To change that, write to us.")
+        waitFor("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & usage first.")
         compose.onNodeWithText("I understand that older recordings will move to Trash.").performClick()
         button("Request Pro").assertIsNotEnabled()
     }
@@ -134,8 +145,9 @@ class PlanChangePageTest : ScreenTest() {
         page(PlanDownFixtures.free, PlanPreview.Ready(PlanDownFixtures.toFree())) { PlanAsk.Waiting("pro", STARTS) }
         waitFor("Free پر جائیں")
         button("Free پر جائیں").performClick()
-        waitFor("اسے بدلنے کے لیے ہمیں لکھیں۔")
+        waitFor("کوئی اور پلان چننے کے لیے پہلے پلان اور استعمال میں وہ تبدیلی منسوخ کریں۔")
         assertTrue(shown("Pro ہو جائے گا"))
+        assertTrue("To pay in the web's Urdu", shown("قابلِ ادائیگی"))
     }
 
     @Test
@@ -155,7 +167,7 @@ class PlanChangePageTest : ScreenTest() {
         button("Move to Free").assertIsNotEnabled()
         compose.onNodeWithText("I understand that older recordings will move to Trash.").performClick()
         button("Move to Free").performClick()
-        waitFor("Your plan moves to Free on 1 Feb 2027.")
+        waitFor("Your plan moves to Free on 1 February 2027.")
         assertEquals(listOf("free" to false, "free" to true), asked)
     }
 
@@ -169,20 +181,88 @@ class PlanChangePageTest : ScreenTest() {
         assertEquals(listOf("pro" to false), asked)
     }
 
+    private var cancelAnswer: PlanCancel = PlanCancel.Done(null)
+    private var cancels = 0
+
     private fun planPage(plan: PlanState, flows: MutableList<FlowStart>) = show {
         EchoV2Theme(darkTheme = false, language = language) {
-            PlanPage(plan, highlight = null, onBack = {}, onOpenKey = {}, onFlow = { flows += it }, cancelRequest = { null }, canPay = true)
+            PlanPage(
+                plan,
+                highlight = null,
+                onBack = {},
+                onOpenKey = {},
+                onFlow = { flows += it },
+                cancelRequest = { null },
+                canPay = true,
+                cancelChange = {
+                    cancels++
+                    cancelAnswer
+                }
+            )
         }
     }
 
     @Test
     fun aChangeWaitingToStartIsOnThePlanCardAndNothingElseCanBeAskedUntilThen() {
         planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
-        waitFor("Your plan moves to Pro on 1 Feb 2027.")
-        assertTrue(shown("To change that, write to us."))
+        waitFor("Your plan moves to Pro on 1 February 2027.")
         assertFalse("the plan does not stop then", shown("Your plan stops on"))
         assertFalse(shown("Upgrade to Ultra"))
         assertFalse(shown("Choose Free"))
+    }
+
+    @Test
+    fun cancelThisChangeAsksFirstThenSaysItIsCancelled() {
+        planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
+        waitFor("Cancel this change")
+        button("Cancel this change").performClick()
+        waitFor("Stay on Business?")
+        assertTrue(shown("The change is cancelled and nothing else changes. If you paid for it, write to us and we will refund it."))
+        button("Keep the change").performClick()
+        compose.waitForIdle()
+        assertEquals(0, cancels)
+        button("Cancel this change").performClick()
+        waitFor("Stay on Business?")
+        compose.onAllNodes(hasText("Cancel this change") and hasClickAction()).fetchSemanticsNodes().size.let { assertEquals(2, it) }
+        compose.onAllNodes(hasText("Cancel this change") and hasClickAction())[1].performClick()
+        waitFor("Change cancelled")
+        assertEquals(1, cancels)
+    }
+
+    @Test
+    fun aChangeThatStartedAlreadyIsSaidSo() {
+        cancelAnswer = PlanCancel.Started
+        planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
+        waitFor("Cancel this change")
+        button("Cancel this change").performClick()
+        waitFor("Stay on Business?")
+        compose.onAllNodes(hasText("Cancel this change") and hasClickAction())[1].performClick()
+        waitFor("This change has started already.")
+    }
+
+    @Test
+    fun aMemberSeesTheWaitingChangeButNoCancel() {
+        planPage(PlanDownFixtures.business(role = "member", next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
+        waitFor("Your plan moves to Pro on 1 February 2027.")
+        assertFalse(shown("Cancel this change"))
+    }
+
+    @Test
+    fun theRequestCardSaysWhenTheMoveStartsAndWhenItWasCancelled() {
+        val res = com.echoledger.mobile.ui.v2.V2Testing.resources(EchoLanguage.English)
+        val waiting = com.echoledger.mobile.ui.v2.settings.requestWords(res, PlanDownFixtures.waitingFree(), "Free", false)
+        assertEquals("You move to Free on 1 February 2027", waiting.title)
+        assertEquals("Your plan stays as it is until then. Nothing is deleted.", waiting.body)
+        val mine = com.echoledger.mobile.ui.v2.settings.requestWords(res, PlanDownFixtures.cancelledPro(), "Pro", false)
+        assertEquals("Your move to Pro is cancelled", mine.title)
+        assertEquals("You stay on your plan. Nothing is deleted.", mine.body)
+        val staff = com.echoledger.mobile.ui.v2.settings.requestWords(
+            res,
+            PlanDownFixtures.cancelledPro("We moved you to Pro by hand."),
+            "Pro",
+            false
+        )
+        assertEquals("We moved you to Pro by hand.", staff.body)
     }
 
     @Test

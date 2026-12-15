@@ -54,7 +54,7 @@ fun storageRowLine(res: Resources, info: StorageInfoDto?, profile: Profile?): St
 
 /**
  * Whether the Storage page offers Change plan (up or down, on Plan & usage): signed in, on a server with plans, and the
- * plan is the person's own to change (a workspace's member or viewer can't).
+ * plan is the person's to change (the workspace's owner or an admin, contract 2.0.0-ap).
  */
 fun canChangePlan(plan: com.echoledger.mobile.core.PlanState, signedIn: Boolean): Boolean =
-    signedIn && plan.offers.isNotEmpty() && plan.role != "member" && plan.role != "viewer"
+    signedIn && plan.offers.isNotEmpty() && plan.mayChangePlan

@@ -47,7 +47,7 @@ object PlanDownFixtures {
        "current": {"key": "business", "name": "Business", "expires_at": "$STARTS"},
        "allowed": $allowed, "payment": true, "starts_at": "$STARTS",
        "waiting": ${if (waiting) """{"key":"free","name":"Free","starts_at":"$STARTS","until":null}""" else "null"},
-       "storage": {"used_bytes": 32212254720, "total_bytes": 21474836480, "over": true, "over_bytes": 10737418240},
+       "storage": {"used_bytes": 32212254720, "total_bytes": 21474836480, "over": true, "over_bytes": 10737418240, "addons_lost": true},
        "monthly_minutes": {"used": 820, "limit": 600, "over": true},
        "devices": {"used": 3, "limit": 5, "over": false},
        "seats": {"used": 4, "limit": 1, "over": true},
@@ -76,6 +76,12 @@ object PlanDownFixtures {
 
     fun approvedFree() =
         UpgradeRequestDto(id = "r2", plan = "free", status = "approved", approvedPlan = "free", change = "lower", startsAt = STARTS)
+
+    fun waitingFree() =
+        UpgradeRequestDto(id = "r3", plan = "free", status = "approved", approvedPlan = "free", change = "lower", startsAt = STARTS)
+
+    fun cancelledPro(reply: String? = "Cancelled by you") =
+        UpgradeRequestDto(id = "r4", plan = "pro", status = "declined", change = "lower", startsAt = STARTS, reply = reply)
 
     fun pendingPro() = UpgradeRequestDto(id = "r1", plan = "pro", status = "pending", change = "lower", amountDuePkr = 2999)
 }
