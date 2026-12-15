@@ -141,6 +141,8 @@ final class SettingsRegistry
             $e('plan.current', 'Current plan', 'plan', 'info', ['keywords' => ['free', 'pro', 'ultra', 'my plan'], 'ru' => ['mera plan']]),
             $e('plan.upgrade', 'Upgrade', 'plan', 'action', ['requires' => ['can_upgrade' => true],
                 'keywords' => ['upgrade', 'buy', 'premium', 'pro', 'ultra', 'price', 'pricing', 'subscribe'], 'ru' => ['khareedo', 'upgrade'], 'ur' => ['اپ گریڈ', 'خریدیں']]),
+            $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
+                'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
             $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'limit', 'usage', 'quota'], 'ru' => ['minute', 'had'], 'ur' => ['منٹ']]),
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),

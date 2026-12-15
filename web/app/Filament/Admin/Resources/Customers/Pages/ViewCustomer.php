@@ -91,7 +91,9 @@ class ViewCustomer extends ViewRecord
         return [
             Action::make('changePlan')->label('Change plan')->icon(Heroicon::OutlinedArrowsRightLeft)
                 ->authorize($manage)
-                ->modalDescription('Their own workspace goes on the plan at once. With an end date it goes back to the default plan then.')
+                // Since 2.0.0-ap: what happens to a plan change waiting to start in the workspace.
+                ->modalDescription(fn (): string => 'Their own workspace goes on the plan at once. With an end date it goes back to the default plan then.'
+                    .(($warning = app(Customers::class)->waitingWarning($this->customer())) !== null ? ' '.$warning : ''))
                 ->fillForm(fn (): array => ['plan_id' => app(Customers::class)->plan($this->customer())->id, 'until' => $this->homeWorkspace()?->plan_expires_at])
                 ->schema([
                     Select::make('plan_id')->label('Plan')->required()->selectablePlaceholder(false)

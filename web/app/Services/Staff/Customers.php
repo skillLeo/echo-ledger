@@ -18,6 +18,7 @@ use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\AccountSessions;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsageBreakdown;
 use App\Services\Usage\UsagePeriod;
@@ -146,18 +147,30 @@ final class Customers
         ];
     }
 
-    /** The person's home workspace goes on [$plan], until [$until] or not. */
+    /**
+     * The person's home workspace goes on [$plan], until [$until] or not. Since 2.0.0-ap a plan change waiting to start
+     * there moves to the new end, or is cancelled (UpgradeRequests::assignByStaff()).
+     */
     public function changePlan(User $user, Plan $plan, ?Carbon $until, User $staff): bool
     {
         $workspace = Workspace::query()->find($this->homeWorkspaceId($user));
         if (! $workspace instanceof Workspace) {
             return false;
         }
-        $workspace->forceFill(['plan_id' => $plan->id, 'plan_expires_at' => $until])->save();
+        // One transaction under the workspace's lock with what it does to a plan change waiting there.
+        if (app(UpgradeRequests::class)->assignByStaff($workspace->id, $plan, $until, $staff) === false) {
+            return false;
+        }
         $this->entitlements->forget();
         $this->audit->record('plan_assigned', $staff->id, $user, Str::limit($user->email, 120, '')." is now on the {$plan->name} plan".($until !== null ? ' until '.$until->toDateString() : ''));
 
         return true;
+    }
+
+    /** Since 2.0.0-ap: what staff are told before changing the person's plan while a plan change waits to start, or null. */
+    public function waitingWarning(User $user): ?string
+    {
+        return UpgradeRequests::staffWarning($this->homeWorkspaceId($user));
     }
 
     public function suspend(User $user, bool $on, ?string $reason, User $staff): void

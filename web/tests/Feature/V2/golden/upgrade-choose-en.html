@@ -34,8 +34,8 @@
 </svg> Plan &amp; billing</a>
         <h1 class="el-set-h1">Upgrade</h1>
         <!--[if BLOCK]><![endif]--><p class="el-prose" style="padding:0;margin:0 0 4px">Upgrading Personal</p><!--[if ENDBLOCK]><![endif]-->        <p class="el-prose is-muted" style="padding:0;margin:0 0 16px">You&#039;re on Personal.</p>
-
-        <div class="el-plan-cards" role="radiogroup" aria-label="Plan">
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+                <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <div class="el-plan-cards" role="radiogroup"  aria-label="Plan"  data-plan-group="higher">
             <!--[if BLOCK]><![endif]-->                <button type="button" class="el-radio-card" role="radio" wire:click="choose('pro')" data-plan-card="pro"
                     aria-checked="true" aria-label="Pro, Rs 2,999 a month">
                     <span class="el-radio" aria-hidden="true"></span>
@@ -57,8 +57,9 @@
                     </span>
                 </button>
             <!--[if ENDBLOCK]><![endif]-->        </div>
-
-        <section class="el-set-section">
+        <!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]-->        <section class="el-set-section">
             <div class="el-set-box">
                 <!--[if BLOCK]><![endif]-->                    <button
              type="button" wire:click="$set(&#039;promoOpen&#039;, true)"         class="el-set-row"
@@ -71,7 +72,7 @@
     <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></button>
                 <!--[if ENDBLOCK]><![endif]-->            </div>
         </section>
-
+        <!--[if ENDBLOCK]><![endif]-->
         <section class="el-set-section">
             <div class="el-set-box">
                 <div class="el-form-field">
