@@ -92,7 +92,7 @@ class AccountSheetShotsTest : ScreenTest() {
             app.graph.library.refresh()
             app.graph.settings.update {
                 val plan = it.plan.copy(name = "Free", usedMinutes = 12, monthlyMinutes = 30)
-                it.copy(setupCardHidden = true, recordHintDone = true, plan = plan)
+                it.copy(setupCardHidden = true, recordHintDone = true, avatarTipDone = true, plan = plan)
             }
         }
     }
