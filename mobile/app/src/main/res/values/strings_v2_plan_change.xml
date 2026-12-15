@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Changing plan, higher or lower (contract 2.0.0-ap): the web's words. values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_chp_title">Change plan</string>
+    <string name="v2_chp_higher">Higher plans</string>
+    <string name="v2_chp_lower">Lower plans</string>
+    <string name="v2_chp_moves_to">Your plan moves to %1$s on %2$s.</string>
+    <string name="v2_chp_moves_to_soon">Your plan moves to %1$s.</string>
+    <string name="v2_chp_waiting">Your plan moves to %1$s on %2$s. To change that, write to us.</string>
+    <string name="v2_chp_waiting_no_date">A change to %1$s is already set. To change that, write to us.</string>
+    <string name="v2_chp_what_changes">What changes</string>
+    <string name="v2_chp_starts">Starts</string>
+    <string name="v2_chp_once_approved">Once approved</string>
+    <string name="v2_chp_now">Now</string>
+    <string name="v2_chp_keep_until">Until then you keep %1$s.</string>
+    <string name="v2_chp_storage_over">Your recordings use %1$s. %2$s has %3$s. Nothing is deleted. New recordings wait on this phone until you free up space or get more storage.</string>
+    <string name="v2_chp_storage_sub">Nothing is deleted. New recordings wait on your devices until you free up space or get more storage.</string>
+    <string name="v2_chp_minutes">Transcription minutes</string>
+    <string name="v2_chp_minutes_over">Transcription pauses until the 1st of next month.</string>
+    <string name="v2_chp_devices_over">Your devices stay signed in. A new one can sign in once you remove one.</string>
+    <string name="v2_chp_seats_over">Everyone stays. Nobody new can join.</string>
+    <string name="v2_chp_lost">%1$s does not have</string>
+    <string name="v2_chp_list_sep">", "</string>
+    <string name="v2_chp_confirm">I understand that older recordings will move to Trash.</string>
+    <string name="v2_chp_confirm_needed">Tick the box to say you have read what happens to older recordings.</string>
+    <string name="v2_chp_move">Move to %1$s</string>
+    <string name="v2_chp_nothing">Nothing</string>
+    <string name="v2_chp_not_allowed">Only the workspace\'s owner or an admin can change its plan.</string>
+    <string name="v2_chp_load_failed">We couldn\'t check what changes. Try again.</string>
+    <string name="v2_chp_failed">That didn\'t work. Try again.</string>
+    <string name="v2_chp_too_many">You have asked a few times today. Try again tomorrow.</string>
+    <string name="v2_chp_done_now">You\'re on %1$s now.</string>
+    <string name="v2_chp_done_body">Your plan stays as it is until then. Nothing is deleted.</string>
+</resources>

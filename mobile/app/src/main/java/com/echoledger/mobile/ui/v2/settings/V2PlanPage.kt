@@ -226,7 +226,7 @@ fun PlanPage(
         problem?.let { Note(it) }
         Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey, elsewhere) }
         Included(res, plan, canPay) { everyFeature = true }
-        if (canBuy && plan.higherPlans.isNotEmpty()) {
+        if (canBuy && (plan.higherPlans.isNotEmpty() || plan.lowerPlans.isNotEmpty())) {
             Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
                 Plans(plan, enabled = !open) { offer -> onFlow(FlowStart(offer.key)) }
             }
@@ -300,6 +300,16 @@ private fun CurrentPlan(
                     else -> Line(stringResource(R.string.v2_pl_paid_until, until))
                 }
             }
+        }
+        // Since 2.0.0-ap: a change approved and waiting to start ("Your plan moves to Pro on 1 Feb 2027.").
+        plan.next?.let { n ->
+            val name = n.name.ifBlank { PlanState.planName(n.key) }
+            Text(
+                PlanFormat.dateWithYear(n.startsAt)?.let { stringResource(R.string.v2_chp_moves_to, name, it) }
+                    ?: stringResource(R.string.v2_chp_moves_to_soon, name),
+                style = EchoV2.type.body,
+                color = c.textPrimary
+            )
         }
         if (canUpgrade) {
             val next = plan.higherPlans.firstOrNull()
@@ -485,37 +495,54 @@ private fun Included(res: Resources, plan: PlanState, canPay: Boolean, onEveryFe
     if (plan.isFree) Note(stringResource(R.string.v2_pl_every_plan))
 }
 
-/** The plans above this one, cheapest first: name, price, what each adds, and Choose (not while a request is open). */
+/**
+ * The plans above this one, cheapest first: name, price, what each adds, and Choose (not while a request is open). Since
+ * 2.0.0-ap the plans below follow under Lower plans, the nearest first: Choose there opens what changes before anything
+ * is asked.
+ */
 @Composable
 private fun Plans(plan: PlanState, enabled: Boolean, onChoose: (PlanOfferDto) -> Unit) {
     val c = EchoV2.colors
-    EchoSectionHeader(stringResource(R.string.v2_pl_plans))
-    plan.higherPlans.forEachIndexed { i, offer ->
-        EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
-                PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)?.let {
-                    Text(it, style = EchoV2.type.body, color = c.textSecondary)
-                }
-            }
-            if (i >
-                0
-            ) {
-                Text(
-                    stringResource(R.string.v2_pl_everything_in, plan.higherPlans[i - 1].name),
-                    style = EchoV2.type.body,
-                    color = c.textSecondary
-                )
+    val higher = plan.higherPlans
+    val lower = plan.lowerPlans
+    if (higher.isNotEmpty()) EchoSectionHeader(stringResource(if (lower.isEmpty()) R.string.v2_pl_plans else R.string.v2_chp_higher))
+    higher.forEachIndexed { i, offer ->
+        PlanCard(offer, enabled, onChoose) {
+            if (i > 0) {
+                Text(stringResource(R.string.v2_pl_everything_in, higher[i - 1].name), style = EchoV2.type.body, color = c.textSecondary)
             }
             plan.highlights(offer).forEach { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textPrimary) }
-            if (enabled) {
-                EchoButton(
-                    stringResource(R.string.v2_pl_choose, offer.name),
-                    { onChoose(offer) },
-                    Modifier.fillMaxWidth().padding(top = EchoTokens.Space.s8),
-                    kind = EchoButtonKind.Secondary
-                )
+        }
+    }
+    if (lower.isEmpty()) return
+    EchoSectionHeader(stringResource(R.string.v2_chp_lower))
+    lower.forEach { offer ->
+        PlanCard(offer, enabled, onChoose) {
+            offer.description?.takeIf { it.isNotBlank() && PlanFormat.price(offer.priceText, offer.pricePkr, offer.price) != null }
+                ?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
+        }
+    }
+}
+
+/** A plan's card: its name and price (or what it is, when it costs nothing), [lines], and Choose. */
+@Composable
+private fun PlanCard(offer: PlanOfferDto, enabled: Boolean, onChoose: (PlanOfferDto) -> Unit, lines: @Composable () -> Unit) {
+    val c = EchoV2.colors
+    EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
+            (PlanFormat.price(offer.priceText, offer.pricePkr, offer.price) ?: offer.description?.takeIf { it.isNotBlank() })?.let {
+                Text(it, style = EchoV2.type.body, color = c.textSecondary, modifier = Modifier.weight(1f, fill = false))
             }
+        }
+        lines()
+        if (enabled) {
+            EchoButton(
+                stringResource(R.string.v2_pl_choose, offer.name),
+                { onChoose(offer) },
+                Modifier.fillMaxWidth().padding(top = EchoTokens.Space.s8),
+                kind = EchoButtonKind.Secondary
+            )
         }
     }
 }
