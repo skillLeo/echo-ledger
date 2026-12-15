@@ -253,8 +253,8 @@ class ChoosePlan extends Page
         $name = (string) (Plan::query()->where('key', $key)->value('name') ?? $key);
 
         return is_string($extra['starts_at'] ?? null)
-            ? __('Your plan moves to :plan on :date. To change that, write to us.', ['plan' => $name, 'date' => UpgradeFlow::longDay($extra['starts_at'])])
-            : __('A change to :plan is already set. To change that, write to us.', ['plan' => $name]);
+            ? __('Your plan moves to :plan on :date. To choose another plan, cancel that change on Plan & billing first.', ['plan' => $name, 'date' => UpgradeFlow::longDay($extra['starts_at'])])
+            : __('A change to :plan is already set. To choose another plan, cancel it on Plan & billing first.', ['plan' => $name]);
     }
 
     /**

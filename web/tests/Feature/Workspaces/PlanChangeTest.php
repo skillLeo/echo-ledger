@@ -444,7 +444,7 @@ describe('the web Change plan page', function () {
         Livewire::test(EditProfile::class, ['subpage' => 'plan'])->assertSee('Your plan moves to Free on '.UpgradeFlow::longDay($this->end).'.');
         // Another change waits for that one.
         Livewire::test(ChoosePlan::class)->call('choose', 'pro')->call('submit')
-            ->assertSet('error', 'Your plan moves to Free on '.UpgradeFlow::longDay($this->end).'. To change that, write to us.');
+            ->assertSet('error', 'Your plan moves to Free on '.UpgradeFlow::longDay($this->end).'. To choose another plan, cancel that change on Plan & billing first.');
     });
 
     it('opens Change plan from Plan & billing at the top plan', function () {

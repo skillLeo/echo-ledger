@@ -318,7 +318,7 @@ final class UpgradeRequests
         if ($waiting instanceof UpgradeRequest && $waiting->id !== $except) {
             $name = (string) (Plan::query()->where('key', $waiting->approved_plan)->value('name') ?? $waiting->approved_plan);
             $when = $waiting->starts_at?->format('M j, Y');
-            throw new ApiError(409, 'plan_change_waiting', "This workspace moves to {$name} on {$when}. Write to us to change that.", [
+            throw new ApiError(409, 'plan_change_waiting', "This workspace moves to {$name} on {$when}. To choose another plan, cancel that change first.", [
                 'plan' => $waiting->approved_plan, 'starts_at' => $waiting->starts_at?->toAtomString(),
             ]);
         }

@@ -502,7 +502,7 @@ for the plan (then the default plan). Every route checks them; the apps only sho
 | `invalid_key` | 422 | Groq refused the person's key |
 | `provider_error` | 502 | Groq could not be asked about the key (try again) |
 | `request_pending` | 409 | An upgrade request is already waiting (`request` holds it) |
-| `plan_change_waiting` | 409 | Since 2.0.0-ap: an approved plan change waits to start in the workspace (`plan`, `starts_at`); write to support to change it |
+| `plan_change_waiting` | 409 | Since 2.0.0-ap: an approved plan change waits to start in the workspace (`plan`, `starts_at`); the owner or an admin cancels it first (`POST /api/v1/plan-change/cancel`) |
 | `needs_confirm` | 422 | Since 2.0.0-ap: the plan asked for (higher or lower) keeps recordings for fewer days (`retention_days`, as in the preview); ask again with `confirm_retention: true` once the person has seen it |
 | `plan_change_started` | 409 | Since 2.0.0-ap: `POST /api/v1/plan-change/cancel` once the waiting change has started (its `starts_at` passed) | Refresh the entitlements; write to support |
 | `request_decided` | 409 | Since v1.7: the upgrade request was already approved, declined or cancelled | Refresh the request; show its outcome |
