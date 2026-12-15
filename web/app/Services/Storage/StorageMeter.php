@@ -42,6 +42,8 @@ final class StorageMeter
         ClientFile::deleted(fn (ClientFile $f) => $meter()->refresh((int) $f->user_id));
         // A recording erased with its rows (the database removes them without events) or given to someone else.
         CaptureSession::forceDeleted(fn (CaptureSession $s) => $meter()->refresh((int) $s->user_id));
+        // To Trash: a file another recording still in use reads is counted there, not as Trash (STO-E).
+        CaptureSession::softDeleted(fn (CaptureSession $s) => app(SharedFiles::class)->handToLive($s));
         CaptureSession::updated(function (CaptureSession $s) use ($meter): void {
             if ($s->wasChanged('user_id')) {
                 $meter()->refresh((int) $s->getOriginal('user_id'));
@@ -124,6 +126,7 @@ final class StorageMeter
      */
     public function recountAll(bool $log = true): array
     {
+        $this->recarrySharedFiles();
         $this->recountSessions();
         $totals = $this->totalsByPerson();
         $people = 0;
@@ -149,6 +152,34 @@ final class StorageMeter
         }
 
         return ['people' => $people, 'corrected' => count($drift), 'drift' => $drift];
+    }
+
+    /**
+     * A stored file several of the person's recordings read (STO-E) counts once, in the row that carries its size. When
+     * that row went without its events (removed by the database with its recording), no row carries it: the next one
+     * (SharedFiles::nextCarrier()) carries it from now on, at the file's size on the disk. One grouped query finds such
+     * files, 500 at a time in the order of their paths.
+     */
+    private function recarrySharedFiles(): void
+    {
+        $shared = DB::table('recordings')->whereNotNull('shared_file_of')->whereNotNull('stored_path')->select('stored_path');
+        $after = '';
+        do {
+            $paths = DB::table('recordings')->whereIn('stored_path', $shared)->where('stored_path', '>', $after)
+                ->groupBy('stored_path')->havingRaw('MAX(COALESCE(stored_size_bytes, 0)) = 0')
+                ->orderBy('stored_path')->limit(500)->pluck('stored_path');
+            foreach ($paths as $path) {
+                try {
+                    $files = app(RecordingFiles::class);
+                    if ($files->exists((string) $path)) {
+                        app(SharedFiles::class)->nextCarrier((string) $path)?->update(['stored_size_bytes' => (int) $files->disk()->size((string) $path)]);
+                    }
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            }
+            $after = (string) $paths->last();
+        } while ($paths->count() === 500);
     }
 
     /** Every recording's size_bytes from its stored audio and screens. */

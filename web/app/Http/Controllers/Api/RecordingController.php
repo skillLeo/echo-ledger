@@ -98,7 +98,7 @@ final class RecordingController extends Controller
         // brings it back.
         abort_if(AudioBin::binned($recording), 404);
         $plain = app(ChunkedUploadService::class)->tempPath('play');
-        app(RecordingFiles::class)->decryptToFile((string) $recording->stored_path, $plain, $recording->id);
+        app(RecordingFiles::class)->decryptToFile((string) $recording->stored_path, $plain, $recording->fileRecordingId());
         $headers = ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store'];
 
         $size = (int) filesize($plain);

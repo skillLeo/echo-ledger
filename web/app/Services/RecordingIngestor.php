@@ -53,7 +53,7 @@ final class RecordingIngestor
             'upload_started_at' => now(),
         ]);
 
-        $this->uploads->storeEncrypted($recording, $absolutePath);
+        $this->uploads->storeOnce($recording, $absolutePath);
 
         return $recording->refresh();
     }

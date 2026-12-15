@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
+use App\Services\ChunkedUploadService;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Retention\RetentionChoice;
 use App\Services\RetentionPolicy;
@@ -227,6 +228,47 @@ describe('the daily run', function () {
             expect($mine->refresh()->audio_deleted_at)->not->toBeNull()->and($mine->trashed())->toBeFalse()
                 ->and(Recording::query()->where('capture_session_id', $mine->id)->whereNotNull('stored_path')->count())->toBe(0);
         });
+    });
+
+    it('keeps a file another recording still plays when the one carrying it moves to Trash and is erased (STO-E)', function () {
+        foreach (['audio', 'all'] as $scope) {
+            $this->user->forceFill(['retention_days' => 7, 'retention_scope' => $scope])->save();
+            $old = oldRecording($this, 8);
+            // A duplicate kept forever (so it never moves): it reads the old recording's stored file, as a second
+            // upload of the same file by the same person does.
+            $kept = oldRecording($this, 8, ['keep_forever' => true]);
+            [$file, $copy] = unscoped(fn () => [
+                Recording::query()->where('capture_session_id', $old->id)->sole(),
+                Recording::query()->where('capture_session_id', $kept->id)->sole(),
+            ]);
+            Storage::disk('recordings')->delete((string) $copy->stored_path);
+            unscoped(fn () => $copy->update(['stored_path' => $file->stored_path, 'stored_size_bytes' => 0, 'shared_file_of' => $file->id]));
+            $bytes = (int) $file->stored_size_bytes;
+            $plays = function (Recording $recording): string {
+                $plain = app(ChunkedUploadService::class)->decryptToTemp($recording);
+                try {
+                    return (string) file_get_contents($plain);
+                } finally {
+                    @unlink($plain);
+                }
+            };
+            $audio = unscoped(fn () => $plays($file));
+
+            runRetention($this);
+            // The file is counted where it is still played, not as Trash.
+            expect(unscoped(fn () => [(int) $file->refresh()->stored_size_bytes, (int) $copy->refresh()->stored_size_bytes]))->toBe([0, $bytes], $scope);
+
+            // Trash's days are over: the old recording's audio is erased, the file stays for the one that plays it.
+            $this->travel(8)->days();
+            runRetention($this);
+            unscoped(function () use ($file, $copy, $scope, $plays, $audio): void {
+                expect(Recording::query()->find($file->id)?->stored_path)->toBeNull("{$scope}: the moved recording's audio is gone")
+                    ->and(Storage::disk('recordings')->exists((string) $copy->stored_path))->toBeTrue("{$scope}: the file is kept")
+                    ->and((int) $copy->refresh()->stored_size_bytes)->toBeGreaterThan(0)
+                    ->and($plays($copy))->toBe($audio);
+            });
+            $this->travelBack();
+        }
     });
 
     it('moves whole recordings for a person who chose everything', function () {

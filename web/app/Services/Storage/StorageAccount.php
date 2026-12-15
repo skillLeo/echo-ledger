@@ -28,8 +28,11 @@ use Illuminate\Support\Facades\Schema;
  */
 final class StorageAccount
 {
-    /** About 14 MB an hour (voice at 32 kbps): the guess for hours left before the person has calls of their own. */
-    public const DEFAULT_BYTES_PER_HOUR = 14 * 1024 * 1024;
+    /**
+     * About 28 MB an hour (a call: two sides of Opus voice at 32 kbit/s, as the phone and, since STO-E, the desktop
+     * store it): the guess for hours left before the person has calls of their own.
+     */
+    public const DEFAULT_BYTES_PER_HOUR = 28 * 1024 * 1024;
 
     /** At least this much of their own audio (10 minutes) before their own average is used. */
     private const MIN_MS_FOR_AVERAGE = 600_000;
@@ -144,12 +147,16 @@ final class StorageAccount
         return $level;
     }
 
-    /** The person's own bytes per hour of call, from their recordings with audio (10 minutes at least), else the guess. */
+    /**
+     * The person's own bytes per hour of call, from their recordings with audio (10 minutes at least), else the guess.
+     * A recording that carries no bytes (STO-E: it reads the same file another of the person's recordings carries) is
+     * left out, so a duplicate does not halve the size per hour.
+     */
     public function bytesPerHour(int $userId): int
     {
         $row = DB::table('capture_sessions as s')
             ->where('s.user_id', $userId)->whereNull('s.deleted_at')->whereNull('s.audio_deleted_at')->where('s.duration_ms', '>', 0)
-            ->whereExists(fn ($q) => $q->from('recordings')->whereColumn('recordings.capture_session_id', 's.id')->whereNotNull('stored_path'))
+            ->whereExists(fn ($q) => $q->from('recordings')->whereColumn('recordings.capture_session_id', 's.id')->whereNotNull('stored_path')->where('stored_size_bytes', '>', 0))
             ->selectRaw('COALESCE(SUM(s.duration_ms), 0) AS ms')
             ->selectRaw('COALESCE(SUM((SELECT COALESCE(SUM(COALESCE(r.stored_size_bytes, 0)), 0) FROM recordings r WHERE r.capture_session_id = s.id AND r.stored_path IS NOT NULL)), 0) AS bytes')
             ->first();

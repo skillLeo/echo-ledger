@@ -23,6 +23,7 @@ use App\Services\Retention\RetentionChoice;
 use App\Services\Sharing\Teammates;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\SharedFiles;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Storage\StorageMeter;
 use Illuminate\Database\Eloquent\Builder;
@@ -760,14 +761,19 @@ final class RetentionPolicy
             $session = CaptureSession::query()->withoutGlobalScopes()->withTrashed()->findOrFail($session->id);
             event('eloquent.deleting: '.CaptureSession::class, $session);
             event('eloquent.deleted: '.CaptureSession::class, $session);
+            // A file another recording of the person still plays (STO-E) is counted there from now on, not as Trash.
+            // Erasing it later goes through Recording::deleteFiles(), which keeps it while anyone reads it.
+            app(SharedFiles::class)->handToLive($session);
 
             return true;
         }
         if ($guard->whereNull('capture_sessions.audio_deleted_at')->update(['audio_deleted_at' => now(), 'updated_at' => now()]) !== 1) {
             return false;
         }
-        // As AudioBin::trash: the provider's copy goes at once; the meter is counted once a person at the end of the run.
+        // As AudioBin::trash: the provider's copy goes at once, a shared file is counted where it is still played (STO-E);
+        // the meter is counted once a person at the end of the run.
         app(ProviderCopyEraser::class)->eraseFor($session);
+        app(SharedFiles::class)->handToLive($session);
 
         return true;
     }

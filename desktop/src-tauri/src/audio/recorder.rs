@@ -1,6 +1,6 @@
 //! Two-channel recorder: places packets on per-channel timelines anchored at a shared T0, writes
 //! `mic.wav` + `system.wav`, forwards live PCM to caption streams, and on finish pads both channels to equal
-//! length and encodes the stereo upload file.
+//! length and encodes the stereo upload file (Ogg Opus since STO-E).
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,7 @@ use super::dsp::{f32_to_i16, rms};
 use super::health::HEARD_LEVEL;
 use super::timeline::{Timeline, frames_to_nanos};
 use super::sleep::{SleepClock, SystemClock};
+use super::opus::{encode_mono_opus_from_wav, encode_stereo_opus_from_wavs};
 use super::types::{AudioChunk, Channel, TARGET_RATE};
 use super::writer::{MonoWav, encode_mono_flac_from_wav, encode_stereo_flac_from_wavs};
 
@@ -22,7 +23,8 @@ pub struct RecordingOutput {
     pub dir: PathBuf,
     pub mic_wav: PathBuf,
     pub system_wav: PathBuf,
-    /// Upload file: stereo FLAC (L = Me, R = Client), or mono FLAC for voice-note capture.
+    /// Upload file: stereo Ogg Opus (L = Me, R = Client), or mono for voice-note capture; FLAC before STO-E and when
+    /// the Opus encoder fails.
     pub primary: PathBuf,
     pub channels: u16,
     pub duration_ms: u64,
@@ -197,14 +199,9 @@ impl Recorder {
         let mic_wav = self.dir.join("mic.wav");
         let system_wav = self.dir.join("system.wav");
         // Encoded straight from the WAVs, one block at a time (A6.DR10): flat memory for any length.
-        let (primary, channels) = if let Some(channel) = self.mono {
-            let path = self.dir.join("voice-note.flac");
-            encode_mono_flac_from_wav(if channel == Channel::Mic { &mic_wav } else { &system_wav }, &path)?;
-            (path, 1)
-        } else {
-            let path = self.dir.join("recording.flac");
-            encode_stereo_flac_from_wavs(&mic_wav, &system_wav, &path)?;
-            (path, 2)
+        let (primary, channels) = match self.mono {
+            Some(channel) => (encode_upload(&self.dir, &[if channel == Channel::Mic { &mic_wav } else { &system_wav }])?, 1),
+            None => (encode_upload(&self.dir, &[&mic_wav, &system_wav])?, 2),
         };
 
         Ok(RecordingOutput {
@@ -217,4 +214,54 @@ impl Recorder {
             speech_ms: self.heard.map(|frames| frames * 1000 / TARGET_RATE as u64),
         })
     }
+}
+
+/// The upload file from the channel WAVs (one: a voice note, two: a call, left = the microphone), named as
+/// `recording.*` for a call and `voice-note.*` for a voice note. Ogg Opus since STO-E (`recording.ogg`, a third to a
+/// quarter of FLAC's size); should the encoder fail, FLAC as before, so a recording is never lost to it.
+///
+/// A release build stops at once on a panic (`panic = "abort"`): a recording whose Opus encoding crashed the app would
+/// crash it again every time recovery tried it. So `<stem>.opus-trying` is written before encoding and removed once it
+/// worked; a folder that still has it goes straight to FLAC.
+pub fn encode_upload(dir: &Path, wavs: &[&Path]) -> Result<PathBuf, String> {
+    let stem = if wavs.len() == 1 { "voice-note" } else { "recording" };
+    if !(1..=2).contains(&wavs.len()) {
+        return Err(format!("{} channels: a recording has one or two", wavs.len()));
+    }
+    let ogg = dir.join(format!("{stem}.ogg"));
+    let marker = opus_marker(dir, stem);
+    let opus = if marker.exists() {
+        Err("an earlier try stopped the app".to_string())
+    } else if let Err(e) = std::fs::write(&marker, b"") {
+        Err(format!("could not mark the try ({e})"))
+    } else {
+        match wavs {
+            [one] => encode_mono_opus_from_wav(one, &ogg),
+            [left, right] => encode_stereo_opus_from_wavs(left, right, &ogg),
+            _ => unreachable!("checked above"),
+        }
+    };
+    match opus {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&marker);
+            Ok(ogg)
+        }
+        Err(e) => {
+            // The marker stays: should FLAC crash too, the next try does not start with Opus again.
+            eprintln!("[echoledger] Opus encoding failed ({e}); the recording is kept as FLAC");
+            let _ = std::fs::remove_file(&ogg);
+            let flac = dir.join(format!("{stem}.flac"));
+            match wavs {
+                [one] => encode_mono_flac_from_wav(one, &flac)?,
+                [left, right] => encode_stereo_flac_from_wavs(left, right, &flac)?,
+                _ => unreachable!("checked above"),
+            }
+            Ok(flac)
+        }
+    }
+}
+
+/// `<stem>.opus-trying`: there while the upload file is being encoded as Opus (see [`encode_upload`]).
+pub fn opus_marker(dir: &Path, stem: &str) -> PathBuf {
+    dir.join(format!("{stem}.opus-trying"))
 }
