@@ -450,7 +450,7 @@ private fun ThisMonth(plan: PlanState, onOpenKey: () -> Unit) {
 @Composable
 private fun Included(plan: PlanState, onEveryFeature: () -> Unit) {
     val facts = buildList {
-        plan.limits["retention_days"]?.limit?.let { add("Recordings kept" to PlanFormat.days(it)) }
+        plan.limits["retention_days"]?.limit?.let { add("Recordings kept" to PlanFormat.kept(it)) }
         plan.limits["max_file_minutes"]?.limit?.let { add("Longest recording" to PlanFormat.hours(it)) }
         plan.limits["uploads_per_day"]?.limit?.let { add("Uploads a day" to "Up to %,d".format(it)) }
         plan.limits["seats"]?.limit?.let { add("Team members" to if (it <= 1) "Just you" else "Up to $it people") }

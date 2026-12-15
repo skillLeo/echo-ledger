@@ -313,8 +313,14 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "storage", title: "Storage", page: null, root: "App", kind: "page", keywords: ["space", "storage", "disk", "full", "gb"], ru: ["jagah", "memory"], ur: ["جگہ", "اسٹوریج"] },
   { id: "storage.used", title: "Your storage", page: "storage", kind: "info", keywords: ["used space", "quota"] },
   { id: "storage.count", title: "Recordings", page: "storage", kind: "info", keywords: ["number of recordings"] },
-  { id: "storage.retention", title: "Recordings kept", page: "storage", kind: "info", keywords: ["retention", "auto delete", "how long"], ru: ["kitne din"] },
   { id: "storage.bin", title: "Bin", titleV2: "Trash", page: "storage", kind: "info", keywords: ["trash", "deleted", "restore"], ru: ["kachra", "mitaya hua"] },
+  // STO-A: kept on the server for the person, the same on the phone, the computer and the web.
+  // On an older server (no retention) the row says the days only, as "Recordings kept" did.
+  { id: "storage.retention", title: "Keep recordings for", page: "storage", kind: "choice", aliases: ["Recordings kept"],
+    keywords: ["retention", "auto delete", "how long", "days", "delete old recordings", "keep recordings", "never delete"], ru: ["kitne din", "kitne din rakhein", "purani recordings"],
+    ur: ["ریکارڈنگز کتنے دن رکھیں", "کتنے دن"] },
+  { id: "storage.retention_scope", title: "What to delete", page: "storage", kind: "choice", requires: { account: true },
+    keywords: ["audio only", "delete audio", "keep transcripts", "everything"], ru: ["sirf audio"], ur: ["کیا حذف ہو", "صرف آڈیو"] },
 
   { id: "shortcuts", title: "Keyboard shortcuts", page: null, root: "App", kind: "page", keywords: ["hotkeys", "keys", "keyboard"] },
   ...SHORTCUT_ACTIONS.map(([action, title]): SettingEntry => ({ id: `shortcuts.global.${action}`, title, page: "shortcuts", section: "Global shortcuts", kind: "action", resettable: true, keywords: ["shortcut", "hotkey"] })),

@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\OwnedByMaker;
+use App\Services\Projects\ProjectTree;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -25,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $color
  * @property string|null $avatar one emoji or up to two letters shown on the folder (B15)
  * @property bool $pinned listed first (B15)
+ * @property bool|null $keep_forever STO-A: "Keep this project's recordings forever" (null = off)
  * @property int|null $retention_days this client's recordings are deleted after these days; null = the general setting (B17)
  * @property string|null $language
  * @property string|null $notes
@@ -42,7 +44,7 @@ class Client extends Model
     /** Projects nest at most this many levels (docs/API.md "Projects", `too_deep`). */
     public const MAX_DEPTH = 4;
 
-    protected $fillable = ['workspace_id', 'user_id', 'parent_id', 'name', 'color', 'avatar', 'pinned', 'language', 'retention_days', 'notes', 'speaker_names', 'replacements', 'ai_notes', 'screens', 'transcribe_calls'];
+    protected $fillable = ['workspace_id', 'user_id', 'parent_id', 'name', 'color', 'avatar', 'pinned', 'language', 'retention_days', 'keep_forever', 'notes', 'speaker_names', 'replacements', 'ai_notes', 'screens', 'transcribe_calls'];
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
@@ -108,12 +110,19 @@ class Client extends Model
             if ($client->wasChanged('retention_days')) {
                 CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->whereNull('deleted_at')->update(['updated_at' => now()]);
             }
+            if ($client->wasChanged(['keep_forever', 'parent_id'])) {
+                // STO-A: kept or not any more, or moved under another project, its recordings (and those of every folder
+                // below) are warned again before retention moves them, never on an older warning.
+                $trees = app(ProjectTree::class)->treesOf([$client]);
+                $folders = [$client->id, ...ProjectTree::below((string) $client->id, $trees[$client->workspace_id][$client->user_id] ?? [])];
+                CaptureSession::query()->withoutGlobalScopes()->whereIn('client_id', $folders)->whereNotNull('retention_warned_at')->update(['retention_warned_at' => null]);
+            }
         });
     }
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['speaker_names' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime'];
+        return ['speaker_names' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'keep_forever' => 'boolean', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime'];
     }
 }

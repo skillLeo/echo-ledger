@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\Account\AccountProfileController;
 use App\Http\Controllers\Api\Account\AccountSecurityController;
 use App\Http\Controllers\Api\Account\AvatarController;
+use App\Http\Controllers\Api\Account\RetentionController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AskController;
@@ -122,6 +123,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::put('account/ui', [AccountController::class, 'ui'])->middleware('abilities:config:read')->name('api.account.ui');
         // Since 2.0.0-g: the design switch, read on its own.
         Route::get('account/ui', [AccountController::class, 'showUi'])->middleware('abilities:config:read')->name('api.account.ui.show');
+        // Since 2.0.0-am (STO-A, docs/API.md "Keeping recordings"): the person's "Keep recordings for" and "What to delete".
+        Route::get('settings/retention', [RetentionController::class, 'show'])->middleware('abilities:config:read')->name('api.settings.retention');
+        Route::get('settings/retention/preview', [RetentionController::class, 'preview'])->middleware('abilities:config:read')->name('api.settings.retention.preview');
         // Since 2.0.0-w (B5, docs/API.md "Call rules"): the person's call rules, only while the call_rules flag is on.
         Route::get('call-rules', [CallRulesController::class, 'index'])->middleware(['abilities:config:read', EnsureCallRules::class])->name('api.call-rules');
         // Entitlements (v1.6): the plan, features, limits and engines of this device's person; the apps show only this.
@@ -241,6 +245,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             });
             // Since 2.0.0-l (docs/API.md "Account and security from the apps"): the person's own account only.
             Route::post('account/proof-code', [AccountProfileController::class, 'proofCode'])->middleware('throttle:account-proof-code')->name('api.account.proof-code');
+            Route::put('settings/retention', [RetentionController::class, 'update'])->name('api.settings.retention.update');
             Route::patch('account', [AccountProfileController::class, 'update'])->middleware('throttle:account-name')->name('api.account.update');
             Route::post('account/avatar', [AvatarController::class, 'store'])->middleware('throttle:account-avatar')->name('api.account.avatar.store');
             Route::delete('account/avatar', [AvatarController::class, 'destroy'])->middleware('throttle:account-avatar')->name('api.account.avatar.destroy');

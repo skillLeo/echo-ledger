@@ -99,6 +99,7 @@ it('erases them when retention moves the recording to the bin and the bin ends, 
     keepScreen($old, screenPicture(seed: 3));
     $erasedNow = keepScreen($this->session, screenPicture(seed: 4));
 
+    retentionMovesEverything();
     expect(app(RetentionPolicy::class)->applyRetention())->toBe(1);
     emptyUndoBin();
     expect(unscoped(fn () => Screen::query()->pluck('id')->all()))->toBe([$erasedNow->id]);

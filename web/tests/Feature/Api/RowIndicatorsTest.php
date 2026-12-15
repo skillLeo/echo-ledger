@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+use Tests\Feature\Storage\Support\StorageFixtures;
 
 uses(ApiClient::class);
 
@@ -280,6 +281,8 @@ describe('expires_at', function () {
         $long = rowSession($onPlan(['retention_days' => 90, 'retention_from' => now()->subYear()]), ['created_at' => now()->subDays(3)]);
         $own = rowSession($onPlan(['retention_days' => 10, 'retention_from' => now()->subYear()], ['retention_days' => 4]), ['created_at' => now()->subDays(3)]);
         $never = rowSession($onPlan(['retention_days' => 10, 'retention_from' => now()->subYear()], ['retention_days' => null]), ['created_at' => now()->subDays(3)]);
+        // The rules' own dates: every owner already told (one due within 3 days and not told goes 3 days after its warning).
+        retentionAlreadyWarned();
 
         $at = fn (CaptureSession $s): ?string => $policy->expiresAt(stored($s->id))?->toAtomString();
         $made = now()->subDays(3);
@@ -310,34 +313,40 @@ describe('expires_at', function () {
 
         foreach ($expiry as $id => $at) {
             $this->travelTo($at->copy()->subMinute());
+            retentionMovesEverything();
             app(RetentionPolicy::class)->applyRetention();
             expect(stored($id)->trashed())->toBeFalse();
             $this->travelTo($at->copy()->addHour());
+            retentionMovesEverything();
             app(RetentionPolicy::class)->applyRetention();
             expect(stored($id)->trashed())->toBeTrue();
         }
     });
 
-    it('keeps the sender\'s project days on a recording a teammate sent, as the clean-up does', function () {
+    it('keeps the sender\'s project days on a recording a teammate sent, moves its audio only, and shows the teammate no date', function () {
         [$mate, $mateToken] = teammate($this);
         $project = Client::factory()->create(['user_id' => $this->me->id, 'retention_days' => 6]);
         $sent = rowSession($this->me, ['created_at' => now()->subDays(2), 'client_id' => $project->id]);
+        StorageFixtures::audio($sent, 1000);
         app(Teammates::class)->send($this->me, $sent, [$mate->email], null);
         $at = $sent->created_at->copy()->addDays(6);
 
-        // The recipient sees neither the project nor a different date than the sender.
+        // The recipient sees neither the project nor a date: what happens to it is the sender's business.
         $shared = rowItems($this, $mateToken, 'folder=shared')[$sent->id];
         expect($shared['client'])->toBeNull()
-            ->and($shared['expires_at'])->toBe($at->toAtomString())
+            ->and($shared['expires_at'])->toBeNull()
             ->and(rowItems($this, $this->token)[$sent->id]['expires_at'])->toBe($at->toAtomString());
         app('auth')->forgetGuards();
 
+        // Even for a sender who chose Everything, a sent recording stays: only its audio goes to Trash.
         $this->travelTo($at->copy()->subMinute());
+        retentionMovesEverything();
         app(RetentionPolicy::class)->applyRetention();
-        expect(stored($sent->id)->trashed())->toBeFalse();
+        expect(stored($sent->id)->audio_deleted_at)->toBeNull();
         $this->travelTo($at->copy()->addHour());
+        retentionMovesEverything();
         app(RetentionPolicy::class)->applyRetention();
-        expect(stored($sent->id)->trashed())->toBeTrue();
+        expect(stored($sent->id)->trashed())->toBeFalse()->and(stored($sent->id)->audio_deleted_at)->not->toBeNull();
     });
 
     it('is left out of a tombstone', function () {

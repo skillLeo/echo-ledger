@@ -114,6 +114,8 @@ export function limitText(key: string, value: number | null | undefined): string
     case "max_file_minutes":
       return value >= 60 && value % 60 === 0 ? tc(":count hour|:count hours", value / 60) : tc(":count minutes", value, { count: count(value) });
     case "retention_days":
+      // 0: nothing is deleted (Never delete, STO-A).
+      if (value <= 0) return t("Until you delete them");
       return value >= 365 && value % 365 === 0 ? tc(":count year|:count years", value / 365) : tc(":count day|:count days", value, { count: count(value) });
     case "uploads_per_day":
       return tc("Up to :count", value, { count: count(value) });

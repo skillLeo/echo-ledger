@@ -586,6 +586,19 @@ pub async fn account_call(app: AppHandle, action: String, id: Option<String>, bo
     Ok(reply)
 }
 
+/// Storage › Keep recordings for (2.0.0-al, STO-A): what a shorter choice, or What to delete set to everything, would
+/// move to Trash at the server's next run, asked before the person confirms it. Days 0–3650 (0 is Never delete) and
+/// "audio" or "all" only.
+#[tauri::command]
+pub async fn retention_preview(app: AppHandle, days: u32, scope: String) -> AppResult<crate::net::models::RetentionPreview> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if days > crate::my_account::RETENTION_MAX_DAYS || !crate::my_account::retention_scope_ok(&scope) {
+        return Err(AppError::msg("That is not something this app can change."));
+    }
+    state.api()?.retention_preview(days, &scope).await
+}
+
 /// Change picture…: the person picks a photo here; it is made ready (a JPEG, PNG or WebP of at most 5 MB, with no
 /// place or camera details; HEIC turned into a JPEG on a Mac) and sent. `None` when they cancel the picker.
 #[tauri::command]
@@ -2139,7 +2152,7 @@ pub async fn device_revoke(state: State<'_, AppState>, id: String) -> AppResult<
     ensure_unlocked(&state)?;
     state.api()?.revoke_device(&id).await
 }
-/// Recordings deleted in the last 48 hours (B17).
+/// Recordings deleted within the server's Trash hours (B17).
 #[tauri::command]
 pub async fn bin_list(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
     ensure_unlocked(&state)?;
@@ -2242,7 +2255,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 /// Fields a recording or client-folder change may carry; anything else from the UI is dropped.
 /// `language` (since v1.2) changes the recording's language without re-transcribing it.
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
-pub const CLIENT_PATCH_KEYS: [&str; 8] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens"];
+/// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
+pub const CLIENT_PATCH_KEYS: [&str; 9] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];

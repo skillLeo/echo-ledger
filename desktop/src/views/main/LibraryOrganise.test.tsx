@@ -204,7 +204,7 @@ describe("bulk bar", () => {
     const { onDone, notify } = renderBar();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(callsOf("sessions_bulk")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Delete 2 (restorable for 48 hours)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 2 (restorable for 7 days)" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(notify).toHaveBeenCalledWith("2 deleted", false, anyTarget);
   });

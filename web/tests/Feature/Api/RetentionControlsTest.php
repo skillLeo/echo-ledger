@@ -42,6 +42,7 @@ describe('retention', function () {
         $live = CaptureSession::factory()->open()->create(['user_id' => $this->device->user_id]);
         CaptureSession::query()->whereKey($live->id)->update(['created_at' => now()->subDays(30)]);
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
 
         expect(CaptureSession::query()->pluck('id')->sort()->values()->all())->toBe(collect([$kept->id, $young->id, $live->id])->sort()->values()->all())
@@ -56,6 +57,7 @@ describe('retention', function () {
         $b = retainedSession($this, 60, ['client_id' => $relaxed->id]);
         $c = retainedSession($this, 40);
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
 
         expect(CaptureSession::onlyTrashed()->pluck('id')->sort()->values()->all())->toBe(collect([$a->id, $c->id])->sort()->values()->all())
@@ -93,14 +95,15 @@ describe('the undo bin', function () {
             ->and($this->getJson('/api/bin')->json('data'))->toBe([]);
     });
 
-    it('cannot restore once the 48 hours are over, and empties itself', function () {
+    it('cannot restore once Trash\'s time is over, and empties itself', function () {
         $session = retainedSession($this, 1);
         $this->deleteJson("/api/sessions/{$session->id}")->assertNoContent();
-        CaptureSession::onlyTrashed()->whereKey($session->id)->update(['deleted_at' => now()->subHours(49)]);
+        CaptureSession::onlyTrashed()->whereKey($session->id)->update(['deleted_at' => now()->subHours(CaptureSession::BIN_HOURS + 1)]);
 
         $this->postJson("/api/sessions/{$session->id}/restore")->assertStatus(410)->assertJsonPath('code', 'restore_expired');
         expect($this->getJson('/api/bin')->json('data'))->toBe([]);
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
         expect(Recording::query()->where('capture_session_id', $session->id)->count())->toBe(0)
             ->and(CaptureSession::withTrashed()->find($session->id)->media_erased_at)->not->toBeNull();
@@ -147,6 +150,26 @@ describe('the console', function () {
 
         expect(CaptureSession::query()->find($restore->id))->not->toBeNull()
             ->and(CaptureSession::withTrashed()->find($erase->id)->media_erased_at)->not->toBeNull();
+    });
+
+    it('lists audio alone in Trash, restores it and deletes it through the audio Trash, and keeps it forever from the notice', function () {
+        $admin = $this->signInAsAdmin();
+        $audio = retainedSession($this, 1, ['title' => 'Audio gone']);
+        $erase = retainedSession($this, 1, ['title' => 'Erase my audio']);
+        CaptureSession::query()->withoutGlobalScopes()->whereKey([$audio->id, $erase->id])
+            ->update(['user_id' => $admin->id, 'workspace_id' => $admin->current_workspace_id, 'audio_deleted_at' => now()->subHour()]);
+
+        $page = $this->panelComponent(RecentlyDeleted::class)->assertCanSeeTableRecords([$audio, $erase])->assertSee('Audio only')
+            ->callTableAction('restore', $audio)->assertNotified('Audio restored')
+            ->callTableAction('eraseNow', $erase)->assertNotified('Audio erased');
+        $page->call('keepRestoredForever', $audio->id)->assertNotified('Kept: never deleted automatically');
+
+        $back = CaptureSession::query()->withoutGlobalScopes()->findOrFail($audio->id);
+        $gone = CaptureSession::query()->withoutGlobalScopes()->findOrFail($erase->id);
+        expect($back->audio_deleted_at)->toBeNull()->and($back->restored_at)->not->toBeNull()->and($back->keep_forever)->toBeTrue()
+            ->and($gone->trashed())->toBeFalse()->and($gone->audio_deleted_at)->not->toBeNull()
+            ->and(Recording::query()->where('capture_session_id', $erase->id)->whereNotNull('stored_path')->exists())->toBeFalse()
+            ->and(Recording::query()->where('capture_session_id', $audio->id)->whereNotNull('stored_path')->exists())->toBeTrue();
     });
 
     it('offers 7, 14 and 30 days and a custom number', function () {

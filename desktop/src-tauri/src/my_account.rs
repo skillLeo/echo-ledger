@@ -19,7 +19,7 @@ pub struct Action {
 }
 
 /// Every action the window may ask for; anything else is refused before a request is made.
-pub const ACTIONS: [Action; 19] = [
+pub const ACTIONS: [Action; 20] = [
     Action { name: "security", method: "GET", path: "account/security" },
     Action { name: "proof_code", method: "POST", path: "account/proof-code" },
     Action { name: "name", method: "PATCH", path: "account" },
@@ -40,6 +40,8 @@ pub const ACTIONS: [Action; 19] = [
     Action { name: "two_factor_confirm", method: "POST", path: "account/two-factor/confirm" },
     Action { name: "recovery_codes", method: "POST", path: "account/two-factor/recovery-codes" },
     Action { name: "two_factor_off", method: "DELETE", path: "account/two-factor" },
+    // Storage › Keep recordings for and What to delete (2.0.0-al, STO-A): `{"days"?: 0–3650|null, "scope"?: "audio"|"all"}`.
+    Action { name: "retention", method: "PUT", path: "settings/retention" },
 ];
 
 /// The route of `name` with `id` in its path; an unknown action, a missing id or an id that could leave the path is
@@ -54,16 +56,35 @@ pub fn route(name: &str, id: Option<&str>) -> AppResult<(&'static str, String)> 
 }
 
 /// The fields each `PATCH account` action may send: the same route changes the name and the language, so each action
-/// carries only its own field. Other actions' bodies are as the window writes them.
-const PATCH_FIELDS: [(&str, &[&str]); 2] = [("name", &["name"]), ("language", &["language"])];
+/// carries only its own field. Retention sends its days, What to delete, or both. Other actions' bodies are as the
+/// window writes them.
+const PATCH_FIELDS: [(&str, &[&str]); 3] = [("name", &["name"]), ("language", &["language"]), ("retention", &["days", "scope"])];
 
-/// Whether `body` holds only the fields `action` may send (an action not listed may send any).
+/// The longest Keep recordings for may be, in days (0 is Never delete).
+pub const RETENTION_MAX_DAYS: u32 = 3650;
+
+/// What to delete: the audio only, or all of a recording.
+pub fn retention_scope_ok(scope: &str) -> bool {
+    matches!(scope, "audio" | "all")
+}
+
+/// Whether `body` holds only the fields `action` may send (an action not listed may send any). Retention sends `days`
+/// (0–3650, or `null` for the plan's) and/or `scope`, at least one, and nothing else.
 pub fn body_ok(action: &str, body: &serde_json::Value) -> bool {
     let Some((_, fields)) = PATCH_FIELDS.iter().find(|(name, _)| *name == action) else { return true };
-    match body {
-        serde_json::Value::Object(map) => map.keys().all(|k| fields.contains(&k.as_str())),
-        _ => false,
+    let serde_json::Value::Object(map) = body else { return false };
+    if !map.keys().all(|k| fields.contains(&k.as_str())) {
+        return false;
     }
+    if action != "retention" {
+        return true;
+    }
+    let days_ok = match map.get("days") {
+        None | Some(serde_json::Value::Null) => true,
+        Some(days) => days.as_u64().is_some_and(|d| d <= u64::from(RETENTION_MAX_DAYS)),
+    };
+    let scope_ok = map.get("scope").is_none_or(|s| s.as_str().is_some_and(retention_scope_ok));
+    !map.is_empty() && days_ok && scope_ok
 }
 
 /// An id the server gave (ULIDs, opaque browser ids): letters, digits, `-` and `_`, at most 128.
@@ -447,6 +468,20 @@ mod tests {
             assert!(route("browser_sign_out", Some(bad)).is_err(), "{bad}");
         }
         assert_eq!(ACTIONS.iter().map(|a| a.name).collect::<std::collections::HashSet<_>>().len(), ACTIONS.len());
+    }
+
+    #[test]
+    fn retention_puts_its_days_and_what_to_delete_and_nothing_else() {
+        assert_eq!(route("retention", None).unwrap(), ("PUT", "settings/retention".to_string()));
+        for good in [json!({"days": 7}), json!({"days": 45}), json!({"days": 0}), json!({"days": 3650}), json!({"days": null}), json!({"scope": "audio"}),
+            json!({"scope": "all"}), json!({"days": 30, "scope": "all"})] {
+            assert!(body_ok("retention", &good), "{good}");
+        }
+        for bad in [json!({"days": 3651}), json!({"days": "30"}), json!({"days": -7}), json!({"days": 30.5}), json!({"scope": "transcripts"}), json!({"scope": null}),
+            json!({}), json!({"days": 30, "name": "X"}), serde_json::Value::Null] {
+            assert!(!body_ok("retention", &bad), "{bad}");
+        }
+        assert!(retention_scope_ok("all") && retention_scope_ok("audio") && !retention_scope_ok("ALL"));
     }
 
     #[test]

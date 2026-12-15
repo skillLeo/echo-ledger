@@ -573,21 +573,20 @@ describe("Storage v2", () => {
     expect(screen.getByText("Trash")).toBeInTheDocument();
   });
 
-  it("says the same facts as today's page (today's says the Bin keeps 2 days; v2 says Trash, with the server's hours)", async () => {
+  it("says the same facts as today's page (the Bin there, Trash here, both with the server's hours)", async () => {
     resetTrashKeepHoursForTests();
     respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
-    respond("trash_keep_hours", 48);
+    respond("trash_keep_hours", 72);
     render(<StoragePage limitBytes={null} />);
     await act(flushAsync);
     const today = document.body.textContent ?? "";
     cleanup();
     await show("storage");
     const v2 = document.body.textContent ?? "";
-    for (const fact of ["Your storage", "1 recording", "Recordings kept", "30 days"]) {
+    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days", "3 days"]) {
       expect(today, fact).toContain(fact);
       expect(v2, fact).toContain(fact);
     }
-    expect(v2).toContain("48 hours");
   });
 });
 
