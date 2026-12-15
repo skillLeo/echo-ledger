@@ -12,6 +12,8 @@ use App\Models\User;
 use App\Models\UserAddon;
 use App\Services\Entitlements\Entitlements;
 use App\Support\Formats;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -83,20 +85,44 @@ final class StorageAccount
         return $this->plan($userId, $changed, $instead)->storage_bytes;
     }
 
-    /** Bonus storage staff gave and that has not ended. */
-    public function bonusBytes(int $userId): int
+    /** Bonus storage staff gave and that has not ended (since 2.0.0-ap: or that still runs at [$at]). */
+    public function bonusBytes(int $userId, ?Carbon $at = null): int
     {
-        return (int) StorageBonus::query()->where('user_id', $userId)->active()->sum('bytes');
+        if ($at === null) {
+            return (int) StorageBonus::query()->where('user_id', $userId)->active()->sum('bytes');
+        }
+
+        return (int) StorageBonus::query()->where('user_id', $userId)->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', $at))->sum('bytes');
     }
 
-    /** Storage add-ons the person bought and that are running (STO-D, `user_addons`); 0 before that table exists. */
-    public function addonBytes(int $userId): int
+    /**
+     * Storage add-ons the person bought and that are running (STO-D, `user_addons`); 0 before that table exists. Since
+     * 2.0.0-ap with [$at]: those running then, approved renewals starting by then included.
+     */
+    public function addonBytes(int $userId, ?Carbon $at = null): int
     {
         if (! $this->hasAddons()) {
             return 0;
         }
+        if ($at === null) {
+            return (int) UserAddon::query()->where('user_id', $userId)->running()->sum('bytes');
+        }
 
-        return (int) UserAddon::query()->where('user_id', $userId)->running()->sum('bytes');
+        return (int) $this->addonsAt($userId, $at)->sum('bytes');
+    }
+
+    /** Since 2.0.0-ap: whether the person has storage add-ons running at [$at] (null: now) or after it. */
+    public function hasAddonsFrom(int $userId, ?Carbon $at = null): bool
+    {
+        return $this->hasAddons() && UserAddon::query()->where('user_id', $userId)->whereNull('ended_reason')
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', $at ?? now()))->exists();
+    }
+
+    /** @return Builder<UserAddon> the add-ons running at [$at] (started by then, not ended, not stopped by staff) */
+    private function addonsAt(int $userId, Carbon $at): Builder
+    {
+        return UserAddon::query()->where('user_id', $userId)->whereNull('ended_reason')->where('starts_at', '<=', $at)
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', $at));
     }
 
     private function hasAddons(): bool
@@ -105,11 +131,11 @@ final class StorageAccount
     }
 
     /** Plan + bonus + add-ons; null = Unlimited. */
-    public function totalBytes(int $userId, ?int $changed = null, ?Plan $instead = null): ?int
+    public function totalBytes(int $userId, ?int $changed = null, ?Plan $instead = null, ?Carbon $at = null): ?int
     {
         $plan = $this->planBytes($userId, $changed, $instead);
 
-        return $plan === null ? null : $plan + $this->bonusBytes($userId) + $this->addonBytes($userId);
+        return $plan === null ? null : $plan + $this->bonusBytes($userId, $at) + $this->addonBytes($userId, $at);
     }
 
     /** The counter (StorageMeter). */

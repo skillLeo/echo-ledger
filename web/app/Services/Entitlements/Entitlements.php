@@ -288,14 +288,10 @@ final class Entitlements
         ];
     }
 
-    /** Since 2.0.0-ap: `current`, `lower` (ranked below [$current]) or `higher` (anything else) for [$plan]. */
+    /** Since 2.0.0-ap: `higher`, `lower` or `current` for [$plan] against [$current] (Plan::changeBetween()). */
     public static function change(Plan $current, Plan $plan): string
     {
-        return match (true) {
-            $plan->is($current) => 'current',
-            $current->ranksAbove($plan) => UpgradeRequest::LOWER,
-            default => UpgradeRequest::HIGHER,
-        };
+        return Plan::changeBetween($current, $plan);
     }
 
     /** @return array{key: string, name: string, starts_at: string|null, until: string|null}|null the change waiting to start */

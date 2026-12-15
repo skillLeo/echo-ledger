@@ -56,8 +56,15 @@ class ChoosePlan extends Page
 
     public ?string $error = null;
 
-    /** Since 2.0.0-ap: the person has read that a lower plan keeps recordings for fewer days. */
+    /** Since 2.0.0-ap: the person has read that the plan keeps recordings for fewer days. */
     public bool $confirmRetention = false;
+
+    /**
+     * Since 2.0.0-ap: what changes on the chosen lower plan, worked out once per plan chosen (not on every render).
+     *
+     * @var array{plan: string, data: array<string, mixed>|null}|null
+     */
+    public ?array $changeFor = null;
 
     public static function getRelativeRouteName(Panel $panel): string
     {
@@ -120,7 +127,7 @@ class ChoosePlan extends Page
     {
         $plan = $this->selected();
 
-        return $plan !== null && $this->context()->plan()->ranksAbove($plan);
+        return $plan !== null && Plan::changeBetween($this->context()->plan(), $plan) === Plan::LOWER;
     }
 
     public function selected(): ?Plan
@@ -199,11 +206,11 @@ class ChoosePlan extends Page
 
                 return;
             }
+            // The preview may have changed (another member asked meanwhile): worked out again on the next render.
+            $this->changeFor = null;
             $this->error = match ($e->apiCode()) {
                 'request_pending' => self::pendingError($e),
-                'not_allowed' => ($workspace = $context->workspace()->name ?? null) !== null
-                    ? __('Only the owner of :workspace can upgrade it. Ask them to upgrade.', ['workspace' => $workspace])
-                    : __('Only the owner of this workspace can upgrade it. Ask them to upgrade.'),
+                'not_allowed' => __('Only the owner or an admin can change this workspace\'s plan.'),
                 'plan_change_waiting' => self::waitingLine($e->extra()),
                 'needs_confirm' => __('Tick the box to say you have read what happens to older recordings.'),
                 'rate_limited' => __('Too many tries today. Please try again later.'),
@@ -259,9 +266,29 @@ class ChoosePlan extends Page
     public function changeData(): ?array
     {
         $plan = $this->selected();
-        if ($plan === null || ! $this->lower()) {
+        if ($plan === null) {
             return null;
         }
+        if (($this->changeFor['plan'] ?? null) !== $plan->key) {
+            $this->changeFor = ['plan' => $plan->key, 'data' => $this->lower() || $this->keepsLess($plan) ? $this->workOutChange($plan) : null];
+        }
+
+        return $this->changeFor['data'];
+    }
+
+    /** Whether [$plan] keeps the workspace's recordings for fewer days (a higher plan may too): the box is then asked. */
+    private function keepsLess(Plan $plan): bool
+    {
+        $context = $this->context();
+
+        return app(PlanChange::class)->keeping($context->user, $context->workspaceId(), $plan)['shorter'];
+    }
+
+    /**
+     * @return array{rows: list<array{title: string, value: string|null, sub: string|null, tone: string|null}>, needs_confirm: bool, payment: bool}
+     */
+    private function workOutChange(Plan $plan): array
+    {
         $context = $this->context();
         $preview = app(PlanChange::class)->preview($context->user, $context->workspaceId(), $plan);
         $current = $context->plan()->name;
@@ -299,9 +326,13 @@ class ChoosePlan extends Page
             $rows[] = ['title' => __('Keep recordings for'), 'value' => __(':days days', ['days' => number_format($keep['new'])]),
                 'sub' => PlanChange::keepingLine($keep['new'], (string) $keep['scope'], (int) $keep['recordings'], (int) $keep['bytes'], app()->getLocale()), 'tone' => 'warning'];
         }
-        if ($preview['features_lost'] !== []) {
-            $rows[] = ['title' => __(':plan does not have', ['plan' => $name]), 'value' => null,
-                'sub' => implode(__(', '), array_map(fn (string $f): string => Brand::fill(__(Features::ALL[$f]['name'] ?? $f)), $preview['features_lost'])), 'tone' => null];
+        $lost = array_map(fn (string $f): string => Brand::fill(__(Features::ALL[$f]['name'] ?? $f)), $preview['features_lost']);
+        if ($storage['addons_lost']) {
+            // The add-ons running keep counting until they end; none can be bought or renewed on the new plan.
+            $lost[] = __('Storage add-ons (yours run until they end)');
+        }
+        if ($lost !== []) {
+            $rows[] = ['title' => __(':plan does not have', ['plan' => $name]), 'value' => null, 'sub' => implode(__(', '), $lost), 'tone' => null];
         }
 
         return ['rows' => $rows, 'needs_confirm' => (bool) $preview['needs_confirm'], 'payment' => (bool) $preview['payment']];
