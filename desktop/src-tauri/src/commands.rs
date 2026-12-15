@@ -1531,6 +1531,7 @@ pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppRes
 #[tauri::command]
 pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     app.state::<AppState>().api()?.delete_session(&id).await?;
+    forget_playable(&app, Some(std::slice::from_ref(&id)));
     let _ = refresh_library_inner(&app).await;
     Ok(())
 }
@@ -1865,25 +1866,33 @@ pub async fn save_audio(app: AppHandle, id: String) -> AppResult<Option<String>>
 /// downloaded and decoded as a stream into the app's cache, once per recording (`playback_cache`); the answer is the
 /// file's path, which the player reads through the asset protocol.
 #[tauri::command]
-pub async fn playable_audio(app: AppHandle, id: String, url: String) -> AppResult<String> {
+pub async fn playable_audio(app: AppHandle, session: String, id: String, url: String, fresh: Option<bool>) -> AppResult<String> {
     use crate::playback_cache;
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let name = playback_cache::file_name(&id).ok_or_else(|| AppError::msg("This recording cannot be played here."))?;
+    let name = playback_cache::file_name(&session, &id).ok_or_else(|| AppError::msg("This recording cannot be played here."))?;
     let root = playback_cache::root(&app.path().app_cache_dir().map_err(|e| AppError::msg(e.to_string()))?);
-    if let Some(path) = playback_cache::cached(&root, &name) {
+    if fresh == Some(true) {
+        // The copy failed in the player: made again from the download.
+        let _ = std::fs::remove_file(root.join(&name));
+    } else if let Some(path) = playback_cache::cached(&root, &name) {
         return Ok(path.to_string_lossy().into_owned());
     }
     std::fs::create_dir_all(&root)?;
+    // Whose copy this is: one finished after sign-out, another account's sign-in or the recording's delete is dropped.
+    let (account, started) = (state.sign_in_id(), std::time::Instant::now());
     // Its own name: two players asking at once each make a copy, and the last one moved in place is the one kept.
-    let download = root.join(format!("{id}.{}.ogg", uuid::Uuid::new_v4()));
+    let download = root.join(format!("{session}.{id}.{}.ogg", uuid::Uuid::new_v4()));
     if let Err(e) = state.api()?.download_audio(&url, &download).await {
         let _ = std::fs::remove_file(&download);
         return Err(e);
     }
-    let (dir, file) = (root.clone(), name.clone());
+    let (dir, file, handle) = (root.clone(), name.clone(), app.clone());
     let path = tokio::task::spawn_blocking(move || {
-        let made = playback_cache::finish(&dir, &file, &download);
+        let still = || {
+            account.is_some() && handle.state::<AppState>().sign_in_id() == account && !playback_cache::forgotten_since(&session, started)
+        };
+        let made = playback_cache::finish(&dir, &file, &download, still);
         if let Ok(path) = &made {
             playback_cache::prune(&dir, Some(path), std::time::SystemTime::now());
         }
@@ -1893,6 +1902,17 @@ pub async fn playable_audio(app: AppHandle, id: String, url: String) -> AppResul
     .map_err(|e| AppError::msg(e.to_string()))?
     .map_err(AppError::msg)?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// The player's copies of these recordings go: they were deleted, or their audio went to Trash, on this computer
+/// (`playback_cache`). [ids] None: all of them (Free up space moves audio the app does not list).
+fn forget_playable(app: &AppHandle, ids: Option<&[String]>) {
+    let Ok(cache) = app.path().app_cache_dir() else { return };
+    let root = crate::playback_cache::root(&cache);
+    match ids {
+        Some(ids) => ids.iter().for_each(|id| crate::playback_cache::forget_session(&root, id)),
+        None => crate::playback_cache::clear_all(&root),
+    }
 }
 
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
@@ -2261,9 +2281,12 @@ pub async fn session_restore(app: AppHandle, id: String) -> AppResult<serde_json
 
 /// Erases a binned recording now.
 #[tauri::command]
-pub async fn bin_erase(state: State<'_, AppState>, id: String) -> AppResult<()> {
+pub async fn bin_erase(app: AppHandle, id: String) -> AppResult<()> {
+    let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    state.api()?.erase_from_bin(&id).await
+    state.api()?.erase_from_bin(&id).await?;
+    forget_playable(&app, Some(std::slice::from_ref(&id)));
+    Ok(())
 }
 
 /// The storage meter and the retention in days.
@@ -2315,6 +2338,7 @@ pub async fn storage_free_up(app: AppHandle, request: crate::storage::FreeUpRequ
     ensure_unlocked(&state)?;
     let answer = state.api()?.free_up(&request).await?;
     if !request.preview {
+        forget_playable(&app, None);
         match answer.storage.clone() {
             Some(space) => crate::storage::keep(&app, Some(space), false),
             None => {
@@ -2462,6 +2486,9 @@ pub async fn session_organise(app: AppHandle, id: String, patch: serde_json::Map
 pub async fn sessions_bulk(app: AppHandle, ids: Vec<String>, action: String, client_id: Option<String>, label: Option<String>) -> AppResult<u64> {
     check_bulk(&ids, &action, label.as_deref())?;
     let answer = app.state::<AppState>().api()?.bulk_sessions(&ids, &action, client_id.as_deref(), label.as_deref()).await?;
+    if action == "delete" {
+        forget_playable(&app, Some(&ids));
+    }
     let _ = refresh_library_inner(&app).await;
     Ok(answer.get("changed").and_then(serde_json::Value::as_u64).unwrap_or(0))
 }

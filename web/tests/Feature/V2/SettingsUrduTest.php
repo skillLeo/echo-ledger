@@ -368,6 +368,17 @@ it('keeps an English apostrophe as it was written, never as an entity', function
     }
 });
 
+it('words the units of Included in your plan in Urdu, the number first, and keeps their English', function () {
+    // Business: recordings kept a year, the longest recording 8 hours.
+    Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'business')->value('id'), 'plan_expires_at' => null]);
+    settingsUrduAs($this, 'ur');
+    $html = settingsUrduHtml($this, '/app/settings/plan');
+    expect($html)->toContain('>1 سال<')->toContain('>8 گھنٹے<')->not->toContain('1 year')->not->toContain('8 hours');
+
+    settingsUrduAs($this, 'en');
+    expect(settingsUrduHtml($this, '/app/settings/plan'))->toContain('1 year')->toContain('8 hours');
+});
+
 it('words the plan compare table\'s retention row and the shortcuts\' range from their Urdu, and finds no row for آن', function () {
     settingsUrduAs($this, 'ur');
     expect(settingsUrduHtml($this, '/app/settings/plan'))->toContain('<td>ریکارڈنگز کتنی دیر رہیں</td>')->not->toContain('<td>Recordings kept</td>')

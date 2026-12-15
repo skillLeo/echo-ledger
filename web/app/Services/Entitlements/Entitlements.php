@@ -12,6 +12,7 @@ use App\Models\UpgradeRequest;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\Brand;
@@ -245,11 +246,13 @@ final class Entitlements
         $workspace = Workspace::query()->find($workspaceId);
         $limits = app(PlanLimits::class);
         $features = [];
+        // Since 2.0.0-ap the words are in the person's app language (English or Urdu), as the console shows them.
+        $language = StorageAlerts::language($user);
         foreach (Features::all() as $key => $feature) {
             $features[$key] = [
                 'enabled' => $this->allows($workspaceId, $user->id, $key),
-                'name' => $feature['name'],
-                'description' => $feature['description'],
+                'name' => Brand::fill(__(Features::ALL[$key]['name'], [], $language)),
+                'description' => Brand::fill(__(Features::ALL[$key]['description'], [], $language)),
                 'cost' => $feature['cost'],
                 'lowest_plan' => $feature['cost'] === Features::FREE ? null : $this->lowestPlan($key)?->key,
             ];
@@ -284,7 +287,7 @@ final class Entitlements
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
             'upgrade_request' => app(UpgradeRequests::class)->latestPayload($user),
             // Since 2.0.0-ap each card says where it is from the plan now: `current`, `higher` or `lower`.
-            'plans' => array_map(fn (Plan $p): array => [...self::planCard($p), 'change' => self::change($plan, $p)], $this->offered()),
+            'plans' => array_map(fn (Plan $p): array => [...self::planCard($p, $language), 'change' => self::change($plan, $p)], $this->offered()),
         ];
     }
 
@@ -309,7 +312,7 @@ final class Entitlements
     }
 
     /** @return array<string, mixed> a plan as the comparison sheet shows it */
-    public static function planCard(Plan $plan): array
+    public static function planCard(Plan $plan, string $language = 'en'): array
     {
         $limits = [];
         foreach (array_keys(Features::LIMITS) as $key) {
@@ -325,7 +328,8 @@ final class Entitlements
             // Since v1.7: whole rupees by bank transfer (null when free or not set), and as written.
             'price_pkr' => $plan->pricePkr(),
             'price_text' => $plan->priceText(),
-            'description' => $plan->description,
+            // Since 2.0.0-ap in [$language] when the console has the words (staff's own wording stays as written).
+            'description' => filled($plan->description) ? __((string) $plan->description, [], $language) : $plan->description,
             'features' => array_values(array_filter(Features::paid(), fn (string $f): bool => $plan->allows($f))),
             'limits' => $limits,
         ];

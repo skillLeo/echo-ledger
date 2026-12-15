@@ -60,16 +60,18 @@ final class Formats
     /** "30 days", "1 year". */
     public static function days(int $days): string
     {
-        return match (true) {
-            $days % 365 === 0 => ($days / 365 === 1 ? '1 year' : ($days / 365).' years'),
-            default => $days === 1 ? '1 day' : number_format($days).' days',
-        };
+        // In the console's language: "1 سال", the number first as Urdu reads it.
+        return $days % 365 === 0
+            ? trans_choice(':count year|:count years', intdiv($days, 365), ['count' => number_format(intdiv($days, 365))])
+            : trans_choice(':count day|:count days', $days, ['count' => number_format($days)]);
     }
 
-    /** "3 hours", "90 minutes". */
+    /** "3 hours", "90 minutes", in the console's language. */
     public static function fileLength(int $minutes): string
     {
-        return $minutes % 60 === 0 ? ($minutes === 60 ? '1 hour' : ($minutes / 60).' hours') : number_format($minutes).' minutes';
+        return $minutes % 60 === 0
+            ? trans_choice(':count hour|:count hours', intdiv($minutes, 60), ['count' => number_format(intdiv($minutes, 60))])
+            : trans_choice(':count minute|:count minutes', $minutes, ['count' => number_format($minutes)]);
     }
 
     /** "9 Dec" this year, "9 Dec 2026" otherwise (rows). */

@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Entitlements;
 
 use App\Exceptions\ApiError;
+use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Auth\EditProfile;
 use App\Mail\PlanChangeCancelledMail;
+use App\Mail\PlanChangeMovedMail;
+use App\Mail\PlanChangeRefundMail;
 use App\Mail\UpgradeDecidedMail;
 use App\Models\Plan;
 use App\Models\PromoCode;
@@ -22,6 +25,7 @@ use App\Services\Staff\StaffAccess;
 use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -50,6 +54,9 @@ final class UpgradeRequests
     /** The reply when staff give the workspace another plan while a change waits (the web shows it translated). */
     public const TEAM_CHANGED = 'Our team changed your plan, so the change you asked for no longer applies.';
 
+    /** The app version with the confirm box (the release after 2.1.0): older apps are not asked to confirm a higher plan. */
+    public const CONFIRM_HIGHER_SINCE = '2.2.0';
+
     public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit) {}
 
     /**
@@ -74,9 +81,19 @@ final class UpgradeRequests
     /** A notice in the bell of every member of staff who answers upgrade requests; [$customer] is who it is about. */
     public function tellStaff(string $title, string $body, ?User $customer = null): void
     {
-        User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->get()
-            ->filter(fn (User $staff): bool => StaffAccess::can('upgrades.manage', $staff))
+        $this->staffWhoAnswer()
             ->each(fn (User $staff) => app(ActivityFeed::class)->post($staff, 'upgrade_requested', $title, $body, null, 'heroicon-o-arrow-trending-up', actor: $customer));
+    }
+
+    /**
+     * The staff who answer upgrade requests.
+     *
+     * @return Collection<int, User>
+     */
+    private function staffWhoAnswer(): Collection
+    {
+        return User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->get()
+            ->filter(fn (User $staff): bool => StaffAccess::can('upgrades.manage', $staff))->values();
     }
 
     /** The person's plan request still waiting (since STO-D a storage request is not one; StorageAddons has those). */
@@ -112,10 +129,11 @@ final class UpgradeRequests
      *
      * Since 2.0.0-ap a lower plan too, and any plan only by the workspace's owner or an admin (`403 not_allowed`). A
      * lower plan that costs nothing is approved at once; approved while the paid plan runs, it starts when that plan
-     * ends. A lower plan that keeps recordings for fewer days needs [$confirmRetention] (`422 needs_confirm` with
-     * `retention_days` as the preview gives it). `409 plan_change_waiting` while an approved change waits to start.
+     * ends. A plan that keeps recordings for fewer days needs [$confirmRetention] (`422 needs_confirm` with
+     * `retention_days` as the preview gives it); a higher one only with [$confirmHigher] (apps older than the box
+     * can't answer it). `409 plan_change_waiting` while an approved change waits to start.
      */
-    public function create(User $user, int $workspaceId, string $planKey, ?string $message, ?string $promoCode = null, bool $confirmRetention = false): UpgradeRequest
+    public function create(User $user, int $workspaceId, string $planKey, ?string $message, ?string $promoCode = null, bool $confirmRetention = false, bool $confirmHigher = true): UpgradeRequest
     {
         $plan = Plan::query()->where('key', $planKey)->where('on_offer', true)->whereNull('archived_at')->first();
         if (! $plan instanceof Plan) {
@@ -131,8 +149,9 @@ final class UpgradeRequests
         if (! self::mayChange($user, $workspaceId)) {
             throw new ApiError(403, 'not_allowed', self::NOT_ALLOWED);
         }
-        // Any change, higher or lower, that keeps the workspace's recordings for fewer days (PlanChange::keeping()).
-        if (! $confirmRetention) {
+        // Any change, higher or lower, that keeps the workspace's recordings for fewer days (PlanChange::keeping()); a
+        // higher one only when the asker can answer it ([$confirmHigher]: the web, and apps from CONFIRM_HIGHER_SINCE).
+        if (! $confirmRetention && ($lower || $confirmHigher)) {
             $keeping = app(PlanChange::class)->keeping($user, $workspaceId, $plan);
             if ($keeping['shorter'] === true) {
                 throw new ApiError(422, 'needs_confirm', (string) $keeping['message'], ['retention_days' => $keeping]);
@@ -339,26 +358,64 @@ final class UpgradeRequests
     }
 
     /**
-     * The hourly plan run (echoledger:end-plans): the workspace's paid plan ended; when an approved change waits, it
-     * starts now, until its own end; returns whether it did. A waiting change whose own end passed meanwhile is closed.
+     * The hourly plan run (echoledger:end-plans) for one workspace whose plan has ended: an approved change waiting
+     * to start goes on (startWaiting()), else the workspace goes back to [$default]. Under the workspace's row lock,
+     * read again: a plan extended or changed by staff meanwhile is left alone. 'started', 'default' or null (nothing).
+     */
+    public function endPlan(Workspace $workspace, Plan $default): ?string
+    {
+        if ($this->startWaiting($workspace)) {
+            return 'started';
+        }
+        $moved = DB::transaction(function () use ($workspace, $default): ?Workspace {
+            $locked = Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+            if (! $locked instanceof Workspace || $locked->plan_expires_at === null || $locked->plan_expires_at->isFuture()
+                || self::waitingFor($locked->id) !== null) {
+                return null;
+            }
+            $locked->forceFill(['plan_id' => $default->id, 'plan_expires_at' => null])->save();
+
+            return $locked;
+        });
+        if (! $moved instanceof Workspace) {
+            return null;
+        }
+        app(Entitlements::class)->forget();
+        $this->audit->record('plan_assigned', null, $moved, "{$moved->name}'s plan ended: back on {$default->name}");
+
+        return 'default';
+    }
+
+    /**
+     * The workspace's paid plan ended; when an approved change waits, it starts now, until its own end; returns whether
+     * it did. A waiting change whose own end passed meanwhile is closed. Under the workspace's row lock, with the
+     * workspace and the change read again: nothing happens when staff extended the plan or the change was cancelled.
      */
     public function startWaiting(Workspace $workspace): bool
     {
-        $request = self::waitingFor($workspace->id);
-        if (! $request instanceof UpgradeRequest || $request->starts_at?->isFuture()) {
-            return false;
-        }
-        $plan = Plan::query()->where('key', $request->approved_plan)->first();
-        $over = $request->approved_until !== null && $request->approved_until->isPast();
-        DB::transaction(function () use ($workspace, $request, $plan, $over): void {
+        $done = DB::transaction(function () use ($workspace): ?array {
+            $locked = Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+            if (! $locked instanceof Workspace || $locked->plan_expires_at === null || $locked->plan_expires_at->isFuture()) {
+                return null;
+            }
+            $request = self::waitingFor($locked->id);
+            $request = $request instanceof UpgradeRequest ? self::lock($request) : null;
+            if (! $request instanceof UpgradeRequest || ! self::waitsToStart($request) || $request->starts_at?->isFuture()) {
+                return null;
+            }
+            $plan = Plan::query()->where('key', $request->approved_plan)->first();
+            $over = $request->approved_until !== null && $request->approved_until->isPast();
             if ($plan instanceof Plan && ! $over) {
-                $workspace->forceFill(['plan_id' => $plan->id, 'plan_expires_at' => $request->approved_until])->save();
+                $locked->forceFill(['plan_id' => $plan->id, 'plan_expires_at' => $request->approved_until])->save();
             }
             $request->forceFill(['started_at' => now()])->save();
+
+            return $plan instanceof Plan && ! $over ? [$locked, $request, $plan] : null;
         });
-        if (! $plan instanceof Plan || $over) {
+        if ($done === null) {
             return false;
         }
+        [$workspace, $request, $plan] = $done;
         app(Entitlements::class)->forget();
         $this->audit->record('plan_assigned', null, $workspace, "{$workspace->name}'s plan ended: on {$plan->name} as asked ({$request->reference_code})");
         $when = $request->approved_until?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
@@ -371,70 +428,131 @@ final class UpgradeRequests
     /**
      * Cancels the plan change waiting to start in the workspace (since 2.0.0-ap): by its owner or an admin ([$staff]
      * false; else `403 not_allowed`) or by our team with [$reason]. The workspace stays on its plan; a promo code used
-     * for it comes back; the person who asked is told (email and activity). `404 not_found` when nothing waits, `409
-     * plan_change_started` once its start has come (unless [$evenIfDue]: staff changed the plan meanwhile).
+     * for it comes back; the person who asked is told (email and activity), and when the customer cancels a change
+     * they paid for, the staff who answer upgrade requests are told so it is refunded. `404 not_found` when nothing
+     * waits, `409 plan_change_started` once its start has come.
      */
-    public function cancelWaiting(int $workspaceId, User $by, bool $staff = false, ?string $reason = null, bool $evenIfDue = false): UpgradeRequest
+    public function cancelWaiting(int $workspaceId, User $by, bool $staff = false, ?string $reason = null): UpgradeRequest
     {
         if (! $staff && ! self::mayChange($by, $workspaceId)) {
             throw new ApiError(403, 'not_allowed', self::NOT_ALLOWED);
         }
         $reason = filled($reason) ? mb_substr(trim((string) $reason), 0, 1000) : null;
-        $request = DB::transaction(function () use ($workspaceId, $by, $staff, $reason, $evenIfDue): UpgradeRequest {
+        $request = DB::transaction(function () use ($workspaceId, $by, $staff, $reason): UpgradeRequest {
             Workspace::query()->whereKey($workspaceId)->lockForUpdate()->first();
             $waiting = self::waitingFor($workspaceId);
             $waiting = $waiting instanceof UpgradeRequest ? self::lock($waiting) : null;
             if (! $waiting instanceof UpgradeRequest || ! self::waitsToStart($waiting)) {
                 throw new ApiError(404, 'not_found', 'No plan change is waiting in this workspace.');
             }
-            if (! $evenIfDue && ($waiting->starts_at === null || ! $waiting->starts_at->isFuture())) {
+            if ($waiting->starts_at === null || ! $waiting->starts_at->isFuture()) {
                 throw new ApiError(409, 'plan_change_started', 'This plan change has started already.');
             }
-            $now = now();
-            $waiting->forceFill(['status' => UpgradeRequest::DECLINED, 'cancelled_at' => $now, 'decided_at' => $now,
-                'decided_by' => $staff ? $by->id : null, 'reply' => $staff ? ($reason ?? 'Cancelled by our team') : 'Cancelled by you'])->save();
-            PromoCodeUse::query()->where('upgrade_request_id', $waiting->id)->delete();
+            self::closeWaiting($waiting, $staff ? $by : null, $staff ? ($reason ?? 'Cancelled by our team') : 'Cancelled by you');
 
             return $waiting;
         });
-        app(Entitlements::class)->forget();
-        $name = $this->planName((string) ($request->approved_plan ?? $request->plan));
-        $this->audit->record('plan_change_cancelled', $by->id, $request, "Move to {$name} on {$request->starts_at?->toDateString()} cancelled".($staff ? ' by staff' : ''));
-        $this->tellCancelled($request, $name, $staff ? $reason : null, $staff);
+        $this->afterCancel($request, $by, $staff, $staff ? $reason : null);
 
         return $request;
     }
 
     /**
-     * Staff put the workspace on [$plan] until [$until] (Admin → Customers or Plans → Assign) while a plan change waits
-     * to start (since 2.0.0-ap): on the same plan with a new end, the change moves to that end (its start and its own
-     * end together); on another plan, or with no end, it is cancelled and the person told. Returns what happened, for
-     * staff ("moved" | "cancelled"), or null when nothing waited.
+     * Staff put the workspace on [$plan] until [$until] (Admin → Customers or Plans → Assign; since 2.0.0-ap), in one
+     * transaction under the workspace's row lock with what it does to a plan change waiting to start there: on the
+     * same plan with a new end, the change moves to that end (its start and its own end together; nothing when the
+     * end is the same) and the person is emailed; on another plan, or with no end, it is cancelled and the person
+     * told. Returns what happened to the change, for staff ("moved" | "cancelled"), or null; false when there is no
+     * such workspace.
      */
-    public function afterStaffChange(int $workspaceId, Plan $before, Plan $plan, ?Carbon $until, User $staff): ?string
+    public function assignByStaff(int $workspaceId, Plan $plan, ?Carbon $until, User $staff): string|false|null
     {
-        $waiting = self::waitingFor($workspaceId);
-        if (! $waiting instanceof UpgradeRequest || $waiting->starts_at === null) {
-            return null;
-        }
-        if (! $before->is($plan) || $until === null || ! $until->isFuture()) {
-            $this->cancelWaiting($workspaceId, $staff, true, self::TEAM_CHANGED, evenIfDue: true);
+        $done = DB::transaction(function () use ($workspaceId, $plan, $until, $staff): array|false {
+            $workspace = Workspace::query()->whereKey($workspaceId)->lockForUpdate()->first();
+            if (! $workspace instanceof Workspace) {
+                return false;
+            }
+            $entitlements = app(Entitlements::class);
+            $entitlements->forget();
+            $before = $entitlements->plan($workspaceId);
+            $workspace->forceFill(['plan_id' => $plan->id, 'plan_expires_at' => $until])->save();
+            $entitlements->forget();
+            $waiting = self::waitingFor($workspaceId);
+            $waiting = $waiting instanceof UpgradeRequest ? self::lock($waiting) : null;
+            if (! $waiting instanceof UpgradeRequest || ! self::waitsToStart($waiting) || $waiting->starts_at === null) {
+                return [null, null];
+            }
+            if (! $before->is($plan) || $until === null || ! $until->isFuture()) {
+                self::closeWaiting($waiting, $staff, self::TEAM_CHANGED);
 
-            return 'cancelled';
-        }
-        $shift = (int) $waiting->starts_at->diffInSeconds($until, false);
-        DB::transaction(function () use ($waiting, $until, $shift): void {
-            $current = self::lock($waiting);
-            $current->forceFill(['starts_at' => $until, 'approved_until' => $current->approved_until?->copy()->addSeconds($shift)])->save();
+                return ['cancelled', $waiting];
+            }
+            $shift = (int) $waiting->starts_at->diffInSeconds($until, false);
+            if ($shift === 0) {
+                return [null, null];
+            }
+            $waiting->forceFill(['starts_at' => $until, 'approved_until' => $waiting->approved_until?->copy()->addSeconds($shift)])->save();
+
+            return ['moved', $waiting];
         });
-        $waiting->refresh();
-        $name = $this->planName((string) $waiting->approved_plan);
-        $from = $waiting->starts_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
-        $this->audit->record('plan_change_moved', $staff->id, $waiting, "Move to {$name} now on {$waiting->starts_at?->toDateString()}");
-        app(ActivityFeed::class)->post($waiting->user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $name, 'date' => (string) $from]),
-            ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
+        if ($done === false) {
+            return false;
+        }
+        [$what, $waiting] = $done;
+        if ($waiting instanceof UpgradeRequest && $what === 'cancelled') {
+            $this->afterCancel($waiting, $staff, true, self::TEAM_CHANGED);
+        } elseif ($waiting instanceof UpgradeRequest && $what === 'moved') {
+            $this->tellMoved($waiting, $staff, $plan);
+        }
 
-        return 'moved';
+        return $what;
+    }
+
+    /** The waiting change's row, closed as cancelled (in the caller's transaction, under its lock). */
+    private static function closeWaiting(UpgradeRequest $waiting, ?User $staff, string $reply): void
+    {
+        $now = now();
+        $waiting->forceFill(['status' => UpgradeRequest::DECLINED, 'cancelled_at' => $now, 'decided_at' => $now,
+            'decided_by' => $staff?->id, 'reply' => $reply])->save();
+        PromoCodeUse::query()->where('upgrade_request_id', $waiting->id)->delete();
+    }
+
+    /** After a waiting change was cancelled: the audit, the person told, and staff when a paid change needs a refund. */
+    private function afterCancel(UpgradeRequest $request, User $by, bool $staff, ?string $reply): void
+    {
+        app(Entitlements::class)->forget();
+        $name = $this->planName((string) ($request->approved_plan ?? $request->plan));
+        $this->audit->record('plan_change_cancelled', $by->id, $request, "Move to {$name} on {$request->starts_at?->toDateString()} cancelled".($staff ? ' by staff' : ''));
+        $this->tellCancelled($request, $name, $reply, $staff);
+        if (! $staff && (int) $request->amount_due_pkr > 0) {
+            $this->tellRefundDue($request, $name);
+        }
+    }
+
+    /** A customer cancelled a change they paid for: the staff who answer upgrade requests hear it (bell and email). */
+    private function tellRefundDue(UpgradeRequest $request, string $planName): void
+    {
+        $customer = $request->user;
+        $amount = 'Rs '.number_format((int) $request->amount_due_pkr);
+        $reference = (string) $request->reference_code;
+        $this->tellStaff("Refund due: {$planName}", "{$customer->name} ({$customer->email}) cancelled their move to {$planName} before it started. They paid {$amount} ({$reference}).", $customer);
+        $url = ViewCustomer::getUrl(['record' => $customer], panel: 'admin');
+        foreach ($this->staffWhoAnswer() as $member) {
+            Mail::to($member->email)->queue(new PlanChangeRefundMail($customer->name, $customer->email, $planName, $reference, $amount, $url));
+        }
+    }
+
+    /** Staff moved a waiting change to the new end of the same plan: the audit, and the person emailed and told. */
+    private function tellMoved(UpgradeRequest $waiting, User $staff, Plan $current): void
+    {
+        $name = $this->planName((string) $waiting->approved_plan);
+        $zone = $this->settings->displayTimezone();
+        $from = (string) $waiting->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
+        $until = $waiting->approved_until?->copy()->setTimezone($zone)->format('M j, Y');
+        $this->audit->record('plan_change_moved', $staff->id, $waiting, "Move to {$name} now on {$waiting->starts_at?->toDateString()}");
+        Mail::to($waiting->user->email)->queue(new PlanChangeMovedMail($name, $current->name, $from, $until, self::accountUrl()));
+        app(ActivityFeed::class)->post($waiting->user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $name, 'date' => $from]),
+            ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
     }
 
     /**
