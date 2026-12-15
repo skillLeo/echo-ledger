@@ -782,6 +782,23 @@ pub async fn upgrade_request_create(app: AppHandle, plan: String, message: Optio
     app.state::<AppState>().api()?.request_upgrade(&plan, message.as_deref(), promo_code.as_deref()).await
 }
 
+/// Change plan (since 2.0.0-ap): what moving to `plan` would do, before anything is asked; none from an older server.
+#[tauri::command]
+pub async fn plan_change_preview(app: AppHandle, plan: String) -> AppResult<Option<crate::net::models::PlanChangePreview>> {
+    app.state::<AppState>().api()?.plan_change_preview(plan.trim()).await
+}
+
+/// Change plan → "Request Pro" / "Move to Free": asks for a plan, higher or lower, with `confirm_retention` once the box
+/// is ticked. Not allowed, a change already waiting and the box still to tick come back as answers.
+#[tauri::command]
+pub async fn plan_change_request(app: AppHandle, plan: String, confirm_retention: bool) -> AppResult<crate::net::models::PlanChangeAnswer> {
+    let plan = plan.trim().to_string();
+    if !crate::plan::is_plan_key(&plan) {
+        return Err(AppError::msg("That plan is not one of the server's."));
+    }
+    app.state::<AppState>().api()?.request_plan_change(&plan, confirm_retention).await
+}
+
 /// "Have a promo code?" → Apply (v1.6.2): checked by the server for the plan the sheet shows.
 #[tauri::command]
 pub async fn promo_code_check(app: AppHandle, code: String, plan: Option<String>) -> AppResult<crate::net::models::PromoAnswer> {

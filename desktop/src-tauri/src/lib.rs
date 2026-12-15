@@ -728,6 +728,8 @@ pub fn run() {
             commands::transcription_key_delete,
             commands::groq_console_open,
             commands::upgrade_request_create,
+            commands::plan_change_preview,
+            commands::plan_change_request,
             commands::promo_code_check,
             commands::upgrade_request_latest,
             commands::help_guides,
