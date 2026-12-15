@@ -54,7 +54,7 @@ class PrivacyPagesShotsTest : ScreenTest() {
                     when (which) {
                         "lock" -> AppLockPage(settings, vm::updateSettings, {}, null, {})
                         "privacy" -> PrivacyPage(settings, vm::updateSettings, null, {}, {})
-                        else -> StoragePage({ storage }, plan, 48, null, {})
+                        else -> StoragePage({ storage }, plan, 168, null, {})
                     }
                 }
             }

@@ -136,7 +136,7 @@ class LongPressTwinsTest : ScreenTest() {
                 "Rename…",
                 "Share",
                 "Export",
-                "Move to trash…"
+                "Move to Trash…"
             ),
             clickable()
         )
@@ -274,17 +274,17 @@ class LongPressTwinsTest : ScreenTest() {
         assertTrue(actions.toString(), actions.containsAll(listOf("Pin", "Mark as important", "Options for Bilal Traders")))
     }
 
-    /** TalkBack's Move to trash… asks first, the same question as the ⋮'s Move to trash…: one name, one behaviour. */
+    /** TalkBack's Move to Trash… asks first, the same question as the ⋮'s Move to Trash…: one name, one behaviour. */
     @Test
     fun talkBacksDeleteAsksFirstAsTheMenusDoes() {
         library()
         val row = compose.onAllNodes(hasText("Bilal Traders", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode()
-        val delete = row.config[SemanticsActions.CustomActions].single { it.label == "Move to trash…" }
+        val delete = row.config[SemanticsActions.CustomActions].single { it.label == "Move to Trash…" }
         compose.runOnIdle { delete.action() }
-        awaitText("Move this recording to trash?")
+        awaitText("Move this recording to Trash?")
         fun deletes() = server.requestsTo("POST", "/api/sessions/bulk").filter { it.bodyText().contains("\"delete\"") }
         assertTrue("nothing deleted before the answer", deletes().isEmpty())
-        compose.onAllNodes(hasText("Move to trash") and hasClickAction()).onFirst().performClick()
+        compose.onAllNodes(hasText("Move to Trash") and hasClickAction()).onFirst().performClick()
         pumpUntil("deleted") { deletes().isNotEmpty() }
         assertTrue(deletes().single().bodyText().contains("01JA"))
     }

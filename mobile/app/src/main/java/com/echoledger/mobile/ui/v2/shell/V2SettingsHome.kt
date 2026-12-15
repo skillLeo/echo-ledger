@@ -56,7 +56,9 @@ data class Profile(
     val avatarUrl: String? = null,
     val avatarVersion: Long? = null,
     /** While the account is to be deleted: when (the line under the card says so). */
-    val deletesAt: String? = null
+    val deletesAt: String? = null,
+    /** The storage answer says nothing is deleted (`retention_days` 0). */
+    val retentionNever: Boolean = false
 )
 
 /** How the profile card offers Upgrade (classic's rule): filled on Free, outlined on a paid plan with one above it. */
@@ -103,7 +105,8 @@ fun profileOf(account: AccountDto?, storage: StorageDto?, plan: com.echoledger.m
     retentionDays = storage?.retentionDays?.takeIf { it > 0 },
     avatarUrl = account?.avatarUrl,
     avatarVersion = account?.avatarVersion,
-    deletesAt = account?.deletesAt
+    deletesAt = account?.deletesAt,
+    retentionNever = storage?.retentionDays == 0
 )
 
 /**

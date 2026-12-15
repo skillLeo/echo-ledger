@@ -14,9 +14,10 @@ data class StorageRowLine(val text: String, val tone: StorageRowTone)
 
 /**
  * Settings' Storage row's line (as WhatsApp's "Storage and data"): "1.2 GB of 10 GB used · kept 90 days", from the
- * storage now ([info], `GET /api/v1/storage`) and how long recordings are kept ([profile]'s retention days; none said
- * when nothing is deleted). From an older server, the recordings' size line of the profile card. Null while nothing is
- * known: the row says what is inside instead.
+ * storage now ([info], `GET /api/v1/storage`) and how long this person's recordings are kept: the answer's
+ * `retention_days` (2.0.0-ao), else, from an older server, [profile]'s; "kept forever" when nothing is deleted. From an
+ * older server, the recordings' size line of the profile card. Null while nothing is known: the row says what is
+ * inside instead.
  */
 fun storageRowLine(res: Resources, info: StorageInfoDto?, profile: Profile?): StorageRowLine? {
     val bytes = profile?.storageBytes
@@ -30,13 +31,25 @@ fun storageRowLine(res: Resources, info: StorageInfoDto?, profile: Profile?): St
 
         else -> return null
     }
-    val days = profile?.retentionDays?.takeIf { it > 0 }
+    // How long recordings are kept: the storage answer's own days (2.0.0-ao; null is never deleted), else, from an
+    // older server, GET /api/storage's (0 there is never). Unknown says nothing.
+    val days: Int? = when {
+        info != null && info.retentionDays != StorageInfoDto.RETENTION_UNSAID -> info.retentionDays?.takeIf { it > 0 } ?: 0
+        profile?.retentionDays != null && profile.retentionDays > 0 -> profile.retentionDays
+        profile?.retentionNever == true -> 0
+        else -> null
+    }
     val tone = when (StorageRules.Level.of(info?.level)) {
         StorageRules.Level.WARNING, StorageRules.Level.URGENT -> StorageRowTone.WARNING
         StorageRules.Level.FULL -> StorageRowTone.DANGER
         else -> StorageRowTone.NORMAL
     }
-    return StorageRowLine(days?.let { res.getString(R.string.sto_row_kept, used, daysWords(res, it)) } ?: used, tone)
+    val text = when {
+        days == null -> used
+        days == 0 -> res.getString(R.string.sto_row_kept_forever, used)
+        else -> res.getString(R.string.sto_row_kept, used, daysWords(res, days))
+    }
+    return StorageRowLine(text, tone)
 }
 
 /**

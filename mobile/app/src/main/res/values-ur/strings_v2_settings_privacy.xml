@@ -52,6 +52,7 @@
     <string name="v2_sto_move_to_trash">ردی میں ڈالیں</string>
     <string name="v2_sto_saved">ریکارڈنگز اب %1$d دن رکھی جائیں گی۔</string>
     <string name="v2_sto_saved_never">ریکارڈنگز تب تک رہیں گی جب تک آپ حذف نہ کریں۔</string>
+    <string name="v2_sto_warn">کچھ بھی ردی میں جانے سے %1$d دن پہلے ہم آپ کو بتاتے ہیں۔</string>
     <string name="v2_sto_footer">ہمیشہ کے لیے رکھی گئی ریکارڈنگز، ہمیشہ رکھے گئے پروجیکٹ، اور اپ لوڈ یا ٹرانسکرائب ہوتی ریکارڈنگز خود بخود کبھی حذف نہیں ہوتیں۔</string>
     <string name="v2_sto_project_keep">اس پروجیکٹ کی ریکارڈنگز ہمیشہ رکھیں</string>
     <string name="v2_sto_audio_in_trash">آڈیو ردی میں</string>

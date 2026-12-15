@@ -153,7 +153,7 @@ class OnOffActionsShotsTest {
                 oneTitle = null,
                 folders = emptyList(),
                 labels = emptyList(),
-                keepHours = 48,
+                keepHours = 168,
                 onClose = {},
                 onSelectAll = {},
                 onAction = {},

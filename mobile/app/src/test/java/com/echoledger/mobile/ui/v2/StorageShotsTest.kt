@@ -186,7 +186,7 @@ class StorageShotsTest : ScreenTest() {
         StoragePage(
             load = { StorageDto(recordingsBytes = storage.breakdown.audio, recordingsCount = 214, retentionDays = 30) },
             planStorage = null,
-            keepHours = 48,
+            keepHours = 168,
             highlight = null,
             onBack = {},
             storage = storage,

@@ -142,7 +142,7 @@ object VmMessages {
     /**
      * The view model's sentences with a value in them: the exact Kotlin template in MainViewModel.kt (the test finds
      * each there), the pattern that reads it back, and the key that says it in the screen's language: a plurals
-     * resource when [plural], counted by the number the pattern found ("1 recording moved to trash").
+     * resource when [plural], counted by the number the pattern found ("1 recording moved to Trash").
      */
     class Template(val source: String, val pattern: Regex, val key: Int, val sample: String? = null, val plural: Boolean = false)
 

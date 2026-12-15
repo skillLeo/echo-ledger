@@ -25,6 +25,7 @@
     <string name="sto_addon">Extra storage</string>
     <string name="sto_addon_until">Until %1$s</string>
     <string name="sto_row_kept">%1$s · kept %2$s</string>
+    <string name="sto_row_kept_forever">%1$s · kept forever</string>
     <string name="sto_change_plan">Change plan</string>
     <string name="sto_addon_starts">Starts %1$s</string>
     <string name="sto_plus">+%1$s</string>

@@ -351,6 +351,10 @@ fun V2SettingsScreen(
                             scope.launch {
                                 val fresh = vm.storage()
                                 profile = ProfileState.Ready(profileOf(lastAccount, fresh, settings.plan))
+                                // The Storage row's "kept N days" is the storage answer's: read it again too.
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { com.echoledger.mobile.net.StorageWatch.refresh(context, resume = false) }
+                                }
                             }
                         },
                         onLocked = { flow = it }

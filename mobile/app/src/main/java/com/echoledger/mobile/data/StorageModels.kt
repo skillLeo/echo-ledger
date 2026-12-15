@@ -27,9 +27,31 @@ data class StorageInfoDto(
     /** Since 2.0.0-an: the storage add-ons counting now. */
     val addons: List<StorageAddonDto> = emptyList(),
     /** Since 2.0.0-an: where Get more storage opens on the website (kept only on the signed-in server). */
-    @SerialName("get_more_url") val getMoreUrl: String? = null
+    @SerialName("get_more_url") val getMoreUrl: String? = null,
+    /**
+     * Since 2.0.0-ao: how long this person's recordings are kept, their effective Keep recordings for: days, or null when
+     * nothing is deleted; absent from an older server. Read it as [retentionDays].
+     */
+    @SerialName("retention_days") val retentionDaysSaid: kotlinx.serialization.json.JsonElement =
+        kotlinx.serialization.json.JsonPrimitive(RETENTION_UNSAID)
 ) {
     val unlimited: Boolean get() = totalBytes == null
+
+    /**
+     * [retentionDaysSaid] read: the days, null when nothing is deleted (`null`, or 0 as an older server says it), or
+     * [RETENTION_UNSAID]. Kept as the JSON it came as: the app's JSON reads an explicit null as "not said".
+     */
+    val retentionDays: Int?
+        get() = when (val said = retentionDaysSaid) {
+            is kotlinx.serialization.json.JsonNull -> null
+            is kotlinx.serialization.json.JsonPrimitive -> said.content.toIntOrNull()?.let { if (it == 0) null else it } ?: RETENTION_UNSAID
+            else -> RETENTION_UNSAID
+        }
+
+    companion object {
+        /** `retention_days` absent: an older server, which says it in `GET /api/storage` instead. */
+        const val RETENTION_UNSAID = -1
+    }
 }
 
 /** A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends. */

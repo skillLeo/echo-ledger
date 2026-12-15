@@ -224,7 +224,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performTouchInput { swipeLeft() }
         // Classic's path: bulk "delete"; Undo shows once it went and brings it back.
         assertTrue(bulk("delete").contains("01JB"))
-        pumpUntil("Recording moved · Undo") { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("Recording moved · Undo") { compose.onAllNodesWithText("Recording moved to Trash").fetchSemanticsNodes().isNotEmpty() }
         click("Undo")
         pumpUntil("restored") { server.requestsTo("POST", "/api/sessions/01JB/restore").isNotEmpty() }
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { swipeRight() }
@@ -267,11 +267,11 @@ class V2LibraryActionsTest : ScreenTest() {
         server.on("POST", "/api/sessions/01JB/restore", FakeServer.empty(204))
         select("Bilal Traders")
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
-        compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Move to trash")
+        compose.onNodeWithContentDescription("Move to Trash…").performClick()
+        click("Move to Trash")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && body.contains("01JB"))
-        pumpUntil("2 moved · Undo") { compose.onAllNodesWithText("2 recordings moved to trash").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("2 moved · Undo") { compose.onAllNodesWithText("2 recordings moved to Trash").fetchSemanticsNodes().isNotEmpty() }
         click("Undo")
         pumpUntil("both restored") {
             server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() &&
@@ -302,10 +302,10 @@ class V2LibraryActionsTest : ScreenTest() {
                 )
             )
         )
-        compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Move to trash")
+        compose.onNodeWithContentDescription("Move to Trash…").performClick()
+        click("Move to Trash")
         bulk("delete")
-        pumpUntil("Recording moved · Undo") { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("Recording moved · Undo") { compose.onAllNodesWithText("Recording moved to Trash").fetchSemanticsNodes().isNotEmpty() }
         click("Undo")
         pumpUntil("restored") { server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() }
         assertTrue(server.requestsTo("POST", "/api/sessions/01JB/restore").isEmpty())
@@ -319,10 +319,10 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
         // The sync after the delete fails: which one went is not known.
         server.on("GET", "/api/library", FakeServer.json(500, """{"message":"Server error","code":"server_error"}"""))
-        compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Move to trash")
+        compose.onNodeWithContentDescription("Move to Trash…").performClick()
+        click("Move to Trash")
         bulk("delete")
-        pumpUntil("Recording moved") { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("Recording moved") { compose.onAllNodesWithText("Recording moved to Trash").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Undo").assertDoesNotExist()
     }
 
@@ -346,8 +346,8 @@ class V2LibraryActionsTest : ScreenTest() {
         runBlocking { app.graph.library.refresh() }
         pumpUntil("synced") { compose.onAllNodesWithText("Rehman and Sons Textiles", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("1 selected").assertExists()
-        compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Move to trash")
+        compose.onNodeWithContentDescription("Move to Trash…").performClick()
+        click("Move to Trash")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && !body.contains("01JB"))
     }

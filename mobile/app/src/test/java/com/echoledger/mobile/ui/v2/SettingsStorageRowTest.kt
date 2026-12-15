@@ -291,4 +291,42 @@ class SettingsStorageRowTest : ScreenTest() {
             )
         )
     }
+
+    private fun answer(retention: String?) = com.echoledger.mobile.data.ApiJson.decodeFromString(
+        com.echoledger.mobile.data.StorageAnswer.serializer(),
+        """{"data":{"used_bytes":1288490189,"total_bytes":10737418240,"level":"ok"""" +
+            (retention?.let { ""","retention_days":$it""" } ?: "") + "}}"
+    ).data
+
+    @Test
+    fun `the row says the person's own Keep recordings for from the storage answer, null is kept forever`() {
+        // 2.0.0-ao: GET /api/v1/storage says the effective days; the plan's default (the profile's 30) gives way.
+        assertEquals("1.2 GB of 10 GB used · kept 60 days", storageRowLine(en, answer("60"), profile(retention = 30))!!.text)
+        assertEquals("1.2 GB of 10 GB used · kept forever", storageRowLine(en, answer("null"), profile(retention = 30))!!.text)
+        assertEquals(
+            ur.getString(R.string.sto_used_of, "1.2 GB", "10 GB") + " · ہمیشہ رکھی جاتی ہیں",
+            storageRowLine(ur, answer("null"), profile())!!.text
+        )
+        // An older server says nothing: GET /api/storage's days, 0 there being never.
+        assertEquals("1.2 GB of 10 GB used · kept 30 days", storageRowLine(en, answer(null), profile(retention = 30))!!.text)
+        assertEquals(
+            "1.2 GB of 10 GB used · kept forever",
+            storageRowLine(en, answer(null), profile(retention = null).copy(retentionNever = true))!!.text
+        )
+        assertEquals(
+            "1.2 GB in 318 recordings · kept forever",
+            storageRowLine(en, null, profile(retention = null).copy(retentionNever = true))!!.text
+        )
+        // Kept as read, also across the app's own copy (the last storage answer it keeps).
+        val store = kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+        for (json in listOf(store, com.echoledger.mobile.data.ApiJson)) {
+            for (read in listOf(answer("60"), answer("null"), answer(null))) {
+                val again = json.decodeFromString(StorageInfoDto.serializer(), json.encodeToString(StorageInfoDto.serializer(), read))
+                assertEquals(storageRowLine(en, read, profile())!!.text, storageRowLine(en, again, profile())!!.text)
+            }
+        }
+    }
 }

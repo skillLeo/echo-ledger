@@ -331,14 +331,14 @@ class RecordingParityShotsTest : ScreenTest() {
         press("Delete")
     }, {
         press(if (urdu) "مزید" else "More")
-        press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
+        press(if (urdu) "ردی میں ڈالیں…" else "Move to Trash…")
     })
 
     @Test
     fun undoToast() = everyVariant("undo-toast", {}, {
         press(if (urdu) "مزید" else "More")
-        press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
-        val deletes = compose.onAllNodes(hasText(if (urdu) "ردی میں ڈالیں" else "Move to trash") and hasClickAction())
+        press(if (urdu) "ردی میں ڈالیں…" else "Move to Trash…")
+        val deletes = compose.onAllNodes(hasText(if (urdu) "ردی میں ڈالیں" else "Move to Trash") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         compose.waitForIdle()
     })
