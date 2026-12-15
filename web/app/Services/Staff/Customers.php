@@ -149,7 +149,7 @@ final class Customers
 
     /**
      * The person's home workspace goes on [$plan], until [$until] or not. Since 2.0.0-ap a plan change waiting to start
-     * there moves to the new end, or is cancelled (UpgradeRequests::afterStaffChange()).
+     * there moves to the new end, or is cancelled (UpgradeRequests::assignByStaff()).
      */
     public function changePlan(User $user, Plan $plan, ?Carbon $until, User $staff): bool
     {
@@ -157,11 +157,12 @@ final class Customers
         if (! $workspace instanceof Workspace) {
             return false;
         }
-        $before = $this->entitlements->plan($workspace->id);
-        $workspace->forceFill(['plan_id' => $plan->id, 'plan_expires_at' => $until])->save();
+        // One transaction under the workspace's lock with what it does to a plan change waiting there.
+        if (app(UpgradeRequests::class)->assignByStaff($workspace->id, $plan, $until, $staff) === false) {
+            return false;
+        }
         $this->entitlements->forget();
         $this->audit->record('plan_assigned', $staff->id, $user, Str::limit($user->email, 120, '')." is now on the {$plan->name} plan".($until !== null ? ' until '.$until->toDateString() : ''));
-        app(UpgradeRequests::class)->afterStaffChange($workspace->id, $before, $plan, $until, $staff);
 
         return true;
     }

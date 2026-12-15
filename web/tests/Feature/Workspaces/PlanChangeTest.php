@@ -11,6 +11,8 @@ use App\Filament\Pages\Upgrade\ChoosePlan;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\UpgradeFlow;
 use App\Mail\PlanChangeCancelledMail;
+use App\Mail\PlanChangeMovedMail;
+use App\Mail\PlanChangeRefundMail;
 use App\Mail\RetentionWarningMail;
 use App\Mail\UpgradeDecidedMail;
 use App\Models\AuditEvent;
@@ -29,6 +31,7 @@ use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Storage\StorageAccount;
 use App\Services\Workspaces\Workspaces;
+use App\Support\Brand;
 use App\Support\Formats;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -72,6 +75,23 @@ function planChangeApprove(UpgradeRequest $request, string $plan, ?string $until
 }
 
 describe('the preview', function () {
+    it('names the features and describes the plans in the person\'s app language', function () {
+        $free = fn (array $plans): array => collect($plans)->firstWhere('key', 'free');
+        $english = $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->json();
+        expect($english['features']['team']['name'])->toBe('Team workspace')
+            ->and($free($english['plans'])['description'])->toBe('Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.');
+
+        $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        $urdu = $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->json();
+        expect($urdu['features']['team'])->toMatchArray(['name' => 'ٹیم ورک اسپیس', 'description' => 'لوگوں کو مشترکہ ورک اسپیس میں مدعو کریں، رولز اور سیٹس کے ساتھ۔'])
+            ->and($urdu['features']['platform_transcription']['name'])->toBe(Brand::fill('{brand} پر ٹرانسکرپشن'))
+            ->and($free($urdu['plans'])['description'])->toStartWith('ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔')
+            ->and($free($urdu['plans'])['name'])->toBe('Free');
+        // The preview's card too; features_lost stays keys, named by `features` above.
+        $preview = $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertOk()->json('data');
+        expect($preview['plan']['description'])->toBe($free($urdu['plans'])['description'])->and($preview['features_lost'])->toContain('team');
+    });
+
     it('marks each plan on offer as current, higher or lower', function () {
         $plans = collect($this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->json('plans'))->pluck('change', 'key');
 
@@ -395,8 +415,37 @@ describe('a lower plan that keeps recordings for fewer days', function () {
         $this->workspace->forceFill(['plan_id' => Plan::query()->where('key', 'pro')->value('id')])->save();
         Plan::query()->where('key', 'business')->update(['max_retention_days' => 14, 'retention_days' => 14]);
         $this->api($this->token)->getJson('/api/v1/plan-change?plan=business')->assertJsonPath('data.change', 'higher')->assertJsonPath('data.needs_confirm', true);
-        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'business'])->assertStatus(422)->assertJsonPath('code', 'needs_confirm');
-        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'business', 'confirm_retention' => true])->assertCreated();
+        $this->api($this->token)->withHeader('X-App-Version', '2.2.0')->postJson('/api/upgrade-requests', ['plan' => 'business'])
+            ->assertStatus(422)->assertJsonPath('code', 'needs_confirm');
+        // The web always asks for the box.
+        expect(fn () => app(UpgradeRequests::class)->create($this->person, $this->workspace->id, 'business', null))
+            ->toThrow(fn (ApiError $e) => expect($e->apiCode())->toBe('needs_confirm'));
+        // An app from before the box (2.1.0) can't answer it: it asks for a higher plan as before.
+        $this->api($this->token)->withHeader('X-App-Version', '2.1.0')->postJson('/api/upgrade-requests', ['plan' => 'business'])->assertCreated();
+    });
+
+    it('still asks an app from before the box to confirm a lower plan', function () {
+        $this->api($this->token)->withHeader('X-App-Version', '2.1.0')->postJson('/api/upgrade-requests', ['plan' => 'free'])
+            ->assertStatus(422)->assertJsonPath('code', 'needs_confirm');
+    });
+
+    it('counts only what the run moves: recordings made before the plan\'s rules keep the console\'s days', function () {
+        // Free's 30 days count from 42 days ago: the 40-day-old recording goes, the 45-day-old one keeps a year.
+        Plan::query()->where('key', 'free')->update(['retention_from' => now()->subDays(42)]);
+        [$since, $before] = $this->old;
+        $bytes = (int) Recording::query()->where('capture_session_id', $since)->sum('stored_size_bytes');
+
+        $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertJsonPath('data.retention_days.recordings', 1)
+            ->assertJsonPath('data.retention_days.bytes', $bytes);
+
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'free', 'confirm_retention' => true])->assertCreated();
+        $this->travelTo($this->end->copy()->addMinute());
+        $this->artisan('echoledger:end-plans')->assertSuccessful();
+        $policy = app(RetentionPolicy::class);
+        expect($policy->applyRetention(true))->toBe(1);
+        $policy->applyRetention(false);
+        expect(CaptureSession::query()->withoutGlobalScopes()->whereIn('id', $this->old)->whereNotNull('retention_warned_at')->pluck('id')->all())->toBe([$since])
+            ->and(CaptureSession::query()->withoutGlobalScopes()->whereKey($before)->value('retention_warned_at'))->toBeNull();
     });
 
     it('asks nothing more when the days stay the same', function () {
@@ -558,6 +607,42 @@ describe('nothing for nothing', function () {
     });
 });
 
+describe('the hourly plan run', function () {
+    it('leaves a plan staff extended after the run read it, and the change still waits', function () {
+        $waiting = planChangeWaitingFree($this);
+        $this->travelTo($this->end->copy()->addMinute());
+        $stale = Workspace::query()->findOrFail($this->workspace->id);
+        Workspace::query()->whereKey($this->workspace->id)->update(['plan_expires_at' => now()->addMonth()]);
+
+        expect(app(UpgradeRequests::class)->endPlan($stale, Plan::defaultPlan()))->toBeNull()
+            ->and($this->workspace->fresh()->plan->key)->toBe('business')
+            ->and($this->workspace->fresh()->plan_expires_at->isFuture())->toBeTrue()
+            ->and(UpgradeRequests::waitsToStart($waiting->fresh()))->toBeTrue();
+    });
+
+    it('starts no change cancelled after the run read it, and saves the workspace as it is now', function () {
+        $waiting = planChangeWaitingFree($this);
+        $this->travelTo($this->end->copy()->addMinute());
+        $stale = Workspace::query()->findOrFail($this->workspace->id);
+        $waiting->forceFill(['status' => UpgradeRequest::DECLINED, 'cancelled_at' => now()])->save();
+        Workspace::query()->whereKey($this->workspace->id)->update(['name' => 'Renamed meanwhile']);
+
+        expect(app(UpgradeRequests::class)->startWaiting($stale))->toBeFalse()
+            ->and(app(UpgradeRequests::class)->endPlan($stale, Plan::defaultPlan()))->toBe('default')
+            ->and($waiting->fresh()->started_at)->toBeNull()
+            ->and($this->workspace->fresh())->name->toBe('Renamed meanwhile')->plan_expires_at->toBeNull();
+    });
+
+    it('starts the change waiting there, once', function () {
+        planChangeWaitingFree($this);
+        $this->travelTo($this->end->copy()->addMinute());
+
+        $this->artisan('echoledger:end-plans')->expectsOutputToContain('1 on the plan they asked for')->assertSuccessful();
+        $this->artisan('echoledger:end-plans')->expectsOutputToContain('0 workspace(s)')->assertSuccessful();
+        expect($this->workspace->fresh()->plan->key)->toBe('free');
+    });
+});
+
 describe('cancelling a change waiting to start', function () {
     it('lets the owner or an admin call it off before it starts; the workspace keeps its plan', function () {
         $waiting = planChangeWaitingFree($this);
@@ -588,6 +673,29 @@ describe('cancelling a change waiting to start', function () {
         $this->travelTo($this->end->copy()->addMinute());
         $this->api($this->token)->postJson('/api/v1/plan-change/cancel')->assertStatus(409)->assertJsonPath('code', 'plan_change_started');
         expect(UpgradeRequests::waitsToStart($waiting->fresh()))->toBeTrue();
+    });
+
+    it('tells staff to refund a change the customer paid for, and only then', function () {
+        // Pro, below Business, with a price: paid for and approved to start when Business ends.
+        $request = UpgradeRequest::query()->findOrFail($this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated()->json('id'));
+        planChangeApprove($request, 'pro');
+        expect((int) $request->fresh()->amount_due_pkr)->toBeGreaterThan(0)->and(UpgradeRequests::waitsToStart($request->fresh()))->toBeTrue();
+
+        $this->api($this->token)->postJson('/api/v1/plan-change/cancel')->assertOk();
+
+        Mail::assertQueued(PlanChangeRefundMail::class, fn ($m): bool => $m->email === 'nida@example.test' && $m->plan === 'Pro'
+            && $m->reference === $request->reference_code && str_starts_with($m->amount, 'Rs '));
+        expect(DB::table('notifications')->where('notifiable_id', User::query()->where('is_super_admin', true)->value('id'))->where('data', 'like', '%Refund due: Pro%')->exists())->toBeTrue();
+
+        // A name the customer wrote never becomes a link or a heading in the staff email.
+        $html = (new PlanChangeRefundMail('[Refund here](https://evil.example) # Urgent', 'nida@example.test', 'Pro', 'EL-1', 'Rs 2,999', 'https://app.example/admin'))->render();
+        expect($html)->not->toContain('href="https://evil.example"')->not->toContain('<h1>Urgent')->toContain('Refund here');
+
+        // A move that cost nothing needs no refund.
+        Mail::fake();
+        planChangeWaitingFree($this);
+        $this->api($this->token)->postJson('/api/v1/plan-change/cancel')->assertOk();
+        Mail::assertNotQueued(PlanChangeRefundMail::class);
     });
 
     it('lets staff cancel it from the inbox with a reason the customer reads', function () {
@@ -642,6 +750,20 @@ describe('staff changing the plan while a change waits', function () {
         expect($request->starts_at->equalTo($later))->toBeTrue()
             ->and($request->approved_until->equalTo($until->copy()->addDays(14)))->toBeTrue()
             ->and(UpgradeRequests::waitsToStart($request))->toBeTrue();
+        Mail::assertQueued(PlanChangeMovedMail::class, fn ($m): bool => $m->hasTo('nida@example.test') && $m->plan === 'Pro' && $m->current === 'Business'
+            && $m->startsOn === $later->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y'));
+    });
+
+    it('leaves the change, and says nothing, when staff keep the same end', function () {
+        $waiting = planChangeWaitingFree($this);
+        $starts = $waiting->starts_at;
+
+        app(Customers::class)->changePlan($this->person, Plan::query()->where('key', 'business')->firstOrFail(), $this->end->copy(), Fx::superAdmin());
+
+        expect($waiting->fresh()->starts_at->equalTo($starts))->toBeTrue()
+            ->and(UpgradeRequests::waitsToStart($waiting->fresh()))->toBeTrue()
+            ->and(AuditEvent::query()->where('event', 'plan_change_moved')->exists())->toBeFalse();
+        Mail::assertNotQueued(PlanChangeMovedMail::class);
     });
 
     it('cancels it when staff assign another plan or take the end away, and tells the customer', function () {

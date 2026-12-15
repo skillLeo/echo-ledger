@@ -21,6 +21,7 @@ use App\Support\Formats;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 /**
  * Upgrade, step 1 (since v1.7): the plans above yours as radio cards (the next one chosen, or the lowest with the
@@ -64,6 +65,7 @@ class ChoosePlan extends Page
      *
      * @var array{plan: string, data: array<string, mixed>|null}|null
      */
+    #[Locked]
     public ?array $changeFor = null;
 
     public static function getRelativeRouteName(Panel $panel): string
