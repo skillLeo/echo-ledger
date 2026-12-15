@@ -111,7 +111,7 @@ class SettingsRowsShotsTest : ScreenTest() {
         server.on("GET", "/api/activity", FakeServer.json(200, """{"data": [], "unread_count": 0}"""))
         runBlocking {
             app.graph.library.refresh()
-            app.graph.settings.update { it.copy(setupCardHidden = true, recordHintDone = true) }
+            app.graph.settings.update { it.copy(setupCardHidden = true, recordHintDone = true, avatarTipDone = true) }
         }
     }
 

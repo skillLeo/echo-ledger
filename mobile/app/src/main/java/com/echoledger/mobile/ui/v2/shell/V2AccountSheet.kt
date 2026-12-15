@@ -110,12 +110,13 @@ class AccountSheetState(open: Boolean = false, confirmSignOut: Boolean = false) 
     var account by mutableStateOf<AccountDto?>(null)
 
     /**
-     * What every avatar inside the shell shows and opens: "Account, <name>", the account sheet. With no name the email
-     * stands in (its first letter is the initial), the account's or else the phone's [fallbackEmail].
+     * What every avatar inside the shell shows and opens: "Account, <name>", the account sheet; and its [tip] if one
+     * shows. With no name the email stands in (its first letter is the initial), the account's or else the phone's
+     * [fallbackEmail].
      */
-    fun entry(fallbackEmail: String?): AccountEntry {
+    fun entry(fallbackEmail: String?, tip: AvatarTipUi? = null): AccountEntry {
         val who = account?.name?.takeIf { it.isNotBlank() } ?: account?.email ?: fallbackEmail
-        return AccountEntry(initialsOf(who), who, account?.avatarUrl, account?.avatarVersion) { open = true }
+        return AccountEntry(initialsOf(who), who, account?.avatarUrl, account?.avatarVersion, tip) { open = true }
     }
 
     companion object {

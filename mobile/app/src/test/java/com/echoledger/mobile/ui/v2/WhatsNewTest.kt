@@ -241,6 +241,18 @@ class WhatsNewTest : ScreenTest() {
     }
 
     @Test
+    fun theAvatarTipWaitsForTheNextOpeningToo() {
+        updatedPhone()
+        // An opening when the avatar's tip would show: the Record hint is over.
+        runBlocking { app.graph.settings.update { it.copy(appOpens = 1, recordHintDone = true) } }
+        shell()
+        awaitText(TITLE)
+        compose.waitForIdle()
+        assertTrue(gone("Your account, theme and settings are here"))
+        assertEquals(0, vm.settings.value.avatarTipShows)
+    }
+
+    @Test
     fun signingOutAndImportingSettingsLeaveItAsItWas() {
         runBlocking {
             app.pairLocally(server)
