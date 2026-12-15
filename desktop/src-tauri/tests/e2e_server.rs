@@ -1,6 +1,6 @@
 //! End-to-end tests of the desktop's Rust network pipeline (`net::api`, `net::uploader`, `net::sync` and the audio
 //! writer) against a live EchoLedger server. Nothing on the server side is mocked: the tests pair a device, create
-//! sessions, upload FLAC files in chunks, wait for the transcript and read everything back the way the app does.
+//! sessions, upload recordings in chunks, wait for the transcript and read everything back the way the app does.
 //!
 //! The suite is skipped (with a message on stderr) unless `ECHOLEDGER_E2E_BASE_URL` is set, so a normal
 //! `cargo test` never needs a server. To run it, start a server whose speech provider is a test double, then:
@@ -35,10 +35,10 @@
 //! `--include-ignored` after `--` to run them as well.
 //!
 //! No test records the microphone or system audio: the recordings are produced by feeding synthetic packets
-//! through the app's `Recorder`, which writes the same WAV and FLAC files as a real capture.
+//! through the app's `Recorder`, which writes the same WAV and Ogg Opus files as a real capture.
 
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read, Write};
+use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -531,7 +531,7 @@ fn push_signal(recorder: &mut Recorder, channel: Channel, pcm: &[i16]) {
     }
 }
 
-/// A two-channel call recording written by the app's recorder: `mic.wav`, `system.wav` and `recording.flac`.
+/// A two-channel call recording written by the app's recorder: `mic.wav`, `system.wav` and `recording.ogg`.
 fn record_call(dir: &Path, signal: Signal) -> RecordingOutput {
     let signal = signal.with_safe_length();
     let mut recorder = Recorder::create(dir, false).expect("create the recorder");
@@ -540,7 +540,7 @@ fn record_call(dir: &Path, signal: Signal) -> RecordingOutput {
     recorder.finish().expect("finish the recording")
 }
 
-/// A voice note spoken into the microphone: a mono FLAC of the microphone channel.
+/// A voice note spoken into the microphone: a mono Ogg Opus of the microphone channel.
 fn record_voice_note(dir: &Path, signal: Signal) -> RecordingOutput {
     let signal = signal.with_safe_length();
     let mut recorder = Recorder::create_mono(dir, Channel::Mic).expect("create the recorder");
@@ -682,31 +682,26 @@ fn session_request(client_ref: &str, source_app: &str, size: u64) -> CreateSessi
     }
 }
 
-struct FlacInfo {
+struct AudioInfo {
     sample_rate: u32,
     channels: u32,
     frames: u64,
 }
 
-/// Decodes every sample (so a truncated or damaged file fails) and returns the stream parameters.
-fn decode_flac(bytes: &[u8]) -> FlacInfo {
-    let mut reader = claxon::FlacReader::new(Cursor::new(bytes)).expect("a decodable FLAC stream");
-    let info = reader.streaminfo();
-    let total = info.samples.expect("the total sample count in STREAMINFO");
-    let mut decoded = 0u64;
-    for sample in reader.samples() {
-        sample.expect("every sample decodes");
-        decoded += 1;
-    }
-    assert_eq!(
-        decoded,
-        total * u64::from(info.channels),
-        "decoded sample count"
-    );
-    FlacInfo {
-        sample_rate: info.sample_rate,
-        channels: info.channels,
-        frames: total,
+/// The stream parameters of the recorder's Ogg Opus file (STO-E): the input rate and channels from its OpusHead, and
+/// its length in input frames from the last page's granule position less the pre-skip (RFC 7845).
+fn ogg_opus_info(bytes: &[u8]) -> AudioInfo {
+    assert!(bytes.len() > 47 && &bytes[..4] == b"OggS" && &bytes[28..36] == b"OpusHead", "an Ogg Opus stream");
+    let channels = u32::from(bytes[37]);
+    let pre_skip = u64::from(u16::from_le_bytes([bytes[38], bytes[39]]));
+    let sample_rate = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
+    let last = bytes.windows(4).rposition(|w| w == b"OggS").expect("a last page");
+    assert_eq!(bytes[last + 5] & 0x04, 0x04, "the last page ends the stream");
+    let granule = u64::from_le_bytes(bytes[last + 6..last + 14].try_into().unwrap());
+    AudioInfo {
+        sample_rate,
+        channels,
+        frames: (granule - pre_skip) * u64::from(sample_rate) / 48_000,
     }
 }
 
@@ -1347,7 +1342,7 @@ e2e_test!(
         let recordings = detail["recordings"].as_array().unwrap();
         assert_eq!(recordings.len(), 1);
         assert_eq!(recordings[0]["role"], "primary");
-        assert_eq!(recordings[0]["mime"], "audio/flac");
+        assert_eq!(recordings[0]["mime"], "audio/ogg");
         assert_eq!(recordings[0]["status"], "ready");
         assert_eq!(recordings[0]["size_bytes"], json!(size));
 
@@ -1462,7 +1457,7 @@ e2e_test!(
                 .unwrap_or("")
                 .to_string()
         };
-        assert_eq!(header("content-type"), "audio/flac");
+        assert_eq!(header("content-type"), "audio/ogg");
         let cache_control = header("cache-control");
         assert!(
             cache_control.contains("no-store") && cache_control.contains("private"),
@@ -1480,7 +1475,7 @@ e2e_test!(
         assert_eq!(served, local);
 
         // Duration and layout of what comes back.
-        let info = decode_flac(&served);
+        let info = ogg_opus_info(&served);
         assert_eq!((info.sample_rate, info.channels), (16_000, 2));
         let served_ms = info.frames * 1000 / u64::from(info.sample_rate);
         assert_eq!(served_ms, out.duration_ms, "duration of the served audio");
@@ -1563,7 +1558,7 @@ e2e_test!(
         assert_eq!(text_at(detail, &["source_app_label"]), Some("Voice note"));
         assert_eq!(text_at(detail, &["source_device"]), Some("desktop"));
         assert_eq!(detail["recordings"].as_array().unwrap().len(), 1);
-        assert_eq!(detail["recordings"][0]["mime"], "audio/flac");
+        assert_eq!(detail["recordings"][0]["mime"], "audio/ogg");
         assert_eq!(text_at(detail, &["status"]), Some("completed"));
         assert!(
             transcript_of(detail, "live").is_none(),
@@ -1593,7 +1588,7 @@ e2e_test!(
             .bytes()
             .await
             .unwrap();
-        let info = decode_flac(&served);
+        let info = ogg_opus_info(&served);
         assert_eq!((info.sample_rate, info.channels), (16_000, 1));
         assert_eq!(info.frames * 1000 / 16_000, out.duration_ms);
         api.delete_session(&session_id).await.expect("cleanup");
@@ -3073,7 +3068,7 @@ e2e_test!(
         let size = std::fs::metadata(&out.primary).unwrap().len();
         assert!(
             size < 1024,
-            "one second of digital silence is a tiny FLAC, got {size} bytes"
+            "one second of digital silence is a tiny upload file, got {size} bytes"
         );
         let session_id = upload(&api, &pending_call(&out, "whatsapp"))
             .await

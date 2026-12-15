@@ -172,6 +172,13 @@ describe("the small after-call card", () => {
     expect(container.querySelector("[data-hit]")).toBeNull();
   });
 
+  it("each call in the grouped card is a row the stylesheet can lay out (its status, then its name and buttons)", () => {
+    draw(small({ group: makeCallGroup([makeCallDone({ id: "a", kind: "audio" }), makeCallDone({ id: "b", kind: "delete" })]) }));
+    const rows = screen.getAllByTestId("call-group-row");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toHaveClass("el-aftercall__done", "el-aftercall__done--row");
+  });
+
   it("in Urdu (the main window's language): its words from the catalogue, the app's Undo, the name and the time Latin", async () => {
     resetLanguageForTests(UR);
     localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
@@ -228,6 +235,14 @@ describe("beside the pill, in the pill's look (the stylesheet says so)", () => {
     const transcribe = rule(".el-mini-stack .el-button--primary");
     expect(transcribe, "the accent with the surface's colour in it (5.6:1)").toContain("background: var(--el-role-hud-accent); color: var(--el-role-hud-surface)");
     expect(rule(".el-mini-stack :focus-visible")).toContain("var(--el-role-hud-accent)");
+  });
+
+  it("in Urdu a call's row gives what was done the whole first line, the name and the buttons the second", () => {
+    const row = ".el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row";
+    expect(rule(row)).toContain("flex-wrap: wrap");
+    expect(rule(`${row} > .el-aftercall__done-text`)).toContain("display: contents");
+    expect(rule(`${row} > .el-aftercall__done-text > .el-body-strong`)).toContain("flex: 0 0 calc(100% + var(--el-space-8) * 2)");
+    expect(rule(`${row} > .el-aftercall__done-text > .el-aftercall__done-name`), "room of its own: never on the first line").toContain("flex: 1 1 var(--el-space-64)");
   });
 });
 

@@ -66,10 +66,6 @@ fn tone(len: usize, freq: f32, amplitude: f32) -> Vec<i16> {
         .collect()
 }
 
-fn rising_crossings(samples: &[i16]) -> usize {
-    samples.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count()
-}
-
 // ---- Stereo FLAC -----------------------------------------------------------------------------------------------
 
 #[test]
@@ -305,6 +301,7 @@ fn creating_a_wav_in_a_missing_directory_fails() {
 }
 
 // ---- Recorder end to end ---------------------------------------------------------------------------------------
+// The recorder's upload file is Ogg Opus since STO-E (tests/opus_writer.rs); FLAC stays as its fallback, above.
 
 fn record(
     dir: &Path,
@@ -323,114 +320,6 @@ fn record(
 }
 
 #[test]
-fn a_mocked_call_produces_a_decodable_stereo_flac_with_both_channels_in_place() {
-    let dir = tempfile::tempdir().unwrap();
-    let output = record(dir.path(), false, |_| true);
-
-    let mic = read_mono_i16(&output.mic_wav).unwrap();
-    let system = read_mono_i16(&output.system_wav).unwrap();
-    assert_eq!(
-        mic.len(),
-        system.len(),
-        "both channels padded to the same length"
-    );
-
-    let decoded = decode(&output.primary);
-    assert_eq!(
-        (decoded.sample_rate, decoded.channels, decoded.bits),
-        (16_000, 2, 16)
-    );
-    assert_eq!(decoded.frames, Some(mic.len() as u64));
-    assert_eq!(channel_of(&decoded, 0), mic, "left = Me = mic.wav");
-    assert_eq!(
-        channel_of(&decoded, 1),
-        system,
-        "right = Client = system.wav"
-    );
-    assert_eq!(output.channels, 2);
-    assert_eq!(output.duration_ms, mic.len() as u64 * 1_000 / 16_000);
-    assert!(
-        (output.duration_ms as i64 - 3_000).abs() <= 20,
-        "{} ms",
-        output.duration_ms
-    );
-    assert_eq!(output.primary.file_name().unwrap(), "recording.flac");
-}
-
-#[test]
-fn the_silent_gap_in_the_system_channel_is_filled_and_the_tones_keep_their_pitch() {
-    let dir = tempfile::tempdir().unwrap();
-    let output = record(dir.path(), false, |_| true);
-    let decoded = decode(&output.primary);
-    let (me, client) = (channel_of(&decoded, 0), channel_of(&decoded, 1));
-
-    // The mock stops the system channel between 1.0 s and 1.6 s.
-    assert!(
-        client[16_200..25_400].iter().all(|&s| s == 0),
-        "the gap must be silence"
-    );
-    assert!(
-        client[2_000..15_800].iter().any(|&s| s.abs() > 1_000),
-        "system audio before the gap"
-    );
-    assert!(
-        client[26_000..40_000].iter().any(|&s| s.abs() > 1_000),
-        "system audio after the gap"
-    );
-    assert!(me.iter().step_by(97).any(|&s| s.abs() > 1_000));
-
-    let seconds = me.len() as f32 / 16_000.0;
-    let me_hz = rising_crossings(&me) as f32 / seconds;
-    assert!(
-        (me_hz - 330.0).abs() < 4.0,
-        "Me carries the 330 Hz tone, measured {me_hz}"
-    );
-    let client_after_gap = &client[26_000..];
-    let client_hz =
-        rising_crossings(client_after_gap) as f32 / (client_after_gap.len() as f32 / 16_000.0);
-    assert!(
-        (client_hz - 440.0).abs() < 6.0,
-        "Client carries the 440 Hz tone, measured {client_hz}"
-    );
-}
-
-#[test]
-fn a_microphone_voice_note_is_a_mono_flac_of_the_microphone() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut recorder = Recorder::create_mono(dir.path(), Channel::Mic).unwrap();
-    for chunk in MockSource::default()
-        .chunks()
-        .into_iter()
-        .filter(|c| c.channel == Channel::Mic)
-    {
-        recorder.push(chunk).unwrap();
-    }
-    let output = recorder.finish().unwrap();
-    assert_eq!(output.channels, 1);
-    assert_eq!(output.primary.file_name().unwrap(), "voice-note.flac");
-    let decoded = decode(&output.primary);
-    assert_eq!((decoded.channels, decoded.sample_rate), (1, 16_000));
-    assert_eq!(
-        channel_of(&decoded, 0),
-        read_mono_i16(&output.mic_wav).unwrap()
-    );
-}
-
-#[test]
-fn a_system_audio_voice_note_is_a_mono_flac_of_the_system_channel() {
-    let dir = tempfile::tempdir().unwrap();
-    let output = record(dir.path(), true, |c| c.channel == Channel::System);
-    assert_eq!(output.channels, 1);
-    let decoded = decode(&output.primary);
-    assert_eq!(decoded.channels, 1);
-    assert_eq!(
-        channel_of(&decoded, 0),
-        read_mono_i16(&output.system_wav).unwrap()
-    );
-    assert!(channel_of(&decoded, 0).iter().any(|&s| s.abs() > 1_000));
-}
-
-#[test]
 fn a_one_sided_recording_still_yields_two_equal_length_channels() {
     let dir = tempfile::tempdir().unwrap();
     let output = record(dir.path(), false, |c| c.channel == Channel::Mic);
@@ -441,18 +330,6 @@ fn a_one_sided_recording_still_yields_two_equal_length_channels() {
         system.iter().all(|&s| s == 0),
         "the idle channel is pure silence"
     );
-    assert_eq!(decode(&output.primary).frames, Some(mic.len() as u64));
-}
-
-#[test]
-fn ending_a_recording_that_heard_nothing_does_not_panic() {
-    let dir = tempfile::tempdir().unwrap();
-    let recorder = Recorder::create(dir.path(), false).unwrap();
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| recorder.finish()));
-    let result = outcome.expect("finishing an empty recording panicked");
-    if let Ok(output) = result {
-        assert_eq!(output.duration_ms, 0);
-    }
 }
 
 #[test]

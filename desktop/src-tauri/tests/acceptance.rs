@@ -47,6 +47,6 @@ fn mic_voice_note_uploads_a_mono_file_that_contains_the_microphone() {
     let output = recorder.finish().expect("finish");
 
     assert_eq!(output.channels, 1, "a voice note is mono");
-    assert_eq!(output.primary.file_name().and_then(|n| n.to_str()), Some("voice-note.flac"));
+    assert_eq!(output.primary.file_name().and_then(|n| n.to_str()), Some("voice-note.ogg"));
     assert!(std::fs::metadata(&output.primary).expect("primary file").len() > 1024, "a spoken note is far larger than the empty-audio floor");
 }

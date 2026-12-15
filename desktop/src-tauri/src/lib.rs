@@ -38,6 +38,7 @@ pub mod notifications;
 pub mod overlay;
 pub mod owner;
 pub mod pending;
+pub mod playback_cache;
 pub mod permissions;
 pub mod plan;
 pub mod privacy;
@@ -811,6 +812,7 @@ pub fn run() {
             commands::import_voice_notes,
             commands::import_pick,
             commands::save_audio,
+            commands::playable_audio,
             commands::save_audio_downloads,
             commands::whatsapp_open,
             commands::whatsapp_share_voice,

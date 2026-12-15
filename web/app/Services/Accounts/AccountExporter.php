@@ -177,7 +177,7 @@ final class AccountExporter
             }
             $name = "{$folder}/audio-{$recording->role->value}.".(self::AUDIO[strtolower($recording->mime)] ?? 'audio');
             $plain = $work.'/'.$recording->id.'.audio';
-            $bytes = $this->files->decryptToFile($recording->stored_path, $plain, $recording->id);
+            $bytes = $this->files->decryptToFile($recording->stored_path, $plain, $recording->fileRecordingId());
             // Audio is compressed already: stored as it is.
             $this->addPlain($plain, $name, $bytes, store: true);
             $files[] = $name;
