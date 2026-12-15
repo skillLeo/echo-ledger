@@ -136,13 +136,34 @@ class LibraryScreenTest : ScreenTest() {
         pumpUntil("the error") {
             compose.onAllNodesWithText("Couldn't load Recently deleted. Check the internet connection.").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onAllNodesWithText("Nothing deleted in the last 48 hours.").assertCountEquals(0)
+        compose.onAllNodesWithText("Nothing deleted in the last 7 days.").assertCountEquals(0)
 
         server.on("GET", "/api/bin", FakeServer.json(200, """{"data":[]}"""))
         compose.onNodeWithText("Try again").performClick()
         pumpUntil("an empty bin, now that it loaded") {
-            compose.onAllNodesWithText("Nothing deleted in the last 48 hours.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Nothing deleted in the last 7 days.").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** Recently deleted and the selection's Delete say the server's Trash time (`trash.keep_hours`), never 48 hours. */
+    @Test
+    fun `Recently deleted and Delete say the server's Trash time`() {
+        vm.updateSettings { it.copy(trashKeepHours = 24) }
+        pumpUntil("the server's Trash time") { vm.settings.value.trashKeepHours == 24 }
+        seed(item("a1"))
+        server.on("GET", "/api/bin", FakeServer.json(200, """{"data":[]}"""))
+        showLibrary()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Recently deleted").performClick()
+        pumpUntil("an empty bin") {
+            compose.onAllNodesWithText("Nothing deleted in the last 1 day.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Deleted recordings stay here for 1 day, then their audio and transcripts are erased.").assertExists()
+
+        compose.onNodeWithText("Call a1").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithText("Delete 1 (restorable for 1 day)").assertExists()
+        compose.onAllNodesWithText("48 hours", substring = true).assertCountEquals(0)
     }
 
     // ---- empty and loading ---------------------------------------------------------------------------------------------

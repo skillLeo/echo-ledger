@@ -502,6 +502,86 @@ pub struct AccountDto {
     /// The apps' and the console's interface language, "en" or "ur" (since 2.0.0-r, BE-06): the same setting everywhere.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// How long the person's recordings are kept and what goes (since 2.0.0-am, STO-A), the same on every device; `None`
+    /// from an older server (or an answer this can't read), which leaves Settings' rows out.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub retention: Option<Retention>,
+}
+
+/// `account.retention` and `GET /api/settings/retention` (2.0.0-am): the person's choice, what applies now and with no
+/// choice, the plan's most, each choice and Custom…'s range, and how long Trash keeps what goes. Every `None` is sent to
+/// the window as `null`, which means something there (never chose, never deleted, no limit).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Retention {
+    /// 1–3650 days, 0 for Never delete; `None` when the person never chose and the plan's days apply.
+    #[serde(default, deserialize_with = "lenient")]
+    pub days: Option<u32>,
+    /// "audio" (transcripts, summaries and screens stay) or "all"; anything else reads as "audio", the default.
+    #[serde(default = "audio_scope", deserialize_with = "retention_scope")]
+    pub scope: String,
+    /// What applies now; `None` when nothing is deleted.
+    #[serde(default, deserialize_with = "lenient")]
+    pub effective_days: Option<u32>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub default_days: Option<u32>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub max_days: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub never_allowed: bool,
+    #[serde(default, deserialize_with = "lenient_list")]
+    pub options: Vec<RetentionOption>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub custom: Option<RetentionRange>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub trash_days: Option<u32>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub trash_hours: Option<u32>,
+}
+
+/// One choice of `retention.options` (0 is Never delete): whether it can be chosen here, and the plan that allows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RetentionOption {
+    pub days: u32,
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub available: bool,
+    #[serde(default, deserialize_with = "lenient")]
+    pub lowest_plan: Option<String>,
+}
+
+/// Custom…'s range now (`retention.custom`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetentionRange {
+    pub min: u32,
+    pub max: u32,
+}
+
+/// `GET /api/settings/retention/preview` (2.0.0-am): what a choice would move to Trash at the next run.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RetentionPreview {
+    #[serde(default)]
+    pub days: u32,
+    #[serde(default = "audio_scope", deserialize_with = "retention_scope")]
+    pub scope: String,
+    #[serde(default)]
+    pub recordings: u64,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    pub trash_days: Option<u32>,
+}
+
+fn audio_scope() -> String {
+    "audio".to_string()
+}
+
+fn retention_scope<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match lenient::<D, String>(deserializer)?.as_deref() {
+        Some("all") => "all".to_string(),
+        _ => audio_scope(),
+    })
 }
 
 /// One of the person's workspaces in `account.workspaces` (v1.6 shell).

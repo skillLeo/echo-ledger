@@ -6,6 +6,7 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\RetentionPolicy;
+use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,7 +19,29 @@ uses(TestCase::class, RefreshDatabase::class)->in('Feature');
 // Unit tests are plain and fast (pure classes); they do not boot the framework.
 
 /**
- * Ends the 48-hour undo bin (B17) for everything deleted so far and erases it, as the hourly retention run would.
+ * Retention as it ran before STO-A, for the tests of its rules: the run moves for real (no dry run) and moves whole
+ * recordings (everyone's What to delete is Everything), and every owner was already told (retentionAlreadyWarned).
+ */
+function retentionMovesEverything(): void
+{
+    app(SettingsRepository::class)->set('retention.dry_run', false);
+    User::query()->update(['retention_scope' => 'all']);
+    retentionAlreadyWarned();
+}
+
+/**
+ * Since STO-A nothing moves to Trash unless its owner was told 3 days before. For the tests of the rules (not of the
+ * warning): every recording not warned yet (or whose warning no longer counts) counts as warned exactly that long ago.
+ */
+function retentionAlreadyWarned(): void
+{
+    CaptureSession::query()->withoutGlobalScopes()
+        ->where(fn ($q) => $q->whereNull('retention_warned_at')->orWhere('retention_warned_at', '<=', now()->subDays(RetentionPolicy::WARNING_LASTS_DAYS)))
+        ->update(['retention_warned_at' => now()->subDays(RetentionPolicy::WARN_DAYS)]);
+}
+
+/**
+ * Ends the undo bin (B17; 7 days since STO-A) for everything deleted so far and erases it, as the daily retention run would.
  */
 function emptyUndoBin(): void
 {

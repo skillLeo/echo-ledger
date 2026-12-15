@@ -363,7 +363,7 @@ export function eraseIn(eraseAt: string, now: number = Date.now()): string {
   return hours >= 1 ? `erased in ${hours} hour${hours === 1 ? "" : "s"}` : "erased soon";
 }
 
-/** Recently deleted (B17): the undo bin (48 hours unless the server says otherwise) with Restore and Delete now. */
+/** Recently deleted (B17): the undo bin (for the server's hours, lib/trash.ts) with Restore and Delete now. */
 export function BinPanel({ notify, onClose }: { notify: Notify; onClose: () => void }) {
   const keepHours = useTrashKeepHours();
   const [items, setItems] = useState<BinItem[] | null>(null);
@@ -379,8 +379,11 @@ export function BinPanel({ notify, onClose }: { notify: Notify; onClose: () => v
     setBusy(id);
     try {
       await fn();
-      // A restored recording is back in the Library.
-      notify(done, false, done.startsWith("Restored") ? { kind: "recording", id } : NO_TARGET);
+      // A restored recording is back in the Library, spared from automatic deletion for 7 days only (STO-A): the notice
+      // offers Keep forever, the same call as the bulk bar's.
+      if (done.startsWith("Restored")) {
+        notify(`${done} · Keep forever`, false, { kind: "action", run: () => void api.bulkSessions([id], "keep").then(() => notify("Kept forever", false, NO_TARGET), (e) => notify(errorMessage(e), true)) });
+      } else notify(done, false, NO_TARGET);
       await load();
     } catch (e) {
       notify(errorMessage(e), true);

@@ -157,7 +157,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   /** The nested column (v1.6, P4.2): the Library's places with their counts. */
   aside?: ReactNode;
 }) {
-  // How long a deleted recording can be restored: the server's number, 48 until the core says (lib/trash.ts).
+  // How long a deleted recording can be restored: the server's number, its default until the core says (lib/trash.ts).
   const keepHours = useTrashKeepHours();
   // The Move dialog of one recording (its row menu).
   const [moveFor, setMoveFor] = useState<{ ids: string[]; title: string | null; current: string | null } | null>(null);

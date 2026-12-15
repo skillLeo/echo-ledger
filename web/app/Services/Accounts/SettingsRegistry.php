@@ -107,7 +107,12 @@ final class SettingsRegistry
 
             $e('storage', 'Storage', 'storage', 'page', ['section' => 'App', 'keywords' => ['space', 'storage', 'disk', 'full', 'gb'], 'ru' => ['jagah', 'memory'], 'ur' => ['جگہ', 'اسٹوریج']]),
             $e('storage.used', 'Your storage', 'storage', 'info', ['keywords' => ['used space', 'quota']]),
-            $e('storage.retention', 'Recordings kept', 'storage', 'info', ['keywords' => ['retention', 'auto delete', 'how long'], 'ru' => ['kitne din']]),
+            // STO-A: the person's own retention and what it deletes, the same on every device.
+            $e('storage.retention', 'Keep recordings for', 'storage', 'choice', ['aliases' => ['Recordings kept'],
+                'options' => ['7 days', '14 days', '30 days', '60 days', '90 days', 'Custom…', 'Never delete'],
+                'keywords' => ['retention', 'auto delete', 'how long', 'days', 'delete old recordings', 'never delete'], 'ru' => ['kitne din', 'purani recording'], 'ur' => ['ریکارڈنگز کتنے دن رکھیں']]),
+            $e('storage.retention_scope', 'What to delete', 'storage', 'choice', ['options' => ['Audio only', 'Everything'],
+                'keywords' => ['audio only', 'keep transcripts', 'delete audio'], 'ru' => ['sirf audio'], 'ur' => ['کیا حذف ہو', 'صرف آڈیو']]),
             $e('storage.bin', 'Bin', 'storage', 'info', ['keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
             $e('shortcuts', 'Keyboard shortcuts', 'shortcuts', 'page', ['section' => 'App', 'keywords' => ['hotkeys', 'keys', 'keyboard']]),
 

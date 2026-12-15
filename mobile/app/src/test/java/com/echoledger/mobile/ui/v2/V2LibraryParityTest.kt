@@ -248,9 +248,16 @@ class V2LibraryParityTest : ScreenTest() {
         server.on("POST", "/api/sessions/01JT/restore", FakeServer.empty(204))
         server.on("DELETE", "/api/bin/01JT", FakeServer.empty(204))
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
-        show { EchoV2Theme(darkTheme = false, language = EchoLanguage.English) { V2TrashScreen(vm, configKeepHours = 48, onBack = {}) } }
+        // Inside the shell's toasts, as in the app: Restore says Restored there, with Keep forever.
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    V2TrashScreen(vm, configKeepHours = 48, onBack = {})
+                }
+            }
+        }
         pumpUntil("trash") { compose.onAllNodesWithText("Old call").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Deleted recordings stay here for 48 hours", substring = true).assertExists()
+        compose.onNodeWithText("Deleted recordings stay here for 2 days", substring = true).assertExists()
         compose.onNodeWithText("Erased on", substring = true, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Old call").performClick()
         // Its sheet's lines are actions.json's (UX-21).

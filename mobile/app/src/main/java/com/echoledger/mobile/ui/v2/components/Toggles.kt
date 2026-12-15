@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -118,7 +119,9 @@ fun EchoRadio(
     label: String,
     modifier: Modifier = Modifier,
     supporting: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** On the end side (a plan's badge on a choice the plan doesn't include). */
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val c = EchoV2.colors
     Row(
@@ -137,5 +140,8 @@ fun EchoRadio(
             modifier = Modifier.padding(EchoTokens.Space.s12)
         )
         ToggleLabel(label, supporting, enabled, Modifier.weight(1f))
+        trailing?.let {
+            Box(Modifier.padding(end = EchoTokens.Space.s12)) { it() }
+        }
     }
 }

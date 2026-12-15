@@ -23,17 +23,17 @@ uses(ApiClient::class);
 require_once __DIR__.'/../Assist/Support/assist_helpers.php';
 
 /*
- * The owner's decisions of 2026-11-17, editable by an admin: Trash keeps a deleted recording 48 hours (Admin › Settings
+ * The owner's decisions of 2026-11-17, editable by an admin: Trash keeps a deleted recording 7 days since STO-A (48 hours before; Admin › Settings
  * › Storage, 1 to 720, the apps' `trash.keep_hours`), and Live Assist's allowances per plan (Admin › Plans): Free
  * Practice 30 minutes and $1, Pro 5 hours and $15, Ultra 10 hours and $60.
  */
 
 describe('Trash', function () {
-    it('keeps a deleted recording 48 hours by default, and the apps read the same', function () {
+    it('keeps a deleted recording 7 days by default, and the apps read the same', function () {
         $device = Fx::device();
-        expect(app(SettingsRepository::class)->trashKeepHours())->toBe(48)->and(CaptureSession::binHours())->toBe(48);
+        expect(app(SettingsRepository::class)->trashKeepHours())->toBe(168)->and(CaptureSession::binHours())->toBe(168);
 
-        $this->api(Fx::token($device))->getJson('/api/config')->assertOk()->assertJsonPath('trash.keep_hours', 48);
+        $this->api(Fx::token($device))->getJson('/api/config')->assertOk()->assertJsonPath('trash.keep_hours', 168);
     });
 
     it('lets an admin change it in Settings › Storage, 1 to 720 hours, with an audit entry, and everything follows', function () {
@@ -44,7 +44,7 @@ describe('Trash', function () {
         foreach ([0, 721, -5] as $wrong) {
             Livewire::test(Settings::class)->fillForm(['trash_keep_hours' => $wrong])->call('save')->assertHasFormErrors(['trash_keep_hours']);
         }
-        Livewire::test(Settings::class)->assertFormSet(['trash_keep_hours' => 48])
+        Livewire::test(Settings::class)->assertFormSet(['trash_keep_hours' => 168])
             ->fillForm(['trash_keep_hours' => 24])->call('save')->assertHasNoFormErrors();
 
         expect(app(SettingsRepository::class)->trashKeepHours())->toBe(24)
@@ -82,7 +82,7 @@ describe('Trash', function () {
         $settings->set('trash.keep_hours', 0);
         expect($settings->trashKeepHours())->toBe(1);
         $settings->set('trash.keep_hours', 'nonsense');
-        expect($settings->trashKeepHours())->toBe(48);
+        expect($settings->trashKeepHours())->toBe(168);
     });
 });
 

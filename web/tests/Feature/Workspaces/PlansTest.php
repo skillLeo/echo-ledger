@@ -351,6 +351,7 @@ describe('retention per plan', function () {
         CaptureSession::query()->withoutGlobalScopes()->whereIn('id', [$old->id, $kept->id, $otherOld->id])->update(['created_at' => now()->subDays(31)]);
         $this->app['auth']->forgetGuards();
 
+        retentionMovesEverything();
         expect(app(RetentionPolicy::class)->applyRetention())->toBe(1);
 
         unscoped(function () use ($old, $kept, $recent, $otherOld): void {
@@ -371,6 +372,7 @@ describe('retention per plan', function () {
         $this->app['auth']->forgetGuards();
 
         expect(app(RetentionPolicy::class)->daysForWorkspace((int) $owner->current_workspace_id))->toBe(7);
+        retentionMovesEverything();
         $this->artisan('recordings:retention')->assertSuccessful();
 
         expect(unscoped(fn () => CaptureSession::onlyTrashed()->find($old->id)))->not->toBeNull();
@@ -385,6 +387,7 @@ describe('retention per plan', function () {
         CaptureSession::query()->withoutGlobalScopes()->whereKey($old->id)->update(['created_at' => now()->subDays(31)]);
         $this->app['auth']->forgetGuards();
 
+        retentionMovesEverything();
         app(RetentionPolicy::class)->applyRetention();
 
         expect(unscoped(fn () => CaptureSession::onlyTrashed()->find($old->id)))->not->toBeNull();
@@ -404,6 +407,7 @@ describe('retention since v1.6', function () {
         $this->travel(31)->days();
         $this->app['auth']->forgetGuards();
 
+        retentionMovesEverything();
         expect(app(RetentionPolicy::class)->applyRetention())->toBe(1);
         unscoped(fn () => expect(CaptureSession::query()->find($before->id))->not->toBeNull()->and(CaptureSession::query()->find($after->id))->toBeNull());
 
@@ -414,6 +418,7 @@ describe('retention since v1.6', function () {
         $mine = Fx::session($admin, Fx::device($admin));
         $this->travel(31)->days();
         $this->app['auth']->forgetGuards();
+        retentionMovesEverything();
         app(RetentionPolicy::class)->applyRetention();
         unscoped(fn () => expect(CaptureSession::query()->find($mine->id))->not->toBeNull());
         expect(app(RetentionPolicy::class)->daysForWorkspace((int) $admin->current_workspace_id))->toBe(365);

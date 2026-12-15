@@ -91,6 +91,11 @@ class ApiSamplesTest {
         "list_order" to ListsResponse.serializer(),
         "share_create" to ShareLinkDto.serializer(),
         "shared_save" to SavedSharedAnswer.serializer(),
+        "settings_retention" to RetentionDto.serializer(),
+        // Some choices locked: which plan has each is the server's (STO-A).
+        "settings_retention_locked" to RetentionDto.serializer(),
+        "settings_retention_preview" to RetentionPreviewDto.serializer(),
+        "settings_retention_update" to RetentionDto.serializer(),
         "shared_with_me" to SharedResponse.serializer(),
         "shares_by_client" to ShareListResponse.serializer(),
         "shares_list" to ShareListResponse.serializer(),

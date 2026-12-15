@@ -738,6 +738,7 @@ pub fn run() {
             commands::unpair,
             commands::account_get,
             commands::account_call,
+            commands::retention_preview,
             commands::account_avatar_choose,
             commands::account_avatar_image,
             commands::account_recovery_codes_save,

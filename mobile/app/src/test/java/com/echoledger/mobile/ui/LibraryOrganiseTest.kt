@@ -314,7 +314,7 @@ class LibraryOrganiseTest : ScreenTest() {
         compose.onNodeWithContentDescription("Delete").performClick()
         compose.waitForIdle()
         assertFalse(events.contains("delete"))
-        compose.onNodeWithText("Delete 2 (restorable for 48 hours)").performClick()
+        compose.onNodeWithText("Delete 2 (restorable for 7 days)").performClick()
         compose.onNodeWithContentDescription("Leave selection").performClick()
 
         assertEquals(listOf("all", "move c1", "label Q4 true", "pin false", "export txt", "delete", "done"), events)

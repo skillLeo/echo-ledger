@@ -191,6 +191,10 @@ describe("selection mode", () => {
     await act(flushAsync);
     expect(callsOf("session_restore")).toEqual([{ id: "bilal" }, { id: "usman" }]);
     expect(rows()).toHaveLength(4);
+    // Back from Trash: Keep forever keeps both for good (the server spares restored ones 7 days only).
+    fireEvent.click(within(screen.getByRole("status", { name: "Notifications" })).getByRole("button", { name: "Keep forever" }));
+    await act(flushAsync);
+    expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["bilal", "usman"], action: "keep", clientId: null, label: null });
 
     // The Delete key on picked rows does the same.
     fireEvent.click(row("Habib & Co."), { ctrlKey: true });

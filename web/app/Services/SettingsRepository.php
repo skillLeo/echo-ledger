@@ -23,8 +23,12 @@ final class SettingsRepository
     /** @var array<string, mixed> */
     public const DEFAULTS = [
         'retention_days' => 30,
-        // Since v2.0 (owner's decision 2026-11-17): how long a deleted recording waits in Trash, 1 to 720 hours.
-        'trash.keep_hours' => 48,
+        // Since v2.0 (owner's decision 2026-11-17): how long a deleted recording waits in Trash, 1 to 720 hours; 7 days
+        // since STO-A (docs/PLAN_STORAGE.md §1).
+        'trash.keep_hours' => 168,
+        // Since STO-A: the daily retention run only logs what it would move until an admin turns this off (the owner
+        // approves real deletion after the dry-run week).
+        'retention.dry_run' => true,
         'provider.live_captions' => 'assemblyai',
         'provider.dictation' => 'assemblyai',
         'provider.final_transcript' => 'assemblyai',
@@ -202,7 +206,13 @@ final class SettingsRepository
         return is_scalar($days) ? max(1, min(365, (int) $days)) : 30;
     }
 
-    /** Hours a deleted recording can be restored from Trash (Admin › Settings › Storage), 1 to 720; 48 by default. */
+    /** Whether the daily retention run only logs what it would move (STO-A; on until an admin turns it off). */
+    public function retentionDryRun(): bool
+    {
+        return $this->get('retention.dry_run', true) !== false;
+    }
+
+    /** Hours a deleted recording can be restored from Trash (Admin › Settings › Storage), 1 to 720; 168 (7 days) by default since STO-A. */
     public function trashKeepHours(): int
     {
         $hours = $this->get('trash.keep_hours', self::TRASH_HOURS_DEFAULT);
@@ -210,7 +220,7 @@ final class SettingsRepository
         return is_numeric($hours) ? max(self::TRASH_HOURS_MIN, min(self::TRASH_HOURS_MAX, (int) $hours)) : self::TRASH_HOURS_DEFAULT;
     }
 
-    public const TRASH_HOURS_DEFAULT = 48;
+    public const TRASH_HOURS_DEFAULT = 168;
 
     public const TRASH_HOURS_MIN = 1;
 

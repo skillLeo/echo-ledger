@@ -319,6 +319,43 @@ final class ActivityFeed
         }
     }
 
+    /**
+     * STO-A: "12 recordings will lose their audio in 3 days", or "will be deleted" for what goes whole (people who chose
+     * Everything; what they sent to a teammate loses only its audio, and the item says so). One item a day: a later
+     * warning the same day adds its recordings to that day's item, unread again. It opens the Library, where those rows
+     * show their days left. The retention run calls it in the same transaction as the warnings it stamps, so it throws
+     * instead of swallowing a failure: a warning nobody was told about is rolled back and given again at the next run.
+     * True when it is the day's first (then the run emails it too).
+     */
+    public function retentionWarning(User $user, int $deleted, int $audio): bool
+    {
+        if ($deleted < 1 && $audio < 1) {
+            return false;
+        }
+        $today = $user->notifications()->where('created_at', '>=', now()->startOfDay())->get()
+            ->first(fn (DatabaseNotification $n): bool => self::kindOf($n) === 'retention_warning');
+        if ($today instanceof DatabaseNotification) {
+            $deleted += (int) ($today->data['viewData']['deleted'] ?? 0);
+            $audio += (int) ($today->data['viewData']['audio'] ?? 0);
+        }
+        $keep = 'Mark the ones you need as Keep forever, or keep a whole project in its settings.';
+        [$title, $body] = match (true) {
+            $deleted === 0 => [self::plural(':count recording will lose its audio in 3 days|:count recordings will lose their audio in 3 days', $audio, ['count' => $audio]), self::line($keep)],
+            $audio === 0 => [self::plural(':count recording will be deleted in 3 days|:count recordings will be deleted in 3 days', $deleted, ['count' => $deleted]), self::line($keep)],
+            default => [self::plural(':count recording will be deleted in 3 days|:count recordings will be deleted in 3 days', $deleted, ['count' => $deleted]),
+                self::plural(':count recording you sent to a teammate will lose only its audio. Mark the ones you need as Keep forever, or keep a whole project in its settings.|:count recordings you sent to teammates will lose only their audio. Mark the ones you need as Keep forever, or keep a whole project in its settings.', $audio, ['count' => $audio])],
+        };
+        $notification = self::make($title, $body, 'retention_warning', null, null, null, ['deleted' => $deleted, 'audio' => $audio])->icon('heroicon-o-clock')->toDatabase();
+        if ($today instanceof DatabaseNotification) {
+            $today->forceFill(['data' => $notification->data, 'read_at' => null, 'created_at' => now(), 'updated_at' => now()])->save();
+
+            return false;
+        }
+        $user->notifyNow($notification);
+
+        return true;
+    }
+
     /** @return Collection<int, User> */
     private function owners(int $workspaceId): Collection
     {

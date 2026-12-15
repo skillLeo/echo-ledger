@@ -47,6 +47,8 @@ final class NoticeTargets
                 ? CaptureSessionResource::getUrl('view', ['record' => $session], panel: 'app')
                 : ($item['kind'] === 'transcript_ready' ? null : CaptureSessionResource::getUrl('index', ['tab' => 'failed'], panel: 'app')),
             'shared_with_you' => SharedWithMe::getUrl(panel: 'app'),
+            // STO-A: the Library, where the rows say their days left.
+            'retention_warning' => CaptureSessionResource::getUrl('index', panel: 'app'),
             'device_paired' => DeviceResource::canAccess() ? DeviceResource::getUrl('index', panel: 'app') : EditProfile::settingsUrl('devices'),
             'budget_warn', 'budget_reached' => Usage::canAccess() ? Usage::getUrl(panel: 'app') : $plan,
             // Since STO-B: Settings › Storage, where space is freed or more is bought.

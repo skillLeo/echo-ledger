@@ -4,7 +4,7 @@
     "email_verified": true,
     "two_factor": false,
     "google": false,
-    "created_at": "2026-11-24T13:15:51+00:00",
+    "created_at": "2026-12-14T10:20:53+00:00",
     "workspace": {
         "id": 1,
         "name": "Personal",
@@ -27,5 +27,51 @@
     "pending_email": null,
     "pending_email_expires_at": null,
     "passkeys_available": true,
-    "language": "en"
+    "language": "en",
+    "retention": {
+        "days": null,
+        "scope": "audio",
+        "effective_days": 30,
+        "default_days": 30,
+        "max_days": 30,
+        "never_allowed": false,
+        "options": [
+            {
+                "days": 7,
+                "available": true,
+                "lowest_plan": null
+            },
+            {
+                "days": 14,
+                "available": true,
+                "lowest_plan": null
+            },
+            {
+                "days": 30,
+                "available": true,
+                "lowest_plan": null
+            },
+            {
+                "days": 60,
+                "available": false,
+                "lowest_plan": null
+            },
+            {
+                "days": 90,
+                "available": false,
+                "lowest_plan": null
+            },
+            {
+                "days": 0,
+                "available": false,
+                "lowest_plan": null
+            }
+        ],
+        "custom": {
+            "min": 1,
+            "max": 30
+        },
+        "trash_days": 7,
+        "trash_hours": 168
+    }
 }

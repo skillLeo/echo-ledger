@@ -79,10 +79,12 @@ object SettingsTransfer {
         "deletePhoneAppCopy",
         // The small after-call bar needs this phone's overlay permission (v2.1).
         "afterCallBar",
-        // How often this phone opened the app and showed the Record hint (v2.1).
+        // How often this phone opened the app and showed the Record hint and the avatar's tip (v2.1).
         "appOpens",
         "recordHintShows",
         "recordHintDone",
+        "avatarTipShows",
+        "avatarTipDone",
         // The Record tile was offered after this phone's first recording, or added to its Quick Settings (v2.1).
         "recordedOnce",
         "recordTileAnswered",

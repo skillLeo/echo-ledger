@@ -203,6 +203,34 @@ describe("the small after-call card", () => {
   });
 });
 
+describe("beside the pill, in the pill's look (the stylesheet says so)", () => {
+  const css = readFileSync(join(__dirname, "../styles/v2.css"), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+
+  it("the small and the grouped card are the pill's dark surface, words and edge, in both themes", () => {
+    const card = rule(".el-mini-stack :is(.el-mini, .el-aftercall)");
+    for (const role of ["surface", "text", "border"]) expect(card).toContain(`var(--el-role-hud-${role})`);
+    expect(card).toContain("var(--el-component-pill-shadow)");
+    expect(card, "a solid surface: the card's window has no material under it").not.toContain("hud-veil");
+  });
+
+  it("its quiet words, errors, line and buttons take the HUD's roles, never the page's", () => {
+    expect(rule(".el-mini-stack :is(.el-mini__status, .el-secondary)")).toContain("var(--el-role-hud-text-secondary)");
+    expect(rule(".el-mini-stack :is(.el-mini__error, .el-field__error)")).toContain("var(--el-role-hud-danger)");
+    expect(rule(".el-mini-stack .el-mini__line")).toContain("var(--el-role-hud-separator)");
+    expect(rule(".el-mini-stack .el-mini__line > span")).toContain("var(--el-role-hud-accent)");
+    expect(rule(".el-mini-stack .el-mini--held .el-mini__line > span")).toContain("var(--el-role-hud-text-secondary)");
+    expect(rule(".el-mini-stack .el-button--quiet")).toContain("var(--el-role-hud-text)");
+    expect(rule(".el-mini-stack .el-button--quiet:hover:not(:disabled)")).toContain("var(--el-role-hud-hover)");
+    const transcribe = rule(".el-mini-stack .el-button--primary");
+    expect(transcribe, "the accent with the surface's colour in it (5.6:1)").toContain("background: var(--el-role-hud-accent); color: var(--el-role-hud-surface)");
+    expect(rule(".el-mini-stack :focus-visible")).toContain("var(--el-role-hud-accent)");
+  });
+});
+
 describe("the whole small card in its window", () => {
   beforeEach(setup);
   afterEach(() => {

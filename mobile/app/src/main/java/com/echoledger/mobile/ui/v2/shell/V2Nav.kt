@@ -241,13 +241,14 @@ fun V2RecordSheetBody(state: RecordSheetState, actions: RecordSheetActions, onDi
 
 /**
  * The person (their initials, their name for "Account, <name>", and their picture while they have one) and what their
- * avatar opens, the account sheet, for every main screen's top bar.
+ * avatar opens, the account sheet, for every main screen's top bar; [tip]: the avatar's first-run tip while it shows.
  */
 class AccountEntry(
     val initials: String,
     val name: String? = null,
     val avatarUrl: String? = null,
     val avatarVersion: Long? = null,
+    val tip: AvatarTipUi? = null,
     val onOpen: () -> Unit
 )
 
@@ -298,6 +299,8 @@ fun AccountAvatarButton(
         } else {
             PersonAvatar(initials, Modifier.testTag(ACCOUNT_AVATAR_TAG).size(HEADER_AVATAR))
         }
+        // The avatar's first-run tip (UX-19), under it, on whichever main screen shows it.
+        LocalAccountEntry.current?.tip?.let { AvatarTipBubble(it) }
     }
 }
 

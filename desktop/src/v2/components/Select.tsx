@@ -3,8 +3,12 @@ import { Icon } from "./Button";
 import { CheckIcon, ChevronDownIcon } from "./icons";
 import { Layer, placeMenu, regionOf, type MenuPlace } from "./Menu";
 
-/** `dir` for labels with no letters ("1.5×"), which otherwise follow the page's direction. */
-export type SelectOption = { value: string; label: string; dir?: "ltr" | "rtl" };
+/**
+ * `dir` for labels with no letters ("1.5×"), which otherwise follow the page's direction. `end`: what the option shows at
+ * its end (a plan's tag, "Not available"), its words in `name` (the option's accessible name, else its label).
+ * `disabled`: shown, never picked.
+ */
+export type SelectOption = { value: string; label: string; dir?: "ltr" | "rtl"; end?: ReactNode; name?: string; disabled?: boolean };
 
 export type SelectProps = {
   /** The visible label above the control, or, with `hideLabel`, only its accessible name. */
@@ -15,6 +19,8 @@ export type SelectProps = {
   onChange: (value: string) => void;
   disabled?: boolean;
   className?: string;
+  /** What the closed control says, when not the chosen option's label ("30 days" for "Plan default (30 days)"). */
+  shown?: string;
 };
 
 /**
@@ -24,7 +30,7 @@ export type SelectProps = {
  * inside a dialog, whose body scrolls and clips, it was cut off), placed from the control as a button's menu is: under
  * it, or over it when there is more room above, at least as wide as the control, inside the window.
  */
-export function Select({ label, hideLabel, options, value, onChange, disabled, className }: SelectProps) {
+export function Select({ label, hideLabel, options, value, onChange, disabled, className, shown }: SelectProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const selected = Math.max(0, options.findIndex((o) => o.value === value));
@@ -81,6 +87,7 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
   };
   const pick = (index: number) => {
     const option = options[index];
+    if (option?.disabled) return;
     if (option && option.value !== value) onChange(option.value);
     setOpen(false);
     control.current?.focus();
@@ -103,7 +110,7 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
       case "Enter":
       case " ": e.preventDefault(); pick(active); break;
       case "Escape": e.preventDefault(); e.stopPropagation(); setOpen(false); break;
-      case "Tab": pick(active); break;
+      case "Tab": if (options[active]?.disabled) setOpen(false); else pick(active); break;
       default:
         if (e.key.length === 1) {
           const from = (i: number) => (active + 1 + i) % options.length;
@@ -122,7 +129,7 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
         aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label ${id}-value`}
         aria-activedescendant={open ? `${id}-opt-${active}` : undefined}
         onClick={() => (open ? setOpen(false) : show())} onKeyDown={keyDown}>
-        <span className="el-select__value" id={`${id}-value`} dir={options[selected]?.dir ?? "auto"}>{options[selected]?.label}</span>
+        <span className="el-select__value" id={`${id}-value`} dir={shown === undefined ? options[selected]?.dir ?? "auto" : "auto"}>{shown ?? options[selected]?.label}</span>
         <Icon icon={ChevronDownIcon} />
       </button>
       {open && (
@@ -131,10 +138,10 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
           data-up={place?.up || undefined} style={placed(place)}>
           {options.map((o, i) => (
             <li key={o.value} id={`${id}-opt-${i}`} role="option" className="el-menu__option" aria-selected={i === selected}
-              data-active={i === active || undefined} dir={o.dir ?? "auto"}
+              aria-disabled={o.disabled || undefined} aria-label={o.name} data-active={i === active || undefined} dir={o.dir ?? "auto"}
               onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(i)}>
               <span className="el-menu__check">{i === selected && <Icon icon={CheckIcon} />}</span>
-              {o.label}
+              {o.end === undefined ? o.label : <><span className="el-menu__label">{o.label}</span>{o.end}</>}
             </li>
           ))}
         </ul>

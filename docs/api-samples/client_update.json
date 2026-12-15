@@ -1,11 +1,12 @@
 {
     "data": {
-        "id": "01m7xxs43sj0qacdjc1s7sq92p",
+        "id": "01m9t13nk9gc311dmvc2zkvhm3",
         "name": "Sample project, renamed",
         "color": "#8b5cf6",
         "avatar": null,
         "pinned": false,
         "retention_days": null,
+        "keep_forever": false,
         "language": null,
         "ai_notes": true,
         "screens": true,
@@ -13,7 +14,7 @@
         "keyterm_count": 0,
         "session_count": 0,
         "archived_at": null,
-        "updated_at": "2026-11-21T02:08:18+00:00",
+        "updated_at": "2026-12-14T10:20:55+00:00",
         "parent_id": null,
         "path": [],
         "children_count": 0,

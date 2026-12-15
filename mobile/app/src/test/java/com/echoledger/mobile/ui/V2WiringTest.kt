@@ -49,7 +49,7 @@ class V2WiringTest : AppTest() {
     }
 
     @Test
-    fun `a config without the new fields means no flags, not classic, and 48 hours in Trash`() {
+    fun `a config without the new fields means no flags, not classic, and the server's default 7 days in Trash`() {
         val config = parse()
         assertTrue(config.uiFlags.isEmpty())
         assertFalse(config.uiClassic)
@@ -59,7 +59,7 @@ class V2WiringTest : AppTest() {
         await { vm.refresh().join() }
         assertTrue(settings().uiFlags.isEmpty())
         assertFalse(settings().uiClassic)
-        assertEquals(48, settings().trashKeepHours)
+        assertEquals(168, settings().trashKeepHours)
     }
 
     @Test
@@ -85,7 +85,7 @@ class V2WiringTest : AppTest() {
         ).forEach { extra ->
             val read = parse(extra)
             assertEquals(extra, 30, read.retentionDays)
-            assertEquals(extra, 48, read.trash?.keepHours ?: 48)
+            assertEquals(extra, 168, read.trash?.keepHours ?: 168)
             assertTrue(extra, read.uiFlags.isEmpty())
         }
         assertEquals(36, parse(""""trash": {"keep_hours": 36}""").trash?.keepHours)

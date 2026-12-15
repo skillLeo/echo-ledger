@@ -426,7 +426,13 @@ fun SessionScreen(
         )
         if (confirmDelete) {
             ConfirmDialog(
-                text = "Delete this recording on every device? You can restore it from Recently deleted for 48 hours.",
+                text = androidx.compose.ui.res.stringResource(
+                    com.echoledger.mobile.R.string.trash_delete_confirm,
+                    com.echoledger.mobile.ui.v2.library.keepWords(
+                        androidx.compose.ui.platform.LocalContext.current.resources,
+                        appSettings.trashKeepHours
+                    )
+                ),
                 confirmLabel = "Delete",
                 onConfirm = {
                     confirmDelete = false

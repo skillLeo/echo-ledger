@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LibraryScope } from "./scope";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -115,12 +116,12 @@ describe("the Library's rules", () => {
 });
 
 describe("Trash's length", () => {
-  it("is the server's: erase_at less deleted_at, else 48 hours, in the classic Library's words", () => {
-    expect(BIN_HOURS).toBe(48);
-    expect(binHours([])).toBe(48);
+  it("is the server's: erase_at less deleted_at, else the server's default 168 hours, in the classic Library's words", () => {
+    expect(BIN_HOURS).toBe(168);
+    expect(binHours([])).toBe(168);
     expect(binHours(BIN)).toBe(48);
     expect(binHours([{ deleted_at: at(16, 12), erase_at: at(17, 12) }])).toBe(24);
-    expect(binSentence(48)).toBe("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.");
+    expect(binSentence(48)).toBe("Deleted recordings stay here for 2 days, then their audio and transcripts are erased.");
   });
 });
 
@@ -465,7 +466,7 @@ describe("LibraryV2", () => {
     expect(screen.getByRole("heading", { level: 1, name: /^Trash/ })).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Deleted recordings" });
     expect(within(list).getByText("Sadia Hassan · Zamzam Travels")).toBeInTheDocument();
-    expect(screen.getByText("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.")).toBeInTheDocument();
+    expect(screen.getByText("Deleted recordings stay here for 2 days, then their audio and transcripts are erased.")).toBeInTheDocument();
     expect(within(list).getByText(/Deleted 16 Nov · erased in 21 hours/)).toBeInTheDocument();
     fireEvent.click(within(list).getByRole("button", { name: 'Delete "Sadia Hassan · Zamzam Travels" forever' }));
     const dialog = screen.getByRole("alertdialog", { name: "Delete forever?" });
@@ -473,7 +474,8 @@ describe("LibraryV2", () => {
     await act(flushAsync);
     expect(callsOf("bin_erase")).toEqual([{ id: "old" }]);
     const empty = screen.getByRole("region", { name: "Trash is empty" });
-    expect(empty).toHaveTextContent("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.");
+    // Nothing left to read the length from, and no answer from the core: the server's default.
+    expect(empty).toHaveTextContent("Deleted recordings stay here for 7 days, then their audio and transcripts are erased.");
     expect(document.body).not.toHaveTextContent(/30 days/);
     // All, from the sidebar, goes back to the recordings.
     await go({ kind: "view", view: "all" });
@@ -570,5 +572,53 @@ describe("LibraryV2", () => {
     await act(flushAsync);
     expect(callsOf("session_restore")).toEqual([{ id: "old" }]);
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent('"Sadia Hassan · Zamzam Travels" restored');
+  });
+
+  // The server spares a restored recording from automatic deletion for 7 days only (STO-A): the toast offers Keep forever,
+  // the menus' own call (sessions_bulk keep) for that recording.
+  it.each([
+    ["en", "Restore", "Notifications", "Keep forever", "Kept forever"],
+    ["ur", "واپس لائیں", "اطلاعات", "ہمیشہ رکھیں", "ہمیشہ کے لیے رکھ لی گئی"],
+  ] as const)("a restore from Trash offers Keep forever, in %s", async (lang, restoreLabel, region, label, kept) => {
+    if (lang === "ur") await setLanguage("ur", { root: false });
+    try {
+      respond("session_restore", { data: ITEMS[0] });
+      respond("sessions_bulk", 1);
+      await show();
+      await go({ kind: "trash" });
+      fireEvent.click(screen.getByRole("button", { name: restoreLabel }));
+      await act(flushAsync);
+      expect(callsOf("session_restore")).toEqual([{ id: "old" }]);
+      const toast = screen.getByRole("status", { name: region });
+      fireEvent.click(within(toast).getByRole("button", { name: label }));
+      await act(flushAsync);
+      expect(callsOf("sessions_bulk")).toEqual([{ ids: ["old"], action: "keep", clientId: null, label: null }]);
+      expect(screen.getByRole("status", { name: region })).toHaveTextContent(kept);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("Undo after Delete brings it back and offers Keep forever for it", async () => {
+    respond("session_detail", { playback_url: null });
+    respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
+    respond("delete_session", null);
+    respond("session_restore", { data: ITEMS[0] });
+    respond("sessions_bulk", 1);
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    await act(flushAsync);
+    respond("library_list", ITEMS.slice(1));
+    fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await act(flushAsync);
+    respond("library_list", ITEMS);
+    fireEvent.click(within(screen.getByRole("status", { name: "Notifications" })).getByRole("button", { name: "Undo" }));
+    await act(flushAsync);
+    const toast = screen.getByRole("status", { name: "Notifications" });
+    expect(toast).toHaveTextContent('"Bilal Qureshi · Qureshi Textiles" restored');
+    fireEvent.click(within(toast).getByRole("button", { name: "Keep forever" }));
+    await act(flushAsync);
+    expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal"], action: "keep", clientId: null, label: null }]);
   });
 });
