@@ -70,13 +70,8 @@ object AppUpdates {
     /** In words for the banner and About: "EchoLedger 1.5.1 is ready" and the size. */
     fun headline(release: AndroidReleaseDto): String = "EchoLedger ${release.version} is ready to install"
 
-    fun size(bytes: Long): String = if (bytes >=
-        1_048_576
-    ) {
-        String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
-    } else {
-        "${(bytes / 1024).coerceAtLeast(1)} KB"
-    }
+    /** The update's size, as every size in the apps ([com.echoledger.mobile.core.StorageRules.size]). */
+    fun size(bytes: Long): String = com.echoledger.mobile.core.StorageRules.size(bytes)
 }
 
 /** What the phone remembers about updates, on this phone only (never exported with the settings). */

@@ -186,7 +186,7 @@ final class StorageAlerts
         $language = self::language($user);
         $percent = (float) StorageAccount::percent($used, $total);
         $fill = fn (string $text): string => strtr($text, [
-            '{used}' => Formats::bytes($used), '{total}' => Formats::bytes($total), '{percent}' => (string) (int) floor($percent),
+            '{used}' => Formats::size($used), '{total}' => Formats::size($total), '{percent}' => (string) (int) floor($percent),
         ]);
         $template = $this->settings->template($level, $language);
         $plan = $this->account->plan($user->id);
@@ -206,7 +206,7 @@ final class StorageAlerts
             subjectText: $fill($template['subject']),
             intro: $fill($template['intro']),
             next: $next,
-            usedLine: __(':used of :total used', ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)], $language),
+            usedLine: __(':used of :total used', ['used' => Formats::size($used), 'total' => Formats::size($total)], $language),
             percent: $percent,
             freeUpUrl: self::freeUpUrl(),
             moreUrl: EditProfile::settingsUrl('plan'),
@@ -258,7 +258,7 @@ final class StorageAlerts
      */
     public static function pushWords(string $level, int $used, int $total, int $percent): array
     {
-        $sizes = ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)];
+        $sizes = ['used' => Formats::size($used), 'total' => Formats::size($total)];
 
         return match ($level) {
             'notice' => [ActivityFeed::line('You\'ve used :percent% of your storage', ['percent' => $percent]), ActivityFeed::line(':used of :total used. Free up space or get more storage.', $sizes)],

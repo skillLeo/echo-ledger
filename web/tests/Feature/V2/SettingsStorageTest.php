@@ -195,6 +195,14 @@ it('lists the running and upcoming add-ons under Extra storage', function () {
     expect(substr_count($extra, '<bdi>+5 GB</bdi>'))->toBe(2)->and($extra)->toContain('Until ')->toContain('From ')->toContain('Get more storage');
 });
 
+it('in Urdu writes an add-on\'s days in Urdu, as every other date in the Urdu console', function () {
+    storageWorld($this, 10 * STO_GB, STO_GB);
+    UserAddon::query()->create(['user_id' => $this->person->id, 'bytes' => 5 * STO_GB, 'period' => 'month', 'starts_at' => now()->subDay(), 'ends_at' => '2027-01-15 12:00:00']);
+    $extra = (string) preg_replace('~^.*?(data-storage-section="extra".*?</section>).*$~s', '$1', storageHtml($this, '/app/settings/storage', 'ur'));
+
+    expect($extra)->toContain('جنوری')->toContain('2027')->not->toContain('Jan');
+});
+
 it('says when the apps don\'t record at all while storage is full', function () {
     storageWorld($this, 10 * STO_GB, STO_GB, 30, ['full_device_days' => 0]);
     expect(storageHtml($this))->toContain("When storage is full, new calls aren't recorded until there's space.");
@@ -223,13 +231,14 @@ it('frees up space after a preview, with the same service as the apps', function
     expect(CaptureSession::query()->find($old->id)->audio_deleted_at)->not->toBeNull();
 });
 
-it('writes sizes as the apps do: MB below 1 GB, GB from 1 GB, one decimal without a trailing .0, never KB', function (int|float $bytes, string $words) {
+it('writes sizes as the apps do: MB below 1 GB, GB from 1 GB, one decimal without a trailing .0, never KB, at least 0.1 MB', function (int|float $bytes, string $words) {
     expect(Formats::size($bytes))->toBe($words);
 })->with([
     [0, '0 MB'], [512 * St::MB, '512 MB'], [31.5 * St::MB, '31.5 MB'], [140 * St::MB, '140 MB'], [(int) round(1.8 * STO_GB), '1.8 GB'],
     [2 * STO_GB, '2 GB'], [STO_GB, '1 GB'], [10 * STO_GB, '10 GB'], [(int) round(1023.96 * St::MB), '1 GB'],
     [(int) round(1023.9 * St::MB), '1023.9 MB'], [-5, '0 MB'], [1.25 * St::MB, '1.3 MB'], [1.24 * St::MB, '1.2 MB'],
-    [472 * 1024, '0.5 MB'], [1, '0 MB'],
+    // Anything above 0 bytes is at least 0.1 MB (tests/Fixtures/sizes.json, every app the same).
+    [472 * 1024, '0.5 MB'], [1, '0.1 MB'], [30 * 1024, '0.1 MB'],
 ]);
 
 it('uses the apps\' sizes everywhere on the page: the row\'s line, the breakdown and the free-up preview', function () {

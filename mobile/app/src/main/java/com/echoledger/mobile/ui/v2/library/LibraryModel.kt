@@ -177,10 +177,4 @@ object LibraryModel {
             )
         }
     }
-
-    /** "1.2 GB", "340 MB": the storage meter in Latin digits. */
-    fun size(bytes: Long): String {
-        val mb = bytes / 1_000_000.0
-        return if (mb >= 1000) String.format(Locale.ROOT, "%.1f GB", mb / 1000) else String.format(Locale.ROOT, "%.0f MB", mb)
-    }
 }

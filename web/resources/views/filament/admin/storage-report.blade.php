@@ -1,7 +1,7 @@
 {{-- Admin panel → Storage (STO-B): people above each level and the server disk; sizes only. --}}
 @php
     $kpi = 'display:flex;flex-direction:column;gap:.25rem;padding:1rem;border:1px solid var(--gray-200);border-radius:.75rem';
-    $fmt = fn (?int $b): string => $b === null ? '—' : \App\Support\Formats::bytes($b);
+    $fmt = fn (?int $b): string => $b === null ? '—' : \App\Support\Formats::size($b);
     $hot = $disk['percent'] !== null && $disk['percent'] >= $alertAt;
 @endphp
 <div style="display:flex;flex-direction:column;gap:1rem" data-storage-report>

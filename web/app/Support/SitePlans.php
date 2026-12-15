@@ -7,7 +7,6 @@ namespace App\Support;
 use App\Filament\Support\UpgradeFlow;
 use App\Models\Plan;
 use App\Services\Entitlements\Features;
-use Illuminate\Support\Number;
 
 /**
  * The website's Pricing (v2.0): each plan on offer as the console's plan comparison words it, its name and price, what
@@ -80,7 +79,7 @@ final class SitePlans
 
         return array_values(array_filter([
             $minutes === null ? 'Transcription minutes: no limit' : ($minutes > 0 ? number_format((int) $minutes).' transcription minutes a month' : null),
-            $storage === null ? 'Storage: no limit' : Number::fileSize((int) $storage).' of storage',
+            $storage === null ? 'Storage: no limit' : Formats::size((int) $storage).' of storage',
             $devices === null ? 'Devices: no limit' : number_format((int) $devices).' '.((int) $devices === 1 ? 'device' : 'devices'),
             $days === null ? 'Recordings kept for good' : 'Recordings kept '.number_format((int) $days).' days',
         ]));

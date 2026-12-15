@@ -180,6 +180,30 @@ class SettingsStorageRowTest : ScreenTest() {
     }
 
     @Test
+    fun `in Urdu the add-ons' days are in Urdu, as every other date on the Urdu screens`() {
+        val running = StorageAddonDto(7, "+5 GB", 5 * gb, "month", "2026-12-15T10:00:00+00:00", "2027-01-15T10:00:00+00:00")
+        val upcoming = running.copy(id = 8, startsAt = "2027-01-15T10:00:00+00:00", endsAt = "2027-02-15T10:00:00+00:00")
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) {
+                StoragePage(
+                    load = { StorageDto(recordingsBytes = 900 * mb, recordingsCount = 12, retentionDays = 30) },
+                    planStorage = null,
+                    keepHours = 48,
+                    highlight = null,
+                    onBack = {},
+                    storage = info("ok").copy(addonBytes = 5 * gb, addons = listOf(running)),
+                    loadAddons = { StorageAddonsDto(allowed = true, active = listOf(running), upcoming = listOf(upcoming)) }
+                )
+            }
+        }
+        val until = ur.getString(R.string.sto_addon_until, "15 جنوری 2027")
+        val starts = ur.getString(R.string.sto_addon_starts, "15 جنوری 2027")
+        pumpUntil("the add-ons") { compose.onAllNodesWithText(starts).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(until).assertExists()
+        assertTrue(compose.onAllNodesWithText("Jan", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun `one size unit on every screen, counted in 1024s, so the card and the row both say 1_2 GB`() {
         // Plan & usage's storage meter: "286.1 MB of 5 GB", as the storage line counts.
         assertEquals("286.1 MB of 5 GB", planLimitWords(en, "storage_bytes", 300_000_000, 5 * gb))

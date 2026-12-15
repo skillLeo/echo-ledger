@@ -42,7 +42,7 @@ import org.junit.Test
  * the file's size in Details, and the scrubber's tap and drag (left to right in every language, as media never mirrors).
  */
 class V2RecordingPageParityTest : ScreenTest() {
-    private fun pair(audio: Boolean = false) {
+    private fun pair(audio: Boolean = false, sizeBytes: Long = 10485760) {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         val many = (0 until 40).joinToString(",") { i ->
@@ -52,7 +52,14 @@ class V2RecordingPageParityTest : ScreenTest() {
         server.on(
             "GET",
             "/api/sessions/${ServerFixtures.SESSION_ID}",
-            FakeServer.json(200, if (audio) ServerFixtures.sessionDetail() else ServerFixtures.sessionDetail(playbackUrl = null))
+            FakeServer.json(
+                200,
+                if (audio) {
+                    ServerFixtures.sessionDetail(sizeBytes = sizeBytes)
+                } else {
+                    ServerFixtures.sessionDetail(playbackUrl = null, sizeBytes = sizeBytes)
+                }
+            )
         )
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
     }
@@ -70,8 +77,8 @@ class V2RecordingPageParityTest : ScreenTest() {
         updatedAt = "2026-10-20T10:05:00+00:00"
     )
 
-    private fun open(audio: Boolean = false) {
-        pair(audio)
+    private fun open(audio: Boolean = false, sizeBytes: Long = 10485760) {
+        pair(audio, sizeBytes)
         show {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 val toasts = rememberEchoToastState()
@@ -105,13 +112,14 @@ class V2RecordingPageParityTest : ScreenTest() {
 
     @Test
     fun detailsSayHowBigTheFileIs() {
-        open()
+        // 120,000,000 bytes: 114.4 MB as Storage counts (1 MB = 1024 × 1024 bytes), not "120 MB" in thousands.
+        open(sizeBytes = 120_000_000)
         val tab = compose.onAllNodes(hasText("Details") and hasClickAction()).onFirst()
         runCatching { tab.performScrollTo() }
         tab.performClick()
         pumpUntil("the size") { compose.onAllNodesWithText("File size").fetchSemanticsNodes().isNotEmpty() }
-        // sessionDetail's primary file is 10,485,760 bytes.
-        compose.onAllNodesWithText("10 MB").onFirst().assertExists()
+        compose.onAllNodesWithText("114.4 MB").onFirst().assertExists()
+        assertTrue(compose.onAllNodesWithText("120 MB").fetchSemanticsNodes().isEmpty())
     }
 
     private fun scrubber(language: EchoLanguage, mini: Boolean = false, onSeek: (Long) -> Unit) = show {

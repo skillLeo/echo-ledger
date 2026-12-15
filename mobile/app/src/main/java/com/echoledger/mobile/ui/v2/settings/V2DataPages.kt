@@ -105,7 +105,11 @@ fun YourDataPage(
     SettingsPageFrame(stringResource(R.string.v2_data_title), onBack, modifier, id = "account.data") {
         account?.deletesAt?.let {
             EchoBanner(
-                stringResource(R.string.v2_data_deletes_on, com.echoledger.mobile.core.PlanFormat.dateWithYear(it) ?: it.take(10)),
+                stringResource(
+                    R.string.v2_data_deletes_on,
+                    com.echoledger.mobile.core.PlanFormat.dateWithYear(it, locale = com.echoledger.mobile.ui.v2.theme.screenLocale())
+                        ?: it.take(10)
+                ),
                 EchoBannerKind.Warning,
                 pad
             )

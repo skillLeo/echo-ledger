@@ -96,9 +96,6 @@ object ImportCopy {
 
     fun action(count: Int): String = if (count == 1) "Import" else "Import all $count"
 
-    /** 734 KB, 12.4 MB. */
-    fun size(bytes: Long): String = when {
-        bytes >= 1_000_000 -> String.format(Locale.ENGLISH, "%.1f MB", bytes / 1_000_000.0)
-        else -> "${maxOf(1, bytes / 1_000)} KB"
-    }
+    /** "0.7 MB", "11.8 MB": as every size in the apps ([com.echoledger.mobile.core.StorageRules.size]). */
+    fun size(bytes: Long): String = com.echoledger.mobile.core.StorageRules.size(bytes)
 }

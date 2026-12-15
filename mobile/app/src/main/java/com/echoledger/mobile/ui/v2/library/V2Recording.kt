@@ -1196,7 +1196,9 @@ private fun DetailRows(item: LibraryItem, row: V2Row, text: V2Text, head: Record
         item.languageChip?.let { EchoSettingRow(text.detailLanguage, value = it) }
         row.time.takeIf { it.isNotBlank() }?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_created), value = it) }
         item.client?.name?.let { EchoSettingRow(text.detailProject, value = it) }
-        head.fileBytes?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_size), value = LibraryModel.size(it)) }
+        head.fileBytes?.let {
+            EchoSettingRow(stringResource(R.string.v2_rec_detail_size), value = com.echoledger.mobile.core.StorageRules.size(it))
+        }
         if (item.labels.isNotEmpty()) EchoSettingRow(stringResource(R.string.v2_rec_detail_labels), value = item.labels.joinToString(", "))
         EchoSettingRow(
             stringResource(R.string.v2_rec_detail_kept),

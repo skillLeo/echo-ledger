@@ -63,6 +63,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -124,7 +125,10 @@ fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: B
 
         "in_review" -> {
             val at = r.payment?.paidAt
-            val whenText = listOfNotNull(PlanFormat.shortDate(at), PlanFormat.time(at, is24)).joinToString(" ")
+            val whenText = listOfNotNull(
+                PlanFormat.shortDate(at, locale = res.configuration.locales[0]),
+                PlanFormat.time(at, is24)
+            ).joinToString(" ")
             RequestWords(
                 res.getString(R.string.v2_pl_rq_checking),
                 res.getString(R.string.v2_pl_rq_in_review),
@@ -165,7 +169,9 @@ fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: B
                 EchoStatusKind.Success,
                 join(
                     res.getString(R.string.v2_pl_rq_thanks),
-                    PlanFormat.longDate(r.approvedUntil)?.let { res.getString(R.string.v2_pl_rq_on_until, planName, it) }
+                    PlanFormat.longDate(r.approvedUntil, locale = res.configuration.locales[0])?.let {
+                        res.getString(R.string.v2_pl_rq_on_until, planName, it)
+                    }
                 ).joinToString(" ")
             )
         }
@@ -267,7 +273,7 @@ private fun CurrentPlan(
 ) {
     val c = EchoV2.colors
     val paid = !plan.isFree
-    val until = PlanFormat.dateWithYear(plan.expiresAt)
+    val until = PlanFormat.dateWithYear(plan.expiresAt, locale = screenLocale())
     val left = PlanFormat.daysUntil(plan.expiresAt)
     EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)) {
         Text(stringResource(R.string.v2_pl_plan, plan.displayName), style = EchoV2.type.titleS, color = c.textPrimary)
@@ -317,7 +323,9 @@ private fun CurrentPlan(
             }
         }
     }
-    if (paid && until != null) PlanFormat.longDate(plan.expiresAt)?.let { Note(stringResource(R.string.v2_pl_stops_on, it)) }
+    if (paid && until != null) {
+        PlanFormat.longDate(plan.expiresAt, locale = screenLocale())?.let { Note(stringResource(R.string.v2_pl_stops_on, it)) }
+    }
 }
 
 @Composable
@@ -369,7 +377,7 @@ private fun RequestCard(plan: PlanState, r: UpgradeRequestDto, onStep: (FlowStep
 private fun ThisMonth(res: Resources, plan: PlanState, onOpenKey: () -> Unit, elsewhere: Set<String>) {
     val minutesAbove = "monthly_minutes" in elsewhere
     val minutes = plan.limits["monthly_minutes"]?.takeIf { !minutesAbove }
-    val reset = PlanFormat.shortDate(minutes?.resetsAt) ?: PlanFormat.nextReset()
+    val reset = PlanFormat.shortDate(minutes?.resetsAt, locale = screenLocale()) ?: PlanFormat.nextReset(locale = screenLocale())
     val hasMinutes = (minutes?.limit ?: 0) > 0
     val storage = plan.limits["storage_bytes"]
     val devices = plan.limits["devices"]?.takeIf { "devices" !in elsewhere }

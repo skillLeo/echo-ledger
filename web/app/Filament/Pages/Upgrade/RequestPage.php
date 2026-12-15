@@ -74,7 +74,7 @@ abstract class RequestPage extends Page
                 'pdf' => $pdf,
                 'thumb' => $pdf ? null : route('account.payment-proofs', ['proof' => $proof['id'], 'variant' => 'thumb']),
                 'full' => route('account.payment-proofs', ['proof' => $proof['id'], 'variant' => 'full']),
-                'size' => Formats::bytes((int) ($proof['bytes'] ?? 0)),
+                'size' => Formats::size((int) ($proof['bytes'] ?? 0)),
                 'sent' => ($proof['locked'] ?? false) === true,
             ];
         }

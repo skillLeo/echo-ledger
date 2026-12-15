@@ -68,13 +68,13 @@ final class StorageAddons
     /** "+5 GB storage" (English, for staff, emails' subjects in English and the audit log). */
     public static function label(int $bytes): string
     {
-        return '+'.Formats::bytes($bytes).' storage';
+        return '+'.Formats::size($bytes).' storage';
     }
 
     /** "+5 GB". */
     public static function size(int $bytes): string
     {
-        return '+'.Formats::bytes($bytes);
+        return '+'.Formats::size($bytes);
     }
 
     /** Whether the person's plan takes add-ons (the biggest plan among their workspaces, as their storage is). */

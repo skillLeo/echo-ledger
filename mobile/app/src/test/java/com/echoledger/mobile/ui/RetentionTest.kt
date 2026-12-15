@@ -26,9 +26,10 @@ import org.junit.Test
 class RetentionTest : ScreenTest() {
     @Test
     fun `sizes and erase times read plainly`() {
-        assertEquals("512 B", fileSize(512))
-        assertEquals("1.5 KB", fileSize(1536))
-        assertEquals("3.0 GB", fileSize(3L * 1024 * 1024 * 1024))
+        // As every size in the apps (StorageRules.size): never B or KB, at least 0.1 MB.
+        assertEquals("0.1 MB", fileSize(512))
+        assertEquals("0.1 MB", fileSize(1536))
+        assertEquals("3 GB", fileSize(3L * 1024 * 1024 * 1024))
         val now = Instant.parse("2026-10-28T10:00:00Z")
         assertEquals("erased in 5 hours", eraseIn("2026-10-28T15:30:00+00:00", now))
         assertEquals("erased in 1 hour", eraseIn("2026-10-28T11:10:00+00:00", now))

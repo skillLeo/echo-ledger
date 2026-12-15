@@ -318,25 +318,26 @@ export function processName(name: string): string {
   return PROCESS_NAMES[base.toLowerCase()] ?? base;
 }
 
+/** `n` with one decimal, rounded half up, without a trailing ".0" ("1.8", "2", "31.5"). */
+function oneDecimal(n: number): string {
+  const tenths = Math.floor(n * 10 + 0.5 + 1e-9);
+  return tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1);
+}
+
 /**
- * One size formatter (v1.7): "640 KB" and "120 MB" without decimals, "1 GB", "1.4 GB" and "20 GB" with one decimal
- * from a gigabyte up, the ".0" dropped.
+ * Every size the desktop shows, as the phone, the console and the server write it (web/tests/Fixtures/sizes.json):
+ * "0.6 MB", "31.5 MB", "1.8 GB", "2 GB". 1024-based (1 GB = 1024 MB = 1024³ bytes, as storage is counted): MB under
+ * 1 GB, else GB, one decimal rounded half up without a trailing .0; anything above 0 bytes is at least 0.1 MB. Units
+ * stay Latin in every language.
  */
 export function fileSize(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = Math.max(0, bytes);
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  // 1023.6 KB rounds to the next unit, never "1024 KB".
-  if (unit > 0 && unit < 3 && Math.round(value) >= 1024) {
-    value /= 1024;
-    unit++;
-  }
-  const text = unit < 3 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, "");
-  return `${text} ${units[unit]}`;
+  const MB = 1024 * 1024;
+  const GB = 1024 * MB;
+  const b = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
+  const mb = Math.floor((b / MB) * 10 + 0.5 + 1e-9) / 10;
+  if (b > 0 && mb === 0) return "0.1 MB";
+  if (b < GB && mb < 1024) return `${oneDecimal(b / MB)} MB`;
+  return `${oneDecimal(b / GB)} GB`;
 }
 
 /** Money as the apps write it: "Rs 2,999" (whole rupees, grouped). */

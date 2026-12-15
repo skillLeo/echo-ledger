@@ -45,5 +45,5 @@ it('shows them on Server usage', function () {
     Filament::setCurrentPanel('admin');
     $this->actingAs(Fx::superAdmin(), 'web');
 
-    Livewire::test(ServerUsage::class)->assertSee('Screen moments')->assertSee('2.0 screens')->assertSee('97.7 KB');
+    Livewire::test(ServerUsage::class)->assertSee('Screen moments')->assertSee('2.0 screens')->assertSee('0.1 MB');
 });

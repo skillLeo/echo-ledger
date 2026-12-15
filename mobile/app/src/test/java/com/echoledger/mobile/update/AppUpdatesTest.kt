@@ -81,7 +81,7 @@ class AppUpdatesTest {
         assertEquals(42, AppUpdates.percent(42, 100))
         assertEquals(100, AppUpdates.percent(150, 100))
         assertEquals("39.3 MB", AppUpdates.size(41_234_567))
-        assertEquals("512 KB", AppUpdates.size(524_288))
+        assertEquals("0.5 MB", AppUpdates.size(524_288))
         assertEquals("EchoLedger 1.5.1 is ready to install", AppUpdates.headline(release))
     }
 

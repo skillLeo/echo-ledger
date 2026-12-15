@@ -94,7 +94,7 @@ class StorageAddonsPage extends Page implements HasTable
             ->defaultSort(fn (Builder $query): Builder => $query->orderBy('sort_order')->orderBy('bytes')->orderBy('id'))
             ->columns([
                 TextColumn::make('name')->weight('bold')->searchable(),
-                TextColumn::make('bytes')->label('Storage')->formatStateUsing(fn (int $state): string => Formats::bytes($state)),
+                TextColumn::make('bytes')->label('Storage')->formatStateUsing(fn (int $state): string => Formats::size($state)),
                 TextColumn::make('price')->label('A month')->state(fn (StorageAddon $p): string => StorageAddon::money($p->price, $p->currency)),
                 TextColumn::make('yearly_price')->label('A year')->placeholder('—')
                     ->state(fn (StorageAddon $p): ?string => $p->yearly_price !== null ? StorageAddon::money($p->yearly_price, $p->currency) : null),

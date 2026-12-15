@@ -11,6 +11,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\ConsoleUploads;
 use App\Services\Data\CompleteOutcome;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\Formats;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,7 +44,7 @@ final class ConsoleUploadController extends Controller
             'language' => ['nullable', 'string', 'max:16'],
         ], [
             'size.min' => 'This file is empty.',
-            'size.max' => 'This file is larger than the '.self::gigabytes($max).' limit.',
+            'size.max' => 'This file is larger than the '.Formats::size($max).' limit.',
         ]);
 
         return $this->answer(function () use ($request, $data): JsonResponse {
@@ -149,10 +150,5 @@ final class ConsoleUploadController extends Controller
         abort_if($id === null || $id === CurrentWorkspace::NONE, 403);
 
         return $id;
-    }
-
-    private static function gigabytes(int $bytes): string
-    {
-        return rtrim(rtrim(number_format($bytes / 1024 ** 3, 1), '0'), '.').' GB';
     }
 }

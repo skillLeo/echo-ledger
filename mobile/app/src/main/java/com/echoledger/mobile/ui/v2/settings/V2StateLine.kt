@@ -11,6 +11,7 @@ import com.echoledger.mobile.ui.manualPayments
 import com.echoledger.mobile.ui.nameOf
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 
 private const val ENDS_SOON = 7L
 
@@ -32,7 +33,7 @@ fun stateLine(settings: AppSettings, deletesAt: String?, canPay: Boolean = manua
     return when {
         deletesAt != null -> StateLineWords(
             EchoIcons.Error,
-            stringResource(R.string.v2_st_deletes, PlanFormat.shortDate(deletesAt) ?: deletesAt.take(10)),
+            stringResource(R.string.v2_st_deletes, PlanFormat.shortDate(deletesAt, locale = screenLocale()) ?: deletesAt.take(10)),
             StateLineOpens.Plan,
             warning = true
         )
@@ -58,7 +59,7 @@ fun stateLine(settings: AppSettings, deletesAt: String?, canPay: Boolean = manua
 
         !plan.isFree && ends != null && ends in 0..ENDS_SOON -> StateLineWords(
             EchoIcons.Bell,
-            stringResource(R.string.v2_st_ends, plan.displayName, PlanFormat.shortDate(plan.expiresAt).orEmpty()),
+            stringResource(R.string.v2_st_ends, plan.displayName, PlanFormat.shortDate(plan.expiresAt, locale = screenLocale()).orEmpty()),
             StateLineOpens.Plan,
             warning = true
         )

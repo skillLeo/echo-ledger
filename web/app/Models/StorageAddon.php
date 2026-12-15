@@ -79,7 +79,7 @@ class StorageAddon extends Model
     /** "+5 GB". */
     public function size(): string
     {
-        return '+'.Formats::bytes($this->bytes);
+        return '+'.Formats::size($this->bytes);
     }
 
     /** @return array<string, string> */

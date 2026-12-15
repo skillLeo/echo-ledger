@@ -62,8 +62,9 @@ class EntitlementsTest {
         assertEquals("30 days", PlanFormat.limit("retention_days", null, 30))
         assertEquals("1 year", PlanFormat.limit("retention_days", null, 365))
         assertEquals("No limit", PlanFormat.limit("seats", 3, null))
-        assertEquals("1.4 GB", PlanFormat.fileSize((14L shl 30) / 10))
-        assertEquals("640 KB", PlanFormat.fileSize(640L * 1024))
+        // Sizes as every app writes them (StorageRules.size, web/tests/Fixtures/sizes.json).
+        assertEquals("1.4 GB of 2 GB", PlanFormat.limit("storage_bytes", (14L shl 30) / 10, 2L shl 30))
+        assertEquals("0.6 MB of 1 GB", PlanFormat.limit("storage_bytes", 640L * 1024, 1L shl 30))
     }
 
     @Test

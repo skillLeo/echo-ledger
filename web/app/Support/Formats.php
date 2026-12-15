@@ -21,28 +21,18 @@ final class Formats
         return 'Rs '.number_format($amount);
     }
 
-    /** "640 KB", "120 MB", "1 GB", "1.4 GB": no ".0", no decimals under a gigabyte. */
-    public static function bytes(int|float $bytes): string
-    {
-        $bytes = max(0, (float) $bytes);
-
-        return match (true) {
-            $bytes >= 1024 ** 3 => self::trim(round($bytes / 1024 ** 3, 1)).' GB',
-            $bytes >= 1024 ** 2 => number_format(round($bytes / 1024 ** 2)).' MB',
-            $bytes >= 1024 => number_format(max(1, round($bytes / 1024))).' KB',
-            $bytes > 0 => '1 KB',
-            default => '0 MB',
-        };
-    }
-
     /**
-     * A size as the apps write it (desktop sizeText, phone StorageRules): "0 MB", "0.5 MB", "31.5 MB", "1.8 GB", "2 GB".
-     * MB below 1 GB, GB from 1 GB (1024-based), one decimal rounded half up without a trailing ".0", never KB.
+     * Every size the server and the console write, as the apps do (tests/Fixtures/sizes.json): "0.6 MB", "31.5 MB",
+     * "1.8 GB", "2 GB". MB below 1 GB, GB from 1 GB (1024-based), one decimal rounded half up without a trailing ".0",
+     * never KB; anything above 0 bytes is at least 0.1 MB. In the page, resources/js/size-core.cjs says them the same way.
      */
     public static function size(int|float $bytes): string
     {
         $bytes = is_finite((float) $bytes) ? max(0.0, (float) $bytes) : 0.0;
         $mb = floor($bytes / 1024 ** 2 * 10 + 0.5 + 1e-9) / 10;
+        if ($bytes > 0 && $mb == 0) {
+            return '0.1 MB';
+        }
 
         return $bytes < 1024 ** 3 && $mb < 1024
             ? self::tenths($bytes / 1024 ** 2).' MB'
@@ -113,10 +103,5 @@ final class Formats
         }
 
         return Carbon::parse($at)->setTimezone(app(SettingsRepository::class)->displayTimezone());
-    }
-
-    private static function trim(float $value): string
-    {
-        return rtrim(rtrim(number_format($value, 1), '0'), '.');
     }
 }
