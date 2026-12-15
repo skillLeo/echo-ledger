@@ -2529,6 +2529,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return Attempt(answer, null)
     }
 
+    /** The preview of a plan change (since 2.0.0-ap): ready, not on this server (show the old flow), or failed. */
+    sealed interface PlanPreview {
+        data class Ready(val change: com.echoledger.mobile.data.PlanChangeDto) : PlanPreview
+
+        data object Unsupported : PlanPreview
+
+        data class Failed(val text: String) : PlanPreview
+    }
+
+    /** `GET /api/v1/plan-change?plan=`: what moving to [plan] would do, before the person asks. */
+    suspend fun planChangePreview(plan: String): PlanPreview = try {
+        withContext(Dispatchers.IO) { graph.api()?.planChange(plan) }?.let { PlanPreview.Ready(it) }
+            ?: PlanPreview.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
+    } catch (e: ApiException) {
+        if (e.status == 404 ||
+            e.status == 405
+        ) {
+            PlanPreview.Unsupported
+        } else {
+            PlanPreview.Failed(com.echoledger.mobile.core.Problems.text(e, "That didn't work. Try again."))
+        }
+    } catch (e: Exception) {
+        PlanPreview.Failed("Can't reach the server. Try again.")
+    }
+
+    /**
+     * Asks for [plan] (since 2.0.0-ap, higher or lower): [confirmRetention] once the person ticked that older recordings
+     * will move to Trash. A plan that costs nothing is approved at once: the plan is read again. The plan change's own
+     * refusals (`not_allowed`, `plan_change_waiting`, `needs_confirm`) come back as such, for the screen's own words.
+     */
+    suspend fun askForPlan(
+        plan: String,
+        message: String? = null,
+        promoCode: String? = null,
+        confirmRetention: Boolean = false
+    ): com.echoledger.mobile.core.PlanAsk {
+        val answer = try {
+            withContext(Dispatchers.IO) { graph.api()?.requestUpgrade(plan, message, promoCode, confirmRetention) }
+        } catch (e: ApiException) {
+            if (e.code == "request_pending") {
+                return loadUpgradeRequest()?.let { com.echoledger.mobile.core.PlanAsk.Asked(it) }
+                    ?: com.echoledger.mobile.core.PlanAsk.Failed("That didn't work. Try again.")
+            }
+            return com.echoledger.mobile.core.PlanAsk.of(e) ?: com.echoledger.mobile.core.PlanAsk.Failed(
+                if (e.status ==
+                    429
+                ) {
+                    "You have asked a few times today. Try again tomorrow."
+                } else {
+                    com.echoledger.mobile.core.Problems.text(e, "That didn't work. Try again.")
+                }
+            )
+        } catch (e: Exception) {
+            return com.echoledger.mobile.core.PlanAsk.Failed("Can't reach the server. Try again.")
+        } ?: return com.echoledger.mobile.core.PlanAsk.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
+        storeRequest(answer)
+        if (answer.status == "approved") refresh()
+        return com.echoledger.mobile.core.PlanAsk.Asked(answer)
+    }
+
     /** What a receipt step did (since v1.7): the new state, or the words to show next to the button. */
     data class Attempt<T>(val value: T?, val error: String?)
 

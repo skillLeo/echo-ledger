@@ -24,7 +24,8 @@ class PlanStateChangeTest {
           {"key":"ultra","name":"Ultra","price_pkr":24999,"change":"higher"}
         ]}"""
 
-    private fun state() = PlanState.withEntitlements(PlanState(role = "owner"), ApiJson.decodeFromString(EntitlementsDto.serializer(), entitlements))
+    private fun state() =
+        PlanState.withEntitlements(PlanState(role = "owner"), ApiJson.decodeFromString(EntitlementsDto.serializer(), entitlements))
 
     @Test
     fun `the server's marks decide which plans are higher and which are lower, the nearest lower plan first`() {
@@ -51,7 +52,11 @@ class PlanStateChangeTest {
     fun `an older server sends no marks, so only the plans above show and none below`() {
         val s = PlanState(
             key = "pro",
-            offers = listOf(PlanOfferDto("free", "Free"), PlanOfferDto("pro", "Pro", pricePkr = 2999), PlanOfferDto("ultra", "Ultra", pricePkr = 9999))
+            offers = listOf(
+                PlanOfferDto("free", "Free"),
+                PlanOfferDto("pro", "Pro", pricePkr = 2999),
+                PlanOfferDto("ultra", "Ultra", pricePkr = 9999)
+            )
         )
         assertEquals(listOf("ultra"), s.higherPlans.map { it.key })
         assertTrue(s.lowerPlans.isEmpty())
@@ -62,7 +67,10 @@ class PlanStateChangeTest {
         val s = state()
         assertEquals("Pro", s.next?.name)
         assertEquals("2027-02-01T00:00:00+05:00", s.next?.startsAt)
-        val none = PlanState.withEntitlements(s, ApiJson.decodeFromString(EntitlementsDto.serializer(), """{"plan":{"key":"business","name":"Business"}}"""))
+        val none = PlanState.withEntitlements(
+            s,
+            ApiJson.decodeFromString(EntitlementsDto.serializer(), """{"plan":{"key":"business","name":"Business"}}""")
+        )
         assertNull(none.next)
     }
 }
