@@ -1043,6 +1043,15 @@ button.el-step__head { cursor: pointer; }
    two lines so none is left alone on the second. */
 .el-mini-stack .el-aftercall:lang(ur) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > .el-body-strong { white-space: normal; text-overflow: clip; text-wrap: balance; }
+/* A call's row in Urdu: what was done has the whole first line ("آڈیو محفوظ ہو گئی" whole beside the longer Urdu
+   buttons), the name and the buttons share the second, so each row keeps English's two lines. The name starts with
+   room of its own, so it never joins the first line, and gives way to the buttons with "…". 8 more between two calls
+   keep each one's lines together. */
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row { flex-wrap: wrap; row-gap: 0; }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row + .el-aftercall__done--row { margin-block-start: var(--el-space-8); }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row > .el-aftercall__done-text { display: contents; }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row > .el-aftercall__done-text > .el-body-strong { flex: 0 0 calc(100% + var(--el-space-8) * 2); }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done--row > .el-aftercall__done-text > .el-aftercall__done-name { flex: 1 1 var(--el-space-64); }
 .el-mini__line { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: var(--el-space-2); background: var(--el-role-bg-subtle); }
 .el-mini__line > span {
   display: block; block-size: 100%; background: var(--el-role-accent-default); transform-origin: left center;
