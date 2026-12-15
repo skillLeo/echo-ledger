@@ -45,6 +45,9 @@ use Illuminate\Support\Carbon;
  * @property int|null $addon_bytes the pack's size when it was asked for
  * @property string|null $addon_period `month` or `year`, of a storage request
  * @property string|null $currency the currency of the amount when asked for (since STO-D; null before: PKR)
+ * @property string|null $direction since 2.0.0-ap: `higher` or `lower` than the plan the workspace was on when asked
+ * @property Carbon|null $starts_at since 2.0.0-ap: when the approved plan starts (a lower plan: when the paid one ends)
+ * @property Carbon|null $started_at since 2.0.0-ap: when it was switched on
  * @property-read StorageAddon|null $storageAddon
  * @property-read User $user
  * @property-read Workspace $workspace
@@ -64,6 +67,12 @@ class UpgradeRequest extends Model
     public const KIND_PLAN = 'plan';
 
     public const KIND_STORAGE = 'storage';
+
+    /** Since 2.0.0-ap: a plan request for a plan ranked above the one the workspace was on (or beside it). */
+    public const HIGHER = 'higher';
+
+    /** Since 2.0.0-ap: a plan request for a plan ranked below the one the workspace was on. */
+    public const LOWER = 'lower';
 
     /** Since v1.7, `payment.stage` (computed, never stored; docs/API.md "Payment receipts"). */
     public const STAGE_APPROVED = 'approved';
@@ -85,7 +94,7 @@ class UpgradeRequest extends Model
 
     protected $fillable = ['user_id', 'workspace_id', 'plan', 'message', 'promo_code', 'percent', 'amount_due', 'status', 'reply', 'approved_plan', 'approved_until', 'decided_by', 'decided_at',
         'reference_code', 'amount_due_pkr', 'payment_reference', 'payer_name', 'paid_at', 'proof_requested_at', 'proof_request_note', 'cancelled_at',
-        'kind', 'storage_addon_id', 'addon_bytes', 'addon_period', 'currency'];
+        'kind', 'storage_addon_id', 'addon_bytes', 'addon_period', 'currency', 'direction', 'starts_at', 'started_at'];
 
     /** @var array<string, mixed> */
     protected $attributes = ['kind' => self::KIND_PLAN];
@@ -164,6 +173,17 @@ class UpgradeRequest extends Model
         return $query->where('kind', self::KIND_STORAGE);
     }
 
+    /**
+     * Since 2.0.0-ap: approved plan requests waiting for the plan before them to end (a lower plan paid for ahead).
+     *
+     * @param  Builder<UpgradeRequest>  $query
+     * @return Builder<UpgradeRequest>
+     */
+    public function scopeWaitingToStart(Builder $query): Builder
+    {
+        return $query->where('kind', self::KIND_PLAN)->where('status', self::APPROVED)->whereNotNull('starts_at')->whereNull('started_at');
+    }
+
     /** A storage request's size: as asked for, else the pack's now; 0 for a plan. */
     public function addonBytes(): int
     {
@@ -198,6 +218,7 @@ class UpgradeRequest extends Model
     protected function casts(): array
     {
         return ['approved_until' => 'datetime', 'decided_at' => 'datetime', 'percent' => 'integer', 'amount_due_pkr' => 'integer',
-            'paid_at' => 'datetime', 'proof_requested_at' => 'datetime', 'cancelled_at' => 'datetime', 'addon_bytes' => 'integer'];
+            'paid_at' => 'datetime', 'proof_requested_at' => 'datetime', 'cancelled_at' => 'datetime', 'addon_bytes' => 'integer',
+            'starts_at' => 'datetime', 'started_at' => 'datetime'];
     }
 }

@@ -80,7 +80,8 @@ class UpgradeRequestsPage extends Page implements HasTable
     {
         $months = $request->promo_code !== null ? PromoCode::query()->where('code', $request->promo_code)->value('months') : null;
 
-        return $months !== null ? now()->addMonths((int) $months)->format('Y-m-d H:i') : null;
+        // Since 2.0.0-ap from when the plan starts (a lower plan: when the paid one ends).
+        return $months !== null ? UpgradeRequests::startsAt($request)->copy()->addMonths((int) $months)->format('Y-m-d H:i') : null;
     }
 
     public function getSubheading(): ?string
@@ -171,7 +172,13 @@ class UpgradeRequestsPage extends Page implements HasTable
                 TextColumn::make('plan')->label('Asks for')->badge()
                     ->formatStateUsing(fn (string $state, UpgradeRequest $r): string => $r->isStorage() ? UpgradeRequests::subjectName($r) : ($plans()[$state] ?? $state))
                     ->color(fn (UpgradeRequest $r): string => $r->isStorage() ? 'info' : 'primary')
-                    ->description(fn (UpgradeRequest $r): ?string => $r->isStorage() ? ($r->addon_period === 'year' ? 'A year' : 'A month') : null),
+                    ->description(fn (UpgradeRequest $r): ?string => match (true) {
+                        $r->isStorage() => $r->addon_period === 'year' ? 'A year' : 'A month',
+                        // Since 2.0.0-ap: a lower plan, and when it starts once approved ahead.
+                        UpgradeRequests::waitsToStart($r) => 'Lower plan, from '.$r->starts_at?->format('M j, Y'),
+                        $r->direction === UpgradeRequest::LOWER => 'Lower plan',
+                        default => null,
+                    }),
                 // Since v1.7: the code the customer writes in the transfer's note, and where the request is.
                 TextColumn::make('reference_code')->label('Reference')->fontFamily('mono')->copyable()->searchable()->placeholder('—'),
                 TextColumn::make('stage')->label('Stage')->badge()->state(fn (UpgradeRequest $r): string => $r->stage())
@@ -193,7 +200,12 @@ class UpgradeRequestsPage extends Page implements HasTable
                 })->formatStateUsing(fn (string $state): string => ucfirst($state)),
                 TextColumn::make('created_at')->label('Asked')->since(),
                 TextColumn::make('decided_at')->label('Decided')->since()->placeholder('—')
-                    ->description(fn (UpgradeRequest $r): ?string => $r->approved_until !== null ? 'Until '.$r->approved_until->format('M j, Y') : $r->reply),
+                    ->description(fn (UpgradeRequest $r): ?string => match (true) {
+                        // Since 2.0.0-ap: a plan change approved to start later.
+                        UpgradeRequests::waitsToStart($r) => 'Starts '.$r->starts_at?->format('M j, Y').($r->approved_until !== null ? ', until '.$r->approved_until->format('M j, Y') : ''),
+                        $r->approved_until !== null => 'Until '.$r->approved_until->format('M j, Y'),
+                        default => $r->reply,
+                    }),
             ])
             ->filters([
                 SelectFilter::make('status')->options([UpgradeRequest::PENDING => 'Waiting', UpgradeRequest::APPROVED => 'Approved', UpgradeRequest::DECLINED => 'Declined'])
@@ -210,6 +222,9 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
                     ->visible(fn (UpgradeRequest $r): bool => ! $r->isDecided())
                     ->modalDescription(fn (UpgradeRequest $r): string => match (true) {
+                        // Since 2.0.0-ap: a lower plan while the paid one runs starts when that ends.
+                        ! $r->isStorage() && UpgradeRequests::startsAt($r)->isFuture() => 'A lower plan: it starts on '.UpgradeRequests::startsAt($r)->format('M j, Y H:i')
+                            .', when their current plan ends (no gap, no overlap), until the date below. Until then they keep the plan they are on. Nothing is deleted.',
                         ! $r->isStorage() => 'The person\'s workspace goes on the plan at once. With an end date it goes back to the default plan then.',
                         app(StorageAddons::class)->startsAt($r)->isFuture() => 'A renewal: the storage carries on from '.app(StorageAddons::class)->startsAt($r)->format('M j, Y H:i')
                             .', when their current add-on of this size ends (no gap, no overlap), until the date below. Their plan does not change.',
@@ -223,7 +238,7 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->schema(fn (UpgradeRequest $record): array => [
                         ...($record->isStorage() ? [] : [Select::make('plan')->required()->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all())->selectablePlaceholder(false)]),
                         DateTimePicker::make('until')->label($record->isStorage() ? 'Until' : 'Until (optional)')->required($record->isStorage())
-                            ->minDate($record->isStorage() ? app(StorageAddons::class)->startsAt($record) : now())->seconds(false),
+                            ->minDate($record->isStorage() ? app(StorageAddons::class)->startsAt($record) : UpgradeRequests::startsAt($record))->seconds(false),
                         Textarea::make('message')->label('A word to them (optional)')->maxLength(1000)->rows(2)
                             ->helperText('Sent with the good news by email and shown in their apps.'),
                     ])
@@ -266,6 +281,26 @@ class UpgradeRequestsPage extends Page implements HasTable
                             : fn () => app(UpgradeRequests::class)->decline($record, $admin, (string) $data['reply']);
                         if (self::decide($decline)) {
                             Notification::make()->title(e("Declined for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
+                        }
+                    }),
+                // Since 2.0.0-ap: a plan change approved to start later is called off; the workspace keeps its plan.
+                Action::make('cancelChange')->label('Cancel the change')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+                    ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
+                    ->visible(fn (UpgradeRequest $r): bool => UpgradeRequests::waitsToStart($r))
+                    ->modalDescription(fn (UpgradeRequest $r): string => 'The workspace stays on its plan instead of moving on '.$r->starts_at?->format('M j, Y H:i')
+                        .'. The customer gets an email and a notice with your reason. Refund any payment for it by hand.')
+                    ->schema([Textarea::make('reason')->label('Reason')->required()->maxLength(1000)->rows(3)
+                        ->helperText('Sent to the person by email and shown in their apps.')])
+                    ->action(function (UpgradeRequest $record, array $data): void {
+                        /** @var User $admin */
+                        $admin = auth()->user();
+                        if (UpgradeRequests::waitingFor($record->workspace_id)?->id !== $record->id) {
+                            Notification::make()->title('This change is no longer waiting')->danger()->send();
+
+                            return;
+                        }
+                        if (self::decide(fn () => app(UpgradeRequests::class)->cancelWaiting($record->workspace_id, $admin, true, (string) $data['reason']))) {
+                            Notification::make()->title(e("Change cancelled for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
                         }
                     }),
             ])

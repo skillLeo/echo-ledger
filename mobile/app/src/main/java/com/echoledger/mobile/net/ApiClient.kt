@@ -364,14 +364,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("me/entitlements").get().build(), com.echoledger.mobile.data.EntitlementsDto.serializer())!!
 
     /** `POST /api/upgrade-requests` (since v1.6): asks the server's owner for [plan]; one pending at a time. */
-    suspend fun requestUpgrade(plan: String, message: String?, promoCode: String? = null): com.echoledger.mobile.data.UpgradeRequestDto {
+    suspend fun requestUpgrade(
+        plan: String,
+        message: String?,
+        promoCode: String? = null,
+        /** Since 2.0.0-ap: the person ticked that older recordings will move to Trash (else `422 needs_confirm`). */
+        confirmRetention: Boolean = false
+    ): com.echoledger.mobile.data.UpgradeRequestDto {
         val body = buildJsonObject {
             put("plan", plan)
             message?.takeIf { it.isNotBlank() }?.let { put("message", it.take(1000)) }
             promoCode?.trim()?.takeIf { it.isNotEmpty() }?.let { put("promo_code", it) }
+            if (confirmRetention) put("confirm_retention", true)
         }.toString().toRequestBody(jsonType)
         return call(request("upgrade-requests").post(body).build(), com.echoledger.mobile.data.UpgradeRequestDto.serializer())!!
     }
+
+    /** `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to [plan] would do; changes nothing. Older servers: 404. */
+    suspend fun planChange(plan: String): com.echoledger.mobile.data.PlanChangeDto {
+        val key = java.net.URLEncoder.encode(plan, Charsets.UTF_8.name())
+        return call(request("v1/plan-change?plan=$key").get().build(), com.echoledger.mobile.data.PlanChangeResponse.serializer())!!.data
+    }
+
+    /** `POST /api/v1/plan-change/cancel` (since 2.0.0-ap): cancels the change waiting to start; the request, now declined. */
+    suspend fun cancelPlanChange(): com.echoledger.mobile.data.UpgradeRequestDto? = call(
+        request("v1/plan-change/cancel").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.UpgradeRequestResponse.serializer()
+    )?.data
 
     /** `GET /api/upgrade-requests/latest`: the newest request in full, or null when there is none (404). */
     suspend fun latestUpgradeRequest(): com.echoledger.mobile.data.UpgradeRequestDto? = try {

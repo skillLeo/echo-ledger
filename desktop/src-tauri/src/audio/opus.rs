@@ -34,6 +34,9 @@ const GRANULE_PER_SAMPLE: u64 = 48_000 / TARGET_RATE as u64;
 const MAX_PACKET: usize = 4_000;
 /// Packets per Ogg page: one second of audio, so the page headers cost well under 1 kbit/s.
 const PACKETS_PER_PAGE: usize = 50;
+/// The longest packet read back (an Opus packet is at most a few kB, the comment header a little more): a file whose
+/// packet goes on past it is damaged, and is refused instead of filling memory.
+const MAX_OGG_PACKET: usize = 256 * 1024;
 const VENDOR: &str = "EchoLedger";
 
 type Samples<'a> = Box<dyn Iterator<Item = Result<i16, String>> + 'a>;
@@ -486,6 +489,9 @@ impl<R: Read> OggPackets<R> {
         for &l in &lacing {
             self.partial.extend_from_slice(&body[offset..offset + usize::from(l)]);
             offset += usize::from(l);
+            if self.partial.len() > MAX_OGG_PACKET {
+                return Err("an Ogg packet is too large".into());
+            }
             if l < 255 {
                 ended += 1;
                 let last = ended == ends;
@@ -531,6 +537,42 @@ mod tests {
         ogg.page(&[&[7u8; 255]], 0, PageKind::Middle).unwrap();
         assert_eq!(out[26], 2, "two segments");
         assert_eq!(&out[27..29], &[255, 0]);
+    }
+
+    #[test]
+    fn a_packet_that_never_ends_is_refused_past_its_cap_instead_of_filling_memory() {
+        // Pages of 255 segments of 255 bytes that all continue one packet: a damaged or hostile file.
+        let page = |sequence: u32| {
+            let mut p = b"OggS".to_vec();
+            p.extend_from_slice(&[0, if sequence == 0 { 0x02 } else { 0x01 }]);
+            p.extend_from_slice(&u64::MAX.to_le_bytes());
+            p.extend_from_slice(&9u32.to_le_bytes());
+            p.extend_from_slice(&sequence.to_le_bytes());
+            p.extend_from_slice(&[0; 4]);
+            p.push(255);
+            p.extend_from_slice(&[255; 255]);
+            p.extend_from_slice(&[1; 255 * 255]);
+            p
+        };
+        let pages = (MAX_OGG_PACKET / (255 * 255)) as u32 + 2;
+        let bytes: Vec<u8> = (0..pages).flat_map(page).collect();
+        let mut packets = OggPackets::new(bytes.as_slice());
+        let first = packets.next().expect("an answer, not the end of the file");
+        assert!(first.is_err(), "refused");
+        // Just under the cap is still read (the next page ends it).
+        let mut whole: Vec<u8> = (0..(MAX_OGG_PACKET / (255 * 255)) as u32).flat_map(page).collect();
+        let mut end = b"OggS".to_vec();
+        end.extend_from_slice(&[0, 0x05]);
+        end.extend_from_slice(&960u64.to_le_bytes());
+        end.extend_from_slice(&9u32.to_le_bytes());
+        end.extend_from_slice(&99u32.to_le_bytes());
+        end.extend_from_slice(&[0; 4]);
+        end.extend_from_slice(&[1, 3]);
+        end.extend_from_slice(&[1; 3]);
+        whole.extend(end);
+        let read: Vec<_> = OggPackets::new(whole.as_slice()).map(Result::unwrap).collect();
+        assert_eq!(read.len(), 1);
+        assert!(read[0].0.len() <= MAX_OGG_PACKET);
     }
 
     #[test]

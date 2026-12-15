@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
 use App\Services\ShareLinks;
@@ -173,6 +174,10 @@ function isoWorld(bool $sameWorkspace = false): array
     $upgrade = UpgradeRequest::query()->create(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'pro', 'status' => UpgradeRequest::PENDING]);
     $proof = UpgradeRequestProof::query()->create(['upgrade_request_id' => $upgrade->id, 'user_id' => $bob->id, 'kind' => 'image', 'mime' => 'image/webp', 'name' => 'BOB-SECRET-RECEIPT.png',
         'bytes' => 1, 'sha256' => str_repeat('c', 64), 'path' => 'payment-proofs/bob.elr', 'thumb_path' => 'payment-proofs/bob-thumb.elr']);
+    // Since 2.0.0-ap: a plan change approved to start in Bob's own workspace next month (in a shared workspace a
+    // change belongs to the workspace, its owner's to see and cancel, so there is none).
+    $bobWaiting = $sameWorkspace ? null : UpgradeRequest::query()->forceCreate(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'free', 'approved_plan' => 'free',
+        'status' => UpgradeRequest::APPROVED, 'direction' => UpgradeRequest::LOWER, 'starts_at' => now()->addMonth(), 'decided_at' => now()]);
     // Since v1.8: a call Bob's phone saw but did not record.
     $missed = MissedRecording::query()->create(['user_id' => $bob->id, 'device_id' => $device->id, 'workspace_id' => $device->workspace_id, 'client_ref' => '7d1e0c2a-5b3f-4e8d-9a61-0f2b4c6d8e10',
         'platform' => 'android', 'source_app' => 'whatsapp', 'call_started_at' => now()->subHour(), 'call_duration_s' => 60, 'reason' => 'permission']);
@@ -204,13 +209,13 @@ function isoWorld(bool $sameWorkspace = false): array
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
 function isoIds(array $b): array
 {
-    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
+    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
 }
 
 /**
@@ -437,6 +442,9 @@ function isoApiCases(array $b): array
         'api.call-rules.declined.forget' => ['DELETE', '/api/call-rules/declined', [], fn (TestResponse $r): bool => $r->status() === 204],
         // Entitlements (v1.6): only the device's own person in its own workspace, never B's numbers or names.
         'api.me.entitlements' => ['GET', '/api/me/entitlements', [], 'list'],
+        // Since 2.0.0-ap: a plan change's preview counts only the device's own person and its workspace.
+        'api.v1.plan-change' => ['GET', '/api/v1/plan-change?plan=pro', [], fn (TestResponse $r): bool => $r->status() === 200
+            && $r->json('data.storage.used_bytes') === app(StorageMeter::class)->count($b['alice']->id)['total'] && $r->json('data.waiting') === null],
         // A person's own key: only ever their own (no id in the request); a wrong key says so and changes nothing of B.
         'api.me.transcription-key.put' => ['PUT', '/api/me/transcription-key', ['provider' => 'groq', 'key' => 'short'],
             fn (TestResponse $r): bool => $r->status() === 422 && $r->json('code') === 'invalid_key'],
@@ -452,6 +460,10 @@ function isoApiCases(array $b): array
         'api.upgrade-requests.proofs.destroy' => ['DELETE', "/api/upgrade-requests/{$b['upgrade']->id}/proofs/{$b['proof']->id}", [], 404],
         'api.upgrade-requests.paid' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/paid", ['payment_reference' => 'HIJACK'], 404],
         'api.upgrade-requests.cancel' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/cancel", [], 404],
+        // Since 2.0.0-ap: only the device's own workspace's waiting change; B's requests stay as they are.
+        'api.v1.plan-change.cancel' => ['POST', '/api/v1/plan-change/cancel', [], fn (TestResponse $r): bool => $r->status() === 404
+            && $r->json('code') === 'not_found' && unscoped(fn (): bool => UpgradeRequest::query()->whereKey($b['upgrade']->id)->value('status') === UpgradeRequest::PENDING
+                && ($b['bobWaiting'] === null || UpgradeRequests::waitsToStart(UpgradeRequest::query()->findOrFail($b['bobWaiting']->id))))],
         // Since STO-D: the storage add-ons list shows A's own requests only (none), and asking never makes one for B.
         'api.v1.storage.addons' => ['GET', '/api/v1/storage/addons', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data.request') === null],
         'api.v1.storage.addon-requests.store' => ['POST', '/api/v1/storage/addon-requests', ['addon_id' => 999999, 'user_id' => $b['bob']->id],

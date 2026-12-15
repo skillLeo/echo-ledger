@@ -13,6 +13,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\Teammates;
+use App\Services\Storage\SharedFiles;
 use App\Support\Api\FieldErrors;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -43,14 +44,14 @@ final class RetentionChoice
     ) {}
 
     /**
-     * What the workspace's plan allows: the longest choice (null = up to MAX_DAYS), whether Never delete is allowed,
+     * What the workspace's plan (since 2.0.0-ap, or [$instead]) allows: the longest choice (null = up to MAX_DAYS), whether Never delete is allowed,
      * and the days that apply to a person who never chose (null = never).
      *
      * @return array{max: int|null, never: bool, default: int|null}
      */
-    public function limits(int $workspaceId): array
+    public function limits(int $workspaceId, ?Plan $instead = null): array
     {
-        $plan = $this->entitlements->plan($workspaceId);
+        $plan = $instead ?? $this->entitlements->plan($workspaceId);
         [$overridden, $override] = $this->ownerOverride($workspaceId);
         if ($overridden) {
             $max = $override;
@@ -60,15 +61,18 @@ final class RetentionChoice
             $max = $plan->max_retention_days ?? min($plan->retention_days ?? PHP_INT_MAX, $this->settings->retentionDays());
             $never = $plan->never_delete_allowed === true;
         }
-        $default = $this->policy->daysForWorkspace($workspaceId);
+        $default = $this->policy->daysForWorkspace($workspaceId, $instead);
 
         return ['max' => $max === null ? null : max(1, min(self::MAX_DAYS, (int) $max)), 'never' => $never, 'default' => $default > 0 ? $default : null];
     }
 
-    /** What applies to the person's recordings in the workspace (null = never deleted). */
-    public function effectiveDays(User $user, int $workspaceId): ?int
+    /**
+     * What applies to the person's recordings in the workspace (null = never deleted); since 2.0.0-ap with [$instead]:
+     * what would apply on that plan.
+     */
+    public function effectiveDays(User $user, int $workspaceId, ?Plan $instead = null): ?int
     {
-        $limits = $this->limits($workspaceId);
+        $limits = $this->limits($workspaceId, $instead);
 
         return $this->apply($user->retention_days, $limits);
     }
@@ -178,15 +182,30 @@ final class RetentionChoice
      */
     public function preview(User $user, ?int $days, string $scope): array
     {
+        $ids = $this->previewIds($user, $days, $scope);
+        // A file one of them shares with a recording that stays (STO-E) is not freed (SharedFiles::bytesLeavingUse()).
+        $bytes = app(SharedFiles::class)->bytesLeavingUse($ids);
+
+        return ['days' => $days ?? 0, 'scope' => $scope, 'recordings' => count($ids), 'bytes' => $bytes, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24)];
+    }
+
+    /**
+     * Since 2.0.0-ap: what the person's own choice would move to Trash in [$workspaceId] on [$plan] (a plan change's
+     * preview): their recordings there past the days that would apply, with the run's own exceptions.
+     *
+     * @return array{recordings: int, bytes: int}
+     */
+    public function previewOnPlan(User $user, int $workspaceId, Plan $plan): array
+    {
         $count = 0;
         $bytes = 0;
-        foreach ($this->previewQueries($user, $days, $scope) as $query) {
+        foreach ($this->previewQueries($user, $user->retention_days, self::scope($user), $workspaceId, $plan) as $query) {
             $ids = (clone $query)->select('capture_sessions.id');
             $count += $query->count();
             $bytes += (int) Recording::query()->whereIn('capture_session_id', $ids)->whereNotNull('stored_path')->sum('stored_size_bytes');
         }
 
-        return ['days' => $days ?? 0, 'scope' => $scope, 'recordings' => $count, 'bytes' => $bytes, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24)];
+        return ['recordings' => $count, 'bytes' => $bytes];
     }
 
     /** @return list<string> the recordings preview() counts */
@@ -202,23 +221,35 @@ final class RetentionChoice
 
     /**
      * One query per workspace the person has recordings in: theirs past [$days] (held to the plan), with the run's own
-     * exceptions (RetentionPolicy::leaveOut), never one they sent to a teammate (those keep the longer period).
+     * exceptions (RetentionPolicy::leaveOut), never one they sent to a teammate (those keep the longer period). Since
+     * 2.0.0-ap only [$only], held to [$instead], when given.
      *
      * @return list<Builder<CaptureSession>>
      */
-    private function previewQueries(User $user, ?int $days, string $scope): array
+    private function previewQueries(User $user, ?int $days, string $scope, ?int $only = null, ?Plan $instead = null): array
     {
         $queries = [];
-        $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')->distinct()->pluck('workspace_id');
+        $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')
+            ->when($only !== null, fn (Builder $q) => $q->where('workspace_id', $only))->distinct()->pluck('workspace_id');
         $shared = $workspaces->isEmpty() ? [] : app(Teammates::class)->sentSessionIdsOf((int) $user->id);
         foreach ($workspaces as $workspaceId) {
-            $effective = $this->apply($days, $this->limits((int) $workspaceId));
+            $effective = $this->apply($days, $this->limits((int) $workspaceId, $instead));
             if ($effective === null) {
                 continue;
             }
+            $cutoff = now()->subDays($effective);
+            // Since 2.0.0-ap, on another plan as the keeping run will treat it there (RetentionPolicy::dueBy()): unless
+            // the person chose fewer days themselves, recordings made before the plan's rules began (`retention_from`)
+            // keep the console's days at least.
+            $from = $instead?->retention_from;
+            $held = $days === null || $days === self::NEVER || $days > $effective;
+            $older = $instead !== null && $from !== null && $held ? now()->subDays(max($effective, $this->settings->retentionDays())) : null;
             $queries[] = $this->policy->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at')
                 ->where('user_id', $user->id)->where('workspace_id', $workspaceId)
-                ->where('created_at', '<', now()->subDays($effective))
+                ->when($older === null, fn (Builder $q) => $q->where('created_at', '<', $cutoff))
+                ->when($older !== null, fn (Builder $q) => $q->where(fn (Builder $w) => $w
+                    ->where(fn (Builder $since) => $since->where('created_at', '>=', $from)->where('created_at', '<', $cutoff))
+                    ->orWhere(fn (Builder $before) => $before->where('created_at', '<', $from)->where('created_at', '<', $older))))
                 ->when($shared !== [], fn (Builder $q) => $q->whereNotIn('capture_sessions.id', $shared)), $scope === 'all' ? [(int) $user->id] : []);
         }
 

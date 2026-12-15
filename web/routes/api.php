@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\LiveTranslateTokenController;
 use App\Http\Controllers\Api\MissedRecordingController;
 use App\Http\Controllers\Api\OrganiseController;
 use App\Http\Controllers\Api\PackController;
+use App\Http\Controllers\Api\PlanChangeController;
 use App\Http\Controllers\Api\PromoCodeController;
 use App\Http\Controllers\Api\RecordingController;
 use App\Http\Controllers\Api\RequestLinkController;
@@ -132,6 +133,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::get('call-rules', [CallRulesController::class, 'index'])->middleware(['abilities:config:read', EnsureCallRules::class])->name('api.call-rules');
         // Entitlements (v1.6): the plan, features, limits and engines of this device's person; the apps show only this.
         Route::get('me/entitlements', [EntitlementsController::class, 'show'])->middleware('abilities:config:read')->name('api.me.entitlements');
+        // Since 2.0.0-ap: what moving to another plan (higher or lower) would do, before asking for it.
+        Route::get('v1/plan-change', [PlanChangeController::class, 'show'])->middleware('abilities:config:read')->name('api.v1.plan-change');
         // Since v1.8 P6.3 (docs/API.md 2.0.0-d): inviting people, for owners and admins.
         Route::get('workspace/invitations', [WorkspaceInvitesController::class, 'index'])->middleware('abilities:config:read')->name('api.workspace.invitations');
         Route::post('workspace/invitations', [WorkspaceInvitesController::class, 'store'])->middleware(['abilities:sessions:write', 'throttle:invites'])->name('api.workspace.invitations.store');
@@ -232,6 +235,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
                 Route::delete('upgrade-requests/{id}/proofs/{proof}', [UpgradeRequestController::class, 'destroyProof'])->name('api.upgrade-requests.proofs.destroy');
                 Route::post('upgrade-requests/{id}/paid', [UpgradeRequestController::class, 'paid'])->name('api.upgrade-requests.paid');
                 Route::post('upgrade-requests/{id}/cancel', [UpgradeRequestController::class, 'cancel'])->name('api.upgrade-requests.cancel');
+                // Since 2.0.0-ap: the owner or an admin cancels the plan change waiting to start in the workspace.
+                Route::post('v1/plan-change/cancel', [PlanChangeController::class, 'cancel'])->name('api.v1.plan-change.cancel');
             });
             Route::post('account/sign-out-everywhere', [AccountController::class, 'signOutEverywhere'])->name('api.account.sign-out-everywhere');
             // Since 2.0.0-w (B5): changing the call rules, only while the call_rules flag is on; 60 a minute per person.

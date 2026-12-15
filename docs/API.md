@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ao (2026-12-15; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ap (2026-12-15; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ap (proposed 2026-12-15, accepted when merged; lower plans, built on 2.0.0-ao; see "Changing plan (since 2.0.0-ap)"): a person can ask for a lower plan as well as a higher one, with the same `POST /api/upgrade-requests` and payment flow. Only the workspace's owner or an admin may ask for a plan change, higher or lower (`403 not_allowed`, "Only the owner or an admin can change this workspace's plan."). **A change in behaviour:** until now any member could ask for a higher plan; members and viewers now get `403`. A lower plan approved while the paid plan still runs starts when that plan ends (no gap, no overlap); a lower plan that costs nothing (Free) needs no payment and is approved at once, starting then too, or at once when the plan has no end. One approved change waits to start per workspace: another request is then `409 plan_change_waiting` (with `plan` and `starts_at`). `GET /api/v1/plan-change?plan=` (`config:read`) previews a change: higher or lower, when it starts, whether there is anything to pay, and the person's storage, minutes, devices and seats against the new plan, how long recordings would be kept (with how many would move to Trash, and a ready sentence in the person's language), and the features that go. Any change, higher or lower, that keeps recordings for fewer days for anyone in the workspace needs `"confirm_retention": true` on the request, else `422 needs_confirm` (for a higher plan only from apps of 2.2.0 or later, by `X-App-Version`, and on the web: older apps ask for higher plans as before). Plans rank by their place, then their price in PKR; a plan that costs nothing is never above a priced one, and two plans that rank the same are `current` (not offered, `422` if asked for). The owner or an admin cancels a change that waits to start with `POST /api/v1/plan-change/cancel` (`sessions:write`; `404 not_found` when none waits, `409 plan_change_started` once it started); staff may cancel it too, and a staff plan change cancels it or moves it to the new end date. The preview counts storage on the day the plan starts (add-ons and bonus storage running then; `storage.addons_lost` when the plan takes no add-ons) and minutes only when it starts this usage month; a request with nothing to pay keeps `amount_due_pkr: 0`. The feature names and descriptions in `GET /api/me/entitlements` and the plan cards' `description` (there and in the preview) come in the person's app language (English or Urdu, as `GET /api/account` `language`), as the console shows them; a description staff wrote themselves stays as written. Same fields, no new ones. Below the person's use nothing is deleted: over the new storage, new recordings wait on the device (`507 storage_full`) until they free up space or get more; devices and members already in stay. Every upgrade request object gains `change` (`higher` | `lower`, null for storage and older requests) and `starts_at`; `GET /api/me/entitlements` gains `plan.next` (the change waiting to start, or null) and `change` on each plan card (`current` | `higher` | `lower`). Additions only: older apps list higher plans as before. **Clients** (phone and desktop): Change plan lists the lower plans too; before asking, show the preview (above all `storage.over`: "Your recordings take 30 GB; Pro has 20 GB. Nothing is deleted. New recordings wait on this device until you free up space."), show `plan.next` as "Moves to Pro on 1 Feb"; when the preview has `needs_confirm`, show `retention_days.message` with a confirm box and send `confirm_retention: true`.
 2.0.0-ao (proposed 2026-12-15, accepted when merged; STO-C, the app version header, built on 2.0.0-an): the desktop and phone apps send `X-App-Version: <version>` (e.g. `2.2.0`) on every authenticated call. A valid value (`major.minor[.patch]` with an optional `-suffix` or `+build`, at most 32 characters) that differs from the device's stored `app_version` replaces it, at most once per device every 10 minutes; an invalid header is ignored, and the header never fails a call. The version checks of the call itself (`507 storage_full` or the 403 an older app knows, `limit_reached` or the code before it) follow a valid header over the stored version, so an app updated in place gets the new answer on its first call, without signing in again. Without the header nothing changes: the version from pairing or sign-in counts. Browsers, the console and request links are not devices and are not affected. `GET /api/v1/storage` gains `retention_days`: the person's own Keep recordings for in days (their choice held to the plan, the same days `GET /api/storage` sends), `null` when their recordings are never deleted. **Clients** (2.2.0 and later, STO-C): send the header on every API call, with the running app's version; show `retention_days` as "kept 30 days", or "kept forever" for `null`.
 2.0.0-an (proposed 2026-12-15, accepted when merged; STO-D, storage add-ons, built on 2.0.0-al; lands after 2.0.0-am (STO-A), which it leaves as it is; see "Storage add-ons (since 2.0.0-an)"): storage can be bought without changing plan. `GET /api/v1/storage/addons` (`library:read`) lists the packs the person's plan may buy, their running add-ons and their newest storage request; `POST /api/v1/storage/addon-requests` (`sessions:write`, throttled as upgrade requests) asks for one (`403 addons_not_allowed`, `404 addon_not_found`, `409 request_pending`). A storage request is an upgrade request object with `kind: "storage"` and `addon`; it is paid, sent receipts and cancelled with the existing `/api/upgrade-requests/{id}/…` endpoints, and decided by staff in the same inbox. Every upgrade request object gains `kind` (`plan` | `storage`) and `addon` (null for a plan). `GET /api/upgrade-requests/latest` and `upgrade_request` in the entitlements stay plan requests only. `GET /api/v1/storage` gains `addons` (the running add-ons) and `get_more_url` (where Get more storage opens on the website). Activity gains `storage_addon_requested`, `storage_addon_approved`, `storage_addon_declined`, `storage_addon_ending` (3 days before an add-on ends) and `storage_addon_ended` (on the end day). Nothing renews by itself (bank transfer: no automatic payments, no proration): renewing is a new request, and one approved before the end starts when the old one ends (no gap, no overlap); not renewing is how to cancel. `GET /api/v1/storage/addons` also lists `upcoming` (renewals that start later). The request's `currency` is saved when it is made. Only additions: older apps ignore them. **Clients** (STO-C and later): Get more storage opens `get_more_url`.
 2.0.0-am (proposed 2026-12-14, accepted when merged; STO-A, keeping recordings, built on 2.0.0-al): each person chooses how long recordings are kept and what goes (Settings › Storage › **Keep recordings for**: 7, 14, 30, 60, 90 days, Custom 1–3650, or Never delete; **What to delete**: Audio only, the default, or Everything), on the server, the same on every device. `GET /api/account` gains `retention`; `GET`/`PUT /api/settings/retention` and `GET /api/settings/retention/preview` are new; `GET /api/storage` and `GET /api/config` `retention_days` now give the person's own days (0 = never deleted); project objects gain `keep_forever` (`PATCH /api/clients/{id}` takes it); Library items gain `expires_scope` and `audio_deleted_at`; `GET /api/bin` items gain `audio_only`, and restoring one brings its audio back; Activity gains the daily kind `retention_warning`. The run is daily at 03:00 PKT and a dry run (it only logs) until an admin turns it off; Trash keeps 7 days by default (was 48 hours). See "Keeping recordings (since 2.0.0-al)". Additions only: older apps keep working and show the person's days where they showed the workspace's. **Clients** (Mac, Windows and Android ship together): Settings › Storage shows the two rows and the shorter-period preview; the project menu gains "Keep this project's recordings forever".
@@ -450,7 +451,7 @@ for the plan (then the default plan). Every route checks them; the apps only sho
 - `GET /api/me/entitlements` — `config:read`:
   ```json
   {"plan": {"key": "free", "name": "Free", "badge": "FREE", "color": "#64748b", "expires_at": null,
-            "trial_minutes_left": 0},
+            "trial_minutes_left": 0, "next": null},
    "features": {"platform_transcription": {"enabled": false, "name": "Transcription on EchoLedger",
                   "description": "…", "cost": "paid", "lowest_plan": "pro"},
                 "views": {"enabled": false, "…": "…"}},
@@ -466,7 +467,11 @@ for the plan (then the default plan). Every route checks them; the apps only sho
               "limits": {"monthly_minutes": 600, "devices": 5, "…": "…"}}]}
   ```
   `limit: null` = no limit; `limit: 0` = not in the plan (the apps say so). `upgrade_request` is the newest one or `null`. `plans` are the plans on offer, cheapest
-  first, for the comparison sheet.
+  first, for the comparison sheet. Since 2.0.0-ap `plan.next` is the plan approved to start when this one ends
+  (`{"key", "name", "starts_at", "until"}`) or `null`, and each card has `change`: `current`, `higher` or `lower`
+  (see "Changing plan (since 2.0.0-ap)"). Since 2.0.0-ap too, each feature's `name` and `description` and each card's
+  `description` are in the person's app language (English or Urdu, `GET /api/account` `language`); plan names,
+  badges and prices are as before (apps format `price_pkr` themselves).
 - Feature keys: free — `record`, `organise`, `search`, `share_links`, `export`, `ready_check`; paid —
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
   `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`.
@@ -499,6 +504,9 @@ for the plan (then the default plan). Every route checks them; the apps only sho
 | `invalid_key` | 422 | Groq refused the person's key |
 | `provider_error` | 502 | Groq could not be asked about the key (try again) |
 | `request_pending` | 409 | An upgrade request is already waiting (`request` holds it) |
+| `plan_change_waiting` | 409 | Since 2.0.0-ap: an approved plan change waits to start in the workspace (`plan`, `starts_at`); the owner or an admin cancels it first (`POST /api/v1/plan-change/cancel`) |
+| `needs_confirm` | 422 | Since 2.0.0-ap: the plan asked for (higher or lower) keeps recordings for fewer days (`retention_days`, as in the preview); ask again with `confirm_retention: true` once the person has seen it |
+| `plan_change_started` | 409 | Since 2.0.0-ap: `POST /api/v1/plan-change/cancel` once the waiting change has started (its `starts_at` passed) | Refresh the entitlements; write to support |
 | `request_decided` | 409 | Since v1.7: the upgrade request was already approved, declined or cancelled | Refresh the request; show its outcome |
 | `proof_required` | 422 | Since v1.7: `…/paid` with no unsent receipt and no transaction ID | Ask for a receipt or the transaction ID |
 | `proof_locked` | 409 | Since v1.7: the receipt was already sent with `…/paid` and can't be removed | Keep it; refresh |
@@ -612,10 +620,94 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
 - `POST /api/upgrade-requests` — `sessions:write`, throttled (5/day): `{"plan": "pro", "message": "…" | null}` →
   `201 {"id", "plan", "status": "pending", "message", "payment_instructions": "…", "created_at"}`. One pending
   request at a time: another is `409 {"message", "code": "request_pending", "request": {…the pending one…}}`.
+  Since 2.0.0-ap only the workspace's owner or an admin may ask (`403 not_allowed`; members could ask for a higher
+  plan before), and a plan that keeps recordings for fewer days needs `"confirm_retention": true` (see "Changing plan
+  (since 2.0.0-ap)").
 - `GET /api/upgrade-requests/latest` — `config:read` → the newest request (with `decided_at` and the admin's
   `reply` once decided) or `404 not_found`.
 - The admin approves (the plan, until a date or not) or declines with a message; the person gets an email and an
   activity item (`kind`: `upgrade_approved` | `upgrade_declined`).
+
+### Changing plan (since 2.0.0-ap)
+A person may move to any plan on offer, higher or lower. Asking is the same `POST /api/upgrade-requests` (`{"plan"}`)
+and the same bank-transfer flow and staff inbox; only when it starts and who may ask differ for a lower plan.
+
+- **Higher or lower**: plans rank by their place on the comparison, then their price in PKR. A plan that costs
+  nothing (no price in any form) is never above a priced one, whatever its place; two plans that rank the same are
+  `current`: not offered, and `422 validation_failed` if asked for. `GET /api/me/entitlements` marks each card
+  `current`, `higher` or `lower` by the same rule, and the request keeps `change` as it was when asked.
+- **Who**: any plan change, higher or lower, is the workspace's owner's or an admin's to ask for; anyone else gets
+  `403 not_allowed` "Only the owner or an admin can change this workspace's plan." (as on the web). **This changes
+  behaviour**: before 2.0.0-ap any member could ask for a higher plan; members and viewers now get `403`. Apps
+  read the preview's `allowed` (or the role in `GET /api/account`) and show the message instead of the button.
+- **When it starts**: a lower plan approved while the paid plan still runs (`plan.expires_at` in the future) starts
+  when that plan ends: the workspace keeps its plan until then, and the hourly plan run switches it, until the end
+  staff set (none: no end). Until the run, the entitlements already give the new plan from the end. Otherwise (a
+  plan with no end, or one that already ended) it starts when approved. The request's `starts_at` says when
+  (`null` until approved); `plan.next` in the entitlements shows it while it waits.
+- **Nothing to pay**: a lower plan that costs nothing (Free) and sits no higher is approved at once (`201` with
+  `status: "approved"`, `amount_due: "Free"`, `amount_due_pkr: 0`, `payment_instructions: null`), starting as above.
+  A lower plan with a price, or a free one placed above the current plan, waits for payment or staff as usual.
+- **One at a time**: while an approved change waits to start in the workspace, a new request is `409
+  plan_change_waiting` `{"plan": "pro", "starts_at": "…"}`; the owner or an admin cancels it first (below).
+- `POST /api/v1/plan-change/cancel` — `sessions:write`, throttled as the upgrade-request writes; no body. The owner
+  or an admin cancels the change that waits to start in the device's workspace, before its `starts_at` →
+  `200 {"data": {<the request>, "status": "declined", "reply": "Cancelled by you", "decided_at": "…"}}` (its
+  `timeline` ends with a `cancelled` step); the workspace stays on its plan and nothing is deleted. The person gets
+  an email and an activity item ("Your move to Pro is cancelled"). `403 not_allowed` for anyone else, `404
+  not_found` when no change waits, `409 plan_change_started` once it started. When the change was paid for
+  (`amount_due_pkr` > 0), staff are told at once (bell and email) and refund it.
+- **Staff**: staff cancel a waiting change from the inbox (with a reason, sent to the person as `reply`). When staff
+  give the workspace a plan themselves while a change waits, the same plan with a new end moves the change to that
+  end (its `starts_at` and its own end move together, and the person gets an email and an activity item "You move to
+  Pro on …"; nothing when the end is the same); another plan,
+  or no end, cancels it with the reply "Our team changed your plan, so the change you asked for no longer applies."
+- **Nothing is deleted**: below the person's use, everything stays. Over the new storage, new recordings wait on the
+  device (`507 storage_full`, see "Storage (since 2.0.0-al)") until the person frees up space or gets more storage.
+  Devices and members already in stay; only new ones are refused past the new limits.
+- **Keeping recordings**: a plan (higher or lower) that keeps recordings for fewer days follows the usual "Keep
+  recordings for" rules once it starts: older recordings (or their audio) move to Trash, with the warning and email
+  `warn_days` (3) days first, and stay in Trash 7 days; recordings made before the plan's rules began keep the
+  console's days at least, as in the daily run. Nothing is held back and nothing goes without notice: the preview
+  states it for the whole workspace (`retention_days.message`, every member's recordings counted), and the request
+  then needs `"confirm_retention": true`, else `422 needs_confirm` with `retention_days` as in the preview. For a
+  higher plan this applies to the web and to apps that send `X-App-Version` 2.2.0 or later (else their stored
+  version): an older app has no box to tick, so it asks for a higher plan as before (the 3-day warning email still
+  comes before anything moves). A lower plan always needs the box.
+- `GET /api/v1/plan-change?plan=pro` — `config:read`; nothing changes. `422 validation_failed` (`errors.plan`) for a
+  plan not on offer, the one in use, or one that ranks the same. →
+  ```json
+  {"data": {"plan": {<plan card>, "change": "lower"}, "change": "lower",
+   "current": {"key": "business", "name": "Business", "expires_at": "2027-02-01T00:00:00+05:00"},
+   "allowed": true, "payment": true, "starts_at": "2027-02-01T00:00:00+05:00", "waiting": null,
+   "storage": {"used_bytes": 32212254720, "total_bytes": 21474836480, "over": true, "over_bytes": 10737418240,
+     "addons_lost": false},
+   "monthly_minutes": {"used": 820, "limit": 600, "over": true},
+   "devices": {"used": 3, "limit": 5, "over": false},
+   "seats": {"used": 4, "limit": 1, "over": true},
+   "retention_days": {"now": 365, "new": 30, "shorter": true, "scope": "all", "recordings": 12,
+     "bytes": 1503238553, "warn_days": 3, "trash_days": 7,
+     "message": "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 12 recordings, 1.4 GB."},
+   "needs_confirm": true,
+   "features_lost": ["team", "premium_engines", "live_translate", "ai_notes"]}}
+  ```
+  `allowed: false`: this person may not ask (`403 not_allowed`), for any change. `payment: false`: nothing to pay, approved at once.
+  `starts_at`: when a lower plan would start (`null`: once approved). `waiting`: a change already waiting (as
+  `plan.next`; a request is then `409 plan_change_waiting`). `storage` counts the person's own storage against what
+  the new plan would give them on the day it starts (`starts_at`, else now), with the bonus storage and add-ons
+  still running that day (an approved renewal counts; their biggest plan among their workspaces counts); `over`
+  means new recordings would wait on the device; `addons_lost`: the plan takes no add-ons, and the person's own run
+  until they end but cannot be renewed. `monthly_minutes` and `seats` are the workspace's, `devices` the person's
+  own; `monthly_minutes.over` is only ever true when the change starts this usage month. `retention_days`: for the
+  whole workspace, the days that apply now and on the new plan (`null` = never deleted; when `shorter`, those of the
+  person whose days shrink the most); with `shorter`, `scope` (`all` | `audio`: what moves), `recordings` and `bytes`
+  (what would move to Trash today, every member's), `warn_days`, `trash_days` and `message`, a sentence in the
+  person's app language to show as it is. `needs_confirm`: any change, higher or lower, with `shorter`; send
+  `confirm_retention: true` with the request.
+- `POST /api/upgrade-requests` gains `confirm_retention` (boolean, optional; since 2.0.0-ap): the person has seen the
+  shorter keeping of the plan asked for. Without it such a request is `422 needs_confirm`.
+- Staff approve a lower plan in the same inbox; the dialog says when it starts, and the end date must come after it.
+  The email and the activity item say "You move to Pro on 1 Feb"; the day it starts, "You are on Pro now".
 
 ### Screen-share privacy (since v1.8.1)
 EchoLedger's own windows stay out of screen shares where the system allows it, and the desktop app checks it on each
@@ -902,6 +994,9 @@ The run (`recordings:retention`, daily at 03:00 PKT, 500 at a time; stopped part
   teammate it was sent to).
 - Until an admin turns off Admin › Settings › Storage › Retention dry run (on by default), the run only logs how many
   recordings it would move and their ids (never their content), moves nothing and warns nobody.
+- Every run, dry or real, leaves a record in Admin › Activity log (`retention_run`, by the system): how many
+  recordings it moved or would move, by scope and people, and the first 200 of their ids (the rest counted), never
+  their content. So the dry run can be read without changing the server's log level.
 - Projects: `keep_forever` on every project object; `PATCH /api/clients/{id}` `{"keep_forever": true | false}` for the
   project's maker, like its other fields.
 
@@ -1169,15 +1264,19 @@ SHA-256, encrypts the file at rest, and starts the final transcript when every r
 `ready`. Small recordings are assembled within the request (`ready`); larger ones are assembled by the queue
 (`assembling`): poll `GET /api/recordings/{id}`.
 - **Stored once per person (STO-E):** when the same person already has the very same file (same SHA-256 and size)
-  stored for a recording that is not in Trash, the new recording reads that stored copy instead of a second one, and
-  adds nothing to their storage (`GET /api/storage`). Nothing changes for the client: the answer, the playback link and
-  the recording's `size_bytes` are as for any upload. Never across people. Deleting one of the recordings keeps the
-  file while another still uses it. Two identical uploads finishing at the same moment may each keep a file (both
-  counted); nothing is lost. Files stored before are not converted or merged (converting old uploads in the background
-  is deferred). Server switch: `ECHOLEDGER_DEDUPE_RECORDINGS=false` stores every upload as its own file again.
+  stored for a recording in the same workspace that is not in Trash, the new recording reads that stored copy instead
+  of a second one, and adds nothing to their storage (`GET /api/storage`). Nothing changes for the client: the answer,
+  the playback link and the recording's `size_bytes` are as for any upload. Never across people or workspaces.
+  Deleting one of the recordings keeps the file while another still uses it. Two identical uploads finishing at the
+  same moment may each keep a file (both counted); nothing is lost. Files stored before are not converted or merged
+  (converting old uploads in the background is deferred). Server switch: `ECHOLEDGER_DEDUPE_RECORDINGS=false` stores
+  every upload as its own file again.
   **Before rolling the server code back past STO-E**, set that switch and run `php artisan recordings:unshare`: it gives
-  every recording that shares a file its own file again (safe to run again), and the migration
-  `2027_01_12_000001_add_shared_file_to_recordings` refuses to roll back until it has.
+  every recording that shares a file its own file again (safe to run again; a file a stopped run left behind is
+  erased by a run an hour or more later), and the migration `2027_01_12_000001_add_shared_file_to_recordings` refuses
+  to roll back until it has. The command refuses while the switch is still on (`--force` runs it anyway). A recording
+  whose shared file is no longer stored cannot get a copy: the command lists it and fails; `--forget-missing` marks
+  such recordings as having no audio (`failed`, no stored file), so the rollback can go on.
 - `422 {"message": "Upload is incomplete.", "code": "upload_incomplete", "missing_chunks": [3, 4]}` when chunks are missing.
 - `422 {"message": "The uploaded file did not match its checksum. Send it again.", "code": "verification_failed"}`
   **(since v1.1)** when the assembled file fails the size or SHA-256 check. The parts are discarded, the upload

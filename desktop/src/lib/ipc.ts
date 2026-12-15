@@ -2662,7 +2662,7 @@ export const api = {
   /** The recording's audio file, saved where the person chooses; null when they cancel. */
   saveAudio: (id: string) => invoke<string | null>("save_audio", { id }),
   /** STO-E: the path of the app's FLAC copy of a recording's Ogg Opus audio, where the web view cannot play Ogg (lib/playable.ts). */
-  playableAudio: (id: string, url: string) => invoke<string>("playable_audio", { id, url }),
+  playableAudio: (session: string, id: string, url: string, fresh = false) => invoke<string>("playable_audio", { session, id, url, fresh }),
   /** Send to WhatsApp → Text and voice (v1.6): the audio saved in Downloads without a dialog; its path. */
   saveAudioToDownloads: (id: string) => invoke<string>("save_audio_downloads", { id }),
   /** Send to WhatsApp (v1.6): opens wa.me with the text; true when it was too long and was cut (the core builds the address). */

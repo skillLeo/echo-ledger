@@ -17,8 +17,9 @@ import { ReadyCheckCard } from "./ReadyCheck";
 import { confirmAction } from "../../lib/confirm";
 
 // Live Assist has no classic counterpart and is on for everyone: classic reaches the same prep screen, window and card
-// from here, where classic starts things (its section lives with the new design's code, loaded on first use).
-const LiveAssistClassic = lazy(() => import("../../v2/app").then((m) => ({ default: m.LiveAssistClassic })));
+// from here, where classic starts things (its section lives with the new design's code, loaded on first use: only that
+// section's module, never the whole new design in src/v2/app, which took seconds on a busy computer).
+const LiveAssistClassic = lazy(() => import("../../v2/live/LiveAssistSection").then((m) => ({ default: m.LiveAssistClassic })));
 
 /**
  * The Bluetooth microphone a recording would use (v1.5), or null. Read when the page shows and again when a recording
