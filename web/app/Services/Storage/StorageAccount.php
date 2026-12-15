@@ -47,12 +47,15 @@ final class StorageAccount
         private readonly StorageAlertSettings $settings,
     ) {}
 
-    /** The plan whose storage applies: the biggest among the person's workspaces (Unlimited wins), else the default plan. */
-    public function plan(int $userId): Plan
+    /**
+     * The plan whose storage applies: the biggest among the person's workspaces (Unlimited wins), else the default plan.
+     * Since 2.0.0-ap, with [$instead] for the workspace [$changed]: as it would be on that plan (a plan change's preview).
+     */
+    public function plan(int $userId, ?int $changed = null, ?Plan $instead = null): Plan
     {
         $best = null;
         foreach (DB::table('workspace_user')->where('user_id', $userId)->orderBy('workspace_id')->pluck('workspace_id') as $workspaceId) {
-            $plan = $this->entitlements->plan((int) $workspaceId);
+            $plan = $instead !== null && (int) $workspaceId === $changed ? $instead : $this->entitlements->plan((int) $workspaceId);
             if ($best === null || self::bigger($plan->storage_bytes, $best->storage_bytes)) {
                 $best = $plan;
             }
@@ -66,15 +69,15 @@ final class StorageAccount
         return $b !== null && ($a === null || $a > $b);
     }
 
-    /** The plan's storage for the person, or their own limit staff set; null = Unlimited. */
-    public function planBytes(int $userId): ?int
+    /** The plan's storage for the person, or their own limit staff set; null = Unlimited. [$changed], [$instead]: as plan(). */
+    public function planBytes(int $userId, ?int $changed = null, ?Plan $instead = null): ?int
     {
         $overrides = $this->entitlements->overrides($userId)['limits'];
         if (array_key_exists('storage_bytes', $overrides)) {
             return $overrides['storage_bytes'] === null ? null : (int) $overrides['storage_bytes'];
         }
 
-        return $this->plan($userId)->storage_bytes;
+        return $this->plan($userId, $changed, $instead)->storage_bytes;
     }
 
     /** Bonus storage staff gave and that has not ended. */
@@ -99,9 +102,9 @@ final class StorageAccount
     }
 
     /** Plan + bonus + add-ons; null = Unlimited. */
-    public function totalBytes(int $userId): ?int
+    public function totalBytes(int $userId, ?int $changed = null, ?Plan $instead = null): ?int
     {
-        $plan = $this->planBytes($userId);
+        $plan = $this->planBytes($userId, $changed, $instead);
 
         return $plan === null ? null : $plan + $this->bonusBytes($userId) + $this->addonBytes($userId);
     }

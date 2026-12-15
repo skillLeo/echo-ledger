@@ -19,6 +19,7 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Services\Storage\StorageAddons;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -33,6 +34,10 @@ use Illuminate\Validation\ValidationException;
  * Since v1.7 (docs/API.md "Payment receipts") each request has a reference code for the transfer and the amount due in
  * rupees; the customer sends receipts and the transaction ID (PaymentProofs), staff are told once it is in review,
  * and approving or declining runs under the request's row lock (`409 request_decided` when it was decided meanwhile).
+ *
+ * Since 2.0.0-ap (docs/API.md "Changing plan") a request may be for a lower plan, by the workspace's owner or an admin.
+ * A lower plan approved while the paid plan still runs starts when that plan ends (no gap, no overlap, as a storage
+ * renewal); one that costs nothing is approved at once. One change waits to start per workspace.
  */
 final class UpgradeRequests
 {
@@ -97,6 +102,10 @@ final class UpgradeRequests
      * request_pending` with the pending one while another waits. Since v1.6.2 with an optional promo code for that plan
      * (`422 invalid_promo_code`, `422 promo_other_plan`): the request keeps the code, the percent and the amount due,
      * and at 100 % it is approved at once, the plan on for the code's months.
+     *
+     * Since 2.0.0-ap a lower plan too: only the workspace's owner or an admin may ask (`403 not_allowed`); one that
+     * costs nothing is approved at once; approved while the paid plan runs, it starts when that plan ends. `409
+     * plan_change_waiting` while an approved change waits to start in the workspace.
      */
     public function create(User $user, int $workspaceId, string $planKey, ?string $message, ?string $promoCode = null): UpgradeRequest
     {
@@ -104,24 +113,34 @@ final class UpgradeRequests
         if (! $plan instanceof Plan) {
             throw ValidationException::withMessages(['plan' => 'Choose one of the plans on offer.']);
         }
-        if (app(Entitlements::class)->plan($workspaceId)->is($plan)) {
+        $current = app(Entitlements::class)->plan($workspaceId);
+        if ($current->is($plan)) {
             throw ValidationException::withMessages(['plan' => "You are on {$plan->name} already."]);
+        }
+        $lower = $current->ranksAbove($plan);
+        if ($lower && ! self::mayChange($user, $workspaceId)) {
+            throw new ApiError(403, 'not_allowed', 'Only the workspace\'s owner or an admin can change its plan.');
         }
         $promoCode = filled($promoCode) ? (string) $promoCode : null;
 
-        $request = DB::transaction(function () use ($user, $workspaceId, $plan, $message, $promoCode): UpgradeRequest {
+        $request = DB::transaction(function () use ($user, $workspaceId, $plan, $message, $promoCode, $lower): UpgradeRequest {
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $pending = $this->pendingFor($user);
             if ($pending instanceof UpgradeRequest) {
                 throw new ApiError(409, 'request_pending', "Your request for {$this->planName($pending->plan)} is still waiting. We will tell you once it is decided.", ['request' => $this->payload($pending, created: true)]);
             }
+            self::assertNothingWaiting($workspaceId);
             // The code is read again under a lock, so two people cannot take its last use at once.
             $promo = $promoCode !== null ? app(PromoCodes::class)->usable($user, $promoCode, lock: true) : null;
             if ($promo instanceof PromoCode && $promo->plan !== $plan->key) {
                 throw PromoCodes::otherPlan(app(PromoCodes::class)->planOf($promo));
             }
-            $free = $promo instanceof PromoCode && $promo->percent >= 100;
-            $until = $free ? now()->addMonths(max(1, $promo->months)) : null;
+            $promoFree = $promo instanceof PromoCode && $promo->percent >= 100;
+            // Since 2.0.0-ap a lower plan that costs nothing needs no payment either; it has no end.
+            $free = $promoFree || ($lower && $plan->costsNothing());
+            // A lower plan starts when the paid plan ends (null: at once).
+            $startsAt = $lower ? self::paidEnd($workspaceId) : null;
+            $until = $promoFree ? ($startsAt ?? now())->copy()->addMonths(max(1, $promo->months)) : null;
             // Since v1.7: whole rupees to pay, after the code.
             $pkr = $plan->pricePkr();
             $duePkr = $pkr === null ? null : ($promo instanceof PromoCode ? (int) round($pkr * (100 - min(100, $promo->percent)) / 100) : $pkr);
@@ -142,11 +161,15 @@ final class UpgradeRequests
                 },
                 'amount_due_pkr' => $duePkr,
                 'status' => $free ? UpgradeRequest::APPROVED : UpgradeRequest::PENDING,
+                'direction' => $lower ? UpgradeRequest::LOWER : UpgradeRequest::HIGHER,
             ]);
             if ($free) {
-                // Nothing to pay: the plan is on at once, for the code's months.
-                Workspace::query()->whereKey($workspaceId)->update(['plan_id' => $plan->id, 'plan_expires_at' => $until]);
-                $request->forceFill(['approved_plan' => $plan->key, 'approved_until' => $until, 'decided_at' => now()])->save();
+                // Nothing to pay: the plan is on at once (for a promo code's months), or a lower plan when the paid one ends.
+                if ($startsAt === null) {
+                    Workspace::query()->whereKey($workspaceId)->update(['plan_id' => $plan->id, 'plan_expires_at' => $until]);
+                }
+                $request->forceFill(['approved_plan' => $plan->key, 'approved_until' => $until, 'decided_at' => now(),
+                    'starts_at' => $startsAt ?? now(), 'started_at' => $startsAt === null ? now() : null])->save();
             }
             if ($promo instanceof PromoCode) {
                 PromoCodeUse::query()->create(['promo_code_id' => $promo->id, 'user_id' => $user->id, 'upgrade_request_id' => $request->id, 'used_at' => now()]);
@@ -159,7 +182,9 @@ final class UpgradeRequests
         }
         if ($request->status === UpgradeRequest::APPROVED) {
             app(Entitlements::class)->forget();
-            $this->audit->record('upgrade_approved', $user->id, $request, "{$plan->name} switched on with the promo code {$request->promo_code}");
+            $how = $request->promo_code !== null ? "with the promo code {$request->promo_code}" : 'by the person (nothing to pay)';
+            $this->audit->record('upgrade_approved', $user->id, $request, self::waitsToStart($request)
+                ? "{$plan->name} from {$request->starts_at?->toDateString()}, {$how}" : "{$plan->name} switched on {$how}");
             $this->tell($request, true, $plan->name, $request->approved_until, null);
 
             return $request;
@@ -171,7 +196,12 @@ final class UpgradeRequests
         return $request;
     }
 
-    /** Approves: the workspace goes on [$planKey], until [$until] or not, with an optional [$message]; the person is told. */
+    /**
+     * Approves: the workspace goes on [$planKey], until [$until] or not, with an optional [$message]; the person is told.
+     * Since 2.0.0-ap a plan below the one the workspace is on while its paid time runs starts when that ends
+     * (startsAt()); [$until] must then be after that (`422 validation_failed`), and `409 plan_change_waiting` while
+     * another approved change waits to start in the workspace.
+     */
     public function approve(UpgradeRequest $request, User $admin, string $planKey, ?Carbon $until, ?string $message = null): void
     {
         $message = filled($message) ? mb_substr(trim((string) $message), 0, 1000) : null;
@@ -179,15 +209,130 @@ final class UpgradeRequests
         $plan = Plan::query()->where('key', $planKey)->firstOrFail();
         DB::transaction(function () use ($request, $admin, $plan, $until, $message): void {
             self::assertOpen(self::lock($request));
-            Workspace::query()->whereKey($request->workspace_id)->update(['plan_id' => $plan->id, 'plan_expires_at' => $until]);
+            self::assertNothingWaiting($request->workspace_id, $request->id);
+            $startsAt = self::startsFor($request->workspace_id, $plan);
+            if ($startsAt !== null && $until !== null && $until->lessThanOrEqualTo($startsAt)) {
+                throw new ApiError(422, 'validation_failed', 'The end date must be after '.$startsAt->format('M j, Y H:i').', when the plan starts.');
+            }
+            if ($startsAt === null) {
+                Workspace::query()->whereKey($request->workspace_id)->update(['plan_id' => $plan->id, 'plan_expires_at' => $until]);
+            }
             $request->forceFill([
                 'status' => UpgradeRequest::APPROVED, 'approved_plan' => $plan->key, 'approved_until' => $until,
                 'decided_by' => $admin->id, 'decided_at' => now(), 'reply' => $message,
+                'starts_at' => $startsAt ?? now(), 'started_at' => $startsAt === null ? now() : null,
             ])->save();
         });
         app(Entitlements::class)->forget();
-        $this->audit->record('upgrade_approved', $admin->id, $request, "Upgrade to {$plan->name} approved for ".$request->user->email);
+        $this->audit->record('upgrade_approved', $admin->id, $request, self::waitsToStart($request)
+            ? "{$plan->name} approved for {$request->user->email} from {$request->starts_at?->toDateString()}"
+            : "Upgrade to {$plan->name} approved for ".$request->user->email);
         $this->tell($request, true, $plan->name, $until, $message);
+    }
+
+    /** Whether [$user] may move the workspace to a lower plan: its owner or an admin, or nobody else is in it. */
+    public static function mayChange(User $user, int $workspaceId): bool
+    {
+        $role = app(Workspaces::class)->roleOf($user, $workspaceId);
+
+        return $role === null || $role->manages();
+    }
+
+    /** When the workspace's paid time ends, if it is still running; null when it has no end or it is past. */
+    public static function paidEnd(int $workspaceId): ?Carbon
+    {
+        $end = Workspace::query()->whereKey($workspaceId)->value('plan_expires_at');
+        $end = $end === null ? null : Carbon::parse($end);
+
+        return $end !== null && $end->isFuture() ? $end : null;
+    }
+
+    /**
+     * When [$plan] would start in the workspace if approved now: when the paid plan ends for a plan below it while it
+     * runs, else null (at once).
+     */
+    public static function startsFor(int $workspaceId, Plan $plan): ?Carbon
+    {
+        $current = app(Entitlements::class)->plan($workspaceId);
+
+        return ! $current->is($plan) && $current->ranksAbove($plan) ? self::paidEnd($workspaceId) : null;
+    }
+
+    /** What the admin's approval would start from for [$request]'s plan: as startsFor(), else now. */
+    public static function startsAt(UpgradeRequest $request, ?string $planKey = null): Carbon
+    {
+        $plan = Plan::query()->where('key', $planKey ?? $request->plan)->first();
+
+        return ($plan instanceof Plan ? self::startsFor($request->workspace_id, $plan) : null) ?? now();
+    }
+
+    /** Whether the approved [$request] waits for the plan before it to end. */
+    public static function waitsToStart(UpgradeRequest $request): bool
+    {
+        return $request->status === UpgradeRequest::APPROVED && $request->starts_at !== null && $request->started_at === null;
+    }
+
+    /** The approved plan change waiting to start in the workspace (one at a time), or null. */
+    public static function waitingFor(int $workspaceId): ?UpgradeRequest
+    {
+        return UpgradeRequest::query()->waitingToStart()->where('workspace_id', $workspaceId)->latest('starts_at')->first();
+    }
+
+    /** `409 plan_change_waiting` (with `plan` and `starts_at`) while an approved change waits to start in the workspace. */
+    private static function assertNothingWaiting(int $workspaceId, ?string $except = null): void
+    {
+        $waiting = self::waitingFor($workspaceId);
+        if ($waiting instanceof UpgradeRequest && $waiting->id !== $except) {
+            $name = (string) (Plan::query()->where('key', $waiting->approved_plan)->value('name') ?? $waiting->approved_plan);
+            $when = $waiting->starts_at?->format('M j, Y');
+            throw new ApiError(409, 'plan_change_waiting', "This workspace moves to {$name} on {$when}. Write to us to change that.", [
+                'plan' => $waiting->approved_plan, 'starts_at' => $waiting->starts_at?->toAtomString(),
+            ]);
+        }
+    }
+
+    /**
+     * The plan the workspace moves to when its paid plan ends (an approved change waiting to start whose own end has
+     * not passed), or null: what Entitlements::plan() gives once the end has passed, before the hourly run switches it.
+     */
+    public static function nextPlan(int $workspaceId): ?Plan
+    {
+        $waiting = self::waitingFor($workspaceId);
+        if (! $waiting instanceof UpgradeRequest || $waiting->starts_at?->isFuture() || ($waiting->approved_until !== null && $waiting->approved_until->isPast())) {
+            return null;
+        }
+
+        return Plan::query()->where('key', $waiting->approved_plan)->first();
+    }
+
+    /**
+     * The hourly plan run (echoledger:end-plans): the workspace's paid plan ended; when an approved change waits, it
+     * starts now, until its own end; returns whether it did. A waiting change whose own end passed meanwhile is closed.
+     */
+    public function startWaiting(Workspace $workspace): bool
+    {
+        $request = self::waitingFor($workspace->id);
+        if (! $request instanceof UpgradeRequest || $request->starts_at?->isFuture()) {
+            return false;
+        }
+        $plan = Plan::query()->where('key', $request->approved_plan)->first();
+        $over = $request->approved_until !== null && $request->approved_until->isPast();
+        DB::transaction(function () use ($workspace, $request, $plan, $over): void {
+            if ($plan instanceof Plan && ! $over) {
+                $workspace->forceFill(['plan_id' => $plan->id, 'plan_expires_at' => $request->approved_until])->save();
+            }
+            $request->forceFill(['started_at' => now()])->save();
+        });
+        if (! $plan instanceof Plan || $over) {
+            return false;
+        }
+        app(Entitlements::class)->forget();
+        $this->audit->record('plan_assigned', null, $workspace, "{$workspace->name}'s plan ended: on {$plan->name} as asked ({$request->reference_code})");
+        $when = $request->approved_until?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+        app(ActivityFeed::class)->post($request->user, 'upgrade_approved', ActivityFeed::line('You are on :plan now', ['plan' => $plan->name]),
+            $when !== null ? ActivityFeed::line('Until :date. Thank you!', ['date' => $when]) : ActivityFeed::line('Thank you! Everything in it is on.'), null, 'heroicon-o-check-badge');
+
+        return true;
     }
 
     /** Declines with [$reply]; the person is told. */
@@ -208,6 +353,15 @@ final class UpgradeRequests
     {
         $user = $request->user;
         $when = $until?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+        if ($approved && self::waitsToStart($request)) {
+            // Since 2.0.0-ap: a lower plan that starts when the paid one ends.
+            $from = $request->starts_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+            Mail::to($user->email)->queue(new UpgradeDecidedMail(true, $planName, $when, $reply, url('/app'), $from));
+            app(ActivityFeed::class)->post($user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $planName, 'date' => (string) $from]),
+                $reply ?? ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
+
+            return;
+        }
         Mail::to($user->email)->queue(new UpgradeDecidedMail($approved, $planName, $when, $reply, url('/app')));
         $approved
             // Lines in the reader's language (W-218); staff's reply as they wrote it.
@@ -269,9 +423,14 @@ final class UpgradeRequests
             // Since STO-D (additive, last): `plan`, or `storage` with the pack in `addon` (null for a plan).
             'kind' => $request->kind,
             'addon' => $request->isStorage() ? StorageAddons::requestAddon($request) : null,
+            // Since 2.0.0-ap (additive, last): `higher` or `lower` (null for storage and older requests), and when the
+            // approved plan starts (in the future: it waits for the paid plan to end; null until approved).
+            'change' => $request->isStorage() ? null : $request->direction,
+            'starts_at' => $request->starts_at?->toAtomString(),
         ];
         if ($created) {
-            // A 100 % promo code approves the request at once: the answer says so, with the plan and until when.
+            // A 100 % promo code (since 2.0.0-ap also a lower plan that costs nothing) approves the request at once: the
+            // answer says so, with the plan and until when.
             return [...$out, ...($request->status === UpgradeRequest::APPROVED
                 ? ['approved_plan' => $request->approved_plan, 'approved_until' => $request->approved_until?->toAtomString()] : []), ...$receipts];
         }
@@ -292,7 +451,8 @@ final class UpgradeRequests
             'promo_code' => $request->promo_code,
             'percent' => $request->percent,
             'amount_due' => $request->amount_due ?? (string) (Plan::query()->where('key', $request->plan)->first()?->displayPrice() ?? ''),
-            'payment_instructions' => $request->percent !== null && $request->percent >= 100 ? null : $this->paymentInstructions($request),
+            'payment_instructions' => ($request->percent !== null && $request->percent >= 100) || ($request->status === UpgradeRequest::APPROVED && $request->amount_due === 'Free')
+                ? null : $this->paymentInstructions($request),
             'created_at' => $request->created_at->toAtomString(),
         ];
     }

@@ -44,7 +44,10 @@ describe('the API', function () {
             // Since v1.7 (Payment receipts): additive.
             'reference_code', 'amount_due_pkr', 'currency', 'payment', 'timeline',
             // Since STO-D: additive.
-            'kind', 'addon']);
+            'kind', 'addon',
+            // Since 2.0.0-ap: additive.
+            'change', 'starts_at']);
+        expect($created->json('change'))->toBe('higher')->and($created->json('starts_at'))->toBeNull();
 
         $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'business'])->assertStatus(409)
             ->assertJsonPath('code', 'request_pending')->assertJsonPath('request.id', $created->json('id'));

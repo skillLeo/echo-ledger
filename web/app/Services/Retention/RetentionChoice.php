@@ -43,14 +43,14 @@ final class RetentionChoice
     ) {}
 
     /**
-     * What the workspace's plan allows: the longest choice (null = up to MAX_DAYS), whether Never delete is allowed,
+     * What the workspace's plan (since 2.0.0-ap, or [$instead]) allows: the longest choice (null = up to MAX_DAYS), whether Never delete is allowed,
      * and the days that apply to a person who never chose (null = never).
      *
      * @return array{max: int|null, never: bool, default: int|null}
      */
-    public function limits(int $workspaceId): array
+    public function limits(int $workspaceId, ?Plan $instead = null): array
     {
-        $plan = $this->entitlements->plan($workspaceId);
+        $plan = $instead ?? $this->entitlements->plan($workspaceId);
         [$overridden, $override] = $this->ownerOverride($workspaceId);
         if ($overridden) {
             $max = $override;
@@ -60,15 +60,18 @@ final class RetentionChoice
             $max = $plan->max_retention_days ?? min($plan->retention_days ?? PHP_INT_MAX, $this->settings->retentionDays());
             $never = $plan->never_delete_allowed === true;
         }
-        $default = $this->policy->daysForWorkspace($workspaceId);
+        $default = $this->policy->daysForWorkspace($workspaceId, $instead);
 
         return ['max' => $max === null ? null : max(1, min(self::MAX_DAYS, (int) $max)), 'never' => $never, 'default' => $default > 0 ? $default : null];
     }
 
-    /** What applies to the person's recordings in the workspace (null = never deleted). */
-    public function effectiveDays(User $user, int $workspaceId): ?int
+    /**
+     * What applies to the person's recordings in the workspace (null = never deleted); since 2.0.0-ap with [$instead]:
+     * what would apply on that plan.
+     */
+    public function effectiveDays(User $user, int $workspaceId, ?Plan $instead = null): ?int
     {
-        $limits = $this->limits($workspaceId);
+        $limits = $this->limits($workspaceId, $instead);
 
         return $this->apply($user->retention_days, $limits);
     }

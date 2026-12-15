@@ -72,7 +72,9 @@ describe('GET /api/me/entitlements', function () {
         $body = $this->api(Fx::token($device))->getJson('/api/me/entitlements')->assertOk()->json();
 
         expect(array_keys($body))->toBe(['plan', 'features', 'limits', 'engines', 'transcription_key', 'upgrade_request', 'plans'])
-            ->and($body['plan'])->toBe(['key' => 'free_test', 'name' => 'Free Test', 'badge' => 'FREE_TEST', 'color' => '#64748b', 'expires_at' => null, 'trial_minutes_left' => 0])
+            ->and($body['plan'])->toBe(['key' => 'free_test', 'name' => 'Free Test', 'badge' => 'FREE_TEST', 'color' => '#64748b', 'expires_at' => null, 'trial_minutes_left' => 0,
+                // Since 2.0.0-ap: the plan approved to start when this one ends.
+                'next' => null])
             ->and(array_keys($body['features']))->toBe(Features::keys())
             ->and($body['features']['record'])->toMatchArray(['enabled' => true, 'cost' => 'free', 'lowest_plan' => null])
             ->and($body['features']['platform_transcription'])->toMatchArray(['enabled' => false, 'name' => 'Transcription on EchoLedger', 'cost' => 'paid', 'lowest_plan' => 'pro_test'])
@@ -87,6 +89,8 @@ describe('GET /api/me/entitlements', function () {
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])
             ->and($body['upgrade_request'])->toBeNull()
             ->and(array_column($body['plans'], 'key'))->toBe(['free_test', 'pro_test', 'business_test'])
+            // Since 2.0.0-ap: where each plan is from the one in use.
+            ->and(array_column($body['plans'], 'change'))->toBe(['current', 'higher', 'higher'])
             ->and($body['plans'][1])->toMatchArray(['badge' => 'PRO_TEST', 'price' => 'Rs 2,000 a month', 'features' => ['platform_transcription', 'views', 'double_check', 'screen_moments', 'connector']])
             ->and($body['plans'][1]['limits']['devices'])->toBe(5);
     });

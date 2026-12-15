@@ -100,13 +100,15 @@ final class RetentionPolicy
      * The general retention of a workspace: the setting, or its plan's days when those are fewer (since v1.5); since
      * v1.6 the plan that applies now, and its owner's override.
      */
-    public function daysForWorkspace(int $workspaceId): int
+    public function daysForWorkspace(int $workspaceId, ?Plan $instead = null): int
     {
-        $plan = app(Entitlements::class)->limit($workspaceId, null, 'retention_days');
+        $entitlements = app(Entitlements::class);
+        // Since 2.0.0-ap [$instead]: the days on that plan (a plan change's preview); the owner's own limit still counts.
+        $plan = $instead !== null ? $entitlements->limitOn($instead, Entitlements::ownerOf($workspaceId), 'retention_days') : $entitlements->limit($workspaceId, null, 'retention_days');
         $plan = $plan === null ? null : (int) $plan;
         // Since STO-A the plan's default instead of the console's retention, when the plan has one (0 = never: then only
         // the plan's own days, or none).
-        $general = $this->generalDays(app(Entitlements::class)->plan($workspaceId));
+        $general = $this->generalDays($instead ?? $entitlements->plan($workspaceId));
         if ($general === null) {
             return $plan ?? 0;
         }

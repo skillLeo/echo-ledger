@@ -121,8 +121,15 @@ final class SettingsContext
         $current = $this->plan();
 
         return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => ! $p->is($current)
-            && ($p->sort_order > $current->sort_order || ($p->sort_order === $current->sort_order && (float) $p->price_usd > (float) $current->price_usd))
-            && $p->key !== Plan::FREE));
+            && $p->ranksAbove($current) && $p->key !== Plan::FREE));
+    }
+
+    /** @return list<Plan> since 2.0.0-ap: the plans on offer ranked below the current one, cheapest first */
+    public function lowerPlans(): array
+    {
+        $current = $this->plan();
+
+        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => ! $p->is($current) && $current->ranksAbove($p)));
     }
 
     /** The person's newest upgrade request for a plan, open or decided (a storage add-on's is on Settings › Storage). */

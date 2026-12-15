@@ -437,6 +437,9 @@ function isoApiCases(array $b): array
         'api.call-rules.declined.forget' => ['DELETE', '/api/call-rules/declined', [], fn (TestResponse $r): bool => $r->status() === 204],
         // Entitlements (v1.6): only the device's own person in its own workspace, never B's numbers or names.
         'api.me.entitlements' => ['GET', '/api/me/entitlements', [], 'list'],
+        // Since 2.0.0-ap: a plan change's preview counts only the device's own person and its workspace.
+        'api.v1.plan-change' => ['GET', '/api/v1/plan-change?plan=free', [], fn (TestResponse $r): bool => $r->status() === 200
+            && $r->json('data.storage.used_bytes') === app(StorageMeter::class)->count($b['alice']->id)['total'] && $r->json('data.waiting') === null],
         // A person's own key: only ever their own (no id in the request); a wrong key says so and changes nothing of B.
         'api.me.transcription-key.put' => ['PUT', '/api/me/transcription-key', ['provider' => 'groq', 'key' => 'short'],
             fn (TestResponse $r): bool => $r->status() === 422 && $r->json('code') === 'invalid_key'],

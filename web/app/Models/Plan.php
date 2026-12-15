@@ -165,6 +165,24 @@ class Plan extends Model
         return (float) $this->price_usd > 0 ? '$'.number_format((float) $this->price_usd, 2).' a month' : 'Free';
     }
 
+    /**
+     * Whether this plan ranks above [$other] (the order on the comparison, then the price): the one rule for which
+     * plans are higher and which are lower, on the web and in the API (since 2.0.0-ap). Two plans at the same place
+     * and price rank above neither.
+     */
+    public function ranksAbove(self $other): bool
+    {
+        return $this->sort_order > $other->sort_order
+            || ($this->sort_order === $other->sort_order && (float) $this->price_usd > (float) $other->price_usd);
+    }
+
+    /** Since 2.0.0-ap: nothing to pay for this plan (no price in any form, and no price text other than "Free"). */
+    public function costsNothing(): bool
+    {
+        return $this->pricePkr() === null && (float) ($this->price_amount ?? 0) <= 0 && (float) $this->price_usd <= 0
+            && (blank($this->price_label) || strcasecmp(trim((string) $this->price_label), 'Free') === 0);
+    }
+
     /** Since v1.7: the rupees a month costs, or null when the plan is free or has no rupee price. */
     public function pricePkr(): ?int
     {
