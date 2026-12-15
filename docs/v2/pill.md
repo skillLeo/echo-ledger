@@ -77,6 +77,14 @@ Contrast, checked by tokens/test:
 - words reach 4.5:1 on the surface and on a hovered row, and 3:1 while a row is held down;
 - the dots and marks reach 3:1.
 
+### The after-call card beside it
+
+The small after-call card and the grouped card next to the pill take the same roles, in both themes, so the two read
+as one thing: the solid surface (their window has no material), text and text-secondary, the border, hover and pressed
+on the buttons, danger for an error, the separator under the 8 s line with the accent running along it (text-secondary
+while it waits). Transcribe, the one filled button, is the accent with the surface's colour for its words (5.6:1).
+Pictures: `docs/design/screens/desktop/ux-12/after-*`.
+
 ## States
 - **Recording:** a red dot, the time, the label.
 - **Paused:** an amber dot (it doesn't pulse), then "Paused" in amber before the stopped time.
