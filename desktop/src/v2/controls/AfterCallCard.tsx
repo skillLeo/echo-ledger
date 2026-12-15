@@ -95,7 +95,7 @@ export function CallRows({ calls, busy, onUndo, onTranscribe }: { calls: CallDon
 /** What was done to one call, its name on a line of its own, and its Transcribe (audio only) and Undo. */
 function DoneLine({ done, busy, onUndo, onTranscribe, testId, named = false }: { done: CallDone; busy: boolean; onUndo: () => void; onTranscribe: () => void; testId?: string; named?: boolean }) {
   return (
-    <div className="el-aftercall__done" data-testid={testId}>
+    <div className="el-aftercall__done el-aftercall__done--row" data-testid={testId}>
       <span className="el-aftercall__done-text">
         <span className="el-body-strong" dir="auto">{doneText(done)}</span>
         <span className="el-caption el-secondary el-aftercall__done-name" dir="auto">{cardName(done)}</span>
