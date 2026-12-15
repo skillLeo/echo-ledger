@@ -29,6 +29,7 @@ function secDeviceGuardedRoutes(): array
         'GET config/share-bars' => ['GET', '/api/config/share-bars', 'config:read'],
         'GET config' => ['GET', '/api/config', 'config:read'],
         'GET me/entitlements' => ['GET', '/api/me/entitlements', 'config:read'],
+        'GET v1/plan-change' => ['GET', '/api/v1/plan-change', 'config:read'],
         'PUT me/transcription-key' => ['PUT', '/api/me/transcription-key', 'sessions:write'],
         'DELETE me/transcription-key' => ['DELETE', '/api/me/transcription-key', 'sessions:write'],
         'POST upgrade-requests' => ['POST', '/api/upgrade-requests', 'sessions:write'],
@@ -292,8 +293,8 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
     // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
-    // preview, change).
-    expect($guarded)->toBe(205);
+    // preview, change); 2.0.0-ap: a plan change's preview.
+    expect($guarded)->toBe(206);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {
