@@ -1,4 +1,5 @@
-// Lower plans (contract 2.0.0-ap): Settings › Plan & usage with the plans below Ultra and a move waiting to start,
+// Lower plans (contract 2.0.0-ap): Settings › Plan & usage with the plans below Ultra and a move waiting to start
+// (with Cancel this change and its question),
 // Change plan on Pro (what changes, storage over Pro's first, the box to tick), on Free (Move to Free, nothing to pay),
 // Free asked for (when it starts), Storage's Change plan (both groups) and someone who may not change the plan. In
 // English and in Urdu (right to left), on a Mac, light and dark, at 1280 × 800, in the screens fixture with
@@ -24,6 +25,7 @@ const problems = [];
 // [scene, query, settings section, the lower plan's card to press (or "storage" for Storage's Change plan), what must show]
 const SCENES = [
   ["plan-card-next", "&plannext=1", "plan", null, ".el-plan-card__next"],
+  ["cancel-change-ask", "&plannext=1", "plan", "cancel", "[role=alertdialog]"],
   ["plan-page", "", "plan", null, "#plans-below [data-testid=plan-pro]"],
   ["change-pro", "", "plan", "pro", "[data-testid=change-plan-rows] [data-row=storage]:first-child"],
   ["change-free", "", "plan", "free", "[data-testid=change-plan-rows]"],
@@ -52,14 +54,18 @@ try {
         await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointerdown")));
         await page.waitForTimeout(500);
         await page.evaluate(() => document.querySelectorAll(".is-highlighted").forEach((el) => el.classList.remove("is-highlighted", "is-fading")));
-        if (scene === "plan-page") {
+        if (press === "cancel") {
+          await page.locator("#setting-plan\\.cancel-change button").first().click();
+          await page.locator("[role=alertdialog]").first().waitFor();
+          await page.waitForTimeout(600);
+        } else if (scene === "plan-page") {
           await page.evaluate(() => document.querySelector("#plans-below")?.scrollIntoView({ block: "center" }));
         } else if (press === "storage") {
           await page.locator("[data-part=plan] button").first().click();
         } else if (press) {
           await page.locator(`#plans-below [data-testid=plan-${press}] button`).first().click();
         }
-        if (press) {
+        if (press && press !== "cancel") {
           await page.locator("[data-testid=change-plan]").first().waitFor();
           await page.waitForTimeout(800);
         }
