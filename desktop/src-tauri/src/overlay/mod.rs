@@ -475,12 +475,40 @@ pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
 /// The page of the floating window `label` has drawn (`lifecycle::ready`): it shows (a Mac; [`create_overlay`] shows it
 /// after [`SHOW_FALLBACK`] at the latest).
 pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if !comes_on_when_ready(label) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     if let Some(window) = app.get_webview_window(label) {
         macos::show_drawn(&window, false);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (app, label);
+}
+
+/// Whether the floating window `label` comes on once its page has drawn ([`drawn`], its page listening) or after
+/// [`SHOW_FALLBACK`] (pure). The after-call window does not: it comes on only with a card drawn in it
+/// ([`regions_drawn`]), so a frame with nothing in it is never on the screen (after Stop and delete one stood there for
+/// about 4 s, at its old size in the middle of the screen, before its card was placed or drawn).
+pub fn comes_on_when_ready(label: &str) -> bool {
+    label != REVIEW
+}
+
+/// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
+/// see-through with nothing (its clicks go through then too: no region for the click-through poll). None for the other
+/// windows, which keep their own way.
+pub fn shown_for_regions(label: &str, regions: &[RectPx]) -> Option<bool> {
+    (label == REVIEW).then_some(!regions.is_empty())
+}
+
+/// The page of `window` said what it draws (`overlay_set_hit_regions`): the after-call window comes on with a card in
+/// it and goes see-through as soon as it has none (a Mac; elsewhere it is clear and lets clicks through, as before).
+pub fn regions_drawn<R: Runtime>(window: &WebviewWindow<R>, regions: &[RectPx]) {
+    let Some(shown) = shown_for_regions(window.label(), regions) else { return };
+    #[cfg(target_os = "macos")]
+    if shown { macos::show_drawn(window, false) } else { macos::see_through(window) }
+    #[cfg(not(target_os = "macos"))]
+    let _ = shown;
 }
 
 /// Builds one overlay-type window when it does not exist yet, click-through and docked or placed from the settings
@@ -500,12 +528,15 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     #[cfg(target_os = "macos")]
     {
         macos::keep_above_everything(&window);
-        // This window, not one built again under its label meanwhile (that one waits for its own page).
-        let built = window.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(SHOW_FALLBACK).await;
-            macos::show_drawn(&built, true);
-        });
+        // This window, not one built again under its label meanwhile (that one waits for its own page). Never the
+        // after-call window: with no card drawn in it, it stays see-through (`regions_drawn`).
+        if comes_on_when_ready(label) {
+            let built = window.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(SHOW_FALLBACK).await;
+                macos::show_drawn(&built, true);
+            });
+        }
     }
     let _ = window.set_ignore_cursor_events(true);
     match label {
@@ -1356,6 +1387,37 @@ mod tests {
     }
 
     #[test]
+    fn the_after_call_window_comes_on_only_with_a_card_drawn_in_it() {
+        // After "…" › Stop and delete the window stood on the screen for about 4 s at its old size, in the middle of the
+        // screen, with nothing drawn in it: it came on when its page listened, before the card was placed or drawn.
+        assert!(!comes_on_when_ready(REVIEW), "its page listening is not a card");
+        for label in [OVERLAY, DICTATION, PILL, ASSIST] {
+            assert!(comes_on_when_ready(label), "{label}: as before, once its page drew");
+        }
+        let card = [RectPx { x: 188.0, y: 232.0, w: 524.0, h: 96.0 }];
+        assert_eq!(shown_for_regions(REVIEW, &card), Some(true), "a card drawn: on the screen");
+        assert_eq!(shown_for_regions(REVIEW, &[]), Some(false), "nothing drawn: see-through, and its clicks go through");
+        assert_eq!(shown_for_regions(PILL, &[]), None, "the other windows keep their own way");
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        // Neither the page listening nor the 10 s fallback brings it on.
+        assert!(body("pub fn drawn<").contains("if !comes_on_when_ready(label) {\n        return;\n    }"), "{}", body("pub fn drawn<"));
+        assert!(body("pub fn create_overlay<").contains("if comes_on_when_ready(label) {\n            let built = window.clone();"), "{}", body("pub fn create_overlay<"));
+        // What its page draws does, each time it reports it: on with a card, see-through without one.
+        let drew = body("pub fn regions_drawn<");
+        assert!(drew.contains("if shown { macos::show_drawn(window, false) } else { macos::see_through(window) }"), "{drew}");
+        let commands = include_str!("../commands.rs");
+        let set = &commands[commands.find("pub fn overlay_set_hit_regions(").unwrap()..];
+        assert!(set[..set.find("\n}\n").unwrap()].contains("crate::overlay::regions_drawn(&window, &regions);"));
+        let mac = include_str!("macos.rs");
+        let away = &mac[mac.find("pub fn see_through<").expect("macos::see_through")..];
+        assert!(away[..away.find("\n}\n").unwrap()].contains("ns_window.setAlphaValue(0.0);"));
+    }
+
+    #[test]
     fn a_floating_window_is_see_through_until_its_page_drew() {
         // A busy Mac's smoke run showed the pill as a flat grey box for 4 to 6 s before its page drew: the window was
         // built on the screen and fully shown at once.
@@ -1384,7 +1446,7 @@ mod tests {
         assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
         let create = &code[code.find("pub fn create_overlay<").unwrap()..];
         let create = &create[..create.find("\n}\n").unwrap()];
-        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n            macos::show_drawn(&built, true);"), "{create}");
+        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n                macos::show_drawn(&built, true);"), "{create}");
         assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
         // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
         let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];

@@ -74,8 +74,13 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     if let Some(w) = windows.iter().find(|w| w.seen_before_drawn) {
         return Some(format!("the {} window was on the screen before its page drew ({})", w.label, w.line()));
     }
-    if let Some(w) = windows.iter().find(|w| !w.shown) {
+    // The after-call window comes on only with a card drawn in it (overlay::regions_drawn), and a smoke run has none.
+    let empty = |w: &crate::mac_check::WindowFacts| w.label == overlay::REVIEW;
+    if let Some(w) = windows.iter().find(|w| !w.shown && !empty(w)) {
         return Some(format!("the {} window is still see-through after its page drew ({})", w.label, w.line()));
+    }
+    if let Some(w) = windows.iter().find(|w| w.shown && empty(w)) {
+        return Some(format!("the {} window is on the screen with nothing drawn in it ({})", w.label, w.line()));
     }
     if let Some(w) = windows.iter().find(|w| w.shown_by_fallback) {
         return Some(format!("the {} window came on by the 10 s fallback, not when its page drew ({})", w.label, w.line()));
@@ -557,6 +562,12 @@ mod tests {
         // Its page drew and it never came on: worse than the box.
         let unseen = crate::mac_check::WindowFacts { shown: false, ..pill.clone() };
         assert!(mac_app_problem(true, &main, &[unseen]).unwrap().starts_with("the pill window is still see-through after its page drew"));
+        // The after-call window has nothing to show in a smoke run: it stays see-through, as it comes on only with a card
+        // drawn in it (overlay::regions_drawn). On the screen with nothing in it fails: Stop and delete left it so for 4 s.
+        let review = crate::mac_check::WindowFacts { label: "review", shown: false, ..pill.clone() };
+        assert_eq!(mac_app_problem(true, &main, &[pill.clone(), review.clone()]), None);
+        let empty = crate::mac_check::WindowFacts { shown: true, ..review };
+        assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the review window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
         // Shown by the 10 s fallback, not when its page said it drew: the page never said so in time.
         let late = crate::mac_check::WindowFacts { shown_by_fallback: true, ..pill };
         assert!(mac_app_problem(true, &main, &[late]).unwrap().starts_with("the pill window came on by the 10 s fallback, not when its page drew"));
@@ -583,10 +594,12 @@ mod tests {
         assert_eq!(mac_app_problem(true, &main, &[not_listed, shown_panel("pill")]), None, "not in the window list yet: the window's own word");
         // I-02: the recording controls, the after-call card and the dictation box hidden from the person's screenshots fail.
         for label in ["pill", "review", "dictation"] {
-            let problem = mac_app_problem(true, &main, &[panel("overlay"), panel(label)]).unwrap();
+            // The after-call window as a smoke run leaves it: see-through, with no card in it.
+            let window = crate::mac_check::WindowFacts { shown: label != "review", ..panel(label) };
+            let problem = mac_app_problem(true, &main, &[panel("overlay"), window]).unwrap();
             assert!(problem.contains("hidden from screen shares and screenshots, but the capture policy shows it"), "{label}: {problem}");
         }
-        assert!(mac_app_problem(true, &main, &[panel("overlay"), shown_panel("review"), shown_panel("dictation"), panel("assist")]).is_none(), "the Live Assist card hidden");
+        assert!(mac_app_problem(true, &main, &[panel("overlay"), crate::mac_check::WindowFacts { shown: false, ..shown_panel("review") }, shown_panel("dictation"), panel("assist")]).is_none(), "the Live Assist card hidden");
         // The main window too: shown by default.
         let hidden_main = crate::mac_check::WindowFacts { sharing: 0, server_sharing: Some(0), ..main.clone() };
         assert!(mac_app_problem(true, &hidden_main, &good).unwrap().starts_with("main window: hidden from screen shares"));

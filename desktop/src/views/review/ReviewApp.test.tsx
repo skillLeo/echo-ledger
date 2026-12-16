@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ReviewApp from "./ReviewApp";
-import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeAfterCallState, makeAskPayload, makeCallDone, makeCallGroup, makeChipItem } from "../../test/fixtures";
 import type { AfterCallState } from "../../lib/ipc";
 import { readFileSync } from "node:fs";
@@ -396,6 +396,27 @@ describe("after-call hit regions", () => {
     await renderWindow();
     await waitFor(() => expect(lastRegions()).toEqual([]));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("draws the small card's Deleted · Undo at once after Stop and delete, never waiting for the flags read again", async () => {
+    // A busy core answers the flags late (or never): the window stood on the screen with nothing in it for seconds.
+    // The small card's look is the core's (`compact`), so it draws at once and reports its region, which is what
+    // brings the window on (overlay::regions_drawn).
+    respondWith("ui_flags", () => new Promise(() => undefined));
+    await renderWindow();
+    await emitEvent("aftercall:state", makeAfterCallState({ compact: true, done: makeCallDone({ kind: "delete", id: "c1" }) }));
+    const card = await screen.findByTestId("after-call-mini-done");
+    expect(card).toHaveTextContent("Deleted");
+    expect(within(card).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await waitFor(() => expect(lastRegions()).toEqual(pillRegion));
+  });
+
+  it("gives every error line drawn alone a region too, so the window comes on with it", async () => {
+    // Nothing in the window is drawn without a region: the core shows the window only while one is reported.
+    const source = readFileSync(join(__dirname, "ReviewApp.tsx"), "utf8");
+    expect(source).toContain(`return error ? <p className="call-error" role="alert" data-hit>{error}</p> : null;`);
+    const stack = readFileSync(join(__dirname, "../../v2/controls/AfterCallStack.tsx"), "utf8");
+    expect(stack).toContain(`: error ? <p className="el-field__error" role="alert" data-hit>{error}</p> : null}`);
   });
 
   it("reports the confirmation while it is shown and nothing after it is gone", async () => {

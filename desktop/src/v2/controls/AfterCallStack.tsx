@@ -52,7 +52,7 @@ export function AfterCallStack({ state, screens = 0, onGone }: {
           onTranscribe={() => void act(() => api.callDoneTranscribe(done.id))}
           onAlways={(value: AfterEachCall) => void act(() => api.callAlways(done.id, value))}
           onRuleOffer={(yes) => void act(() => api.callRuleOffer(done.id, yes))} />
-      ) : error ? <p className="el-field__error" role="alert">{error}</p> : null}
+      ) : error ? <p className="el-field__error" role="alert" data-hit>{error}</p> : null}
     </div>
   );
 }

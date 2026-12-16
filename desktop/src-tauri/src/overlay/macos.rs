@@ -398,6 +398,20 @@ pub fn show_drawn<R: Runtime>(window: &WebviewWindow<R>, by_fallback: bool) {
     });
 }
 
+/// The after-call window has nothing drawn in it any more (`overlay::regions_drawn`): see-through again until its page
+/// draws a card, so an empty frame never stands on the screen.
+pub fn see_through<R: Runtime>(window: &WebviewWindow<R>) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        if ns_window.alphaValue() > 0.0 {
+            ns_window.setAlphaValue(0.0);
+        }
+    });
+}
+
 /// How a window stands, for the Mac check, the smoke test and "Copy diagnostics": an overlay (a floating panel), or the
 /// main window (a titled window with its buttons, never a panel: `smoke::main_window_problem`).
 pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) -> Option<WindowFacts> {

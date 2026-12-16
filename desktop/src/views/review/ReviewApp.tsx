@@ -84,8 +84,10 @@ export default function ReviewApp() {
   const concealed = useConcealed();
   useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, state.refused?.until ?? null, concealed]);
 
-  if (concealed || flagsFor !== showKey || lang !== keptWindowLanguage()) return <div className="review-root">{region}</div>;
+  // The small card's look is the core's (`compact`), not the flags': it draws at once, never held for the flags read again
+  // for this show (one more round trip to a busy core left the window empty for seconds after Stop and delete).
   const mini = !ask && state.compact === true;
+  if (concealed || (!mini && flagsFor !== showKey) || lang !== keptWindowLanguage()) return <div className="review-root">{region}</div>;
   // A call not recorded (STO-C) shows only when nothing of a recording is on the card.
   const refused = !ask && !state.ask && !state.done && !state.group ? state.refused : null;
   return (
@@ -144,7 +146,7 @@ function CallChoiceStack({ state, onGone }: { state: AfterCallState; onGone: (pa
       onTranscribe={() => void act(() => api.callDoneTranscribe(done.id))} onAlways={(value) => void act(() => api.callAlways(done.id, value))}
       onRuleOffer={(yes) => void act(() => api.callRuleOffer(done.id, yes))} />;
   }
-  return error ? <p className="call-error" role="alert">{error}</p> : null;
+  return error ? <p className="call-error" role="alert" data-hit>{error}</p> : null;
 }
 
 /** The app's own logo, as in the Library (the neutral glyph for an app without one). */
