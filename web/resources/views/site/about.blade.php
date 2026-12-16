@@ -14,7 +14,7 @@
             'city' => \App\Support\Company::city(),
         ]) }}</p>
 
-        <p>{{ __('We build :name for people whose work happens in conversations: calls with clients, meetings with a team, interviews and classes. It writes down what was said, in English, Urdu or Roman Urdu, so you can search it, share it and come back to it.', ['name' => \App\Support\Brand::name()]) }}</p>
+        <p>{{ __('We build :name for people whose work happens in conversations: calls with customers, meetings with a team, interviews and classes. It writes down what was said, in English, Urdu or Roman Urdu, so you can search it, share it and come back to it.', ['name' => \App\Support\Brand::name()]) }}</p>
         <p>{{ __('Your recordings are yours. They are private until you share them, we never sell them, and you can export or delete everything at any time.') }}</p>
 
         <h2>{{ __('The company') }}</h2>
