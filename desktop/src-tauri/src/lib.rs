@@ -636,6 +636,9 @@ pub fn run() {
             privacy::spawn_recheck(handle.clone());
             #[cfg(target_os = "macos")]
             privacy::watch::spawn(handle.clone());
+            // Screen Recording's kept answer is asked again when EchoLedger comes to the front (back from System Settings).
+            #[cfg(target_os = "macos")]
+            permissions::macos::watch_activation();
             privacy::check::spawn_auto(handle.clone());
             // The main window shows in screen shares again by itself when its hide is over (v2.0).
             privacy::spawn_main_hide_timer(handle.clone());

@@ -2082,7 +2082,7 @@ mod tests {
         // Windows sets every flag again before anything is read back; the Mac's safety net looks every 5 s.
         let recheck = body_of(include_str!("mod.rs"), "pub fn spawn_recheck(");
         assert!(recheck.find("points.tick(").unwrap() < recheck.find("privacy.watch).tick(").unwrap(), "set again before the read-back");
-        assert!(include_str!("watch.rs").contains("points.tick(std::time::SystemTime::now(), PERMISSION_EVERY, super::displays(&app))"));
+        assert!(include_str!("watch.rs").contains("points.tick(std::time::SystemTime::now(), SEAL_EVERY, super::displays(&app))"));
     }
 
     /// The body of `fn name` in `text` (from its line to the next item at the same indentation).
