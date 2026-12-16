@@ -12,7 +12,7 @@
 //!
 //! It looks every 140 ms only while a meeting is detected, once a second otherwise, and every few seconds without the
 //! Screen Recording permission (the privacy page says it can't work then). A look in a meeting reads only the on-screen
-//! windows' numbers, a quarter of the window server's time a whole list takes and no titles; the whole list is read
+//! windows' numbers, about a fifth of the window server's time a whole list takes and no titles; the whole list is read
 //! when they changed (a bar is a new window), at each look for a moment after, and about once a second in any case
 //! ([`Pace`]). While the windows are off for a share only its end is looked for, once a second. The setting Off, "I
 //! share one window or a tab", the tray's demo and the guided test turn it off. Public APIs only; EchoLedger stays in
@@ -33,7 +33,7 @@ pub const POLL: Duration = Duration::from_millis(140);
 /// No meeting detected: shares start in meetings, so once a second is enough.
 pub const SLOW_POLL: Duration = Duration::from_secs(1);
 /// The windows are off for a share: only its end is looked for.
-pub const HIDDEN_POLL: Duration = Duration::from_millis(280);
+pub const HIDDEN_POLL: Duration = Duration::from_secs(1);
 /// In a meeting the whole window list is read about this often whatever the numbers say: a bar that took a closing
 /// window's number, or a title that changed, shows there.
 pub const CALM_READ: Duration = Duration::from_secs(1);
@@ -271,9 +271,10 @@ pub struct Pace {
 impl Pace {
     /// Whether this look reads the whole list.
     pub fn list_due(&self, s: &Situation, hidden: bool, now: Instant) -> bool {
-        // As before: the whole list at each look.
-        let _ = (s, hidden, now);
-        true
+        hidden
+            || s.meeting.is_none()
+            || self.fast_until.is_some_and(|until| now < until)
+            || self.listed_at.is_none_or(|at| now.saturating_duration_since(at) + POLL / 2 >= CALM_READ)
     }
 
     /// Takes in the on-screen windows' numbers: true when they are not the last ones read (none were known, or a window

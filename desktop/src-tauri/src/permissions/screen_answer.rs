@@ -41,7 +41,13 @@ impl Kept {
     /// The answer, asked again when it is old or a sooner ask was wanted. `allowed` is CoreGraphics' preflight;
     /// `privacy` the privacy service's, asked only when the first says no.
     pub fn get(&mut self, now: Instant, allowed: impl FnOnce() -> bool, privacy: impl FnOnce() -> Access) -> Answer {
-        // As before: asked at each call.
+        if let Some((answer, at)) = self.answer {
+            let age = now.saturating_duration_since(at);
+            let keep = if answer.allowed { KEEP } else { KEEP_WITHOUT };
+            if age < keep && !(self.sooner && age >= SOONEST) {
+                return answer;
+            }
+        }
         let allowed = allowed();
         let answer = Answer { allowed, privacy: if allowed { Access::Allowed } else { privacy() } };
         self.answer = Some((answer, now));
