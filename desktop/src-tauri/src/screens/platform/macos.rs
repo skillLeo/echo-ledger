@@ -16,7 +16,7 @@ use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::{CFRetained, CGRect};
-use objc2_core_graphics::{CGDataProvider, CGImage, CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
+use objc2_core_graphics::{CGDataProvider, CGImage, CGMainDisplayID, CGRequestScreenCaptureAccess};
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow};
 
@@ -65,12 +65,16 @@ pub fn supported() -> bool {
     true
 }
 
+/// Screen Recording is allowed, as macOS said at most a few seconds ago (the answer is kept for every part of the app:
+/// `permissions::screen_answer`).
 pub fn permission() -> bool {
-    CGPreflightScreenCaptureAccess()
+    crate::permissions::macos::screen().allowed
 }
 
 pub fn request_permission() -> bool {
-    CGRequestScreenCaptureAccess()
+    let granted = CGRequestScreenCaptureAccess();
+    crate::permissions::macos::screen_ask_sooner();
+    granted
 }
 
 /// The windows and displays that can be captured now; `None` when ScreenCaptureKit refused or did not answer.

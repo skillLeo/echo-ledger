@@ -14,6 +14,7 @@ use crate::audio::RecordingMode;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod screen_answer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

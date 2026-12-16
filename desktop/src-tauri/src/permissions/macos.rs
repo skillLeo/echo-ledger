@@ -1,19 +1,25 @@
 //! What macOS allows, read without showing anything. The microphone through AVFoundation; Screen Recording through
-//! CoreGraphics (`screens::platform::macos`). System audio has no public way to ask (`NSAudioCaptureUsageDescription`
+//! CoreGraphics, its answer kept a few seconds for every part of the app ([`screen`], `screen_answer`). System audio has no public way to ask (`NSAudioCaptureUsageDescription`
 //! only names the prompt), and CoreGraphics cannot tell "not asked yet" from "told no", so both read the private TCC call
 //! that AudioCap uses, looked up at run time: if it ever goes, the answer is "unknown" and the recording's far-side
 //! warning and the screens chip still say when something is missing.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::sync::OnceLock;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::msg_send;
 use objc2::rc::autoreleasepool;
 use objc2::runtime::{AnyClass, Bool};
+use objc2_app_kit::NSApplicationDidBecomeActiveNotification;
 use objc2_core_foundation::CFString;
-use objc2_foundation::NSString;
+use objc2_core_graphics::CGPreflightScreenCaptureAccess;
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 
+use super::screen_answer::{Answer, Kept};
 use super::{Access, Kind, Permissions};
 
 #[link(name = "AVFoundation", kind = "framework")]
@@ -144,11 +150,39 @@ pub fn reads_privacy_answers() -> bool {
 
 /// Read every few seconds during a recording too, so what the system autoreleases does not build up on a worker thread.
 pub fn read() -> Permissions {
-    autoreleasepool(|_| Permissions {
-        microphone: microphone(),
-        system_audio: tcc("kTCCServiceAudioCapture"),
-        screen: access_of_screen(crate::screens::platform::macos::permission(), tcc("kTCCServiceScreenCapture")),
+    autoreleasepool(|_| {
+        let screen = screen();
+        Permissions { microphone: microphone(), system_audio: tcc("kTCCServiceAudioCapture"), screen: access_of_screen(screen.allowed, screen.privacy) }
     })
+}
+
+/// Screen Recording's answer, kept for the whole app (`screen_answer`).
+static SCREEN: Mutex<Kept> = Mutex::new(Kept::new());
+/// A sooner ask is wanted: set from the main thread without waiting for an ask under way.
+static SCREEN_SOONER: AtomicBool = AtomicBool::new(false);
+
+/// What macOS says of Screen Recording, asked at most once every few seconds for every caller.
+pub fn screen() -> Answer {
+    let mut kept = SCREEN.lock().unwrap_or_else(|p| p.into_inner());
+    if SCREEN_SOONER.swap(false, Ordering::SeqCst) {
+        kept.ask_sooner();
+    }
+    kept.get(Instant::now(), || CGPreflightScreenCaptureAccess(), || tcc("kTCCServiceScreenCapture"))
+}
+
+/// Screen Recording may have changed (EchoLedger came to the front, a read that needs it failed, the prompt was shown):
+/// the next [`screen`] asks again.
+pub fn screen_ask_sooner() {
+    SCREEN_SOONER.store(true, Ordering::SeqCst);
+}
+
+/// Asks again when EchoLedger comes to the front: the person may be back from System Settings. Once, at launch.
+pub fn watch_activation() {
+    let block = RcBlock::new(|_: NonNull<NSNotification>| screen_ask_sooner());
+    // SAFETY: AppKit's constant; no object filter; the block only sets a flag and lives as long as the observation, which
+    // is the app's run.
+    let observing = unsafe { NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(NSApplicationDidBecomeActiveNotification), None, None, &block) };
+    std::mem::forget(observing);
 }
 
 /// Shows the system's prompt for a permission it has not asked about yet.
