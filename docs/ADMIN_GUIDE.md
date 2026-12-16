@@ -223,6 +223,24 @@ reports.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
+### The website's Pricing and company pages (since 2.1)
+`/pricing` is public: Free, Pro and Business as they are on offer here, with each plan's limits (minutes, Live Assist,
+storage, devices, people, retention, longest recording, features) read from this page, so a change here shows on the
+website at once. The rupee price a month is the plan's own **Price a month**; the yearly prices, the US dollar prices
+and the offers are in the server's `config/echoledger.php` under `site` (the plans table has no column for them). A
+plan with no dollar price shows **Contact us** to visitors outside Pakistan (Business today). Visitors in Pakistan see
+rupees, others US dollars, and either can switch.
+
+`/refund`, `/contact` and `/about` give the refund policy and the company's details, and every site page's footer
+links them. Server settings (`.env`):
+- `ECHOLEDGER_SUPPORT_EMAIL`: the support address on Contact, Refund, Pricing, the Terms and the Privacy Policy
+  (default contact@skillleo.com; set support@echoledger.app once that mailbox works).
+- `ECHOLEDGER_SITE_PRICING=false` hides `/pricing` again.
+- `ECHOLEDGER_CARD_PAYMENTS=true` once card payments in US dollars work: until then a paid plan in dollars leads to
+  Contact, with "Card payments coming soon".
+- `ECHOLEDGER_STUDENT_OFFER_LIVE=true` and `ECHOLEDGER_TRIAL_LIVE=true` take "Coming soon" off the student offer and
+  the 7-day trial once they work.
+
 ### Promo codes (since v1.6.2)
 **Admin panel → Promo codes** (staff who can see plans; making and changing them needs the Plans permission). Customers
 never see this page or the list of codes.

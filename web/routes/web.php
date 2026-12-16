@@ -47,8 +47,15 @@ $console = ['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWork
 Route::middleware('throttle:site')->group(function (): void {
     Route::get('/', [SiteController::class, 'home'])->name('site.home');
     Route::get('/downloads', [DownloadsController::class, 'page'])->name('downloads');
-    // Since v2.0 (ui_v2.website): the plans on offer; 404 while the new website is off.
-    Route::get('/pricing', [SiteController::class, 'pricing'])->name('site.pricing');
+    // Since v2.1 the company's pages, in the visitor's language (English or Urdu, VisitorLanguage): Pricing (for every
+    // visitor unless echoledger.site.pricing is off; the new design has its own), Refund, Contact and About.
+    Route::middleware(VisitorLanguage::class)->group(function (): void {
+        Route::get('/pricing', [SiteController::class, 'pricing'])->name('site.pricing');
+        Route::get('/refund', [SiteController::class, 'refund'])->name('site.refund');
+        Route::get('/contact', [SiteController::class, 'contact'])->name('site.contact');
+        Route::get('/about', [SiteController::class, 'about'])->name('site.about');
+    });
+    Route::permanentRedirect('/refund-policy', '/refund')->name('site.refund-policy');
     // The legal pages (drafts for review), linked from the site, the console and the apps.
     Route::get('/terms', [LegalController::class, 'terms'])->name('legal.terms');
     // Since v1.6: the sign-up page's short address (docs/API.md "Sign-up and sign-in with an email code").
