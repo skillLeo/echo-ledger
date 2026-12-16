@@ -101,6 +101,11 @@ it('tells the staff who see usage once a month when a person passes 80% of their
         'body' => 'اس مہینے '.$isolated('Sara Khan').' ('.$isolated('sara@example.test').') نے لائیو کالز پر '.$isolated('$15.00').' میں سے '.$isolated('$12.00').' استعمال کیے۔',
     ]);
     app()->setLocale('en');
+    // On Activity it reads as the other 80% warnings: an amber tile, not the person's face.
+    $this->actingAs($boss, 'web');
+    $html = (string) $this->get('/app/activity')->assertOk()->assertSee('Live Assist at 80% of a monthly budget')->getContent();
+    expect($html)->toMatch('#<span class="el-tile el-tile-amber">(?:(?!</span>).)*</span>\s*(?:(?!el-tile).)*?Live Assist at 80% of a monthly budget#s');
+    auth()->logout();
 
     // More spending, and Practice past 80% of its own $5 the same month: still the one alert.
     budgetAlertSpend($this, $live, 'sug-3', 2.00);
@@ -156,7 +161,7 @@ it('tells once even when the cache is emptied (a deploy) or two calls are counte
     Cache::flush();
     app(AssistBudgetAlerts::class)->checkCall('sug-2');
     expect(budgetAlerts($boss))->toHaveCount(1)->and(budgetAlerts($billing))->toHaveCount(1)
-        ->and(app(ActivityFeed::class)->once($boss, 'assist_budget', 'assist_budget:'.$device->user_id.':'.now()->format('Y-m'), ActivityFeed::line('x'), ActivityFeed::line('y'), 'heroicon-o-sparkles'))->toBeFalse();
+        ->and(app(ActivityFeed::class)->once($boss, 'assist_budget', 'assist_budget:'.$device->user_id.':'.now()->format('Y-m'), ActivityFeed::line('x'), ActivityFeed::line('y'), 'heroicon-o-chart-bar'))->toBeFalse();
 });
 
 it('tells about a Free person too, on Free\'s own small budget', function () {

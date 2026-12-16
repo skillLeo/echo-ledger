@@ -84,6 +84,6 @@ final class AssistBudgetAlerts
         $url = ViewCustomer::getUrl(['record' => $person], panel: 'admin', isAbsolute: false);
         User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->get()
             ->filter(fn (User $staff): bool => StaffAccess::can('usage.view', $staff))
-            ->each(fn (User $staff) => $this->feed->once($staff, self::KIND, self::KIND.':'.$person->id.':'.$month, $title, $body, 'heroicon-o-sparkles', $url, $person));
+            ->each(fn (User $staff) => $this->feed->once($staff, self::KIND, self::KIND.':'.$person->id.':'.$month, $title, $body, 'heroicon-o-chart-bar', $url, $person));
     }
 }
