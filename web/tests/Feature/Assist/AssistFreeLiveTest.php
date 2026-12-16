@@ -17,7 +17,8 @@ uses(ApiClient::class);
 
 /*
  * Free's live Live Assist (the owner's decision 2026-12-16): one 15-minute live session a month in Fast, with $0.25 of
- * AI budget, beside Practice's own 30 minutes and $1. The plan's values in Admin › Plans win, as on every plan.
+ * AI budget, beside Practice's own 30 minutes and $1. The plan's values in Admin › Plans win, as on every plan; the
+ * card hears the minutes left and the month's total at the start and with every token.
  */
 
 beforeEach(fn () => assistRelaySetUp());
@@ -41,13 +42,13 @@ it('gives Free 15 live minutes and 25 cents in Fast, from the plan and from the 
     expect(AssistPlans::config('free', $plan->fresh()))->toMatchArray(['live_modes' => ['fast'], 'seconds' => 900, 'cents' => 25]);
 });
 
-it('starts a live session on Free in Fast, with the 15 minutes and 25 cents in the token', function () {
+it('starts a live session on Free in Fast, with the 15 minutes and 25 cents in the token and on the card', function () {
     $free = assistPerson('free');
 
     // The phone names no mode: Balanced, the default, runs as Free's best mode.
     $answer = $this->api(Fx::token($free))->postJson('/api/assist/sessions', ['platform' => 'android'])
         ->assertCreated()->assertJsonPath('session.mode', 'fast')->assertJsonPath('session.practice', false)
-        ->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 900]);
+        ->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 900, 'seconds_total' => 900]);
 
     expect(relayClaims($answer->json('relay.token')))->toMatchArray(['plan' => 'free', 'modes' => ['fast'],
         'models' => ['claude-haiku-5-5', 'openai/gpt-oss-120b'], 'budget' => ['seconds_left' => 900, 'cents_left' => 25], 'practice' => false]);
@@ -92,7 +93,7 @@ it('lets Free start again while minutes and cents are left, and refuses it once 
     $api->postJson("/api/assist/sessions/{$first}/end")->assertOk();
 
     $second = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])->assertCreated()
-        ->assertJsonPath('plan.seconds_left', 300);
+        ->assertJsonPath('plan.seconds_left', 300)->assertJsonPath('plan.seconds_total', 900);
     expect(relayClaims($second->json('relay.token'))['budget'])->toBe(['seconds_left' => 300, 'cents_left' => 5]);
 
     // The last 5 cents spent a minute later: refused, the live fallback named.
@@ -104,7 +105,7 @@ it('lets Free start again while minutes and cents are left, and refuses it once 
 
     // Practice is counted apart: it still starts.
     $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true])->assertCreated()
-        ->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 1800]);
+        ->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 1800, 'seconds_total' => 1800]);
 });
 
 it('refuses Free a live start once its 15 minutes are used, with cents still left', function () {
@@ -114,6 +115,24 @@ it('refuses Free a live start once its 15 minutes are used, with cents still lef
 
     $this->api(Fx::token($free))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])
         ->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('fallback', 'captions_only');
+});
+
+it('sends the minutes left and the month\'s total with every token, for the card', function () {
+    $api = $this->api(Fx::token(assistPerson('free')));
+    $id = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])->assertCreated()->json('session.id');
+    $this->travel(4)->minutes();
+
+    $api->postJson("/api/assist/sessions/{$id}/token")->assertOk()
+        ->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 660, 'seconds_total' => 900]);
+
+    // HTTP mode's refresh too, and Practice with its own allowance.
+    app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+    $pro = $this->api(Fx::token(assistPerson('pro')));
+    $practice = $pro->postJson('/api/assist/sessions', ['platform' => 'android', 'practice' => true, 'transports' => ['relay', 'http']])->assertCreated()
+        ->assertJsonPath('transport', 'http')->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 18000, 'seconds_total' => 18000])->json('session.id');
+    $this->travel(1)->minutes();
+    $pro->postJson("/api/assist/sessions/{$practice}/token")->assertOk()->assertJsonPath('transport', 'http')
+        ->assertJsonPath('plan', ['modes' => ['fast'], 'seconds_left' => 17940, 'seconds_total' => 18000]);
 });
 
 it('still refuses a live session on a plan without live modes, naming the cheapest plan with them', function () {

@@ -118,13 +118,14 @@ final class AssistSessionController extends Controller
             'session' => ['id' => $session->id, 'auto_saved' => $session->auto_saved, 'mode' => $session->mode, 'practice' => $session->practice],
             ...$this->transportBlocks($session),
             'stt' => $stt,
-            'plan' => ['modes' => $this->plans->modes($device->workspace_id, $practice), 'seconds_left' => $this->plans->left($device->workspace_id, $device->user_id, $practice)['seconds_left']],
+            'plan' => $this->planBlock($session),
         ], 201)->header('Cache-Control', 'no-store');
     }
 
     /**
-     * POST /api/assist/sessions/{id}/token — `stt:token`: new relay and captions blocks; the budget as it is now. Captions
-     * being down never fails a refresh (1.9.0-j): `stt` is null, the session goes on, and the app asks again in 30 s.
+     * POST /api/assist/sessions/{id}/token — `stt:token`: new relay and captions blocks; the budget as it is now, and
+     * (since 1.9.0-r) the card's `plan` block again, so the minutes left it shows follow the month's use. Captions being
+     * down never fails a refresh (1.9.0-j): `stt` is null, the session goes on, and the app asks again in 30 s.
      */
     public function token(Request $request, string $id): JsonResponse
     {
@@ -136,7 +137,23 @@ final class AssistSessionController extends Controller
         $stt = $this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off', $session->id);
         $session->forceFill(['last_token_at' => now()])->save();
 
-        return response()->json([...$this->transportBlocks($session), 'stt' => $stt])->header('Cache-Control', 'no-store');
+        return response()->json([...$this->transportBlocks($session), 'stt' => $stt, 'plan' => $this->planBlock($session)])->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * The card's view of the allowance, live or Practice's as the session is: its modes, the month's assist seconds left
+     * now (this session's time so far counted) and, since 1.9.0-r, the month's total, which the apps need to show "12
+     * minutes of assist left this month". Apps that know only `modes` and `seconds_left` read those as before.
+     *
+     * @return array{modes: list<string>, seconds_left: int, seconds_total: int}
+     */
+    private function planBlock(AssistSession $session): array
+    {
+        return [
+            'modes' => $this->plans->modes($session->workspace_id, $session->practice),
+            'seconds_left' => $this->plans->left($session->workspace_id, $session->user_id, $session->practice)['seconds_left'],
+            'seconds_total' => $this->plans->allowance($session->workspace_id, $session->practice)['seconds'],
+        ];
     }
 
     /**
