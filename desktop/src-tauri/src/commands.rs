@@ -1267,6 +1267,8 @@ pub fn overlay_set_hit_regions(window: WebviewWindow, regions: Vec<RectPx>, scal
     let css = crate::overlay::geometry::scale_regions(&regions, 1.0 / scale);
     state.0.lock().unwrap().insert(window.label().to_string(), css);
     state.1.notify_one(); // wake the idle click-through poll at once (C9)
+    // The after-call window is on the screen only while a card is drawn in it.
+    crate::overlay::regions_drawn(&window, &regions);
 }
 
 /// After the user drags the overlay: snap to the nearest corner of its monitor's work area and remember it.
