@@ -36,11 +36,11 @@ pub enum Plan {
 }
 
 impl Plan {
-    /// The live modes: Free has none, Pro has Fast and Balanced, Ultra has every mode. (Practice sessions get Fast on
-    /// every plan: see `budget::allowed_modes`.)
+    /// The live modes: Free has Fast (one short live session a month, since 2026-12-16), Pro has Fast and Balanced,
+    /// Ultra has every mode. (Practice sessions get Fast on every plan: see `budget::allowed_modes`.)
     pub fn allows(self, mode: Mode) -> bool {
         match self {
-            Plan::Free => false,
+            Plan::Free => mode == Mode::Fast,
             Plan::Pro => matches!(mode, Mode::Fast | Mode::Balanced),
             Plan::Ultra => true,
         }
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn plans_gate_modes() {
         for mode in Mode::LADDER {
-            assert!(!Plan::Free.allows(mode));
+            assert_eq!(Plan::Free.allows(mode), mode == Mode::Fast, "{mode:?}");
             assert!(Plan::Ultra.allows(mode));
         }
         assert!(Plan::Pro.allows(Mode::Fast));

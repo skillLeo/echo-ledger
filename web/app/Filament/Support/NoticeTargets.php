@@ -57,6 +57,9 @@ final class NoticeTargets
             'upgrade_requested' => $staff('upgrades.manage') ? UpgradeRequestsPage::getUrl(panel: 'admin') : null,
             'unusual_usage' => $staff('customers.view') ? ($stored ?? CustomerResource::getUrl('index', panel: 'admin')) : null,
             'cost_alert' => $staff('usage.view') ? ServerUsage::getUrl(panel: 'admin') : null,
+            // Since PR-C02: the person past 80% of a Live Assist budget, for staff who see customers; Server usage otherwise.
+            'assist_budget' => $staff('customers.view') ? ($stored ?? CustomerResource::getUrl('index', panel: 'admin'))
+                : ($staff('usage.view') ? ServerUsage::getUrl(panel: 'admin') : null),
             // Since W-INC-1125: the admin dashboard, whose banner says what the server's PHP lacks.
             'server_problem' => $viewer->is_super_admin ? Dashboard::getUrl(panel: 'admin') : null,
             default => $stored !== null && ! str_contains($stored, '/admin') ? $stored : null,

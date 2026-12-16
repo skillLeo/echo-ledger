@@ -1,4 +1,9 @@
-# Live Assist contract — revision 1.9.0-q (frozen 2026-11-17 for the sprint)
+# Live Assist contract — revision 1.9.0-r (frozen 2026-11-17 for the sprint; 1.9.0-r 2026-12-16)
+
+1.9.0-r: Free has live Live Assist too: one 15-minute session a month in `fast`, $0.25 of AI budget. A live start that
+asks for `balanced` (also the default) runs the plan's best mode below it, so on Free it runs `fast`. The `plan` block
+adds `seconds_total` (the month's allowance) and comes with every token refresh too, so the card can show the minutes
+left; apps that read only `modes` and `seconds_left` are unaffected.
 
 1.9.0-q: two transports for the live messages, chosen by the server per session: the relay's WebSocket, or HTTP mode
 (each app message POSTed to the server, the answer streamed back as server-sent events, with the same messages). The
@@ -64,12 +69,12 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 - Text is user data: it is encrypted at rest on the server, never logged by the relay, never used for training, and
   deleted with the session or the account.
 
-## Plans (decided 2026-11-16, D5; revised 2026-11-17; per-plan values, editable in Admin › Plans)
+## Plans (decided 2026-11-16, D5; revised 2026-11-17 and 2026-12-16; per-plan values, editable in Admin › Plans)
 
 | Plan | Live modes | Practice | Monthly allowance |
 |---|---|---|---|
-| Free | none | yes | 30 minutes of Practice, AI budget $1 |
-| Pro (Rs 2,999) | `fast`, `balanced` | yes | 5 assist-hours, AI budget $15 |
+| Free | `fast` | yes | 15 live minutes, AI budget $0.25; 30 minutes of Practice, AI budget $1 |
+| Pro (Rs 2,999) | `fast`, `balanced` | yes | 5 assist-hours, AI budget $3; Practice AI budget $1 |
 | Ultra (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
@@ -82,7 +87,7 @@ Errors added by Live Assist:
 
 | Status | `code` | When |
 |---|---|---|
-| 403 | `feature_not_in_plan` | `feature: "live_assist"` (live mode on Free) or `feature: "assist_mode"` with `mode` and `lowest_plan` |
+| 403 | `feature_not_in_plan` | `feature: "live_assist"` (a live session on a plan with no live modes) or `feature: "assist_mode"` with `mode` and `lowest_plan` |
 | 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice) |
 | 409 | `session_ended` | Turns, refresh or end on a session that has ended |
 | 409 | `session_active` | A second live session from the same person while one runs |
@@ -122,8 +127,11 @@ Errors added by Live Assist:
    "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"},
    "http": null,
    "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true},
-   "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200}}
+   "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
+  `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time so
+  far counted) and, since 1.9.0-r, `seconds_total`, the month's whole allowance. A live start asking for `balanced` on a
+  plan whose live modes stop below it runs the best mode it has (`session.mode` says which).
   **Transport (since 1.9.0-q).** `transports` lists what the app can use (`relay`, `http`); absent means
   `["relay"]` (apps before 1.9.0-q). The server picks one for the whole session from Admin › Settings › Live Assist
   connection: **Dedicated relay** (the default: always the relay on the VPS; `503 relay_unavailable` while it is
@@ -150,7 +158,8 @@ Errors added by Live Assist:
   `"practice": true` without `recording_session_id`; the AI asks the questions.
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
-- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks (`stt` may be `null` when captions
+- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks and (since 1.9.0-r) `plan`, as at the
+  start with what is left now (`stt` may be `null` when captions
   are down right now; the refresh still succeeds and the app asks again in 30 s, showing that captions are paused) (tokens last at most 15 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes

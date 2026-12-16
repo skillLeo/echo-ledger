@@ -216,9 +216,10 @@ reports.
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
 - **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart. An empty box is the server's default for that plan. Free has Practice only
-  (30 minutes, $1); Pro 5 hours and $15 of live Live Assist; Ultra 10 hours and $60. A change applies at once, to
-  this month's allowance too, and goes in the activity log.
+  minutes and budget, counted apart. An empty box is the server's default for that plan. The plans have: Free, one
+  short live session a month in Fast (15 minutes, $0.25) and Practice (30 minutes, $1); Pro, 5 hours and $3 of live
+  Live Assist and $1 for Practice; Ultra, 10 hours and $60. A change applies at once, to this month's allowance too,
+  and goes in the activity log.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
@@ -336,6 +337,10 @@ instructions** text is shown instead, as before.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
+- **Live Assist budget alert:** when one person's Live Assist spend this month passes 80% of their plan's budget (live
+  calls, or Practice, each against its own), staff who see usage get a notice in the bell: who it is and how much of
+  the budget they used. Once per person a month, whichever passed first. It only warns; the plan's allowance is what
+  stops Live Assist. The notice opens the person's page (or Server usage for staff who don't see customers).
 - **Usage** (owners and admins): their workspace per person. A member sees only their own. Since v1.8.1 it shows the
   totals of every engine together and its CSV one line per use: which provider did what is only here, in **Server
   usage** (choose the workspace).
