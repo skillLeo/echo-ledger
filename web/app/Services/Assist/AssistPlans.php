@@ -11,6 +11,7 @@ use App\Models\Plan;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /**
@@ -51,6 +52,42 @@ final class AssistPlans
     }
 
     /**
+     * The mode a live session asking for [$asked] runs: that mode when the plan has it. Balanced, the mode a session
+     * gets when it names none and every new prep starts with, steps down to the plan's best mode below it, so a plan
+     * whose live modes stop at Fast (Free, since 2026-12-16) starts from the same apps and preps as the others; Deep and
+     * Max are chosen on purpose and stay as asked, for assertMode() to refuse with the plan that has them.
+     */
+    public function liveMode(int $workspaceId, string $asked): string
+    {
+        $live = $this->for($workspaceId)['live_modes'];
+        if ($asked !== 'balanced' || in_array($asked, $live, true)) {
+            return $asked;
+        }
+        // Below Balanced on the ladder (the most capable first): the first one the plan has.
+        $order = array_values((array) config('assist.modes_order'));
+        $below = array_slice($order, ((int) array_search($asked, $order, true)) + 1);
+        foreach ($below as $mode) {
+            if (in_array($mode, $live, true)) {
+                return (string) $mode;
+            }
+        }
+
+        return $asked;
+    }
+
+    /**
+     * The month's live allowance, or Practice's: assist seconds and model budget in US cents.
+     *
+     * @return array{seconds: int, cents: int}
+     */
+    public function allowance(int $workspaceId, bool $practice): array
+    {
+        $plan = $this->for($workspaceId);
+
+        return $practice ? $plan['practice'] : ['seconds' => $plan['seconds'], 'cents' => $plan['cents']];
+    }
+
+    /**
      * What is left this month of the live allowance, or of Practice's: assist seconds and model budget in US cents
      * (never below 0). Each counts only its own kind of session, and the usage of those sessions (pending reservations
      * too, unless [$withPending] is false), less what the relay tokens of the sessions still on granted and they have not
@@ -60,25 +97,30 @@ final class AssistPlans
      */
     public function left(int $workspaceId, int $userId, bool $practice, ?string $exceptClaimOf = null, bool $withPending = true): array
     {
-        $plan = $this->for($workspaceId);
-        $allowance = $practice ? $plan['practice'] : ['seconds' => $plan['seconds'], 'cents' => $plan['cents']];
-        $from = $this->monthStart();
+        $allowance = $this->allowance($workspaceId, $practice);
         $seconds = 0;
-        $sessions = fn () => AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('user_id', $userId)->where('practice', $practice);
-        $sessions()->where('started_at', '>=', $from)->each(function (AssistSession $session) use (&$seconds): void {
+        $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->each(function (AssistSession $session) use (&$seconds): void {
             $seconds += $session->seconds();
         });
-        // [$withPending] false leaves out the reservations of calls still in flight (HTTP mode's mode choice follows what
-        // is spent, so it never moves for a call in flight; the gate that takes a reservation counts them).
-        $spent = (float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $from)
-            ->when(! $withPending, fn ($q) => $q->where(fn ($w) => $w->whereNull('outcome')->orWhere('outcome', '!=', AssistBudget::PENDING)))
-            ->whereIn('assist_session_id', $sessions()->select('id'))->sum('cost_usd');
+        $spent = $this->spent($userId, $practice, $withPending);
 
         return [
             'seconds_left' => max(0, $allowance['seconds'] - $seconds),
             // Rounded first: $4.98 in decimals is 497.99999… cents in floats, which floor() would make one cent less.
             'cents_left' => max(0, (int) floor(round($allowance['cents'] - $spent * 100, 6)) - $this->held($userId, $practice, $exceptClaimOf)),
         ];
+    }
+
+    /**
+     * US dollars this month's usage of [$userId]'s live sessions, or Practice's, cost. [$withPending] false leaves out
+     * the reservations of calls still in flight (HTTP mode's mode choice follows what is spent, so it never moves for a
+     * call in flight; the gate that takes a reservation counts them).
+     */
+    public function spent(int $userId, bool $practice, bool $withPending = true): float
+    {
+        return (float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
+            ->when(! $withPending, fn ($q) => $q->where(fn ($w) => $w->whereNull('outcome')->orWhere('outcome', '!=', AssistBudget::PENDING)))
+            ->whereIn('assist_session_id', $this->sessionsOf($userId, $practice)->select('id'))->sum('cost_usd');
     }
 
     /**
@@ -176,5 +218,16 @@ final class AssistPlans
     private function monthStart(): Carbon
     {
         return Carbon::now($this->settings->displayTimezone())->startOfMonth()->utc();
+    }
+
+    /**
+     * [$userId]'s live sessions, or Practice's, in every workspace, deleted ones too (deleting one never gives back
+     * what it used).
+     *
+     * @return Builder<AssistSession>
+     */
+    private function sessionsOf(int $userId, bool $practice): Builder
+    {
+        return AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('user_id', $userId)->where('practice', $practice);
     }
 }

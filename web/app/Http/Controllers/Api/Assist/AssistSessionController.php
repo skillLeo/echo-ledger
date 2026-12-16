@@ -69,8 +69,10 @@ final class AssistSessionController extends Controller
         }
         $prep = ($data['prep_id'] ?? null) !== null ? $this->prep($device, (string) $data['prep_id']) : null;
         $recording = ($data['recording_session_id'] ?? null) !== null ? $this->recording($device, (string) $data['recording_session_id']) : null;
-        // Practice runs the Practice mode on every plan; a live session the mode asked for, its prep's or Balanced.
-        $mode = $practice ? $this->plans->modes($device->workspace_id, true)[0] : (string) ($data['mode'] ?? ($prep !== null ? $prep->mode : 'balanced'));
+        // Practice runs the Practice mode on every plan; a live session the mode asked for, its prep's or Balanced, with
+        // Balanced on the plan's best mode below it where the plan stops lower (Free's Fast).
+        $mode = $practice ? $this->plans->modes($device->workspace_id, true)[0]
+            : $this->plans->liveMode($device->workspace_id, (string) ($data['mode'] ?? ($prep !== null ? $prep->mode : 'balanced')));
         $this->plans->assertMode($device->workspace_id, $mode, $practice);
         // A quick look first, so a refusal asks nothing of the captions' provider; checked again, locked, below. Before
         // the budget: a session still on holds its token's budget, and the answer should name it.

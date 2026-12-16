@@ -216,9 +216,10 @@ reports.
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
 - **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart. An empty box is the server's default for that plan. Free has Practice only
-  (30 minutes, $1); Pro 5 hours and $15 of live Live Assist; Ultra 10 hours and $60. A change applies at once, to
-  this month's allowance too, and goes in the activity log.
+  minutes and budget, counted apart. An empty box is the server's default for that plan. The plans have: Free, one
+  short live session a month in Fast (15 minutes, $0.25) and Practice (30 minutes, $1); Pro, 5 hours and $3 of live
+  Live Assist and $1 for Practice; Ultra, 10 hours and $60. A change applies at once, to this month's allowance too,
+  and goes in the activity log.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 

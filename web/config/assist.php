@@ -15,7 +15,9 @@ return [
     // budget (US cents). `practice`: Practice's own allowance (since 1.9.0-h), counted apart from the live one: Practice
     // sessions, their questions, facts, summary and report are billed to it.
     'plans' => [
-        'free' => ['claim' => 'free', 'live_modes' => [], 'seconds' => 0, 'cents' => 0, 'practice' => ['seconds' => 30 * 60, 'cents' => 100]],
+        // Since the owner's decision of 2026-12-16: one 15-minute live session a month in Fast, $0.25 of model budget,
+        // as Admin › Plans has it on the server.
+        'free' => ['claim' => 'free', 'live_modes' => ['fast'], 'seconds' => 15 * 60, 'cents' => 25, 'practice' => ['seconds' => 30 * 60, 'cents' => 100]],
         // Since v2.0 (the owner's decision 2026-11-17): Pro 5 hours and $15 a month of live Live Assist, Ultra 10 hours
         // and $60; each plan's own values in Admin › Plans win over these (AssistPlans::config).
         'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 1500, 'practice' => ['seconds' => 5 * 3600, 'cents' => 500]],
