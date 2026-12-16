@@ -84,11 +84,11 @@ describe("resizable panels (UX-03)", () => {
     expect(panel().style.getPropertyValue("--el-panel-width")).toBe("280px");
   });
 
-  it("in a small window the flyout has the edge too, and let go below 160 px it closes", () => {
-    setSize(1000);
+  it.each([860, 1000])("in a small window (%i px) the panel opened over or beside the page has the edge too, and let go below 160 px it closes", (width) => {
+    setSize(width);
     render(<App flyouts />);
     fireEvent.click(screen.getByRole("button", { name: "Show the Library panel" }));
-    expect(panel()).toHaveClass("el-panel--flyout");
+    expect(panel().classList.contains("el-panel--flyout")).toBe(width < 900);
     drag(300, 120);
     expect(screen.queryByTestId("nav-panel")).toBeNull();
   });

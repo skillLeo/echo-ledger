@@ -1,6 +1,7 @@
 // UX-02 (PLAN_V2_1_POLISH, flag v21_panel_flyout): the panel can always be opened. From 1200 px it is docked; from 760
-// to 1199 px it is hidden and opens as a flyout over the page, with a scrim, closing on Esc, a press outside or a
-// choice, and a pin docks it (remembered for small windows). Collapsed is 0 px wide: the toggle sits at the start of the
+// to 1199 px it is hidden, and a pin docks it (remembered for small windows). Opened below 900 px it is a flyout over
+// the page, with a scrim, closing on Esc, a press outside or a choice (here, at 860 px); from 900 px it opens beside the
+// page instead (panelRoom.test.tsx). Collapsed is 0 px wide: the toggle sits at the start of the
 // page header. ⌃⌘S and ⌘\ (Ctrl+\) toggle it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -56,7 +57,7 @@ const toggle = () => screen.queryByRole("button", { name: /^Show the .* panel$/ 
 
 describe("the panel can always be opened (UX-02)", () => {
   afterEach(() => {
-    setWidth(1024);
+    setWidth(860);
     window.localStorage.clear();
   });
 
@@ -73,21 +74,19 @@ describe("the panel can always be opened (UX-02)", () => {
     expect(toggle()).toBeNull();
   });
 
-  it("at 1024 every panel item is two clicks away: the toggle (or the place in the rail), then the item", () => {
-    setWidth(1024);
+  it.each([[1024, "beside the page"], [860, "over the page"]])("at %i every panel item is two clicks away (%s): the toggle (or the place in the rail), then the item", (width) => {
+    setWidth(width);
     render(<App />);
     fireEvent.click(toggle()!);
-    expect(panel()).toHaveClass("el-panel--flyout");
+    expect(panel()!.classList.contains("el-panel--flyout")).toBe(width < 900);
     expect(within(panel()!).getByRole("button", { name: "Second Library view" })).toBeVisible();
-    // Another place: one click on it in the rail opens its flyout, the second picks.
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(panel()).toBeNull();
+    // Another place: one click on it in the rail opens its panel, the second picks.
     fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Projects" }));
     expect(within(panel()!).getByRole("button", { name: "Second Projects view" })).toBeInTheDocument();
   });
 
   it("the flyout has a scrim; a press on it, Esc or a choice closes it", async () => {
-    setWidth(1024);
+    setWidth(860);
     render(<App />);
     fireEvent.click(toggle()!);
     const scrim = screen.getByTestId("panel-scrim");
@@ -104,7 +103,7 @@ describe("the panel can always be opened (UX-02)", () => {
   });
 
   it("a pin docks it in a small window, remembered for small windows; unpinned it is a flyout again", () => {
-    setWidth(1024);
+    setWidth(860);
     const { unmount } = render(<App />);
     fireEvent.click(toggle()!);
     // The button says what a press does: the plain pin to pin, the slashed pin to unpin; not a pressed state.
@@ -149,7 +148,7 @@ describe("the panel can always be opened (UX-02)", () => {
   });
 
   it("Esc closes the flyout only: an open recording and a selection behind the scrim stay as they were", () => {
-    setWidth(1024);
+    setWidth(860);
     render(<App page={<><OpenRecording /><Selecting /></>} />);
     fireEvent.click(toggle()!);
     // From inside the flyout (focus moves into it when it opens).
@@ -172,7 +171,7 @@ describe("the panel can always be opened (UX-02)", () => {
   });
 
   it("while the flyout is up the page is inert (the rail is not), and focus goes back to the toggle that opened it", () => {
-    setWidth(1024);
+    setWidth(860);
     render(<App />);
     const main = screen.getByRole("main");
     const opener = toggle()!;
@@ -203,7 +202,7 @@ describe("the panel can always be opened (UX-02)", () => {
     expect(document.activeElement).toBe(toggle());
     fireEvent.click(toggle()!);
     expect(panel()!.contains(document.activeElement)).toBe(true);
-    act(() => setWidth(1024));
+    act(() => setWidth(860));
     fireEvent.click(toggle()!);
     fireEvent.click(within(panel()!).getByRole("button", { name: "Pin the panel" }));
     expect(panel()!.contains(document.activeElement)).toBe(true);
@@ -224,7 +223,7 @@ describe("the panel can always be opened (UX-02)", () => {
     expect(panel()).toBeNull();
     again.unmount();
     // The pin too.
-    setWidth(1024);
+    setWidth(860);
     const pinA = render(<App layoutFor="server|a@x.com|w1" />);
     fireEvent.click(toggle()!);
     fireEvent.click(within(panel()!).getByRole("button", { name: "Pin the panel" }));
@@ -250,7 +249,7 @@ describe("the panel can always be opened (UX-02)", () => {
     expect(window.localStorage.getItem("echoledger-nav-panels:server|a@x.com|w1")).toBeNull();
     expect(window.localStorage.getItem("echoledger-nav-pinned-small:server|a@x.com|w1")).toBeNull();
     a.unmount();
-    act(() => setWidth(1024));
+    act(() => setWidth(860));
     render(<App layoutFor="server|a@x.com|w1" />);
     expect(panel()).toBeNull();
   });
@@ -287,7 +286,7 @@ describe("the panel can always be opened (UX-02)", () => {
     const { rerender } = render(<App layoutFor={null} />);
     fireEvent.click(within(panel()!).getByRole("button", { name: "Hide panel" }));
     expect(panel()).toBeNull();
-    act(() => setWidth(1024));
+    act(() => setWidth(860));
     fireEvent.click(toggle()!);
     fireEvent.click(within(panel()!).getByRole("button", { name: "Pin the panel" }));
     expect(writes).not.toHaveBeenCalled();
@@ -301,19 +300,19 @@ describe("the panel can always be opened (UX-02)", () => {
   });
 
   it("a flyout left open while the window was wide does not open again by itself when it narrows", () => {
-    setWidth(1024);
+    setWidth(860);
     render(<App />);
     fireEvent.click(toggle()!);
     expect(panel()).toHaveClass("el-panel--flyout");
     act(() => setWidth(1300));
     expect(panel()).not.toHaveClass("el-panel--flyout");
-    act(() => setWidth(1024));
+    act(() => setWidth(860));
     expect(panel()).toBeNull();
     expect(screen.queryByTestId("panel-scrim")).toBeNull();
   });
 
   it("the slide-in belongs to the flag: the shell says when it is on", () => {
-    setWidth(1024);
+    setWidth(860);
     const on = render(<App />);
     expect(on.container.querySelector(".el-shell")).toHaveClass("el-shell--flyouts");
     on.unmount();

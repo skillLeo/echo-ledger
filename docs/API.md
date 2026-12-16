@@ -2860,7 +2860,7 @@ older server:
 |---|---|
 | `v21_aftercall_notify` | phone: the after-call notification with Transcribe and Delete; swiping it away keeps the audio only |
 | `v21_aftercall_card` | desktop: the small after-call card |
-| `v21_panel_flyout` | every app: under 1200 px the panel opens over the page instead of disappearing |
+| `v21_panel_flyout` | every app: under 1200 px the panel is hidden until opened instead of disappearing; opened, it sits beside the page from 900 px and over it below |
 | `v21_zoom` | desktop and web: zoom in Settings › Appearance |
 | `v21_preview_pane` | desktop and web: the Library's preview pane |
 | `v21_win_titlebar` (since 2.0.0-s) | desktop on Windows: the custom title row |
