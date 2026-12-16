@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Plan;
+use App\Services\InterfaceFlags;
+use App\Support\SitePricing;
+
+require_once __DIR__.'/../../Support/vendor_names.php';
+
+/*
+ * The public Pricing page (since v2.1): on for every visitor while the classic site is on (echoledger.site.pricing),
+ * Free, Pro and Business from Admin › Plans with their limits, prices in rupees in Pakistan and US dollars elsewhere
+ * (a manual switch wins and is kept), a monthly/yearly switch, Business by contact outside Pakistan, the student offer
+ * and the trial (marked "Coming soon" until they exist), a comparison table and an FAQ.
+ */
+
+beforeEach(function (): void {
+    config(['echoledger.country_header' => 'CF-IPCountry']);
+    Plan::query()->where('key', 'free')->update(['monthly_minutes' => 120, 'practice_minutes' => 30]);
+    Plan::query()->where('key', 'pro')->update(['monthly_minutes' => 600, 'price_pkr' => 2999]);
+    Plan::query()->where('key', 'business')->update(['monthly_minutes' => 3000, 'seats' => 5, 'price_pkr' => 12499]);
+});
+
+/** The price shown (not hidden) for [$variant] ("pkr-month") on [$html]'s card of [$plan]. */
+function shownPrice(string $html, string $plan, string $variant): ?string
+{
+    preg_match('/<section class="pr-card[^"]*" data-plan="'.preg_quote($plan, '/').'".*?<\/section>/s', $html, $card);
+    if (! isset($card[0]) || preg_match('/data-show="'.$variant.'">\s*<p class="pr-amount">([^<]+)<\/p>/', $card[0], $m) !== 1) {
+        return null;
+    }
+
+    return trim(html_entity_decode($m[1]));
+}
+
+it('is on for every visitor with the classic site, and off when the site switch is off', function () {
+    expect(app(InterfaceFlags::class)->forEveryone('ui_v2.website'))->toBeFalse();
+
+    $this->get('/pricing')->assertOk()->assertSee('Pricing')->assertDontSee('s-body', false);
+
+    config(['echoledger.site.pricing' => false]);
+    $this->get('/pricing')->assertNotFound();
+    expect((string) $this->get('/')->getContent())->not->toContain('href="'.route('site.pricing').'"');
+});
+
+it('keeps the new design\'s Pricing when ui_v2.website is on', function () {
+    app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
+
+    $html = (string) $this->get('/pricing')->assertOk()->getContent();
+
+    expect($html)->toContain('s-body')->toContain('data-plan="pro"')->toContain('pr-compare');
+});
+
+it('shows Free, Pro and Business with their limits from Admin › Plans', function () {
+    $html = (string) $this->get('/pricing', ['CF-IPCountry' => 'PK'])->assertOk()->getContent();
+
+    expect($html)->toContain('data-plan="free"')->toContain('data-plan="pro"')->toContain('data-plan="business"')
+        ->toContain('120 transcription minutes a month')->toContain('600 transcription minutes a month')
+        ->toContain('3,000 transcription minutes a month, shared by the team')->toContain('A team of up to 5 people');
+
+    // A change in Admin › Plans is on the page at once: nothing is written into the page itself.
+    Plan::query()->where('key', 'pro')->update(['monthly_minutes' => 900]);
+    expect((string) $this->get('/pricing')->getContent())->toContain('900 transcription minutes a month')->not->toContain('600 transcription minutes a month');
+});
+
+it('shows rupees in Pakistan and US dollars elsewhere', function () {
+    $pk = (string) $this->get('/pricing', ['CF-IPCountry' => 'PK'])->getContent();
+    expect(shownPrice($pk, 'pro', 'pkr-month'))->toBe('Rs 2,999')
+        ->and(shownPrice($pk, 'business', 'pkr-month'))->toBe('Rs 12,499')
+        ->and(shownPrice($pk, 'pro', 'usd-month'))->toBeNull()
+        ->and($pk)->toContain('data-currency="pkr"');
+
+    $us = (string) $this->get('/pricing', ['CF-IPCountry' => 'US'])->getContent();
+    expect(shownPrice($us, 'pro', 'usd-month'))->toBe('$12')
+        ->and(shownPrice($us, 'pro', 'pkr-month'))->toBeNull()
+        ->and($us)->toContain('data-currency="usd"');
+});
+
+it('gives the yearly prices behind the switch, with what a year saves', function () {
+    $html = (string) $this->get('/pricing?period=year', ['CF-IPCountry' => 'PK'])->getContent();
+
+    expect(shownPrice($html, 'pro', 'pkr-year'))->toBe('Rs 29,990')
+        ->and($html)->toContain('data-period="year"')->toContain('Save 17%');
+
+    $usd = (string) $this->get('/pricing?period=year&currency=usd')->getContent();
+    expect(shownPrice($usd, 'pro', 'usd-year'))->toBe('$108')->and($usd)->toContain('Save 25%');
+});
+
+it('lets the visitor switch the currency by hand, and keeps the choice', function () {
+    // Anything but rupees or dollars is ignored.
+    expect(shownPrice((string) $this->get('/pricing?currency=eur', ['CF-IPCountry' => 'PK'])->getContent(), 'pro', 'pkr-month'))->toBe('Rs 2,999');
+
+    $response = $this->get('/pricing?currency=usd', ['CF-IPCountry' => 'PK']);
+    expect(shownPrice((string) $response->getContent(), 'pro', 'usd-month'))->toBe('$12');
+    $response->assertCookie(SitePricing::COOKIE, 'usd', false);
+
+    $kept = (string) $this->withUnencryptedCookie(SitePricing::COOKIE, 'usd')->get('/pricing', ['CF-IPCountry' => 'PK'])->getContent();
+    expect(shownPrice($kept, 'pro', 'usd-month'))->toBe('$12');
+
+    $back = (string) $this->withUnencryptedCookie(SitePricing::COOKIE, 'usd')->get('/pricing?currency=pkr', ['CF-IPCountry' => 'US'])->getContent();
+    expect(shownPrice($back, 'pro', 'pkr-month'))->toBe('Rs 2,999');
+});
+
+it('guesses rupees from the browser when no country is known, and US dollars otherwise', function () {
+    config(['echoledger.country_header' => null]);
+
+    expect($this->get('/pricing', ['Accept-Language' => 'en-PK,en;q=0.9'])->getContent())->toContain('data-currency="pkr"')
+        ->and($this->get('/pricing', ['Accept-Language' => 'ur'])->getContent())->toContain('data-currency="pkr"')
+        ->and($this->get('/pricing', ['Accept-Language' => 'en-GB'])->getContent())->toContain('data-currency="usd"')->toContain('data-guess="1"');
+});
+
+it('says Contact us for Business outside Pakistan', function () {
+    $html = (string) $this->get('/pricing?currency=usd')->getContent();
+
+    expect(shownPrice($html, 'business', 'usd-month'))->toBe('Contact us');
+    preg_match('/<section class="pr-card[^"]*" data-plan="business".*?<\/section>/s', $html, $card);
+    expect($card[0])->toContain('href="'.route('site.contact').'"');
+
+    expect(shownPrice((string) $this->get('/pricing?currency=pkr')->getContent(), 'business', 'pkr-month'))->toBe('Rs 12,499');
+});
+
+it('lists the student offer and the 7-day trial, marked Coming soon until they exist', function () {
+    $html = (string) $this->get('/pricing')->getContent();
+
+    expect($html)->toContain('30% off Pro')->toContain('university email')->toContain('7 days')
+        ->and(substr_count($html, 'Coming soon'))->toBe(2);
+
+    config(['echoledger.site.trial.live' => true]);
+    expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(1);
+});
+
+it('compares the plans in a table and answers the common questions', function () {
+    $html = (string) $this->get('/pricing')->getContent();
+
+    expect($html)->toContain('<table class="pr-compare"')->toContain('<th scope="col"')
+        ->toContain('Transcription minutes a month')->toContain('Live Assist during calls')->toContain('Interview practice')
+        ->toContain('Storage')->toContain('Recordings kept')
+        ->and(substr_count($html, '<details class="pr-faq-item"'))->toBeGreaterThanOrEqual(6)
+        ->and($html)->toContain('href="'.route('site.refund').'"');
+});
+
+it('names no provider and uses none of the banned words', function () {
+    $html = (string) $this->get('/pricing')->getContent();
+
+    expect(vendorNamesIn($html))->toBe([])
+        ->and($html)->not->toMatch('/undetectable|stealth|bypass/i');
+});
+
+it('reads in Urdu, right to left, for a visitor who picked Urdu', function () {
+    $html = (string) $this->get('/pricing?lang=ur')->assertOk()->getContent();
+
+    expect($html)->toContain('lang="ur"')->toContain('dir="rtl"')->toContain('قیمتیں')
+        ->not->toContain('>Pricing<');
+});

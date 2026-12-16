@@ -2,6 +2,7 @@
 
 use App\Exceptions\ApiExceptionRenderer;
 use App\Http\Middleware\SecurityHeaders;
+use App\Support\SitePricing;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -30,6 +31,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*', 'mcp') ? null : route('filament.app.auth.login'));
         // nosniff, Referrer-Policy, framing, HSTS and the console CSP on every answer.
         $middleware->append(SecurityHeaders::class);
+        // Pricing's currency pick (pkr or usd, nothing else is read): the page's own switch sets it in the browser.
+        $middleware->encryptCookies(except: [SitePricing::COOKIE]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*', 'mcp') || $request->expectsJson());

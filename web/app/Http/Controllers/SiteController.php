@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\AppRelease;
+use App\Models\Plan;
 use App\Services\Accounts\SignUp;
 use App\Services\Entitlements\Entitlements;
-use App\Support\SitePlans;
+use App\Support\SitePricing;
 use App\Support\WebsiteV2;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 /** The public landing page (since v1.5): what EchoLedger is, the apps, sign in. It shows nobody's data. */
 final class SiteController
@@ -22,12 +24,55 @@ final class SiteController
         return view(WebsiteV2::on($request) ? 'site.v2.home' : 'site.home', ['hasBuilds' => AppRelease::query()->exists()]);
     }
 
-    /** `/pricing` (since v2.0, ui_v2.website only): the plans on offer, from Admin › Plans, cheapest first. */
-    public function pricing(Request $request, Entitlements $entitlements): View
+    /**
+     * `/pricing` (since v2.0; for every visitor since v2.1, echoledger.site.pricing): the plans on offer from Admin ›
+     * Plans, cheapest first, in rupees or US dollars (SitePricing::currency) and by month or year. A currency picked on
+     * the page is kept; the answer varies with what decides the currency, so no cache hands one visitor's to another.
+     */
+    public function pricing(Request $request, Entitlements $entitlements): Response
     {
-        abort_unless(WebsiteV2::on($request), 404);
+        abort_unless(SitePricing::on($request), 404);
 
-        return view('site.v2.pricing', ['plans' => SitePlans::cards($entitlements->offered())]);
+        $plans = $entitlements->offered();
+        $currency = SitePricing::currency($request);
+        $cards = SitePricing::cards($plans);
+        $response = response()->view(WebsiteV2::on($request) ? 'site.v2.pricing' : 'site.pricing', [
+            'cards' => $cards,
+            'comparison' => SitePricing::comparison($plans),
+            'currency' => $currency['currency'],
+            'guessed' => $currency['guessed'],
+            'period' => SitePricing::period($request),
+            'saving' => SitePricing::bestYearSaving($cards),
+            'freeDays' => Plan::free()->limit('retention_days'),
+        ]);
+        if ($currency['picked'] !== null) {
+            $response->withCookie(cookie(SitePricing::COOKIE, $currency['picked'], 60 * 24 * 365, httpOnly: false));
+        }
+        $country = config('echoledger.country_header');
+        $vary = ['Accept-Language', 'Cookie'];
+        if (is_string($country) && $country !== '') {
+            $vary[] = $country;
+        }
+
+        return $response->setVary($vary, replace: false);
+    }
+
+    /** `/refund` (since v2.1): the refund policy, 14 days on the first payment. */
+    public function refund(): View
+    {
+        return view('site.refund');
+    }
+
+    /** `/contact` (since v2.1): the company, its address, the support address and WhatsApp. */
+    public function contact(): View
+    {
+        return view('site.contact');
+    }
+
+    /** `/about` (since v2.1): the company behind the product and its registrations. */
+    public function about(): View
+    {
+        return view('site.about');
     }
 
     /** `/sign-up` (since v1.6): the console's sign-up page while sign-up is open, else its sign-in page. */

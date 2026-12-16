@@ -1,0 +1,209 @@
+{{--
+    Pricing's content (since v2.1), in the classic site and the new design alike (each styles the pr-* classes): the
+    period and currency switches, a card a plan (every currency and period is on the page, the visitor's own shown;
+    the switches swap them without a reload, and work as plain links without scripts), the offers, the comparison and
+    the questions people ask before they pay.
+--}}
+@php
+    $variant = $currency.'-'.$period;
+    $student = (array) config('echoledger.site.student_offer');
+    $trial = (array) config('echoledger.site.trial');
+    $contact = route('site.contact');
+    $signUp = route('sign-up');
+    $email = \App\Support\Company::supportEmail();
+@endphp
+<div class="pr" data-pricing data-currency="{{ $currency }}" data-period="{{ $period }}" @if ($guessed) data-guess="1" @endif>
+    <header class="pr-head">
+        <h1 class="pr-title">{{ __('Pricing') }}</h1>
+        <p class="pr-lead">{{ __('Start free. Move up when your calls need more minutes, Live Assist or a team.') }}</p>
+        <div class="pr-switches">
+            <div class="pr-seg" role="group" aria-label="{{ __('Billing period') }}">
+                <a class="pr-seg-opt" href="{{ request()->fullUrlWithQuery(['period' => 'month']) }}" data-set-period="month" @if ($period === 'month') aria-current="true" @endif>{{ __('Monthly') }}</a>
+                <a class="pr-seg-opt" href="{{ request()->fullUrlWithQuery(['period' => 'year']) }}" data-set-period="year" @if ($period === 'year') aria-current="true" @endif>{{ __('Yearly') }}@if ($saving > 0) <span class="pr-save">{{ __('Save up to :saving%', ['saving' => $saving]) }}</span>@endif</a>
+            </div>
+            <div class="pr-seg" role="group" aria-label="{{ __('Currency') }}">
+                <a class="pr-seg-opt" href="{{ request()->fullUrlWithQuery(['currency' => 'pkr']) }}" data-set-currency="pkr" @if ($currency === 'pkr') aria-current="true" @endif>{{ __('Rupees') }}</a>
+                <a class="pr-seg-opt" href="{{ request()->fullUrlWithQuery(['currency' => 'usd']) }}" data-set-currency="usd" @if ($currency === 'usd') aria-current="true" @endif>{{ __('US dollars') }}</a>
+            </div>
+        </div>
+    </header>
+
+    @if ($cards === [])
+        <p class="pr-lead">{{ __('The plans are not published yet.') }} <a href="{{ $signUp }}">{{ __('Get started') }}</a></p>
+    @else
+        <div class="pr-cards">
+            @foreach ($cards as $card)
+                @php
+                    $contactIn = array_unique(array_map(fn (string $c): bool => $card['prices'][$c.'-month']['contact'], ['pkr' => 'pkr', 'usd' => 'usd']));
+                @endphp
+                <section class="pr-card{{ $loop->index === 1 ? ' pr-card-main' : '' }}" data-plan="{{ $card['key'] }}" aria-labelledby="plan-{{ $card['key'] }}">
+                    <h2 id="plan-{{ $card['key'] }}" class="pr-name">{{ $card['name'] }}</h2>
+                    @foreach ($card['prices'] as $key => $price)
+                        <div class="pr-price" data-show="{{ $key }}"@if ($key !== $variant) hidden @endif>
+                            <p class="pr-amount">{{ $price['amount'] }}</p>
+                            @if ($price['per'] !== null)<p class="pr-per">{{ $price['per'] }}</p>@endif
+                            @if ($price['note'] !== null)<p class="pr-note">{{ $price['note'] }}</p>@endif
+                        </div>
+                    @endforeach
+                    @if ($card['description'] !== null)
+                        <p class="pr-desc">{{ $card['description'] }}</p>
+                    @endif
+                    @foreach (['pkr', 'usd'] as $c)
+                        @if ($c === 'pkr' || count($contactIn) > 1)
+                            <div class="pr-cta" @if (count($contactIn) > 1) data-show-currency="{{ $c }}"@if ($c !== $currency) hidden @endif @endif>
+                                @if ($card['prices'][$c.'-month']['contact'])
+                                    <a class="pr-btn pr-btn-quiet" href="{{ $contact }}">{{ __('Contact us') }}</a>
+                                @else
+                                    <a class="pr-btn {{ $loop->parent->index === 1 ? 'pr-btn-main' : 'pr-btn-quiet' }}" href="{{ $signUp }}">{{ $card['free'] ? __('Start free') : __('Get :plan', ['plan' => $card['name']]) }}</a>
+                                @endif
+                            </div>
+                        @endif
+                    @endforeach
+                    @if ($card['everything'] !== null)
+                        <p class="pr-everything">{{ __('Everything in :plan, plus:', ['plan' => $card['everything']]) }}</p>
+                    @endif
+                    <ul class="pr-lines">
+                        @foreach ($card['lines'] as $line)
+                            <li><x-el.v2.icon name="check" />{{ $line }}</li>
+                        @endforeach
+                    </ul>
+                    <ul class="pr-limits" aria-label="{{ __('Limits') }}">
+                        @foreach ($card['limits'] as $limit)
+                            <li>{{ $limit }}</li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endforeach
+        </div>
+
+        <section class="pr-offers" aria-label="{{ __('Offers') }}">
+            <p class="pr-offer">
+                <strong>{{ __('Students') }}</strong>
+                <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
+                @unless ($student['live'] ?? false)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
+            </p>
+            <p class="pr-offer">
+                <strong>{{ __('Free trial') }}</strong>
+                <span>{{ __('Try Pro free for :days days. No payment needed.', ['days' => (int) ($trial['days'] ?? 7)]) }}</span>
+                @unless ($trial['live'] ?? false)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
+            </p>
+        </section>
+
+        <section class="pr-section" aria-labelledby="pr-compare-title">
+            <h2 id="pr-compare-title" class="pr-h2">{{ __('Compare the plans') }}</h2>
+            <div class="pr-table" role="region" aria-labelledby="pr-compare-title" tabindex="0">
+                <table class="pr-compare">
+                    <thead>
+                        <tr>
+                            <td></td>
+                            @foreach ($cards as $card)
+                                <th scope="col">{{ $card['name'] }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($comparison as $row)
+                            <tr>
+                                <th scope="row">{{ $row['label'] }}</th>
+                                @foreach ($row['values'] as $value)
+                                    <td>
+                                        @if ($value === true)
+                                            <x-el.v2.icon name="check" class="pr-yes" /><span class="sr-only">{{ __('Included') }}</span>
+                                        @elseif ($value === false)
+                                            <span class="pr-no" aria-hidden="true">—</span><span class="sr-only">{{ __('Not included') }}</span>
+                                        @else
+                                            <bdi>{{ $value }}</bdi>
+                                        @endif
+                                    </td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
+    <section class="pr-section" aria-labelledby="pr-faq-title">
+        <h2 id="pr-faq-title" class="pr-h2">{{ __('Questions') }}</h2>
+        <div class="pr-faq">
+            <details class="pr-faq-item">
+                <summary>{{ __('How do I pay?') }}</summary>
+                <p>{{ __('Choose a plan in the app, under Settings › Plan & usage. In Pakistan, pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay; your plan starts once we have confirmed the payment. Card payments in US dollars are on their way: until then, write to us and we will help.') }}</p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('Does a plan renew by itself?') }}</summary>
+                <p>{{ __('No. A plan runs for the month or the year you paid for. When it ends without a new payment, your account goes back to Free.') }}</p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('Can I get my money back?') }}</summary>
+                <p>{{ __('Yes. If you ask within :days days of your first payment, we refund it in full.', ['days' => \App\Support\Company::refundDays()]) }} <a href="{{ route('site.refund') }}">{{ __('Read the refund policy') }}</a></p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('What happens to my recordings if I go back to Free?') }}</summary>
+                <p>
+                    {{ __('Nothing is deleted when a plan ends. From then on Free\'s limits apply.') }}
+                    @if ($freeDays !== null)
+                        {{ __('On Free, recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays.', ['days' => number_format((int) $freeDays)]) }}
+                    @endif
+                </p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('What is Live Assist?') }}</summary>
+                <p>{{ __('Your interview and meeting coach. It follows the call with you and suggests what to say, live during a call or in a practice interview. Some interviews don\'t allow AI help: check the rules first.') }}</p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('How does a team share Business?') }}</summary>
+                <p>{{ __('One Business plan is for a team. Its transcription minutes are shared by everyone in it; Live Assist time is each person\'s own. Every recording stays private to the person who made it until they share it.') }}</p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('Which currency do I pay in?') }}</summary>
+                <p>{{ __('Prices show in rupees in Pakistan and in US dollars elsewhere. Switch at the top of this page.') }}</p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('Do you use my recordings to train AI?') }}</summary>
+                <p>{{ __('No. We use your recordings only to give you the service. We never sell them and never use them to train AI.') }} <a href="{{ route('legal.privacy') }}">{{ __('Read the Privacy Policy') }}</a></p>
+            </details>
+        </div>
+        <p class="pr-more">{{ __('Another question?') }} <a href="{{ $contact }}">{{ __('Contact us') }}</a> · <a href="mailto:{{ $email }}">{{ $email }}</a></p>
+    </section>
+</div>
+<script>
+    (() => {
+        const root = document.querySelector('[data-pricing]');
+        if (!root) return;
+        const apply = (remember) => {
+            const variant = root.dataset.currency + '-' + root.dataset.period;
+            root.querySelectorAll('[data-show]').forEach((el) => { el.hidden = el.dataset.show !== variant; });
+            root.querySelectorAll('[data-show-currency]').forEach((el) => { el.hidden = el.dataset.showCurrency !== root.dataset.currency; });
+            root.querySelectorAll('[data-set-period]').forEach((a) => a.dataset.setPeriod === root.dataset.period ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+            root.querySelectorAll('[data-set-currency]').forEach((a) => a.dataset.setCurrency === root.dataset.currency ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+            if (remember) {
+                const url = new URL(window.location.href);
+                url.searchParams.set('period', root.dataset.period);
+                url.searchParams.set('currency', root.dataset.currency);
+                window.history.replaceState(null, '', url);
+            }
+        };
+        root.addEventListener('click', (event) => {
+            const option = event.target.closest('[data-set-period], [data-set-currency]');
+            if (!option) return;
+            event.preventDefault();
+            if (option.dataset.setPeriod) root.dataset.period = option.dataset.setPeriod;
+            if (option.dataset.setCurrency) {
+                root.dataset.currency = option.dataset.setCurrency;
+                document.cookie = '{{ \App\Support\SitePricing::COOKIE }}=' + root.dataset.currency + '; path=/; max-age=31536000; SameSite=Lax';
+            }
+            apply(true);
+        });
+        // Nothing told the server where the visitor is: Pakistan's time zone is enough to show rupees.
+        if (root.dataset.guess === '1') {
+            try {
+                if (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Karachi') {
+                    root.dataset.currency = 'pkr';
+                    apply(false);
+                }
+            } catch (e) {}
+        }
+    })();
+</script>

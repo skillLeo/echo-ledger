@@ -56,6 +56,39 @@ return [
     // The landing and downloads pages ask search engines to stay away until the public launch (since v1.5).
     'site_indexable' => (bool) env('ECHOLEDGER_SITE_INDEXABLE', false),
 
+    // The public website's company pages and Pricing (since v2.1): Pricing, Refund, Contact, About and the legal pages
+    // read the company's details, the prices and the offers here (App\Support\Company, App\Support\SitePricing).
+    'site' => [
+        // Pricing for every visitor; off, /pricing is 404 unless the new design (ui_v2.website) shows it.
+        'pricing' => (bool) env('ECHOLEDGER_SITE_PRICING', true),
+        // The one support address of the site and the legal pages: moves to the product's own domain here.
+        'support_email' => env('ECHOLEDGER_SUPPORT_EMAIL', 'contact@skillleo.com'),
+        'whatsapp' => '+92 310 1111571',
+        'company' => [
+            'legal_name' => 'SKILLLEO (SMC-PRIVATE) LIMITED',
+            'cuin' => '0330718',
+            'incorporated' => '2026-03-19',
+            'ntn' => 'I750441',
+            'pseb' => 'Z-25-19355/26',
+            'address' => ['House No 1, Block A, Istaqlalabad Colony', 'Sargodha 40100, Punjab', 'Pakistan'],
+            'city' => 'Sargodha',
+        ],
+        // The prices the plans table has no column for, by plan key, in whole rupees and US dollars: the yearly ones and
+        // the dollar ones. A plan's own rupee price a month (Admin › Plans) wins over `pkr.month`. A currency left out
+        // (null) is "Contact us"; a period left out is paid monthly.
+        'prices' => [
+            'pro' => ['pkr' => ['month' => 2999, 'year' => 29990], 'usd' => ['month' => 12, 'year' => 108]],
+            'business' => ['pkr' => ['month' => 12499, 'year' => null], 'usd' => null],
+        ],
+        'refund_days' => 14,
+        // Offers on Pricing: `live` false shows them as "Coming soon".
+        'student_offer' => ['percent' => 30, 'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', false)],
+        'trial' => ['days' => 7, 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', false)],
+        // Named in the Privacy Policy: the company hosting this server, and how long its backups are kept.
+        'hosting_provider' => env('ECHOLEDGER_HOSTING_PROVIDER', 'Hostinger'),
+        'backup_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),
+    ],
+
     'accepted_mimes' => [
         'audio/ogg', 'audio/opus', 'audio/flac', 'audio/x-flac', 'audio/wav', 'audio/x-wav', 'audio/wave',
         'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/webm', 'audio/amr', 'application/ogg',
