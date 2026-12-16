@@ -6,6 +6,8 @@ use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistTransport;
+use App\Services\SettingsRepository;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -51,6 +53,14 @@ it('starts a live session on Free in Fast, with the 15 minutes and 25 cents in t
         'models' => ['claude-haiku-5-5', 'openai/gpt-oss-120b'], 'budget' => ['seconds_left' => 900, 'cents_left' => 25], 'practice' => false]);
     expect(AssistSession::query()->withoutGlobalScopes()->findOrFail($answer->json('session.id')))
         ->mode->toBe('fast')->plan->toBe('free');
+});
+
+it('runs a live Free session in Fast on HTTP mode too', function () {
+    app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+
+    $this->api(Fx::token(assistPerson('free')))->postJson('/api/assist/sessions', ['platform' => 'android', 'transports' => ['relay', 'http']])
+        ->assertCreated()->assertJsonPath('transport', 'http')->assertJsonPath('relay', null)->assertJsonPath('session.mode', 'fast')
+        ->assertJsonPath('http.ready.mode', 'fast')->assertJsonPath('http.ready.requested_mode', 'fast')->assertJsonPath('http.ready.allowed_modes', ['fast']);
 });
 
 it('runs a prep\'s Balanced as Fast on Free, and still refuses Deep and Max with the plan that has them', function () {
