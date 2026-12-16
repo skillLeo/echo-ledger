@@ -20,6 +20,13 @@ pub const PRESS_TRIES: u8 = 2;
 const FIRST_FRAME_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 const FIRST_FRAME_LOOKS: u32 = 10;
 
+/// While another app shares the screen, the meeting window is searched for and looked at this often at most (a
+/// press of "Capture screen now" or pointing words look at once): each look asks the window server for every window
+/// and a screenshot (measured on a Mac: 10 to 50 ms of its time, 15 ms of the screen recorder's and 25 ms of the
+/// privacy service's), while the meeting app captures the screen itself for the share. A settled change is still kept, 5 to 10 s
+/// after it came instead of 2 to 3 s, which is about the gap automatic screens keep anyway.
+pub const SHARE_LOOK_EVERY_MS: u64 = 5_000;
+
 /// What one second came to.
 pub enum Sample {
     /// Nothing is captured for this recording (screens off, not in the plan, the project's switch…).
@@ -43,11 +50,15 @@ pub struct Sampler<'a> {
     shielded: bool,
     /// Failed captures of the waiting press so far.
     press_tries: u8,
+    /// Another app shares the screen now: looks are [`SHARE_LOOK_EVERY_MS`] apart.
+    sharing: bool,
+    /// When the last look (window search and screenshot) was made, and whether it held and why.
+    looked: Option<(u64, Option<HoldReason>)>,
 }
 
 impl<'a> Sampler<'a> {
     pub fn new(system: &'a dyn ScreenSystem) -> Self {
-        Self { system, detector: Detector::new(), capture: None, shield: None, shield_asked: false, shielded: false, press_tries: 0 }
+        Self { system, detector: Detector::new(), capture: None, shield: None, shield_asked: false, shielded: false, press_tries: 0, sharing: false, looked: None }
     }
 
     /// Hides EchoLedger's own windows while a whole screen is captured (Windows).
@@ -60,6 +71,11 @@ impl<'a> Sampler<'a> {
     /// Automatic screens on or off for this meeting's app (only "Capture screen now" keeps one while off).
     pub fn set_automatic(&mut self, on: bool) {
         self.detector.set_automatic(on);
+    }
+
+    /// Another app shares the screen (the share safety net saw its bar), or no longer.
+    pub fn set_sharing(&mut self, on: bool) {
+        self.sharing = on;
     }
 
     /// The capture is open now.
@@ -127,7 +143,29 @@ impl<'a> Sampler<'a> {
     /// a press while the capture is off or holds is dropped, so it never fires later by surprise.
     pub fn tick_asked(&mut self, facts: Facts, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool, manual: &AtomicBool) -> Sample {
         let facts = Facts { supported: self.system.supported(), permission: self.system.permission(), ..facts };
-        let target = match gate(&facts) {
+        let gate = gate(&facts);
+        let look = gate == Gate::Look;
+        // Another app shares the screen: between looks the last one's answer stands (the gate above still acts at once).
+        if look && let Some(rested) = self.rest(now_ms, words.load(Ordering::SeqCst) || manual.load(Ordering::SeqCst)) {
+            return rested;
+        }
+        let sample = self.sample(gate, wanted, now_ms, words, manual);
+        let held = if let Sample::Held(reason) = &sample { Some(*reason) } else { None };
+        self.looked = look.then_some((now_ms, held));
+        sample
+    }
+
+    /// What a second between looks gives during a share (none: look now). A press or pointing words look at once.
+    fn rest(&self, now_ms: u64, asked: bool) -> Option<Sample> {
+        let (at, held) = self.looked?;
+        // Half a second of slack: the loop's seconds are a little longer than a second.
+        let resting = self.sharing && !asked && now_ms.saturating_sub(at) + 500 < SHARE_LOOK_EVERY_MS;
+        resting.then(|| held.map_or(Sample::Watching, Sample::Held))
+    }
+
+    /// The gate's answer acted on: the capture closed, or the window searched for and looked at.
+    fn sample(&mut self, gate: Gate, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool, manual: &AtomicBool) -> Sample {
+        let target = match gate {
             Gate::Off(reason) => {
                 self.close();
                 self.drop_press(manual);
@@ -251,6 +289,10 @@ mod tests {
         /// How many grabs of each capture opened from now on find no frame yet (Windows' capture delivers its first
         /// frame a moment after it opens).
         late: Mutex<u32>,
+        /// Window searches, and screenshots (small, full size) asked of the system.
+        finds: std::sync::atomic::AtomicU32,
+        shots: Arc<std::sync::atomic::AtomicU32>,
+        full_shots: Arc<std::sync::atomic::AtomicU32>,
     }
 
     struct FakeGrab {
@@ -258,6 +300,8 @@ mod tests {
         paint: Arc<Mutex<u8>>,
         failing: Arc<Mutex<u32>>,
         late: u32,
+        shots: Arc<std::sync::atomic::AtomicU32>,
+        full_shots: Arc<std::sync::atomic::AtomicU32>,
     }
 
     impl Grab for FakeGrab {
@@ -266,6 +310,7 @@ mod tests {
         }
 
         fn grab(&mut self) -> Result<Option<Frame>, String> {
+            self.shots.fetch_add(1, Ordering::SeqCst);
             {
                 let mut failing = self.failing.lock().unwrap();
                 if *failing > 0 {
@@ -292,6 +337,7 @@ mod tests {
         }
 
         fn grab_full(&mut self) -> Result<Option<Frame>, String> {
+            self.full_shots.fetch_add(1, Ordering::SeqCst);
             let (width, height) = FULL;
             Ok(Some(Frame { width, height, stride: width as usize * 4, bgra: vec![200u8; (width * height * 4) as usize] }))
         }
@@ -314,11 +360,13 @@ mod tests {
             !self.denied
         }
         fn find_target(&self, wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
+            self.finds.fetch_add(1, Ordering::SeqCst);
             choose(wanted, &self.snapshot.lock().unwrap())
         }
         fn open(&self, target: Target) -> Result<Box<dyn Grab>, String> {
             self.opened.lock().unwrap().push(target);
-            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone(), late: *self.late.lock().unwrap() }))
+            let (shots, full_shots) = (self.shots.clone(), self.full_shots.clone());
+            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone(), late: *self.late.lock().unwrap(), shots, full_shots }))
         }
     }
 
@@ -352,6 +400,100 @@ mod tests {
                 Sample::Keep { trigger: Trigger::Manual, .. } => "manual",
             })
             .collect()
+    }
+
+    /// What the system was asked: (window searches, screenshots, full-size screenshots).
+    fn asked(system: &FakeSystem) -> (u32, u32, u32) {
+        (system.finds.load(Ordering::SeqCst), system.shots.load(Ordering::SeqCst), system.full_shots.load(Ordering::SeqCst))
+    }
+
+    /// One minute of a recorded meeting after 5 s, a new slide every 20 s; what the system was asked and what was kept.
+    fn a_minute(sharing: bool, whole_screen: bool) -> ((u32, u32, u32), Vec<&'static str>) {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        sampler.set_sharing(sharing);
+        let meeting = zoom();
+        let mode = if whole_screen { WHOLE_SCREEN } else { MEETING_WINDOW };
+        let wanted = Wanted { mode, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        let words = AtomicBool::new(false);
+        run(&mut sampler, facts(), &wanted, 0..5, &words);
+        let before = asked(&system);
+        let mut kept = Vec::new();
+        for second in 5..65 {
+            *system.paint.lock().unwrap() = (second / 20) as u8;
+            kept.extend(run(&mut sampler, facts(), &wanted, second..second + 1, &words).into_iter().filter(|s| *s != "watch"));
+        }
+        let after = asked(&system);
+        ((after.0 - before.0, after.1 - before.1, after.2 - before.2), kept)
+    }
+
+    #[test]
+    fn while_another_app_shares_the_screen_the_system_is_asked_five_times_less() {
+        for whole_screen in [false, true] {
+            let (calm, kept_calm) = a_minute(false, whole_screen);
+            let (share, kept_share) = a_minute(true, whole_screen);
+            eprintln!("a minute (window searches, screenshots, full-size screenshots), whole screen {whole_screen}: no share {calm:?}, share {share:?}");
+            assert_eq!((calm.0, calm.1), (60, 60), "no share: once a second, as before");
+            assert!(share.0 <= 12 && share.1 <= 12, "a share: once every 5 s at most, not {share:?}");
+            assert_eq!(share.0, share.1, "each screenshot has its own window search (the privacy rules), in the same second");
+            assert_eq!(kept_calm, ["change", "change", "change"], "each new slide kept");
+            assert_eq!(kept_share, kept_calm, "each new slide still kept during a share");
+        }
+    }
+
+    #[test]
+    fn during_a_share_a_press_or_pointing_words_look_at_once() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        sampler.set_sharing(true);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        let none = AtomicBool::new(false);
+        run(&mut sampler, facts(), &wanted, 0..10, &none);
+        let at = asked(&system).0;
+        // A press one second after a look: kept in that second.
+        let press = AtomicBool::new(true);
+        assert!(matches!(sampler.tick_asked(facts(), &wanted, 11_000, &none, &press), Sample::Keep { trigger: Trigger::Manual, .. }));
+        assert_eq!(asked(&system).0, at + 1);
+        // Pointing words over a new slide, two seconds after a look: looked at in that second.
+        *system.paint.lock().unwrap() = 1;
+        let words = AtomicBool::new(true);
+        assert_eq!(run(&mut sampler, facts(), &wanted, 12..13, &words), ["words"]);
+        assert_eq!(asked(&system).0, at + 2);
+    }
+
+    #[test]
+    fn during_a_share_the_privacy_rules_act_at_once_and_the_end_of_the_share_looks_at_once() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        sampler.set_sharing(true);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        let words = AtomicBool::new(false);
+        run(&mut sampler, facts(), &wanted, 0..10, &words);
+        assert!(sampler.open());
+        // Paused by the person a second after a look: closed in that second, nothing more taken.
+        let paused = Facts { user_paused: true, ..facts() };
+        let shots = asked(&system).1;
+        assert!(matches!(sampler.tick(paused, &wanted, 11_000, &words), Sample::Held(_)));
+        assert!(!sampler.open());
+        assert_eq!(run(&mut sampler, paused, &wanted, 12..20, &words), ["held"; 8]);
+        assert_eq!(asked(&system).1, shots);
+        // Back on: looked at at once, then every 5 s again.
+        let finds = asked(&system).0;
+        run(&mut sampler, facts(), &wanted, 20..21, &words);
+        assert_eq!(asked(&system).0, finds + 1);
+        // A minimised meeting window found at a look stays held until the next look.
+        system.snapshot.lock().unwrap().windows[0].facts.minimised = true;
+        assert_eq!(run(&mut sampler, facts(), &wanted, 25..30, &words), ["held"; 5]);
+        assert!(!sampler.open());
+        // The share ended: the next second looks.
+        system.snapshot.lock().unwrap().windows[0].facts.minimised = false;
+        sampler.set_sharing(false);
+        let finds = asked(&system).0;
+        run(&mut sampler, facts(), &wanted, 31..32, &words);
+        assert_eq!(asked(&system).0, finds + 1);
+        assert!(sampler.open());
     }
 
     #[test]
