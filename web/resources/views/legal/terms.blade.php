@@ -6,6 +6,7 @@
     $company = \App\Support\Company::legalName();
     $email = \App\Support\Company::supportEmail();
     $freeDays = \App\Models\Plan::free()->limit('retention_days');
+    $businessMonthlyOnly = ! is_numeric(config('echoledger.site.prices.business.pkr.year')) && ! is_numeric(config('echoledger.site.prices.business.usd.year'));
 @endphp
 
 @section('content')
@@ -46,7 +47,7 @@
 
         <h2>Plans and payment</h2>
         <ul>
-            <li><strong>Free</strong> costs nothing. <strong>Pro</strong> and <strong>Business</strong> are paid for a month or a year at a time, at the prices on the <a href="{{ route('site.pricing') }}">Pricing</a> page and in the app, in Pakistani rupees or US dollars. Business is one plan for a team: its transcription minutes are shared by the team.</li>
+            <li><strong>Free</strong> costs nothing. <strong>Pro</strong> and <strong>Business</strong> are paid for a month or a year at a time, at the prices on the <a href="{{ route('site.pricing') }}">Pricing</a> page and in the app, in Pakistani rupees, or in US dollars where the Pricing page offers them. Business is one plan for a team: its transcription minutes are shared by the team.@if ($businessMonthlyOnly) Business has no yearly price yet: it is paid a month at a time.@endif</li>
             <li>You request a plan in the app and pay as the app explains (in Pakistan by bank transfer or a mobile wallet). The plan starts once we have confirmed your payment and runs until the date shown under Plan &amp; usage. A plan does not renew by itself: when it ends without a new payment, your account returns to Free.</li>
             <li>Each plan has limits (transcription minutes and Live Assist time a month, devices, storage, people, and how long recordings are kept), shown on the Pricing page and under Plan &amp; usage. If you reach one, the app says so and what you can do. Extra storage can be bought as an add-on where your plan allows it, for the period shown when you buy it.</li>
             <li>When your account returns to Free, nothing is deleted at that moment, and Free's limits apply from then on.@if ($freeDays !== null) On Free, recordings older than {{ number_format((int) $freeDays) }} days move to Trash; we tell you by email 3 days before, and recordings and projects you keep forever are never moved. Recordings in Trash can be restored until Trash is emptied.@endif</li>

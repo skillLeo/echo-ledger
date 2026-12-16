@@ -207,10 +207,15 @@ final class SitePricing
     private static function yearly(string $currency, int $month, int $year): array
     {
         $saving = $month > 0 ? (int) round(($month * 12 - $year) / ($month * 12) * 100) : 0;
-        $perMonth = self::money($currency, (int) floor($year / 12));
-        $note = $saving > 0
-            ? __(':amount a month, paid once a year. Save :saving%.', ['amount' => $perMonth, 'saving' => $saving])
-            : __(':amount a month, paid once a year.', ['amount' => $perMonth]);
+        // A year that doesn't split into whole months is "about" its rounded month ($108 is $9; Rs 29,990 about Rs 2,499).
+        $perMonth = self::money($currency, (int) round($year / 12));
+        $exact = $year % 12 === 0;
+        $note = match (true) {
+            $saving > 0 && $exact => __(':amount a month, paid once a year. Save :saving%.', ['amount' => $perMonth, 'saving' => $saving]),
+            $saving > 0 => __('About :amount a month, paid once a year. Save :saving%.', ['amount' => $perMonth, 'saving' => $saving]),
+            $exact => __(':amount a month, paid once a year.', ['amount' => $perMonth]),
+            default => __('About :amount a month, paid once a year.', ['amount' => $perMonth]),
+        };
 
         return ['amount' => self::money($currency, $year), 'per' => __('a year'), 'note' => $note, 'contact' => false, 'saving' => max(0, $saving)];
     }

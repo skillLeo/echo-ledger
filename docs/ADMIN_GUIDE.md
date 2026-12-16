@@ -235,6 +235,8 @@ links them. Server settings (`.env`):
 - `ECHOLEDGER_SUPPORT_EMAIL`: the support address on Contact, Refund, Pricing, the Terms and the Privacy Policy
   (default contact@skillleo.com; set support@echoledger.app once that mailbox works).
 - `ECHOLEDGER_SITE_PRICING=false` hides `/pricing` again.
+- `ECHOLEDGER_CARD_PAYMENTS=true` once card payments in US dollars work: until then a paid plan in dollars leads to
+  Contact, with "Card payments coming soon".
 - `ECHOLEDGER_STUDENT_OFFER_LIVE=true` and `ECHOLEDGER_TRIAL_LIVE=true` take "Coming soon" off the student offer and
   the 7-day trial once they work.
 

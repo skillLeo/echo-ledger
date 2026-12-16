@@ -547,6 +547,13 @@ a {
     color: var(--el-role-text-on-accent);
 }
 
+.pr-cta-note {
+    margin: var(--el-space-8) 0 0;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    text-align: center;
+}
+
 .pr-everything {
     margin: 0;
     font-size: var(--el-text-body-strong-size);

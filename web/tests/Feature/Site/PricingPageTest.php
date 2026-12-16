@@ -80,10 +80,13 @@ it('gives the yearly prices behind the switch, with what a year saves', function
     $html = (string) $this->get('/pricing?period=year', ['CF-IPCountry' => 'PK'])->getContent();
 
     expect(shownPrice($html, 'pro', 'pkr-year'))->toBe('Rs 29,990')
-        ->and($html)->toContain('data-period="year"')->toContain('Save 17%');
+        ->and($html)->toContain('data-period="year"')->toContain('Save 17%')
+        // Rs 29,990 is not whole rupees a month: rounded, and said to be about that.
+        ->toContain('About Rs 2,499 a month, paid once a year.');
 
     $usd = (string) $this->get('/pricing?period=year&currency=usd')->getContent();
-    expect(shownPrice($usd, 'pro', 'usd-year'))->toBe('$108')->and($usd)->toContain('Save 25%');
+    expect(shownPrice($usd, 'pro', 'usd-year'))->toBe('$108')->and($usd)->toContain('Save 25%')
+        ->toContain('$9 a month, paid once a year.')->not->toContain('About $9');
 });
 
 it('lets the visitor switch the currency by hand, and keeps the choice', function () {
@@ -151,4 +154,18 @@ it('reads in Urdu, right to left, for a visitor who picked Urdu', function () {
 
     expect($html)->toContain('lang="ur"')->toContain('dir="rtl"')->toContain('قیمتیں')
         ->not->toContain('>Pricing<');
+});
+
+it('leads a paid plan in US dollars to Contact until card payments exist', function () {
+    $html = (string) $this->get('/pricing?currency=usd')->getContent();
+    preg_match('/<section class="pr-card[^"]*" data-plan="pro".*?<\/section>/s', $html, $card);
+    preg_match('/<div class="pr-cta" data-show-currency="usd">(.*?)<\/div>/s', $card[0], $usd);
+    preg_match('/<div class="pr-cta" data-show-currency="pkr" hidden>(.*?)<\/div>/s', $card[0], $pkr);
+
+    expect($usd[1])->toContain('href="'.route('site.contact').'"')->toContain('Get Pro')->toContain('Card payments coming soon')
+        ->and($pkr[1])->toContain('href="'.route('sign-up').'"')->not->toContain('Card payments coming soon');
+
+    config(['echoledger.site.card_payments' => true]);
+    $later = (string) $this->get('/pricing?currency=usd')->getContent();
+    expect($later)->not->toContain('Card payments coming soon');
 });

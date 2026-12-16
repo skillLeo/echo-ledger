@@ -11,6 +11,8 @@
     $contact = route('site.contact');
     $signUp = route('sign-up');
     $email = \App\Support\Company::supportEmail();
+    // US dollar payments by card (Paddle) once they exist; until then a paid plan in dollars starts with a message.
+    $cardPayments = (bool) config('echoledger.site.card_payments', false);
 @endphp
 <div class="pr" data-pricing data-currency="{{ $currency }}" data-period="{{ $period }}" @if ($guessed) data-guess="1" @endif>
     <header class="pr-head">
@@ -33,13 +35,10 @@
     @else
         <div class="pr-cards">
             @foreach ($cards as $card)
-                @php
-                    $contactIn = array_unique(array_map(fn (string $c): bool => $card['prices'][$c.'-month']['contact'], ['pkr' => 'pkr', 'usd' => 'usd']));
-                @endphp
                 <section class="pr-card{{ $loop->index === 1 ? ' pr-card-main' : '' }}" data-plan="{{ $card['key'] }}" aria-labelledby="plan-{{ $card['key'] }}">
                     <h2 id="plan-{{ $card['key'] }}" class="pr-name">{{ $card['name'] }}</h2>
                     @foreach ($card['prices'] as $key => $price)
-                        <div class="pr-price" data-show="{{ $key }}"@if ($key !== $variant) hidden @endif>
+                        <div class="pr-price" data-show="{{ $key }}"{{ $key !== $variant ? ' hidden' : '' }}>
                             <p class="pr-amount">{{ $price['amount'] }}</p>
                             @if ($price['per'] !== null)<p class="pr-per">{{ $price['per'] }}</p>@endif
                             @if ($price['note'] !== null)<p class="pr-note">{{ $price['note'] }}</p>@endif
@@ -48,16 +47,18 @@
                     @if ($card['description'] !== null)
                         <p class="pr-desc">{{ $card['description'] }}</p>
                     @endif
+                    {{-- Each currency's action: a paid plan in US dollars goes to Contact until card payments exist. --}}
                     @foreach (['pkr', 'usd'] as $c)
-                        @if ($c === 'pkr' || count($contactIn) > 1)
-                            <div class="pr-cta" @if (count($contactIn) > 1) data-show-currency="{{ $c }}"@if ($c !== $currency) hidden @endif @endif>
-                                @if ($card['prices'][$c.'-month']['contact'])
-                                    <a class="pr-btn pr-btn-quiet" href="{{ $contact }}">{{ __('Contact us') }}</a>
-                                @else
-                                    <a class="pr-btn {{ $loop->parent->index === 1 ? 'pr-btn-main' : 'pr-btn-quiet' }}" href="{{ $signUp }}">{{ $card['free'] ? __('Start free') : __('Get :plan', ['plan' => $card['name']]) }}</a>
-                                @endif
-                            </div>
-                        @endif
+                        <div class="pr-cta" data-show-currency="{{ $c }}"{{ $c !== $currency ? ' hidden' : '' }}>
+                            @if ($card['prices'][$c.'-month']['contact'])
+                                <a class="pr-btn pr-btn-quiet" href="{{ $contact }}">{{ __('Contact us') }}</a>
+                            @elseif (! $card['free'] && $c === 'usd' && ! $cardPayments)
+                                <a class="pr-btn {{ $loop->parent->index === 1 ? 'pr-btn-main' : 'pr-btn-quiet' }}" href="{{ $contact }}">{{ __('Get :plan', ['plan' => $card['name']]) }}</a>
+                                <p class="pr-cta-note">{{ __('Card payments coming soon') }}</p>
+                            @else
+                                <a class="pr-btn {{ $loop->parent->index === 1 ? 'pr-btn-main' : 'pr-btn-quiet' }}" href="{{ $signUp }}">{{ $card['free'] ? __('Start free') : __('Get :plan', ['plan' => $card['name']]) }}</a>
+                            @endif
+                        </div>
                     @endforeach
                     @if ($card['everything'] !== null)
                         <p class="pr-everything">{{ __('Everything in :plan, plus:', ['plan' => $card['everything']]) }}</p>

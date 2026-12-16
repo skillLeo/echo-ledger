@@ -2443,5 +2443,8 @@
     "Devices: no limit": "ڈیوائسز: کوئی حد نہیں",
     ":count device|:count devices": ":count ڈیوائس|:count ڈیوائسز",
     "Recordings kept for good": "ریکارڈنگز ہمیشہ رہتی ہیں",
-    "Recordings kept :days days": "ریکارڈنگز :days دن رہتی ہیں"
+    "Recordings kept :days days": "ریکارڈنگز :days دن رہتی ہیں",
+    "About :amount a month, paid once a year. Save :saving%.": "تقریباً :amount ماہانہ، سال میں ایک بار ادائیگی۔ :saving% بچت۔",
+    "About :amount a month, paid once a year.": "تقریباً :amount ماہانہ، سال میں ایک بار ادائیگی۔",
+    "Card payments coming soon": "کارڈ سے ادائیگی جلد آ رہی ہے"
 }

@@ -65,7 +65,12 @@ it('puts the company\'s identity, refunds and recording consent in the Terms', f
         ->toContain(RecordingConsent::TEXT)
         // QA-H07: no promise that a recording is never lost on Free; Free's keeping time is said instead.
         ->not->toContain('Nothing you recorded is lost')->toContain('30 days')
-        ->not->toContain('Ultra');
+        ->not->toContain('Ultra')
+        ->toContain('in Pakistani rupees, or in US dollars where the Pricing page offers them')
+        ->toContain('Business has no yearly price yet');
+
+    config(['echoledger.site.prices.business.pkr.year' => 124990]);
+    expect((string) $this->get('/terms')->getContent())->not->toContain('Business has no yearly price yet');
 });
 
 it('names the company and every AI processor in the Privacy Policy, Live Assist included', function () {

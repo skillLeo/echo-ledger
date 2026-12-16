@@ -81,6 +81,8 @@ return [
             'business' => ['pkr' => ['month' => 12499, 'year' => null], 'usd' => null],
         ],
         'refund_days' => 14,
+        // Card payments in US dollars: off, a paid plan in dollars leads to Contact with "Card payments coming soon".
+        'card_payments' => (bool) env('ECHOLEDGER_CARD_PAYMENTS', false),
         // Offers on Pricing: `live` false shows them as "Coming soon".
         'student_offer' => ['percent' => 30, 'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', false)],
         'trial' => ['days' => 7, 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', false)],

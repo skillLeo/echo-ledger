@@ -28,6 +28,7 @@
         .pr-btn { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 999px; font-weight: 600; text-decoration: none; }
         .pr-btn-main { background: var(--brand); color: var(--on-accent); }
         .pr-btn-quiet { background: var(--accent-soft); color: var(--accent); }
+        .pr-cta-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
         .pr-everything { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
         .pr-lines, .pr-limits { margin: 0; padding: 0; list-style: none; }
         .pr-lines { display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.45; }
