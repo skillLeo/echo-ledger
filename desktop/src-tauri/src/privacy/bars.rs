@@ -76,6 +76,11 @@ impl Patterns {
     pub fn matching(&self, platform: &str, owner: &str, title: &str) -> Option<&Pattern> {
         self.list.iter().find(|p| p.platform == platform && p.owner.is_match(owner) && p.title.is_match(title))
     }
+
+    /// Some pattern of `platform` names this app: its windows could be a sharing bar, now or once retitled.
+    pub fn may_show_bar(&self, platform: &str, owner: &str) -> bool {
+        self.list.iter().any(|p| p.platform == platform && p.owner.is_match(owner))
+    }
 }
 
 /// One window of the system's window list (`CGWindowListCopyWindowInfo`: owner name, title, layer).

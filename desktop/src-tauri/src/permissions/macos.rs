@@ -6,8 +6,8 @@
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::Instant;
 
 use block2::RcBlock;
@@ -161,13 +161,35 @@ static SCREEN: Mutex<Kept> = Mutex::new(Kept::new());
 /// A sooner ask is wanted: set from the main thread without waiting for an ask under way.
 static SCREEN_SOONER: AtomicBool = AtomicBool::new(false);
 
+/// The last answer [`screen`] gave: 0 none yet, 1 allowed, 2 not.
+static SCREEN_LAST: AtomicU8 = AtomicU8::new(0);
+
 /// What macOS says of Screen Recording, asked at most once every few seconds for every caller.
 pub fn screen() -> Answer {
-    let mut kept = SCREEN.lock().unwrap_or_else(|p| p.into_inner());
+    ask_kept(&mut SCREEN.lock().unwrap_or_else(|p| p.into_inner()))
+}
+
+fn ask_kept(kept: &mut Kept) -> Answer {
     if SCREEN_SOONER.swap(false, Ordering::SeqCst) {
         kept.ask_sooner();
     }
-    kept.get(Instant::now(), || CGPreflightScreenCaptureAccess(), || tcc("kTCCServiceScreenCapture"))
+    let answer = kept.get(Instant::now(), || CGPreflightScreenCaptureAccess(), || tcc("kTCCServiceScreenCapture"));
+    SCREEN_LAST.store(if answer.allowed { 1 } else { 2 }, Ordering::SeqCst);
+    answer
+}
+
+/// Screen Recording is allowed, for a loop that must never wait: while another thread is asking macOS (the answer is
+/// kept under a lock), the last answer given.
+pub fn screen_allowed_unless_busy() -> bool {
+    match SCREEN.try_lock() {
+        Ok(mut kept) => ask_kept(&mut kept).allowed,
+        Err(TryLockError::Poisoned(p)) => ask_kept(&mut p.into_inner()).allowed,
+        Err(TryLockError::WouldBlock) => match SCREEN_LAST.load(Ordering::SeqCst) {
+            1 => true,
+            2 => false,
+            _ => screen().allowed,
+        },
+    }
 }
 
 /// Screen Recording may have changed (EchoLedger came to the front, a read that needs it failed, the prompt was shown):
@@ -212,6 +234,20 @@ pub fn request(kind: Kind) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_share_safety_net_never_waits_for_another_threads_ask() {
+        // Another thread holds the kept answer while it asks macOS: the safety net goes on with the last answer.
+        let held = SCREEN.lock().unwrap_or_else(|p| p.into_inner());
+        SCREEN_LAST.store(1, Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(screen_allowed_unless_busy()).ok());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)), Ok(true), "answered at once with the last answer");
+        drop(held);
+        let watch = include_str!("../privacy/watch.rs");
+        let spawn = &watch[watch.find("pub fn spawn(app: tauri::AppHandle)").unwrap()..];
+        assert!(spawn.contains("screen_allowed_unless_busy()") && !spawn.contains("platform::macos::permission()"));
+    }
 
     #[test]
     fn what_the_system_answers_becomes_the_three_states() {
