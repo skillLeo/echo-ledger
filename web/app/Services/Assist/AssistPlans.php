@@ -123,6 +123,12 @@ final class AssistPlans
             ->whereIn('assist_session_id', $this->sessionsOf($userId, $practice)->select('id'))->sum('cost_usd');
     }
 
+    /** The month the allowances count, in the console's time zone: "2026-12". */
+    public function month(): string
+    {
+        return Carbon::now($this->settings->displayTimezone())->format('Y-m');
+    }
+
     /**
      * What the relay may still spend of what its tokens granted, in cents: for each session still on (of this kind),
      * the budget its last token claimed less what the session spent since, never below 0. Both ends lean to holding
