@@ -121,7 +121,12 @@ describe("scaled fills", () => {
   it("text that finds its own direction lines up with its column, in the form Chromium and WebKit read too", () => {
     const css = readFileSync(join(here, "styles", "v2.css"), "utf8");
     expect(css).toMatch(/\.el-row__title, [^{]*\{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);
-    expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label \{\s*text-align: match-parent;/);
+    // A panel row's line under its name too (Storage's "774.4 MB" under "اسٹوریج", left to right on its own): under the
+    // name at the window's start edge, never at the row's far end.
+    expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label, \.el-nav-item__sub \{\s*text-align: match-parent;/);
+    // Change plan's rows (Settings › Account & plan): a row's name and the line under it, in their own directions.
+    expect(readFileSync(join(here, "plan", "plan.css"), "utf8"))
+      .toMatch(/\.el-change-row__title, \.el-change-row__sub \{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);
     // The Library sidebar's names ("All recordings", a label's own name) sit beside their icon right to left too.
     expect(readFileSync(join(here, "library", "LibraryNav.tsx"), "utf8")).toMatch(/className="el-nav-item__label" dir="auto"/);
   });
