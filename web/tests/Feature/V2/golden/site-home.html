@@ -32,10 +32,10 @@
         h2 { font-size: 20px; margin: 0 0 8px; }
         .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
         code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
-        footer.site { margin-top: 48px; padding-top: 24px; padding-bottom: 40px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-        footer.site a { color: var(--muted); }
-        footer.site a:hover, footer.site a:focus-visible { color: var(--text); }
-        .footer-links { display: flex; gap: 8px 20px; flex-wrap: wrap; }
+        footer.site { margin-top: 48px; padding-bottom: 40px; font-size: 14px; color: var(--muted); }
+        footer.site a { color: var(--muted); text-decoration: none; }
+        footer.site a:hover, footer.site a:focus-visible { color: var(--text); text-decoration: underline; }
+        .footer-links { display: flex; gap: 8px 20px; flex-wrap: wrap; padding-top: 24px; border-top: 1px solid var(--line); }
         .footer-end { display: flex; gap: 8px 20px; flex-wrap: wrap; justify-content: space-between; margin-top: 16px; }
         .footer-end p { margin: 0; }
         .footer-languages { display: flex; gap: 12px; }
@@ -100,7 +100,7 @@
         <a href="https://echoledger.test/privacy">Privacy</a>
         <a href="https://echoledger.test/account/delete">Delete your account</a>    </nav>
     <div class="footer-end">
-        <p>© 2026 SKILLLEO (SMC-PRIVATE) LIMITED</p>
+        <p><bdi>© 2026 SKILLLEO (SMC-PRIVATE) LIMITED</bdi></p>
             </div>
 </footer>
 </body>
