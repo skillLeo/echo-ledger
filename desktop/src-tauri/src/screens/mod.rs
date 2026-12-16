@@ -634,6 +634,9 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         let meeting = state.detect.meeting();
         live.follow(settings.screens_during, meeting.is_some());
         sampler.set_automatic(automatic_for(&settings.screen_auto_off, source_app));
+        // Another app shares the screen (the share safety net saw its bar): it captures the screen itself, so the
+        // screen moments look every few seconds instead of every second (`sampler::SHARE_LOOK_EVERY_MS`).
+        sampler.set_sharing(app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.share_seen.lock().unwrap_or_else(|e| e.into_inner()).is_some()));
         let facts = Facts {
             enabled: settings.screen_moments,
             call: true,
@@ -999,6 +1002,16 @@ mod tests {
         // And the next call is on again, though the last one was turned off.
         s.live.begin(true, ScreensDuring::Calls);
         assert!(screens_on(&s));
+    }
+
+    #[test]
+    fn the_capture_thread_slows_down_while_the_safety_net_sees_a_share() {
+        let code = include_str!("mod.rs");
+        let body = &code[code.find("fn capture_loop(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let sharing = body.find("sampler.set_sharing(").expect("told of the share");
+        assert!(body[sharing..].starts_with("sampler.set_sharing(app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.share_seen.lock()"));
+        assert!(sharing < body.find("sampler.tick_asked(").unwrap(), "before the second's sample");
     }
 
     #[test]

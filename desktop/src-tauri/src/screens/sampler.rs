@@ -22,8 +22,8 @@ const FIRST_FRAME_LOOKS: u32 = 10;
 
 /// While another app shares the screen, the meeting window is searched for and looked at this often at most (a
 /// press of "Capture screen now" or pointing words look at once): each look asks the window server for every window
-/// and a screenshot (about 50 ms of its time, 15 ms of the screen recorder's and 25 ms of the privacy service's on a
-/// Mac), while the meeting app captures the screen itself for the share. A settled change is still kept, 5 to 10 s
+/// and a screenshot (measured on a Mac: 10 to 50 ms of its time, 15 ms of the screen recorder's and 25 ms of the
+/// privacy service's), while the meeting app captures the screen itself for the share. A settled change is still kept, 5 to 10 s
 /// after it came instead of 2 to 3 s, which is about the gap automatic screens keep anyway.
 pub const SHARE_LOOK_EVERY_MS: u64 = 5_000;
 
@@ -143,7 +143,29 @@ impl<'a> Sampler<'a> {
     /// a press while the capture is off or holds is dropped, so it never fires later by surprise.
     pub fn tick_asked(&mut self, facts: Facts, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool, manual: &AtomicBool) -> Sample {
         let facts = Facts { supported: self.system.supported(), permission: self.system.permission(), ..facts };
-        let target = match gate(&facts) {
+        let gate = gate(&facts);
+        let look = gate == Gate::Look;
+        // Another app shares the screen: between looks the last one's answer stands (the gate above still acts at once).
+        if look && let Some(rested) = self.rest(now_ms, words.load(Ordering::SeqCst) || manual.load(Ordering::SeqCst)) {
+            return rested;
+        }
+        let sample = self.sample(gate, wanted, now_ms, words, manual);
+        let held = if let Sample::Held(reason) = &sample { Some(*reason) } else { None };
+        self.looked = look.then_some((now_ms, held));
+        sample
+    }
+
+    /// What a second between looks gives during a share (none: look now). A press or pointing words look at once.
+    fn rest(&self, now_ms: u64, asked: bool) -> Option<Sample> {
+        let (at, held) = self.looked?;
+        // Half a second of slack: the loop's seconds are a little longer than a second.
+        let resting = self.sharing && !asked && now_ms.saturating_sub(at) + 500 < SHARE_LOOK_EVERY_MS;
+        resting.then(|| held.map_or(Sample::Watching, Sample::Held))
+    }
+
+    /// The gate's answer acted on: the capture closed, or the window searched for and looked at.
+    fn sample(&mut self, gate: Gate, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool, manual: &AtomicBool) -> Sample {
+        let target = match gate {
             Gate::Off(reason) => {
                 self.close();
                 self.drop_press(manual);
