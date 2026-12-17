@@ -545,7 +545,10 @@ fun V2SettingsRoot(
             // This month's minutes show once: as the bar in Account & plan when the plan has them, else on the card.
             item {
                 ProfileCardSlot(
-                    profile,
+                    // The meter follows the plan as it is now (the entitlements can arrive after the account).
+                    (profile as? ProfileState.Ready)?.let {
+                        ProfileState.Ready(it.profile.copy(meter = com.echoledger.mobile.ui.v2.shell.ProfileMeters.of(settings.plan)))
+                    } ?: profile,
                     onUpgrade,
                     onRetryProfile,
                     // This month's minutes show once: as the bar in Account & plan when the plan has them, else here.

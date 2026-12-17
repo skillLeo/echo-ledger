@@ -2,7 +2,9 @@ package com.echoledger.mobile.help
 
 import android.content.Context
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.AppFeedback
 import com.echoledger.mobile.core.Problems
+import com.echoledger.mobile.data.SupportDto
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.EMPTY_ANSWER
@@ -20,13 +22,21 @@ import kotlinx.coroutines.CancellationException
  * when the server can't be reached; the server's own words when written for people; else our sentence as a string
  * resource, which the screen says in its own language. Never a status code.
  */
-class PhoneHelpSource(private val api: suspend () -> ApiClient?, private val reports: DeviceReports) : HelpSource {
+class PhoneHelpSource(
+    private val api: suspend () -> ApiClient?,
+    private val reports: DeviceReports,
+    /** The server's `support` block from the last config, or null. */
+    private val support: () -> SupportDto? = { null },
+    /** This app's version, sent with feedback. */
+    private val appVersion: String? = null
+) : HelpSource {
     /** Which call failed: a 429 and a 404 mean something different for each. */
     enum class Call(val failed: Int) {
         GUIDES(R.string.v2_help_core_guides_failed),
         GUIDE(R.string.v2_help_core_guide_failed),
         WHATS_NEW(R.string.v2_help_core_whats_new_failed),
-        SEND(R.string.v2_help_core_send_failed)
+        SEND(R.string.v2_help_core_send_failed),
+        FEEDBACK(R.string.v2_appfb_failed)
     }
 
     override suspend fun guides(query: String): HelpResult<List<GuideHit>> = help(Call.GUIDES) { client ->
@@ -47,6 +57,16 @@ class PhoneHelpSource(private val api: suspend () -> ApiClient?, private val rep
 
     override fun lastReportAt(): String? = reports.lastAt()
 
+    override suspend fun feedback(kind: AppFeedback.Kind, message: String): HelpResult<Unit> = help(Call.FEEDBACK) { client ->
+        client.sendFeedback(kind, message, appVersion)
+        Unit
+    }
+
+    /** WhatsApp support only with a web link: anything else from the server (another scheme) is never opened. */
+    override fun whatsApp(): SupportDto? = support()?.takeIf { s ->
+        s.whatsappUrl?.let { url -> url.startsWith("https://", ignoreCase = true) && url.length > "https://".length } == true
+    }
+
     private suspend fun <T> help(call: Call, block: suspend (ApiClient) -> T): HelpResult<T> = try {
         HelpResult.Ok(block(api() ?: return HelpResult.Failed(offline = false, words = null, message = R.string.v2_help_core_sign_in)))
     } catch (e: CancellationException) {
@@ -61,12 +81,10 @@ class PhoneHelpSource(private val api: suspend () -> ApiClient?, private val rep
         val key: Int? = when {
             refused == null -> null
 
-            refused.status == 429 -> if (call ==
-                Call.SEND
-            ) {
-                R.string.v2_help_core_too_many_messages
-            } else {
-                R.string.v2_help_core_too_many_tries
+            refused.status == 429 -> when (call) {
+                Call.SEND -> R.string.v2_help_core_too_many_messages
+                Call.FEEDBACK -> R.string.v2_appfb_too_many
+                else -> R.string.v2_help_core_too_many_tries
             }
 
             refused.code == "email_not_verified" -> R.string.v2_help_core_not_verified

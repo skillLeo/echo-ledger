@@ -74,8 +74,18 @@ data class ServerConfig(
     /** Since 2.0.0-b: how long a deleted recording can be restored; null on an older server (the default, 7 days). */
     @Serializable(with = LenientTrash::class) val trash: TrashConfig? = null,
     /** Since 2.0.0-g: the person's design (classic or the new one) and which switch to offer; null on an older server. */
-    @SerialName("ui_design") val uiDesign: UiDesignDto? = null
+    @SerialName("ui_design") val uiDesign: UiDesignDto? = null,
+    /** Since 2.1: how to reach support outside the app; null on an older server. */
+    val support: SupportDto? = null
 )
+
+/**
+ * `GET /api/config` `support` (since 2.1): the WhatsApp number to show ([whatsapp], "+92 310 1111571") and the link that
+ * opens a chat ([whatsappUrl], "https://wa.me/923101111571"); either can be null, and Help offers WhatsApp only with a
+ * link.
+ */
+@Serializable
+data class SupportDto(val whatsapp: String? = null, @SerialName("whatsapp_url") val whatsappUrl: String? = null)
 
 /**
  * `ui_design` (since 2.0.0-g, docs/API.md "The design switch"): [choice] is the person's own (`"v2"`, `"classic"` or

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_meter_free_left">اس مہینے %2$s میں سے %1$s مفت منٹ باقی ہیں</string>
+    <string name="v2_meter_left">اس مہینے %2$s میں سے %1$s منٹ باقی ہیں</string>
+    <string name="v2_meter_unlimited">لامحدود منٹ · اس مہینے %1$s استعمال ہوئے</string>
+    <string name="v2_meter_assist">لائیو اسسٹ: %2$s میں سے %1$s منٹ باقی</string>
+
+    <string name="v2_appfb_row">رائے بھیجیں</string>
+    <string name="v2_appfb_row_sub">کوئی خیال، یا کوئی چیز جو ٹھیک کام نہیں کر رہی</string>
+    <string name="v2_appfb_title">رائے بھیجیں</string>
+    <string name="v2_appfb_kind_label">یہ کس بارے میں ہے؟</string>
+    <string name="v2_appfb_kind_idea">خیال</string>
+    <string name="v2_appfb_kind_problem">مسئلہ</string>
+    <string name="v2_appfb_kind_other">کچھ اور</string>
+    <string name="v2_appfb_message">آپ کی رائے</string>
+    <string name="v2_appfb_note">صرف آپ کے الفاظ اور ایپ کا ورژن بھیجا جاتا ہے۔</string>
+    <string name="v2_appfb_send">بھیجیں</string>
+    <string name="v2_appfb_sending">بھیجا جا رہا ہے…</string>
+    <string name="v2_appfb_sent_title">شکریہ</string>
+    <string name="v2_appfb_sent_body">آپ کی رائے EchoLedger ٹیم تک پہنچ گئی۔</string>
+    <string name="v2_appfb_done">ٹھیک ہے</string>
+    <string name="v2_appfb_too_many">آپ نے تھوڑی دیر میں بہت زیادہ رائے بھیجی ہے۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="v2_appfb_failed">آپ کی رائے نہیں بھیجی جا سکی۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_wa_row">واٹس ایپ سپورٹ</string>
+    <string name="v2_wa_row_sub">واٹس ایپ پر ہم سے بات کریں</string>
+    <string name="v2_help_write_us">یا ہمیں لکھیں</string>
+</resources>
