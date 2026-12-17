@@ -166,6 +166,8 @@ impl Plain {
                 if marked {
                     self.changed = true;
                     self.marked = true;
+                    // Marks right after it (`**Say next:**`) close the label: they follow its last character.
+                    self.before = head[..skip].chars().last();
                 }
                 for c in head[skip..].chars() {
                     self.mark_or_char(c, out);
@@ -289,6 +291,11 @@ pub fn keeps_star(before: Option<char>, next: Option<char>) -> bool {
 /// The start of a line with its marks taken off: the spaces, a list mark, and every `*`, `_` and backtick. `None`
 /// while only marks were seen.
 fn bare(text: &str) -> String {
+    after_mark(text).chars().filter(|c| !matches!(c, '*' | '_' | '`')).collect()
+}
+
+/// The start of a line after a list mark ("- ", "1. ") and the spaces after it; all of it when there is none.
+fn after_mark(text: &str) -> &str {
     let mut rest = text;
     if let Some(first) = rest.chars().next()
         && BULLETS.contains(&first)
@@ -303,7 +310,26 @@ fn bare(text: &str) -> String {
             rest = rest[digits + 1..].trim_start();
         }
     }
-    rest.chars().filter(|c| !matches!(c, '*' | '_' | '`')).collect()
+    rest
+}
+
+/// Where the "Say next:" label at the start of `text` ends, with its list mark and the `*`, `_` and backticks in and
+/// right after it (`- **Say next:** …`).
+fn label_end(text: &str) -> usize {
+    let rest = after_mark(text);
+    let start = text.len() - rest.len();
+    let (mut seen, mut end) = (0, start);
+    for (i, c) in rest.char_indices() {
+        let mark = matches!(c, '*' | '_' | '`');
+        if seen == SAY_NEXT.len() && !mark {
+            break;
+        }
+        if !mark {
+            seen += c.len_utf8();
+        }
+        end = start + i + c.len_utf8();
+    }
+    end
 }
 
 /// What the start of a line is, or `None` while it could still be a mark, the label or the language line. At the end
@@ -325,11 +351,17 @@ fn classify(head: &str, end: bool) -> Option<Start> {
     }
     let words = Start::Words { skip: lead, marked: false };
     let marked = |len: usize| Start::Words { skip: lead + len, marked: true };
-    let lower = text.to_lowercase();
+    // The "Say next:" label, also behind a list mark or in bold or italic.
+    let lower = plain.to_lowercase();
     if lower.starts_with(SAY_NEXT) {
-        return Some(marked(SAY_NEXT.len()));
+        // Held until the first character after the label's closing marks.
+        let label = label_end(text);
+        return (end || label < text.len()).then(|| marked(label));
     }
-    let could_be_label = LANGUAGE_LINES.iter().any(|prefix| prefix.starts_with(text)) || SAY_NEXT.starts_with(lower.as_str());
+    if !end && !lower.is_empty() && SAY_NEXT.starts_with(lower.as_str()) {
+        return None;
+    }
+    let could_be_label = LANGUAGE_LINES.iter().any(|prefix| prefix.starts_with(text));
     let mut chars = text.char_indices();
     let (_, first) = chars.next()?;
     let open = |rest: Option<(usize, char)>, len: usize| match rest {

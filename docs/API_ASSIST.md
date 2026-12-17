@@ -5,7 +5,7 @@ messages `detailed` and `humanize` rewrite the card like `shorter` (actions `det
 `settings.thinking` (`less` | `medium` | `more`, default `less`) sets how long the model thinks, from the next answer;
 `ready.thinking` and the `thinking` message tell the level, the model and each level's expected time to the first words
 (`first_words_ms`, the relay's median once measured). Every style is short: at most 35 words, the first line at most 20.
-The apps keep the last style and thinking level and send them at the next call (a prep's own style wins). Pack 1.1.1:
+The apps keep the last style and thinking level and send them at the next call (a prep's own style wins). Pack 1.1.2:
 the natural style is asked for first, in the output contract and in Now, and a natural answer (and every Humanize
 rewrite) reaches the card as plain sentences: when a model still writes a list, bold, a heading or "Say next:", the
 relay and HTTP mode turn them into one paragraph as the words stream (the language line stays last). The messages

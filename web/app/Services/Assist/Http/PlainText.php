@@ -198,6 +198,9 @@ final class PlainText
         if ($start[2]) {
             $this->changed = true;
             $this->marked = true;
+            // Marks right after it (`**Say next:**`) close the label: they follow its last character.
+            $skipped = substr($head, 0, (int) $start[1]);
+            $this->before = $skipped === '' ? null : mb_substr($skipped, -1);
         }
         foreach (mb_str_split(substr($head, (int) $start[1])) as $c) {
             $this->markOrChar($c, $out);
@@ -318,6 +321,12 @@ final class PlainText
     /** The start of a line with its marks taken off: the spaces, a list mark, and every `*`, `_` and backtick. */
     private static function bare(string $text): string
     {
+        return str_replace(['*', '_', '`'], '', self::afterMark($text));
+    }
+
+    /** The start of a line after a list mark ("- ", "1. ") and the spaces after it; all of it when there is none. */
+    private static function afterMark(string $text): string
+    {
         $rest = $text;
         $chars = mb_str_split($rest);
         $first = $chars[0] ?? '';
@@ -333,7 +342,33 @@ final class PlainText
             }
         }
 
-        return str_replace(['*', '_', '`'], '', $rest);
+        return $rest;
+    }
+
+    /**
+     * Where the "Say next:" label at the start of $text ends, in bytes, with its list mark and the `*`, `_` and
+     * backticks in and right after it (`- **Say next:** …`).
+     */
+    private static function labelEnd(string $text): int
+    {
+        $rest = self::afterMark($text);
+        $start = strlen($text) - strlen($rest);
+        $seen = 0;
+        $end = $start;
+        $at = $start;
+        foreach (mb_str_split($rest) as $c) {
+            $mark = in_array($c, ['*', '_', '`'], true);
+            if ($seen === strlen(self::SAY_NEXT) && ! $mark) {
+                break;
+            }
+            if (! $mark) {
+                $seen += strlen($c);
+            }
+            $at += strlen($c);
+            $end = $at;
+        }
+
+        return $end;
     }
 
     /**
@@ -367,11 +402,18 @@ final class PlainText
         }
         $words = ['words', $lead, false];
         $marked = fn (int $len): array => ['words', $lead + $len, true];
-        $lower = mb_strtolower($text);
+        // The "Say next:" label, also behind a list mark or in bold or italic.
+        $lower = mb_strtolower($plain);
         if (str_starts_with($lower, self::SAY_NEXT)) {
-            return $marked(strlen(self::SAY_NEXT));
+            // Held until the first character after the label's closing marks.
+            $label = self::labelEnd($text);
+
+            return $end || $label < strlen($text) ? $marked($label) : null;
         }
-        $couldBeLabel = str_starts_with(self::SAY_NEXT, $lower);
+        if (! $end && $lower !== '' && str_starts_with(self::SAY_NEXT, $lower)) {
+            return null;
+        }
+        $couldBeLabel = false;
         foreach (self::LANGUAGE_LINES as $prefix) {
             $couldBeLabel = $couldBeLabel || str_starts_with($prefix, $text);
         }
