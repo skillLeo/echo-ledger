@@ -87,18 +87,47 @@ describe('Trash', function () {
 });
 
 describe('Live Assist plan limits', function () {
-    it('starts with the owner\'s values on Free, Pro and Ultra, and Live Assist reads them', function () {
+    it('starts with the owner\'s values of 16 Dec on Free, Pro and Business, and Live Assist reads them', function () {
         $plans = Plan::query()->whereIn('key', ['free', 'pro', 'business'])->get()->keyBy('key');
+        $values = fn (Plan $plan): array => array_map(fn (mixed $v): float => (float) $v, $plan->only(['assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd']));
 
-        // Free since the owner's decision of 2026-12-16: one 15-minute live session ($0.25) beside Practice.
-        expect($plans['free']->only(['assist_minutes', 'practice_minutes']))->toBe(['assist_minutes' => 15, 'practice_minutes' => 30])
-            ->and((float) $plans['free']->assist_usd)->toBe(0.25)->and((float) $plans['free']->practice_usd)->toBe(1.0)
-            ->and($plans['pro']->assist_minutes)->toBe(300)->and((float) $plans['pro']->assist_usd)->toBe(15.0)
-            ->and($plans['business']->assist_minutes)->toBe(600)->and((float) $plans['business']->assist_usd)->toBe(60.0);
+        // The owner's decision of 2026-12-16: Free 15 live minutes ($0.25) beside Practice's 30 ($1); Pro 5 hours and $3
+        // live, $1 for Practice; Business 3 hours and $3 live per person, $1 for Practice.
+        expect($values($plans['free']))->toBe(['assist_minutes' => 15.0, 'assist_usd' => 0.25, 'practice_minutes' => 30.0, 'practice_usd' => 1.0])
+            ->and($values($plans['pro']))->toBe(['assist_minutes' => 300.0, 'assist_usd' => 3.0, 'practice_minutes' => 300.0, 'practice_usd' => 1.0])
+            ->and($values($plans['business']))->toBe(['assist_minutes' => 180.0, 'assist_usd' => 3.0, 'practice_minutes' => 600.0, 'practice_usd' => 1.0]);
 
         expect(AssistPlans::config('free', $plans['free'])['practice'])->toBe(['seconds' => 1800, 'cents' => 100])
-            ->and(AssistPlans::config('pro', $plans['pro']))->toMatchArray(['seconds' => 5 * 3600, 'cents' => 1500])
-            ->and(AssistPlans::config('business', $plans['business']))->toMatchArray(['seconds' => 10 * 3600, 'cents' => 6000]);
+            ->and(AssistPlans::config('pro', $plans['pro']))->toMatchArray(['seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100]])
+            ->and(AssistPlans::config('business', $plans['business']))->toMatchArray(['seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100]]);
+    });
+
+    it('moves only plans still at the seeded values to the 16 Dec ones, leaves a plan set by hand, and can go back', function () {
+        $migration = require database_path('migrations/2027_01_15_000001_live_assist_launch_values_on_plans.php');
+        $row = fn (string $key): array => array_map(fn (mixed $v): float => (float) $v,
+            (array) DB::table('plans')->where('key', $key)->first(['assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd']));
+        // Pro as an admin set it by hand (production on 16 Dec); Business still at the v2.0 seed.
+        $migration->down();
+        DB::table('plans')->where('key', 'pro')->update(['assist_minutes' => 300, 'assist_usd' => 3.5, 'practice_minutes' => 120, 'practice_usd' => 1.0]);
+        $stamp = DB::table('plans')->where('key', 'business')->value('updated_at');
+        expect($row('business'))->toBe(['assist_minutes' => 600.0, 'assist_usd' => 60.0, 'practice_minutes' => 600.0, 'practice_usd' => 10.0]);
+
+        $migration->up();
+        expect($row('pro'))->toBe(['assist_minutes' => 300.0, 'assist_usd' => 3.5, 'practice_minutes' => 120.0, 'practice_usd' => 1.0])
+            ->and($row('business'))->toBe(['assist_minutes' => 180.0, 'assist_usd' => 3.0, 'practice_minutes' => 600.0, 'practice_usd' => 1.0])
+            ->and(DB::table('plans')->where('key', 'business')->value('updated_at'))->toBe($stamp);
+
+        // A seeded value changed by one cent counts as set by hand.
+        $migration->down();
+        DB::table('plans')->where('key', 'business')->update(['assist_usd' => 59.99]);
+        $migration->up();
+        expect($row('business'))->toMatchArray(['assist_minutes' => 600.0, 'assist_usd' => 59.99]);
+
+        // The way back: only a plan still at exactly the new values.
+        DB::table('plans')->where('key', 'business')->update(['assist_minutes' => 180, 'assist_usd' => 3.0, 'practice_usd' => 1.0]);
+        $migration->down();
+        expect($row('business'))->toBe(['assist_minutes' => 600.0, 'assist_usd' => 60.0, 'practice_minutes' => 600.0, 'practice_usd' => 10.0])
+            ->and($row('pro'))->toMatchArray(['assist_usd' => 3.5, 'practice_minutes' => 120.0]);
     });
 
     it('lets an admin change them per plan in Admin › Plans, validated, and an empty box is the default', function () {

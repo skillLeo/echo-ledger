@@ -1917,7 +1917,7 @@ it('adds the plan change fields, keeps every request, and on the way back keeps 
 });
 
 /** Free's live Live Assist session (the owner's decision of 2026-12-16); migrations after it: add yours here. */
-const AFTER_FREE_LIVE = 1;
+const AFTER_FREE_LIVE = 2;
 
 it('gives Free its 15 live minutes and $0.25 where it still had none, leaves values an admin chose, and can go back', function () {
     $db = cycleConnection();
