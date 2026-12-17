@@ -166,6 +166,45 @@ describe("on Ask's answer", () => {
     expect(within(groups[0]).getByRole("radio", { name: "Wrong" })).toBeChecked();
   });
 
+  it("a report's thanks stays when a thumb still sending as the report went fails later", async () => {
+    const thumbs: { no: (e: unknown) => void }[] = [];
+    respondWith("ai_feedback", (args) => (args.rating ? new Promise((_, no) => thumbs.push({ no })) : { id: "r" }));
+    render(<AnswerFeedback surface="ask" answer={ANSWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Not helpful" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report this answer" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Wrong" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }));
+    await act(flushAsync);
+    expect(screen.getByRole("status")).toHaveTextContent("Thanks. We'll look at this answer.");
+    await act(async () => thumbs[0].no(new Error("Network error")));
+    expect(screen.getByRole("status")).toHaveTextContent("Thanks. We'll look at this answer.");
+  });
+
+  it("an older thumb's late success never stands over a newer one the server already took", async () => {
+    const replies: { ok: (v: unknown) => void; no: (e: unknown) => void }[] = [];
+    respondWith("ai_feedback", () => new Promise((ok, no) => replies.push({ ok, no })));
+    render(<AnswerFeedback surface="ask" answer={ANSWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+    fireEvent.click(screen.getByRole("button", { name: "Not helpful" }));
+    await act(async () => replies[1].ok({ id: "down" }));
+    await act(async () => replies[0].ok({ id: "up" }));
+    // A third choice fails: the thumbs go back to what the server last took, Not helpful.
+    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+    await act(async () => replies[2].no(new Error("Network error")));
+    expect(screen.getByRole("button", { name: "Not helpful" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Helpful" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("in English when asked (the classic Projects page is English), whatever the window's language", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    render(<AnswerFeedback surface="ask" answer={ANSWER} lang="en" />);
+    expect(screen.getByRole("group", { name: "How was this answer?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Report this answer" }));
+    expect(screen.getByRole("group", { name: "What's wrong with this answer?" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Harmful" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Add a note (optional)" })).toBeInTheDocument();
+  });
+
   it("speaks Urdu in an Urdu window", async () => {
     await act(() => setLanguage("ur", { root: false }));
     render(<AnswerFeedback surface="ask" answer={ANSWER} />);
