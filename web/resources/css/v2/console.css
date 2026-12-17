@@ -48,6 +48,11 @@ html[dir='rtl'] .fi-body :is(p, h1, h2, h3, h4, li, dt, dd, td, th, label, .fi-w
     text-align: right;
 }
 
+/* A block marked left to right in an Urdu page (Help's guide text, still English) reads from the left. */
+html[dir='rtl'] .fi-body [dir='ltr'] :is(p, h1, h2, h3, h4, li, dt, dd, td, th) {
+    text-align: left;
+}
+
 html[dir='rtl'] .fi-body :is(kbd, .fi-input-wrp-suffix, .el-kbd) {
     direction: ltr;
     unicode-bidi: isolate;
