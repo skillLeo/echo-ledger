@@ -191,7 +191,7 @@ describe('other records', function () {
         $this->postChunk($created->json('recordings.0.id'), 0, substr($bytes, 0, $created->json('recordings.0.upload.chunk_size_bytes')))->assertOk();
         expect(Storage::disk('recordings')->allFiles())->not->toBe([]);
         CaptureSession::query()->update(['created_at' => now()->subDays(40)]);
-        Recording::query()->update(['created_at' => now()->subDays(40)]);
+        Recording::query()->update(['created_at' => now()->subDays(40), 'updated_at' => now()->subDays(40)]); // last chunk 40 days ago
 
         prune();
 

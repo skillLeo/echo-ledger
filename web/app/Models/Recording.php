@@ -52,6 +52,15 @@ class Recording extends Model
 {
     use HasUlids, Prunable;
 
+    /** Days an unfinished upload is kept without a chunk at the least, whatever the retention setting. */
+    public const ABANDONED_UPLOAD_MIN_DAYS = 7;
+
+    /** @var list<string> */
+    private const UNFINISHED_UPLOAD = [UploadStatus::Pending->value, UploadStatus::Uploading->value];
+
+    /** @var list<string> */
+    private const UNFINISHED_SESSION = [SessionStatus::Recording->value, SessionStatus::Uploading->value];
+
     protected $fillable = [
         'capture_session_id', 'role', 'mime', 'codec', 'channels', 'sample_rate', 'duration_ms',
         'declared_size_bytes', 'sha256', 'chunk_size_bytes', 'total_chunks', 'received_chunks', 'upload_status',
@@ -79,22 +88,35 @@ class Recording extends Model
     /**
      * Never a recording in the library, however old: only what is left of a recording the person deleted and whose
      * media was erased, once the retention period is over, and an upload abandoned before it finished (its session
-     * never finished either) older than the retention period.
+     * never finished either) that received no chunk for the retention period, and never less than a week: every chunk
+     * moves updated_at, so a device that comes back online partway through keeps its upload.
      *
      * @return Builder<static>
      */
     public function prunable(): Builder
     {
-        $cutoff = now()->subDays(app(SettingsRepository::class)->retentionDays());
-        $unfinished = DB::table('capture_sessions')->select('id')
-            ->whereIn('status', [SessionStatus::Recording->value, SessionStatus::Uploading->value]);
+        $idleSince = now()->subDays(max(app(SettingsRepository::class)->retentionDays(), self::ABANDONED_UPLOAD_MIN_DAYS));
 
         return static::query()->where(fn (Builder $query) => $query
             ->whereIn('capture_session_id', CaptureSession::erasedPastRetentionIds())
             ->orWhere(fn (Builder $abandoned) => $abandoned
-                ->whereIn('upload_status', [UploadStatus::Pending->value, UploadStatus::Uploading->value])
-                ->where('created_at', '<', $cutoff)
-                ->whereIn('capture_session_id', $unfinished)));
+                ->whereIn('upload_status', self::UNFINISHED_UPLOAD)
+                ->where('updated_at', '<', $idleSince)
+                ->whereIn('capture_session_id', DB::table('capture_sessions')->select('id')->whereIn('status', self::UNFINISHED_SESSION))));
+    }
+
+    /**
+     * An abandoned upload that goes leaves its recording marked failed, so the library no longer shows it as uploading
+     * (sessions:sweep-open only removes open sessions that never had a recording).
+     */
+    protected function pruning(): void
+    {
+        if (! in_array($this->upload_status->value, self::UNFINISHED_UPLOAD, true)) {
+            return;
+        }
+        CaptureSession::withTrashed()->withoutGlobalScopes()->whereKey($this->capture_session_id)->whereNull('deleted_at')
+            ->whereIn('status', self::UNFINISHED_SESSION)
+            ->update(['status' => SessionStatus::Failed->value, 'updated_at' => now()]);
     }
 
     /**

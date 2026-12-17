@@ -348,12 +348,6 @@ class CaptureSession extends Model
     }
 
     /**
-     * Sessions older than the retention window are purged with their files. Tombstones are kept for the retention
-     * window counted from the deletion, so an offline device still learns about it (docs/API.md "Library & sync").
-     *
-     * @return Builder<self>
-     */
-    /**
      * Tombstones whose media is gone are kept for the retention period (devices still sync the deletion), then
      * removed. Live recordings past their retention go to the undo bin first: see App\Services\RetentionPolicy.
      *
