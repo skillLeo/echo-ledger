@@ -40,6 +40,7 @@ use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
@@ -82,6 +83,7 @@ use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
@@ -222,6 +224,8 @@ class AppServiceProvider extends ServiceProvider
                 app(MailSettings::class)->apply();
             }
         });
+        // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).
+        Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
         // Since the security review of 2.0.0-l: signing in again after "Put my address back" ends its lock at 24 hours.
@@ -289,6 +293,8 @@ class AppServiceProvider extends ServiceProvider
             'screen' => Screen::class,
         ]);
 
+        // Since QA-H10: an outside uptime monitor asks every minute or five; 30 a minute per address is plenty.
+        RateLimiter::for('healthz', fn (Request $request) => Limit::perMinute(30)->by('healthz:'.$request->ip()));
         RateLimiter::for('device', fn (Request $request) => Limit::perMinute(240)->by('device:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Since 2.0.0-r (BE-03): Retry all asks every device of the person; 6 a minute per device is plenty.
         RateLimiter::for('retry-all', fn (Request $request) => Limit::perMinute(6)->by('retry-all:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
