@@ -110,3 +110,30 @@ describe('echoes that go', function () {
         expect(echoKept($segments))->toHaveCount(1);
     });
 });
+
+describe('coverage, as the desktop app measures it', function () {
+    it('covers one sentence written two ways, or a part of it', function () {
+        expect(TranscriptNormalizer::coverage("okay I'll send the invoice tomorrow", "Okay, I'll send the invoice tomorrow."))->toBe(1.0)
+            ->and(TranscriptNormalizer::coverage('I will send you the invoice tomorrow morning', "I'll send you the invoice tomorrow morning."))->toBeGreaterThanOrEqual(0.8)
+            ->and(TranscriptNormalizer::coverage('send me the report before Friday', 'Can you send me the report before Friday please?'))->toBe(1.0)
+            ->and(TranscriptNormalizer::coverage('میں کل آپ کو رپورٹ بھیج دوں گا', 'میں کل آپ کو رپورٹ بھیج دوں گا۔'))->toBe(1.0);
+    });
+
+    it('does not cover a line with more than a fifth of other words, nor scattered words', function () {
+        $both = "can you send me the report before Friday yes sure I'll do it";
+        $long = 'well I think we will need to do a lot more work on that';
+
+        expect(TranscriptNormalizer::coverage($both, ECHO_SAID))->toBeLessThan(0.8)
+            ->and(TranscriptNormalizer::coverage(ECHO_SAID, $both))->toBe(1.0)
+            ->and(TranscriptNormalizer::coverage('so can you send me the report before Friday', ECHO_SAID))->toBeGreaterThanOrEqual(0.8)
+            ->and(TranscriptNormalizer::coverage('yes I will do that', $long))->toBeLessThan(0.5)
+            ->and(TranscriptNormalizer::coverage('I need more work', $long))->toBeLessThan(0.8)
+            ->and(TranscriptNormalizer::coverage('Sure, I\'ll have it ready by Thursday.', ECHO_SAID))->toBeLessThan(0.3);
+    });
+
+    it('never judges a line too short to tell apart', function () {
+        expect(TranscriptNormalizer::coverage('Yes.', 'yes'))->toBe(0.0)
+            ->and(TranscriptNormalizer::coverage('thank you', 'Thank you.'))->toBe(0.0)
+            ->and(TranscriptNormalizer::coverage('a b c d', 'a b c d'))->toBe(0.0);
+    });
+});
