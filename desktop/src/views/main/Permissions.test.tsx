@@ -102,7 +102,8 @@ describe("onboarding on a Mac", () => {
     expect(screen.getByRole("heading", { name: "Screen recording" })).toBeInTheDocument();
     expect(screen.getByTestId("permission-note")).toHaveTextContent(/once a month/);
     next();
-    expect(screen.getByRole("heading", { name: "Connect to your server" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in or create your account" })).toBeInTheDocument();
+    expect(screen.queryByText(/your server/i)).toBeNull();
   });
 
   it("reads the permissions again when the window comes back from System Settings", async () => {
