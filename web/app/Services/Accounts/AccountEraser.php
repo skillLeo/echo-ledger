@@ -7,6 +7,7 @@ namespace App\Services\Accounts;
 use App\Enums\WorkspaceRole;
 use App\Models\AccountExport;
 use App\Models\AiFeedback;
+use App\Models\AppFeedback;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
@@ -131,6 +132,8 @@ final class AccountEraser
         CallDeclinedOffer::query()->where('user_id', $user->id)->delete();
         // PR-H08: their ratings and reports of AI answers, with the answers' text (the foreign key would take them too).
         AiFeedback::query()->where('user_id', $user->id)->delete();
+        // PR-H09: what they wrote with Send feedback (the foreign key would take it too).
+        AppFeedback::query()->where('user_id', $user->id)->delete();
 
         // Since v1.8 P6.3: the invitations they sent and nobody used (their invite links too), and those waiting for
         // their address: nobody joins on the word of an account that is gone.
