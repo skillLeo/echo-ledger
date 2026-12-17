@@ -166,11 +166,15 @@ class CustomerResource extends Resource
                     ->state(fn (User $record): string => $customers->plan($record)->badgeText())
                     ->color(fn (User $record): array => Color::hex($customers->plan($record)->colorOrDefault())),
                 // Since PR-H06: on the free trial (its days left) or past it.
+                // The student offer, while it applies: under the trial, or in its place for someone who never had one.
                 TextColumn::make('offer')->label('Trial')->badge()->placeholder('—')
-                    ->state(fn (User $record): ?string => $customers->trialLine($record))
-                    ->color(fn (?string $state): string => str_starts_with((string) $state, 'Trial ended') ? 'gray' : 'success')
-                    // Since PR-H06: the student offer, under the trial.
-                    ->description(fn (User $record): ?string => StudentOffer::status($record) === 'active' ? 'Student price' : null),
+                    ->state(fn (User $record): ?string => $customers->trialLine($record) ?? (StudentOffer::active($record) ? 'Student price' : null))
+                    ->color(fn (?string $state): string => match (true) {
+                        str_starts_with((string) $state, 'Trial ended') => 'gray',
+                        $state === 'Student price' => 'info',
+                        default => 'success',
+                    })
+                    ->description(fn (User $record): ?string => $customers->trialLine($record) !== null && StudentOffer::active($record) ? 'Student price' : null),
                 TextColumn::make('status')->badge()
                     ->state(fn (User $record): string => Customers::status($record))
                     ->color(fn (string $state): string => match ($state) {
@@ -208,7 +212,7 @@ class CustomerResource extends Resource
                     ->options(['active' => 'Student price', 'pending' => 'Link sent, not confirmed'])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                         'active' => $query->whereNotNull('student_email')->where('student_verified_at', '>', now()->subMonths(StudentOffer::months())),
-                        'pending' => $query->whereNotNull('student_pending_email'),
+                        'pending' => $query->whereNotNull('student_pending_email')->where('student_sent_at', '>', now()->subHours(StudentOffer::LINK_HOURS)),
                         default => $query,
                     }),
                 SelectFilter::make('status')->label('Status')

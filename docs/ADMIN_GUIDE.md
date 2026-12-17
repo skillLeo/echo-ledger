@@ -176,9 +176,10 @@ bar with help and the avatar menu (**Back to the app**, **Account**, the theme, 
 **Admin panel → Customers** lists every account: name and email, the plan badge, status (Active, Suspended, Not
 confirmed, Being deleted), devices signed in, minutes and US dollars this month (per provider under the total), how
 much of the plan's minutes is used, storage, last active and the sign-up date. Since 2.2 the **Trial** column says
-"Trial, 5 days left" or "Trial ended Dec 24" (with "Student price" under it for the student offer). Search by name or
-email, filter by plan, status, **Trial** (on a free trial, trial ended) or **Student offer** (student price, link sent
-and not confirmed), and select rows to **Change plan** (until a date or not), **Suspend**, **Restore** or **Download CSV**.
+"Trial, 5 days left" or "Trial ended Dec 24", with "Student price" under it while the student offer applies (or in
+its place for someone who never had a trial). Search by name or
+email, filter by plan, status, **Trial** (on a free trial, trial ended) or **Student offer** (student price, a link sent in
+the last 24 hours and not confirmed), and select rows to **Change plan** (until a date or not), **Suspend**, **Restore** or **Download CSV**.
 A click on a row opens a quick look on the right (this month's numbers, the plan, the latest devices; **Esc** closes
 it); **Open** there, or the row's **Open**, shows the full page.
 

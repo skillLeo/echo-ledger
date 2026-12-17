@@ -130,25 +130,29 @@ trait ManagesPlanPage
     }
 
     /**
-     * Since PR-H06, Settings › Plan & billing › Student offer: what to show for [$user]'s university email.
+     * Since PR-H06, Settings › Plan & billing › Student offer: what to show for [$user]'s university email. A running
+     * offer keeps its row (and Remove) while a new link waits; the waiting link shows under it.
      *
-     * @return array{status: string, title: string, sub: string, value: string|null}
+     * @return array{status: string, title: string, sub: string, value: string|null, active: bool, waiting: string|null}
      */
     private function studentData(User $user): array
     {
         $percent = StudentOffer::percent();
         $plan = (string) StudentOffer::plan()?->name;
         $status = StudentOffer::status($user);
+        $waiting = $status === 'pending' ? __('We sent a link to :email. Open it within :hours hours.', ['email' => (string) $user->student_pending_email, 'hours' => StudentOffer::LINK_HOURS]) : null;
+        if (StudentOffer::active($user)) {
+            return ['status' => 'active', 'title' => __('Student offer'), 'value' => __(':percent% off :plan', ['percent' => $percent, 'plan' => $plan]),
+                'sub' => __(':email · until :date', ['email' => (string) $user->student_email, 'date' => UpgradeFlow::day(StudentOffer::until($user), year: true)]),
+                'active' => true, 'waiting' => $waiting];
+        }
 
         return match ($status) {
-            'active' => ['status' => $status, 'title' => __('Student offer'), 'value' => __(':percent% off :plan', ['percent' => $percent, 'plan' => $plan]),
-                'sub' => __(':email · until :date', ['email' => (string) $user->student_email, 'date' => UpgradeFlow::day(StudentOffer::until($user), year: true)])],
-            'pending' => ['status' => $status, 'title' => __('Check your university email'), 'value' => null,
-                'sub' => __('We sent a link to :email. Open it within :hours hours.', ['email' => (string) $user->student_pending_email, 'hours' => StudentOffer::LINK_HOURS])],
+            'pending' => ['status' => $status, 'title' => __('Check your university email'), 'value' => null, 'sub' => (string) $waiting, 'active' => false, 'waiting' => null],
             'expired' => ['status' => $status, 'title' => __('Student offer ended'), 'value' => __('Confirm again'),
-                'sub' => __('Confirm your university email again to keep :percent% off :plan.', ['percent' => $percent, 'plan' => $plan])],
+                'sub' => __('Confirm your university email again to keep :percent% off :plan.', ['percent' => $percent, 'plan' => $plan]), 'active' => false, 'waiting' => null],
             default => ['status' => $status, 'title' => __('Student? Get :percent% off :plan', ['percent' => $percent, 'plan' => $plan]), 'value' => __('Add'),
-                'sub' => __('Add your university email to get the student price.')],
+                'sub' => __('Add your university email to get the student price.'), 'active' => false, 'waiting' => null],
         };
     }
 

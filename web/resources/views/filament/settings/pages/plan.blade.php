@@ -185,6 +185,9 @@
         @if ($student['status'] === 'active')
             <x-el.row setting="plan.student" :title="$student['title']" :value="$student['value']" :sub="$student['sub']" data-student-status="active" />
             <x-el.row :title="__('Remove the student offer')" click="mountAction('removeStudentOffer')" danger />
+            @if ($student['waiting'])
+                <x-el.row :title="__('Check your university email')" :sub="$student['waiting']" :value="__('Send again')" click="mountAction('studentOffer')" data-student-waiting />
+            @endif
         @elseif ($student['status'] === 'pending')
             <x-el.row setting="plan.student" :title="$student['title']" :sub="$student['sub']" :value="__('Send again')" click="mountAction('studentOffer')" data-student-status="pending" />
         @else

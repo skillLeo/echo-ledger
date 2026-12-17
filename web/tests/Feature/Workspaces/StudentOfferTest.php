@@ -361,7 +361,34 @@ it('says a new link waits while the offer still runs, and keeps the student pric
 
     expect(StudentOffer::status($this->student->fresh()))->toBe('pending')
         ->and(StudentOffer::percentFor($this->student->fresh(), $pro))->toBe(30);
+    expect(StudentOffer::payload($this->student->fresh()))->toMatchArray(['status' => 'pending', 'active' => true]);
+
+    // Settings keeps the running offer and its Remove, with the waiting link under them.
+    $this->actingAs($this->student->fresh(), 'web');
+    SettingsContext::forget();
+    $html = (string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent();
+    expect($html)->toContain('data-student-status="active"')->toContain('Remove the student offer')->toContain('data-student-waiting')
+        ->toContain('We sent a link to ali@stanford.edu.');
 
     Carbon::setTestNow(now()->addHours(StudentOffer::LINK_HOURS + 1));
     expect(StudentOffer::status($this->student->fresh()))->toBe('active');
+});
+
+it('shows staff the student price only while it applies, and a sent link only while it works', function () {
+    confirmStudent($this->student, 'ali@mit.edu');
+    $waiting = Fx::user();
+    app(StudentOffer::class)->send($waiting, 'sara@mit.edu');
+    $stale = Fx::user();
+    $stale->forceFill(['student_pending_email' => 'old@mit.edu', 'student_sent_at' => now()->subHours(StudentOffer::LINK_HOURS + 1)])->save();
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('admin');
+
+    Livewire::test(ListCustomers::class)->filterTable('student', 'pending')
+        ->assertCanSeeTableRecords([$waiting])->assertCanNotSeeTableRecords([$stale, $this->student]);
+
+    // Under the Trial column while it applies; after its 12 months only the filter's own choice says it.
+    $count = fn (): int => substr_count(Livewire::test(ListCustomers::class)->html(), 'Student price');
+    $during = $count();
+    Carbon::setTestNow(now()->addMonths(13));
+    expect($count())->toBe($during - 1);
 });

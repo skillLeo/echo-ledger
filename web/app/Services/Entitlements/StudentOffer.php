@@ -278,7 +278,7 @@ final class StudentOffer
     /**
      * For `GET /api/me/entitlements`: the offer, whether this person has it, and until when.
      *
-     * @return array{status: string, percent: int, plan: string|null, email: string|null, until: string|null}|null
+     * @return array{status: string, active: bool, percent: int, plan: string|null, email: string|null, until: string|null}|null
      */
     public static function payload(User $user): ?array
     {
@@ -292,7 +292,8 @@ final class StudentOffer
             default => null,
         };
 
-        return ['status' => $status, 'percent' => self::percent(), 'plan' => self::plan()?->key,
+        // `active`: the student price applies now, also while a new link waits (`status` is then `pending`).
+        return ['status' => $status, 'active' => self::active($user), 'percent' => self::percent(), 'plan' => self::plan()?->key,
             'email' => $email !== null ? AccountRules::maskEmail($email) : null, 'until' => self::active($user) ? self::until($user)?->toAtomString() : null];
     }
 }

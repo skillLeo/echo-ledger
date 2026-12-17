@@ -167,6 +167,7 @@
     "upgrade_request": null,
     "student_offer": {
         "status": "none",
+        "active": false,
         "percent": 30,
         "plan": "pro",
         "email": null,
