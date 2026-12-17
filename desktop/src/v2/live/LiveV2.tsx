@@ -4,8 +4,8 @@
 // Captions), each with what it does in one line and its one Start. Each tool is a page of its own (Live's panel chooses
 // it): Live Translate's form is only on its page. Each button says what it does: Dictation's opens how to dictate, and
 // Captions' turns them on only while a recording runs (else its settings). During a call with no Live Assist on it,
-// Live Assist's is "Get help on this call", Live Assist on that recording with no prep; else "Prepare a call", as in
-// Coach, which holds the rest of Live Assist. No Record of its own: Record is the rail's,
+// Live Assist's is "Get help on this call", Live Assist on that recording with no prep; with Live Assist on it, "Show
+// Live Assist card"; else "Prepare a call", as in Coach, which holds the rest of Live Assist. No Record of its own: Record is the rail's,
 // its menu has the voice note and the Auto-record switch. In the window's language (D-261).
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -195,7 +195,7 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
               purpose={t("Hints on what to say, on the call you're on")} action={t("Get help on this call")} onAction={() => void helpNow()} />
           ) : (
             <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} purpose={t("Live Assist is on for this call")}
-              action={t("Prepare a call")} onAction={() => setPrep(true)} />
+              action={t("Show Live Assist card")} onAction={() => void run(api.assistCardShow)} />
           )
         ) : (
           <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} purpose={t("Hints on what to say, for a call you prepare")}

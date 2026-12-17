@@ -752,7 +752,7 @@ fn keep_capture_notes(state: &crate::AppState, done: &crate::audio::FinishedReco
 
 /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that recording, with no
 /// prep, while live_assist is on. It waits out the 5 s "Recording this call · Don't record" banner, and a call stopped
-/// meanwhile gets nothing. A month whose Live Assist minutes are used starts nothing more (no captions, no session) once
+/// meanwhile gets nothing, nor one chosen to be deleted. A month whose Live Assist minutes are used starts nothing more (no captions, no session) once
 /// the server has said so, and says it once, calmly; the call records all the same.
 fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
     let state = app.state::<crate::AppState>();
@@ -767,7 +767,7 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         let still_this_call = state.capture.info().is_some_and(|i| i.client_ref == client_ref);
-        if !still_this_call {
+        if !still_this_call || !wants_auto_help(call_choice_of(&state, &client_ref)) {
             return;
         }
         let month = chrono::Utc::now().format("%Y-%m").to_string();
@@ -778,7 +778,7 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
             eprintln!("[echoledger] Live Assist on an automatic call: {e}");
             let first = state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).refused(&e, &month);
             if first {
-                crate::notifications::send(&app, crate::notifications::Category::Usage, &crate::words::tr(ASSIST_EVERY_CALL_OFF), &e.to_string());
+                crate::notifications::send(&app, crate::notifications::Category::Usage, &crate::words::tr(ASSIST_EVERY_CALL_OFF), &crate::words::tr(&auto_help_notice(&e)));
             }
         }
     });
@@ -808,6 +808,22 @@ impl AutoHelpBudget {
         first
     }
 }
+
+/// Whether a call still gets Live Assist by itself after its start banner: not one chosen to be deleted.
+pub fn wants_auto_help(choice: Option<CallChoice>) -> bool {
+    choice != Some(CallChoice::Delete)
+}
+
+/// The notice's second line: for used minutes the minutes alone (no captions run for this call), else the refusal's own.
+pub fn auto_help_notice(e: &AppError) -> String {
+    match e {
+        AppError::Server { status: 402, code: Some(code), .. } if code == "budget_exhausted" => ASSIST_MINUTES_USED.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// This month's Live Assist minutes are used, said once with ASSIST_EVERY_CALL_OFF.
+pub const ASSIST_MINUTES_USED: &str = "This month's Live Assist minutes are used up. They start again next month.";
 
 /// The one calm line when Live Assist could not join a call by itself.
 pub const ASSIST_EVERY_CALL_OFF: &str = "Live Assist isn't helping on this call. The call is still recording.";
@@ -911,6 +927,10 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     }
     let auto = state.auto_started.load(Ordering::SeqCst);
     let running = state.capture.info().map(|i| i.client_ref);
+    // Kept before the recording ends: an automatic Live Assist start waiting on this call sees it declined.
+    if let Some(client_ref) = running.as_deref() {
+        mark_deleting(&state, client_ref);
+    }
     match end_capture(app).await {
         Ok(Some((finished, session, provider))) => {
             decide_finished(app, finished, session, provider, auto, true, Some(CallChoice::Delete))?;
@@ -929,6 +949,12 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     emit_status(app);
     emit_recording_state(app);
     Ok(())
+}
+
+/// "Stop and delete" for the running recording `client_ref`, kept as its choice (ending its start banner) while it ends.
+fn mark_deleting(state: &crate::AppState, client_ref: &str) {
+    *state.call_choice.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), CallChoice::Delete));
+    *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// The pill's menu during a call or meeting: "Transcribe this call" or "Save audio only" is what happens when it ends,
@@ -4049,6 +4075,51 @@ mod help_on_every_call_tests {
         assert!(asked < help.find("assist::live::start(").unwrap(), "before Live Assist (and its captions) start");
         let refused = help.find(".refused(&e, &month)").expect("a refusal is remembered");
         assert!(help[refused..].contains("if first {\n                crate::notifications::send("), "the notice only on a first refusal");
+    }
+
+    #[test]
+    fn the_used_minutes_notice_says_minutes_not_captions() {
+        assert_eq!(auto_help_notice(&exhausted()), ASSIST_MINUTES_USED);
+        assert!(!auto_help_notice(&exhausted()).contains("Captions"), "captions aren't on for this call");
+        // Any other refusal keeps its own words.
+        assert_eq!(auto_help_notice(&AppError::msg("Live Assist isn't on for you yet.")), "Live Assist isn't on for you yet.");
+        assert!(include_str!("../../src/i18n/coreWords.json").contains(ASSIST_MINUTES_USED));
+        let code = include_str!("actions.rs");
+        let help = &code[code.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        assert!(help.contains("&crate::words::tr(ASSIST_EVERY_CALL_OFF), &crate::words::tr(&auto_help_notice(&e))"));
+    }
+
+    #[test]
+    fn a_call_chosen_for_delete_gets_no_live_assist() {
+        assert!(!wants_auto_help(Some(CallChoice::Delete)));
+        assert!(wants_auto_help(None));
+        assert!(wants_auto_help(Some(CallChoice::Transcribe)));
+        assert!(wants_auto_help(Some(CallChoice::Audio)));
+        // "Stop and delete" is kept for its call before the recording ends: the banner wait ends at once and the
+        // automatic start sees Delete while end_capture still runs.
+        let dir = std::env::temp_dir().join(format!("el-delete-choice-{}", std::process::id()));
+        let state = crate::AppState::load(dir.clone(), true);
+        *state.start_banner.lock().unwrap() = Some(("rec-1".into(), Instant::now()));
+        assert!(start_banner_shows(&state, "rec-1"));
+        assert!(wants_auto_help(call_choice_of(&state, "rec-1")));
+        mark_deleting(&state, "rec-1");
+        assert!(!wants_auto_help(call_choice_of(&state, "rec-1")), "declined: no Live Assist");
+        assert!(!start_banner_shows(&state, "rec-1"), "the wait ends at once");
+        assert!(wants_auto_help(call_choice_of(&state, "rec-2")), "another call is not touched");
+        let _ = std::fs::remove_dir_all(dir);
+        // The pill's Delete goes to stop_and_delete, which keeps it before anything else.
+        let code = include_str!("actions.rs");
+        let now = &code[code.find("pub async fn call_choice_now(").unwrap()..];
+        assert!(now[..now.find("\n}\n").unwrap()].contains("return stop_and_delete(app).await;"));
+        let stop = &code[code.find("pub async fn stop_and_delete(").unwrap()..];
+        let stop = &stop[..stop.find("\n}\n").unwrap()];
+        let marked = stop.find("mark_deleting(&state, ").expect("kept first");
+        assert!(marked < stop.find("end_capture(app)").unwrap());
+        let help = &code[code.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        let chosen = help.find("wants_auto_help(call_choice_of(&state, &client_ref))").expect("asks the call's choice");
+        assert!(chosen > help.find("start_banner_shows(").unwrap() && chosen < help.find("assist::live::start(").unwrap());
     }
 
     #[test]

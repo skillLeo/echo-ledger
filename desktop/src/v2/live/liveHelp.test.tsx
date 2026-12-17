@@ -82,6 +82,12 @@ describe("Live's overview", () => {
     await act(flushAsync);
     expect(screen.queryByRole("button", { name: "Get help on this call" })).toBeNull();
     expect(screen.getByText("Live Assist is on for this call")).toBeInTheDocument();
+    // Its card instead: shown again, not a new prep.
+    expect(screen.queryByRole("button", { name: "Prepare a call" })).toBeNull();
+    respond("assist_card_show", null);
+    fireEvent.click(screen.getByRole("button", { name: "Show Live Assist card" }));
+    await act(flushAsync);
+    expect(callsOf("assist_card_show")).toHaveLength(1);
   });
 
   it("without live_assist there is no Live Assist card", async () => {
