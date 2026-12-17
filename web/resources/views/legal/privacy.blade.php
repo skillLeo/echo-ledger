@@ -87,6 +87,7 @@
         <ul>
             <li>Recordings: until you delete them or the server's retention period ends; deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in the undo bin, then they and the engines' copies are erased.</li>
             <li>Your account: until you delete it; 7 days later it is erased with everything only it owns.</li>
+            <li>The free trial: we keep a keyed hash of your email address (and of your Google account, if you sign in with it), never the address itself, also after your account is erased, so the free trial is given only once per person.</li>
             <li>An export of your data: 24 hours.</li>
             <li>Answers you rated or reported, with the answer's text: 90 days, then they are deleted automatically.</li>
             <li>Backups: the server's backups hold copies of what is stored, encrypted where described above, and are replaced as they age; a deleted recording leaves the last backup within {{ (int) config('echoledger.site.backup_days', 30) }} days.</li>

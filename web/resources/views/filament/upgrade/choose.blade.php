@@ -46,6 +46,10 @@
             @endif
         @endif
 
+        @if ($studentLine && ! $noPayment)
+            <p class="el-prose" style="padding:0;margin:12px 0 0;color:var(--success)" role="status" data-student-price>{{ $studentLine }}</p>
+        @endif
+
         @if (! $noPayment)
         <section class="el-set-section">
             <div class="el-set-box">

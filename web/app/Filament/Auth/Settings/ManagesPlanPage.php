@@ -16,6 +16,8 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Entitlements\StudentOffer;
+use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Support\Brand;
 use App\Support\Formats;
@@ -45,10 +47,14 @@ trait ManagesPlanPage
         $expires = $workspace?->plan_expires_at;
         $offered = app(Entitlements::class)->offered();
 
+        // Since PR-H06: the free trial, while it runs (the plan is then the trial's, the cards start from the plan paid for).
+        $trialEnd = $context->trialEndsAt();
+        $paid = $context->paidPlan();
         $cards = [];
-        $below = $plan;
+        $below = $trialEnd !== null ? $paid : $plan;
         foreach ($higher as $p) {
-            $cards[] = ['key' => $p->key, 'name' => $p->name, 'price' => UpgradeFlow::priceText($p), 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name,
+            $studentPrice = UpgradeFlow::studentPriceText($context->user, $p);
+            $cards[] = ['key' => $p->key, 'name' => $p->name, 'price' => $studentPrice ?? UpgradeFlow::priceText($p), 'was' => $studentPrice !== null ? UpgradeFlow::priceText($p) : null, 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name,
                 'lines' => UpgradeFlow::highlights($p, $below), 'url' => UpgradeFlow::chooseUrl($p->key)];
             $below = $p;
         }
@@ -65,9 +71,24 @@ trait ManagesPlanPage
         return [
             'plan' => $plan,
             'free' => $free,
-            'priceLine' => $free ? __('Transcripts use your own free Groq key.') : UpgradeFlow::priceText($plan),
-            'untilLine' => $free ? null : ($expires !== null ? __('Paid until :date', ['date' => UpgradeFlow::day($expires, year: true)]) : __('No end date')),
-            'footer' => ! $free && $expires !== null ? __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]) : null,
+            'trialEnd' => $trialEnd,
+            'priceLine' => match (true) {
+                $trialEnd !== null => __('Free for :count days. No payment needed.', ['count' => Trials::days()]),
+                $free => __('Transcripts use your own free Groq key.'),
+                default => UpgradeFlow::priceText($plan),
+            },
+            'untilLine' => match (true) {
+                $trialEnd !== null => trans_choice(':count day left, until :date|:count days left, until :date', Trials::daysLeft($trialEnd),
+                    ['count' => Trials::daysLeft($trialEnd), 'date' => UpgradeFlow::day($trialEnd)]),
+                $free => null,
+                default => $expires !== null ? __('Paid until :date', ['date' => UpgradeFlow::day($expires, year: true)]) : __('No end date'),
+            },
+            'footer' => match (true) {
+                $trialEnd !== null && Trials::keptDays($paid) !== null => __('After your trial you are on :plan again. Then recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.', ['plan' => $paid->name, 'days' => Trials::keptDays($paid)]),
+                $trialEnd !== null => __('After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.', ['plan' => $paid->name]),
+                ! $free && $expires !== null => __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]),
+                default => null,
+            },
             'trial' => $trial > 0 ? __(':minutes trial minutes left', ['minutes' => number_format($trial)]) : null,
             'managed' => $owner !== null ? __(':workspace is on :plan. Managed by :owner.', ['workspace' => $workspace->name, 'plan' => $plan->name, 'owner' => $owner->name]) : null,
             'buyer' => $buyer && ! $context->flag('member'),
@@ -92,6 +113,7 @@ trait ManagesPlanPage
             'matrixPlans' => array_map(fn (Plan $p): array => ['key' => $p->key, 'name' => $p->name, 'yours' => $p->is($plan),
                 'features' => array_values(array_filter(Features::keys(), fn (string $f): bool => $p->allows($f))), 'plan' => $p], $matrixPlans),
             'features' => array_map(fn (string $key): array => ['key' => $key, 'name' => Features::all()[$key]['name'], 'has' => (bool) ($features[$key] ?? false)], Features::keys()),
+            'student' => $context->flag('student_offer') ? $this->studentData($context->user) : null,
             'history' => $history->map(fn (UpgradeRequest $r): array => [
                 'id' => $r->id, 'title' => __(':plan, 1 month', ['plan' => $planNames[(string) $r->plan] ?? UpgradeFlow::planName(null)]), 'value' => UpgradeFlow::amount($r),
                 'line' => match (UpgradeFlow::stage($r)) {
@@ -105,6 +127,74 @@ trait ManagesPlanPage
                 'url' => UpgradeFlow::statusUrl($r),
             ])->all(),
         ];
+    }
+
+    /**
+     * Since PR-H06, Settings › Plan & billing › Student offer: what to show for [$user]'s university email. A running
+     * offer keeps its row (and Remove) while a new link waits; the waiting link shows under it.
+     *
+     * @return array{status: string, title: string, sub: string, value: string|null, active: bool, waiting: string|null}
+     */
+    private function studentData(User $user): array
+    {
+        $percent = StudentOffer::percent();
+        $plan = (string) StudentOffer::plan()?->name;
+        $status = StudentOffer::status($user);
+        $waiting = $status === 'pending' ? __('We sent a link to :email. Open it within :hours hours.', ['email' => (string) $user->student_pending_email, 'hours' => StudentOffer::LINK_HOURS]) : null;
+        if (StudentOffer::active($user)) {
+            return ['status' => 'active', 'title' => __('Student offer'), 'value' => __(':percent% off :plan', ['percent' => $percent, 'plan' => $plan]),
+                'sub' => __(':email · until :date', ['email' => (string) $user->student_email, 'date' => UpgradeFlow::day(StudentOffer::until($user), year: true)]),
+                'active' => true, 'waiting' => $waiting];
+        }
+
+        return match ($status) {
+            'pending' => ['status' => $status, 'title' => __('Check your university email'), 'value' => null, 'sub' => (string) $waiting, 'active' => false, 'waiting' => null],
+            'expired' => ['status' => $status, 'title' => __('Student offer ended'), 'value' => __('Confirm again'),
+                'sub' => __('Confirm your university email again to keep :percent% off :plan.', ['percent' => $percent, 'plan' => $plan]), 'active' => false, 'waiting' => null],
+            default => ['status' => $status, 'title' => __('Student? Get :percent% off :plan', ['percent' => $percent, 'plan' => $plan]), 'value' => __('Add'),
+                'sub' => __('Add your university email to get the student price.'), 'active' => false, 'waiting' => null],
+        };
+    }
+
+    /** Since PR-H06: Student offer › Add (or Send again): the university email, then the link goes there. */
+    public function studentOfferAction(): Action
+    {
+        return Action::make('studentOffer')->label(__('University email'))
+            ->modalHeading(__('Student price'))->modalWidth('sm')
+            ->modalDescription(fn (): string => __('We send a link to your university email. Open it and you get :percent% off :plan.', ['percent' => StudentOffer::percent(), 'plan' => (string) StudentOffer::plan()?->name]))
+            ->fillForm(fn (): array => ['email' => $this->account()->student_pending_email ?? ''])
+            ->schema([TextInput::make('email')->label(__('University email'))->email()->required()->maxLength(255)->autocomplete('email')
+                ->placeholder('name@university.edu.pk')->helperText(__('Addresses ending in .edu, .edu.pk, .ac.uk and similar work.'))])
+            ->modalSubmitActionLabel(__('Send link'))
+            ->action(function (array $data): void {
+                abort_unless($this->context()->flag('student_offer'), 403);
+                try {
+                    app(StudentOffer::class)->send($this->account(), (string) ($data['email'] ?? ''));
+                } catch (ApiError $e) {
+                    throw ValidationException::withMessages(['mountedActions.0.data.email' => match ($e->apiCode()) {
+                        'not_university_email' => __('Use your university email, for example name@university.edu.pk.'),
+                        'student_email_in_use' => __('This university email is used by another account.'),
+                        default => __('Too many tries. Please try again later.'),
+                    }]);
+                }
+                SettingsContext::forget();
+                Notification::make()->title(__('Link sent. Check your university email.'))->success()->send();
+            });
+    }
+
+    /** Since PR-H06: Student offer › Remove (the offer, or the link waiting). */
+    public function removeStudentOfferAction(): Action
+    {
+        return Action::make('removeStudentOffer')->label(__('Remove'))->color('danger')
+            ->requiresConfirmation()->modalIcon(null)
+            ->modalHeading(__('Remove the student offer?'))
+            ->modalDescription(__('Plans you already asked for keep their price. You can add your university email again later.'))
+            ->modalCancelActionLabel(__('Keep it'))->modalSubmitActionLabel(__('Remove'))
+            ->action(function (): void {
+                app(StudentOffer::class)->remove($this->account());
+                SettingsContext::forget();
+                Notification::make()->title(__('Student offer removed'))->success()->send();
+            });
     }
 
     /** @return list<array{title: string, value: string}> what the plan includes, as facts */

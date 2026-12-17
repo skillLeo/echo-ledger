@@ -58,6 +58,10 @@ return [
 
     // The public website's company pages and Pricing (since v2.1): Pricing, Refund, Contact, About and the legal pages
     // read the company's details, the prices and the offers here (App\Support\Company, App\Support\SitePricing).
+    // Since PR-H06: the key of the hashes kept to give the free trial once per person (trial_claims) and of the
+    // student offer's links. Stable on purpose: changing it forgets who had a trial. Unset, the app key is used.
+    'hash_key' => env('ECHOLEDGER_HASH_KEY'),
+
     'site' => [
         // Pricing for every visitor; off, /pricing is 404 unless the new design (ui_v2.website) shows it.
         'pricing' => (bool) env('ECHOLEDGER_SITE_PRICING', true),
@@ -83,9 +87,29 @@ return [
         'refund_days' => 14,
         // Card payments in US dollars: off, a paid plan in dollars leads to Contact with "Card payments coming soon".
         'card_payments' => (bool) env('ECHOLEDGER_CARD_PAYMENTS', false),
-        // Offers on Pricing: `live` false shows them as "Coming soon".
-        'student_offer' => ['percent' => 30, 'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', false)],
-        'trial' => ['days' => 7, 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', false)],
+        // Offers (since PR-H06). `live` false shows them on Pricing as "Coming soon" and offers neither. Admin › Sign-up
+        // switches the trial on or off and lists more university domains (App\Services\Entitlements\Trials, StudentOffer).
+        // The student offer is `percent` off `plan` for a university email confirmed by a link, for `months` after
+        // that; `paddle_discount_id` is the discount card checkout applies once Paddle is live (StudentOffer::checkout()).
+        'student_offer' => [
+            'percent' => 30,
+            'plan' => 'pro',
+            'months' => 12,
+            'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', true),
+            'paddle_discount_id' => env('PADDLE_STUDENT_DISCOUNT_ID'),
+            // The academic zones whose addresses count as university ones (a name must come before the zone), beside
+            // the domains staff add on Admin › Sign-up. Only zones kept for universities: a country's ".ac" or ".edu"
+            // that anyone may register is left out.
+            'academic_suffixes' => [
+                'edu', 'edu.pk', 'ac.uk', 'ac.jp', 'edu.au', 'ac.in', 'edu.in', 'ac.nz', 'ac.za', 'edu.sg', 'edu.my',
+                'ac.kr', 'edu.cn', 'ac.cn', 'edu.hk', 'edu.tw', 'ac.th', 'ac.id', 'edu.bd', 'ac.bd', 'edu.lk', 'ac.lk',
+                'edu.np', 'edu.sa', 'ac.ae', 'edu.qa', 'edu.kw', 'edu.om', 'edu.jo', 'edu.eg', 'ac.ma', 'edu.tr',
+                'ac.il', 'ac.ir', 'edu.ng', 'edu.gh', 'ac.ke', 'ac.ug', 'ac.tz', 'ac.at', 'edu.ph', 'edu.vn', 'edu.mx',
+                'edu.br', 'edu.ar', 'edu.co',
+            ],
+        ],
+        // A new account's own workspace has `plan` for `days`, no payment details, once per person.
+        'trial' => ['days' => 7, 'plan' => 'pro', 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', true)],
         // Named in the Privacy Policy: the company hosting this server, and how long its backups are kept.
         'hosting_provider' => env('ECHOLEDGER_HOSTING_PROVIDER', 'Hostinger'),
         'backup_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),

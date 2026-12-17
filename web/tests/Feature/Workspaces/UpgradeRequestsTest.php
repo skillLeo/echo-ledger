@@ -47,7 +47,9 @@ describe('the API', function () {
             // Since STO-D: additive.
             'kind', 'addon',
             // Since 2.0.0-ap: additive.
-            'change', 'starts_at']);
+            'change', 'starts_at',
+            // Since PR-H06: additive.
+            'offer']);
         expect($created->json('change'))->toBe('higher')->and($created->json('starts_at'))->toBeNull();
 
         $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'business'])->assertStatus(409)

@@ -8,6 +8,7 @@ use App\Models\AppRelease;
 use App\Models\Plan;
 use App\Services\Accounts\SignUp;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Entitlements\Trials;
 use App\Support\Company;
 use App\Support\SitePages;
 use App\Support\SitePricing;
@@ -60,6 +61,16 @@ final class SiteController
         }
 
         return $response->setVary($vary, replace: false);
+    }
+
+    /**
+     * `/interview-coach` (since PR-H01): Live Assist, the interview and meeting coach: prepare, practise, get help live,
+     * the honest-use note, and what each plan on offer gives (Admin › Plans).
+     */
+    public function interviewCoach(Entitlements $entitlements): View
+    {
+        return view('site.interview-coach', ['plans' => SitePricing::coach($entitlements->offered()), 'pricing' => SitePricing::on(request()),
+            'trial' => app(Trials::class)->on() && Trials::plan() !== null]);
     }
 
     /** `/refund` (since v2.1): the refund policy, 14 days on the first payment. */

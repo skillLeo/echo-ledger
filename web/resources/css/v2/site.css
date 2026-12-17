@@ -624,6 +624,33 @@ a {
     font-size: var(--el-text-body-size);
 }
 
+/* Since PR-H06: the student price under Pro's price, the free trial under its button, how to get each offer. */
+.pr-student {
+    color: var(--el-role-accent-text);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.pr-trial {
+    margin: 0;
+    font-size: var(--el-text-caption-size);
+    text-align: center;
+}
+
+.pr-trial a {
+    color: var(--el-role-accent-text);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.pr-trial span,
+.pr-offer-how {
+    color: var(--el-role-text-secondary);
+}
+
+.pr-offer-how {
+    flex-basis: 100%;
+    font-size: var(--el-text-caption-size);
+}
+
 .pr-section {
     margin-top: var(--el-space-48);
 }

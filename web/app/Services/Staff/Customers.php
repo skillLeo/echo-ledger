@@ -18,6 +18,7 @@ use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\AccountSessions;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsageBreakdown;
@@ -54,6 +55,32 @@ final class Customers
         $workspace = $this->homeWorkspaceId($user);
 
         return $workspace === null ? Plan::defaultPlan() : $this->entitlements->plan($workspace);
+    }
+
+    /**
+     * Since PR-H06, for the Customers list: "Trial, 5 days left" while the person's own workspace is on the free trial,
+     * "Trial ended Dec 24" after it, else null (never had one).
+     */
+    public function trialLine(User $user): ?string
+    {
+        // The Customers list reads the trial's columns with each row (CustomerResource::getEloquentQuery()); elsewhere
+        // the person's own workspace is read here.
+        if (array_key_exists('home_trial_ends_at', $user->getAttributes())) {
+            $workspace = new Workspace;
+            $workspace->forceFill(['trial_ends_at' => $user->getAttribute('home_trial_ends_at'), 'trial_ended_at' => $user->getAttribute('home_trial_ended_at')]);
+        } else {
+            $home = $this->homeWorkspaceId($user);
+            $workspace = $home === null ? null : Workspace::query()->find($home);
+        }
+        if (! $workspace instanceof Workspace || $workspace->trial_ends_at === null) {
+            return null;
+        }
+        $end = Trials::endsAt($workspace);
+        if ($end !== null) {
+            return 'Trial, '.Str::plural('day', Trials::daysLeft($end), true).' left';
+        }
+
+        return 'Trial ended '.$workspace->trial_ends_at->copy()->setTimezone($this->settings->displayTimezone())->format('M j');
     }
 
     /** "Active", "Suspended", "Not confirmed", "Being deleted". */

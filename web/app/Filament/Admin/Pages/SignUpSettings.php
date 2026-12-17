@@ -12,6 +12,8 @@ use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Entitlements\StudentOffer;
+use App\Services\Entitlements\Trials;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use BackedEnum;
@@ -32,8 +34,8 @@ use UnitEnum;
 
 /**
  * Admin panel → Sign-up (since v1.6, P2.7): who may make an account (on, off, invite only), the allowed email domains,
- * new accounts a day from one network, the anti-bot check, the plan new accounts get and the payment instructions
- * people read after "Request upgrade". Since v1.6 the one page for these values (Settings no longer repeats them).
+ * new accounts a day from one network, the anti-bot check, the plan new accounts get, since PR-H06 the free trial, and
+ * the payment instructions people read after "Request upgrade". Since v1.6 the one page for these values (Settings no longer repeats them).
  *
  * @property-read Schema $form
  */
@@ -69,6 +71,8 @@ class SignUpSettings extends Page
             'payment_instructions' => $settings->get('upgrade.payment_instructions'),
             // Shown off while it cannot run (no keys), whatever the switch says.
             'turnstile' => app(Turnstile::class)->active(),
+            'trial' => app(Trials::class)->on(),
+            'student_domains' => app(StudentOffer::class)->extraDomains(),
         ]);
     }
 
@@ -93,6 +97,12 @@ class SignUpSettings extends Page
                 Select::make('default_plan')->label('Plan new accounts get')->required()->selectablePlaceholder(false)
                     ->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'id')->all())
                     ->helperText('Also the plan a workspace goes back to when its plan ends.'),
+                // Since PR-H06: the free trial, once per person (their email address and Google account).
+                Toggle::make('trial')->label(fn (): string => 'Free '.(Trials::plan()->name ?? 'Pro').' trial for '.Trials::days().' days')
+                    ->helperText('New accounts get it at sign-up, with no payment. Once per person: an email address or Google account that had one gets no second trial. When it ends, the account is on the plan above again and keeps its recordings.'),
+                // Since PR-H06: the student offer's university addresses beyond .edu, .edu.XX and .ac.XX.
+                TagsInput::make('student_domains')->label('More university email domains')->placeholder('university.example')
+                    ->helperText(fn (): string => 'The student offer ('.StudentOffer::percent().'% off '.(StudentOffer::plan()->name ?? 'Pro').') takes addresses in the known academic zones (.edu, .edu.pk, .ac.uk, .ac.jp and others). Add a university whose addresses end otherwise; its subdomains count too.'),
                 Textarea::make('payment_instructions')->label('Payment instructions')->rows(5)->maxLength(2000)
                     ->placeholder('Bank: … · Account name: … · Account number: … · Reference: your email')
                     ->helperText('Shown after someone presses "Request upgrade", with "We\'ll activate it once confirmed".'),
@@ -120,6 +130,8 @@ class SignUpSettings extends Page
             'signup.per_ip_day' => max(1, min(1000, (int) ($data['per_ip_day'] ?? EmailCodes::DEFAULT_SIGN_UPS_PER_IP_DAY))),
             'upgrade.payment_instructions' => $text !== '' ? $text : null,
         ]);
+        $settings->set(Trials::SETTING, (bool) ($data['trial'] ?? false));
+        $settings->set(StudentOffer::DOMAINS_SETTING, EmailGate::cleanDomains((array) ($data['student_domains'] ?? [])));
         // The switch is kept only once the keys are there (the field is disabled, and so not sent, without them).
         if (app(Turnstile::class)->configured() && array_key_exists('turnstile', $data)) {
             $settings->set(Turnstile::SETTING, (bool) $data['turnstile']);

@@ -119,6 +119,19 @@ their name and the Terms (no password needed; they can set one later with **Forg
 - **Allowed email domains:** empty for any address, or only these domains. Throwaway addresses (the list in
   `web/resources/data/disposable-email-domains.txt`, one domain a line) are always refused.
 - **New accounts a day from one network:** default 5.
+- **Free Pro trial for 7 days** (since 2.2): on by default. Every new account's own workspace gets Pro for 7 days
+  at sign-up, with no payment details. Once per person: an email address (its `+` part and a Gmail address's dots
+  don't count) or Google account that had a trial gets none again, even after deleting the account (only a keyed
+  hash of the address and the Google id is kept, keyed with `ECHOLEDGER_HASH_KEY` in `.env`: set it once and keep it,
+  as changing it forgets who had a trial; unset, the app key is used). While it runs the workspace keeps recordings
+  as Pro does. The workspace stays on the plan above; when the trial ends it is on that plan again on the minute,
+  nothing is deleted then (the plan's own keeping applies, with its warning 3 days before), and the hourly run (`echoledger:end-trials`) tells the
+  person in the bell and by email. A plan bought during the trial wins over it. Switching it off here stops new
+  trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
+- **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
+  academic zones (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` and about 40 more, `site.student_offer.academic_suffixes` in
+  `config/echoledger.php`). Add a university whose addresses end otherwise (for example `university.example`); its
+  subdomains count too.
 - **Anti-bot check (Cloudflare Turnstile)**, Cloudflare's free check against robots, protects the web sign-up once its
   site key and secret are saved in **Admin panel → API Credentials → Turnstile** (dash.cloudflare.com → Turnstile → Add
   widget for the console's domain). Without them it is skipped and its switch on the Sign-up page is greyed out and
@@ -162,8 +175,11 @@ bar with help and the avatar menu (**Back to the app**, **Account**, the theme, 
 
 **Admin panel → Customers** lists every account: name and email, the plan badge, status (Active, Suspended, Not
 confirmed, Being deleted), devices signed in, minutes and US dollars this month (per provider under the total), how
-much of the plan's minutes is used, storage, last active and the sign-up date. Search by name or email, filter by plan
-or status, and select rows to **Change plan** (until a date or not), **Suspend**, **Restore** or **Download CSV**.
+much of the plan's minutes is used, storage, last active and the sign-up date. Since 2.2 the **Trial** column says
+"Trial, 5 days left" or "Trial ended Dec 24", with "Student price" under it while the student offer applies (or in
+its place for someone who never had a trial). Search by name or
+email, filter by plan, status, **Trial** (on a free trial, trial ended) or **Student offer** (student price, a link sent in
+the last 24 hours and not confirmed), and select rows to **Change plan** (until a date or not), **Suspend**, **Restore** or **Download CSV**.
 A click on a row opens a quick look on the right (this month's numbers, the plan, the latest devices; **Esc** closes
 it); **Open** there, or the row's **Open**, shows the full page.
 
@@ -260,8 +276,29 @@ Server settings (`.env`):
 - `ECHOLEDGER_SITE_PRICING=false` hides `/pricing` again.
 - `ECHOLEDGER_CARD_PAYMENTS=true` once card payments in US dollars work: until then a paid plan in dollars leads to
   Contact, with "Card payments coming soon".
-- `ECHOLEDGER_STUDENT_OFFER_LIVE=true` and `ECHOLEDGER_TRIAL_LIVE=true` take "Coming soon" off the student offer and
-  the 7-day trial once they work.
+- The student offer and the 7-day trial are on (since 2.2). `ECHOLEDGER_STUDENT_OFFER_LIVE=false` or
+  `ECHOLEDGER_TRIAL_LIVE=false` turns one off: Pricing then marks it "Coming soon" (the trial's switch on **Sign-up**
+  wins over its setting). While on, Pro's card shows the student price under each price and "Try it free for 7 days",
+  and the questions explain both.
+- `/interview-coach` (since 2.2) presents Live Assist, the interview and meeting coach: prepare, practise, get help
+  live, the note that some interviews don't allow AI help, and what each plan gives, read from **Plans**. The home
+  page has a section on it, and every site page links it in its header and footer.
+
+### Student offer (since 2.2)
+A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
+hours; at most 3 an hour per person and 3 a day per address, whoever asks). The email names the account that asked
+(masked) and says to ignore it if that wasn't them. The link works only signed in to that account: signed out it
+asks to sign in first, and another account is refused. Opening it shows a page whose button confirms the address. From then on, for 12 months,
+every Pro price they see is 30% less (Rs 2,099 instead of Rs 2,999 a month), and a request for Pro is priced so: it
+reaches **Upgrade requests** with **Student** in the Code column and the amount after the discount. A promo code, when
+they type one, is used instead. Addresses are kept lower case and without their `+` part, and one university address counts for one account at a
+time: only opening the link claims it, so whoever opens theirs first gets it, and a later account is told it is in
+use. Asking for a link holds nothing. The percent, the plan and
+the months are `site.student_offer` in `config/echoledger.php`.
+
+**Card payments (Paddle), when they come:** `App\Services\Entitlements\StudentOffer::checkout($user, $plan)` gives
+the percent and the Paddle discount id (`PADDLE_STUDENT_DISCOUNT_ID` in `.env`; make a 30% discount in Paddle for it).
+Pass that discount to Paddle's checkout, and check `percentFor()` again when Paddle's webhook arrives.
 
 ### Promo codes (since v1.6.2)
 **Admin panel → Promo codes** (staff who can see plans; making and changing them needs the Plans permission). Customers

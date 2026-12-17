@@ -30,7 +30,7 @@
                 'email' => '<a href="mailto:'.e($email).'">'.e($email).'</a>',
                 'whatsapp' => '<a href="'.e(\App\Support\Company::whatsappLink()).'" dir="ltr">'.e(\App\Support\Company::whatsapp()).'</a>',
             ]) !!}</li>
-            <li>{{ __('Give the payment\'s reference code (in the app, under Settings › Plan & usage) and the account the money should go back to.') }}</li>
+            <li>{{ __('Give the payment\'s reference code (in the app, under Settings › :page) and the account the money should go back to.', ['page' => \App\Filament\Support\ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage')]) }}</li>
             <li>{{ __('We confirm by email when the refund is on its way.') }}</li>
         </ol>
 

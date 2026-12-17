@@ -18,6 +18,7 @@ use App\Services\Accounts\SignUp;
 use App\Services\Accounts\TwoFactorCodes;
 use App\Services\Accounts\WebProof;
 use App\Services\AuditLog;
+use App\Services\Entitlements\Trials;
 use App\Services\WebSessions;
 use App\Support\Brand;
 use Filament\Facades\Filament;
@@ -187,6 +188,8 @@ final class GoogleController extends Controller
             }
             // Google verified the address and its owner proved the account is theirs: the address is confirmed too.
             $user->forceFill(['google_id' => $state['google_id'], 'email_verified_at' => $user->email_verified_at ?? now()])->save();
+            // Since PR-H06: an account that had the free trial passes it on to its Google account (once per person).
+            app(Trials::class)->linkGoogle($user);
             $this->audit->record('google_linked', $user->id, $user, 'Google account linked at sign-in');
             self::tellLinked($user);
         }
@@ -232,6 +235,7 @@ final class GoogleController extends Controller
             return redirect()->to($profile);
         }
         $user->forceFill(['google_id' => $googleId])->save();
+        app(Trials::class)->linkGoogle($user);
         $this->audit->record('google_linked', $user->id, $user);
         self::tellLinked($user);
         session()->flash('google.status', 'Google account linked. You can now sign in with Google.');

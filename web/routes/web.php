@@ -27,6 +27,7 @@ use App\Http\Controllers\RequestLinkPageController;
 use App\Http\Controllers\ScreenMediaController;
 use App\Http\Controllers\ServerHealthController;
 use App\Http\Controllers\SiteController;
+use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\EnsureConsoleAccess;
@@ -47,11 +48,13 @@ $console = ['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWork
 Route::middleware('throttle:site')->group(function (): void {
     // Since v2.1 the site's pages, in the visitor's language (English or Urdu, VisitorLanguage): Home and Downloads,
     // Pricing (for every visitor unless echoledger.site.pricing is off; the new design has its own), Refund, Contact,
-    // About and Security.
+    // About and Security; since PR-H01 the Interview coach.
     Route::middleware(VisitorLanguage::class)->group(function (): void {
         Route::get('/', [SiteController::class, 'home'])->name('site.home');
         Route::get('/downloads', [DownloadsController::class, 'page'])->name('downloads');
         Route::get('/pricing', [SiteController::class, 'pricing'])->name('site.pricing');
+        // Since PR-H01: Live Assist, the interview and meeting coach.
+        Route::get('/interview-coach', [SiteController::class, 'interviewCoach'])->name('site.interview-coach');
         Route::get('/refund', [SiteController::class, 'refund'])->name('site.refund');
         Route::get('/contact', [SiteController::class, 'contact'])->name('site.contact');
         Route::get('/about', [SiteController::class, 'about'])->name('site.about');
@@ -215,6 +218,12 @@ Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(funct
 Route::middleware(['signed', 'throttle:account'])->group(function (): void {
     Route::get('/account/email/restore/{user}', [EmailRestoreController::class, 'show'])->whereNumber('user')->name('account.email.restore');
     Route::post('/account/email/restore/{user}', [EmailRestoreController::class, 'restore'])->whereNumber('user')->name('account.email.restore.store');
+});
+// Since PR-H06: the student offer's link from the university inbox; signed, 24 hours, for the account that asked,
+// signed in. The link shows a page; its button confirms the address (StudentEmailController).
+Route::middleware([AuthenticateSession::class, 'signed', 'throttle:account'])->group(function (): void {
+    Route::get('/student/confirm/{user}', [StudentEmailController::class, 'show'])->whereNumber('user')->name('student.confirm');
+    Route::post('/student/confirm/{user}', [StudentEmailController::class, 'confirm'])->whereNumber('user')->name('student.confirm.store');
 });
 // Signed for its 24 hours and fetched without a session, as the apps download it too.
 Route::get('/account/export/{export}/download', [AccountPageController::class, 'download'])

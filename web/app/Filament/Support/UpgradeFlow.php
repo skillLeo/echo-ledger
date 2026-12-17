@@ -11,10 +11,12 @@ use App\Filament\Pages\Upgrade\RequestStatus;
 use App\Filament\Pages\Upgrade\SendReceipt;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
+use App\Models\User;
 use App\Services\Assist\AssistPlans;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAddons;
@@ -550,6 +552,18 @@ final class UpgradeFlow
         }
 
         return is_string($card['price_text'] ?? null) && $card['price_text'] !== '' ? (string) $card['price_text'] : $plan->displayPrice();
+    }
+
+    /**
+     * Since PR-H06: the plan's price for [$user] with the student offer ("Rs 2,099 a month"), or null when they don't
+     * have it for this plan.
+     */
+    public static function studentPriceText(?User $user, Plan $plan): ?string
+    {
+        $percent = StudentOffer::percentFor($user, $plan);
+        $price = $percent > 0 ? self::price($plan, $percent) : null;
+
+        return $price !== null ? __(':amount a month', ['amount' => $price]) : null;
     }
 
     /** The amount alone, "Rs 2,999", or null when the plan has no price. */

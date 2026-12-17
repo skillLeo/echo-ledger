@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
 final class SitePages
 {
     /** The routes of the public pages, as in /sitemap.xml. */
-    public const ROUTES = ['site.home', 'downloads', 'site.pricing', 'site.about', 'site.security', 'site.contact', 'site.refund',
+    public const ROUTES = ['site.home', 'downloads', 'site.pricing', 'site.interview-coach', 'site.about', 'site.security', 'site.contact', 'site.refund',
         'legal.terms', 'legal.privacy'];
 
     public static function isPublic(Request $request): bool
