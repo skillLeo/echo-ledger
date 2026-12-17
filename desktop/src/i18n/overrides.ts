@@ -18,4 +18,6 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "The app's About page (its version and licences: معلومات), where the web's About is the site's page about the company (ہمارے بارے میں).",
   "Recordings kept":
     "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
+  "Report":
+    "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
 };

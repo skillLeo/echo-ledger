@@ -46,6 +46,7 @@
             <li><strong>Payment receipts:</strong> the receipts you send with an upgrade request are encrypted, seen only by our payments team, and deleted 90 days after we decide on the request. For a refund we keep the payment's reference and amount, and the account the money went back to.</li>
             <li><strong>Live Assist:</strong> the text of the call while Live Assist runs, the preparation notes and files you give it, and the suggestions it made, kept with the session in your account until you delete them.</li>
             <li><strong>Device checks:</strong> when your app sends its device check, or you attach it to a message to support: the app's version, the phone or computer's make, model and system version, and which recording and permission checks pass. No recordings and no words.</li>
+            <li><strong>Answers you rate or report:</strong> when you give an AI answer a thumbs up or down, or report it, we keep where it was (Ask, Live Assist or practice), your rating, the reason and any note you write. With a thumbs down or a report we also keep the answer's text, so our staff can review it. This is encrypted, used only to review and improve answers, never to train an AI model, and deleted after 90 days.</li>
         </ul>
 
         <h2>Calls on the Android app from our website</h2>
@@ -87,6 +88,7 @@
             <li>Recordings: until you delete them or the server's retention period ends; deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in the undo bin, then they and the engines' copies are erased.</li>
             <li>Your account: until you delete it; 7 days later it is erased with everything only it owns.</li>
             <li>An export of your data: 24 hours.</li>
+            <li>Answers you rated or reported, with the answer's text: 90 days, then they are deleted automatically.</li>
             <li>Backups: the server's backups hold copies of what is stored, encrypted where described above, and are replaced as they age; a deleted recording leaves the last backup within {{ (int) config('echoledger.site.backup_days', 30) }} days.</li>
         </ul>
 

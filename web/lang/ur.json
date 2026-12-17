@@ -2578,5 +2578,20 @@
     ":left of :total left": ":total میں سے :left باقی",
     "Used up until :date. Captions keep working.": ":date تک ختم۔ کیپشنز چلتے رہیں گے۔",
     "Live Assist in calls, :value": "کالز میں لائیو اسسٹ، :value",
-    "Live Assist, :value": "لائیو اسسٹ، :value"
+    "Live Assist, :value": "لائیو اسسٹ، :value",
+    "Rate this answer": "اس جواب کو ریٹ کریں",
+    "Good answer": "اچھا جواب",
+    "Bad answer": "اچھا جواب نہیں",
+    "Report this answer": "اس جواب کی شکایت کریں",
+    "Reported. Thanks for telling us.": "شکایت بھیج دی۔ بتانے کا شکریہ۔",
+    "Tell us what went wrong. The answer is sent with your report, and we keep it for 90 days to review it.": "بتائیں کیا غلط ہوا۔ جواب آپ کی شکایت کے ساتھ جاتا ہے، اور ہم اسے دیکھنے کے لیے 90 دن رکھتے ہیں۔",
+    "What is wrong with it?": "اس میں کیا غلط ہے؟",
+    "It is wrong or made up": "یہ غلط یا من گھڑت ہے",
+    "It is harmful or unsafe": "یہ نقصان دہ یا غیر محفوظ ہے",
+    "It is offensive": "یہ توہین آمیز ہے",
+    "Something else": "کچھ اور",
+    "Anything to add? (optional)": "کچھ اور بتانا ہے؟ (اختیاری)",
+    "Send report": "شکایت بھیجیں",
+    "Thanks. We'll review this answer.": "شکریہ۔ ہم اس جواب کو دیکھیں گے۔",
+    "Too many for now. Try again in :seconds seconds.": "ابھی بہت زیادہ ہو گئے۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔"
 }

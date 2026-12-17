@@ -1,24 +1,27 @@
-// UX-19: at most three first-run tips in the whole app, two of them here (the phone has the third, its centre button):
-// from the second time the app opens, one a session, each beside what it points at with its ×. Once closed (× or Esc),
-// or once the person uses what it points at, it never shows again; one left open comes back the next run, in at most
-// three sessions, and then the next one comes. 1: Record, "More ways to record: voice note, import" (not for someone who
-// can't record: the avatar's comes first). 2: the avatar, "Your account, theme, zoom and settings are here". None while
-// something is recorded: the tip waits. In the window's language.
+// UX-19: a few first-run tips, from the second time the app opens, one a session, each beside what it points at with
+// its ×. Once closed (× or Esc), or once the person uses what it points at, it never shows again; one left open comes
+// back the next run, in at most three sessions, and then the next one comes. 1 (PR-H01): Coach, "Interview or big
+// meeting? Practise with Coach" (only while Coach is in the rail, Live Assist on). 2: Record, "More ways to
+// record: voice note, import" (not for someone who can't record). 3: the avatar, "Your account, theme, zoom and settings
+// are here". None while something is recorded: the tip waits. In the window's language.
 import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Icon, Icons } from "../components";
 import { holdTips } from "../components/Tip";
 import { t } from "../../i18n";
 import { speak } from "../../lib/speak";
 
-export type TipId = "record" | "avatar";
-/** The tips in the order they come, one a session. */
-export const TIPS: readonly TipId[] = ["record", "avatar"];
+export type TipId = "coach" | "record" | "avatar";
+/** The tips in the order they come, one a session: the interview and meeting coach first (PR-H01). */
+export const TIPS: readonly TipId[] = ["coach", "record", "avatar"];
 const WORDS: Record<TipId, string> = {
+  coach: "Interview or big meeting? Practise with Coach",
   record: "More ways to record: voice note, import",
   avatar: "Your account, theme, zoom and settings are here",
 };
 /** What each points at, in the rail. */
-const ANCHOR: Record<TipId, string> = { record: ".el-rail__record", avatar: ".el-rail__me" };
+const ANCHOR: Record<TipId, string> = { coach: '.el-rail__item[data-place="coach"]', record: ".el-rail__record", avatar: ".el-rail__me" };
+/** What it points at's buttons: the anchor itself when it is one (Coach's rail item), else the ones inside it. */
+const buttonsOf = (el: HTMLElement): HTMLElement[] => (el.matches("button") ? [el] : [...el.querySelectorAll<HTMLElement>("button")]);
 /** The app's opens, the tips done and how many sessions each was shown in, on this computer. */
 const KEY = "echoledger-first-run-tips";
 /** This session's tip ("" for none): a reload is the same session, so it is counted once. */
@@ -70,13 +73,14 @@ export function firstRunTipsForTests(on: boolean) {
 
 /**
  * This session's tip: the open is counted once a session, and the tip chosen then. `canRecord` false: Record's tip is
- * skipped (the role is known after the window opens, so a session that chose Record's chooses again).
+ * skipped; `coach` false: Coach's is (the role and the flags are known after the window opens, so a session that chose
+ * a skipped one chooses again).
  */
-export function sessionTip({ canRecord = true }: { canRecord?: boolean } = {}): TipId | null {
+export function sessionTip({ canRecord = true, coach = false }: { canRecord?: boolean; coach?: boolean } = {}): TipId | null {
   if (!enabled) return null;
   try {
     const kept = read();
-    const skip: TipId[] = canRecord ? [] : ["record"];
+    const skip: TipId[] = [...(canRecord ? [] : ["record" as const]), ...(coach ? [] : ["coach" as const])];
     const chosen = window.sessionStorage.getItem(SESSION_KEY);
     if (chosen !== null) {
       if (!isTip(chosen) || kept.done.includes(chosen)) return null;
@@ -129,6 +133,8 @@ type Props = {
   recording?: boolean;
   /** The person can record; if not, the avatar's tip comes instead of Record's. */
   canRecord?: boolean;
+  /** Coach is in the rail (Live Assist is on): its tip comes first. */
+  coach?: boolean;
   /** The avatar is in the rail (it is drawn once the account has answered): its tip waits for it. */
   avatar?: boolean;
   /** Something covers the rail's side (a small window's panel flyout): the tip waits until it closes. */
@@ -141,11 +147,11 @@ type Props = {
  * and they are said once a session through the window's spoken region (lib/speak). Closed from the keyboard, focus goes
  * to what it pointed at. It waits while a small window's panel flyout covers the rail's side.
  */
-export function FirstRunTips({ recording = false, canRecord = true, avatar = true, covered = false }: Props) {
+export function FirstRunTips({ recording = false, canRecord = true, coach = false, avatar = true, covered = false }: Props) {
   const [tip, setTip] = useState<TipId | null>(null);
   const [at, setAt] = useState<{ el: HTMLElement; box: DOMRect } | null>(null);
   const textId = useId();
-  useEffect(() => setTip(sessionTip({ canRecord })), [canRecord]);
+  useEffect(() => setTip(sessionTip({ canRecord, coach })), [canRecord, coach]);
   // Done elsewhere (a voice note or an import from the keys or a menu): gone at once.
   useEffect(() => {
     const l = () => setTip((now) => (now && read().done.includes(now) ? null : now));
@@ -157,7 +163,7 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
   /** Closed for good; from the keyboard, focus goes to what it pointed at (the × it was on is gone). */
   const close = (byKeys: boolean) => {
     if (tip) tipDone(tip);
-    if (byKeys) at?.el.querySelector<HTMLElement>("button")?.focus();
+    if (byKeys && at) buttonsOf(at.el)[0]?.focus();
     setTip(null);
   };
   // Where it points, looked up again when the avatar is drawn and when the window changes size.
@@ -182,14 +188,14 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
     const saying = first ? window.setTimeout(() => speak(`${t("Tip")}: ${t(WORDS[tip])}`), SAY_AFTER_MS) : 0;
     // What it points at keeps its own tooltip back, and is described by the tip.
     holdTips(target);
-    const described = [...target.querySelectorAll("button")].map((b) => {
+    const described = buttonsOf(target).map((b) => {
       const before = b.getAttribute("aria-describedby");
       b.setAttribute("aria-describedby", [before, textId].filter(Boolean).join(" "));
       return [b, before] as const;
     });
     const finish = (focusTarget = false) => {
       tipDone(tip);
-      if (focusTarget) target.querySelector<HTMLElement>("button")?.focus();
+      if (focusTarget) buttonsOf(target)[0]?.focus();
       setTip(null);
     };
     // Using what it points at, by pointer or by key, is as good as closing it.

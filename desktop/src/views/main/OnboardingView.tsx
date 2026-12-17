@@ -124,10 +124,10 @@ export function OnboardingView({ status, onStatus, onFinished, notify }: {
 
         {step === "Sign in" && (
           <section aria-labelledby="ob-pair">
-            <h1 id="ob-pair" className="page-title">Connect to your server</h1>
+            <h1 id="ob-pair" className="page-title">Sign in or create your account</h1>
             {status.paired ? (
               <>
-                <p className="small">Signed in to {status.serverUrl} as {status.deviceName}.</p>
+                <p className="small">You're signed in on {status.deviceName}.</p>
                 {actions(<button type="button" className="btn primary" onClick={next}>Continue</button>)}
               </>
             ) : (

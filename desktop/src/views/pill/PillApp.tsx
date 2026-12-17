@@ -3,7 +3,7 @@ import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
-import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
+import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
@@ -41,6 +41,8 @@ export const WATCHDOG_MS = 3000;
 export const STOPPED_MS = 5000;
 /** How long a word from the core stays on the pill ("Voice note saved"). */
 export const NOTICE_MS = 2000;
+/** How long "Let them know you're recording" stays (PR-H07). */
+export const REMINDER_MS = 8000;
 
 /** Which of the share menu's times is in force (pure): the one the main window's hide was chosen with, "other" for a
  * time only Settings offers; null while it is not hidden. */
@@ -140,6 +142,9 @@ export default function PillApp() {
   const [bluetooth, setBluetooth] = useState(false);
   /** The Bluetooth notice was shown for this recording (once each). */
   const bluetoothShown = useRef(false);
+  /** "Let them know you're recording" (PR-H07): a call with the Recording reminder on, once each, after the start banner. */
+  const [reminding, setReminding] = useState(false);
+  const reminded = useRef(false);
   const [screensNotice, setScreensNotice] = useState(false);
   /** "Screens on" was shown for this recording (once each). */
   const screensShown = useRef(false);
@@ -209,6 +214,8 @@ export default function PillApp() {
       setFarSide(null);
       bluetoothShown.current = false;
       setBluetooth(false);
+      reminded.current = false;
+      setReminding(false);
       screensShown.current = false;
       setScreensNotice(false);
       setMissingDismissed(false);
@@ -224,6 +231,10 @@ export default function PillApp() {
       // The core checks the microphone just after the start; said once per recording.
       bluetoothShown.current = true;
       setBluetooth(true);
+    }
+    if (state.consentReminder && !reminded.current) {
+      reminded.current = true;
+      setReminding(true);
     }
     if (state.screens?.on && !screensShown.current) {
       screensShown.current = true;
@@ -370,6 +381,13 @@ export default function PillApp() {
   const missing = shown && (!missingDismissed || notRecorded) ? missingShort(live?.missing, live?.mode) : null;
   const deviceNote = shown ? live?.deviceNote ?? null : null;
   const banner = shown && !!live?.startBanner;
+  // The reminder waits for the start banner (Don't record is never hidden for it), then shows for its own few seconds.
+  const reminder = shown && reminding && !banner;
+  useEffect(() => {
+    if (!reminder) return;
+    const timer = window.setTimeout(() => setReminding(false), REMINDER_MS);
+    return () => window.clearTimeout(timer);
+  }, [reminder]);
   // A word from the core ("Voice note saved") waits for the start banner's 5 s, so "Don't record" is never hidden for
   // it; then it shows for its own 2 s.
   useEffect(() => {
@@ -382,13 +400,13 @@ export default function PillApp() {
   // A warning (the other side not being recorded) stays under the pill with the menu or the banner open: the window
   // grows for whichever shows, or both, so neither is clipped.
   // The start banner's one line fits the closed window (with a warning, its row is made too, below).
-  const expanded = shown && (menu || menuV2 || (banner && !!missing));
+  const expanded = shown && (menu || menuV2 || ((banner || reminder) && !!missing));
   // Closed, "not recorded" needs more room (its sentence on a line and its two buttons under it: 132 px); in the classic
   // look a one-row line that can be dismissed fits the closed pill's 84 px. The new look's pill is 40 px in Urdu and has
   // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
   // open, any warning keeps its row above it, so the window makes room for it too.
   const newLook = !!ui.flags["ui_v2.recording_controls"];
-  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && banner && !expanded));
+  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded));
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */
@@ -421,10 +439,10 @@ export default function PillApp() {
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
   // The account's storage while recording (STO-C): urgent or full, quieter than what the recording itself is missing.
   const storage = shown ? live?.storage ?? null : null;
-  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : storage ? "storage" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : banner ? "start" : reminder ? "reminder" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : storage ? "storage" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
-  const warningWithOpen = (menu || banner) && !!missing;
+  const warningWithOpen = (menu || banner || reminder) && !!missing;
   useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked]);
 
   /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
@@ -632,7 +650,7 @@ export default function PillApp() {
               problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide, screensAuto: live.screensAuto,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
@@ -645,6 +663,7 @@ export default function PillApp() {
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
+              onReminderDone: () => setReminding(false),
               onShowAssist: () => void api.assistCardShow().catch(() => undefined),
               onAssistNow: () => void run("assist", () => api.assistStart(null, null, false, live.recordingId ?? null)),
             }} />
@@ -738,6 +757,12 @@ export default function PillApp() {
           <span className="rec-dot" aria-hidden="true" />
           <span className="mark-text" dir="auto">{CALL_WORDS.start_banner}</span>
           <button type="button" className="rec-text-btn" onClick={() => choose("delete")}>{CALL_WORDS.dont_record}</button>
+        </div>
+      )}
+      {tray === "reminder" && (
+        <div className="mark-tray note" data-hit data-testid="consent-reminder" role="status">
+          <span className="mark-text" dir="auto">{REMINDER_WORDS.line}</span>
+          <button type="button" className="rec-text-btn" onClick={() => setReminding(false)}>{REMINDER_WORDS.ok}</button>
         </div>
       )}
       {tray === "notice" && (

@@ -1147,6 +1147,31 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
   item (see "Activity centre"). `too_many` and `other` are counted only.
 
+### `POST /api/v1/ai-feedback` — `sessions:write`, throttled (30/min/person) (PR-H08)
+Rating and reporting an AI answer: a thumbs up or down, or "Report this answer" (Google Play's rule for apps that make
+AI content), on an Ask answer, a Live Assist suggestion or report, or a practice interview's feedback. Any role may send
+it (a viewer too).
+```json
+// request
+{"surface": "live_assist", "rating": "down", "reason": "harmful", "note": "It told me to lie.",
+ "answer_excerpt": "Say you have five years of experience.", "client": "android"}
+// 201
+{"id": "01JFX3T5W8K2M9Q4R7S6V1Y0ZB"}
+```
+- `surface` (required): `ask`, `live_assist` or `practice`. `client` (required): `desktop`, `android` or `web`.
+- `rating`: `up`, `down` or `null`. `reason`: `wrong`, `harmful`, `offensive`, `other` or `null`. At least one of the
+  two; a report usually sends both (`down` and the reason).
+- `note` (optional): what the person wrote, at most 500 characters. `answer_excerpt` (optional): the answer's text, at
+  most 2000 characters; cut longer answers on the device. Both are trimmed and stored encrypted. The answer's text is
+  kept only with `rating: "down"` or a `reason` (the Privacy Policy says so); with a thumbs up alone it is dropped, so
+  don't send it then.
+- `201` with the row's id (a ULID string; one row per call, nothing is merged). `422 validation_failed` for anything
+  else; `429` past 30 a minute for one person (all their devices). Drop the report on `404` (a server before this one),
+  `422` and `429`; retry on network errors and `5xx`.
+- The token decides the person; any id in the body is ignored. Staff read reports (rows with a `reason`) on Admin →
+  Reported answers and mark them reviewed. Every row is deleted 90 days after it arrives, and at once with its person;
+  "Export my data" includes them (`answer-feedback.json`). Nothing here trains a model.
+
 ---
 
 ## Sessions, recordings, uploads

@@ -429,6 +429,35 @@ describe("dictation capsule", () => {
     }
   });
 
+  it("holds the menu while either the core or the window says the pointer is over it, and lets go only when neither does", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    vi.useFakeTimers();
+    try {
+      fireEvent.contextMenu(capsule(container));
+      const menu = screen.getByRole("menu");
+      // The window hears the pointer come in; the core's late look says it is not over the capsule: still held.
+      fireEvent.pointerEnter(menu);
+      await act(async () => emitEvent("dictation:pointer", false));
+      act(() => vi.advanceTimersByTime(MENU_MS * 3));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      // The core says it is over the capsule; the window hears it leave the menu: still held.
+      await act(async () => emitEvent("dictation:pointer", true));
+      fireEvent.pointerLeave(menu);
+      act(() => vi.advanceTimersByTime(MENU_MS * 3));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      // Neither: the full few seconds, then it closes.
+      await act(async () => emitEvent("dictation:pointer", false));
+      act(() => vi.advanceTimersByTime(MENU_MS - 100));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes that menu on Escape without ending the dictation, and a press on it never drags", async () => {
     respond("overlay_drag", null);
     const { container } = await renderDictation();

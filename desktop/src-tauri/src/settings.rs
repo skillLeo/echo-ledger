@@ -299,6 +299,9 @@ pub struct Settings {
     /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that
     /// recording, with no prep, while live_assist is on. Off unless turned on (it uses the plan's Live Assist minutes).
     pub assist_every_call: bool,
+    /// "Recording reminder" (PR-H07): when a call starts recording, the pill says "Let them know you're recording" for
+    /// a few seconds. On unless turned off ("Remind me" is the default; a file from before it reminds too).
+    pub recording_reminder: bool,
     /// Per call app (`source_app` wire value): `false` keeps auto mode from recording it. Missing apps are on.
     pub auto_record_apps: HashMap<String, bool>,
     /// Which EchoLedger windows are left out of screen shares (WDA_EXCLUDEFROMCAPTURE / NSWindowSharingNone); replaces
@@ -452,6 +455,7 @@ impl Default for Settings {
             captions_on_record: true,
             auto_mode: true, // recording calls is the core feature; the recording indicator and tray state stay visible
             assist_every_call: false,
+            recording_reminder: true,
             auto_record_apps: HashMap::new(),
             hide_from_sharing: ShareHiding::All,
             main_share_hide: None,

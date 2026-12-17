@@ -1294,6 +1294,61 @@ button.v2-row:hover {
     white-space: pre-line;
 }
 
+/* PR-H08: rate or report an answer, quiet under it */
+.v2-answer-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--el-space-8);
+    padding-top: var(--el-space-8);
+    border-top: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+
+.v2-answer-rate {
+    display: inline-flex;
+    gap: var(--el-space-4);
+}
+
+.v2-rate-btn .v2-icon {
+    width: var(--el-icon-md);
+    height: var(--el-icon-md);
+}
+
+.v2-rate-btn[aria-pressed='true'] {
+    background-color: var(--el-role-accent-soft);
+    color: var(--el-role-accent-text);
+}
+
+.v2-rate-btn:focus-visible,
+.v2-answer-report:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
+
+.v2-answer-report,
+.v2-answer-reported {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+    min-height: var(--el-layout-control-height);
+    padding-inline: var(--el-space-8);
+    border-radius: var(--el-radius-sm);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+}
+
+.v2-answer-report:hover {
+    background-color: var(--el-role-bg-subtle);
+    color: var(--el-role-text-primary);
+}
+
+.v2-answer-report .v2-icon,
+.v2-answer-reported .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
 /* the old shell's notices and help keep working, in the new values */
 .el-plan-badge,
 .el-tag {

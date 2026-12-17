@@ -1,6 +1,7 @@
 {{--
     Ask (v2.0): the apps' Ask, one project at a time. The question, the language of the answer, then the answer with
     where it comes from (a recording at its moment, a file at its page). Designed empty, loading and error states.
+    Since PR-H08 each answer ends with a thumbs up and down and "Report this answer".
 --}}
 <x-filament-panels::page>
     <div class="v2-page v2-stack v2-narrow">
@@ -87,6 +88,25 @@
                                 @endforeach
                             </ul>
                         @endif
+                        <div class="v2-answer-foot">
+                            <div class="v2-answer-rate" role="group" aria-label="{{ __('Rate this answer') }}">
+                                <button type="button" class="v2-icon-btn v2-rate-btn" wire:click="rate('up')" wire:loading.attr="disabled" wire:target="rate"
+                                    aria-pressed="{{ $rating === 'up' ? 'true' : 'false' }}" aria-label="{{ __('Good answer') }}" title="{{ __('Good answer') }}">
+                                    <x-el.v2.icon name="thumb-up" :filled="$rating === 'up'" />
+                                </button>
+                                <button type="button" class="v2-icon-btn v2-rate-btn" wire:click="rate('down')" wire:loading.attr="disabled" wire:target="rate"
+                                    aria-pressed="{{ $rating === 'down' ? 'true' : 'false' }}" aria-label="{{ __('Bad answer') }}" title="{{ __('Bad answer') }}">
+                                    <x-el.v2.icon name="thumb-down" :filled="$rating === 'down'" />
+                                </button>
+                            </div>
+                            @if ($reported)
+                                <p class="v2-answer-reported" role="status"><x-el.v2.icon name="check" /> {{ __('Reported. Thanks for telling us.') }}</p>
+                            @else
+                                <button type="button" class="v2-answer-report" wire:click="mountAction('reportAnswer')">
+                                    <x-el.v2.icon name="flag" /> {{ __('Report this answer') }}
+                                </button>
+                            @endif
+                        </div>
                     </section>
                 @else
                     <div class="v2-empty">

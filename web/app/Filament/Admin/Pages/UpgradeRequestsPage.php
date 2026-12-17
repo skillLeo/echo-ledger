@@ -21,8 +21,11 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\Toggle;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -76,12 +79,34 @@ class UpgradeRequestsPage extends Page implements HasTable
         return $count > 0 ? (string) $count : null;
     }
 
-    private static function promoUntil(UpgradeRequest $request): ?string
+    /**
+     * When the approved plan ends unless staff choose otherwise: after a promo code's months, else (since QA-M01) a
+     * month after it starts for a plan with a price; a free plan has no end. From when the plan starts (since 2.0.0-ap a
+     * lower plan starts when the paid one ends).
+     */
+    private static function defaultUntil(UpgradeRequest $request, ?string $planKey = null): ?string
     {
         $months = $request->promo_code !== null ? PromoCode::query()->where('code', $request->promo_code)->value('months') : null;
+        $plan = Plan::query()->where('key', $planKey ?? $request->plan)->first();
+        if ($months === null && ($plan === null || $plan->costsNothing())) {
+            return null;
+        }
 
-        // Since 2.0.0-ap from when the plan starts (a lower plan: when the paid one ends).
-        return $months !== null ? UpgradeRequests::startsAt($request)->copy()->addMonths((int) $months)->format('Y-m-d H:i') : null;
+        return UpgradeRequests::startsAt($request, $plan?->key)->copy()->addMonths($months !== null ? (int) $months : 1)->format('Y-m-d H:i');
+    }
+
+    /** Whether [$planKey] has a price, so its approval needs an end date (QA-M01). */
+    private static function paid(mixed $planKey): bool
+    {
+        $plan = is_string($planKey) && $planKey !== '' ? Plan::query()->where('key', $planKey)->first() : null;
+
+        return $plan instanceof Plan && ! $plan->costsNothing();
+    }
+
+    /** "No end date" counts only for staff who may change customers' plans (the Admin role and the super admin). */
+    private static function noEndDate(mixed $chosen): bool
+    {
+        return (bool) $chosen && StaffAccess::can('customers.manage');
     }
 
     public function getSubheading(): ?string
@@ -234,21 +259,31 @@ class UpgradeRequestsPage extends Page implements HasTable
                     // month or year from its start (a renewal starts when the current add-on ends).
                     ->fillForm(fn (UpgradeRequest $r): array => $r->isStorage()
                         ? ['until' => app(StorageAddons::class)->defaultUntil($r)->format('Y-m-d H:i')]
-                        : ['plan' => $r->plan, 'until' => self::promoUntil($r)])
+                        : ['plan' => $r->plan, 'until' => self::defaultUntil($r), 'no_end_date' => false])
                     ->schema(fn (UpgradeRequest $record): array => [
-                        ...($record->isStorage() ? [] : [Select::make('plan')->required()->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all())->selectablePlaceholder(false)]),
-                        DateTimePicker::make('until')->label($record->isStorage() ? 'Until' : 'Until (optional)')->required($record->isStorage())
+                        ...($record->isStorage() ? [] : [Select::make('plan')->required()->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all())->selectablePlaceholder(false)
+                            ->live()->afterStateUpdated(fn (Set $set, ?string $state) => $set('until', self::defaultUntil($record, $state)))]),
+                        // Since QA-M01 a plan with a price always gets an end date, a month from its start unless changed.
+                        DateTimePicker::make('until')
+                            ->label(fn (Get $get): string => $record->isStorage() || self::paid($get('plan')) ? 'Until' : 'Until (optional)')
+                            ->required(fn (Get $get): bool => $record->isStorage() || (self::paid($get('plan')) && ! self::noEndDate($get('no_end_date'))))
+                            ->hidden(fn (Get $get): bool => ! $record->isStorage() && self::paid($get('plan')) && self::noEndDate($get('no_end_date')))
+                            ->helperText(fn (Get $get): ?string => ! $record->isStorage() && self::paid($get('plan')) ? 'The plan ends then and they go back to the default plan. They can renew before.' : null)
                             ->minDate($record->isStorage() ? app(StorageAddons::class)->startsAt($record) : UpgradeRequests::startsAt($record))->seconds(false),
+                        ...($record->isStorage() ? [] : [Toggle::make('no_end_date')->label('No end date')->live()
+                            ->helperText('Only for a plan you give on purpose. It stays on until someone changes it, and the activity log records who chose this.')
+                            ->visible(fn (Get $get): bool => StaffAccess::can('customers.manage') && self::paid($get('plan')))]),
                         Textarea::make('message')->label('A word to them (optional)')->maxLength(1000)->rows(2)
                             ->helperText('Sent with the good news by email and shown in their apps.'),
                     ])
                     ->action(function (UpgradeRequest $record, array $data): void {
                         /** @var User $admin */
                         $admin = auth()->user();
-                        $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
+                        $noEnd = self::noEndDate($data['no_end_date'] ?? false);
+                        $until = ! $noEnd && filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
                         $approve = $record->isStorage()
                             ? fn () => app(StorageAddons::class)->approve($record, $admin, $until, $data['message'] ?? null)
-                            : fn () => app(UpgradeRequests::class)->approve($record, $admin, (string) $data['plan'], $until, $data['message'] ?? null);
+                            : fn () => app(UpgradeRequests::class)->approve($record, $admin, (string) $data['plan'], $until, $data['message'] ?? null, $noEnd);
                         if (self::decide($approve)) {
                             Notification::make()->title(e("Approved for {$record->user->email}"))->url(ViewCustomer::getUrl(['record' => $record->user], panel: 'admin'))->success()->send();
                         }
