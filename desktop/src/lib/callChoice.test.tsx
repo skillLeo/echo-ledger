@@ -6,11 +6,14 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { REMINDER_OPTIONS, REMINDER_WORDS } from "./callChoice";
+import { resetLanguageForTests, setLanguage } from "../i18n";
 import { AFTER_EACH_CALL_OPTIONS, CALL_WORDS, CONFIRM_SECONDS, afterEachCallOf, alwaysOffer, groupHeadline, groupedMixed, visibleRows, afterEachCallPatch, cardMeta, cardName, doneText, groupedAudio, progressStyle } from "./callChoice";
 import { makeSettings, makePrivacyStatus } from "../test/fixtures";
 import { resetTauriMock, respond } from "../test/tauri";
 import { CallsPage } from "../views/main/CaptureSettings";
 import { CallsPageV2 } from "../v2/settings/pages/CallsV2";
+import { SETTINGS } from "./settingsRegistry";
 import { HIDES_SCREENSHOTS_TOO, SharePrivacyPage } from "../views/main/PrivacySettings";
 import { SharePrivacyPageV2 } from "../v2/settings/pages/SharePrivacyV2";
 
@@ -96,6 +99,42 @@ describe("After each call", () => {
       expect(patch).toHaveBeenLastCalledWith({ autoMode: false });
       unmount();
     }
+  });
+});
+
+describe("Recording reminder (PR-H07)", () => {
+  it("is on Calls & meetings with Remind me (the default) and Don't remind me, and says why", () => {
+    const patch = vi.fn(async () => true);
+    const { unmount } = render(<div className="el-root"><CallsPageV2 settings={makeSettings()} patch={patch} platform="windows" onSites={vi.fn()} onConsent={vi.fn()} /></div>);
+    const group = screen.getByRole("group", { name: "Recording reminder" });
+    expect(within(group).getByRole("radio", { name: "Remind me" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "Remind me" })).toHaveAccessibleDescription("When a call starts recording: “Let them know you're recording.”");
+    expect(group.closest(".el-group")).toHaveTextContent("In some places everyone on a call must agree to be recorded.");
+    fireEvent.click(within(group).getByRole("radio", { name: "Don't remind me" }));
+    expect(patch).toHaveBeenLastCalledWith({ recordingReminder: false });
+    unmount();
+    render(<div className="el-root"><CallsPageV2 settings={makeSettings({ recordingReminder: false })} patch={patch} platform="windows" onSites={vi.fn()} onConsent={vi.fn()} /></div>);
+    fireEvent.click(screen.getByRole("radio", { name: "Remind me" }));
+    expect(patch).toHaveBeenLastCalledWith({ recordingReminder: true });
+  });
+
+  it("speaks Urdu in an Urdu window", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      expect(REMINDER_WORDS.line).toBe("انہیں بتا دیں کہ آپ ریکارڈ کر رہے ہیں");
+      for (const words of [REMINDER_WORDS.ok, REMINDER_WORDS.setting_title, REMINDER_WORDS.why, ...REMINDER_OPTIONS.flatMap((o) => [o.label, o.hint])]) {
+        expect(words).toMatch(/[\u0600-\u06FF]/);
+      }
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("is a setting search finds, with Remind me its default", () => {
+    const entry = SETTINGS.find((e) => e.id === "calls.reminder")!;
+    expect(entry).toMatchObject({ title: "Recording reminder", page: "calls", kind: "choice", resettable: true });
+    expect(entry.options?.find((o) => o.default)?.value).toBe("remind");
+    expect(entry.keywords).toEqual(expect.arrayContaining(["consent", "let them know"]));
   });
 });
 

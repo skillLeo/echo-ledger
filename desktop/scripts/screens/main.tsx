@@ -587,6 +587,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
   client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
+  // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
+  ai_feedback: () => ({ id: "fb_1" }),
   // A noise filter holds the microphone all the time, beside the Meet tab and an editor (D-014).
   mic_users: () => [makeMicUser({ name: "Krisp", app: null, playsAudio: false, site: null, decision: "ignored", reason: "unknown_app" }), makeMicUser(),
     makeMicUser({ name: "Code.exe", app: null, playsAudio: false, site: null, decision: "ignored", reason: "dictation" })],
@@ -676,6 +678,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     deviceNote: screen === "controls-device" ? { text: "Microphone changed to AirPods Pro. Still recording.", warning: false } : null,
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
+    // "controls-reminder" (PR-H07): "Let them know you're recording" by the pill as a call starts recording.
+    consentReminder: screen === "controls-reminder",
     callChoice: null,
     // `&screens=on|permission` (MOM-01a): screen moments on with three kept, or held for the macOS permission;
     // `off` (SCR-01): turned off for this recording (a meeting started by hand), `excluded`: on but held for an

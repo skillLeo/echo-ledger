@@ -985,6 +985,7 @@ pub struct SettingsPatch {
     captions_on_record: Option<bool>,
     auto_mode: Option<bool>,
     assist_every_call: Option<bool>,
+    recording_reminder: Option<bool>,
     /// Switches to merge: app wire value → on/off; unknown apps are refused.
     auto_record_apps: Option<HashMap<String, bool>>,
     /// "Hide EchoLedger from screen sharing": `all` | `floating` | `off`.
@@ -1064,6 +1065,7 @@ impl SettingsPatch {
         if let Some(v) = self.captions_on_record { s.captions_on_record = v; }
         if let Some(v) = self.auto_mode { s.auto_mode = v; }
         if let Some(v) = self.assist_every_call { s.assist_every_call = v; }
+        if let Some(v) = self.recording_reminder { s.recording_reminder = v; }
         if let Some(v) = &self.auto_record_apps { s.auto_record_apps.extend(v.iter().map(|(k, on)| (k.clone(), *on))); }
         if let Some(v) = self.hide_from_sharing { s.hide_from_sharing = v; }
         if let Some(v) = self.old_windows_sharing { s.old_windows_sharing = v; }
@@ -1634,6 +1636,9 @@ pub struct RecordingState {
     pub call_choice: Option<crate::after_call::CallChoice>,
     /// "Recording this call · Don't record" shows beside the pill (its first 5 s, "At the start of the call").
     pub start_banner: bool,
+    /// "Let them know you're recording" (PR-H07): a call records and the person's Recording reminder is on; the pill
+    /// says it once, for a few seconds, after the start banner.
+    pub consent_reminder: bool,
     /// What happens when it ends if nothing is chosen on the pill (its menu marks it): "After a call", or transcribed
     /// for a voice note; none when it is not kept.
     pub default_choice: Option<crate::after_call::CallChoice>,
@@ -1667,6 +1672,12 @@ pub struct NavigatePayload {
     pub section: Option<String>,
 }
 
+/// Whether the pill reminds the person to tell the others they record (pure): a call (or meeting) only, while the
+/// Recording reminder is on.
+pub fn consent_reminder(mode: Option<crate::audio::RecordingMode>, on: bool) -> bool {
+    on && mode == Some(crate::audio::RecordingMode::Call)
+}
+
 pub fn recording_state_now(app: &AppHandle) -> RecordingState {
     let state = app.state::<AppState>();
     let info = state.capture.info();
@@ -1690,6 +1701,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
+        consent_reminder: consent_reminder(info.as_ref().map(|i| i.mode), state.settings().recording_reminder),
         default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
         assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),

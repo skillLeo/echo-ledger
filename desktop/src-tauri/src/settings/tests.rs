@@ -33,6 +33,7 @@ fn customised() -> Settings {
         captions_on_record: false,
         auto_mode: false,
         assist_every_call: true,
+        recording_reminder: false,
         hide_from_sharing: ShareHiding::Floating,
         main_share_hide: Some(crate::privacy::share::MainHide { until: crate::privacy::share::HideUntil::At { at_ms: 1_795_000_000_000 }, since_ms: 1_794_999_100_000 }),
         share_notice: true,

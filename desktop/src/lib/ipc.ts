@@ -570,6 +570,8 @@ export interface Settings {
   shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
   assistEveryCall: boolean;
+  /** "Recording reminder" (PR-H07): "Let them know you're recording" by the pill when a call starts recording. */
+  recordingReminder: boolean;
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
   mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
@@ -785,6 +787,7 @@ export interface CaptionStyle {
 export interface SettingsPatch {
   captionsOnRecord?: boolean;
   assistEveryCall?: boolean;
+  recordingReminder?: boolean;
   autoMode?: boolean;
   hideFromSharing?: ShareHiding;
   oldWindowsSharing?: OldWindowsSharing;
@@ -1828,6 +1831,8 @@ export interface RecordingState {
   callChoice?: CallChoice | null;
   /** "Recording this call · Don't record" beside the pill (its first 5 s, "At the start of the call"). */
   startBanner?: boolean;
+  /** "Let them know you're recording" (PR-H07): a call records and the Recording reminder is on. */
+  consentReminder?: boolean;
   /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
   switching?: boolean;
   /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */

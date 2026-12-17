@@ -11,7 +11,7 @@ import { useWindowShown } from "../../../lib/visibility";
 import { sourceAppLabel } from "../../../lib/format";
 import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleFromInput, rulePattern, withBuiltinEnabled } from "../../../lib/sites";
 import { AUTO_RECORD_APPS, appRecords } from "../../../views/main/CaptureSettings";
-import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, afterEachCallOf, afterEachCallPatch } from "../../../lib/callChoice";
+import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, REMINDER_OPTIONS, REMINDER_WORDS, afterEachCallOf, afterEachCallPatch } from "../../../lib/callChoice";
 import { ACCOUNT_DEFAULTS, CALL_ACTIONS, RULE_SOURCES, accountAfterCall, cleanName, accountAfterEachCall, accountAskWhen, actionWords, confirmContactDontRecord, ruleLine, ruleProblem, ruleSubject, startNotes, useCallRules, useOffersReset } from "../../../lib/callRules";
 import type { CallAction, CallRule } from "../../../lib/ipc";
 import { Button, Card, Icons, List, ListRow, Select, Status, TextField, Toggle } from "../../components";
@@ -58,6 +58,11 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
             onChange={(v) => void (account ? saveAccount({ ask_when: v === "start" ? "at_start" : "after_call" }) : patch({ askWhen: v }))} />
         </Group>
       )}
+      {/* PR-H07: "Let them know you're recording" by the pill when a call starts recording; Remind me by default. */}
+      <Group title={REMINDER_WORDS.setting_title} footer={<p>{REMINDER_WORDS.why}</p>}>
+        <ChoiceSetting id="calls.reminder" value={settings.recordingReminder === false ? "off" : "remind"} options={REMINDER_OPTIONS}
+          onChange={(v) => void patch({ recordingReminder: v === "remind" })} />
+      </Group>
       {account && onRules && (
         // The row says "Call rules": the group needs no title of its own.
         <Group footer={<>
@@ -107,7 +112,7 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
       <ResetDefaults page={t("Calls & meetings")} onReset={() => {
         void patch({
           autoMode: true, askUnknownApps: false, browserAutomation: false, afterCall: optionDefault("calls.after") as Settings["afterCall"], askWhen: optionDefault("calls.ask_when") as Settings["askWhen"],
-          skipCallsShorterThanS: Number(optionDefault("calls.skip_short")), autoRecordApps: Object.fromEntries(AUTO_RECORD_APPS.map((a) => [a, true])),
+          skipCallsShorterThanS: Number(optionDefault("calls.skip_short")), recordingReminder: optionDefault("calls.reminder") === "remind", autoRecordApps: Object.fromEntries(AUTO_RECORD_APPS.map((a) => [a, true])),
         });
         if (account) void saveAccount({ ...ACCOUNT_DEFAULTS });
       }} />
