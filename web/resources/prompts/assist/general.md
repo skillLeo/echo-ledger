@@ -50,9 +50,9 @@ The last things Me and Them said, word for word.
 Hint level: {{hint_level}}
 Language help: {{language_help}}
 
-Answer the question below in the shape of the output contract: a first line of at most 25 words in simple English, at
-most 3 bullets with the key words in **bold**, an optional "Say next:" line, and the language line only when language
-help is on. Or output exactly SKIP.
+Answer the question below in the shape of the output contract: a first line of at most 20 words in simple English, at
+most 2 bullets with the key words in **bold**, at most 35 words in all, an optional "Say next:" line, and the language
+line only when language help is on; at hint level natural, one short spoken paragraph instead. Or output exactly SKIP.
 
 ## The question
 What Them just said.

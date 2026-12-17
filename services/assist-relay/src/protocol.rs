@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Limits;
-use crate::domain::{AssistState, Channel, EffectiveMode, HintLevel, LanguageHelp, MeetingType, Mode};
+use crate::domain::{AssistState, Channel, EffectiveMode, HintLevel, LanguageHelp, MeetingType, Mode, Thinking};
 
 /// The protocol version in `ready`. A breaking change bumps it and the URL path.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -51,6 +51,10 @@ pub enum ClientMessage {
     Regenerate(Rewrite),
     Shorter(Rewrite),
     Formal(Rewrite),
+    /// The whole answer again, with the reasons or an example (the card's Detailed).
+    Detailed(Rewrite),
+    /// The whole answer again as one short spoken paragraph (the card's Humanize).
+    Humanize(Rewrite),
     Translate(TranslateRequest),
     Cancel(CancelRequest),
     TokenRefresh(TokenRefresh),
@@ -72,6 +76,8 @@ impl ClientMessage {
             ClientMessage::Regenerate(_) => "regenerate",
             ClientMessage::Shorter(_) => "shorter",
             ClientMessage::Formal(_) => "formal",
+            ClientMessage::Detailed(_) => "detailed",
+            ClientMessage::Humanize(_) => "humanize",
             ClientMessage::Translate(_) => "translate",
             ClientMessage::Cancel(_) => "cancel",
             ClientMessage::TokenRefresh(_) => "token_refresh",
@@ -91,7 +97,11 @@ impl ClientMessage {
                 Ok(())
             }
             ClientMessage::HelpNow(help) => help.turn_id.as_deref().map_or(Ok(()), check_id),
-            ClientMessage::Regenerate(rewrite) | ClientMessage::Shorter(rewrite) | ClientMessage::Formal(rewrite) => {
+            ClientMessage::Regenerate(rewrite)
+            | ClientMessage::Shorter(rewrite)
+            | ClientMessage::Formal(rewrite)
+            | ClientMessage::Detailed(rewrite)
+            | ClientMessage::Humanize(rewrite) => {
                 rewrite.suggestion_id.as_deref().map_or(Ok(()), check_id)
             }
             ClientMessage::Translate(translate) => {
@@ -228,16 +238,31 @@ impl fmt::Debug for Brief {
     }
 }
 
+/// Each field is read on its own: a value this relay does not know (an app newer than it) is left out, as if not sent,
+/// so the rest of the `context_update` (the brief, the documents, the other settings) still applies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 pub struct SettingsUpdate {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub mode: Option<Mode>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub hint_level: Option<HintLevel>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub language_help: Option<LanguageHelp>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub assist: Option<AssistState>,
+    /// From the next suggestion on; the relay answers with `thinking`.
+    #[serde(default, deserialize_with = "lenient")]
+    pub thinking: Option<Thinking>,
+}
+
+/// A setting's value, or none when it is missing, null or one this relay does not know.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -367,6 +392,9 @@ pub enum ServerMessage {
     Skip(Skip),
     Error(ErrorMessage),
     ModeChanged(ModeChanged),
+    /// The thinking level in use and each level's expected wait for the first words: after `ready`, after the app
+    /// changes the level, and when the mode changes (another model).
+    Thinking(ThinkingInfo),
     TokenRefreshed(TokenRefreshed),
     PracticeQuestion(PracticeQuestion),
     PracticeDone(PracticeDone),
@@ -407,6 +435,26 @@ pub struct Ready {
     pub resumed: bool,
     pub practice: bool,
     pub limits: ReadyLimits,
+    pub thinking: ThinkingInfo,
+}
+
+/// The thinking level in use and, for each level, the expected time from the end of the question to the first words
+/// on the card for the mode's model: the median of the relay's latest answers at that level, or the settings' estimate
+/// before there are enough of them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ThinkingInfo {
+    pub level: Thinking,
+    pub model: String,
+    pub first_words_ms: FirstWords,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct FirstWords {
+    pub less: u64,
+    pub medium: u64,
+    pub more: u64,
+    /// True when every number is measured (none is the settings' estimate).
+    pub measured: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -425,6 +473,8 @@ pub enum SuggestionKind {
     Regenerate,
     Shorter,
     Formal,
+    Detailed,
+    Humanize,
     Translate,
     /// The balanced mode's better answer, replacing the draft.
     Upgrade,
@@ -442,6 +492,8 @@ impl SuggestionKind {
             SuggestionKind::Regenerate => "regenerate",
             SuggestionKind::Shorter => "shorter",
             SuggestionKind::Formal => "formal",
+            SuggestionKind::Detailed => "detailed",
+            SuggestionKind::Humanize => "humanize",
             SuggestionKind::Translate => "translate",
             SuggestionKind::Upgrade => "upgrade",
             SuggestionKind::PracticeQuestion => "practice_question",

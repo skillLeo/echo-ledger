@@ -14,10 +14,10 @@ final readonly class Origin
 
     public const HELP_NOW = 'help_now';
 
-    public const REWRITES = ['regenerate', 'shorter', 'formal', 'translate'];
+    public const REWRITES = ['regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate'];
 
     /**
-     * @param  string  $kind  answer | help_now | regenerate | shorter | formal | translate
+     * @param  string  $kind  answer | help_now | regenerate | shorter | formal | detailed | humanize | translate
      * @param  string  $question  Them's words (empty for help now before they said anything)
      * @param  string|null  $previous  a rewrite's earlier suggestion text
      * @param  string|null  $language  a translation's language (urdu, roman_urdu, arabic)

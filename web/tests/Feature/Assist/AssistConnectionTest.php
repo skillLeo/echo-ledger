@@ -263,6 +263,9 @@ describe('starting a session in HTTP mode', function () {
                 'protocol' => 1, 'session_id' => $id, 'mode' => 'balanced', 'requested_mode' => 'balanced',
                 'allowed_modes' => ['balanced', 'fast'], 'resumed' => false, 'practice' => false,
                 'limits' => ['max_message_bytes' => 2097152, 'max_turn_chars' => 4000, 'messages_per_second' => 10],
+                // As the relay's `ready` (1.9.0-s): the thinking level, its model and each level's wait, estimated here.
+                'thinking' => ['level' => 'less', 'model' => 'claude-haiku-5-5',
+                    'first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000, 'measured' => false]],
             ],
         ]);
 

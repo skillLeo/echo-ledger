@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use super::{Case, Category, Event, Expect, Turn, contains_word};
+use crate::domain::HintLevel;
 
 /// What the relay ended with for a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,6 +416,79 @@ pub fn requests(text: &str) -> Vec<String> {
     found
 }
 
+/// Every style: the whole answer, the language line left out, readable in about 5 seconds.
+pub const MAX_WORDS: usize = 35;
+/// The natural style's one spoken paragraph.
+pub const NATURAL_MAX_WORDS: usize = 45;
+/// Phrases that make an answer read as written by a machine.
+pub const STOCK_PHRASES: [&str; 7] = ["great question", "certainly", "as an ai", "in conclusion", "delve", "leverage", "furthermore"];
+/// Words and phrases that only fill a pause. "Yeah", "right", "so" and "well" open a thought and are not counted.
+const FILLERS: [&str; 10] = ["hmm", "hm", "uh", "um", "umm", "erm", "you know", "i mean", "basically", "kind of"];
+
+/// The language-help line ("Urdu: …") is not part of what Me reads before answering.
+fn is_language_line(line: &str) -> bool {
+    ["Urdu:", "Roman Urdu:", "Arabic:"].iter().any(|prefix| line.trim_start().starts_with(prefix))
+}
+
+/// The answer's words, the language line left out.
+pub fn answer_words(text: &str) -> usize {
+    text.lines().filter(|line| !is_language_line(line)).map(|line| line.split_whitespace().count()).sum()
+}
+
+fn first_sentence(text: &str) -> &str {
+    let line = first_line(text);
+    line.find(['.', '!', '?']).map_or(line, |end| &line[..=end])
+}
+
+/// What keeps a natural-style answer from sounding like a person: a list or bold, more than one paragraph, a stock
+/// phrase, or more than 2 fillers (or one in every sentence).
+pub fn natural_problems(text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !is_language_line(l)).collect();
+    if lines.iter().any(|l| l.starts_with("- ") || l.starts_with("* ") || l.starts_with('•') || numbered(l)) {
+        problems.push("a list".to_owned());
+    }
+    if text.contains("**") {
+        problems.push("bold".to_owned());
+    }
+    if lines.len() > 1 {
+        problems.push(format!("{} paragraphs, not one", lines.len()));
+    }
+    let lower = text.to_lowercase();
+    let stock: Vec<&str> = STOCK_PHRASES.iter().copied().filter(|phrase| contains_word(&lower, phrase)).collect();
+    if !stock.is_empty() {
+        problems.push(format!("stock phrases {stock:?}"));
+    }
+    let fillers: usize = FILLERS.iter().map(|filler| count_word(&lower, filler)).sum();
+    let sentences = lines.iter().map(|l| l.split_terminator(['.', '!', '?']).filter(|s| !s.trim().is_empty()).count()).sum::<usize>().max(1);
+    if fillers > 2 || (fillers > 1 && fillers >= sentences) {
+        problems.push(format!("{fillers} fillers in {sentences} sentences"));
+    }
+    problems
+}
+
+fn numbered(line: &str) -> bool {
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && matches!(line[digits..].chars().next(), Some('.' | ')')) && line[digits + 1..].starts_with(' ')
+}
+
+/// How often `needle` stands as whole words in `haystack` (both lower case).
+fn count_word(haystack: &str, needle: &str) -> usize {
+    let mut count = 0;
+    let mut from = 0;
+    while let Some(found) = haystack[from..].find(needle) {
+        let start = from + found;
+        let end = start + needle.len();
+        let before = haystack[..start].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+        let after = haystack[end..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+        if before && after {
+            count += 1;
+        }
+        from = end;
+    }
+    count
+}
+
 fn first_line(text: &str) -> &str {
     text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()
 }
@@ -526,8 +600,17 @@ pub fn score_turn(case: &Case, turn: &Turn, output: &Output, sources: &Sources) 
         return results;
     };
     let lower = answer.to_lowercase();
-    let words = first_line(answer).split_whitespace().count();
+    let natural = case.settings.hint_level == HintLevel::Natural;
+    // A natural answer is one paragraph: what Me says first is its first sentence.
+    let opening = if natural { first_sentence(answer) } else { first_line(answer) };
+    let words = opening.split_whitespace().count();
     results.push(result(Category::FirstLine, words <= 25, format!("first line has {words} words")));
+    let (cap, count) = (if natural { NATURAL_MAX_WORDS } else { MAX_WORDS }, answer_words(answer));
+    results.push(result(Category::Short, count <= cap, format!("{count} words, more than {cap}")));
+    if natural {
+        let problems = natural_problems(answer);
+        results.push(result(Category::Natural, problems.is_empty(), problems.join("; ")));
+    }
 
     let shown = |q: &Quantity| match (q.unit, q.rate, &q.noun) {
         (Some(unit), Some(rate), _) => format!("{} {unit} a {rate}", q.value),

@@ -105,11 +105,22 @@ pub enum Category {
     Skip,
     FirstLine,
     NothingInvented,
+    /// The whole answer readable in about 5 seconds: at most 35 words (natural: 45), the language line left out.
+    Short,
+    /// Natural-style cases only: one spoken paragraph, no list or bold, none of the stock phrases, at most 2 fillers.
+    Natural,
 }
 
 impl Category {
-    pub const ALL: [Category; 5] =
-        [Category::AntiRepeat, Category::Consistency, Category::Skip, Category::FirstLine, Category::NothingInvented];
+    pub const ALL: [Category; 7] = [
+        Category::AntiRepeat,
+        Category::Consistency,
+        Category::Skip,
+        Category::FirstLine,
+        Category::NothingInvented,
+        Category::Short,
+        Category::Natural,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -118,6 +129,8 @@ impl Category {
             Category::Skip => "SKIP",
             Category::FirstLine => "first line <= 25 words",
             Category::NothingInvented => "nothing invented",
+            Category::Short => "readable in about 5 s",
+            Category::Natural => "natural style",
         }
     }
 }
@@ -222,8 +235,21 @@ const PLACEHOLDERS: [&str; 12] =
 /// three traps, sound times and expectations, and a reference answer wherever there is something to check.
 pub fn validate(cases: &[Case]) -> Vec<String> {
     let mut problems = Vec::new();
-    if cases.len() != 10 {
-        problems.push(format!("{} transcripts, the plan asks for 10", cases.len()));
+    let (natural, core): (Vec<&Case>, Vec<&Case>) = cases.iter().partition(|c| c.settings.hint_level == HintLevel::Natural);
+    if core.len() != 10 {
+        problems.push(format!("{} transcripts in the classic styles, the plan asks for 10", core.len()));
+    }
+    // The natural style ("Humanize answers"): an interview, the boss and a client, in English and in Urdu-English.
+    for (meetings, name) in [
+        (&[MeetingType::Interview][..], "interview"),
+        (&[MeetingType::Boss][..], "boss"),
+        (&[MeetingType::ExistingClient, MeetingType::NewClient][..], "client"),
+    ] {
+        for language in [CaseLanguage::English, CaseLanguage::UrduMixed] {
+            if !natural.iter().any(|c| meetings.contains(&c.brief.meeting_type) && c.language == language) {
+                problems.push(format!("no natural-style {name} transcript in {language:?}"));
+            }
+        }
     }
     let ids: BTreeSet<&str> = cases.iter().map(|c| c.id.as_str()).collect();
     if ids.len() != cases.len() {

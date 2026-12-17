@@ -13,7 +13,7 @@ use App\Models\AssistTurn;
  */
 class LiveHandler
 {
-    public const TYPES = ['context_update', 'turn_final', 'turn_partial', 'help_now', 'regenerate', 'shorter', 'formal', 'translate', 'cancel', 'practice_next'];
+    public const TYPES = ['context_update', 'turn_final', 'turn_partial', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'cancel', 'practice_next'];
 
     public function __construct(
         private readonly LiveContext $context,
@@ -32,7 +32,7 @@ class LiveHandler
             'turn_final' => $this->turnFinal($session, $message, $stream),
             'turn_partial' => $this->turnPartial($session, $message, $stream),
             'help_now' => $this->engine->helpNow($session, self::turnId($message), $stream),
-            'regenerate', 'shorter', 'formal' => $this->engine->rewrite($session, (string) $message['type'], self::turnId($message, 'suggestion_id'), null, $stream),
+            'regenerate', 'shorter', 'formal', 'detailed', 'humanize' => $this->engine->rewrite($session, (string) $message['type'], self::turnId($message, 'suggestion_id'), null, $stream),
             'translate' => $this->translate($session, $message, $stream),
             'practice_next' => $this->practice->next($session, $stream),
             'cancel' => $this->engine->cancel($session, self::turnId($message, 'suggestion_id'), $stream),
@@ -56,6 +56,10 @@ class LiveHandler
             }
             if (array_key_exists('mode', $settings)) {
                 $this->modes->evaluate($session, $stream, 'settings');
+            }
+            if (array_key_exists('thinking', $settings) || array_key_exists('mode', $settings)) {
+                // The level in use and each level's expected wait (the relay's `thinking`); from the next suggestion on.
+                $stream->send('thinking', $this->engine->thinking($session));
             }
         }
     }

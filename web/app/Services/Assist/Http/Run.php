@@ -26,6 +26,9 @@ final class Run
 
     public bool $fallbackUsed = false;
 
+    /** The card's thinking level when this answer was asked for: its attempts, fallback and timing keep it. */
+    public string $thinking = 'less';
+
     public float $requestedAt;
 
     public ?float $firstTokenAt = null;

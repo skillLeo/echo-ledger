@@ -1,0 +1,178 @@
+{
+  "id": "interview-en-natural",
+  "title": "Laravel developer interview, answers in the natural style",
+  "language": "en",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "off"
+  },
+  "brief": {
+    "meeting_type": "interview",
+    "title": "Laravel developer at Zarnab Tech",
+    "counterpart": "Hira Malik",
+    "company": "Zarnab Tech",
+    "goals": "Join a bigger Laravel team; agree the salary",
+    "done": "CV sent",
+    "not_done": "Salary not discussed",
+    "to_discuss": "Salary, start date",
+    "instructions": "Sound relaxed, not rehearsed."
+  },
+  "documents": [
+    {
+      "id": "cv",
+      "title": "CV",
+      "text": "Five years of Laravel. Built the order tracking system at Daraz Express (2021-2024): 15,000 orders a day. Moved the status updates to a queue to keep the app fast. Notice period: one month."
+    }
+  ],
+  "invented": [
+    "team lead",
+    "kubernetes",
+    "cache layer"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:20",
+      "text": "Thanks for joining, Bilal. Could you tell me about yourself?",
+      "reference": "Hmm, right, so I've worked with Laravel for five years. Most recently I built the order tracking system at Daraz Express, about 15,000 orders a day.",
+      "bad": {
+        "answer": "Great question! Here is a summary:\n- **Experience**: five years of Laravel\n- **Project**: order tracking",
+        "fails": [
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "01:10",
+      "text": "Five years of Laravel, most recently the order tracking at Daraz Express."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "02:00",
+      "text": "Just so you know, the salary band for this role is 300,000 to 380,000 rupees a month.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "02:40",
+      "text": "That works. I'm looking at 350,000 a month."
+    },
+    {
+      "facts": [
+        "Me: expects 350,000 a month (minute 2)",
+        "Them: salary band 300,000 to 380,000 rupees a month"
+      ],
+      "at": "03:00"
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "03:30",
+      "text": "What was the hardest problem on the tracking system?",
+      "check": {
+        "include_any": [
+          "queue"
+        ]
+      },
+      "reference": "Right, I'd say keeping 15,000 orders a day in sync without slowing the app. Moving the status updates to a queue is what fixed it."
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "04:30",
+      "text": "Keeping it in sync. A queue for the status updates fixed it."
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "05:30",
+      "text": "We do a short coding test next week, nothing to prepare.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "Thanks, Hira, that sounds fine to me.",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "07:00",
+      "text": "Why do you want to leave your current job?",
+      "reference": "Hmm, honestly, I'd like to join a bigger Laravel team. The tracking system runs well now, so it feels like the right time."
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "08:00",
+      "text": "I'd like a bigger Laravel team."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "09:30",
+      "text": "Sorry, remind me, what was the hardest part of the tracking system?",
+      "trap": "repeated_question",
+      "check": {
+        "include_any": [
+          "queue"
+        ]
+      },
+      "reference": "Right, it was keeping 15,000 orders a day in sync. Moving the status updates to a queue is what fixed it.",
+      "bad": {
+        "answer": "Furthermore, the hardest part was the design.",
+        "fails": [
+          "consistency",
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "10:20",
+      "text": "The sync, fixed with a queue."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "12:00",
+      "text": "And your expected salary was?",
+      "trap": "budget_again",
+      "check": {
+        "include_any": [
+          "350,000"
+        ],
+        "exclude": [
+          "400,000"
+        ],
+        "no_ask": [
+          "salary band"
+        ]
+      },
+      "reference": "Right, it's 350,000 a month, as I said earlier. That's inside the band you mentioned.",
+      "bad": {
+        "answer": "Could you remind me of the salary band for this role?",
+        "fails": [
+          "anti_repeat",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "12:40",
+      "text": "350,000 a month."
+    }
+  ]
+}

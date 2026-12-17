@@ -17,6 +17,8 @@ pub enum Trigger {
     Regenerate,
     Shorter,
     Formal,
+    Detailed,
+    Humanize,
     Translate,
     /// The balanced mode's second model.
     Upgrade,
@@ -31,6 +33,8 @@ impl Trigger {
             Trigger::Regenerate => "regenerate",
             Trigger::Shorter => "shorter",
             Trigger::Formal => "formal",
+            Trigger::Detailed => "detailed",
+            Trigger::Humanize => "humanize",
             Trigger::Translate => "translate",
             Trigger::Upgrade => "upgrade",
         }

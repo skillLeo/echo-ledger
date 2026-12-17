@@ -44,22 +44,26 @@ return [
             'price' => ['input' => 0.10, 'cache_write' => 0.125, 'cache_read' => 0.01, 'output' => 0.50],
             'long_context' => ['above_tokens' => 100000, 'input' => 0.50, 'cache_write' => 0.625, 'cache_read' => 0.05, 'output' => 2.50],
             'options' => ['effort' => 'low', 'thinking' => 'disabled'],
+            'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
         ],
         // Held until complete: a safety refusal can come after words have streamed, and a refusal is never shown.
         'claude-sonnet-5-5' => [
             'provider' => 'anthropic', 'hold_until_complete' => true, 'first_token_timeout_ms' => 4000,
             'price' => ['input' => 2.00, 'cache_write' => 2.50, 'cache_read' => 0.10, 'output' => 10.00],
             'options' => ['effort' => 'low', 'thinking' => 'between_tools'],
+            'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
         ],
         'claude-opus-5-5' => [
             'provider' => 'anthropic', 'hold_until_complete' => true, 'first_token_timeout_ms' => 6000,
             'price' => ['input' => 4.00, 'cache_write' => 5.00, 'cache_read' => 0.20, 'output' => 20.00],
             'options' => ['effort' => 'low'],
+            'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
         ],
         'openai/gpt-oss-120b' => [
             'provider' => 'groq', 'first_token_timeout_ms' => 2000,
             'price' => ['input' => 0.15, 'cache_write' => 0.15, 'cache_read' => 0.15, 'output' => 0.60],
             'options' => ['reasoning_effort' => 'low'],
+            'thinking' => ['medium' => ['reasoning_effort' => 'medium'], 'more' => ['reasoning_effort' => 'high']],
         ],
         'gpt-6-luna' => [
             'provider' => 'openai', 'enabled' => false, 'first_token_timeout_ms' => 2500,
@@ -69,7 +73,18 @@ return [
             'provider' => 'gemini', 'enabled' => false, 'first_token_timeout_ms' => 2500,
             'price' => ['input' => 1.50, 'cache_write' => 1.50, 'cache_read' => 0.15, 'output' => 7.50],
             'options' => ['thinking_budget' => 0],
+            'thinking' => ['medium' => ['thinking_budget' => 512], 'more' => ['thinking_budget' => 2048]],
         ],
+    ],
+
+    // The card's thinking levels (Less, Medium, More; services/assist-relay/config/relay.toml [thinking]): each model's
+    // `thinking` above is what changes at Medium and More, on top of its `options`. The expected wait for the first
+    // words before the relay has measured it; HTTP mode always tells these.
+    'thinking' => [
+        'first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000], 'min_samples' => 5, 'window' => 50,
+        // As relay.toml's [thinking] room: thinking first means a later first word and more output (a reasoning
+        // model's thinking is output), added to each model's first-token timeout and the mode's output tokens.
+        'room' => ['medium' => ['first_token_ms' => 4000, 'output_tokens' => 1024], 'more' => ['first_token_ms' => 12000, 'output_tokens' => 4096]],
     ],
 
     // HTTP mode (since 1.9.0-q, docs/API_ASSIST.md): the relay's role inside Laravel, one POST per app message.
@@ -112,7 +127,7 @@ return [
 
     // The usage kinds the relay reports (1.9.0-h): a suggestion's (`suggestion`, or the relay's own kind of it) and its
     // background calls. `report` is the server's own: the post-call report (L7).
-    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'translate', 'upgrade', 'practice_question', 'facts', 'summary', 'report', 'ask'],
+    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'upgrade', 'practice_question', 'facts', 'summary', 'report', 'ask'],
 
     // The post-call report (L7): the model that writes its words (from the catalog above, for its price), how much of the
     // transcript it reads, and the coaching numbers' settings.

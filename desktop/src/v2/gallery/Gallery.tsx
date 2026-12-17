@@ -56,7 +56,7 @@ export function Gallery({ screen, lang, state = "ready" }: Pick<GalleryParams, "
           <div className="g-assist">
             <h1 className="el-visually-hidden">Live Assist</h1>
             <AssistCard state={FIXTURE_SESSION.reduce(cardReducer, EMPTY_CARD)} hint="outline" muted={false}
-              actions={{ onSend: noop, onMode: noop, onHint: noop, onMute: noop, onHide: noop, onCopyConsent: noop, onStartOffer: noop, onDismissOffer: noop, onEndAndStart: noop, onKeepRunning: noop }} />
+              actions={{ onSend: noop, onMode: noop, onHint: noop, onThinking: noop, onMute: noop, onHide: noop, onCopyConsent: noop, onStartOffer: noop, onDismissOffer: noop, onEndAndStart: noop, onKeepRunning: noop }} />
           </div>
         )}
       </main>

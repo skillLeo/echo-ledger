@@ -599,6 +599,8 @@ export interface Settings {
   pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
+  assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
+  assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   captionOffset: PillPosition | null; // the same for the captions
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
@@ -947,7 +949,9 @@ export interface MicUser {
 
 /** Live Assist (docs/API_ASSIST.md 1.9.0-g): the core's side of the card's commands (desktop/src/v2/assist/adapter.ts). */
 export type AssistMeetingType = "interview" | "boss" | "existing_client" | "new_client" | "general";
-export type AssistHintLevel = "keywords" | "outline" | "full";
+export type AssistHintLevel = "keywords" | "outline" | "full" | "natural";
+export type AssistThinking = "less" | "medium" | "more";
+export type AssistThinkingInfo = { level: AssistThinking; model: string; first_words_ms: { less: number; medium: number; more: number; measured: boolean } };
 export type AssistMode = "fast" | "balanced" | "deep" | "max";
 export type AssistLanguageHelp = "off" | "urdu" | "roman_urdu" | "arabic";
 export type AssistPrepStatus = "draft" | "scheduled" | "armed" | "done" | "cancelled";
@@ -983,17 +987,19 @@ export interface AssistStarted {
   seconds_left: number | null;
   practice: boolean;
 }
-export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "translate" | "cancel";
+export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;
+  thinking?: AssistThinking;
   paused?: boolean;
   muted_seconds?: number;
 }
 /** `assist:message`: the relay's messages as it sends them (without `seq`) and the core's `turn`, `budget` and `ended`. */
 export type AssistMessage =
-  | { type: "ready"; session_id: string; mode: AssistMode | "captions_only"; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: AssistMeetingType }
-  | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "translate" | "upgrade" | "other"; speculative: boolean; replaces: string | null; mode: string; model: string; draft: boolean }
+  | { type: "ready"; session_id: string; mode: AssistMode | "captions_only"; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: AssistMeetingType; hint_level?: AssistHintLevel; thinking?: AssistThinkingInfo | null }
+  | ({ type: "thinking" } & AssistThinkingInfo)
+  | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade" | "other"; speculative: boolean; replaces: string | null; mode: string; model: string; draft: boolean }
   | { type: "token"; suggestion_id: string; text: string }
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" | "other" }
   | { type: "skip"; suggestion_id: string; turn_id?: string | null }
@@ -1008,6 +1014,7 @@ export type AssistMessage =
 export interface AssistSnapshot {
   messages: AssistMessage[];
   hint_level: AssistHintLevel;
+  thinking?: AssistThinking;
   paused: boolean;
   muted_until: string | null;
   meeting_type: AssistMeetingType | null;

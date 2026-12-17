@@ -1,4 +1,17 @@
-# Live Assist contract — revision 1.9.0-r (frozen 2026-11-17 for the sprint; 1.9.0-r 2026-12-16)
+# Live Assist contract — revision 1.9.0-s (frozen 2026-11-17 for the sprint; 1.9.0-s 2026-12-17)
+
+1.9.0-s: answer controls on the card. Hint level `natural` ("Humanize answers": one short spoken paragraph); the
+messages `detailed` and `humanize` rewrite the card like `shorter` (actions `detailed`, `humanized`);
+`settings.thinking` (`less` | `medium` | `more`, default `less`) sets how long the model thinks, from the next answer;
+`ready.thinking` and the `thinking` message tell the level, the model and each level's expected time to the first words
+(`first_words_ms`, the relay's median once measured). Every style is short: at most 35 words, the first line at most 20.
+The apps keep the last style and thinking level and send them at the next call (a prep's own style wins). Pack 1.1.0.
+Compatibility: an app sends `natural`, `thinking`, `detailed` and `humanize` only once `ready.thinking` shows the relay
+takes them (before, `natural` goes as `full`); the relay reads each setting on its own and leaves out a value it doesn't
+know, so the rest of a `context_update` applies. Rewrites go one at a time, at least 1.5 s apart, else `rate_limited`
+with `retry`. Medium and More get more time to the first token and more output tokens (`[thinking] room`), and a
+first-token timeout counts in the median at its timeout. `GET /api/internal/assist/providers` lists `usage_kinds`; until
+a server lists `detailed` and `humanize`, the relay reports them as `regenerate`, so any deploy order bills them.
 
 1.9.0-r: Free has live Live Assist too: one 15-minute session a month in `fast`, $0.25 of AI budget. A live start that
 asks for `balanced` (also the default) runs the plan's best mode below it, so on Free it runs `fast`. The `plan` block
@@ -104,7 +117,7 @@ Errors added by Live Assist:
    "scheduled_at": "2026-12-01T10:00:00Z", "status": "draft"}
   ```
   `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general`; `hint_level`: `keywords` |
-  `outline` | `full` (interview defaults to `outline`); `mode`: `fast` | `balanced` | `deep` | `max` (refused per
+  `outline` | `full` | `natural` (interview defaults to `outline`); `mode`: `fast` | `balanced` | `deep` | `max` (refused per
   plan at start, not at save); `language_help`: `off` | `urdu` | `roman_urdu` | `arabic`; `status`: `draft` |
   `scheduled` | `armed` | `done` | `cancelled`. Text fields at most 4,000 characters each. Soft deleted. A prep created without `mode`, `hint_level` or
   `language_help` takes the person's Live Assist settings for that meeting type (Live Assist → Settings).
@@ -185,7 +198,7 @@ Errors added by Live Assist:
   budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
   session with nothing said.
 - `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action` `{"action": "shown" | "used" | "dismissed" |
-  "regenerated" | "shorter" | "formal" | "translated"}` → `204`.
+  "regenerated" | "shorter" | "formal" | "detailed" | "humanized" | "translated"}` → `204`.
 
 ### Internal (relay → server)
 Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + body` in `X-Assist-Signature`, with
@@ -210,7 +223,8 @@ wrong `aud`, an expired token, or a token whose `sid` does not match the socket'
 set headers). Every message is a JSON object with `type` and a per-direction `seq`.
 
 Client → relay: `context_update` (brief, documents, memory deltas) · `turn_partial` · `turn_final` (channel `me` or
-`other`, text, language, `silence_ms`) · `help_now` · `regenerate` · `shorter` · `formal` · `translate` · `cancel`.
+`other`, text, language, `silence_ms`) · `help_now` · `regenerate` · `shorter` · `formal` · `detailed` · `humanize` ·
+`translate` · `cancel`.
 
 Relay → client: `suggestion_start` (`suggestion_id`, `mode`, `model`, `draft`) · `token` (`suggestion_id`, `text`) ·
 `suggestion_end` (`suggestion_id`, latency stages, usage) · `skip` (no reply needed) · `mode_changed` (budget
@@ -298,7 +312,7 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   gets no message and may start up to 5 s later.
 - `context_update` replaces: a field that is present replaces what the relay had, an empty value clears it. Fields:
   `brief`, `documents`, `memory`, `facts`, `summary`, `settings` (`mode`, `hint_level`, `language_help`,
-  `assist`: `on` | `paused`). Limits: 20 documents, 400,000 characters each, about 60,000 tokens in all, 200 facts.
+  `assist`: `on` | `paused`, `thinking`: `less` | `medium` | `more`). Limits: 20 documents, 400,000 characters each, about 60,000 tokens in all, 200 facts.
 - Upgrades arrive as one `token` with the whole text; `replaces` may name a draft that already ended `done`. A
   speculative answer whose final changed ends `superseded` (still streaming; the new start has `replaces: null`) or is
   named by the new start's `replaces` (already finished).

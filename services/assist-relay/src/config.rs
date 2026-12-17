@@ -12,7 +12,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::domain::{Mode, ProviderKind};
+use crate::domain::{Mode, ProviderKind, Thinking};
+use crate::protocol::SuggestionKind;
 
 /// The settings file built into the binary; `RELAY_CONFIG` replaces it with another file of the same shape.
 pub const DEFAULT_CONFIG: &str = include_str!("../config/relay.toml");
@@ -45,7 +46,75 @@ pub struct RelayConfig {
     pub practice: PracticeConfig,
     #[serde(default)]
     pub background: BackgroundConfig,
+    #[serde(default)]
+    pub thinking: ThinkingConfig,
     pub models: BTreeMap<String, ModelSpec>,
+    /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
+    /// only the kinds before it. Never in the file.
+    #[serde(skip)]
+    pub usage_kinds: Option<Vec<String>>,
+}
+
+/// The card's thinking levels: how the expected wait for the first words is told before it is measured.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThinkingConfig {
+    /// The estimate per level until the relay has measured enough answers of a model at that level.
+    pub first_words_ms: FirstWordsEstimate,
+    /// Answers of one model at one level the median needs before it replaces the estimate.
+    pub min_samples: usize,
+    /// The latest answers the median is taken over.
+    pub window: usize,
+    /// What a model may take more at Medium and More: thinking first means a later first word and more output (a
+    /// reasoning model's thinking counts as output). Added to the model's first-token timeout and the mode's output.
+    #[serde(default = "default_room")]
+    pub room: BTreeMap<Thinking, Room>,
+}
+
+/// The extra time to the first token and extra output tokens a thinking level gets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Room {
+    pub first_token_ms: u64,
+    pub output_tokens: u32,
+}
+
+fn default_room() -> BTreeMap<Thinking, Room> {
+    BTreeMap::from([
+        (Thinking::Medium, Room { first_token_ms: 4000, output_tokens: 1024 }),
+        (Thinking::More, Room { first_token_ms: 12000, output_tokens: 4096 }),
+    ])
+}
+
+impl ThinkingConfig {
+    /// The level's extra room; none at Less.
+    pub fn room(&self, level: Thinking) -> Room {
+        self.room.get(&level).copied().unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirstWordsEstimate {
+    pub less: u64,
+    pub medium: u64,
+    pub more: u64,
+}
+
+impl FirstWordsEstimate {
+    pub fn get(&self, level: Thinking) -> u64 {
+        match level {
+            Thinking::Less => self.less,
+            Thinking::Medium => self.medium,
+            Thinking::More => self.more,
+        }
+    }
+}
+
+impl Default for ThinkingConfig {
+    fn default() -> Self {
+        ThinkingConfig { first_words_ms: FirstWordsEstimate { less: 800, medium: 1500, more: 3000 }, min_samples: 5, window: 50, room: default_room() }
+    }
 }
 
 /// Practice sessions: the relay asks the questions.
@@ -259,9 +328,13 @@ pub struct ModelSpec {
     pub price: Price,
     #[serde(default)]
     pub long_context: Option<LongContextPrice>,
-    /// Provider request options, passed on unchanged (effort, thinking).
+    /// Provider request options, passed on unchanged (effort, thinking): the card's thinking level Less.
     #[serde(default)]
     pub options: toml::Table,
+    /// The options that change at the thinking levels Medium and More, on top of `options`. A level a model has no
+    /// entry for runs with `options` as they are.
+    #[serde(default)]
+    pub thinking: BTreeMap<Thinking, toml::Table>,
     #[serde(default)]
     pub mock: MockLatency,
     /// Show none of the answer until it is complete, so that a refusal at the end of the stream is never shown (models
@@ -287,6 +360,9 @@ pub struct Catalog {
     pub models: Option<BTreeMap<String, ModelSpec>>,
     #[serde(default)]
     pub modes: Option<ModesConfig>,
+    /// The usage kinds the server takes (since 1.9.0-s).
+    #[serde(default)]
+    pub usage_kinds: Option<Vec<String>>,
 }
 
 /// A name from the server, shortened and limited to plain characters before it goes in a log line.
@@ -319,6 +395,15 @@ where
 }
 
 impl ModelSpec {
+    /// The request options at a thinking level: `options`, with that level's own entries on top.
+    pub fn options_for(&self, level: Thinking) -> toml::Table {
+        let mut options = self.options.clone();
+        if let Some(extra) = self.thinking.get(&level) {
+            options.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        options
+    }
+
     /// The price card for a request of `prompt_tokens` input tokens.
     pub fn price_for(&self, prompt_tokens: u32) -> Price {
         match self.long_context {
@@ -363,6 +448,14 @@ impl RelayConfig {
         self.models.get(id)
     }
 
+    /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,
+    /// `humanize`) a server that hasn't said it takes them would refuse, so it is still billed whatever the deploy order.
+    pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
+        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize);
+        let taken = self.usage_kinds.as_ref().is_some_and(|kinds| kinds.iter().any(|k| k == kind.as_str()));
+        if new && !taken { SuggestionKind::Regenerate } else { kind }
+    }
+
     /// These settings with the server's models and mode map in place, checked like the file.
     pub fn with_catalog(&self, catalog: Catalog) -> Result<RelayConfig, ConfigError> {
         let mut next = self.clone();
@@ -372,6 +465,7 @@ impl RelayConfig {
         if let Some(modes) = catalog.modes {
             next.modes = modes;
         }
+        next.usage_kinds = catalog.usage_kinds;
         next.validate()?;
         Ok(next)
     }

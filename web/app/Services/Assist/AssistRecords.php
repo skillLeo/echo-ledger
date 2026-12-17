@@ -19,7 +19,7 @@ final class AssistRecords
 
     public const MODES = ['fast' => 'Fast', 'balanced' => 'Balanced', 'deep' => 'Deep', 'max' => 'Max'];
 
-    public const HINT_LEVELS = ['keywords' => 'Keywords', 'outline' => 'Outline', 'full' => 'Full answer'];
+    public const HINT_LEVELS = ['keywords' => 'Keywords', 'outline' => 'Outline', 'full' => 'Full answer', 'natural' => 'Humanize answers'];
 
     public const LANGUAGE_HELP = ['off' => 'Off', 'urdu' => 'Urdu', 'roman_urdu' => 'Roman Urdu', 'arabic' => 'Arabic'];
 

@@ -55,6 +55,8 @@ pub enum Purpose {
     Regenerate,
     Shorter,
     Formal,
+    Detailed,
+    Humanize,
     Translate,
     Warm,
     /// The relay's own calls: a practice question, new facts, the running summary.
@@ -71,6 +73,8 @@ impl fmt::Debug for Purpose {
             Purpose::Regenerate => "Regenerate",
             Purpose::Shorter => "Shorter",
             Purpose::Formal => "Formal",
+            Purpose::Detailed => "Detailed",
+            Purpose::Humanize => "Humanize",
             Purpose::Translate => "Translate",
             Purpose::Warm => "Warm",
             Purpose::PracticeQuestion => "PracticeQuestion",

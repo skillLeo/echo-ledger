@@ -11,6 +11,7 @@ pub mod context;
 pub mod domain;
 pub mod eval;
 pub mod internal;
+pub mod latency;
 pub mod logging;
 pub mod pack;
 pub mod protocol;
@@ -62,6 +63,7 @@ pub fn app_state(parts: Parts) -> AppState {
         telemetry: parts.telemetry.clone(),
         reports: parts.reports,
         verifier: verifier.clone(),
+        latency: Arc::default(),
     };
     AppState {
         registry: Registry::new(deps),
