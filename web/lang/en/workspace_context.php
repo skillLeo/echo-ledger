@@ -9,4 +9,7 @@ declare(strict_types=1);
 return [
     // The pending invitations' column: when the invitation was sent.
     'col_sent' => 'Sent',
+    // The roles guide's first column ("May … record, upload, import") and the mark under the reader's own role.
+    'roles_may' => 'May',
+    'roles_you' => 'you',
 ];

@@ -13,7 +13,7 @@
                     @foreach ($results as $r)
                         <li>
                             <button type="button" wire:click="open(@js($r['id']))" style="text-align:left;width:100%" @if (($open['id'] ?? null) === $r['id']) aria-current="true" @endif>
-                                <strong>{{ $r['title'] }}</strong>
+                                <strong>{{ \App\Services\Help\Guides::heading($r) }}</strong>
                                 @if ($q !== '')<span style="display:block;font-size:.875rem;opacity:.75">{{ $r['excerpt'] }}</span>@endif
                             </button>
                         </li>
@@ -23,8 +23,9 @@
         </x-filament::section>
 
         @if ($open)
-            <x-filament::section :heading="$open['title']" id="guide-{{ $open['id'] }}">
-                <div class="fi-prose" style="max-width:72ch">{!! $html !!}</div>
+            <x-filament::section :heading="\App\Services\Help\Guides::heading($open)" id="guide-{{ $open['id'] }}">
+                @if (app()->getLocale() !== 'en')<p style="margin:0 0 .75rem;opacity:.7" lang="{{ app()->getLocale() }}">{{ __('The guide is in English for now.') }}</p>@endif
+                <div class="fi-prose" style="max-width:72ch" lang="en" dir="ltr">{!! $html !!}</div>
             </x-filament::section>
         @endif
 
