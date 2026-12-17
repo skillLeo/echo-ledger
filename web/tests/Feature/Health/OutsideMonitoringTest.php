@@ -149,6 +149,11 @@ describe('error alerts', function () {
             ->toBe("Couldn't save the project '…' for \"…\" or “…”");
     });
 
+    it('takes out a quoted name with an apostrophe in it', function () {
+        expect(ErrorAlerts::clean("Could not save 'Ali Khan's project' today, and can't retry"))
+            ->toBe("Could not save '…' today, and can't retry");
+    });
+
     it('takes out a quoted value that runs over several lines', function () {
         expect(ErrorAlerts::clean("Could not save note 'Call Ali Khan\nabout the merger\r\non Monday' for \"Sara\nBano\""))
             ->toBe("Could not save note '…' for \"…\"");
