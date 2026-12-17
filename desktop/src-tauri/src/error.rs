@@ -4,6 +4,10 @@
 pub enum AppError {
     #[error("{0}")]
     Message(String),
+    /// A refusal the window acts on (`session_active`'s "End it and start this one"): shown as its `text`, sent to the
+    /// window as an object with its `code`, its `message` and every field of `detail`.
+    #[error("{}", .detail["text"].as_str().unwrap_or_default())]
+    Coded { code: String, detail: serde_json::Value },
     #[error("This computer is not signed in to an EchoLedger server yet.")]
     NotPaired,
     #[error("Network error: {0}")]
@@ -172,10 +176,16 @@ impl AppError {
         Self::Message(text.into())
     }
 
+    /// [`AppError::Coded`]: `detail` is an object whose `text` is what it says.
+    pub fn coded(code: &str, detail: serde_json::Value) -> Self {
+        Self::Coded { code: code.into(), detail }
+    }
+
     /// The server's machine-readable error code (`session_not_found`, `budget_exceeded`, ...), when it sent one.
     pub fn code(&self) -> Option<&str> {
         match self {
             Self::Server { code, .. } => code.as_deref(),
+            Self::Coded { code, .. } => Some(code),
             _ => None,
         }
     }
@@ -294,6 +304,12 @@ fn tls_failure(e: &(dyn std::error::Error + 'static)) -> Option<String> {
 
 impl serde::Serialize for AppError {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let Self::Coded { code, detail } = self {
+            let mut object = detail.as_object().cloned().unwrap_or_default();
+            object.insert("code".into(), code.as_str().into());
+            object.insert("message".into(), self.to_string().into());
+            return serde::Serialize::serialize(&object, serializer);
+        }
         serializer.serialize_str(&self.to_string())
     }
 }
