@@ -31,7 +31,9 @@ data class PlanState(
     val transcriptionKey: com.echoledger.mobile.data.TranscriptionKeyDto? = null,
     val upgrade: com.echoledger.mobile.data.UpgradeRequestDto? = null,
     /** Since 2.0.0-ap (`plan.next`): the plan approved to start when this one ends, or null. */
-    val next: com.echoledger.mobile.data.PlanNextDto? = null
+    val next: com.echoledger.mobile.data.PlanNextDto? = null,
+    /** Since 2.2 (`plan.trial`): the free Pro trial's days left while it runs, else null. */
+    val trialDaysLeft: Int? = null
 ) {
     /** Every feature in the server's order (since v1.6.2, "All features"): included ones and locked ones alike. */
     val allFeatures: List<Pair<String, com.echoledger.mobile.data.FeatureDto>> get() = features.entries.map { it.key to it.value }
@@ -127,7 +129,8 @@ data class PlanState(
         const val NO_LIVE_TRANSLATE = "Live Translate is not in your plan."
         const val NO_AI_NOTES = "AI notes, memory and Ask are not in your plan."
 
-        fun from(plan: PlanDto?, workspace: ConfigWorkspaceDto?): PlanState = PlanState(
+        /** [keep]: the plan known so far; what only the entitlements answer says (the trial's days) stays until it comes again. */
+        fun from(plan: PlanDto?, workspace: ConfigWorkspaceDto?, keep: PlanState? = null): PlanState = PlanState(
             name = plan?.name,
             liveTranslate = plan?.features?.liveTranslate ?: true,
             aiNotes = plan?.features?.aiNotes ?: true,
@@ -135,7 +138,8 @@ data class PlanState(
             workspaceId = workspace?.id,
             role = workspace?.role,
             monthlyMinutes = plan?.limits?.monthlyMinutes,
-            usedMinutes = plan?.used?.minutes
+            usedMinutes = plan?.used?.minutes,
+            trialDaysLeft = keep?.trialDaysLeft
         )
 
         /**
@@ -163,6 +167,7 @@ data class PlanState(
                 badge = e.plan.badge.ifBlank { null },
                 color = e.plan.color,
                 expiresAt = e.plan.expiresAt,
+                trialDaysLeft = e.plan.trial?.daysLeft?.coerceAtLeast(0),
                 liveTranslate = on("live_translate", base.liveTranslate),
                 aiNotes = on("ai_notes", base.aiNotes),
                 monthlyMinutes = e.limits["monthly_minutes"]?.limit ?: base.monthlyMinutes,

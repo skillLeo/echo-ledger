@@ -16,8 +16,8 @@ sealed interface HomeStatus {
     data object VoiceOnly : HomeStatus
 }
 
-/** One item of the Get started checklist (IA 1.1). */
-enum class ChecklistItem { Capture, Permissions, FirstRecording, Language }
+/** One item of the Get started checklist (IA 1.1); [Coach] and [Sample] only on a first day (PR-H06). */
+enum class ChecklistItem { Coach, Capture, Permissions, FirstRecording, Language, Sample }
 
 /** What needs the person (IA 1.3), each from data the phone already has. */
 sealed interface NeedsAction {
@@ -57,7 +57,9 @@ data class HomeFacts(
     val hasSynced: Boolean,
     val offline: Boolean,
     val usedMinutes: Long?,
-    val monthlyMinutes: Long?
+    val monthlyMinutes: Long?,
+    /** A first day's additions (PR-H06); null on any other day. */
+    val firstDay: FirstDayInput? = null
 )
 
 object HomeModel {
@@ -71,13 +73,20 @@ object HomeModel {
         else -> HomeStatus.VoiceOnly
     }
 
-    /** The checklist until everything on it is done; the capture item only where calls can be recorded. */
+    /**
+     * The checklist until everything on it is done; the capture item only where calls can be recorded. On a first day
+     * (PR-H06), for interviews Live Assist's coach first, and the sample recording last.
+     */
     fun checklist(f: HomeFacts): List<Pair<ChecklistItem, Boolean>> {
+        val day = f.firstDay
         val items = buildList {
+            // Interviews: Live Assist's coach first, where Live Assist is on.
+            if (day != null && day.useCase == UseCase.Interviews && day.coachAvailable) add(ChecklistItem.Coach to day.coach)
             if (f.callsPossible) add(ChecklistItem.Capture to f.captureReady)
             add(ChecklistItem.Permissions to (f.micAllowed && f.notificationsAllowed))
             add(ChecklistItem.FirstRecording to (f.library.any { !it.deleted } || f.pending.isNotEmpty()))
             add(ChecklistItem.Language to (f.transcriptionLanguage != null))
+            if (day != null) add(ChecklistItem.Sample to day.sample)
         }
         return if (items.all { it.second }) emptyList() else items
     }
