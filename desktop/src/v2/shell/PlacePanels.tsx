@@ -3,6 +3,8 @@
 // page; the panel is only where the place's views are chosen (never the same thing at two levels). Every word is the
 // window's language (D-3, D-255); a project's name is its own.
 import type { LivePart } from "../live/LiveV2";
+import { useLiveTranslate } from "../live/offered";
+import type { AppStatus } from "../../lib/ipc";
 import { useId, useState, type ReactNode } from "react";
 import { Icon, Icons, SearchField } from "../components";
 import type { IconType } from "../components/Button";
@@ -54,8 +56,10 @@ const Group = ({ title, children }: { title?: string; children: ReactNode }) => 
  * Live: Live Assist, Live Translate, Dictation and Captions on the Live page. Auto-record is the page's one line (UX-10),
  * by that one name; the panel doesn't say it again.
  */
-export function LivePanel({ onPart, current }: {
+export function LivePanel({ onPart, current, translate = true }: {
   onPart: (part: LivePart) => void; current?: LivePart | null;
+  /** Live lists Live Translate (useLiveTranslate): its row too. */
+  translate?: boolean;
 }) {
   return (
     <>
@@ -63,12 +67,18 @@ export function LivePanel({ onPart, current }: {
         <Row icon={Icons.WaveIcon} label={t("Overview")} current={current === "overview"} onClick={() => onPart("overview")} />
       </Group>
       <Group title={t("During a call")}>
-        <Row icon={Icons.LanguagesIcon} label={t("Live Translate")} current={current === "translate"} onClick={() => onPart("translate")} />
+        {translate && <Row icon={Icons.LanguagesIcon} label={t("Live Translate")} current={current === "translate"} onClick={() => onPart("translate")} />}
         <Row icon={Icons.KeyboardIcon} label={t("Dictation")} current={current === "dictation"} onClick={() => onPart("dictation")} />
         <Row icon={Icons.CaptionsIcon} label={t("Captions")} current={current === "captions"} onClick={() => onPart("captions")} />
       </Group>
     </>
   );
+}
+
+/** Live's panel as Live lists its tools: Live Translate where the Live page lists it. */
+export function LivePanelFor({ status, ...rest }: { status: Pick<AppStatus, "platform" | "plan">; onPart: (part: LivePart) => void; current?: LivePart | null }) {
+  const { shown } = useLiveTranslate(status);
+  return <LivePanel {...rest} translate={shown} />;
 }
 
 /** Ask: a new question (across every project), or one about a project. */

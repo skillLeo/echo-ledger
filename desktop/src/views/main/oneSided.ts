@@ -1,5 +1,6 @@
 // "Only your voice was recorded" is about one recording: dismissed, it never shows again for that recording (a page
-// visit or a restart brings the same notice back from nowhere), and a later call heard on both sides ends it.
+// visit or a restart brings the same notice back from nowhere), and the next recording or a later call heard on both
+// sides ends it.
 import type { OneSided } from "../../lib/ipc";
 
 const KEY = "echoledger.oneSided.dismissed";
@@ -29,6 +30,11 @@ export function rememberOneSidedDismissed(clientRef: string | null | undefined):
   } catch {
     // Storage full or off: this run still hides it.
   }
+}
+
+/** A recording `startedRef` has started: the notice about another (an earlier call) is over. */
+export function oneSidedAfterStart(said: OneSided | null, startedRef: string): OneSided | null {
+  return said && said.clientRef !== startedRef ? null : said;
 }
 
 export function resetOneSidedForTests(): void {

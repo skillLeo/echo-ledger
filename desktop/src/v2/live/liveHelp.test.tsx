@@ -3,11 +3,13 @@
 // Coach place holds Live Assist: practice an interview, prepare a call, the upcoming sessions and "Help on every call
 // automatically". During a call, "Get help on this call" starts Live Assist on that recording with no prep.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeSettings, makeStatus } from "../../test/fixtures";
+import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import { LiveV2 } from "./LiveV2";
-import { CoachV2, COACH_TITLE } from "./CoachV2";
+import { CoachV2, COACH_TITLE, liveAssistOffered } from "./CoachV2";
 import { LivePanel } from "../shell/PlacePanels";
 import { PrepScreen } from "../assist/PrepScreen";
 import { INTERVIEW_NOTE } from "../assist/AssistCard";
@@ -36,7 +38,7 @@ describe("Live's overview", () => {
     await act(flushAsync);
     const cards = within(screen.getByRole("list", { name: "Live tools" })).getAllByRole("listitem");
     expect(cards.map((c) => within(c).getByRole("heading", { level: 2 }).textContent)).toEqual(["Live Assist", "Live Translate", "Dictation", "Captions"]);
-    expect(cards.map((c) => within(c).getByRole("button").textContent)).toEqual(["New session", "Start translating", "Start dictation", "Turn on captions"]);
+    expect(cards.map((c) => within(c).getByRole("button").textContent)).toEqual(["Prepare a call", "Start translating", "How to dictate", "Captions settings"]);
     for (const c of cards) expect(c.querySelector("p")?.textContent).toBeTruthy();
     // The Live Translate form and its shortcut line are only on its own page.
     expect(screen.queryByRole("region", { name: "Live Translate" })).toBeNull();
@@ -58,6 +60,30 @@ describe("Live's overview", () => {
     expect(p.onCaptions).toHaveBeenCalledTimes(1);
   });
 
+  it("names each Start for what it does: nothing says Start or Turn on unless it starts something", async () => {
+    const p = props();
+    const { rerender } = render(<LiveV2 status={makeStatus()} assistOn projects={[]} {...p} />);
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: "Start dictation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Turn on captions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New session" })).toBeNull();
+    // "Turn on captions" only while a recording runs, and it turns them on.
+    rerender(<LiveV2 status={makeStatus({ recording: RECORDING, captionsLive: false })} assistOn projects={[]} {...p} />);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Turn on captions" }));
+    expect(p.onCaptions).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Get help on this call while Live Assist already runs on the call", async () => {
+    render(<LiveV2 status={makeStatus({ recording: RECORDING })} assistOn projects={[]} {...props()} />);
+    await act(flushAsync);
+    expect(screen.getByRole("button", { name: "Get help on this call" })).toBeInTheDocument();
+    await act(() => emitEvent("recording:state", makeRecordingState({ assistHelp: false })));
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: "Get help on this call" })).toBeNull();
+    expect(screen.getByText("Live Assist is on for this call")).toBeInTheDocument();
+  });
+
   it("without live_assist there is no Live Assist card", async () => {
     render(<LiveV2 status={makeStatus()} assistOn={false} projects={[]} {...props()} />);
     await act(flushAsync);
@@ -71,8 +97,10 @@ describe("Live's overview", () => {
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Start translating" }));
     expect(onPart).toHaveBeenLastCalledWith("translate");
-    fireEvent.click(screen.getByRole("button", { name: "Start dictation" }));
+    fireEvent.click(screen.getByRole("button", { name: "How to dictate" }));
     expect(onPart).toHaveBeenLastCalledWith("dictation");
+    fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
+    expect(onPart).toHaveBeenLastCalledWith("captions");
     rerender(<LiveV2 status={makeStatus({ plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn projects={[]} {...props()} onPart={onPart} part="translate" />);
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "Live Translate" })).toBeInTheDocument();
@@ -100,6 +128,11 @@ describe("Live's overview", () => {
     expect(callsOf("update_settings").at(-1)).toEqual({ patch: { captionsOnRecord: !makeSettings().captionsOnRecord } });
   });
 
+  it("Live's panel leaves out Live Translate where Live doesn't list it", () => {
+    render(<ul><LivePanel onPart={vi.fn()} current="overview" translate={false} /></ul>);
+    expect(screen.getAllByRole("button").map((r) => r.textContent)).toEqual(["Overview", "Dictation", "Captions"]);
+  });
+
   it("Live's panel lists Overview and the three tools, the chosen one current", () => {
     const onPart = vi.fn();
     render(<ul><LivePanel onPart={onPart} current="dictation" /></ul>);
@@ -113,6 +146,16 @@ describe("Live's overview", () => {
 
 describe("Coach: Live Assist, the interview and meeting coach", () => {
   const coach = (recording: string | null = null) => render(<CoachV2 projects={[]} recordingRef={recording} run={(fn) => fn()} />);
+
+  it("Live and Coach ask the same: Live Assist for someone who may record, while live_assist is on", () => {
+    expect(liveAssistOffered({ liveAssist: true, canRecord: true })).toBe(true);
+    expect(liveAssistOffered({ liveAssist: true, canRecord: false })).toBe(false);
+    expect(liveAssistOffered({ liveAssist: false, canRecord: true })).toBe(false);
+    const main = readFileSync(resolve(__dirname, "../../views/main/MainApp.tsx"), "utf8");
+    expect(main).toMatch(/const assistOffered = liveAssistOffered\(/);
+    expect(main).toMatch(/<LiveV2 status=\{status\} assistOn=\{assistOffered\}/);
+    expect(main).toMatch(/coach=\{ui\.flags\["ui_v2\.live"\] && assistOffered \?/);
+  });
 
   it("is named everywhere 'Live Assist · your interview and meeting coach', between Live and Ask in the rail", () => {
     expect(COACH_TITLE).toBe("Live Assist · your interview and meeting coach");
@@ -160,6 +203,15 @@ describe("Coach: Live Assist, the interview and meeting coach", () => {
     await act(flushAsync);
     expect(callsOf("update_settings").at(-1)).toEqual({ patch: { assistEveryCall: true } });
     expect(every).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("hides Get help on this call while Live Assist already runs on the call", async () => {
+    coach("rec-7");
+    await act(flushAsync);
+    expect(screen.getByRole("button", { name: "Get help on this call" })).toBeInTheDocument();
+    await act(() => emitEvent("recording:state", makeRecordingState({ assistHelp: false })));
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: "Get help on this call" })).toBeNull();
   });
 
   it("during a call it offers Get help on this call", async () => {

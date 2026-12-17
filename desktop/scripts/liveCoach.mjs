@@ -19,8 +19,8 @@ const before = process.env.LIVE_COACH_BEFORE === "1";
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const SIZES = [{ width: 1280, height: 800, fits: true }, { width: 1024, height: 700, fits: true }, { width: 860, height: 700, fits: false }];
 const WORDS = {
-  en: { live: "Live", coach: "Coach", translate: "Start translating", dictation: "Start dictation", captions: "Turn on captions" },
-  ur: { live: "لائیو", coach: "کوچ", translate: "ترجمہ شروع کریں", dictation: "ڈکٹیشن شروع کریں", captions: "کیپشنز آن کریں" },
+  en: { live: "Live", coach: "Coach", translate: "Start translating", dictation: "How to dictate", captions: "Captions settings" },
+  ur: { live: "لائیو", coach: "کوچ", translate: "ترجمہ شروع کریں", dictation: "ڈکٹیشن کیسے کریں", captions: "کیپشنز کی ترتیبات" },
 };
 const NEVER = /undetectable|stealth|cheat/i;
 

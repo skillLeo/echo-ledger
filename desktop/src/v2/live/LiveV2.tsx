@@ -2,8 +2,10 @@
 // meetings (On or Off with Change, which opens Calls & meetings; Needs setup with Fix; for a viewer, that recording is
 // off for viewers), then the overview: four equal cards (Live Assist while live_assist is on, Live Translate, Dictation,
 // Captions), each with what it does in one line and its one Start. Each tool is a page of its own (Live's panel chooses
-// it): Live Translate's form is only on its page. During a call Live Assist's Start is "Get help on this call", Live
-// Assist on that recording with no prep; Coach holds the rest of Live Assist. No Record of its own: Record is the rail's,
+// it): Live Translate's form is only on its page. Each button says what it does: Dictation's opens how to dictate, and
+// Captions' turns them on only while a recording runs (else its settings). During a call with no Live Assist on it,
+// Live Assist's is "Get help on this call", Live Assist on that recording with no prep; else "Prepare a call", as in
+// Coach, which holds the rest of Live Assist. No Record of its own: Record is the rail's,
 // its menu has the voice note and the Auto-record switch. In the window's language (D-261).
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -13,9 +15,10 @@ import { Button, Card, Icon, Icons, Status, Toggle } from "../components";
 import type { IconType } from "../components/Button";
 import type { StatusKind } from "../components/Badge";
 import { PrepScreen } from "../assist/PrepScreen";
-import { PlanBadge, useLocked } from "../../views/main/Upgrade";
+import { PlanBadge } from "../../views/main/Upgrade";
 import { LiveTranslateV2 } from "./LiveTranslateV2";
-import { UNAVAILABLE_WORDS, translateAvailability, useTranslateAvailability } from "../../lib/translate";
+import { UNAVAILABLE_WORDS } from "../../lib/translate";
+import { useAssistHelp, useLiveTranslate } from "./offered";
 import { t, useLanguage } from "../../i18n";
 
 /** Live's pages: the overview and each tool's own. */
@@ -90,14 +93,10 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
   const go = (next: LivePart) => (onPart ? onPart(next) : setOwnPart(next));
   const [settings, setSettings] = useState<Settings | null>(null);
   const [helping, setHelping] = useState(false);
-  // As today's Record page: a plan without Live Translate shows it locked, with the plan that has it; a server without
-  // it doesn't show it.
-  const translateLocked = useLocked("live_translate");
-  const translateAnswer = useTranslateAvailability();
-  const translate = translateAvailability(translateAnswer, status.platform, status.plan.liveTranslate && !translateLocked);
-  // Listed where it runs, and where it is held back by the system or the plan (saying which); a server without it at all
-  // doesn't list it.
-  const translateShown = translate.available || translate.reason === "platform" || translateLocked || (translateAnswer?.reason === "plan");
+  const { translate, shown: translateShown } = useLiveTranslate(status);
+  const call = status.recording?.mode === "call" ? status.recording : null;
+  // "Get help on this call" while no Live Assist runs on it.
+  const helpOffered = useAssistHelp(call?.clientRef ?? null);
 
   useEffect(() => {
     api.settings().then(setSettings, () => undefined);
@@ -107,7 +106,6 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
     return <PrepScreen projects={projects} onBack={() => setPrep(false)} onStarted={() => setPrep(false)} />;
   }
 
-  const call = status.recording?.mode === "call" ? status.recording : null;
   const key = (action: "dictation" | "toggle_captions") => {
     const k = settings?.shortcuts?.[action];
     return k ? prettyShortcut(k, status.platform) : null;
@@ -122,7 +120,7 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
       setHelping(false);
     }
   };
-  const captionsAction = status.recording ? (status.captionsLive ? t("Turn off captions") : t("Turn on captions")) : t("Turn on captions");
+  const captionsAction = status.captionsLive ? t("Turn off captions") : t("Turn on captions");
   const captionsLine = status.recording ? (status.captionsLive ? t("On for this recording") : t("Off for this recording")) : t("Live text while you record");
   const saveSetting = (patch: Partial<Settings>) => void run(async () => setSettings(await api.updateSettings(patch)));
 
@@ -191,11 +189,18 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
       </p>
 
       <ul className="el-live-cards" aria-label={t("Live tools")}>
-        {assistOn && (
-          <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} primary={!!call} busy={helping}
-            purpose={call ? t("Hints on what to say, on the call you're on") : t("Hints on what to say, for a call you prepare")}
-            action={call ? t("Get help on this call") : t("New session")} onAction={call ? () => void helpNow() : () => setPrep(true)} />
-        )}
+        {assistOn && (call ? (
+          helpOffered ? (
+            <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} primary busy={helping}
+              purpose={t("Hints on what to say, on the call you're on")} action={t("Get help on this call")} onAction={() => void helpNow()} />
+          ) : (
+            <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} purpose={t("Live Assist is on for this call")}
+              action={t("Prepare a call")} onAction={() => setPrep(true)} />
+          )
+        ) : (
+          <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} purpose={t("Hints on what to say, for a call you prepare")}
+            action={t("Prepare a call")} onAction={() => setPrep(true)} />
+        ))}
         {translateShown && (
           <LiveCard icon={Icons.LanguagesIcon} title={t("Live Translate")}
             purpose={translate.reason ? t(UNAVAILABLE_WORDS[translate.reason]) : t("Translate what a game or video says, as it is said")}
@@ -203,9 +208,10 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
             action={t("Start translating")} onAction={() => go("translate")} />
         )}
         <LiveCard icon={Icons.KeyboardIcon} title={t("Dictation")} purpose={t("Speak, and the words are typed where you are")}
-          action={t("Start dictation")} onAction={() => go("dictation")} />
+          action={t("How to dictate")} onAction={() => go("dictation")} />
+        {/* Turn on (or off) only while a recording runs: it does that, in place. Otherwise its settings page. */}
         <LiveCard icon={Icons.CaptionsIcon} title={t("Captions")} purpose={captionsLine}
-          action={captionsAction} onAction={status.recording ? onCaptions : () => go("captions")} />
+          action={status.recording ? captionsAction : t("Captions settings")} onAction={status.recording ? onCaptions : () => go("captions")} />
       </ul>
     </div>
   );

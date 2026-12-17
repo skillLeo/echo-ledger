@@ -90,7 +90,8 @@ import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
 import { entryOf, groupOf } from "../../v2/settings/groups";
-import { oneSidedShown, rememberOneSidedDismissed } from "./oneSided";
+import { oneSidedAfterStart, oneSidedShown, rememberOneSidedDismissed } from "./oneSided";
+import { liveAssistOffered } from "../../v2/live/offered";
 
 // The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on, once for all
 // of them: each screen below waits on the same load (one that failed is tried again by the next screen that needs it).
@@ -106,7 +107,7 @@ const v2 = loadV2;
 const ShellV2 = lazy(() => v2().then((m) => ({ default: m.Shell })));
 const LibraryV2 = lazy(() => v2().then((m) => ({ default: m.LibraryV2 })));
 const LibraryNavV2 = lazy(() => v2().then((m) => ({ default: m.LibraryNav })));
-const LivePanelV2 = lazy(() => v2().then((m) => ({ default: m.LivePanel })));
+const LivePanelV2 = lazy(() => v2().then((m) => ({ default: m.LivePanelFor })));
 const AskPanelV2 = lazy(() => v2().then((m) => ({ default: m.AskPanel })));
 const ActivityPanelV2 = lazy(() => v2().then((m) => ({ default: m.ActivityPanel })));
 const SettingsPanelV2 = lazy(() => v2().then((m) => ({ default: m.SettingsPanel })));
@@ -421,6 +422,11 @@ export default function MainApp() {
   }, []);
   // After a call where one side was never heard (Phase 1C): why and how to fix it, until dismissed.
   const [oneSided, setOneSided] = useState<OneSided | null>(null);
+  // "Only your voice was recorded" is about the call before: the next recording ends it.
+  const recordingRef = status?.recording?.clientRef ?? null;
+  useEffect(() => {
+    if (recordingRef) setOneSided((said) => oneSidedAfterStart(said, recordingRef));
+  }, [recordingRef]);
   const [theme, setTheme] = useState<ThemeChoice>(getThemeChoice);
   // FIX-05: the window's one listener for every pick from a menu the system drew (menuState.ts), in the classic shell
   // too; the platform is read at each pick. The Mac menu bar itself is the <MenuBar /> leaf (with the new design's
@@ -1046,6 +1052,8 @@ export default function MainApp() {
   const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere);
   const needsYou = activityBadge.count;
   const canRecord = !isViewer(status);
+  // Live's Live Assist card and the Coach place: the same check.
+  const assistOffered = liveAssistOffered({ liveAssist: ui.flags.live_assist, canRecord });
   /** Auto-record calls on or off: Record's menu's tick (Live's line says which, with Change; UX-10). */
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
@@ -1616,7 +1624,7 @@ export default function MainApp() {
                 },
               }) : undefined,
               panels: {
-                live: <Suspense fallback={null}><LivePanelV2 onPart={showLivePart} current={livePart} /></Suspense>,
+                live: <Suspense fallback={null}><LivePanelV2 status={status} onPart={showLivePart} current={livePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
                   onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
@@ -1652,13 +1660,13 @@ export default function MainApp() {
             ) : undefined}
             live={ui.flags["ui_v2.live"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
-                <LiveV2 status={status} assistOn={ui.flags.live_assist} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
+                <LiveV2 status={status} assistOn={assistOffered} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
                   onCaptions={() => void run(api.toggleCaptions)} onSettings={openAccount}
                   onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")} canRecord={canRecord} run={run}
                   part={livePart} onPart={setLivePart} />
               </div></Suspense>
             ) : undefined}
-            coach={ui.flags["ui_v2.live"] && ui.flags.live_assist && canRecord ? (
+            coach={ui.flags["ui_v2.live"] && assistOffered ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
                 <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
                   recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} />

@@ -226,7 +226,7 @@ describe("the Live tab", () => {
     // The upcoming sessions are Coach's.
     expect(callsOf("assist_preps_list")).toHaveLength(0);
     const tools = screen.getByRole("list", { name: "Live tools" });
-    fireEvent.click(within(tools).getByRole("button", { name: "New session" }));
+    fireEvent.click(within(tools).getByRole("button", { name: "Prepare a call" }));
     expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Live" }));
     await act(flushAsync);
@@ -234,11 +234,11 @@ describe("the Live tab", () => {
     await act(flushAsync);
     expect(screen.getByRole("region", { name: "Live Translate" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Live" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start dictation" }));
+    fireEvent.click(screen.getByRole("button", { name: "How to dictate" }));
     fireEvent.click(screen.getByRole("button", { name: "Dictation settings" }));
     expect(p.onSettings).toHaveBeenCalledWith("voice");
     fireEvent.click(screen.getByRole("button", { name: "Live" }));
-    fireEvent.click(screen.getByRole("button", { name: "Turn on captions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
     expect(p.onSettings).toHaveBeenCalledWith("captions");
   });

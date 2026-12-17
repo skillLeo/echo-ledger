@@ -1,7 +1,8 @@
 // Coach (the rail's place between Live and Ask): Live Assist, the interview and meeting coach. One wide card for what
 // comes next ("Interview or important meeting coming up?": practise an interview, free, or prepare a call), the upcoming
 // sessions, and Live Assist on every call recorded by itself (off unless turned on; it uses the plan's Live Assist
-// minutes). During a call it offers "Get help on this call": Live Assist on that recording, no prep. In the window's
+// minutes). During a call with no Live Assist on it, it offers "Get help on this call": Live Assist on that recording,
+// no prep. In the window's
 // language (D-261).
 import { useEffect, useId, useState } from "react";
 import { api, type Settings } from "../../lib/ipc";
@@ -10,6 +11,9 @@ import type { Prep } from "../assist/adapter";
 import { PrepScreen } from "../assist/PrepScreen";
 import { PanelToggle } from "../shell/NavRail";
 import { LiveAssistSection } from "./LiveAssistSection";
+import { useAssistHelp } from "./offered";
+
+export { liveAssistOffered } from "./offered";
 import { t, useLanguage } from "../../i18n";
 
 /** Live Assist's name wherever it is offered. */
@@ -29,6 +33,8 @@ export function CoachV2({ projects, recordingRef, run }: CoachV2Props) {
   const [prep, setPrep] = useState<Prep | "new" | "practice" | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [helping, setHelping] = useState(false);
+  // "Get help on this call" while no Live Assist runs on it.
+  const helpOffered = useAssistHelp(recordingRef);
   useEffect(() => {
     api.settings().then(setSettings, () => undefined);
   }, []);
@@ -62,7 +68,7 @@ export function CoachV2({ projects, recordingRef, run }: CoachV2Props) {
     <div className="el-page el-page--narrow" data-v2="coach">
       <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t(COACH_TITLE)}</h1></header>
 
-      {recordingRef && (
+      {recordingRef && helpOffered && (
         <Card className="el-coach-now">
           <p className="el-body" dir="auto">{t("A call is being recorded.")}</p>
           <Button size="sm" variant="primary" icon={Icons.SparkleIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>

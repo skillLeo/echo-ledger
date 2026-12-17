@@ -232,7 +232,7 @@ describe("Live in Urdu", () => {
 
     const tools = within(screen.getByRole("list", { name: "لائیو ٹولز" }));
     expect(tools.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["لائیو اسسٹ", "لائیو ترجمہ", "ڈکٹیشن", "کیپشنز"]);
-    expect(tools.getAllByRole("button").map((b) => b.textContent)).toEqual(["نیا سیشن", "ترجمہ شروع کریں", "ڈکٹیشن شروع کریں", "کیپشنز آن کریں"]);
+    expect(tools.getAllByRole("button").map((b) => b.textContent)).toEqual(["کال کی تیاری کریں", "ترجمہ شروع کریں", "ڈکٹیشن کیسے کریں", "کیپشنز کی ترتیبات"]);
     expect(tools.getByText("گیم یا ویڈیو کی آواز کا ساتھ ساتھ ترجمہ")).toBeInTheDocument();
     expect(tools.getByText("بولیں، اور الفاظ وہیں لکھے جاتے ہیں جہاں آپ ہیں")).toBeInTheDocument();
     expect(tools.getByText("ریکارڈنگ کے دوران لائیو الفاظ")).toBeInTheDocument();
@@ -325,7 +325,7 @@ describe("Live in Urdu", () => {
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
     expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: Off · Change");
-    expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "New session" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Prepare a call" })).toBeInTheDocument();
     expect(screen.getByText("Translate what a game or video says, as it is said")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[؀-ۿ⁦-⁩]/);
   });

@@ -397,6 +397,11 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
     onPlaceRef.current(nav.placeRequest.place, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placeAsked]);
+  // Coach gone while open (Live Assist turned off, a viewer now): back to Live, where it came from.
+  const coachGone = own === "coach" && !coach;
+  useEffect(() => {
+    if (coachGone) onPlaceRef.current("live", false);
+  }, [coachGone]);
   // While recordings are dragged (lib/dragMove.ts), the Library's panel lists where they can go: No project (out of
   // their project) and every project. Hidden otherwise; Move to project… is the way for the keyboard.
   const drops = (
@@ -424,9 +429,9 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
       paused={nav?.recordingControls?.paused} onPause={nav?.recordingControls?.onPause} screensOn={nav?.recordingControls?.screensOn} onCapture={nav?.recordingControls?.onCapture} captureKeys={nav?.recordingControls?.captureKeys} onDiscard={nav?.recordingControls?.onDiscard}
       onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} upkeep={nav?.upkeep} notices={notices} banners={banners}>
       {own === "live" && live ? <section className="content page-live">{live}</section>
-        : own === "coach" && coach ? <section className="content page-coach">{coach}</section>
+        : own === "coach" ? (coach ? <section className="content page-coach">{coach}</section> : live ? <section className="content page-live">{live}</section> : children)
         : own === "ask" && ask ? <section className="content page-ask">{ask}</section>
-          : own && own !== "coach" ? <EmptyState icon={own === "live" ? Icons.RecordIcon : Icons.AskIcon} title={own === "live" ? t("Live is on its way") : t("Ask is on its way")}
+          : own ? <EmptyState icon={own === "live" ? Icons.RecordIcon : Icons.AskIcon} title={own === "live" ? t("Live is on its way") : t("Ask is on its way")}
             body={t("Its place is here soon.")} /> : children}
     </NavShell>
   );

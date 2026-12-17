@@ -27,7 +27,7 @@
         "interview": {
             "file": "interview.md",
             "default_hint_level": "outline",
-            "reminder": "Check whether this interview allows AI help.",
+            "reminder": "Some interviews don't allow AI help. Check the rules.",
             "reminder_kind": "interview"
         },
         "boss": {

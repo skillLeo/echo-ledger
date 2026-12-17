@@ -296,7 +296,7 @@ pub struct Settings {
     pub captions_on_record: bool,
     /// Detect WhatsApp / Zoom / Meet mic use and record automatically.
     pub auto_mode: bool,
-    /// Live › Live Assist "Help on every call automatically": a call recorded by itself starts Live Assist on that
+    /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that
     /// recording, with no prep, while live_assist is on. Off unless turned on (it uses the plan's Live Assist minutes).
     pub assist_every_call: bool,
     /// Per call app (`source_app` wire value): `false` keeps auto mode from recording it. Missing apps are on.

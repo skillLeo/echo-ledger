@@ -182,6 +182,25 @@ describe("the banners in the new design's window", () => {
     expect(screen.queryByTestId("one-sided")).toBeNull();
   });
 
+  it("'Only your voice was recorded' goes when the next recording starts", async () => {
+    localStorage.removeItem("echoledger.oneSided.dismissed");
+    await app(makeStatus());
+    await screen.findByRole("navigation", { name: "Main" });
+    const said = { title: "Only your voice was recorded", reason: "Zoom's sound never reached EchoLedger.", fix: "Run the Ready check.", clientRef: "rec-1" };
+    await act(() => emitEvent("capture:one_sided", said));
+    await act(flushAsync);
+    expect(await screen.findByTestId("one-sided")).toBeInTheDocument();
+    // The same recording still running (or none): it stays.
+    await act(() => emitEvent("app:status", makeStatus()));
+    await act(flushAsync);
+    expect(screen.getByTestId("one-sided")).toBeInTheDocument();
+    // The next call starts: the notice was about the one before, it goes.
+    const next = { clientRef: "rec-2", mode: "call" as const, sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" };
+    await act(() => emitEvent("app:status", makeStatus({ recording: next })));
+    await act(flushAsync);
+    expect(screen.queryByTestId("one-sided")).toBeNull();
+  });
+
   it("DT-HLP-012: the banners' live region is in the page before any banner and stays after the last", async () => {
     await app(makeStatus({ budget: "warn" }));
     await screen.findByRole("navigation", { name: "Main" });
