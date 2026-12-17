@@ -340,6 +340,16 @@ order, each one healthy before the next:
 the server's models strictly, refuses the new `thinking` key, and so fails to load the catalog: no model answers.
 If the relay must go back, roll the web server back first, then the relay.
 
+**Before rolling the web server back,** turn the natural style back into full answers. The older web server knows
+only `keywords`, `outline` and `full`: its preps page fails on any prep saved as `natural`. In the web folder:
+
+```
+php artisan tinker --execute="echo App\Models\AssistPrep::query()->where('hint_level', 'natural')->update(['hint_level' => 'full']);"
+```
+
+It prints how many preps changed. The older web server refuses `natural` when a prep is saved (from the site or
+an app), so none come back after the rollback.
+
 ## 11. Release gate: before `RELAY_PROVIDERS=live` serves anyone
 
 The provider clients have been tested only against hand-written stand-ins of the providers' documented streaming

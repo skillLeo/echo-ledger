@@ -184,7 +184,9 @@ class SuggestionEngine
 
             return;
         }
-        $plans = $this->candidates($session, $origin, $this->context->get($session), $this->transcripts->of($session), $mode);
+        // Read once: the hold is sized for this level and the answer runs at it, whatever the card switches to meanwhile.
+        $thinking = $this->level($session);
+        $plans = $this->candidates($session, $origin, $this->context->get($session), $this->transcripts->of($session), $mode, $thinking);
         $run = $this->reserve($session, $origin, $plans, $t0, $replaces);
         if ($run === null) {
             if ($origin->explicit()) {
@@ -213,9 +215,9 @@ class SuggestionEngine
      * What the gate may start, the mode first and then each cheaper mode the plan allows.
      *
      * @param  array<string, mixed>  $call
-     * @return list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, prompt: Prompt, cents: int, upgrade_cents: int}>
+     * @return list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int}>
      */
-    private function candidates(AssistSession $session, Origin $origin, array $call, Transcript $transcript, string $mode): array
+    private function candidates(AssistSession $session, Origin $origin, array $call, Transcript $transcript, string $mode, string $thinking): array
     {
         $order = array_values((array) config('assist.modes_order', ['max', 'deep', 'balanced', 'fast']));
         $allowed = $this->plans->modes($session->workspace_id, $session->practice);
@@ -239,10 +241,10 @@ class SuggestionEngine
             $max = (int) ($config['max_output_tokens'] ?? 400);
             // Both models can bill (the primary failing after its request was taken), upper-bound tokens throughout,
             // with the thinking level's extra output (ModelRequest::for adds it to the request).
-            $output = $max + ModelRequest::room($this->level($session))['output_tokens'];
+            $output = $max + ModelRequest::room($thinking)['output_tokens'];
             $worst = fn (string $model): int => Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $output);
             $candidates[] = [
-                'mode' => $candidate, 'primary' => $primary, 'fallback' => $fallback, 'upgrade' => $upgrade, 'max' => $max, 'prompt' => $prompt,
+                'mode' => $candidate, 'primary' => $primary, 'fallback' => $fallback, 'upgrade' => $upgrade, 'max' => $max, 'thinking' => $thinking, 'prompt' => $prompt,
                 'cents' => self::cents($worst($primary) + ($fallback !== null ? $worst($fallback) : 0)),
                 'upgrade_cents' => $upgrade !== null ? self::cents($worst($upgrade)) : 0,
             ];
@@ -254,7 +256,7 @@ class SuggestionEngine
     /**
      * Reserves the first candidate that fits what is free (AssistBudget), with its upgrade when that fits beside it.
      *
-     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
+     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
      */
     private function reserve(AssistSession $session, Origin $origin, array $candidates, float $t0, ?string $replaces): ?Run
     {
@@ -274,7 +276,7 @@ class SuggestionEngine
             }
 
             $run = new Run($id, $origin, $plan['mode'], $plan['primary'], $plan['fallback'], $plan['prompt'], $plan['max'], $reservation, $t0, $replaces, $upgrade);
-            $run->thinking = $this->level($session);
+            $run->thinking = $plan['thinking'];
 
             return $run;
         }
@@ -287,7 +289,7 @@ class SuggestionEngine
      * reservations, and is dropped when Me speaks, the other side sends another final, `hold_max_ms` pass, or the
      * stream's time or the app is gone.
      *
-     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
+     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
      */
     private function hold(AssistSession $session, Origin $origin, array $candidates, EventStream $stream, float $t0, int $finals, ?string $replaces): ?Run
     {

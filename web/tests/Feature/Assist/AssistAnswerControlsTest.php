@@ -183,3 +183,20 @@ it('takes one rewrite at a time, at least 1.5 s apart, and answers rate_limited 
     expect($busy['data'])->toMatchArray(['code' => 'rate_limited', 'retry' => true], 'one is still being written');
     expect($models->requests)->toHaveCount(2, 'the refused presses never reached a model');
 });
+
+it('runs an answer at the level its budget hold was sized for, even when the card switches while the hold is made', function () {
+    $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
+    [$api, $id] = httpSession($this);
+    $switched = false;
+    AssistUsage::creating(function () use (&$switched, $api, $id) {
+        if (! $switched) {
+            $switched = true;
+            assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
+        }
+    });
+    assistLive($api, $id, CONTROLS_QUESTION);
+
+    expect($switched)->toBeTrue()
+        ->and($models->requests[0]->maxOutputTokens)->toBe(400, 'sized at Less, so asked at Less')
+        ->and($models->requests[0]->options)->not->toHaveKey('effort', 'high');
+});
