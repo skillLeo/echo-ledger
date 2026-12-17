@@ -230,14 +230,20 @@ class AppServiceProvider extends ServiceProvider
         // it is out, on browsers, devices and connected apps. Changing the password on the profile keeps the rest.
         Event::listen(PasswordReset::class, function (PasswordReset $event): void {
             if ($event->user instanceof User) {
-                // Since QA-H03 its passkeys go too, staff's as well (a passkey is both steps of a sign-in), and the
-                // account holder gets an email that names them.
+                // Since QA-H03 its passkeys and its Google link go too, staff's as well (each stands in for the password),
+                // and the account holder gets an email that names them.
                 $removed = app(Passkeys::class)->removeAll($event->user);
+                // Google too: an intruder may have linked their own Google account. Linking it again asks for proof.
+                $googleUnlinked = $event->user->google_id !== null;
+                if ($googleUnlinked) {
+                    $event->user->forceFill(['google_id' => null])->save();
+                    app(AuditLog::class)->record('google_unlinked', $event->user->id, $event->user, 'Google unlinked with the password reset');
+                }
                 app(AccountSessions::class)->signOutEverywhere($event->user);
                 // Since the security review of 2.0.0-l: the reset after "Put my address back" ends its lock (at 24 hours).
                 EmailChange::resetCompleted($event->user);
                 Mail::to($event->user->email)->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
-                    EditProfile::settingsUrl('security'), removedPasskeys: $removed));
+                    EditProfile::settingsUrl('security'), removedPasskeys: $removed, googleUnlinked: $googleUnlinked));
             }
         });
         // The account emails carry text people typed (a note, a title, a workspace or device name): with secured

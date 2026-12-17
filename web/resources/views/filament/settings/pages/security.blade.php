@@ -13,7 +13,8 @@
         @if ($googleLinked)
             <x-el.row setting="security.google" :title="__('Google sign-in')" :value="__('Connected')" click="mountAction('unlinkGoogle')" />
         @else
-            <x-el.row setting="security.google" :title="__('Google sign-in')" :value="__('Not connected')" :href="$googleConfigured ? $googleUrl : null" />
+            {{-- Since QA-H03 linking asks "Confirm it's you" first (WebProof), then goes to Google. --}}
+            <x-el.row setting="security.google" :title="__('Google sign-in')" :value="__('Not connected')" :click="$googleConfigured ? 'linkGoogle' : null" />
         @endif
     @endif
 </x-el.section>

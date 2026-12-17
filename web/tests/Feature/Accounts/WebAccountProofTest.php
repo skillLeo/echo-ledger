@@ -135,9 +135,48 @@ describe('unlinking Google', function () {
     });
 });
 
+describe('linking Google', function () {
+    it('does not start or finish a link before the person confirms it is them', function () {
+        fakeGoogle(id: 'google-sub-new');
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+
+        $this->get('/auth/google/redirect?intent=link')->assertRedirect(EditProfile::settingsUrl('security'));
+        // Nor when the browser comes back from Google with a link it never was allowed to start.
+        $this->withSession(['google.intent' => 'link'])->get('/auth/google/callback')->assertRedirect(EditProfile::settingsUrl('security'));
+
+        expect($user->fresh()->google_id)->toBeNull();
+        Mail::assertNotQueued(SecurityChangeMail::class);
+    });
+
+    it('opens Confirm it\'s you from the Google row, then goes to Google', function () {
+        fakeGoogle(id: 'google-sub-new');
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+
+        securityPage()->call('linkGoogle')->assertActionMounted('confirmIdentity')
+            ->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors()
+            ->assertRedirect(route('auth.google.redirect', ['intent' => 'link']));
+    });
+
+    it('links after the proof and emails the owner', function () {
+        fakeGoogle(id: 'google-sub-new');
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+        securityPage()->mountAction('confirmIdentity', ['then' => 'google'])->setActionData(['proof' => 'a-long-password-1'])->callMountedAction();
+
+        $this->get('/auth/google/redirect?intent=link')->assertRedirect();
+        $this->get('/auth/google/callback')->assertRedirect(EditProfile::settingsUrl('security'));
+
+        expect($user->fresh()->google_id)->toBe('google-sub-new');
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::GOOGLE_LINKED && $m->web);
+    });
+});
+
 describe('Forgot password?', function () {
     it('removes every passkey of the account, staff too, and lists them in an email', function () {
-        $admin = $this->makeAdmin(['email' => 'staff@example.test', 'password' => 'old-password-1234']);
+        $admin = $this->makeAdmin(['email' => 'staff@example.test', 'password' => 'old-password-1234', 'google_id' => 'google-sub-staff']);
         passkeyRow($admin, 'Old laptop');
         passkeyRow($admin, 'Intruder key');
         $other = User::factory()->create();
@@ -151,9 +190,11 @@ describe('Forgot password?', function () {
         expect(Passkey::query()->where('user_id', $admin->id)->count())->toBe(0)
             // Another account's passkeys stay.
             ->and(Passkey::query()->where('user_id', $other->id)->count())->toBe(1)
+            // Google is unlinked too: whoever linked their own Google account is out as well.
+            ->and($admin->fresh()->google_id)->toBeNull()
             ->and(AuditEvent::query()->where('user_id', $admin->id)->where('event', 'passkey_removed')->count())->toBe(2);
         Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo('staff@example.test')
-            && $m->change === SecurityChangeMail::PASSWORD_RESET && $m->removedPasskeys === ['Intruder key', 'Old laptop']);
+            && $m->change === SecurityChangeMail::PASSWORD_RESET && $m->removedPasskeys === ['Intruder key', 'Old laptop'] && $m->googleUnlinked);
     });
 
     it('still tells the owner when there was no passkey', function () {
@@ -163,13 +204,15 @@ describe('Forgot password?', function () {
             ->fillForm(['password' => 'taken-back-password-1', 'passwordConfirmation' => 'taken-back-password-1'])
             ->call('resetPassword');
 
-        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->change === SecurityChangeMail::PASSWORD_RESET && $m->removedPasskeys === []);
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->change === SecurityChangeMail::PASSWORD_RESET && $m->removedPasskeys === [] && ! $m->googleUnlinked);
     });
 
     it('writes the email in plain words with each passkey named', function () {
-        $html = (new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '', 'https://echoledger.test/app/settings/security', null, false, ['Old laptop', '<b>Intruder</b>']))->render();
+        $html = (new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '', 'https://echoledger.test/app/settings/security', null, false, ['Old laptop', '<b>Intruder</b>'], googleUnlinked: true))->render();
 
-        expect($html)->toContain('Your password was reset')->toContain('Old laptop')->toContain('removed')
+        expect($html)->toContain('Your password was reset')->toContain('Old laptop')->toContain('removed')->toContain('Google was unlinked too')
             ->not->toContain('<b>Intruder</b>');
+        expect((new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED, 'Chrome on macOS', 'https://echoledger.test/app/settings/security', web: true))->render())
+            ->toContain('A Google account was linked to your account on the EchoLedger website in')->toContain('Chrome on macOS');
     });
 });

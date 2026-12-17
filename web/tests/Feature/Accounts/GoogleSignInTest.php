@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -147,6 +148,8 @@ it('links and unlinks from the profile, never a Google account another account u
     $other = Fx::user();
     $other->forceFill(['google_id' => 'google-sub-taken'])->save();
     $this->actingAs($user, 'web');
+    // Since QA-H03 a link needs "Confirm it's you" first (Accounts/WebAccountProofTest).
+    session()->put(WebProof::SESSION, now()->getTimestamp());
 
     fakeGoogle(id: 'google-sub-taken');
     $this->get('/auth/google/redirect?intent=link')->assertRedirect();

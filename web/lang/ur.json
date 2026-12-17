@@ -2463,5 +2463,9 @@
     "That password is wrong.": "یہ پاس ورڈ غلط ہے۔",
     "That code is wrong or has expired. Ask for a new one.": "یہ کوڈ غلط ہے یا اس کا وقت ختم ہو گیا ہے۔ نیا کوڈ منگوائیں۔",
     "Enter a code from your authenticator app, or a recovery code.": "اپنی آتھنٹیکیٹر ایپ کا کوڈ یا کوئی ریکوری کوڈ لکھیں۔",
-    "Confirm it is you: your password, a code from your authenticator app, or a code sent to your email.": "تصدیق کریں کہ یہ آپ ہیں: اپنا پاس ورڈ، آتھنٹیکیٹر ایپ کا کوڈ، یا ای میل پر بھیجا گیا کوڈ۔"
+    "Confirm it is you: your password, a code from your authenticator app, or a code sent to your email.": "تصدیق کریں کہ یہ آپ ہیں: اپنا پاس ورڈ، آتھنٹیکیٹر ایپ کا کوڈ، یا ای میل پر بھیجا گیا کوڈ۔",
+    "To link Google, enter a code from your authenticator app.": "گوگل لنک کرنے کے لیے اپنی آتھنٹیکیٹر ایپ کا کوڈ لکھیں۔",
+    "To link Google, enter the code we just emailed you.": "گوگل لنک کرنے کے لیے وہ کوڈ لکھیں جو ہم نے ابھی آپ کو ای میل کیا ہے۔",
+    "To link Google, enter your password.": "گوگل لنک کرنے کے لیے اپنا پاس ورڈ لکھیں۔",
+    "Confirm it’s you first: tap Google sign-in again.": "پہلے تصدیق کریں کہ یہ آپ ہیں: گوگل سائن اِن پر دوبارہ ٹیپ کریں۔"
 }

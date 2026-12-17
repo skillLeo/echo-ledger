@@ -38,6 +38,7 @@ use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignInGuard;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\MailSettings;
 use App\Services\PairingService;
@@ -390,6 +391,8 @@ it('M6 still links Google to a confirmed account', function () {
     $user = Fx::user();
     fakeGoogle('own-google-sub', 'own@gmail.test', 'Own');
     $this->actingAs($user, 'web');
+    // Since QA-H03 after "Confirm it's you" (Accounts/WebAccountProofTest).
+    session()->put(WebProof::SESSION, now()->getTimestamp());
 
     $this->get('/auth/google/redirect?intent=link')->assertRedirect();
     $this->get('/auth/google/callback?code=a&state=b')->assertRedirect();

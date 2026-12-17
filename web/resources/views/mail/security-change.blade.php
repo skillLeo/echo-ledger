@@ -11,6 +11,8 @@ New recovery codes were made for your account {!! $whereText !!}. The old ones n
 The password of your account was changed {!! $whereText !!}.
 @elseif ($change === 'google_unlinked')
 Google was unlinked from your account {!! $whereText !!}. Google no longer signs you in.
+@elseif ($change === 'google_linked')
+A Google account was linked to your account {!! $whereText !!}. It can now sign you in.
 @elseif ($change === 'passkey_removed')
 A passkey{!! $passkeyText !== null ? ' named “'.$passkeyText.'”' : '' !!} was removed from your account {!! $whereText !!}. It no longer signs you in.
 @elseif ($change === 'password_reset')
@@ -20,6 +22,10 @@ The password of your account was reset with "Forgot password?". Everyone who was
 For your safety, its passkey {!! $removedText[0] !!} was removed too. Add a passkey again in Sign-in & security if you use one.
 @elseif (count($removedText) > 1)
 For your safety, its {{ count($removedText) }} passkeys were removed too: {!! implode(', ', $removedText) !!}. Add the ones you use again in Sign-in & security.
+@endif
+@if ($googleUnlinked)
+
+Google was unlinked too, so only your new password signs you in now. To sign in with Google again, link it in Sign-in & security.
 @endif
 @elseif ($passkeyText !== null)
 A passkey named “{!! $passkeyText !!}” was added to your account {!! $whereText !!}.

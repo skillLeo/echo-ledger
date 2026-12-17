@@ -30,6 +30,8 @@ final class SecurityChangeMail extends AccountMail
 
     public const PASSWORD_RESET = 'password_reset';
 
+    public const GOOGLE_LINKED = 'google_linked';
+
     private const SUBJECTS = [
         self::TWO_FACTOR_ON => 'Two-step sign-in is on for your account',
         self::PASSKEY_ADDED => 'A passkey was added to your account',
@@ -39,6 +41,7 @@ final class SecurityChangeMail extends AccountMail
         self::GOOGLE_UNLINKED => 'Google was unlinked from your account',
         self::PASSKEY_REMOVED => 'A passkey was removed from your account',
         self::PASSWORD_RESET => 'The password of your account was reset',
+        self::GOOGLE_LINKED => 'A Google account was linked to your account',
     ];
 
     private const HEADINGS = [
@@ -50,6 +53,7 @@ final class SecurityChangeMail extends AccountMail
         self::GOOGLE_UNLINKED => 'Google was unlinked',
         self::PASSKEY_REMOVED => 'A passkey was removed',
         self::PASSWORD_RESET => 'Your password was reset',
+        self::GOOGLE_LINKED => 'Google was linked',
     ];
 
     public function __construct(
@@ -60,6 +64,8 @@ final class SecurityChangeMail extends AccountMail
         public readonly bool $web = false,
         /** @var list<string> the passkeys a password reset removed */
         public readonly array $removedPasskeys = [],
+        /** Whether a password reset unlinked Google too */
+        public readonly bool $googleUnlinked = false,
     ) {}
 
     protected function subjectLine(): string
@@ -84,6 +90,7 @@ final class SecurityChangeMail extends AccountMail
             // Where the change was made: the app on a device, or since QA-H03 the website in a browser.
             'whereText' => $this->web ? 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**'
                 : 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+            'googleUnlinked' => $this->googleUnlinked,
             'removedText' => array_map(fn (string $name): string => '“'.self::plain($name).'”', $this->removedPasskeys),
             'securityUrl' => $this->securityUrl,
         ];

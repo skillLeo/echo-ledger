@@ -16,6 +16,7 @@ use App\Models\Passkey;
 use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\GoogleSignIn;
+use App\Services\Accounts\WebProof;
 use App\Services\AuditLog;
 use App\Services\Passkeys;
 use App\Services\WebSessions;
@@ -42,11 +43,6 @@ use SensitiveParameter;
  */
 trait ManagesSecurityPages
 {
-    /** How long "Confirm it's you" counts for adding a passkey. */
-    private const PROOF_MINUTES = 10;
-
-    private const PROOF_SESSION = 'account_proof_at';
-
     /** @return array<string, mixed> */
     public function securityData(): array
     {
@@ -145,25 +141,48 @@ trait ManagesSecurityPages
     }
 
     /**
-     * "Confirm it's you" before a passkey is added (QA-H03): the proof counts for 10 minutes in this browser. The page
-     * then carries on with the passkey by itself (el-proof-confirmed).
+     * "Confirm it's you" before a passkey is added or a Google account is linked (QA-H03): the proof counts for 10
+     * minutes in this browser (WebProof). Then the page carries on with the passkey by itself (el-proof-confirmed), or
+     * goes to Google (arguments: then = google).
      */
     public function confirmIdentityAction(): Action
     {
         return Action::make('confirmIdentity')->label(__('Confirm it’s you'))
             ->modalIcon(null)->modalHeading(__('Confirm it’s you'))->modalWidth('md')
-            ->modalDescription(fn (): string => match ($this->proofKind()) {
-                'otp' => __('To add a passkey, enter a code from your authenticator app.'),
-                'email_code' => __('To add a passkey, enter the code we just emailed you.'),
-                default => __('To add a passkey, enter your password.'),
-            })
+            ->modalDescription(fn (array $arguments): string => ($arguments['then'] ?? null) === 'google'
+                ? match ($this->proofKind()) {
+                    'otp' => __('To link Google, enter a code from your authenticator app.'),
+                    'email_code' => __('To link Google, enter the code we just emailed you.'),
+                    default => __('To link Google, enter your password.'),
+                }
+                : match ($this->proofKind()) {
+                    'otp' => __('To add a passkey, enter a code from your authenticator app.'),
+                    'email_code' => __('To add a passkey, enter the code we just emailed you.'),
+                    default => __('To add a passkey, enter your password.'),
+                })
             ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
             ->schema(fn (): array => [$this->proofField()])
             ->modalSubmitActionLabel(__('Continue'))
-            ->action(function (): void {
-                session()->put(self::PROOF_SESSION, now()->getTimestamp());
+            ->action(function (array $arguments): void {
+                WebProof::remember();
+                if (($arguments['then'] ?? null) === 'google') {
+                    $this->redirect(route('auth.google.redirect', ['intent' => 'link']));
+
+                    return;
+                }
                 $this->dispatch('el-proof-confirmed');
             });
+    }
+
+    /** Google sign-in › Link: straight to Google after a recent "Confirm it's you", else that first. */
+    public function linkGoogle(): void
+    {
+        if (WebProof::fresh()) {
+            $this->redirect(route('auth.google.redirect', ['intent' => 'link']));
+
+            return;
+        }
+        $this->mountAction('confirmIdentity', ['then' => 'google']);
     }
 
     /**
@@ -173,8 +192,7 @@ trait ManagesSecurityPages
      */
     public function passkeyOptions(): string
     {
-        $at = session()->get(self::PROOF_SESSION);
-        if (! is_int($at) || now()->getTimestamp() - $at > self::PROOF_MINUTES * 60) {
+        if (! WebProof::fresh()) {
             return '';
         }
 
