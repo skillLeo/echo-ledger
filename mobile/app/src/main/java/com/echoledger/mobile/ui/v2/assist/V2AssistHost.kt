@@ -39,6 +39,8 @@ fun V2AssistHost(adapter: AssistAdapter, modifier: Modifier = Modifier, startExp
                 ?.setPrimaryClip(ClipData.newPlainText(consent, consent))
         },
         onShown = adapter::reportShown,
-        modifier = modifier
+        modifier = modifier,
+        onHint = adapter::setHintLevel,
+        onThinking = adapter::setThinking
     )
 }

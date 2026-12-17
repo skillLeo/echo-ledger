@@ -16,18 +16,100 @@ enum class LiveMode(val wire: String) {
     }
 }
 
-/** What asked for a suggestion (`suggestion_start.kind`). */
-enum class SuggestionKind { Answer, HelpNow, Regenerate, Shorter, Formal, Translate, Upgrade }
+/** What asked for a suggestion (`suggestion_start.kind`; `detailed` and `humanize` since 1.9.0-s). */
+enum class SuggestionKind { Answer, HelpNow, Regenerate, Shorter, Formal, Detailed, Humanize, Translate, Upgrade }
 
-/** What the phone sends from the card (`help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`). */
+/**
+ * What the phone sends from the card (`help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`; `detailed`
+ * and `humanize` since 1.9.0-s, only to a relay that takes them).
+ */
 enum class SendKind(val wire: String) {
     HelpNow("help_now"),
     Regenerate("regenerate"),
     Shorter("shorter"),
     Formal("formal"),
+    Detailed("detailed"),
+    Humanize("humanize"),
     Translate("translate"),
-    Cancel("cancel")
+    Cancel("cancel");
+
+    /** A rewrite of the suggestion on the card (one at a time: never while one is being written). */
+    val rewrite: Boolean get() = this != HelpNow && this != Cancel
+
+    /** Only a relay of 1.9.0-s or later takes it (an older one refuses the whole frame). */
+    val needsControls: Boolean get() = this == Detailed || this == Humanize
 }
+
+/**
+ * The answer style (`settings.hint_level`): [Natural] ("Humanize answers", one short spoken paragraph) only to a relay of
+ * 1.9.0-s or later; an older one gets [Full] instead.
+ */
+enum class HintLevel(val wire: String) {
+    Keywords("keywords"),
+    Outline("outline"),
+    Full("full"),
+    Natural("natural");
+
+    /** The next style on the card's button, in turn; without the answer controls there is no [Natural]. */
+    fun next(controls: Boolean): HintLevel = when (this) {
+        Keywords -> Outline
+        Outline -> Full
+        Full -> if (controls) Natural else Keywords
+        Natural -> Keywords
+    }
+
+    /** As a relay takes it: [Natural] goes as [Full] to one without the answer controls. */
+    fun forRelay(controls: Boolean): HintLevel = if (this == Natural && !controls) Full else this
+
+    companion object {
+        fun from(wire: String?): HintLevel? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** How long the model thinks before it answers (`settings.thinking`, 1.9.0-s): longer gives a better answer, later. */
+enum class ThinkingLevel(val wire: String) {
+    Less("less"),
+    Medium("medium"),
+    More("more");
+
+    companion object {
+        fun from(wire: String?): ThinkingLevel? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** Milliseconds to the first words at each thinking level: the relay's median once [measured], else its estimates. */
+data class FirstWords(val less: Long, val medium: Long, val more: Long, val measured: Boolean) {
+    fun of(level: ThinkingLevel): Long = when (level) {
+        ThinkingLevel.Less -> less
+        ThinkingLevel.Medium -> medium
+        ThinkingLevel.More -> more
+    }
+
+    companion object {
+        /** From 10 s on the card says "~10+ s". */
+        const val CAP_MS = 10_000L
+
+        /** U+2066 LEFT-TO-RIGHT ISOLATE and U+2069 POP DIRECTIONAL ISOLATE: "10+" keeps its plus after the 10 in Urdu. */
+        private const val LRI = "\u2066"
+        private const val PDI = "\u2069"
+
+        /**
+         * The number of seconds in "~0.4 s": tenths under 10 s ("0.4", "1.5", "3"), "10+" from there. In a right-to-left
+         * line "10+" is isolated left to right.
+         */
+        fun seconds(ms: Long, rtl: Boolean): String {
+            if (ms >= CAP_MS) return if (rtl) "${LRI}10+$PDI" else "10+"
+            val tenths = Math.round(ms.coerceAtLeast(0) / 100.0)
+            return if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+        }
+    }
+}
+
+/**
+ * `ready.thinking` and the `thinking` message (1.9.0-s): the level the relay answers at (null: one this app doesn't
+ * know), the model, and each level's time to the first words. Its presence says the relay takes the answer controls.
+ */
+data class ThinkingInfo(val level: ThinkingLevel?, val model: String, val firstWordsMs: FirstWords)
 
 /** How a suggestion ended (`suggestion_end.status`). */
 enum class EndStatus { Done, Cancelled, Superseded }
@@ -45,8 +127,21 @@ sealed interface AssistMessage {
         val mode: LiveMode,
         val allowedModes: List<LiveMode>,
         val resumed: Boolean,
-        val meetingType: MeetingType?
+        val meetingType: MeetingType?,
+        /** The thinking level and its waits (1.9.0-s); null from an older relay, which has no answer controls. */
+        val thinking: ThinkingInfo? = null,
+        /** The core's: the answer style this session uses (the prep's, or the one last chosen on the card). */
+        val hintLevel: HintLevel? = null
     ) : AssistMessage
+
+    /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
+    data class Thinking(val info: ThinkingInfo) : AssistMessage
+
+    /**
+     * The core's own: the style and thinking level the session uses (at its start, and when the person picks another on
+     * the card), so a card opened later shows them too.
+     */
+    data class Choice(val hintLevel: HintLevel, val thinking: ThinkingLevel) : AssistMessage
 
     data class SuggestionStart(
         val suggestionId: String,
@@ -158,10 +253,40 @@ data class CardState(
     val secondsTotal: Long? = null,
     val ended: Boolean = false,
     /** Automatic suggestions are paused (a mono recording): only Help me now asks for one. */
-    val autoPaused: Boolean = false
+    val autoPaused: Boolean = false,
+    /** The answer style the session uses (the prep's, or the one last chosen on the card). */
+    val hintLevel: HintLevel = HintLevel.Outline,
+    /** The thinking level: the one the relay answers at, or the one just chosen here until it says so. */
+    val thinking: ThinkingLevel = ThinkingLevel.Less,
+    /** Each thinking level's time to the first words; null until a relay of 1.9.0-s tells them. */
+    val waits: FirstWords? = null,
+    /** How many suggestion starts and errors came: a rewrite tapped at one count waits for the next ([rewriteOpen]). */
+    val replies: Int = 0
 ) {
     val shown: Suggestion? get() = suggestions.firstOrNull { it.id == shownId }
     val captionsOnly: Boolean get() = mode == LiveMode.CaptionsOnly
+
+    /** The relay takes the answer controls (Thinking, Detailed, Humanize, the natural style): it told the waits. */
+    val controls: Boolean get() = waits != null
+
+    /** The style as the card shows it: without the answer controls the natural style is sent, and shown, as Full answer. */
+    val style: HintLevel get() = hintLevel.forRelay(controls)
+
+    /**
+     * A rewrite of the suggestion on the card can be asked for: there is one, it isn't still being written, and nothing
+     * replacing it is (a rewrite waits off the card until its first words).
+     */
+    val canRewrite: Boolean get() = shown?.let { on ->
+        on.status != SuggestionStatus.Streaming &&
+            suggestions.none { it.replaces == on.id && it.status == SuggestionStatus.Streaming }
+    } == true
+
+    /**
+     * The rewrite buttons are open: [canRewrite], and no rewrite tapped at [pendingAt] (the [replies] count then) still
+     * waits for the relay's answer, its `suggestion_start` or an `error`. The card also opens them after 1.5 s. The
+     * relay bills each rewrite it starts, so a double tap must not send two.
+     */
+    fun rewriteOpen(pendingAt: Int?): Boolean = canRewrite && pendingAt != replies
 
     /** Collapsed, the card is a dot that lights when a suggestion has words. */
     val ready: Boolean get() = shown?.let {
@@ -260,9 +385,17 @@ object AssistCard {
                 allowedModes = m.allowedModes,
                 meetingType = m.meetingType ?: state.meetingType,
                 ended = false,
-                problem = state.problem.takeIf { it != AssistProblem.Reconnecting && it != AssistProblem.Busy }
+                problem = state.problem.takeIf { it != AssistProblem.Reconnecting && it != AssistProblem.Busy },
+                // An older relay (no `thinking`) has no answer controls: the card hides them again.
+                thinking = m.thinking?.level ?: state.thinking,
+                waits = m.thinking?.firstWordsMs,
+                hintLevel = m.hintLevel ?: state.hintLevel
             )
         }
+
+        is AssistMessage.Thinking -> state.copy(thinking = m.info.level ?: state.thinking, waits = m.info.firstWordsMs)
+
+        is AssistMessage.Choice -> state.copy(hintLevel = m.hintLevel, thinking = m.thinking)
 
         is AssistMessage.Lost -> state.clear(
             state.suggestions.filter { it.id in m.suggestionIds && it.status == SuggestionStatus.Streaming }.map { it.id }.toSet()
@@ -277,7 +410,8 @@ object AssistCard {
                 shownId = if (waits) state.shownId else m.suggestionId,
                 skipped = false,
                 problem = null,
-                problemText = null
+                problemText = null,
+                replies = state.replies + 1
             )
         }
 
@@ -330,7 +464,11 @@ object AssistCard {
         is AssistMessage.Error -> {
             val next = m.suggestionId?.let { id -> state.patch(id) { it.copy(text = "", status = SuggestionStatus.Failed) } } ?: state
             val problem = problemOf(m.code, m.retry, m.fatal)
-            next.copy(problem = problem, problemText = m.message.takeIf { problem == AssistProblem.NotSetUp })
+            next.copy(
+                problem = problem,
+                problemText = m.message.takeIf { problem == AssistProblem.NotSetUp },
+                replies = state.replies + 1
+            )
         }
 
         is AssistMessage.Turn -> if (m.other) state.copy(turns = state.turns + (m.turnId to m.text)) else state

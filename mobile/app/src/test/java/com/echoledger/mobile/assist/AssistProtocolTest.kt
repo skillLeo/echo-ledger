@@ -2,8 +2,13 @@ package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.EndStatus
+import com.echoledger.mobile.ui.v2.assist.FirstWords
+import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.SendKind
+import com.echoledger.mobile.ui.v2.assist.SuggestionKind
+import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
+import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -127,6 +132,79 @@ class AssistProtocolTest {
 
         val token = RelayDecoder.decode("""{"type":"token","suggestion_id":"g1","text":"Yes"}""", 0, null) as RelayEvent.Card
         assertEquals(AssistMessage.Token("g1", "Yes"), token.message)
+    }
+
+    @Test
+    fun `the answer controls of 1_9_0-s are sent and read`() {
+        assertEquals("detailed", json(ClientMessage.Command(SendKind.Detailed).frame(3)).s("type"))
+        val humanize = json(ClientMessage.Command(SendKind.Humanize, suggestionId = "s1").frame(4))
+        assertEquals("humanize", humanize.s("type"))
+        assertEquals("s1", humanize.s("suggestion_id"))
+        // Detailed and Humanize rewrite the card like Shorter: their suggestions say so.
+        for ((wire, kind) in listOf("detailed" to SuggestionKind.Detailed, "humanize" to SuggestionKind.Humanize)) {
+            val start = RelayDecoder.decode(
+                """{"type":"suggestion_start","suggestion_id":"s","kind":"$wire"}""",
+                0,
+                null
+            ) as RelayEvent.Card
+            assertEquals(wire, kind, (start.message as AssistMessage.SuggestionStart).kind)
+        }
+
+        val waits = """{"level":"less","model":"claude-haiku-5-5",""" +
+            """"first_words_ms":{"less":380,"medium":1500,"more":3000,"measured":false}}"""
+        val info = ThinkingInfo(ThinkingLevel.Less, "claude-haiku-5-5", FirstWords(380, 1500, 3000, measured = false))
+        val ready = RelayDecoder.decode("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","thinking":$waits}""", 0, null)
+        assertEquals(info, (ready as RelayEvent.Ready).thinking)
+        val told = RelayDecoder.decode("""{"type":"thinking","seq":5,${waits.drop(1)}""", 0, null) as RelayEvent.Card
+        assertEquals(AssistMessage.Thinking(info), told.message)
+        // A relay before 1.9.0-s says nothing of thinking.
+        val old = RelayDecoder.decode("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced"}""", 0, null) as RelayEvent.Ready
+        assertNull(old.thinking)
+        // A level this app doesn't know is no level; the waits still tell that the relay takes the controls.
+        val newer = RelayDecoder.decode("""{"type":"thinking","level":"max","first_words_ms":{"less":400}}""", 0, null) as RelayEvent.Card
+        assertEquals(AssistMessage.Thinking(ThinkingInfo(null, "", FirstWords(400, 0, 0, measured = false))), newer.message)
+    }
+
+    @Test
+    fun `rate_limited is read with its retry, and names no suggestion`() {
+        val error = RelayDecoder.decode(
+            """{"type":"error","seq":6,"code":"rate_limited","message":"One change at a time: try again in a moment.","retry":true}""",
+            0,
+            null
+        ) as RelayEvent.Error
+        assertEquals("rate_limited", error.code)
+        assertTrue(error.retry)
+        assertFalse(error.fatal)
+        assertNull(error.suggestionId)
+    }
+
+    @Test
+    fun `natural and the thinking level go only to a relay that takes them`() {
+        val chosen = AssistSettings(HintLevel.Natural, ThinkingLevel.More, paused = false)
+        assertEquals(
+            json("""{"settings":{"hint_level":"full","assist":"on"}}"""),
+            json(chosen.forRelay(controls = false).body()).filterKeys { it != "type" }
+        )
+        assertEquals(
+            json("""{"settings":{"hint_level":"natural","assist":"on","thinking":"more"}}"""),
+            json(chosen.forRelay(controls = true).body()).filterKeys { it != "type" }
+        )
+        val paused = AssistSettings(HintLevel.Keywords, ThinkingLevel.Less, paused = true).forRelay(controls = false)
+        assertEquals("paused", json(paused.body())["settings"]!!.jsonObject.s("assist"))
+        assertEquals("keywords", json(paused.body())["settings"]!!.jsonObject.s("hint_level"))
+    }
+
+    @Test
+    fun `a prep's own style wins, else the style last chosen on the card, else outline`() {
+        val remembered = AssistChoice.of("natural", "more")
+        assertEquals(AssistChoice(HintLevel.Natural, ThinkingLevel.More), remembered)
+        val prep = AssistSettings.first(prepHintLevel = "full", remembered = remembered, paused = false)
+        assertEquals(AssistSettings(HintLevel.Full, ThinkingLevel.More, paused = false), prep)
+        assertEquals(HintLevel.Natural, AssistSettings.first(null, remembered, paused = false).hintLevel)
+        assertEquals("a prep without a style", HintLevel.Natural, AssistSettings.first("", remembered, paused = false).hintLevel)
+        val fresh = AssistSettings.first(null, AssistChoice(), paused = true)
+        assertEquals(AssistSettings(HintLevel.Outline, ThinkingLevel.Less, paused = true), fresh)
+        assertEquals("a value this app doesn't know is not used", AssistChoice(), AssistChoice.of("poetic", "max"))
     }
 
     @Test

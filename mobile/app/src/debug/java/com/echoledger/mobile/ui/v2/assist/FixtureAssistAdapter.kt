@@ -16,6 +16,9 @@ class FixtureAssistAdapter(
     val sent = mutableListOf<SendKind>()
     val shown = mutableListOf<Pair<String, Long>>()
 
+    /** The styles and thinking levels picked on the card, in order. */
+    val chosen = mutableListOf<Any>()
+
     override val messages: Flow<AssistMessage> = flow {
         for (m in script) {
             delay(stepMs)
@@ -29,6 +32,14 @@ class FixtureAssistAdapter(
         sent += kind
     }
 
+    override fun setHintLevel(level: HintLevel) {
+        chosen += level
+    }
+
+    override fun setThinking(level: ThinkingLevel) {
+        chosen += level
+    }
+
     override fun feedback(suggestionId: String, used: Boolean) = Unit
 
     override fun reportShown(suggestionId: String, renderMs: Long) {
@@ -40,8 +51,19 @@ class FixtureAssistAdapter(
 
 /** Real-looking relay streams (contract 1.9.0-n) for the card. */
 object AssistFixtures {
-    private fun ready(meeting: MeetingType? = MeetingType.ExistingClient, resumed: Boolean = false) =
-        AssistMessage.Ready("01JSESSION0000000000000001", LiveMode.Balanced, listOf(LiveMode.Balanced, LiveMode.Fast), resumed, meeting)
+    /** A relay of 1.9.0-s: it tells the thinking level and each level's measured wait. */
+    val thinking =
+        ThinkingInfo(ThinkingLevel.Less, "claude-haiku-5-5", FirstWords(less = 420, medium = 1_600, more = 12_400, measured = true))
+
+    private fun ready(meeting: MeetingType? = MeetingType.ExistingClient, resumed: Boolean = false) = AssistMessage.Ready(
+        "01JSESSION0000000000000001",
+        LiveMode.Balanced,
+        listOf(LiveMode.Balanced, LiveMode.Fast),
+        resumed,
+        meeting,
+        thinking = thinking,
+        hintLevel = HintLevel.Outline
+    )
 
     private fun start(id: String, turn: String?, kind: SuggestionKind = SuggestionKind.Answer, replaces: String? = null) =
         AssistMessage.SuggestionStart(id, turn, kind, speculative = false, replaces = replaces, mode = LiveMode.Balanced, draft = false)

@@ -2,7 +2,9 @@ package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.SendKind
+import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -105,17 +107,27 @@ class PhoneAssistTest {
 
     private val wsUrl get() = server.url("/v1/assist").toString().replaceFirst("http://", "ws://")
 
-    private fun session(api: Server = Server(), translateTo: String? = null, autoSuggestions: Boolean = true) = PhoneAssist(
+    private fun session(
+        api: Server = Server(),
+        autoSuggestions: Boolean = true,
+        remembered: AssistChoice = AssistChoice(),
+        onChosen: (AssistChoice) -> Unit = {}
+    ) = PhoneAssist(
         "s1",
         RelayGrant(wsUrl, "t1", null, emptyList()),
         null,
         api,
         scope,
-        translateTo,
         secondsLeft = 3600,
         elapsed = { 0 },
-        autoSuggestions = autoSuggestions
+        autoSuggestions = autoSuggestions,
+        remembered = remembered,
+        onChosen = onChosen
     )
+
+    /** A relay of 1.9.0-s: its `ready` tells the thinking level and each level's wait. */
+    private val readyWithControls = """{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","resumed":false,
+        "thinking":{"level":"less","model":"claude-haiku-5-5","first_words_ms":{"less":380,"medium":1500,"more":3000,"measured":true}}}"""
 
     /** The relay side, saying ready with [ready] (its own JSON) as soon as the phone connects. */
     private fun acceptWith(ready: String) {
@@ -143,6 +155,13 @@ class PhoneAssistTest {
 
     private fun JsonObject.s(key: String) = this[key]?.jsonPrimitive?.content
 
+    /** The session's settings, which go to the relay first: their `settings` object. */
+    private fun firstSettings(): JsonObject {
+        val first = next()
+        assertEquals("context_update", first.s("type"))
+        return first["settings"]!!.jsonObject
+    }
+
     @Test
     fun `the other side's words reach the relay as they come, the phone's own only when finished`() = runBlocking {
         accept()
@@ -152,6 +171,7 @@ class PhoneAssistTest {
         assist.caption(other = false, "Well", final = false)
         assist.caption(other = true, "What is the price?", final = true, startMs = 1000, endMs = 2400)
         assist.caption(other = false, "It is ten.", final = true, startMs = 2600, endMs = 3500)
+        firstSettings()
         val sent = (1..3).map { next() }
         assertEquals(listOf("turn_partial", "turn_final", "turn_final"), sent.map { it.s("type") })
         assertEquals(listOf("o-1", "o-1", "m-1"), sent.map { it.s("turn_id") })
@@ -183,10 +203,11 @@ class PhoneAssistTest {
     }
 
     @Test
-    fun `the card's commands go to the relay, translate with the person's language`() {
+    fun `the card's commands go to the relay, Explain in Urdu asks for Urdu whatever the phone's language`() {
         accept()
-        val assist = session(translateTo = "urdu")
+        val assist = session()
         assist.start()
+        firstSettings()
         assist.send(SendKind.HelpNow)
         assist.send(SendKind.Translate)
         assertEquals(SendKind.HelpNow.wire, next().s("type"))
@@ -201,9 +222,7 @@ class PhoneAssistTest {
         accept()
         val assist = session(autoSuggestions = false)
         assist.start()
-        val first = next()
-        assertEquals("context_update", first.s("type"))
-        assertEquals("paused", first["settings"]!!.jsonObject.s("assist"))
+        assertEquals("paused", firstSettings().s("assist"))
         assertTrue(AssistMessage.AutoPaused in assist.snapshot())
         // Help me now still asks.
         assist.send(SendKind.HelpNow)
@@ -216,6 +235,7 @@ class PhoneAssistTest {
         accept()
         val assist = session()
         assist.start()
+        assertEquals("on", firstSettings().s("assist"))
         assist.send(SendKind.HelpNow)
         assertEquals(SendKind.HelpNow.wire, next().s("type"))
         assertFalse(AssistMessage.AutoPaused in assist.snapshot())
@@ -229,9 +249,116 @@ class PhoneAssistTest {
         val api = Server().apply { grant = RelayGrant(wsUrl, "t2", null, emptyList(), secondsLeft = 1200) }
         val assist = session(api)
         assist.start()
+        firstSettings()
         assertEquals("token_refresh", next().s("type"))
         assertEquals(AssistMessage.Budget(1200, null), assist.snapshot().filterIsInstance<AssistMessage.Budget>().last())
         assist.end()
+    }
+
+    @Test
+    fun `the first settings go as any relay takes them, the whole choice once its ready takes the answer controls`() = runBlocking {
+        acceptWith(readyWithControls)
+        val kept = CopyOnWriteArrayList<AssistChoice>()
+        val assist = session(remembered = AssistChoice(HintLevel.Natural, ThinkingLevel.More), onChosen = { kept += it })
+        assist.start()
+        val first = firstSettings()
+        assertEquals("natural goes as full before the relay says it takes it", "full", first.s("hint_level"))
+        assertNull("no thinking level before then", first["thinking"])
+        val whole = firstSettings()
+        assertEquals(listOf("natural", "on", "more"), listOf(whole.s("hint_level"), whole.s("assist"), whole.s("thinking")))
+        // The card hears the session's style and the level just sent with the ready.
+        val ready = assist.snapshot().filterIsInstance<AssistMessage.Ready>().single()
+        assertEquals(HintLevel.Natural, ready.hintLevel)
+        assertEquals(ThinkingLevel.More, ready.thinking?.level)
+        assertEquals(3000L, ready.thinking?.firstWordsMs?.more)
+
+        assist.send(SendKind.Detailed)
+        assertEquals("detailed", next().s("type"))
+        assist.send(SendKind.Humanize)
+        assertEquals("humanize", next().s("type"))
+
+        // Picked on the card: the relay hears the whole settings, the card shows it, and it is kept for the next call.
+        assist.setThinking(ThinkingLevel.Medium)
+        val thinking = firstSettings()
+        assertEquals(listOf("natural", "on", "medium"), listOf(thinking.s("hint_level"), thinking.s("assist"), thinking.s("thinking")))
+        assist.setHintLevel(HintLevel.Keywords)
+        assertEquals("keywords", firstSettings().s("hint_level"))
+        assertEquals(
+            listOf(AssistChoice(HintLevel.Natural, ThinkingLevel.Medium), AssistChoice(HintLevel.Keywords, ThinkingLevel.Medium)),
+            kept.toList()
+        )
+        assertEquals(AssistMessage.Choice(HintLevel.Keywords, ThinkingLevel.Medium), assist.snapshot().last())
+        assist.end()
+    }
+
+    @Test
+    fun `picking the style or level already in use sends nothing and keeps nothing`() = runBlocking {
+        acceptWith(readyWithControls)
+        val kept = CopyOnWriteArrayList<AssistChoice>()
+        val assist = session(remembered = AssistChoice(HintLevel.Natural, ThinkingLevel.More), onChosen = { kept += it })
+        assist.start()
+        firstSettings()
+        firstSettings()
+        val before = assist.snapshot().size
+        assist.setHintLevel(HintLevel.Natural)
+        assist.setThinking(ThinkingLevel.More)
+        assertNull(frames.poll(300, TimeUnit.MILLISECONDS))
+        assertTrue(kept.isEmpty())
+        assertEquals(before, assist.snapshot().size)
+        assist.end()
+    }
+
+    @Test
+    fun `a relay without the answer controls never gets them`() = runBlocking {
+        accept()
+        val assist = session(remembered = AssistChoice(HintLevel.Natural, ThinkingLevel.More))
+        assist.start()
+        val first = firstSettings()
+        assertEquals("full", first.s("hint_level"))
+        assertNull(first["thinking"])
+        // Its ready has no thinking: nothing more is sent, and Detailed and Humanize stay on the phone.
+        assist.send(SendKind.Detailed)
+        assist.send(SendKind.Humanize)
+        assist.send(SendKind.Shorter)
+        assertEquals("shorter", next().s("type"))
+        // A new thinking level: the relay hears the rest of the settings, as it takes them.
+        assist.setThinking(ThinkingLevel.Less)
+        val chosen = firstSettings()
+        assertEquals("full", chosen.s("hint_level"))
+        assertNull(chosen["thinking"])
+        assertNull(assist.snapshot().filterIsInstance<AssistMessage.Ready>().single().thinking)
+        assist.end()
+    }
+
+    @Test
+    fun `the hub starts with the style last chosen, and a prep's own style wins`() = runBlocking {
+        val api = MockWebServer()
+        api.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse.Builder().code(201)
+                .addHeader("Content-Type", "application/json")
+                .body("""{"session":{"id":"a3"},"relay":{"url":"$wsUrl","token":"t1"}}""").build()
+        }
+        api.start()
+        try {
+            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token")
+            val pins = listOf("sha256/" + "A".repeat(43) + "=")
+            AssistHub.recordingSession("rec-1")
+            acceptWith(readyWithControls)
+            val remembered = AssistChoice(HintLevel.Keywords, ThinkingLevel.Medium)
+            AssistHub.start(client, pins, scope, remembered = remembered) as AssistHub.Start.Started
+            firstSettings()
+            assertEquals(listOf("keywords", "medium"), firstSettings().let { listOf(it.s("hint_level"), it.s("thinking")) })
+            AssistHub.end()
+            assertNull(AssistHub.active.value)
+
+            acceptWith(readyWithControls)
+            AssistHub.start(client, pins, scope, prepHintLevel = "full", remembered = remembered) as AssistHub.Start.Started
+            firstSettings()
+            assertEquals(listOf("full", "medium"), firstSettings().let { listOf(it.s("hint_level"), it.s("thinking")) })
+            AssistHub.end()
+        } finally {
+            api.close()
+        }
     }
 
     @Test

@@ -34,9 +34,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -51,11 +55,13 @@ import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.EchoSegmented
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.LocalEchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.delay
 
 @Composable
 private fun modeWord(mode: LiveMode): String = stringResource(
@@ -112,6 +118,55 @@ private fun problemWords(state: CardState): String? {
     )
 }
 
+/** An answer style's name. */
+@Composable
+fun hintWords(level: HintLevel): String = stringResource(
+    when (level) {
+        HintLevel.Keywords -> R.string.v2_assist_hint_keywords
+        HintLevel.Outline -> R.string.v2_assist_hint_outline
+        HintLevel.Full -> R.string.v2_assist_hint_full
+        HintLevel.Natural -> R.string.v2_assist_hint_natural
+    }
+)
+
+/** A thinking level's name. */
+@Composable
+private fun thinkingWords(level: ThinkingLevel): String = stringResource(
+    when (level) {
+        ThinkingLevel.Less -> R.string.v2_assist_thinking_less
+        ThinkingLevel.Medium -> R.string.v2_assist_thinking_medium
+        ThinkingLevel.More -> R.string.v2_assist_thinking_more
+    }
+)
+
+/** A thinking level's expected wait for the first words: "~0.4 s", "~10+ s". */
+@Composable
+private fun waitWords(level: ThinkingLevel, waits: FirstWords): String {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return stringResource(R.string.v2_assist_wait, FirstWords.seconds(waits.of(level), rtl))
+}
+
+/**
+ * The card's rewrites of the suggestion on it, in order: the first [IN_ROW] in the row, the rest behind More rewrites
+ * (only with the answer controls; an older relay has no Detailed or Humanize, and its four show at once). Professional
+ * is the relay's `formal`, Explain in Urdu its `translate`.
+ */
+private val REWRITES =
+    listOf(SendKind.Regenerate, SendKind.Shorter, SendKind.Detailed, SendKind.Formal, SendKind.Humanize, SendKind.Translate)
+private const val IN_ROW = 3
+
+@Composable
+private fun rewriteWords(kind: SendKind): String = stringResource(
+    when (kind) {
+        SendKind.Shorter -> R.string.v2_assist_shorter
+        SendKind.Detailed -> R.string.v2_assist_detailed
+        SendKind.Formal -> R.string.v2_assist_formal
+        SendKind.Humanize -> R.string.v2_assist_humanize
+        SendKind.Translate -> R.string.v2_assist_urdu
+        else -> R.string.v2_assist_regenerate
+    }
+)
+
 private fun bold(text: String): AnnotatedString = buildAnnotatedString {
     SuggestionText.boldParts(text).forEach { (part, strong) ->
         if (strong) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part) } else append(part)
@@ -121,8 +176,11 @@ private fun bold(text: String): AnnotatedString = buildAnnotatedString {
 /**
  * The Live Assist card in the phone's call pill (v1.9 L5, behind `live_assist` and `ui_v2.live`). Collapsed it is a dot
  * that lights when a suggestion is ready; expanded it shows at most three lines (the first line, then bullets) with
- * Help me now, Regenerate, Shorter, More formal and Urdu. The interview reminder or the consent line shows once per session. It
- * floats over the call, so it uses the dark roles. A component on [CardState]; the core feeds it through [AssistAdapter].
+ * Help me now and the rewrites (Regenerate, Shorter, Detailed; More rewrites: Professional, Humanize, Explain in Urdu),
+ * which wait while an answer is still being written. Its bar has the answer style; under the rewrites the thinking level
+ * (Less, Medium, More) shows each level's expected wait, from the relay. Both apply from the next answer on. The
+ * interview reminder or the consent line shows once per session. It floats over the call, so it uses the dark roles. A
+ * component on [CardState]; the core feeds it through [AssistAdapter].
  */
 @Composable
 fun V2AssistCard(
@@ -133,7 +191,9 @@ fun V2AssistCard(
     onCopyConsent: () -> Unit,
     modifier: Modifier = Modifier,
     onShown: (suggestionId: String, renderMs: Long) -> Unit = { _, _ -> },
-    elapsedMs: () -> Long = SystemClock::elapsedRealtime
+    elapsedMs: () -> Long = SystemClock::elapsedRealtime,
+    onHint: (HintLevel) -> Unit = {},
+    onThinking: (ThinkingLevel) -> Unit = {}
 ) {
     // "shown" once per suggestion, when its first text is drawn (expanded or not: the dot lights then).
     val reported = remember(state.sessionId) { mutableSetOf<String>() }
@@ -145,7 +205,11 @@ fun V2AssistCard(
         }
     }
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
-        if (!expanded) AssistDot(state, onExpand, modifier) else AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier)
+        if (!expanded) {
+            AssistDot(state, onExpand, modifier)
+        } else {
+            AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier, onHint, onThinking)
+        }
     }
 }
 
@@ -177,10 +241,24 @@ private fun AssistExpanded(
     onExpand: (Boolean) -> Unit,
     onSend: (SendKind) -> Unit,
     onCopyConsent: () -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    onHint: (HintLevel) -> Unit,
+    onThinking: (ThinkingLevel) -> Unit
 ) {
     val c = EchoV2.colors
     var noteSeen by remember(state.sessionId) { mutableStateOf(false) }
+    var moreRewrites by remember(state.sessionId) { mutableStateOf(false) }
+    // A rewrite tapped waits for the relay's answer (its start or an error), at most 1.5 s, so a double tap sends one:
+    // the relay bills each rewrite it starts. The [CardState.replies] count at the tap.
+    var pendingAt by remember(state.sessionId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(pendingAt) {
+        if (pendingAt != null) {
+            delay(REWRITE_WAIT_MS)
+            pendingAt = null
+        }
+    }
+    val rewriteOpen = state.rewriteOpen(pendingAt)
+    val controlsOn = !state.captionsOnly && !state.ended
     val s = state.shown
     val parsed = s?.text?.takeIf { it.isNotBlank() }?.let(SuggestionText::parse)
     val question = s?.turnId?.let { state.turns[it] }
@@ -198,8 +276,21 @@ private fun AssistExpanded(
                     stringResource(R.string.v2_assist_title),
                     style = EchoV2.type.label,
                     color = c.textSecondary,
-                    modifier = Modifier.weight(1f)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag(TITLE_TAG)
                 )
+                if (controlsOn) {
+                    // The answer style, in turn on each tap (from the next answer on).
+                    val next = state.style.next(state.controls)
+                    val change = stringResource(R.string.v2_assist_hint_change, hintWords(state.style), hintWords(next))
+                    EchoButton(
+                        hintWords(state.style),
+                        { onHint(next) },
+                        kind = EchoButtonKind.Quiet,
+                        modifier = Modifier.testTag(STYLE_TAG).semantics { contentDescription = change }
+                    )
+                }
                 Text(modeWord(state.mode), style = EchoV2.type.caption, color = c.textSecondary)
                 EchoIconButton(EchoIcons.Expand, stringResource(R.string.v2_assist_collapse), { onExpand(false) }, tint = c.textSecondary)
             }
@@ -322,49 +413,80 @@ private fun AssistExpanded(
                 }
                 problemWords(state)?.let { Text(it, style = EchoV2.type.meta, color = c.danger) }
             }
-            if (!state.captionsOnly && !state.ended) {
-                // Five buttons wrap onto a second line rather than scroll out of sight (narrow phones, large text).
+            if (controlsOn) {
+                // The buttons wrap onto another line rather than scroll out of sight (narrow phones, large text). One
+                // rewrite at a time: none while the suggestion on the card is still being written.
+                val rewrites = REWRITES.filter { state.controls || !it.needsControls }
                 FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Space.s8),
                     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
                 ) {
                     EchoButton(stringResource(R.string.v2_assist_help_now), { onSend(SendKind.HelpNow) })
-                    EchoButton(
-                        stringResource(R.string.v2_assist_regenerate),
-                        {
-                            onSend(SendKind.Regenerate)
-                        },
-                        kind = EchoButtonKind.Plain,
-                        enabled =
-                            s != null
-                    )
-                    EchoButton(
-                        stringResource(R.string.v2_assist_shorter),
-                        {
-                            onSend(SendKind.Shorter)
-                        },
-                        kind = EchoButtonKind.Plain,
-                        enabled =
-                            s != null
-                    )
-                    EchoButton(
-                        stringResource(R.string.v2_assist_formal),
-                        { onSend(SendKind.Formal) },
-                        kind = EchoButtonKind.Plain,
-                        enabled = s != null
-                    )
-                    EchoButton(
-                        stringResource(R.string.v2_assist_urdu),
-                        {
-                            onSend(SendKind.Translate)
-                        },
-                        kind = EchoButtonKind.Plain,
-                        enabled =
-                            s != null
-                    )
+                    (if (state.controls && !moreRewrites) rewrites.take(IN_ROW) else rewrites).forEach { kind ->
+                        EchoButton(
+                            rewriteWords(kind),
+                            {
+                                // Read now, not at the last frame: a second tap before it is drawn sends nothing.
+                                if (state.rewriteOpen(pendingAt)) {
+                                    pendingAt = state.replies
+                                    onSend(kind)
+                                }
+                            },
+                            kind = EchoButtonKind.Plain,
+                            enabled = rewriteOpen
+                        )
+                    }
+                    if (state.controls) {
+                        val toggle =
+                            stringResource(if (moreRewrites) R.string.v2_assist_fewer_rewrites else R.string.v2_assist_more_rewrites)
+                        val open = stringResource(if (moreRewrites) R.string.v2_expanded else R.string.v2_collapsed)
+                        EchoButton(
+                            toggle,
+                            { moreRewrites = !moreRewrites },
+                            kind = EchoButtonKind.Quiet,
+                            modifier = Modifier.semantics {
+                                stateDescription = open
+                                if (moreRewrites) {
+                                    collapse {
+                                        moreRewrites = false
+                                        true
+                                    }
+                                } else {
+                                    expand {
+                                        moreRewrites = true
+                                        true
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
+                state.waits?.let { waits -> ThinkingRow(state.thinking, waits, onThinking) }
             }
         }
+    }
+}
+
+/** How long the model thinks: Less, Medium or More, each with its expected wait (the relay's median, "~10+ s" at most). */
+@Composable
+private fun ThinkingRow(level: ThinkingLevel, waits: FirstWords, onThinking: (ThinkingLevel) -> Unit) {
+    val c = EchoV2.colors
+    Column(
+        Modifier.fillMaxWidth().padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s16, top = EchoTokens.Space.s8),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        val name = stringResource(R.string.v2_assist_thinking)
+        // Screen readers hear the name once, on the choice itself.
+        Text(name, style = EchoV2.type.caption, color = c.textSecondary, modifier = Modifier.clearAndSetSemantics { })
+        // Each level's name over its wait.
+        EchoSegmented(
+            options = ThinkingLevel.entries.map { thinkingWords(it) },
+            selectedIndex = level.ordinal,
+            onSelect = { onThinking(ThinkingLevel.entries[it]) },
+            modifier = Modifier.testTag(THINKING_TAG),
+            supporting = ThinkingLevel.entries.map { waitWords(it, waits) },
+            label = name
+        )
     }
 }
 
@@ -414,8 +536,20 @@ private fun Reminder(meeting: MeetingType, onCopyConsent: () -> Unit, onOk: () -
 /** The card's text area, for tests. */
 const val TEXT_TAG = "assist-text"
 
+/** How long a tapped rewrite waits for the relay's answer before the buttons open again (the relay's own gap). */
+private const val REWRITE_WAIT_MS = 1_500L
+
 /** Lines of suggestion shown at large text before the text area scrolls. */
 private const val MAX_LINES_LARGE = 6
 
 /** The consent sentence, for tests. */
 const val CONSENT_TAG = "assist-consent"
+
+/** The card's title, for tests. */
+const val TITLE_TAG = "assist-title"
+
+/** The answer style's button, for tests. */
+const val STYLE_TAG = "assist-style"
+
+/** The thinking level's choice, for tests. */
+const val THINKING_TAG = "assist-thinking"
