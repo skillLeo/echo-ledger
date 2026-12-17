@@ -1,0 +1,161 @@
+//! The card's answer controls during a call: the natural style, the rewrites Detailed and Humanize, and the thinking
+//! level (Less, Medium, More) with each level's expected wait for the first words. Every one changes from the next
+//! answer on, without a new session.
+
+mod common;
+
+use assist_relay::config::RelayConfig;
+use assist_relay::context::{CallContext, ContextBuilder, RewriteKind, SegmentKind, Task, Transcript};
+use assist_relay::domain::{HintLevel, MeetingType, ProviderKind};
+use assist_relay::pack::Pack;
+use assist_relay::provider::Purpose;
+use assist_relay::provider::mock::mock_reply;
+use common::*;
+use serde_json::json;
+
+const QUESTION: &str = "What is your notice period?";
+
+fn now_block(call: &CallContext, task: Task<'_>) -> String {
+    let config = RelayConfig::built_in();
+    let pack = Pack::built_in();
+    let context = ContextBuilder { pack: &pack, config: &config.context }.build(
+        call,
+        &Transcript::new(&config.context),
+        task,
+        assist_relay::config::TranscriptScope::Full,
+    );
+    context.segments.iter().find(|s| s.kind == SegmentKind::Now).unwrap().text.clone()
+}
+
+#[test]
+fn the_natural_style_is_a_hint_level_with_its_own_rules() {
+    let level: HintLevel = serde_json::from_value(json!("natural")).unwrap();
+    assert_eq!(level, HintLevel::Natural);
+    let mut call = CallContext::default();
+    call.brief.meeting_type = MeetingType::Interview;
+    call.hint_level = Some(HintLevel::Natural);
+    let now = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
+    assert!(now.contains("Hint level: natural"), "{now}");
+    let rules = Pack::built_in().system_rules().to_owned();
+    for needed in ["- natural: one short spoken paragraph", "at most 45 words", "2 fillers in all", "No bullets, no", "\"Great question\"", "\"Furthermore\""] {
+        assert!(rules.contains(needed), "system rules lack {needed:?}");
+    }
+}
+
+#[test]
+fn every_style_is_short_enough_to_read_in_about_five_seconds() {
+    let rules = Pack::built_in().system_rules().to_owned();
+    assert!(rules.contains("At most 20 words, in simple English."), "the first line can be said at once");
+    assert!(rules.contains("Then at most 2 bullets."));
+    assert!(rules.contains("At most 35 words in all"));
+    let mut call = CallContext::default();
+    call.brief.meeting_type = MeetingType::Boss;
+    let now = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
+    assert!(now.contains("at most 35 words in all"), "{now}");
+}
+
+#[test]
+fn detailed_and_humanize_rewrite_the_whole_answer_in_their_own_shape() {
+    let call = CallContext::default();
+    let detailed = now_block(&call, Task::Rewrite { kind: RewriteKind::Detailed, question: QUESTION, previous: "One month." });
+    assert!(detailed.contains("do not output SKIP") && detailed.contains("at most 4 bullets") && detailed.contains("At most 70 words"), "{detailed}");
+    let humanize = now_block(&call, Task::Rewrite { kind: RewriteKind::Humanize, question: QUESTION, previous: "One month." });
+    assert!(humanize.contains("one short spoken paragraph") && humanize.contains("No bullets, no bold"), "{humanize}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn detailed_and_humanize_replace_the_card() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-controls-rewrite"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let first = s.until("suggestion_end").await;
+    let first_id = first[0]["suggestion_id"].as_str().unwrap().to_owned();
+    for (message, kind, purpose) in [
+        (json!({"type": "detailed", "suggestion_id": first_id}), "detailed", Purpose::Detailed),
+        (json!({"type": "humanize"}), "humanize", Purpose::Humanize),
+    ] {
+        s.send(message).await;
+        let seen = s.until("suggestion_end").await;
+        let id = seen[0]["suggestion_id"].as_str().unwrap();
+        assert_eq!(seen[0]["kind"], kind);
+        assert!(seen[0]["replaces"].is_string(), "{kind} replaces the answer on the card");
+        assert_eq!(text_of(&seen, id), mock_reply(purpose, QUESTION), "{kind}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn ready_names_the_thinking_level_and_each_levels_expected_wait() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-thinking-ready"));
+    let ready = s.next().await;
+    assert_eq!(ready["type"], "ready");
+    let thinking = &ready["thinking"];
+    assert_eq!(thinking["level"], "less", "Less, the models' plain options, until the app says otherwise");
+    assert_eq!(thinking["model"], "claude-haiku-5-5", "the mode's model");
+    assert_eq!(thinking["first_words_ms"], json!({"less": 800, "medium": 1500, "more": 3000, "measured": false}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_thinking_level_changes_the_next_requests_options_during_the_call() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-thinking-switch"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+
+    s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
+    let told = s.next().await;
+    assert_eq!((told["type"].as_str(), told["level"].as_str()), (Some("thinking"), Some("more")), "{told}");
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "context_update", "settings": {"thinking": "medium"}})).await;
+    assert_eq!(s.next().await["level"], "medium");
+    s.send(json!({"type": "shorter"})).await;
+    s.until("suggestion_end").await;
+
+    let mock = h.mock(ProviderKind::Anthropic);
+    let efforts: Vec<&str> = mock
+        .requests()
+        .iter()
+        .zip(mock.options().iter())
+        .filter(|((_, purpose), _)| *purpose != Purpose::Warm)
+        .map(|(_, options)| options["effort"].as_str().unwrap_or_default())
+        .map(|effort| if effort == "low" { "low" } else if effort == "high" { "high" } else { "medium" })
+        .collect();
+    assert_eq!(efforts, ["low", "high", "medium"], "the answer at Less, the next at More, the rewrite at Medium");
+    assert!(h.mock(ProviderKind::Anthropic).options().iter().all(|o| o["thinking"].as_str() == Some("disabled")),
+        "Haiku's thinking stays off at every level");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_expected_wait_becomes_the_measured_median_and_survives_a_new_session() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-thinking-measure"));
+    assert_eq!(s.next().await["type"], "ready");
+    let questions = ["What is your notice period?", "When can you start?", "Do you know Kotlin?", "Can you relocate?", "Why this role?"];
+    for (i, question) in questions.iter().enumerate() {
+        s.send(final_turn(&format!("o-{i}"), "other", question)).await;
+        s.until("suggestion_end").await;
+        s.send(final_turn(&format!("m-{i}"), "me", "Sure, that works for me.")).await;
+    }
+    // The next session of anyone reads what this one measured.
+    let mut next = h.connect(claims("s-thinking-measure-2"));
+    let ready = next.next().await;
+    let waits = &ready["thinking"]["first_words_ms"];
+    let less = waits["less"].as_u64().unwrap();
+    assert!((340..=420).contains(&less), "the mocked Haiku's 350 ms first token, measured: {waits}");
+    assert_eq!((waits["medium"].as_u64(), waits["measured"].as_bool()), (Some(1500), Some(false)), "Medium is not measured yet");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_mode_tells_its_models_waits() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-thinking-mode"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"mode": "deep", "thinking": "more"}})).await;
+    let seen = s.drain(std::time::Duration::from_millis(50)).await;
+    let thinking = of_type(&seen, "thinking");
+    assert_eq!(thinking.len(), 1, "one thinking message for the two changes: {seen:?}");
+    assert_eq!((thinking[0]["level"].as_str(), thinking[0]["model"].as_str()), (Some("more"), Some("claude-sonnet-5-5")));
+}

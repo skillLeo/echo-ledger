@@ -117,7 +117,7 @@ describe("the prep screen in Urdu", () => {
 
     expect(screen.getByRole("combobox", { name: /^موڈ/ })).toHaveAccessibleName("موڈ متوازن");
     expect(screen.getByRole("combobox", { name: /^زبان میں مدد/ })).toHaveAccessibleName("زبان میں مدد آف");
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["کلیدی الفاظ", "خاکہ", "پورا جواب"]);
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["کلیدی الفاظ", "خاکہ", "پورا جواب", "قدرتی انداز کے جواب"]);
     expect(screen.getByRole("radio", { name: "خاکہ" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("note")).toHaveTextContent("دیکھ لیں کہ اس انٹرویو میں اے آئی کی مدد کی اجازت ہے یا نہیں۔");
 
@@ -320,11 +320,11 @@ describe("the prep in English", () => {
 
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
 const READY: AssistMessage = { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client" };
-const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() });
+const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() });
 /** The fixture session's own words: the other side's question, the suggestion and the captions. */
 const SESSION_KEPT = [
   "Tell me about a time you handled a difficult client.", "Talk about the Qureshi Textiles payment dispute you settled in two weeks.",
-  "Listened first", ": called the owner, not just emailed", "Split the issue", ": price vs. delivery date", "Result", ": kept the account, 40% advance agreed",
+  "Listened first", ": called the owner, not just emailed", "Split the issue", ": price vs. delivery date, kept the account",
   "Would you like the numbers from that quarter?", "Woh poochh rahe hain ke mushkil client ko kaise sambhala.", "Sure, it was with a textile exporter in Faisalabad.",
 ];
 
@@ -358,8 +358,11 @@ describe("the Live Assist card in Urdu", () => {
     expect(languageLabel).toHaveAttribute("dir", "rtl");
     expect(languageLabel.closest("p")).toHaveAttribute("dir", "ltr");
 
-    for (const name of ["ابھی مدد کریں", "دوبارہ لکھیں", "مختصر", "زیادہ رسمی", "اردو میں سمجھائیں"]) fireEvent.click(within(card).getByRole("button", { name }));
-    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "formal", "translate"]);
+    fireEvent.click(within(card).getByRole("button", { name: "دوبارہ لکھنے کے مزید طریقے" }));
+    for (const name of ["ابھی مدد کریں", "دوبارہ لکھیں", "مختصر", "تفصیلی", "پیشہ ورانہ", "قدرتی انداز", "اردو میں سمجھائیں"]) fireEvent.click(within(card).getByRole("button", { name }));
+    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "detailed", "formal", "humanize", "translate"]);
+    const thinking = within(card).getByRole("radiogroup", { name: "سوچ" });
+    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual([`کم ~${iso("0.8")} سیکنڈ`, `درمیانہ ~${iso("1.5")} سیکنڈ`, `مزید ~${iso("3")} سیکنڈ`]);
     expect(within(screen.getByRole("list", { name: "کیپشنز" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "وہ Tell me about a time you handled a difficult client.", "میں Sure, it was with a textile exporter in Faisalabad.",
     ]);

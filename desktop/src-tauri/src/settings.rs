@@ -368,6 +368,12 @@ pub struct Settings {
     /// Where the person left the Live Assist card relative to the pill's window (its top-left from the pill's, logical
     /// px; PILL-06, `overlay::stack`); none: in the pill's stack.
     pub assist_card_offset: Option<PillPosition>,
+    /// The Live Assist card's answer style (`keywords` | `outline` | `full` | `natural`) last chosen during a call; the next
+    /// call starts with it.
+    pub assist_hint_level: Option<String>,
+    /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
+    /// with it.
+    pub assist_thinking: Option<String>,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
@@ -468,6 +474,8 @@ impl Default for Settings {
             pill_displays: Vec::new(),
             assist_card_position: None,
             assist_card_offset: None,
+            assist_hint_level: None,
+            assist_thinking: None,
             caption_offset: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),

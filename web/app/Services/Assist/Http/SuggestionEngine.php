@@ -39,6 +39,9 @@ class SuggestionEngine
     /** Suggestions kept for the rewrites (the relay's history). */
     private const HISTORY = 20;
 
+    /** The card's thinking levels (the relay's `Thinking`). */
+    public const THINKING = ['less', 'medium', 'more'];
+
     private const NO_TOKENS = ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0];
 
     public function __construct(
@@ -98,6 +101,33 @@ class SuggestionEngine
         }
         $turn = $target->turn_id !== null ? $this->transcripts->of($session)->find($target->turn_id) : null;
         $this->start($session, Origin::rewrite($kind, $target->turn_id, $turn['text'] ?? '', (string) $target->text, $language), $stream, microtime(true), 0, $target->suggestion_id);
+    }
+
+    /** The card's thinking level for [$session]'s next request: less (default), medium or more. */
+    public function level(AssistSession $session): string
+    {
+        $level = $this->context->get($session)['settings']['thinking'] ?? null;
+
+        return in_array($level, self::THINKING, true) ? $level : 'less';
+    }
+
+    /**
+     * The thinking level in use and each level's expected wait for the first words with the mode's model (the relay's
+     * `thinking` message). HTTP mode tells the settings' estimates; the relay measures its own.
+     *
+     * @return array{level: string, model: string, first_words_ms: array{less: int, medium: int, more: int, measured: bool}}
+     */
+    public function thinking(AssistSession $session, ?string $mode = null): array
+    {
+        $mode ??= $this->modes->effective($session);
+        $model = (string) config("assist.modes.{$mode}.primary", config('assist.modes.balanced.primary', ''));
+        $estimate = (array) config('assist.thinking.first_words_ms', []);
+        $waits = [];
+        foreach (self::THINKING as $level) {
+            $waits[$level] = (int) ($estimate[$level] ?? 0);
+        }
+
+        return ['level' => $this->level($session), 'model' => $model, 'first_words_ms' => [...$waits, 'measured' => false]];
     }
 
     /** Ends the suggestion being written ([$suggestionId], or whichever is on the card) as cancelled. */
@@ -273,7 +303,7 @@ class SuggestionEngine
     private function attempt(AssistSession $session, Run $run, EventStream $stream): void
     {
         $run->hold = (bool) config("assist.models.{$run->model}.hold_until_complete", false);
-        foreach ($this->models->stream(ModelRequest::for($run->model, $run->prompt, $run->max)) as $event) {
+        foreach ($this->models->stream(ModelRequest::for($run->model, $run->prompt, $run->max, $this->level($session))) as $event) {
             if ($stream->aborted()) {
                 $this->gone($session, $run);
 
@@ -462,7 +492,7 @@ class SuggestionEngine
         $shell = new Run($upgrade['id'], $run->origin, $run->mode, $upgrade['model'], null, $upgrade['prompt'], $upgrade['max'], $reservation, $run->t0, $run->id);
         $shell->hold = true;
         try {
-            foreach ($this->models->stream(ModelRequest::for($shell->model, $shell->prompt, $shell->max)) as $event) {
+            foreach ($this->models->stream(ModelRequest::for($shell->model, $shell->prompt, $shell->max, $this->level($session))) as $event) {
                 if ($stream->aborted() || $stream->expired()) {
                     $this->settle($session, $shell, 'cancelled');
 

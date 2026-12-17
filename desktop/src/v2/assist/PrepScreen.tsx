@@ -171,7 +171,8 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang }: {
   const modes: { value: AssistMode; label: string }[] = [
     { value: "fast", label: t("Fast") }, { value: "balanced", label: t("Balanced") }, { value: "deep", label: t("Deep (Ultra)") }, { value: "max", label: t("Max (Ultra)") },
   ];
-  const hints: { value: HintLevel; label: string }[] = [{ value: "keywords", label: t("Keywords") }, { value: "outline", label: t("Outline") }, { value: "full", label: t("Full answer") }];
+  const hints: { value: HintLevel; label: string }[] = [{ value: "keywords", label: t("Keywords") }, { value: "outline", label: t("Outline") }, { value: "full", label: t("Full answer") },
+    { value: "natural", label: t("Humanize answers") }];
   const languageHelp: { value: LanguageHelp; label: string }[] = [
     { value: "off", label: t("Off") }, { value: "urdu", label: t("Urdu") }, { value: "roman_urdu", label: t("Roman Urdu") }, { value: "arabic", label: t("Arabic") },
   ];

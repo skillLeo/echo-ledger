@@ -6,9 +6,9 @@
 // English in every language) are shown as they are.
 import { useState, type PointerEvent, type ReactNode } from "react";
 import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
-import { Button, Icons, Progress } from "../components";
-import { CONSENT_LINE, type AssistMode, type HintLevel, type SendKind } from "./adapter";
-import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState, type ParsedSuggestion } from "./card";
+import { Button, Icons, Progress, Segmented } from "../components";
+import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
+import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
 
@@ -25,9 +25,28 @@ export function hintWords(level: HintLevel): string {
     case "keywords": return t("Keywords");
     case "outline": return t("Outline");
     case "full": return t("Full answer");
+    case "natural": return t("Humanize answers");
   }
 }
-const NEXT_HINT: Record<HintLevel, HintLevel> = { keywords: "outline", outline: "full", full: "keywords" };
+const NEXT_HINT: Record<HintLevel, HintLevel> = { keywords: "outline", outline: "full", full: "natural", natural: "keywords" };
+
+/** Before any relay tells them: the relay's own estimates (1.9.0-s). */
+const ESTIMATED_WAITS = { less: 800, medium: 1500, more: 3000, measured: false };
+
+/**
+ * The rewrites of the suggestion on the card (1.9.0-s): the first ones in the row, the rest behind "More" in the same
+ * row, so everything stays inside the card's clickable area. Professional is the relay's `formal`, Explain in Urdu its
+ * `translate`.
+ */
+const REWRITES: readonly { kind: SendKind; words: () => string }[] = [
+  { kind: "regenerate", words: () => t("Regenerate") },
+  { kind: "shorter", words: () => t("Shorter") },
+  { kind: "detailed", words: () => t("Detailed") },
+  { kind: "formal", words: () => t("Professional") },
+  { kind: "humanize", words: () => t("Humanize") },
+  { kind: "translate", words: () => t("Explain in Urdu") },
+];
+const IN_ROW = 3;
 
 /** The name of the language a suggestion's language line is in, in the window's language. */
 function languageName(label: NonNullable<ParsedSuggestion["language"]>["label"]): string {
@@ -42,6 +61,8 @@ export type AssistCardActions = {
   onSend: (kind: SendKind) => void;
   onMode: (mode: AssistMode) => void;
   onHint: (level: HintLevel) => void;
+  /** Less, Medium or More thinking, from the next answer on (1.9.0-s). */
+  onThinking: (level: Thinking) => void;
   onMute: () => void;
   onHide: () => void;
   /** A press on the card's bar, where the window is dragged from: only the person's drag is saved (PILL-06). */
@@ -75,6 +96,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
   const [noteSeen, setNoteSeen] = useState(false);
+  const [moreRewrites, setMoreRewrites] = useState(false);
   const s = shown(state);
   const parsed = s?.text ? parseSuggestion(s.text) : null;
   const question = s?.turnId ? state.turns[s.turnId] : null;
@@ -187,10 +209,18 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       {!captionsOnly && (
         <div className="el-assist__actions">
           <Button size="sm" variant="primary" onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("regenerate")}>{t("Regenerate")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("shorter")}>{t("Shorter")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("formal")}>{t("More formal")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("translate")}>{t("Explain in Urdu")}</Button>
+          {REWRITES.slice(0, moreRewrites ? REWRITES.length : IN_ROW).map((r) => (
+            <Button key={r.kind} size="sm" disabled={!s} onClick={() => actions.onSend(r.kind)}>{r.words()}</Button>
+          ))}
+          <Button size="sm" variant="quiet" aria-expanded={moreRewrites} aria-label={moreRewrites ? t("Fewer ways to rewrite") : t("More ways to rewrite")}
+            onClick={() => setMoreRewrites(!moreRewrites)}>{moreRewrites ? t("Less") : t("More")}</Button>
+        </div>
+      )}
+      {!captionsOnly && (
+        <div className="el-assist__thinking">
+          <span className="el-caption" aria-hidden>{t("Thinking")}</span>
+          <Segmented label={t("Thinking")} value={state.thinking.level} onChange={actions.onThinking}
+            options={THINKING_LEVELS.map((level) => ({ value: level, label: `${thinkingWords(level)} ${waitWords((state.thinking.waits ?? ESTIMATED_WAITS)[level])}` }))} />
         </div>
       )}
 

@@ -89,7 +89,7 @@ describe("the card's rules (1.9.0-f)", () => {
 });
 
 describe("the card", () => {
-  const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() });
+  const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() });
 
   it("shows the question small, the first line, bullets, Say next and the language line, and the captions", () => {
     render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={actions()} />);
@@ -118,11 +118,18 @@ describe("the card", () => {
     expect(a.onDragStart).toHaveBeenCalledTimes(1);
   });
 
-  it("the in-call controls: help now, regenerate, shorter, formal, Urdu; mode, hints, mute, hide", () => {
+  it("the in-call controls: help now and the rewrites in one row, the rest behind More; mode, hints, mute, hide", () => {
     const a = actions();
     render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={a} />);
-    for (const name of ["Help me now", "Regenerate", "Shorter", "More formal", "Explain in Urdu"]) fireEvent.click(screen.getByRole("button", { name }));
-    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "formal", "translate"]);
+    expect(screen.queryByRole("button", { name: "Professional" })).toBeNull();
+    const more = screen.getByRole("button", { name: "More ways to rewrite" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(screen.getByRole("button", { name: "Fewer ways to rewrite" })).toHaveAttribute("aria-expanded", "true");
+    for (const name of ["Help me now", "Regenerate", "Shorter", "Detailed", "Professional", "Humanize", "Explain in Urdu"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "detailed", "formal", "humanize", "translate"]);
+    // All of it inside the card's clickable area: no floating menu outside it.
+    expect(screen.getByRole("button", { name: "Humanize" }).closest("[data-hit]")).toBe(screen.getByTestId("assist-card"));
     fireEvent.click(screen.getByRole("button", { name: "Mode: Balanced. Change to Fast" }));
     expect(a.onMode).toHaveBeenCalledWith("fast");
     fireEvent.click(screen.getByRole("button", { name: "Hints: Outline. Change to Full answer" }));
@@ -131,6 +138,38 @@ describe("the card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide the card" }));
     expect(a.onMute).toHaveBeenCalled();
     expect(a.onHide).toHaveBeenCalled();
+  });
+
+  it("the style cycles through Humanize answers, and thinking is Less, Medium or More with each level's wait", () => {
+    const a = actions();
+    const view = render(<AssistCard state={play(FIXTURE_SESSION)} hint="full" muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hints: Full answer. Change to Humanize answers" }));
+    expect(a.onHint).toHaveBeenCalledWith("natural");
+    view.rerender(<AssistCard state={play(FIXTURE_SESSION)} hint="natural" muted={false} actions={a} />);
+    expect(screen.getByRole("button", { name: "Hints: Humanize answers. Change to Keywords" })).toHaveTextContent("Humanize answers");
+    // Before a relay tells them: its estimates.
+    const thinking = screen.getByRole("radiogroup", { name: "Thinking" });
+    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Less ~0.8 s", "Medium ~1.5 s", "More ~3 s"]);
+    expect(within(thinking).getByRole("radio", { name: "Less ~0.8 s" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(thinking).getByRole("radio", { name: "More ~3 s" }));
+    expect(a.onThinking).toHaveBeenCalledWith("more");
+    // The relay's measured medians, and the level it answers at.
+    const waits = { less: 420, medium: 1260, more: 12_400, measured: true };
+    const told = play([...FIXTURE_SESSION, { type: "thinking", level: "medium", model: "claude-haiku-5-5", first_words_ms: waits }]);
+    view.rerender(<AssistCard state={told} hint="natural" muted={false} actions={a} />);
+    const now = screen.getByRole("radiogroup", { name: "Thinking" });
+    expect(within(now).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Less ~0.4 s", "Medium ~1.3 s", "More ~12 s"]);
+    expect(within(now).getByRole("radio", { name: "Medium ~1.3 s" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("a ready with thinking sets the level and waits; captions only has no rewrites and no thinking", () => {
+    const ready = { ...FIXTURE_SESSION[0], thinking: { level: "more", model: "claude-sonnet-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } } } as AssistMessage;
+    expect(play([ready]).thinking).toEqual({ level: "more", waits: { less: 800, medium: 1500, more: 3000, measured: false } });
+    expect(play([FIXTURE_SESSION[0]]).thinking).toEqual({ level: "less", waits: null });
+    const captions = play([FIXTURE_SESSION[0], { type: "mode_changed", from: "balanced", to: "captions_only", reason: "budget" }]);
+    render(<AssistCard state={captions} hint="outline" muted={false} actions={actions()} />);
+    expect(screen.queryByRole("radiogroup", { name: "Thinking" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More ways to rewrite" })).toBeNull();
   });
 
   it("client meetings remind of the consent line, with Copy", () => {
@@ -296,7 +335,7 @@ describe("contract 1.9.0-n on the card", () => {
 
 describe("session_active only after a start from the card", () => {
   it("a session_active error without a start from the card asks nothing", () => {
-    const a = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
+    const a = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
     const err: AssistMessage = { type: "error", code: "session_active", message: "x", retry: false, suggestion_id: null, in_reply_to: null, fatal: false };
     const { container } = render(<AssistCard state={play([err])} hint="full" muted={false} actions={a} />);
     expect(container).toBeEmptyDOMElement();
@@ -364,7 +403,7 @@ describe("a replacement hands over the card (both apps)", () => {
     const ended = play([{ type: "suggestion_end", suggestion_id: "s1", status: "superseded" }], waiting);
     expect(shown(ended)!.id).toBe("s2");
     expect(shown(ended)!.status).toBe("streaming");
-    render(<AssistCard state={ended} hint="full" muted={false} actions={{ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() }} />);
+    render(<AssistCard state={ended} hint="full" muted={false} actions={{ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() }} />);
     expect(screen.getByText("Writing a suggestion")).toBeInTheDocument();
   });
 

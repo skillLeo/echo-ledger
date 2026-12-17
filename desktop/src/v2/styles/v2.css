@@ -1311,6 +1311,8 @@ button.el-step__head { cursor: pointer; }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); }
+/* How long the model thinks (1.9.0-s): its name, then Less / Medium / More with each one's wait. */
+.el-assist__thinking { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-assist__captions { margin: 0; padding: var(--el-space-8) 0 0; list-style: none; border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__who { font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); }
 .el-assist__partial { color: var(--el-role-text-secondary); }

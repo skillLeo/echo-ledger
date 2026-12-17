@@ -65,6 +65,8 @@ pub struct MockProvider {
     /// Behaviours for the next warm-ups (Fail and Stall), apart from the answers' script.
     warm_script: Mutex<VecDeque<MockBehavior>>,
     requests: Mutex<Vec<(String, Purpose)>>,
+    /// Each request's options, in the same order as `requests`.
+    options: Mutex<Vec<toml::Table>>,
     stats: Arc<MockStats>,
 }
 
@@ -80,6 +82,7 @@ impl MockProvider {
             script: Mutex::new(VecDeque::new()),
             warm_script: Mutex::new(VecDeque::new()),
             requests: Mutex::new(Vec::new()),
+            options: Mutex::new(Vec::new()),
             stats,
         }
     }
@@ -101,6 +104,11 @@ impl MockProvider {
     /// Every request so far: the model and what it was for.
     pub fn requests(&self) -> Vec<(String, Purpose)> {
         self.requests.lock().map(|r| r.clone()).unwrap_or_default()
+    }
+
+    /// Every request's options so far (effort, thinking), in order.
+    pub fn options(&self) -> Vec<toml::Table> {
+        self.options.lock().map(|o| o.clone()).unwrap_or_default()
     }
 
     fn latency_for(&self, model: &str) -> MockLatency {
@@ -157,6 +165,10 @@ pub fn mock_reply(purpose: Purpose, question: &str) -> String {
         }
         Purpose::Shorter => "Yes, I can do that.".to_owned(),
         Purpose::Formal => "Certainly, I would be glad to explain.\n- **Experience**: two similar projects".to_owned(),
+        Purpose::Detailed => format!(
+            "Yes, and here is why, about {topic}.\n- **Example**: the payments service I built\n- **Result**: delivered on time\n- **Next**: an example if it helps"
+        ),
+        Purpose::Humanize => "Hmm, yeah, so I'd say two years, mostly on the payments side, and I'm happy to walk you through one project.".to_owned(),
         Purpose::Translate => "اردو: وہ آپ کے تجربے کے بارے میں پوچھ رہے ہیں۔\nSay: I have two years of experience.".to_owned(),
         Purpose::Warm => String::new(),
         // `question` is the question's number.
@@ -205,6 +217,9 @@ impl Provider for MockProvider {
         self.stats.requests.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut requests) = self.requests.lock() {
             requests.push((request.model.clone(), request.purpose));
+        }
+        if let Ok(mut options) = self.options.lock() {
+            options.push(request.options.clone());
         }
         let latency = self.latency_for(&request.model);
         let behavior = self.script.lock().ok().and_then(|mut script| script.pop_front());

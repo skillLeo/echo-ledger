@@ -14,7 +14,7 @@ export const FIXTURE_SESSION: readonly AssistMessage[] = [
   { type: "suggestion_end", suggestion_id: "s1", status: "superseded" },
   { type: "suggestion_start", suggestion_id: "s2", turn_id: "t1", kind: "upgrade", speculative: false, replaces: "s1", mode: "balanced", model: "sonnet", draft: false },
   { type: "token", suggestion_id: "s2", text: "Talk about the Qureshi Textiles payment dispute you settled in two weeks.\n" },
-  { type: "token", suggestion_id: "s2", text: "- **Listened first**: called the owner, not just emailed\n- **Split the issue**: price vs. delivery date\n- **Result**: kept the account, 40% advance agreed\n" },
+  { type: "token", suggestion_id: "s2", text: "- **Listened first**: called the owner, not just emailed\n- **Split the issue**: price vs. delivery date, kept the account\n" },
   { type: "token", suggestion_id: "s2", text: "Say next: Would you like the numbers from that quarter?\nRoman Urdu: Woh poochh rahe hain ke mushkil client ko kaise sambhala." },
   { type: "suggestion_end", suggestion_id: "s2", status: "done" },
   { type: "turn", turn_id: "t2", channel: "me", text: "Sure, it was with a textile exporter in Faisalabad.", final: true },

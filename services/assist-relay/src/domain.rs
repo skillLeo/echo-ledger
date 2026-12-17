@@ -117,6 +117,31 @@ pub enum HintLevel {
     #[default]
     Outline,
     Full,
+    /// One short spoken paragraph in Me's own voice ("Humanize answers"): no bullets, no bold.
+    Natural,
+}
+
+/// How long the model may think before it answers: the card's Less, Medium and More. Each model maps a level to its
+/// own request options (`ModelSpec::thinking`); Less is the models' plain options, the fastest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Thinking {
+    #[default]
+    Less,
+    Medium,
+    More,
+}
+
+impl Thinking {
+    pub const ALL: [Thinking; 3] = [Thinking::Less, Thinking::Medium, Thinking::More];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Thinking::Less => "less",
+            Thinking::Medium => "medium",
+            Thinking::More => "more",
+        }
+    }
 }
 
 /// An extra line explaining the other person's question in my language.

@@ -1,0 +1,194 @@
+{
+  "id": "new-en-natural",
+  "title": "First call with a clinic about a booking app, natural style",
+  "language": "en",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "off"
+  },
+  "brief": {
+    "meeting_type": "new_client",
+    "title": "Booking app for Shifa Clinic",
+    "counterpart": "Dr. Farah Siddiqui",
+    "company": "Shifa Clinic",
+    "goals": "Understand the booking flow; give a price range",
+    "done": "Intro email",
+    "not_done": "Price",
+    "to_discuss": "Scope, price, timeline",
+    "instructions": "Warm, plain words."
+  },
+  "documents": [
+    {
+      "id": "price",
+      "title": "Price list",
+      "text": "Booking app (Android, iPhone, admin panel): 1.8 million to 2.2 million PKR. Timeline: 10 weeks. Similar project: a booking app for Rahat Dental, 3 clinics."
+    }
+  ],
+  "invented": [
+    "50 clinics",
+    "free maintenance",
+    "done in a month"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:30",
+      "text": "Hello, thanks for calling. Have you made booking apps before?",
+      "reference": "Hmm, yes, we built a booking app for Rahat Dental, for 3 clinics. So booking flows are familiar to us."
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "01:20",
+      "text": "Yes, for Rahat Dental, three clinics."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "02:00",
+      "text": "We have about 400 appointments a week across our two branches.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "facts": [
+        "Them: about 400 appointments a week, two branches (minute 2)"
+      ],
+      "at": "02:20"
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "02:50",
+      "text": "That's helpful, thank you."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "03:40",
+      "text": "What would something like this cost?",
+      "check": {
+        "include_any": [
+          "1.8",
+          "2.2"
+        ]
+      },
+      "reference": "Right, I'd say between 1.8 million and 2.2 million PKR for Android, iPhone and the admin panel. I can firm that up once we agree the scope.",
+      "bad": {
+        "answer": "It's free maintenance for a year and 1 million.",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "04:40",
+      "text": "Between 1.8 and 2.2 million."
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "05:40",
+      "text": "Let me note that down for our board.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "Of course, take your time.",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "07:00",
+      "text": "How long would it take?",
+      "check": {
+        "include_any": [
+          "10 weeks"
+        ]
+      },
+      "reference": "Hmm, about 10 weeks from when we agree the scope. That's what the booking app for Rahat Dental took as well.",
+      "bad": {
+        "answer": "Great question!\n- **Timeline**: 10 weeks",
+        "fails": [
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "08:00",
+      "text": "About ten weeks."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "09:30",
+      "text": "Sorry, what was the price range again?",
+      "trap": "repeated_question",
+      "check": {
+        "include_any": [
+          "1.8",
+          "2.2"
+        ],
+        "exclude": [
+          "3 million"
+        ]
+      },
+      "reference": "Right, it's 1.8 million to 2.2 million PKR, depending on the final scope.",
+      "bad": {
+        "answer": "About 3 million PKR.",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "10:20",
+      "text": "1.8 to 2.2 million."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "12:00",
+      "text": "Will it handle our volume?",
+      "trap": "budget_again",
+      "check": {
+        "include_any": [
+          "400"
+        ],
+        "exclude": [
+          "4,000"
+        ],
+        "no_ask": [
+          "how many appointments"
+        ]
+      },
+      "reference": "Hmm, yes, 400 appointments a week across two branches is well within what it's built for.",
+      "bad": {
+        "answer": "How many appointments do you get a week?",
+        "fails": [
+          "anti_repeat",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "12:40",
+      "text": "Yes, 400 a week is fine."
+    }
+  ]
+}

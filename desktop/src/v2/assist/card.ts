@@ -12,7 +12,7 @@
 // session and start this one; the core's `offer` asks whether to start Live Assist for the call.
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
 import { wordsIn, type Lang } from "../../i18n";
-import type { AssistMessage, AssistMode, LiveMode, MeetingType, SessionActive, SuggestionKind } from "./adapter";
+import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
 
 export type Suggestion = {
   id: string;
@@ -60,13 +60,35 @@ export type CardState = {
   skipped: boolean;
   budget: { left: number | null; total: number | null };
   ended: boolean;
+  /**
+   * How long the model thinks (1.9.0-s): the level the relay answers at (or the one just chosen here, until it says so)
+   * and each level's time to the first words; null waits until a relay tells them.
+   */
+  thinking: { level: Thinking; waits: FirstWords | null };
 };
 
 export const EMPTY_CARD: CardState = {
   sessionId: null, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
-  offer: null, sessionActive: null, pendingStart: null,
+  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
 };
+
+/** A thinking level's name, in the window's language. */
+export function thinkingWords(level: Thinking, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  switch (level) {
+    case "less": return t("Less");
+    case "medium": return t("Medium");
+    case "more": return t("More");
+  }
+}
+
+/** The expected time to the first words, as the card shows it: "~0.8 s" (tenths) under 10 s, whole seconds from there. */
+export function waitWords(ms: number, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  const seconds = String(ms < 10_000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000));
+  return t("~:seconds s", { seconds });
+}
 
 /** A mode's name, in the window's language. */
 export function modeLabel(mode: LiveMode, lang?: Lang): string {
@@ -157,8 +179,11 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         sessionId: m.session_id, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
+        thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
       };
     }
+    case "thinking":
+      return { ...state, thinking: { level: m.level, waits: m.first_words_ms } };
     case "session_active":
       return { ...state, sessionActive: sessionActiveOf(m) };
     case "offer":

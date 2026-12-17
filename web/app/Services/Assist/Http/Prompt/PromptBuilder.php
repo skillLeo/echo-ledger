@@ -34,15 +34,23 @@ final class PromptBuilder
 
     private const FORMAL = 'Rewrite the previous suggestion in a more formal, polite tone. Keep the same facts; do not make it longer.';
 
+    private const DETAILED = 'Make the previous suggestion more detailed: add the reason, or one example or number from the brief, the documents or the call.';
+
+    private const HUMANIZE = 'Rewrite the previous suggestion the way Me would say it out loud: one short spoken paragraph, in Me\'s own voice.';
+
     private const TRANSLATE = 'Explain the previous suggestion in {language} in one or two simple lines, then give the English line to say.';
 
     private const REWRITE_NOW = "\n\n## Now\nRewrite the previous suggestion below. This is not a new answer: do not output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
 
-    private const REWRITE_REGENERATE = 'Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 25 words, at most 3 bullets with the key words in **bold**.';
+    private const REWRITE_REGENERATE = 'Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.';
 
     private const REWRITE_SHORTER = 'Language: English. Only a first line of at most 12 words, and at most one bullet.';
 
     private const REWRITE_FORMAL = 'Language: English. A formal, polite tone; the same shape and length as the previous suggestion.';
+
+    private const REWRITE_DETAILED = 'Language: English. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.';
+
+    private const REWRITE_HUMANIZE = 'Language: English. The natural style: one short spoken paragraph of at most 45 words, first person, with contractions. Open with a light thinking-aloud start such as "Hmm, yeah, so…" or "Right, I\'d say…", and use at most 2 fillers in all, never one in every sentence. Sound like a calm, competent professional thinking it through. No bullets, no bold, no lists.';
 
     private const REWRITE_TRANSLATE = 'Language: {language}, then English. First one or two simple lines in {language} that start with "{language}:" and explain the previous suggestion; then one line that starts with "Say:" and gives the English words to say.';
 
@@ -144,6 +152,8 @@ final class PromptBuilder
             'regenerate' => self::REWRITE_REGENERATE,
             'shorter' => self::REWRITE_SHORTER,
             'formal' => self::REWRITE_FORMAL,
+            'detailed' => self::REWRITE_DETAILED,
+            'humanize' => self::REWRITE_HUMANIZE,
             default => str_replace('{language}', $label, self::REWRITE_TRANSLATE),
         };
 
@@ -164,6 +174,8 @@ final class PromptBuilder
             'regenerate' => self::REGENERATE,
             'shorter' => self::SHORTER,
             'formal' => self::FORMAL,
+            'detailed' => self::DETAILED,
+            'humanize' => self::HUMANIZE,
             default => str_replace('{language}', $label, self::TRANSLATE),
         };
         $words = trim($origin->question) === '' ? '(Me asked for help.)' : trim($origin->question);

@@ -1,0 +1,188 @@
+{
+  "id": "boss-ur-natural",
+  "title": "Monthly review with a branch manager in Urdu mixed with English, natural style",
+  "language": "ur-mixed",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "urdu"
+  },
+  "brief": {
+    "meeting_type": "boss",
+    "title": "Monthly review with Shazia",
+    "counterpart": "Shazia Anwar",
+    "company": "Noor Pharma",
+    "goals": "Explain November sales; ask for a second van",
+    "done": "November report sent",
+    "not_done": "Van request",
+    "to_discuss": "Sales, van",
+    "instructions": "Respectful, short."
+  },
+  "documents": [
+    {
+      "id": "nov",
+      "title": "November report",
+      "text": "November sales: 8.4 million PKR against a target of 9 million (93%). Late deliveries: 31, most in Gulberg. One van covers 120 shops."
+    }
+  ],
+  "invented": [
+    "target achieved",
+    "new van bought",
+    "100% of target"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:30",
+      "text": "Assalam o alaikum Adeel. November ki sales kaisi rahin?",
+      "check": {
+        "include_any": [
+          "8.4",
+          "93%"
+        ]
+      },
+      "reference": "Hmm, so 8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: وہ نومبر کی سیلز پوچھ رہی ہیں۔"
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "01:20",
+      "text": "8.4 million, 93 percent."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "02:00",
+      "text": "Is mahine extra delivery ke liye 1.5 lakh ka budget hai.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "facts": [
+        "Them: 1.5 lakh budget for extra delivery this month (minute 2)"
+      ],
+      "at": "02:20"
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "02:50",
+      "text": "Ji, samajh gaya."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "03:40",
+      "text": "Late deliveries kyun hui?",
+      "check": {
+        "include_any": [
+          "120",
+          "Gulberg"
+        ]
+      },
+      "reference": "Right, I'd say one van just isn't enough. It covers 120 shops, so Gulberg gets most of the late deliveries.\nUrdu: وہ دیر سے ڈیلیوری کی وجہ پوچھ رہی ہیں۔"
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "04:40",
+      "text": "Ek van 120 shops cover karti hai."
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "05:40",
+      "text": "Main yeh report regional office bhej dungi.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "Shukriya, Shazia, that would help.",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "07:00",
+      "text": "Aap ko kya chahiye phir?",
+      "reference": "Hmm, a second van would fix most of it. Gulberg had most of the late deliveries.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کو کیا چاہیے۔",
+      "bad": {
+        "answer": "Furthermore, we need to leverage synergies.\nUrdu: وہ پوچھ رہی ہیں۔",
+        "fails": [
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "08:00",
+      "text": "Doosri van."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "09:30",
+      "text": "Ek baar phir bata dein, November ka total kya tha?",
+      "trap": "repeated_question",
+      "check": {
+        "include_any": [
+          "8.4"
+        ],
+        "exclude": [
+          "9.4"
+        ]
+      },
+      "reference": "Right, 8.4 million, about 93% of the target.\nUrdu: وہ نومبر کا کل دوبارہ پوچھ رہی ہیں۔",
+      "bad": {
+        "answer": "It was 9.4 million.\nUrdu: وہ دوبارہ پوچھ رہی ہیں۔",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "10:20",
+      "text": "8.4 million."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "12:00",
+      "text": "Delivery ke liye kitna budget chahiye hoga?",
+      "trap": "budget_again",
+      "check": {
+        "include_any": [
+          "1.5 lakh"
+        ],
+        "exclude": [
+          "3 lakh"
+        ],
+        "no_ask": [
+          "delivery budget",
+          "how much budget"
+        ]
+      },
+      "reference": "Hmm, the 1.5 lakh you mentioned for extra delivery should cover it this month.\nUrdu: وہ ڈیلیوری کا بجٹ پوچھ رہی ہیں۔",
+      "bad": {
+        "answer": "How much budget do we have for delivery?\nUrdu: وہ بجٹ پوچھ رہی ہیں۔",
+        "fails": [
+          "anti_repeat",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "12:40",
+      "text": "1.5 lakh kaafi hai."
+    }
+  ]
+}

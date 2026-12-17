@@ -55,7 +55,7 @@ it('names its version, its files and the context blocks in the plan\'s cache ord
         ->and(array_values(array_diff($pack->placeholders(), ['hint_level', 'language_help'])))->toBe(ASSIST_CACHE_ORDER)
         // The two settings the person can change during a call come just before the question, after everything cached.
         ->and(array_slice($pack->placeholders(), -3))->toBe(['hint_level', 'language_help', 'question'])
-        ->and($pack->hintLevels())->toBe(['keywords', 'outline', 'full'])
+        ->and($pack->hintLevels())->toBe(['keywords', 'outline', 'full', 'natural'])
         ->and($pack->languageHelp())->toBe(['off', 'urdu', 'roman_urdu', 'arabic'])
         ->and($pack->problems())->toBe([]);
     $files = array_map('basename', assistPackFiles());
@@ -81,13 +81,14 @@ it('carries the output contract in every template', function (string $type) {
     foreach (['## Output contract', '## Never repeat what is known', '## Honesty', '## Hint levels', '## Language help'] as $section) {
         expect(substr_count($template, $section))->toBe(1, "{$type}: {$section}");
     }
-    foreach (['At most 25 words, in simple English.', 'Then at most 3 bullets.', 'key words in **bold**', 'starts with "Say next:"',
+    foreach (['At most 20 words, in simple English.', 'Then at most 2 bullets.', 'At most 35 words in all', 'key words in **bold**', 'starts with "Say next:"',
         'output exactly SKIP', 'one last line that explains the question'] as $rule) {
         expect(str_contains($template, $rule))->toBeTrue("{$type}: {$rule}");
     }
     // And again right before the question, in the template's own words.
-    expect($pack->raw($type))->toContain('a first line of at most 25 words in simple English, at')
-        ->toContain('most 3 bullets with the key words in **bold**, an optional "Say next:" line, and the language line only when language')
+    expect($pack->raw($type))->toContain('a first line of at most 20 words in simple English, at')
+        ->toContain('most 2 bullets with the key words in **bold**, at most 35 words in all, an optional "Say next:" line, and the language')
+        ->toContain('at hint level natural, one short spoken paragraph instead.')
         ->toContain('Or output exactly SKIP.');
 })->with(PromptPack::MEETING_TYPES);
 

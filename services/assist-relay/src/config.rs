@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::domain::{Mode, ProviderKind};
+use crate::domain::{Mode, ProviderKind, Thinking};
 
 /// The settings file built into the binary; `RELAY_CONFIG` replaces it with another file of the same shape.
 pub const DEFAULT_CONFIG: &str = include_str!("../config/relay.toml");
@@ -45,7 +45,45 @@ pub struct RelayConfig {
     pub practice: PracticeConfig,
     #[serde(default)]
     pub background: BackgroundConfig,
+    #[serde(default)]
+    pub thinking: ThinkingConfig,
     pub models: BTreeMap<String, ModelSpec>,
+}
+
+/// The card's thinking levels: how the expected wait for the first words is told before it is measured.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThinkingConfig {
+    /// The estimate per level until the relay has measured enough answers of a model at that level.
+    pub first_words_ms: FirstWordsEstimate,
+    /// Answers of one model at one level the median needs before it replaces the estimate.
+    pub min_samples: usize,
+    /// The latest answers the median is taken over.
+    pub window: usize,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirstWordsEstimate {
+    pub less: u64,
+    pub medium: u64,
+    pub more: u64,
+}
+
+impl FirstWordsEstimate {
+    pub fn get(&self, level: Thinking) -> u64 {
+        match level {
+            Thinking::Less => self.less,
+            Thinking::Medium => self.medium,
+            Thinking::More => self.more,
+        }
+    }
+}
+
+impl Default for ThinkingConfig {
+    fn default() -> Self {
+        ThinkingConfig { first_words_ms: FirstWordsEstimate { less: 800, medium: 1500, more: 3000 }, min_samples: 5, window: 50 }
+    }
 }
 
 /// Practice sessions: the relay asks the questions.
@@ -259,9 +297,13 @@ pub struct ModelSpec {
     pub price: Price,
     #[serde(default)]
     pub long_context: Option<LongContextPrice>,
-    /// Provider request options, passed on unchanged (effort, thinking).
+    /// Provider request options, passed on unchanged (effort, thinking): the card's thinking level Less.
     #[serde(default)]
     pub options: toml::Table,
+    /// The options that change at the thinking levels Medium and More, on top of `options`. A level a model has no
+    /// entry for runs with `options` as they are.
+    #[serde(default)]
+    pub thinking: BTreeMap<Thinking, toml::Table>,
     #[serde(default)]
     pub mock: MockLatency,
     /// Show none of the answer until it is complete, so that a refusal at the end of the stream is never shown (models
@@ -319,6 +361,15 @@ where
 }
 
 impl ModelSpec {
+    /// The request options at a thinking level: `options`, with that level's own entries on top.
+    pub fn options_for(&self, level: Thinking) -> toml::Table {
+        let mut options = self.options.clone();
+        if let Some(extra) = self.thinking.get(&level) {
+            options.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        options
+    }
+
     /// The price card for a request of `prompt_tokens` input tokens.
     pub fn price_for(&self, prompt_tokens: u32) -> Price {
         match self.long_context {

@@ -320,3 +320,13 @@ describe('the admin panel', function () {
         expect(app(SettingsRepository::class)->get('relay.url'))->toBe('relay.example.org');
     });
 });
+
+it('gives the relay each model\'s options per thinking level, as relay.toml has them', function () {
+    $answer = relayCall($this, 'GET', '/api/internal/assist/providers')->assertOk()->json();
+
+    expect($answer['models']['claude-haiku-5-5']['thinking'])->toBe(['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']])
+        ->and($answer['models']['openai/gpt-oss-120b']['thinking'])->toBe(['medium' => ['reasoning_effort' => 'medium'], 'more' => ['reasoning_effort' => 'high']]);
+    $toml = (string) file_get_contents(base_path('../services/assist-relay/config/relay.toml'));
+    expect($toml)->toContain('thinking = { medium = { effort = "medium" }, more = { effort = "high" } }')
+        ->toContain('first_words_ms = { less = 800, medium = 1500, more = 3000 }');
+});

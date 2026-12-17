@@ -12,7 +12,7 @@ import { t, useLanguage } from "../../i18n";
 // This window speaks the main window's language (i18n/language.ts' useKeptLanguage, as the Live Translate overlay).
 import { useKeptLanguage } from "../../i18n/language";
 import { useUiFlags } from "../flags";
-import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind } from "./adapter";
+import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
@@ -25,7 +25,8 @@ type Action =
   | { type: "starting"; prepId: string | null; clientRef: string | null }
   | { type: "session_active_refused"; active: SessionActive }
   | { type: "offer_dismissed" }
-  | { type: "session_active_dismissed" };
+  | { type: "session_active_dismissed" }
+  | { type: "thinking_chosen"; level: Thinking };
 
 export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
@@ -36,6 +37,8 @@ export function reduce(state: CardState, a: Action): CardState {
     case "session_active_refused": return { ...state, sessionActive: a.active };
     case "offer_dismissed": return { ...state, offer: null };
     case "session_active_dismissed": return { ...state, sessionActive: null, pendingStart: null };
+    // Chosen on the card: shown at once; the relay's `thinking` confirms it from its next answer on.
+    case "thinking_chosen": return { ...state, thinking: { ...state.thinking, level: a.level } };
     default: return cardReducer(state, a);
   }
 }
@@ -62,9 +65,15 @@ export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void
       if (!alive || !snap) return;
       dispatch({ type: "reset", messages: snap.messages });
       setHint(snap.hint_level);
+      if (snap.thinking) dispatch({ type: "thinking_chosen", level: snap.thinking });
       if (snap.muted_until) setMutedUntil(Date.parse(snap.muted_until));
     }).catch(() => undefined);
-    const un = assist.listen((m) => alive && dispatch(m));
+    const un = assist.listen((m) => {
+      if (!alive) return;
+      // A new session starts with the style the core chose for it (the prep's, or the one last used on the card).
+      if (m.type === "ready" && m.hint_level) setHint(m.hint_level);
+      dispatch(m);
+    });
     // The core builds this window like the others and waits for it to say it listens (C9), whatever the flags: until
     // it does, the window is never let go after a session, and the smoke test waits for it.
     announceReady([un], () => alive);
@@ -139,6 +148,7 @@ export default function AssistApp() {
           onSend: (kind: SendKind) => run(() => assist.send(kind)),
           onMode: (mode: AssistMode) => run(() => assist.set({ mode })),
           onHint: (level: HintLevel) => { local.setHint(level); run(() => assist.set({ hint_level: level })); },
+          onThinking: (level: Thinking) => { dispatch({ type: "thinking_chosen", level }); run(() => assist.set({ thinking: level })); },
           onMute: () => {
             const until = Date.now() + 60_000;
             local.setMutedUntil(until);

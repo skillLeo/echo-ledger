@@ -23,13 +23,13 @@ use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
 use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{Channel, EffectiveMode, LanguageHelp, Mode, ProviderKind};
+use crate::domain::{Channel, EffectiveMode, LanguageHelp, Mode, ProviderKind, Thinking};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
 use crate::protocol::{
     ClientMessage, ContextUpdate, EndStatus, ErrorMessage, Latency, ModeChanged, ModeReason, PROTOCOL_VERSION, Ready,
-    ReadyLimits, ServerMessage, Skip, SuggestionEnd, SuggestionKind, SuggestionStart, TokenChunk, TokenRefreshed,
+    ReadyLimits, ServerMessage, Skip, SuggestionEnd, SuggestionKind, SuggestionStart, ThinkingInfo, TokenChunk, TokenRefreshed,
     Fact, PracticeDone, PracticeQuestion, TurnMessage, UsageReport,
 };
 use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage};
@@ -109,6 +109,8 @@ pub struct SessionDeps {
     /// Usage and suggestion texts for the server.
     pub reports: Arc<dyn ReportSink>,
     pub verifier: Arc<TokenVerifier>,
+    /// The wait for the first words per model and thinking level, shared by every session.
+    pub latency: Arc<crate::latency::LatencyBook>,
 }
 
 /// Where a suggestion came from, with the words it answers.
@@ -130,6 +132,8 @@ impl Origin {
                 RewriteKind::Regenerate => Trigger::Regenerate,
                 RewriteKind::Shorter => Trigger::Shorter,
                 RewriteKind::Formal => Trigger::Formal,
+                RewriteKind::Detailed => Trigger::Detailed,
+                RewriteKind::Humanize => Trigger::Humanize,
                 RewriteKind::Translate(_) => Trigger::Translate,
             },
         }
@@ -143,6 +147,8 @@ impl Origin {
                 RewriteKind::Regenerate => SuggestionKind::Regenerate,
                 RewriteKind::Shorter => SuggestionKind::Shorter,
                 RewriteKind::Formal => SuggestionKind::Formal,
+                RewriteKind::Detailed => SuggestionKind::Detailed,
+                RewriteKind::Humanize => SuggestionKind::Humanize,
                 RewriteKind::Translate(_) => SuggestionKind::Translate,
             },
         }
@@ -156,6 +162,8 @@ impl Origin {
                 RewriteKind::Regenerate => Purpose::Regenerate,
                 RewriteKind::Shorter => Purpose::Shorter,
                 RewriteKind::Formal => Purpose::Formal,
+                RewriteKind::Detailed => Purpose::Detailed,
+                RewriteKind::Humanize => Purpose::Humanize,
                 RewriteKind::Translate(_) => Purpose::Translate,
             },
         }
@@ -205,6 +213,8 @@ struct Active {
     mode: Mode,
     model: String,
     provider: ProviderKind,
+    /// The thinking level it was asked at, for the latency book.
+    thinking: Thinking,
     fallback: Option<String>,
     fallback_used: bool,
     attempt: u32,
@@ -405,6 +415,8 @@ pub(crate) struct Engine {
     fixed: Option<Fixed>,
     requested: Mode,
     effective: EffectiveMode,
+    /// The card's thinking level, from the next request on.
+    thinking: Thinking,
     paused: bool,
     spent: u64,
     spec: Option<Speculation>,
@@ -488,6 +500,7 @@ impl Engine {
             fixed: None,
             requested: Mode::Balanced,
             effective: EffectiveMode::CaptionsOnly,
+            thinking: Thinking::default(),
             paused: false,
             spent: ledger.spent,
             spec: None,
@@ -610,6 +623,7 @@ impl Engine {
                 max_turn_chars: config.limits.max_turn_chars,
                 messages_per_second: config.limits.messages_per_second,
             },
+            thinking: self.thinking_info(),
         };
         self.emit(ServerMessage::Ready(ready));
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
@@ -745,6 +759,8 @@ impl Engine {
             ClientMessage::Regenerate(rewrite) => self.on_rewrite(RewriteKind::Regenerate, rewrite.suggestion_id, at),
             ClientMessage::Shorter(rewrite) => self.on_rewrite(RewriteKind::Shorter, rewrite.suggestion_id, at),
             ClientMessage::Formal(rewrite) => self.on_rewrite(RewriteKind::Formal, rewrite.suggestion_id, at),
+            ClientMessage::Detailed(rewrite) => self.on_rewrite(RewriteKind::Detailed, rewrite.suggestion_id, at),
+            ClientMessage::Humanize(rewrite) => self.on_rewrite(RewriteKind::Humanize, rewrite.suggestion_id, at),
             ClientMessage::Translate(translate) => {
                 self.on_rewrite(RewriteKind::Translate(translate.language), translate.suggestion_id, at);
             }
@@ -800,9 +816,19 @@ impl Engine {
             if let Some(assist) = settings.assist {
                 self.set_paused(assist == crate::domain::AssistState::Paused);
             }
+            if let Some(level) = settings.thinking {
+                // From the next request on; a request already running keeps its level. The level changes the
+                // request's options, never the cached text.
+                self.thinking = level;
+            }
+            let mode_before = self.effective;
             if let Some(mode) = settings.mode {
                 self.requested = mode;
                 self.evaluate_mode(Why::Settings);
+            }
+            // A new mode told it already, with its model's waits.
+            if settings.thinking.is_some() && self.effective == mode_before {
+                self.emit(ServerMessage::Thinking(self.thinking_info()));
             }
         }
         if fixed_changed {
@@ -1098,6 +1124,7 @@ impl Engine {
             mode,
             model,
             provider,
+            thinking: self.thinking,
             fallback,
             fallback_used: false,
             attempt: 1,
@@ -1136,7 +1163,7 @@ impl Engine {
             model: model.to_owned(),
             context: context.clone(),
             max_output_tokens,
-            options: spec.map(|s| s.options.clone()).unwrap_or_default(),
+            options: spec.map(|s| s.options_for(self.thinking)).unwrap_or_default(),
             purpose: origin.purpose(),
             question: origin.question().to_owned(),
         };
@@ -1361,6 +1388,15 @@ impl Engine {
         }
     }
 
+    /// The thinking level in use, and each level's expected wait for the first words with the mode's model.
+    fn thinking_info(&self) -> ThinkingInfo {
+        let config = self.config();
+        let mode = self.effective.mode().unwrap_or(self.requested);
+        let model = config.modes.get(mode).primary.clone();
+        let first_words_ms = self.deps.latency.first_words(&model, &config.thinking);
+        ThinkingInfo { level: self.thinking, model, first_words_ms }
+    }
+
     /// Ends a shown suggestion: tells the app, records it, charges it.
     fn finish_shown(&mut self, id: &str, finish: Finish) {
         let Some(active) = self.active.remove(id) else {
@@ -1368,6 +1404,13 @@ impl Engine {
         };
         active.task.abort();
         let now = Instant::now();
+        if matches!(finish, Finish::Done) && !active.fallback_used {
+            // The wait the card showed, from the request to the first words on it.
+            if let Some(first) = active.first_sent_at {
+                let ms = u64::try_from(first.saturating_duration_since(active.requested_at).as_millis()).unwrap_or(u64::MAX);
+                self.deps.latency.record(&active.model, active.thinking, ms, self.config().thinking.window);
+            }
+        }
         let latency = active.latency(now);
         let report = self.charge(&active);
         let (outcome, error) = match finish {
@@ -1712,6 +1755,10 @@ impl Engine {
         self.effective = next;
         self.budget_limited = matches!(reason, ModeReason::Budget);
         self.emit(ServerMessage::ModeChanged(ModeChanged { from: previous, to: next, reason }));
+        // Another model: its own expected waits.
+        if next.mode().is_some() {
+            self.emit(ServerMessage::Thinking(self.thinking_info()));
+        }
         self.deps.telemetry.event(&SessionEvent::ModeChanged {
             session: self.session_id.clone(),
             from: previous,
@@ -2065,7 +2112,7 @@ impl Engine {
             model: model.clone(),
             context: Arc::new(context),
             max_output_tokens: 0,
-            options: spec.options.clone(),
+            options: spec.options_for(self.thinking),
             purpose: Purpose::Warm,
             question: String::new(),
         };

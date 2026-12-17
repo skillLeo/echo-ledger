@@ -25,17 +25,21 @@ final readonly class ModelRequest
         public float $stallSeconds,
     ) {}
 
-    /** The request for [$model] from the catalog (config/assist.php). */
-    public static function for(string $model, Prompt $prompt, int $maxOutputTokens): self
+    /**
+     * The request for [$model] from the catalog (config/assist.php), at the card's thinking level: the model's options,
+     * with that level's own entries on top (`thinking`; Less is the plain options), as the relay's `options_for`.
+     */
+    public static function for(string $model, Prompt $prompt, int $maxOutputTokens, string $thinking = 'less'): self
     {
         $spec = (array) config("assist.models.{$model}", []);
+        $options = [...(array) ($spec['options'] ?? []), ...(array) ($spec['thinking'][$thinking] ?? [])];
 
         return new self(
             $model,
             (string) ($spec['provider'] ?? 'anthropic'),
             $prompt,
             $maxOutputTokens,
-            (array) ($spec['options'] ?? []),
+            $options,
             ((int) ($spec['first_token_timeout_ms'] ?? 5000)) / 1000,
             ((int) config('assist.http.stall_timeout_ms', 10000)) / 1000,
         );

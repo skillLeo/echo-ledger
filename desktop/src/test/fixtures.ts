@@ -141,6 +141,8 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     pillDisplays: [],
     assistCardPosition: null,
     assistCardOffset: null,
+    assistHintLevel: null,
+    assistThinking: null,
     captionOffset: null,
     browserAutomation: false,
     autoRecordApps: {},
