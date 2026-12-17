@@ -13,7 +13,7 @@
     <string name="v2_appfb_kind_problem">مسئلہ</string>
     <string name="v2_appfb_kind_other">کچھ اور</string>
     <string name="v2_appfb_message">آپ کی رائے</string>
-    <string name="v2_appfb_note">صرف آپ کے الفاظ اور ایپ کا ورژن بھیجا جاتا ہے۔</string>
+    <string name="v2_appfb_note">آپ کے الفاظ آپ کے اکاؤنٹ، اس فون اور ایپ کے ورژن کے ساتھ جاتے ہیں۔</string>
     <string name="v2_appfb_send">بھیجیں</string>
     <string name="v2_appfb_sending">بھیجا جا رہا ہے…</string>
     <string name="v2_appfb_sent_title">شکریہ</string>

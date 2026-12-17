@@ -54,17 +54,21 @@ final class UsageMeter
 
         return [
             'lines' => $lines,
-            'resets' => __('Starts again on :date', ['date' => self::day($minutes['resets_at'])]),
+            'resets' => __('Resets :date', ['date' => self::day($minutes['resets_at'])]),
             'upgrade' => $buyer ? UpgradeFlow::chooseUrl($context->higherPlans()[0]->key) : null,
         ];
     }
 
-    /** "1 Jan", or "1 Jan 2027" in another year: the day as written in [$at]'s own offset (the 1st, not the 31st in UTC). */
+    /**
+     * "1 Jan" · "1 جنوری", with the year in another year: the day as written in [$at]'s own offset (the 1st, not the
+     * 31st in UTC), in the console's language.
+     */
     private static function day(string $at): string
     {
         $date = Carbon::parse($at);
+        $thisYear = $date->year === Carbon::now($date->getTimezone())->year;
 
-        return $date->format($date->year === Carbon::now($date->getTimezone())->year ? 'j M' : 'j M Y');
+        return ConsoleDates::format($date, $thisYear ? 'j M' : 'j M Y', $thisYear ? 'j F' : 'j F Y');
     }
 
     /** @return array{words: string, label: string, used: int, limit: int|null, percent: int, high: bool} */

@@ -249,7 +249,7 @@ function entitlementsHere() {
   // `&meter=1`: the free meter (Free's 120 minutes and 30 of Live Assist; Pro's 600 and 5 hours), part used.
   if (params.get("meter") === "1") {
     e.limits.monthly_minutes = free ? { limit: 120, used: 68, resets_at: "2027-01-01" } : { limit: 600, used: 230, resets_at: "2027-01-01" };
-    e.limits.assist_seconds = free ? { limit: 1800, used: 1080, resets_at: "2027-01-01" } : { limit: 18000, used: 4500, resets_at: "2027-01-01" };
+    e.limits.assist_seconds = free ? { limit: 900, used: 180, resets_at: "2027-01-01" } : { limit: 18000, used: 4500, resets_at: "2027-01-01" };
   }
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.

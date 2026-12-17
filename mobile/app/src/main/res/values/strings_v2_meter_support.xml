@@ -15,7 +15,7 @@
     <string name="v2_appfb_kind_problem">Problem</string>
     <string name="v2_appfb_kind_other">Other</string>
     <string name="v2_appfb_message">Your feedback</string>
-    <string name="v2_appfb_note">Only your words and the app\'s version are sent.</string>
+    <string name="v2_appfb_note">Your words go with your account, this phone and the app\'s version.</string>
     <string name="v2_appfb_send">Send</string>
     <string name="v2_appfb_sending">Sending…</string>
     <string name="v2_appfb_sent_title">Thank you</string>

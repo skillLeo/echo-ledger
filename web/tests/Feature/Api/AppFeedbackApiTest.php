@@ -6,6 +6,8 @@ use App\Enums\DevicePlatform;
 use App\Enums\WorkspaceRole;
 use App\Models\AppFeedback;
 use App\Models\AuditEvent;
+use App\Models\User;
+use App\Services\Accounts\AccountEraser;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\Support\ApiClient;
@@ -109,4 +111,22 @@ it('goes with its person', function () {
     $this->person->delete();
 
     expect(AppFeedback::query()->count())->toBe(0);
+});
+
+it('goes when the account is erased, before the person row does, and only theirs', function () {
+    $this->api($this->token)->postJson('/api/v1/feedback', ['message' => 'Mine'])->assertCreated();
+    $other = Fx::user();
+    $this->api(Fx::token(Fx::device($other)))->postJson('/api/v1/feedback', ['message' => 'Theirs'])->assertCreated();
+
+    // The eraser removes it itself, not only the foreign key when the person row goes last.
+    $leftWhenPersonGoes = null;
+    User::deleting(function (User $user) use (&$leftWhenPersonGoes): void {
+        $leftWhenPersonGoes = AppFeedback::query()->where('user_id', $user->id)->count();
+    });
+
+    app(AccountEraser::class)->erase($this->person);
+
+    expect($leftWhenPersonGoes)->toBe(0)
+        ->and(AppFeedback::query()->where('user_id', $this->person->id)->exists())->toBeFalse()
+        ->and(AppFeedback::query()->where('user_id', $other->id)->count())->toBe(1);
 });

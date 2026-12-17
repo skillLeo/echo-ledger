@@ -79,3 +79,14 @@ it('says so when nothing came yet', function () {
     $this->get('/admin/feedback')->assertOk()->assertSee('No feedback yet');
     expect(Feedback::getNavigationBadge())->toBeNull();
 });
+
+it('shows a message with markup as words, never as markup', function () {
+    $person = Fx::user();
+    AppFeedback::query()->create(['user_id' => $person->id, 'kind' => 'problem', 'message' => '<script>alert("x")</script><img src=x onerror=alert(1)>', 'platform' => 'web']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    $html = (string) $this->get('/admin/feedback')->assertOk()->getContent();
+
+    expect($html)->not->toContain('<script>alert("x")</script>')->not->toContain('<img src=x onerror=alert(1)>')
+        ->toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+});

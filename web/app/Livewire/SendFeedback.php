@@ -22,7 +22,7 @@ class SendFeedback extends Component
     /** The window's id, for the menu's open-modal and the close after Send. */
     public const MODAL = 'el-send-feedback';
 
-    public string $kind = 'other';
+    public string $kind = 'idea';
 
     public string $message = '';
 

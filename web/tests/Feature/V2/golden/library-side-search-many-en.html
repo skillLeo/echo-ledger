@@ -6446,7 +6446,7 @@ Request link</span>
                 x-on:input="length = $event.target.value.length" aria-describedby="el-feedback-count"
                 ></textarea>
             <span class="el-feedback-foot">
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <span class="el-feedback-count" id="el-feedback-count" x-show="length > 1800" x-cloak x-text="(2000 - length) + ' / 2000'"></span>
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <span class="el-feedback-count" id="el-feedback-count" data-words=":count of 2,000 characters" x-show="length > 1800" x-cloak x-text="$el.dataset.words.replace(':count', length.toLocaleString('en'))"></span>
             </span>
         </form>
                 </div>

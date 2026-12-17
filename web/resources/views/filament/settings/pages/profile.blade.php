@@ -3,11 +3,11 @@
     apps' profile too, the same settings as GET and PATCH /api/account: the photo (Add or Change photo…, Remove photo;
     under the new design also the 96 px avatar's camera badge, UX-18),
     the initials' colour when there is no photo (8 swatches, under the new design's colours), and under the new frame
-    the language. Then the workspace (team workspaces only). Since PR-H02 first the month's meter (App\Filament\Support\
+    the language. Then the workspace (team workspaces only). Since PR-H02, under the new design, first the month's meter (App\Filament\Support\
     UsageMeter): minutes and Live Assist time left, a thin bar where there is a limit, the day they start again and, on
     Free, Upgrade.
 --}}
-@if ($meter !== null)
+@if ($v2 && $meter !== null)
     <x-el.section :title="__('This month')" setting="profile.meter">
         <div class="el-set-row el-meter-row">
             <span class="el-meter-lines">

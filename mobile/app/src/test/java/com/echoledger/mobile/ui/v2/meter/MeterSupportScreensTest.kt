@@ -79,7 +79,7 @@ class MeterSupportScreensTest {
         key = "free",
         limits = mapOf(
             "monthly_minutes" to LimitDto(120, 68, "2027-01-01T00:00:00+05:00"),
-            "assist_seconds" to LimitDto(1800, 1080, "2027-01-01T00:00:00+05:00")
+            "assist_seconds" to LimitDto(900, 180, "2027-01-01T00:00:00+05:00")
         )
     )
 
@@ -128,7 +128,7 @@ class MeterSupportScreensTest {
             }
         }
         assertTrue(shows("52 of 120 free minutes left this month"))
-        assertTrue(shows("Live Assist: 12 of 30 minutes left"))
+        assertTrue(shows("Live Assist: 12 of 15 minutes left"))
         assertTrue(shows("Resets 1 Jan"))
         assertTrue(compose.onAllNodes(hasText("Upgrade") and hasClickAction()).fetchSemanticsNodes().size == 1)
         // The meter replaces the plain minutes line: the month's minutes are said once.

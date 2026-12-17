@@ -62,10 +62,11 @@ class PhoneHelpSource(
         Unit
     }
 
-    /** WhatsApp support only with a web link: anything else from the server (another scheme) is never opened. */
-    override fun whatsApp(): SupportDto? = support()?.takeIf { s ->
-        s.whatsappUrl?.let { url -> url.startsWith("https://", ignoreCase = true) && url.length > "https://".length } == true
-    }
+    /**
+     * WhatsApp support only with WhatsApp's own https page and no sign-in in the link (as the desktop's
+     * app_feedback::whatsapp_link): anything else from the server is never opened.
+     */
+    override fun whatsApp(): SupportDto? = support()?.let { s -> whatsAppLink(s.whatsappUrl)?.let { s.copy(whatsappUrl = it) } }
 
     private suspend fun <T> help(call: Call, block: suspend (ApiClient) -> T): HelpResult<T> = try {
         HelpResult.Ok(block(api() ?: return HelpResult.Failed(offline = false, words = null, message = R.string.v2_help_core_sign_in)))
@@ -143,4 +144,17 @@ class DeviceReports(context: Context, private val now: () -> java.time.Instant =
         const val FILE = "device_reports"
         const val KEY = "last_sent_at"
     }
+}
+
+/** The WhatsApp hosts a support link may point at (with or without www.). */
+private val WHATSAPP_HOSTS = setOf("wa.me", "api.whatsapp.com", "whatsapp.com")
+
+/** [url] trimmed when it is a WhatsApp page on https with no sign-in in it; null otherwise. */
+internal fun whatsAppLink(url: String?): String? {
+    val link = url?.trim().orEmpty()
+    if (link.isEmpty() || link.length > 512) return null
+    val uri = runCatching { java.net.URI(link) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    val whatsApp = WHATSAPP_HOSTS.any { host == it || host == "www.$it" }
+    return link.takeIf { uri.scheme.equals("https", ignoreCase = true) && whatsApp && uri.rawUserInfo == null }
 }

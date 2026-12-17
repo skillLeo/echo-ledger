@@ -129,6 +129,36 @@ class FeedbackAndSupportTest {
     }
 
     @Test
+    fun `only WhatsApp's own https pages open, with no sign-in in the link`() {
+        listOf(
+            "https://wa.me/923101111571",
+            "https://www.wa.me/923101111571",
+            "https://api.whatsapp.com/send?phone=923101111571",
+            "https://whatsapp.com/",
+            "  https://WA.ME/923101111571  "
+        ).forEach { url ->
+            support = SupportDto("+92 310 1111571", url)
+            assertTrue(url, help.whatsApp() != null)
+        }
+        listOf(
+            "http://wa.me/923101111571",
+            "https://example.com/923101111571",
+            "https://wa.me.example.com/923101111571",
+            "https://notwa.me/923101111571",
+            "https://user@wa.me/923101111571",
+            "https://user:secret@wa.me/923101111571",
+            "https://example.com\\@wa.me/",
+            "javascript:alert(1)",
+            "intent://send#Intent;end",
+            "https://",
+            "https://wa.me/" + "9".repeat(600)
+        ).forEach { url ->
+            support = SupportDto("+92 310 1111571", url)
+            assertNull(url, help.whatsApp())
+        }
+    }
+
+    @Test
     fun `the config carries the support block, and an older server's none`() {
         val raw = javaClass.classLoader!!.getResourceAsStream("fixtures/server/config_200_android.json")!!.use { String(it.readBytes()) }
         val base = ApiJson.parseToJsonElement(raw).jsonObject

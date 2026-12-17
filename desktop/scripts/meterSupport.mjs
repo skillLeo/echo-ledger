@@ -1,5 +1,5 @@
 // The free meter and Help's support rows, in the screens fixture with every v2 flag on: the profile card's meter on Free
-// (52 of 120 free minutes left, Live Assist's 12 of 30) and on Pro, Help › Contact support with WhatsApp support and
+// (52 of 120 free minutes left, Live Assist's 12 of 15, Free's live allowance) and on Pro, Help › Contact support with WhatsApp support and
 // Send feedback, and the Send feedback sheet with Problem chosen and a message, in English and Urdu, light and dark, at
 // 1024 × 800. Each picture is docs/design/screens/desktop/meter-support/<scene>-<lang>-<theme>.png; the run fails when a
 // scene's words aren't there or an Urdu window isn't right to left.

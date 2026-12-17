@@ -2482,5 +2482,5 @@
     ":left of :limit minutes left this month": "اس مہینے :limit میں سے :left منٹ باقی ہیں",
     "Live Assist: :left of :limit minutes left": "لائیو اسسٹ: :limit میں سے :left منٹ باقی ہیں",
     "Live Assist this month": "اس مہینے لائیو اسسٹ",
-    "Starts again on :date": ":date کو دوبارہ شروع ہوگا"
+    ":count of :max characters": ":max میں سے :count حروف"
 }

@@ -9,6 +9,7 @@ use App\Models\AssistSession;
 use App\Models\Plan;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
+use App\Services\Accounts\SettingsRegistry;
 use App\Services\Feedback\AppFeedbacks;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
@@ -105,7 +106,7 @@ it('sends feedback from the console as the signed-in person, from the web', func
     meterConsole();
 
     Livewire::test(SendFeedback::class)->set('kind', 'problem')->set('message', '  Uploads stop at 99%.  ')->call('send')
-        ->assertHasNoErrors()->assertNotified(__('Thanks. We read every message.'))->assertSet('message', '')->assertSet('kind', 'other')
+        ->assertHasNoErrors()->assertNotified(__('Thanks. We read every message.'))->assertSet('message', '')->assertSet('kind', 'idea')
         ->assertDispatched('close-modal', id: 'el-send-feedback');
 
     $row = AppFeedback::query()->sole();
@@ -142,7 +143,8 @@ it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a
     $text = meterText($html);
     expect($text)->toContain('52 of 120 free minutes left this month')
         ->toContain('Live Assist: 12 of 15 minutes left')
-        ->toContain('Starts again on 1 Jan')
+        ->and(preg_match('~<span class="el-meter-reset">(.*?)</span>~s', $html, $reset))->toBe(1)
+        ->and(meterText($reset[1]))->toBe('Resets 1 Jan 2027')
         ->and($html)->toMatch('~<span class="el-meter-bar" role="progressbar"[^>]*aria-valuenow="68" aria-valuemin="0" aria-valuemax="120"~')
         ->toMatch('~<a href="[^"]+" class="el-btn el-btn-primary[^"]*" data-meter-upgrade>Upgrade</a>~');
 });
@@ -175,4 +177,36 @@ it('has no bar and no "left" on a plan without a minutes limit, and no Upgrade o
         ->and($meter)->toContain('Live Assist:')
         ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1)
         ->and($card[0] ?? '')->not->toContain('data-meter-upgrade');
+});
+
+it('leaves the meter off the classic Settings › Profile, and search finds it only in the new look', function () {
+    meterOnFree(120, 68, 3 * 60);
+    SettingsContext::forget();
+    $this->actingAs($this->owner->fresh(), 'web');
+    $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+
+    expect($html)->not->toContain('data-setting="profile.meter"')->not->toContain('free minutes left')
+        ->and(SettingsRegistry::byId()['profile.meter']['requires'] ?? null)->toBe(['v2' => true]);
+});
+
+it('writes the reset day in Urdu words in Urdu', function () {
+    $this->travelTo(now()->setDate(2026, 12, 18)->setTime(10, 0));
+    meterOnFree(120, 68, 3 * 60);
+    meterConsole('ur');
+    $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+    preg_match('~<span class="el-meter-reset">(.*?)</span>~s', $html, $reset);
+
+    expect(meterText($reset[1] ?? ''))->toBe('1 جنوری 2027 کو دوبارہ شروع ہوگا');
+});
+
+it('starts the feedback window on Idea, as the apps do, and counts in the same words', function () {
+    meterConsole();
+    Livewire::test(SendFeedback::class)->assertSet('kind', 'idea');
+    $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
+    preg_match('~<span class="el-feedback-count"[^>]*>~', $html, $count);
+
+    expect(meterText($count[0] ?? ''))->toContain('data-words=":count of 2,000 characters"');
+    meterConsole('ur');
+    preg_match('~<span class="el-feedback-count"[^>]*>~', (string) $this->get('/app/sessions')->assertOk()->getContent(), $ur);
+    expect(meterText($ur[0] ?? ''))->toContain('data-words="2,000 میں سے :count حروف"');
 });

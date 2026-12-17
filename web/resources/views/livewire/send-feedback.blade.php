@@ -21,7 +21,7 @@
             <span class="el-feedback-foot">
                 @error('message')<span class="el-feedback-error" id="el-feedback-error" role="alert">{{ $message }}</span>@enderror
                 @error('kind')<span class="el-feedback-error" role="alert">{{ $message }}</span>@enderror
-                <span class="el-feedback-count" id="el-feedback-count" x-show="length > 1800" x-cloak x-text="(2000 - length) + ' / 2000'"></span>
+                <span class="el-feedback-count" id="el-feedback-count" data-words="{{ __(':count of :max characters', ['count' => ':count', 'max' => '2,000']) }}" x-show="length > 1800" x-cloak x-text="$el.dataset.words.replace(':count', length.toLocaleString('en'))"></span>
             </span>
         </form>
         <x-slot name="footerActions">
