@@ -33,7 +33,8 @@ export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
     case "reset": return a.messages.reduce(cardReducer, EMPTY_CARD);
     // A failure the app met itself (a command refused): its words as said then (failureText), the core's text or the app's.
-    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null } };
+    // A start that failed is not one to start again.
+    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null };
     case "starting": return { ...state, pendingStart: { prepId: a.prepId, clientRef: a.clientRef }, offer: null, error: null };
     case "session_active_refused": return { ...state, sessionActive: a.active };
     case "offer_dismissed": return { ...state, offer: null };

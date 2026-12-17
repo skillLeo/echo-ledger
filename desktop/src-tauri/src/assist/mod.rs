@@ -131,9 +131,28 @@ impl Registry {
         self.lock().as_mut().map(f)
     }
 
+    /// [`Registry::take`] for a practice only (its card closed): none when a call's session runs, which goes on.
+    pub fn take_practice(&self) -> Option<Taken> {
+        self.take_if(|r| r.practice)
+    }
+
+    /// [`Registry::take`] for a call's session only (its recording ended): a practice records nothing and goes on.
+    pub fn take_call(&self) -> Option<Taken> {
+        self.take_if(|r| !r.practice)
+    }
+
     /// Stops the session's connection and forgets it: its id and the turns that still wait.
     pub fn take(&self) -> Option<Taken> {
-        self.lock().take().map(|mut running| {
+        self.take_if(|_| true)
+    }
+
+    /// [`Registry::take`] when the running session is one `which` picks: taken under one lock, so only once.
+    fn take_if(&self, which: impl FnOnce(&Running) -> bool) -> Option<Taken> {
+        let mut guard = self.lock();
+        if !guard.as_ref().is_some_and(which) {
+            return None;
+        }
+        guard.take().map(|mut running| {
             running.handle.stop();
             let mut rows = Vec::new();
             while !running.batch.is_empty() {

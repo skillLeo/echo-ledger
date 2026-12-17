@@ -701,6 +701,35 @@ async fn a_running_session_stops_when_it_is_taken_out_with_its_waiting_turns() {
     assert!(registry.current().is_none());
 }
 
+/// Closing a practice's card ends it exactly once (the session is taken at once, never twice), and never a call's.
+#[tokio::test]
+async fn closing_a_practice_s_card_takes_the_practice_once_and_leaves_a_call_s_session() {
+    let relay = Relay::start(never, |_, mut ws: Ws| async move {
+        let _ = ws.send(ready(false)).await;
+        while let Some(Ok(_)) = ws.next().await {}
+    })
+    .await;
+    let on = desktop_lib::ui_flags::UiFlags::read(Some(&json!({"live_assist": true})), false);
+    let registry = desktop_lib::assist::Registry::default();
+    let session = |events: &Events| {
+        let (refresh, _) = refresher(&relay.url);
+        desktop_lib::assist::start(&on, grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, events.sink()).unwrap()
+    };
+    let events = Events::default();
+    registry.begin(desktop_lib::assist::Running { practice: true, ..running(session(&events)) });
+    assert_eq!(registry.take_practice().map(|t| t.id).as_deref(), Some("01JS"));
+    assert!(registry.take_practice().is_none(), "once");
+    assert!(registry.session_id().is_none());
+    events.wait_for("the practice's end", |e| *e == AssistEvent::Ended(EndReason::Closed)).await;
+    // A call's session: its card hides, the session goes on; its recording's end takes it.
+    let call = Events::default();
+    registry.begin(running(session(&call)));
+    assert!(registry.take_practice().is_none());
+    assert_eq!(registry.session_id().as_deref(), Some("01JS"), "a call's session goes on");
+    assert_eq!(registry.take_call().map(|t| t.id).as_deref(), Some("01JS"));
+    assert!(registry.take_call().is_none(), "once");
+}
+
 #[tokio::test]
 async fn turn_ids_never_restart_when_the_relay_connection_does() {
     use desktop_lib::audio::types::Channel as Audio;

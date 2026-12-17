@@ -393,8 +393,15 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     if !super::enabled(&flags) {
         return Err(AppError::msg("Live Assist isn't on for you yet."));
     }
-    if state.assist.session_id().is_some() {
-        return Err(AppError::msg("Live Assist is already on for this call."));
+    // This computer's own session (a practice whose card is still open, or a call's): the same offer as the server's.
+    if let Some(running) = state.assist.session_id() {
+        let this_device = state.settings().device_id.clone();
+        let active = crate::net::models::ActiveAssist { session_id: running, practice: state.assist.practice() == Some(true), device_id: this_device.clone() };
+        let again = Again { prep_id: prep_id.clone(), client_ref: client_ref.clone(), mode: mode.clone().unwrap_or_default(), practice };
+        let message = active_message(&active, this_device.as_deref(), &again);
+        show_window(app);
+        emit(app, &message);
+        return Err(AppError::coded("session_active", message));
     }
     let api = Arc::new(state.api()?);
     let prep = match &prep_id {
@@ -523,9 +530,14 @@ pub struct Again {
 /// starts this one (`assist_start_replacing` with `session_id`) and the start to make `again`.
 pub fn active_message(active: &crate::net::models::ActiveAssist, this_device: Option<&str>, again: &Again) -> serde_json::Value {
     let here = this_device.is_some() && active.device_id.as_deref() == this_device;
-    let what = if active.practice { "A Live Assist practice" } else { "Live Assist" };
-    let text = format!("{what} is already running for you {}.", if here { "on this computer" } else { "on another device" });
-    serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "text": text, "action": "End it and start this one", "again": again})
+    let text = match (active.practice, here) {
+        (true, true) => crate::words::tr("A Live Assist practice is already running for you on this computer."),
+        (true, false) => crate::words::tr("A Live Assist practice is already running for you on another device."),
+        (false, true) => crate::words::tr("Live Assist is already running for you on this computer."),
+        (false, false) => crate::words::tr("Live Assist is already running for you on another device."),
+    };
+    let action = crate::words::tr("End it and start this one");
+    serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "text": text, "action": action, "again": again})
 }
 
 /// This month's time is used up, with no recording whose captions go on.
@@ -540,35 +552,36 @@ pub fn refusal_without_recording(e: AppError, recording: bool) -> AppError {
     e
 }
 
-/// Whether closing the card ends the session (pure): a practice's, which nothing brings back; a call's card comes
-/// back from the pill's More menu while its session goes on.
-pub fn ends_with_card(practice: Option<bool>) -> bool {
-    practice == Some(true)
-}
-
-/// Whether a recording that stops ends the session (pure): a call's, which listens to that recording; a practice
-/// records nothing.
-pub fn ends_with_recording(practice: Option<bool>) -> bool {
-    practice == Some(false)
-}
-
 /// The recording stopped: a call's session ends with it, so it never holds the next start back (a session left
 /// running refuses every other start until its time is over).
 pub fn end_with_recording(app: &AppHandle) {
-    if !ends_with_recording(app.state::<crate::AppState>().assist.practice()) {
-        return;
-    }
+    let Some(taken) = app.state::<crate::AppState>().assist.take_call() else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = end(&app).await {
+        if let Err(e) = finish_end(&app, taken).await {
             eprintln!("[echoledger] ending Live Assist as its recording stopped: {e}");
         }
     });
 }
 
+/// The recording was stopped and deleted: a call's session ends with it, without its last turns (nothing more of a
+/// deleted call goes anywhere).
+pub fn end_with_deleted_recording(app: &AppHandle) {
+    if let Some(taken) = app.state::<crate::AppState>().assist.take_call() {
+        end_taken_without_last_turns(app, taken);
+    }
+}
+
 /// "End it and start this one": the active session ends, then this start is tried once more.
 pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>) -> AppResult<AssistStarted> {
-    let api = app.state::<crate::AppState>().api()?;
+    let state = app.state::<crate::AppState>();
+    // This computer's own session: ended here (its card, its recording), not only on the server, or the start that
+    // follows would find it still running.
+    if state.assist.session_id().as_deref() == Some(active_id) {
+        end(app).await?;
+        return start(app, prep_id, mode, practice, client_ref).await;
+    }
+    let api = state.api()?;
     let active = checked(active_id)?.to_string();
     session::end_then_start(&active, |id| async move { api.assist_end(&id).await }, || start(app, prep_id, mode, practice, client_ref)).await
 }
@@ -767,8 +780,13 @@ fn spawn_upkeep(app: &AppHandle, id: String) {
 /// session started stops; one the person started before goes on, with captions as they were before the session.
 /// Nothing runs: nothing to do.
 pub async fn end(app: &AppHandle) -> AppResult<()> {
+    let Some(taken) = app.state::<crate::AppState>().assist.take() else { return Ok(()) };
+    finish_end(app, taken).await
+}
+
+/// [`end`] for a session already taken (so it ends once, whoever asks).
+async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let Some(taken) = state.assist.take() else { return Ok(()) };
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
@@ -793,15 +811,21 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 /// upkeep has nothing left to send), the card closes whatever the server says, and only the end goes to the server, in
 /// the background. The recording is left to what stopped it.
 pub fn end_without_last_turns(app: &AppHandle) {
+    if let Some(taken) = app.state::<crate::AppState>().assist.take() {
+        end_taken_without_last_turns(app, taken);
+    }
+}
+
+/// [`end_without_last_turns`] for a session already taken.
+fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     let state = app.state::<crate::AppState>();
-    let Some(taken) = state.assist.take() else { return };
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
     let Ok(api) = state.api() else { return };
     tauri::async_runtime::spawn(async move {
         match api.assist_end(&taken.id).await {
-            Err(e) if e.code() != Some("session_ended") => eprintln!("[echoledger] ending Live Assist for a call rule: {e}"),
+            Err(e) if e.code() != Some("session_ended") => eprintln!("[echoledger] ending Live Assist without its last turns: {e}"),
             _ => {}
         }
     });
@@ -912,11 +936,12 @@ pub fn hide_card(app: &AppHandle) {
     crate::overlay::make_click_through(app, WINDOW);
     crate::lifecycle::hide(app, WINDOW, "assist");
     let state = app.state::<crate::AppState>();
-    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile).
-    if ends_with_card(state.assist.practice()) {
+    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile). Taken
+    // now, so a second close ends nothing more, and a call's session that started meanwhile is never ended for it.
+    if let Some(taken) = state.assist.take_practice() {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = end(&app).await {
+            if let Err(e) = finish_end(&app, taken).await {
                 eprintln!("[echoledger] ending a Live Assist practice: {e}");
             }
         });
@@ -1411,20 +1436,28 @@ mod tests {
 
     #[test]
     fn a_practice_ends_when_its_card_closes_and_a_call_s_session_when_its_recording_stops() {
-        assert!(ends_with_card(Some(true)), "a practice has nothing else to come back to");
-        assert!(!ends_with_card(Some(false)), "a call's card comes back from the pill");
-        assert!(!ends_with_card(None));
-        assert!(ends_with_recording(Some(false)));
-        assert!(!ends_with_recording(Some(true)), "a practice records nothing");
-        assert!(!ends_with_recording(None));
+        // Which session closing a card or a recording's end takes: tests/assist_client.rs
+        // closing_a_practice_s_card_takes_the_practice_once_and_leaves_a_call_s_session.
         let live = include_str!("live.rs");
         let hide = &live[live.find("pub fn hide_card(").unwrap()..];
-        assert!(hide[..hide.find("\n}\n").unwrap()].contains("if ends_with_card(state.assist.practice())"));
+        assert!(hide[..hide.find("\n}\n").unwrap()].contains("if let Some(taken) = state.assist.take_practice()"));
         let actions = include_str!("../actions.rs");
-        for name in ["pub async fn stop_recording(", "pub async fn stop_and_delete("] {
-            let body = &actions[actions.find(name).unwrap()..];
-            assert!(body[..body.find("\n}\n").unwrap()].contains("crate::assist::live::end_with_recording(app);"), "{name}");
+        let body = |name: &str| {
+            let at = &actions[actions.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        // Every way a recording ends ends its call's session too (the pill's Stop and Discard, a writer that stopped).
+        for name in ["pub async fn stop_recording(", "pub async fn cancel_recording(", "async fn end_after_problem("] {
+            assert!(body(name).contains("crate::assist::live::end_with_recording(app);"), "{name}");
         }
+        // Stop and delete: nothing more of the deleted call goes anywhere.
+        assert!(body("pub async fn stop_and_delete(").contains("crate::assist::live::end_with_deleted_recording(app);"));
+        // A start while this computer's own session runs gets the same offer, and its End it ends that one here.
+        let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
+        let start = &start[..start.find("let api = Arc::new(state.api()?);").unwrap()];
+        assert!(start.contains("return Err(AppError::coded(\"session_active\", message));"), "{start}");
+        let replacing = &live[live.find("pub async fn start_replacing(").unwrap()..];
+        assert!(replacing[..replacing.find("\n}\n").unwrap()].contains("if state.assist.session_id().as_deref() == Some(active_id) {\n        end(app).await?;"));
     }
 
     #[test]

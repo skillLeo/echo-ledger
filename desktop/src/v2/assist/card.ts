@@ -58,6 +58,8 @@ export type CardState = {
   pendingStart: { prepId: string | null; clientRef: string | null; mode?: AssistMode | null; practice?: boolean } | null;
   /** The last other turn needed no reply. */
   skipped: boolean;
+  /** The session is a practice (no call): its × ends it. */
+  practice: boolean;
   budget: { left: number | null; total: number | null };
   ended: boolean;
   /**
@@ -70,7 +72,7 @@ export type CardState = {
 export const EMPTY_CARD: CardState = {
   sessionId: null, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
-  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
+  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practice: false,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -183,7 +185,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         : state.suggestions;
       const shownGone = m.resumed && state.suggestions.find((s) => s.id === state.shownId)?.status === "streaming";
       return {
-        ...state, suggestions, shownId: shownGone ? null : state.shownId,
+        ...state, practice: m.practice === true, suggestions, shownId: shownGone ? null : state.shownId,
         sessionId: m.session_id, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
@@ -195,7 +197,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "session_active": {
       // A start made elsewhere (the pill, the Live page): the core says what it was, so the card can start it again.
       const again = m.again ? { prepId: m.again.prep_id, clientRef: m.again.client_ref, mode: (m.again.mode || null) as AssistMode | null, practice: m.again.practice } : null;
-      return { ...state, sessionActive: sessionActiveOf(m), pendingStart: state.pendingStart ?? again };
+      return { ...state, sessionActive: sessionActiveOf(m), pendingStart: again ?? state.pendingStart };
     }
     case "offer":
       return { ...state, offer: { prepId: m.prep_id, title: m.title, clientRef: m.client_ref, caller: m.caller?.trim() || null }, ended: false };

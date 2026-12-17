@@ -125,5 +125,10 @@
   "Storage still full: :count recording waited more than :days days. Free up space to upload it.|Storage still full: :count recordings waited more than :days days. Free up space to upload them.",
   "Storage still full: :count recording waited more than a day. Free up space to upload it.|Storage still full: :count recordings waited more than a day. Free up space to upload them.",
   "Not recorded: your storage is full. Free up space to record calls again.",
-  "This month's Live Assist time is used up."
+  "This month's Live Assist time is used up.",
+  "A Live Assist practice is already running for you on this computer.",
+  "A Live Assist practice is already running for you on another device.",
+  "Live Assist is already running for you on this computer.",
+  "Live Assist is already running for you on another device.",
+  "End it and start this one"
 ]

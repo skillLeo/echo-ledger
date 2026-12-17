@@ -164,7 +164,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const english = rtlWindow ? { lang: "en", dir: "ltr" as const } : {};
   const offer = state.offer ? offerQuestion(state.offer) : null;
 
-  // Only for a start made from this card (its offer): the question needs something to start again.
+  // Only with a start to make again: the card's own (its offer) or the one the core says was refused (`again`).
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
   const sessionActive = state.sessionActive && state.pendingStart && (
@@ -225,7 +225,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
         <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
+        {/* A practice's × ends it (nothing brings its card back); a call's only hides the card. */}
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
+          title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menuOpen && actions.onResetPlace && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
