@@ -3,6 +3,7 @@
 // consent line with Copy, then Start now (recording and assist at once) or Schedule. In the window's language (D-264) on
 // Live; in English on classic's Record page (LiveAssistClassic), which is English. The consent line is said to the other
 // side, English in every language; names, projects' and files' names and what the core says are shown as they are.
+import { markFirstDay } from "../home/firstDay";
 import { useEffect, useRef, useState } from "react";
 import { api, type ClientFile } from "../../lib/ipc";
 import { LANGS, isRtl, lineDir, useLanguage, wordsIn, type Lang } from "../../i18n";
@@ -165,6 +166,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
   const startNow = (prepId: string) => run("start", async () => {
     try {
       await assist.start(prepId, draft.mode, null, practice);
+      if (practice) markFirstDay("practice");
       onStarted();
     } catch (e) {
       if (!isSessionActive(e)) throw e;
@@ -278,6 +280,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
                 setActiveFor(null);
                 void run("start", async () => {
                   await assist.startReplacing(running.session_id, prepId, draft.mode, practice);
+                  if (practice) markFirstDay("practice");
                   onStarted();
                 });
               }}>{sessionActiveWords(activeFor.running, lang).action}</Button>

@@ -18,19 +18,40 @@ import { isViewer } from "../../lib/plan";
 import { RecordSection, type Run } from "./RecordSection";
 import { useClosedUntilChange } from "../../components/StateBanner";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
+import type { UseCase } from "./firstDay";
 
-export type ChecklistItem = { id: "permissions" | "ready" | "first"; title: string; done: boolean; action: string };
+export type ChecklistItem = { id: "permissions" | "ready" | "first" | "auto" | "practice" | "sample"; title: string; done: boolean; action: string };
+
+/** The Library's first day (PR-H06) adds to the checklist: what EchoLedger is for, and what only it can see done. */
+export type FirstDayInput = {
+  useCase?: UseCase | "skipped" | null;
+  /** Calls record by themselves (Auto-record). */
+  autoRecord?: boolean;
+  /** The sample recording was opened. */
+  sample?: boolean;
+  /** A practice interview was started. */
+  practice?: boolean;
+  /** Coach is there (Live Assist on, may record): a practice can be offered. */
+  coach?: boolean;
+};
 
 /**
  * The get-started checklist (IA 1.1): permissions, the Ready check, a first recording, in the window's language (the
- * Library's Get started shows the same). Null once all are done.
+ * Library's Get started shows the same). With the first day's answers (PR-H06): for calls and meetings, recording them
+ * by themselves; for interviews, a practice first; and the sample recording to explore. Null once all are done.
  */
-export function checklist(input: { permissionsOk: boolean | null; ready: boolean | null; recordings: number | null }): ChecklistItem[] | null {
+export function checklist(input: { permissionsOk: boolean | null; ready: boolean | null; recordings: number | null } & FirstDayInput): ChecklistItem[] | null {
+  const { useCase } = input;
   const items: ChecklistItem[] = [
+    ...(useCase === "interviews" && input.coach
+      ? [{ id: "practice" as const, title: t("Practice an interview"), done: input.practice === true, action: t("Start") }] : []),
     { id: "permissions", title: t("Allow the microphone and system audio"), done: input.permissionsOk === true, action: t("Set up") },
     { id: "ready", title: t("Pass the Ready check"), done: input.ready === true, action: t("Check") },
+    ...((useCase === "calls" || useCase === "meetings") && input.autoRecord !== undefined
+      ? [{ id: "auto" as const, title: t("Record calls and meetings by themselves"), done: input.autoRecord, action: t("Turn on") }] : []),
     // The verb (ریکارڈ کریں), where the rail's Record is the place.
     { id: "first", title: t("Make a test recording"), done: (input.recordings ?? 0) > 0, action: t("home_context.record") },
+    ...(input.sample !== undefined ? [{ id: "sample" as const, title: t("Explore a sample recording"), done: input.sample, action: t("Open") }] : []),
   ];
   return items.every((i) => i.done) ? null : items;
 }
@@ -132,7 +153,7 @@ export function HomeV2({ status, onRecord, onStop, onSetup, onReadyCheck, onOpen
   const recent = [...live].sort((a, b) => Date.parse(b.started_at ?? "") - Date.parse(a.started_at ?? "")).slice(0, 5);
   const minutes = entitlements?.limits.monthly_minutes;
   const usage = minutesLine(minutes?.used, minutes?.limit);
-  const runChecklist = (id: ChecklistItem["id"]) => (id === "permissions" ? onSetup() : id === "ready" ? onReadyCheck() : onRecord?.());
+  const runChecklist = (id: ChecklistItem["id"]) => (id === "permissions" ? onSetup() : id === "ready" ? onReadyCheck() : id === "first" ? onRecord?.() : undefined);
 
   return (
     <div className="el-page el-page--narrow" data-v2="home">
