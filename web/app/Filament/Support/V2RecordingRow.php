@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Support;
 
+use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\SourceDevice;
 use App\Enums\TranscriptStatus;
@@ -213,15 +214,29 @@ final class V2RecordingRow
                 $session->started_at->getTimestamp(), now()->getTimestamp()));
 
         return match ($state) {
-            // A failure with no audio in it says so: Retry would not help.
-            'failed' => $session->hasNoAudio() ? ['label' => __('No audio'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state]
-                : ['label' => __('Failed · Retry'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
+            // A failure with no audio in it says so: Retry would not help. Nor for an upload abandoned for a week, whose
+            // parts and recording were removed (Recording::pruning): only Failed.
+            'failed' => match (true) {
+                $session->hasNoAudio() => ['label' => __('No audio'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
+                self::uploadGone($session) => ['label' => __('Failed'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
+                default => ['label' => __('Failed · Retry'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
+            },
             'waiting' => ['label' => __('Waiting'), 'tone' => 'neutral', 'icon' => 'clock', 'state' => $state],
             'waiting_to_upload' => ['label' => __('Waiting to upload'), 'tone' => 'quiet', 'icon' => 'upload', 'state' => $state],
             'transcribing' => ['label' => __('Transcribing…'), 'tone' => 'neutral', 'icon' => 'clock', 'state' => $state],
             'audio_only' => ['label' => __('Audio only'), 'tone' => 'quiet', 'icon' => 'mic', 'state' => $state],
             default => null,
         };
+    }
+
+    /** A failed session with no recording left: its upload was abandoned and removed (asked only for failed rows). */
+    private static function uploadGone(CaptureSession $session): bool
+    {
+        if ($session->status !== SessionStatus::Failed) {
+            return false;
+        }
+
+        return $session->relationLoaded('recordings') ? $session->recordings->isEmpty() : ! $session->recordings()->exists();
     }
 
     /** The device badge of a source mark (filament.v2.components.source-logo): phone, computer or web. */
