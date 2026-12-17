@@ -77,7 +77,7 @@ class V2SignInParityTest : ScreenTest() {
         server.on("POST", "/api/auth/password", json(401, """{"message":"Two-factor code needed.","code":"otp_required"}"""))
         serveLibrary()
         page()
-        assertTrue(seen("Sign in or create an account"))
+        assertTrue(seen("Sign in or create your account"))
         compose.onAllNodes(hasText("Continue") and hasClickAction()).onFirst().assertIsNotEnabled()
         field("Email").performTextInput("ana@example.com")
         press("Continue")
@@ -171,7 +171,7 @@ class V2SignInParityTest : ScreenTest() {
     @Test
     fun inUrduTheScreenIsInUrdu() {
         page(EchoLanguage.Urdu)
-        assertTrue(seen("سائن اِن کریں یا اکاؤنٹ بنائیں"))
+        assertTrue(seen("سائن اِن کریں یا اپنا اکاؤنٹ بنائیں"))
         assertTrue(seen("سائن اِن کے دوسرے طریقے"))
     }
 

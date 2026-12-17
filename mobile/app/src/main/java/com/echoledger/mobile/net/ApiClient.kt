@@ -105,8 +105,8 @@ internal fun appVersion(base: String): okhttp3.Interceptor {
         }
     }
 }
-const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minute."
-const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
+const val EMPTY_ANSWER = "The server sent an empty answer. Try again in a minute."
+const val UNREADABLE_ANSWER = "The server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
 
 /** The names a recording's speakers have (`PUT /api/sessions/{id}/speakers`). */

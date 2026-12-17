@@ -10,7 +10,7 @@
     <string name="v2_help_no_match_title">No guide matches</string>
     <string name="v2_help_no_match_body">Try other words, or ask us in Contact support.</string>
     <string name="v2_help_no_guides_title">No guides yet</string>
-    <string name="v2_help_no_guides_body">Your server has no user guide. Contact support can help.</string>
+    <string name="v2_help_no_guides_body">No user guide here yet. Contact support can help.</string>
     <string name="v2_help_checks">Checks</string>
     <string name="v2_help_phone_check">Phone check</string>
     <string name="v2_help_phone_check_help">What Android allows EchoLedger, and how to fix the rest</string>

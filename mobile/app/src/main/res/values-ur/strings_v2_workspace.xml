@@ -50,7 +50,7 @@
     <string name="v2_ws_rule_label_contact">رابطہ %1$s</string>
     <string name="v2_ws_rule_label_app">%1$s سے</string>
     <string name="v2_ws_remove_rule">قاعدہ ہٹائیں: %1$s</string>
-    <string name="v2_ws_files_help">پی ڈی ایف، ورڈ، ٹیکسٹ اور مارک ڈاؤن فائلیں اور چسپاں ہدایات بریف اور پوچھیں میں استعمال ہوتی ہیں۔ یہ آپ کے سرور پر خفیہ رہتی ہیں۔</string>
+    <string name="v2_ws_files_help">پی ڈی ایف، ورڈ، ٹیکسٹ اور مارک ڈاؤن فائلیں اور چسپاں ہدایات بریف اور پوچھیں میں استعمال ہوتی ہیں۔ یہ آپ کے اکاؤنٹ میں خفیہ محفوظ رہتی ہیں۔</string>
     <string name="v2_ws_add_files">فائلیں شامل کریں</string>
     <string name="v2_ws_adding">شامل ہو رہی ہیں</string>
     <string name="v2_ws_paste">ہدایات چسپاں کریں</string>
@@ -61,7 +61,7 @@
     <string name="v2_ws_file_pages">%1$d صفحات</string>
     <string name="v2_ws_remove_file">%1$s ہٹائیں</string>
     <string name="v2_ws_remove_file_title">%1$s اس پروجیکٹ سے ہٹائیں؟</string>
-    <string name="v2_ws_remove_file_body">یہ آپ کے سرور سے حذف ہو جائے گی۔</string>
+    <string name="v2_ws_remove_file_body">یہ آپ کے اکاؤنٹ سے حذف ہو جائے گی۔</string>
     <string name="v2_ws_remove">ہٹائیں</string>
     <string name="v2_ws_cancel">منسوخ کریں</string>
     <string name="v2_ws_instr_text">ہدایات</string>
