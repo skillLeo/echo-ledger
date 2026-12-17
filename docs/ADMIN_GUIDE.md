@@ -662,6 +662,8 @@ reads, and sees only what that person can open in the apps.
 - **Once on the server:** `php artisan passport:keys`, then `chmod 600 storage/oauth-private.key storage/oauth-public.key`,
   run as the user PHP runs as. Until then `/mcp` and its sign-in page answer with a server error. [DEPLOY.md](../web/DEPLOY.md)
   has checks you can run with curl.
+- **Connecting:** the person confirms it is them (password, two-step code or a code by email) before **Allow**, and is
+  emailed when an app connects.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the

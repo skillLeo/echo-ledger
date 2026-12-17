@@ -7,6 +7,7 @@ use App\Models\AuditEvent;
 use App\Models\ConnectedApp;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Accounts\AccountSessions;
+use App\Services\Accounts\WebProof;
 use App\Services\Connector\ConnectedApps;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Artisan;
@@ -29,6 +30,8 @@ beforeEach(function () {
     Filament::setCurrentPanel('app');
     Mail::fake();
     $this->person = Fx::user();
+    // Since the QA-H03 follow-up the consent page asks "Confirm it's you" first (ConnectorProofTest): given here.
+    $this->withSession([WebProof::SESSION => ['user' => $this->person->id, 'at' => now()->getTimestamp()]]);
 });
 
 it('lists each connection with its name, when it was made and when it was last used', function () {
@@ -197,6 +200,8 @@ it('keeps an app that was connected and disconnected, so pressing Connect in it 
     // The app kept its client id.
     [$verifier, $challenge] = connectorPkce();
     app('auth')->forgetGuards();
+    // Eight days on, "Confirm it's you" is asked again; given here.
+    $this->withSession([WebProof::SESSION => ['user' => $this->person->id, 'at' => now()->getTimestamp()]]);
     $this->actingAs($this->person->fresh(), 'web')->get(connectorAuthorizeUrl($connected['client'], $challenge))->assertOk()->assertSee('Allow Claude');
     $code = connectorAllow($this, $this->person->fresh(), $connected['client'], $challenge);
     $tokens = connectorExchange($this, $connected['client'], $code, $verifier)->assertOk()->json();

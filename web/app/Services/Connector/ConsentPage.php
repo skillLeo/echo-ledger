@@ -7,8 +7,11 @@ namespace App\Services\Connector;
 use App\Exceptions\ApiError;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\DeviceSignIn;
+use App\Services\Accounts\WebProof;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Passport\Client as OAuthClient;
 use Laravel\Passport\Scope;
 use Symfony\Component\HttpFoundation\Response;
@@ -35,12 +38,17 @@ final class ConsentPage
         } catch (ApiError $e) {
             return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => $e->getMessage(), 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
         }
+        $name = mb_substr(trim((string) $client->name) ?: 'An app', 0, 80);
+        // Since the QA-H03 follow-up: the app would keep a lasting token, so "Confirm it's you" first (10 minutes).
+        if (! WebProof::fresh()) {
+            return $this->confirmFirst($user, $name);
+        }
         $origins = self::origins($client);
         /** @var list<Scope> $scopes */
         $scopes = $parameters['scopes'];
 
         $response = response()->view('auth.connector-consent', [
-            'name' => mb_substr(trim((string) $client->name) ?: 'An app', 0, 80),
+            'name' => $name,
             'email' => $user->email,
             'workspace' => $this->workspaces->current($user)?->name,
             'scopes' => array_map(fn (Scope $scope): string => (string) $scope->description, $scopes),
@@ -52,6 +60,17 @@ final class ConsentPage
         $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", trim("form-action 'self' ".implode(' ', $origins)), SecurityHeaders::CONSOLE_CSP));
 
         return $response;
+    }
+
+    /** The proof's form, with a code sent by email to an account that has nothing else to prove itself with (5 an hour). */
+    private function confirmFirst(User $user, string $name): Response
+    {
+        $kind = AccountProof::accepts($user)[0] ?? 'password';
+        if ($kind === 'email_code' && ! session()->has('errors')) {
+            RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
+        }
+
+        return response()->view('auth.connector-confirm', ['name' => $name, 'kind' => $kind, 'email' => $user->email, 'back' => request()->fullUrl()]);
     }
 
     /**
