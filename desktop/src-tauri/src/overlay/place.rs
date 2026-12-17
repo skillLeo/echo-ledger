@@ -59,6 +59,14 @@ impl Edge {
     }
 }
 
+/// The edge or corner under the pointer, and for a corner whether the pointer is nearer its top or bottom side than its
+/// left or right one (`rows`): a Mac before macOS 15 has no diagonal arrows, so a corner shows the nearer side's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grip {
+    pub edge: Edge,
+    pub rows: bool,
+}
+
 /// The windows the person places and sizes freely.
 pub const FREE: [&str; 2] = [OVERLAY, ASSIST];
 
