@@ -65,12 +65,16 @@ final class ActivityFeed
     /**
      * Since v1.6 also the person's upgrade request decided, the super admin's new request and unusual use; since v1.7
      * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record; since STO-D a
-     * storage add-on asked for, approved or declined; since PR-C02 a person past 80% of a Live Assist budget, for staff.
+     * storage add-on asked for, approved or declined; since PR-C02 a person past 80% of a Live Assist budget, for staff;
+     * since PR-H06 the free trial started or ended.
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
         self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
-        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND];
+        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL];
+
+    /** Since PR-H06: the free trial started or ended (Settings › Plan & billing). */
+    public const PLAN_TRIAL = 'plan_trial';
 
     /**
      * Since STO-B (docs/PLAN_STORAGE.md §3): the person's storage level (notice, warning, urgent, full) or a recording

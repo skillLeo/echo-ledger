@@ -18,6 +18,7 @@
     <string name="v2_fb_thanks_rating">بتانے کا شکریہ۔</string>
     <string name="v2_fb_thanks_report">شکریہ۔ ہم یہ جواب دیکھیں گے۔</string>
     <string name="v2_fb_failed">نہیں بھیجا جا سکا۔ کنکشن دیکھ کر دوبارہ کوشش کریں۔</string>
+    <string name="v2_fb_not_sent">نہیں بھیجا جا سکا۔ بعد میں دوبارہ کوشش کریں۔</string>
 
     <string name="v2_rn_title">کالیں ریکارڈ کرنے سے پہلے</string>
     <string name="v2_rn_body">کچھ جگہوں پر کال میں موجود ہر شخص کی رضامندی ضروری ہوتی ہے۔</string>

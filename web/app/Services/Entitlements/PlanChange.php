@@ -45,7 +45,7 @@ final class PlanChange
         if (! $plan instanceof Plan) {
             throw ValidationException::withMessages(['plan' => 'Choose one of the plans on offer.']);
         }
-        $current = $this->entitlements->plan($workspaceId);
+        $current = $this->entitlements->paidPlan($workspaceId);
         if (Plan::changeBetween($current, $plan) === Plan::SAME) {
             throw ValidationException::withMessages(['plan' => $current->is($plan) ? "You are on {$plan->name} already." : 'Choose one of the plans on offer.']);
         }
@@ -60,7 +60,7 @@ final class PlanChange
      */
     public function preview(User $user, int $workspaceId, Plan $plan): array
     {
-        $current = $this->entitlements->plan($workspaceId);
+        $current = $this->entitlements->paidPlan($workspaceId);
         $change = Plan::changeBetween($current, $plan);
         $lower = $change === Plan::LOWER;
         $userId = (int) $user->id;

@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -50,6 +51,10 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.help.HelpSource
+import com.echoledger.mobile.ui.v2.home.FirstDay
+import com.echoledger.mobile.ui.v2.home.FirstDayState
+import com.echoledger.mobile.ui.v2.home.FirstDayStore
+import com.echoledger.mobile.ui.v2.home.FirstDayUi
 import com.echoledger.mobile.ui.v2.home.HomeFacts
 import com.echoledger.mobile.ui.v2.home.HomeModel
 import com.echoledger.mobile.ui.v2.home.LibraryTop
@@ -308,6 +313,22 @@ private fun ShellBody(
     val library by vm.library.collectAsState()
     val settings by vm.settings.collectAsState()
     val pending by vm.pending.collectAsState()
+    // The account's first day (PR-H06): kept on this phone per account, decided once that account's own sync has worked.
+    val syncedAccount by vm.syncedAccount.collectAsState()
+    val dayKey = FirstDay.account(settings.account?.server ?: settings.serverUrl, settings.account?.email)
+    val dayStore = remember { FirstDayStore(context) }
+    val dayState = remember(dayKey) { mutableStateOf(dayStore.get(dayKey)) }
+    var firstDay by dayState
+    val setDay: ((FirstDayState) -> FirstDayState) -> Unit = remember(dayState) {
+        { change -> dayState.value = change(dayState.value).also { dayStore.save(dayKey, it) } }
+    }
+    val dayKeyNow by rememberUpdatedState(dayKey)
+    val dayStateNow by rememberUpdatedState(dayState)
+    LaunchedEffect(Unit) {
+        FirstDay.coachWhenStarted(com.echoledger.mobile.assist.AssistHub.active, { dayKeyNow }, dayStore) { key ->
+            if (key == dayKeyNow) dayStateNow.value = dayStore.get(key)
+        }
+    }
     // v2.1 UX-15: each opening of the app is counted once (not again on a rotation); from the second one, "Tap to record
     // · Hold for more" over Record, at most three times and never after the first long press.
     var openCounted by rememberSaveable { mutableStateOf(false) }
@@ -697,26 +718,31 @@ private fun ShellBody(
 
                         V2Route.Tabs -> when (tab) {
                             V2Tab.Library -> if (flags.library) {
+                                val coachAvailable = flags.isOn(UiFlags.LIVE_ASSIST)
                                 // Worked out again only when what it reads changes (not each second of a recording).
-                                val home = remember(readiness, setup, recording, library, pending, settings.transcriptionLanguage) {
-                                    HomeModel.state(
-                                        HomeFacts(
-                                            chip = readiness.chip,
-                                            callsPossible = setup.callsPossible,
-                                            captureReady = setup.helperReady,
-                                            micAllowed = setup.ready.capabilities.micPermission,
-                                            notificationsAllowed = setup.ready.capabilities.notificationPermission,
-                                            live = com.echoledger.mobile.recording.LiveRecording(active = recording),
-                                            library = library,
-                                            pending = pending,
-                                            transcriptionLanguage = settings.transcriptionLanguage,
-                                            syncing = false,
-                                            hasSynced = true,
-                                            offline = false,
-                                            usedMinutes = null,
-                                            monthlyMinutes = null
-                                        )
+                                val facts = remember(readiness, setup, recording, library, pending, settings.transcriptionLanguage, firstDay, coachAvailable) {
+                                    HomeFacts(
+                                        chip = readiness.chip,
+                                        callsPossible = setup.callsPossible,
+                                        captureReady = setup.helperReady,
+                                        micAllowed = setup.ready.capabilities.micPermission,
+                                        notificationsAllowed = setup.ready.capabilities.notificationPermission,
+                                        live = com.echoledger.mobile.recording.LiveRecording(active = recording),
+                                        library = library,
+                                        pending = pending,
+                                        transcriptionLanguage = settings.transcriptionLanguage,
+                                        syncing = false,
+                                        hasSynced = true,
+                                        offline = false,
+                                        usedMinutes = null,
+                                        monthlyMinutes = null,
+                                        firstDay = FirstDay.input(firstDay, coachAvailable)
                                     )
+                                }
+                                val home = remember(facts) { HomeModel.state(facts) }
+                                val fresh = FirstDay.fresh(facts)
+                                LaunchedEffect(dayKey, syncedAccount, fresh) {
+                                    if (dayKey != null) setDay { FirstDay.decide(it, syncedAccount == dayKey, fresh) }
                                 }
                                 val badge = bell
                                 val failedIds = remember(pending) { pending.filter { it.state == "failed" }.map { it.id } }
@@ -729,7 +755,9 @@ private fun ShellBody(
                                     reselected,
                                     settings.serverNotices,
                                     settings.closedAnnouncements,
-                                    searchAsked
+                                    searchAsked,
+                                    firstDay,
+                                    settings.plan.trialDaysLeft
                                 ) {
                                     LibraryExtras(
                                         actions = { ActivityBell(badge) { route = V2Route.Activity } },
@@ -760,7 +788,17 @@ private fun ShellBody(
                                                 server = com.echoledger.mobile.core.ServerBanners.of(
                                                     settings.serverNotices,
                                                     settings.closedAnnouncements
-                                                )
+                                                ),
+                                                firstDay = FirstDayUi(
+                                                    firstDay,
+                                                    onUseCase = { use -> setDay { it.copy(useCase = use) } },
+                                                    onSkip = { setDay { it.copy(skipped = true) } },
+                                                    onSampleSeen = { setDay { it.copy(sample = true) } },
+                                                    // Done once a Live Assist session really starts (the watcher above).
+                                                    onCoach = { choose(LiveEntry.LiveAssist) }
+                                                ).takeIf { firstDay.eligible == true },
+                                                trialDays = settings.plan.trialDaysLeft,
+                                                onPlans = { route = V2Route.SettingsPage("plan") }
                                             )
                                         },
                                         scrollToTop = reselected,

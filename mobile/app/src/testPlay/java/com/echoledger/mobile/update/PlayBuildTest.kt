@@ -92,6 +92,27 @@ class PlayBuildTest {
     }
 
     @Test
+    fun `where calls would be, it never names the website build or call recording`() {
+        // docs/LAUNCH.md 2.10: the Play build describes neither, in English or Urdu.
+        val en = context.resources
+        val urConfig = android.content.res.Configuration(en.configuration).apply { setLocale(java.util.Locale.forLanguageTag("ur")) }
+        val ur = context.createConfigurationContext(urConfig).resources
+        val keys = listOf(
+            com.echoledger.mobile.R.string.v2_rs_calls_web,
+            com.echoledger.mobile.R.string.v2_pc_d_not_in_build,
+            com.echoledger.mobile.R.string.v2_calls_autorecord_not_in_build
+        )
+        val said =
+            keys.flatMap { listOf(en.getString(it), ur.getString(it)) } + com.echoledger.mobile.privilege.Capabilities.NOT_IN_THIS_BUILD
+        said.forEach { line ->
+            listOf("website", "web site", "ویب سائٹ", "record", "ریکارڈ").forEach { word ->
+                assertFalse("\"$line\" says $word", line.contains(word, ignoreCase = true))
+            }
+        }
+        assertTrue("Urdu really is Urdu here", ur.getString(keys.first()) != en.getString(keys.first()))
+    }
+
+    @Test
     fun `never looks for its own updates`() = runTest {
         assertFalse(SelfUpdate.SUPPORTED)
         SelfUpdate.check(context, ApiClient(server.baseUrl, emptyList(), token = "t"), force = true)

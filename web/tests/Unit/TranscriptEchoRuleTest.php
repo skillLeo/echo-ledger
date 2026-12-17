@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Stt\Data\Segment;
+use App\Stt\Data\Word;
 use App\Stt\TranscriptNormalizer;
 
 /**
@@ -117,6 +118,140 @@ describe('echoes that go', function () {
     });
 });
 
+describe('the end of a long line', function () {
+    /** 29 words over 12 s; "about the budget…" is its last 9, from word 20 (8.3 s in). */
+    $long = 'so what I wanted to go over today is the plan for the next quarter and then we can talk about the budget for the new office in March';
+    $tail = 'about the budget for the new office in March';
+
+    /** The words of $long with their own times: the first 20 in 2 s, a pause, then the last 9 from 17 s. */
+    $timed = function () use ($tail): Segment {
+        $words = [];
+        foreach (explode(' ', 'so what I wanted to go over today is the plan for the next quarter and then we can talk') as $n => $w) {
+            $words[] = new Word($w, 10_000 + $n * 100, 10_000 + $n * 100 + 90);
+        }
+        foreach (explode(' ', $tail) as $n => $w) {
+            $words[] = new Word($w, 17_000 + $n * 550, 17_000 + $n * 550 + 500);
+        }
+
+        return new Segment(2, 'Client', 10_000, 22_000, implode(' ', array_map(fn (Word $w): string => $w->text, $words)), $words);
+    };
+
+    it('drops the microphone echo of only the end of a long system audio line when the levels say so', function () use ($long, $tail) {
+        $segments = [new Segment(2, 'Client', 10_000, 22_000, $long), new Segment(1, 'Me', 18_300, 22_100, $tail)];
+
+        expect(echoKept($segments, fn (): array => ECHO_LOUD_SYSTEM))->toBe(['2: '.$long])
+            ->and(echoKept(array_reverse($segments), fn (): array => ECHO_LOUD_SYSTEM))->toBe(['2: '.$long]);
+    });
+
+    it('keeps it without levels, or with one of them not known: the old rule alone', function () use ($long, $tail) {
+        $segments = [new Segment(2, 'Client', 10_000, 22_000, $long), new Segment(1, 'Me', 18_300, 22_100, $tail)];
+
+        expect(echoKept($segments))->toHaveCount(2)
+            ->and(echoKept($segments, fn (Segment $s): array => $s->channel === 1 ? [0.02, null] : ECHO_LOUD_SYSTEM))->toHaveCount(2);
+    });
+
+    it('drops the end of your long sentence played back on system audio', function () use ($long, $tail) {
+        $segments = [new Segment(1, 'Me', 10_000, 22_000, $long), new Segment(2, 'Client', 18_400, 22_200, $tail)];
+
+        expect(echoKept($segments, fn (): array => ECHO_LOUD_MIC))->toBe(['1: '.$long]);
+    });
+
+    it('with word times, wants the echo to start and end with the words it shares', function () use ($tail, $timed) {
+        $said = $timed();
+        $loud = fn (): array => ECHO_LOUD_SYSTEM;
+
+        expect(TranscriptNormalizer::saidAt($said, 20, 29))->toBe(17_000)
+            ->and(echoKept([$said, new Segment(1, 'Me', 17_300, 22_100, $tail)], $loud))->toHaveCount(1)
+            ->and(echoKept([$said, new Segment(1, 'Me', 17_700, 22_100, $tail)], $loud))->toHaveCount(2)
+            ->and(echoKept([$said, new Segment(1, 'Me', 17_300, 23_000, $tail)], $loud))->toHaveCount(2);
+    });
+
+    it('keeps a tail that ends well before the line kept', function () use ($long, $tail) {
+        expect(echoKept([new Segment(2, 'Client', 10_000, 22_000, $long), new Segment(1, 'Me', 18_300, 20_400, $tail)], fn (): array => ECHO_LOUD_SYSTEM))->toHaveCount(2);
+    });
+
+    it('keeps the same words said again after the line, and its first words said later', function () use ($long, $tail) {
+        $said = new Segment(2, 'Client', 10_000, 22_000, $long);
+        $loud = fn (): array => ECHO_LOUD_SYSTEM;
+
+        expect(echoKept([$said, new Segment(1, 'Me', 22_400, 25_000, $tail)], $loud))->toHaveCount(2)
+            ->and(echoKept([$said, new Segment(1, 'Me', 14_000, 16_000, 'so what I wanted to go over today')], $loud))->toHaveCount(2);
+    });
+
+    it('finds where the shared words lie in the line kept, every run of the best score', function () {
+        expect(TranscriptNormalizer::matched('budget for the new office', 'talk about the budget for the new office'))->toBe([1.0, [[3, 7]], 8])
+            ->and(TranscriptNormalizer::matched('send the blue report today', 'send the blue report today and then send the blue report today again')[1])->toBe([[0, 4], [7, 11]])
+            ->and(TranscriptNormalizer::saidAt(new Segment(2, 'x', 10_000, 22_000, 'x'), 21, 30))->toBe(18_400);
+    });
+
+    it('on a tie judges by the run said closest', function () {
+        $said = new Segment(2, 'Client', 10_000, 22_000, 'send the blue report today and then send the blue report today again');
+
+        expect(echoKept([$said, new Segment(1, 'Me', 17_200, 20_800, 'send the blue report today')], fn (): array => ECHO_LOUD_SYSTEM))->toHaveCount(1);
+    });
+});
+
+describe('your read-back of a phrase in their line', function () {
+    // The phrase is words 6-9 of 15 over 8 s (about 13.2 s in); you say it back 1.2 s after.
+    $lines = [
+        'English' => ['okay so the delivery address is forty two Baker Street and please ring the bell', 'forty two Baker Street'],
+        'Urdu' => ['ٹھیک ہے تو ڈلیوری کا پتہ بیالیس بیکر اسٹریٹ ہے اور براہ کرم گھنٹی بجائیں', 'بیالیس بیکر اسٹریٹ'],
+    ];
+
+    it('is kept without levels, as every server engine has it', function (string $long, string $phrase) {
+        $segments = [new Segment(2, 'Client', 10_000, 18_000, $long), new Segment(1, 'Me', 14_400, 16_200, $phrase)];
+
+        expect(TranscriptNormalizer::coverage($phrase, $long))->toBeGreaterThanOrEqual(0.8)
+            ->and(echoKept($segments))->toHaveCount(2);
+    })->with($lines);
+
+    it('is kept when it was louder in the microphone', function (string $long, string $phrase) {
+        $segments = [new Segment(2, 'Client', 10_000, 18_000, $long), new Segment(1, 'Me', 14_400, 16_200, $phrase)];
+
+        expect(echoKept($segments, fn (Segment $s): array => $s->channel === 1 ? ECHO_LOUD_MIC : ECHO_LOUD_SYSTEM))->toHaveCount(2);
+    })->with($lines);
+
+    it('is kept when the levels point to system audio and the line has no word times: a phrase from the middle', function (string $long, string $phrase) {
+        $segments = [new Segment(2, 'Client', 10_000, 18_000, $long), new Segment(1, 'Me', 14_400, 16_200, $phrase)];
+
+        expect(echoKept($segments, fn (): array => ECHO_LOUD_SYSTEM))->toHaveCount(2)
+            ->and(echoKept($segments, fn (): array => [0.09, 0.08]))->toHaveCount(2);
+    })->with($lines);
+
+    it('is kept with word times even when the levels point to system audio: it starts after the phrase', function () {
+        $words = [];
+        foreach (explode(' ', 'okay so the delivery address is forty two Baker Street and please ring the bell') as $n => $w) {
+            $words[] = new Word($w, 10_000 + $n * 530, 10_000 + $n * 530 + 480);
+        }
+        $said = new Segment(2, 'Client', 10_000, 18_000, implode(' ', array_map(fn (Word $w): string => $w->text, $words)), $words);
+
+        expect(echoKept([$said, new Segment(1, 'Me', 14_380, 16_200, 'forty two Baker Street')], fn (): array => ECHO_LOUD_SYSTEM))->toHaveCount(2);
+    });
+});
+
+describe('your confirmation after their line', function () {
+    it('is kept, said back after the line ended', function (?array $levels) {
+        $loud = $levels === null ? null : fn (): array => $levels;
+        $end = [new Segment(2, 'Client', 10_000, 12_400, 'the total is five thousand dollars'), new Segment(1, 'Me', 12_600, 13_600, 'five thousand dollars')];
+        $whole = [new Segment(2, 'Client', 10_000, 11_000, 'five thousand dollars'), new Segment(1, 'Me', 11_200, 12_000, 'five thousand dollars')];
+
+        expect(echoKept($end, $loud))->toHaveCount(2)
+            ->and(echoKept($whole, $loud))->toHaveCount(2);
+    })->with(['levels pointing to system audio' => [ECHO_LOUD_SYSTEM], 'no levels' => [null]]);
+
+    it('judges a line with no length (an engine gave no end) by its start alone', function () {
+        $said = 'please send me the quarterly report';
+
+        expect(echoKept([new Segment(2, 'Client', 10_000, 10_000, $said), new Segment(1, 'Me', 10_200, 12_000, $said)]))->toHaveCount(1)
+            ->and(echoKept([new Segment(2, 'Client', 10_000, 12_000, $said), new Segment(1, 'Me', 10_200, 10_200, $said)]))->toHaveCount(1)
+            ->and(echoKept([new Segment(2, 'Client', 10_000, 10_000, $said), new Segment(1, 'Me', 11_600, 12_000, $said)]))->toHaveCount(2);
+    });
+
+    it('goes when heard while the line was still said', function () {
+        expect(echoKept([new Segment(2, 'Client', 10_000, 11_000, 'five thousand dollars'), new Segment(1, 'Me', 10_900, 11_200, 'five thousand dollars')]))->toHaveCount(1);
+    });
+});
+
 describe('coverage, as the desktop app measures it', function () {
     it('covers one sentence written two ways, or a part of it', function () {
         expect(TranscriptNormalizer::coverage("okay I'll send the invoice tomorrow", "Okay, I'll send the invoice tomorrow."))->toBe(1.0)
@@ -189,20 +324,20 @@ describe('long lines and long calls', function () {
             ->and(TranscriptNormalizer::dedupeBleed($segments))->toHaveCount(3000);
         foreach ($pairs as [$mine, $theirs]) {
             expect($segments[$mine]->channel)->toBe(1)->and($segments[$theirs]->channel)->toBe(2)
-                ->and(abs($segments[$mine]->startMs - $segments[$theirs]->startMs))->toBeLessThanOrEqual(TranscriptNormalizer::ECHO_START_MS);
+                ->and(TranscriptNormalizer::sameMoment($segments[$mine], $segments[$theirs]))->toBeTrue();
         }
     });
 
-    it('finds every pair that starts close together, whatever the order of the lines', function () {
+    it('finds every pair heard at the same moment, whatever the order and length of the lines', function () {
         $segments = [];
         mt_srand(7);
         for ($i = 0; $i < 300; $i++) {
-            $segments[] = new Segment(mt_rand(1, 2), 'x', $start = mt_rand(0, 120_000), $start + 1000, 'line '.$i);
+            $segments[] = new Segment(mt_rand(1, 2), 'x', $start = mt_rand(0, 120_000), $start + mt_rand(300, $i % 10 === 0 ? 15_000 : 3000), 'line '.$i);
         }
         $expected = [];
         foreach ($segments as $i => $a) {
             foreach ($segments as $j => $b) {
-                if ($a->channel === 1 && $b->channel === 2 && abs($a->startMs - $b->startMs) <= TranscriptNormalizer::ECHO_START_MS) {
+                if ($a->channel === 1 && $b->channel === 2 && $a->startMs <= $b->endMs + 500 && $b->startMs <= $a->endMs + 500) {
                     $expected[] = [$i, $j];
                 }
             }

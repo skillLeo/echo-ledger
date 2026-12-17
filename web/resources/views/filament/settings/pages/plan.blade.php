@@ -14,7 +14,7 @@
 {{-- The current plan --}}
 <section class="el-set-section">
     <div class="el-set-box el-plan-card-current" id="setting-plan.current" tabindex="-1" data-setting="plan.current">
-        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}</h{{ $level }}>
+        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}{!! $trialEnd ? ' <span class="el-tag is-success" data-plan-trial>'.e(__('Free trial')).'</span>' : '' !!}</h{{ $level }}>
         @if ($managed)
             <p class="el-plan-line">{{ $managed }}</p>
         @else
@@ -162,7 +162,7 @@
                 <article class="el-plan-card" data-plan-card="{{ $card['key'] }}">
                     <div class="el-plan-card-head">
                         <h{{ $level + 1 }} class="el-plan-card-name">{{ $card['name'] }}</h{{ $level + 1 }}>
-                        <span class="el-plan-card-price">{{ $card['price'] }}</span>
+                        <span class="el-plan-card-price">{{ $card['price'] }}{!! ($card['was'] ?? null) ? ' <s class="is-muted">'.e($card['was']).'</s>' : '' !!}</span>
                     </div>
                     <ul class="el-plan-lines">
                         @if ($card['everything'])<li class="is-muted">{{ __('Everything in :plan, plus:', ['plan' => $card['everything']]) }}</li>@endif
@@ -177,6 +177,23 @@
             @endforeach
         </div>
     </section>
+@endif
+
+{{-- Since PR-H06: the student offer --}}
+@if ($student)
+    <x-el.section :title="__('Student offer')" :footer="$student['status'] === 'active' ? __('The student price shows wherever you choose a plan.') : null">
+        @if ($student['status'] === 'active')
+            <x-el.row setting="plan.student" :title="$student['title']" :value="$student['value']" :sub="$student['sub']" data-student-status="active" />
+            <x-el.row :title="__('Remove the student offer')" click="mountAction('removeStudentOffer')" danger />
+            @if ($student['waiting'])
+                <x-el.row :title="__('Check your university email')" :sub="$student['waiting']" :value="__('Send again')" click="mountAction('studentOffer')" data-student-waiting />
+            @endif
+        @elseif ($student['status'] === 'pending')
+            <x-el.row setting="plan.student" :title="$student['title']" :sub="$student['sub']" :value="__('Send again')" click="mountAction('studentOffer')" data-student-status="pending" />
+        @else
+            <x-el.row setting="plan.student" :title="$student['title']" :sub="$student['sub']" :value="$student['value']" click="mountAction('studentOffer')" data-student-status="{{ $student['status'] }}" />
+        @endif
+    </x-el.section>
 @endif
 
 {{-- Payments --}}

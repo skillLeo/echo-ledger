@@ -143,12 +143,17 @@ final class AssistSessionController extends Controller
     /**
      * The card's view of the allowance, live or Practice's as the session is: its modes, the month's assist seconds left
      * now (this session's time so far counted) and, since 1.9.0-r, the month's total, which the apps need to show "12
-     * minutes of assist left this month". Apps that know only `modes` and `seconds_left` read those as before.
+     * minutes of assist left this month". Apps that know only `modes` and `seconds_left` read those as before. Both are
+     * null for the server's super admin, who has no limit: the apps then show no time line and never "used up".
      *
-     * @return array{modes: list<string>, seconds_left: int, seconds_total: int}
+     * @return array{modes: list<string>, seconds_left: int|null, seconds_total: int|null}
      */
     private function planBlock(AssistSession $session): array
     {
+        if ($this->plans->hasNoLimit($session->user_id)) {
+            return ['modes' => $this->plans->modes($session->workspace_id, $session->practice), 'seconds_left' => null, 'seconds_total' => null];
+        }
+
         return [
             'modes' => $this->plans->modes($session->workspace_id, $session->practice),
             'seconds_left' => $this->plans->left($session->workspace_id, $session->user_id, $session->practice)['seconds_left'],

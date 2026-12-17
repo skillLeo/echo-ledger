@@ -71,6 +71,9 @@
             @endif
         @endif
 
+        {{-- QA-H06: the refund rule where the money is paid, with the policy one tap away. --}}
+        <p class="el-prose el-set-sub" style="padding-inline:16px" data-refund-line>{{ __('If a paid plan is not right for you, ask within :days days of your first payment and we refund it in full.', ['days' => \App\Support\Company::refundDays()]) }} <a class="el-set-link" href="{{ route('site.refund') }}" target="_blank" rel="noopener">{{ __('Read the refund policy') }}</a></p>
+
         <div class="el-flow-bar">
             @if (in_array($stage, ['awaiting_payment', 'needs_receipt'], true))
                 <span class="el-set-text"><span class="el-set-sub" style="font-size:14px;line-height:20px">{{ __('Paid? Add a screenshot of the receipt so we can check it.') }}</span></span>

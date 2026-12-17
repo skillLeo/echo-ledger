@@ -657,7 +657,16 @@ data class EntitlementPlanDto(
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0,
     /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
-    val next: PlanNextDto? = null
+    val next: PlanNextDto? = null,
+    /** Since 2.2: the free Pro trial while it runs, else null. */
+    val trial: PlanTrialDto? = null
+)
+
+/** Since 2.2 (`plan.trial`): the free Pro trial's days left and the plan it goes back to. */
+@Serializable
+data class PlanTrialDto(
+    @SerialName("days_left") val daysLeft: Int = 0,
+    val after: String? = null
 )
 
 /** Since 2.0.0-ap (`plan.next`, the preview's `waiting`): a plan change approved and waiting to start. */

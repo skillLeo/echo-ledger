@@ -9,6 +9,7 @@ import { FIXTURE_SESSION, fixtureStream } from "./fixture";
 import { EMPTY_CARD, cardReducer, errorText, errorWords, isSessionActive, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState } from "./card";
 import { AssistCard, CONSENT_LINE, INTERVIEW_NOTE } from "./AssistCard";
 import AssistApp, { reduce } from "./AssistApp";
+import { EDGES } from "../../components/ResizeHandles";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -121,6 +122,19 @@ describe("the card", () => {
     expect(a.onDragStart).not.toHaveBeenCalled();
     fireEvent.pointerDown(bar, { button: 0 });
     expect(a.onDragStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("resizes from whichever edge or corner of the card is pressed", () => {
+    const onResize = vi.fn();
+    const { container } = render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={{ ...actions(), onResize }} />);
+    for (const edge of EDGES) {
+      fireEvent.pointerDown(container.querySelector(`.el-assist .resize-handle[data-edge='${edge}']`)!, { button: 0 });
+      expect(onResize, edge).toHaveBeenLastCalledWith(edge);
+      fireEvent.pointerUp(window);
+    }
+    expect(onResize).toHaveBeenCalledTimes(EDGES.length);
+    fireEvent.pointerDown(container.querySelector(".el-assist .resize-handle[data-edge='nw']")!, { button: 2 });
+    expect(onResize, "a right-click resizes nothing").toHaveBeenCalledTimes(EDGES.length);
   });
 
   it("scrolls under its bar when small: the answer gives way to its question and one line first, the actions and Thinking stay in reach", () => {
@@ -368,9 +382,12 @@ describe("the assist window", () => {
     await screen.findByText("Ask for the LC copy.");
     const handles = container.querySelectorAll<HTMLElement>(".el-assist .resize-handle[data-hit]");
     expect(handles).toHaveLength(8);
-    fireEvent.pointerDown(container.querySelector(".resize-handle[data-edge='se']")!, { button: 0 });
+    for (const edge of EDGES) {
+      fireEvent.pointerDown(container.querySelector(`.resize-handle[data-edge='${edge}']`)!, { button: 0 });
+      fireEvent.pointerUp(window);
+    }
     await act(flushAsync);
-    expect(callsOf("overlay_resize")).toEqual([{ edge: "se" }]);
+    expect(callsOf("overlay_resize"), "the core follows the pointer from that edge").toEqual(EDGES.map((edge) => ({ edge })));
     const minimise = screen.getByRole("button", { name: "Minimize the card" });
     expect(minimise).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(minimise);

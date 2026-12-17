@@ -453,8 +453,9 @@ it('binds the recovery-code field without a blur update, so one click on Confirm
         ->set('data.multiFactor.app.useRecoveryCode', true)
         ->html();
 
-    expect($html)->toContain('wire:model="data.multiFactor.app.recoveryCode"')
-        ->not->toMatch('/wire:model\.[a-z.]*="data\.multiFactor\.app\.recoveryCode"/');
+    // Since Filament 5.12 a field that can be shown binds with .fill, which sends nothing on blur or each key.
+    expect($html)->toContain('wire:model.fill="data.multiFactor.app.recoveryCode"')
+        ->not->toMatch('/wire:model\.[a-z.]*(live|blur)[a-z.]*="data\.multiFactor\.app\.recoveryCode"/');
     expect(Filament::getPanel('app')->getMultiFactorAuthenticationProviders()['app'])->toBeInstanceOf(AppAuthentication::class);
 });
 

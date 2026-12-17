@@ -146,6 +146,28 @@ class PrivateWindowsTest : AppTest() {
         closers += { AssistCardWindow.hide() }
     }
 
+    @Test
+    fun `the Live Assist card takes the keyboard and watches outside touches only while a report is open, and an outside tap closes it`() {
+        assistCard()
+        val card = onScreenView(FloatingWindow.ASSIST_CARD)
+        fun flags() = onScreen().getValue(FloatingWindow.ASSIST_CARD.title)
+        assertTrue(flags() and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertEquals(0, flags() and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
+        // A report opens: the note needs the keyboard, and a tap on the call app below must still close it.
+        AssistCardWindow.keyboard(true)
+        (card as ReportKeys).reportOpen = true
+        assertEquals(0, flags() and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        assertTrue(flags() and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH != 0)
+        assertTrue("touches beside the card still reach the call", flags() and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0)
+        // The outside tap is taken by the card's root and asks the card to close the report (it then gives the keyboard back).
+        val before = AssistCardWindow.reportCloses.value
+        assertTrue(card.dispatchTouchEvent(android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)))
+        assertEquals(before + 1, AssistCardWindow.reportCloses.value)
+        AssistCardWindow.keyboard(false)
+        assertTrue(flags() and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertEquals(0, flags() and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
+    }
+
     private fun everyWindow(): TranslateOverlay {
         pill(menu = true)
         captions()

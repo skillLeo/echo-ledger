@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Models\AuditEvent;
 use App\Models\Passkey;
+use App\Services\Accounts\WebProof;
 use App\Services\Passkeys;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -14,10 +15,21 @@ uses(AdminTestHelpers::class);
 
 /* Passkeys for the console (B16): adding one on the Security page and signing in with it on the login page. */
 
+/**
+ * The Security page after "Confirm it's you" (since QA-H03 the passkey options come only then; the proof itself is
+ * tested in Accounts/WebAccountProofTest).
+ */
+function confirmedSecurityPage(object $test): object
+{
+    WebProof::remember();
+
+    return $test->panelComponent(EditProfile::class, ['subpage' => 'security']);
+}
+
 /** Adds a passkey for the signed-in admin through the Security page, as the browser would. */
 function addPasskey(object $test, SoftAuthenticator $authenticator, string $name = 'Work laptop'): object
 {
-    $page = $test->panelComponent(EditProfile::class, ['subpage' => 'security']);
+    $page = confirmedSecurityPage($test);
     $options = json_decode((string) $page->instance()->passkeyOptions(), true);
     $page->call('savePasskey', $authenticator->create($options), $name);
 
@@ -58,7 +70,7 @@ describe('adding a passkey', function () {
 
     it('refuses an answer from another site or for a challenge that was not asked', function () {
         $this->signInAsAdmin();
-        $page = $this->panelComponent(EditProfile::class, ['subpage' => 'security']);
+        $page = confirmedSecurityPage($this);
         $options = json_decode((string) $page->instance()->passkeyOptions(), true);
         $page->call('savePasskey', (new SoftAuthenticator)->create($options, 'https://evil.example'), 'Phish')->assertNotified("Couldn't add that passkey");
 

@@ -71,8 +71,10 @@ describe('GET /api/me/entitlements', function () {
 
         $body = $this->api(Fx::token($device))->getJson('/api/me/entitlements')->assertOk()->json();
 
-        expect(array_keys($body))->toBe(['plan', 'features', 'limits', 'engines', 'transcription_key', 'upgrade_request', 'plans'])
+        expect(array_keys($body))->toBe(['plan', 'features', 'limits', 'engines', 'transcription_key', 'upgrade_request', 'student_offer', 'plans'])
             ->and($body['plan'])->toBe(['key' => 'free_test', 'name' => 'Free Test', 'badge' => 'FREE_TEST', 'color' => '#64748b', 'expires_at' => null, 'trial_minutes_left' => 0,
+                // Since PR-H06: the free trial while it runs.
+                'trial' => null,
                 // Since 2.0.0-ap: the plan approved to start when this one ends.
                 'next' => null])
             ->and(array_keys($body['features']))->toBe(Features::keys())

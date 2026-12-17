@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The first day (PR-H06): the desktop's Urdu for the same words. values/ has the same keys. -->
+<resources>
+    <string name="v2_fd_question">آپ EchoLedger کس کام کے لیے استعمال کریں گے؟</string>
+    <string name="v2_fd_calls">کالز</string>
+    <string name="v2_fd_calls_line">واٹس ایپ، فون اور زوم کالز</string>
+    <string name="v2_fd_meetings">میٹنگز</string>
+    <string name="v2_fd_meetings_line">ٹیمز، میٹ اور زوم میٹنگز</string>
+    <string name="v2_fd_interviews">انٹرویوز</string>
+    <string name="v2_fd_interviews_line">مشق کریں، اور اصل انٹرویو کی تیاری کریں</string>
+    <string name="v2_fd_not_now">ابھی نہیں</string>
+    <string name="v2_fd_check_coach">لائیو اسسٹ کے ساتھ تیاری کریں</string>
+    <string name="v2_fd_check_sample">نمونے کی ریکارڈنگ دیکھیں</string>
+    <string name="v2_fd_action_open">کھولیں</string>
+    <string name="v2_fd_action_start">شروع کریں</string>
+    <plurals name="v2_fd_trial_days">
+        <item quantity="one">آپ کے مفت پرو ٹرائل کا %d دن باقی ہے</item>
+        <item quantity="other">آپ کے مفت پرو ٹرائل کے %d دن باقی ہیں</item>
+    </plurals>
+    <string name="v2_fd_trial_today">آپ کا مفت پرو ٹرائل آج ختم ہو رہا ہے</string>
+    <string name="v2_fd_see_plans">پلان دیکھیں</string>
+    <string name="v2_fd_sample_title">نمونے کی ریکارڈنگ</string>
+    <string name="v2_fd_sample_about">ایک فرضی کال، یہ دکھانے کے لیے کہ ہر کال کے بعد آپ کو کیا ملتا ہے۔ یہ آپ کی لائبریری میں نہیں ہے۔</string>
+    <string name="v2_fd_sample_meta">بلال کے ساتھ واٹس ایپ کال · 1 منٹ</string>
+    <string name="v2_fd_summary">خلاصہ</string>
+    <string name="v2_fd_action_items">کرنے کے کام</string>
+    <string name="v2_fd_transcript">ٹرانسکرپٹ</string>
+    <string name="v2_fd_me">میں</string>
+    <string name="v2_fd_bilal">بلال</string>
+    <string name="v2_fd_sample_summary">عائشہ اور بلال نے طے کیا کہ دکان کی نئی ویب سائٹ 15 جنوری کو لائیو ہوگی۔ بلال جمعہ تک پروڈکٹ کی تصاویر بھیجیں گے؛ عائشہ پیر کو قیمتوں کی فہرست شیئر کریں گی۔</string>
+    <string name="v2_fd_sample_action_1">بلال: جمعہ تک پروڈکٹ کی تصاویر بھیجیں</string>
+    <string name="v2_fd_sample_action_2">عائشہ: پیر کو قیمتوں کی فہرست شیئر کریں</string>
+    <string name="v2_fd_sample_action_3">دونوں: 14 جنوری کو مل کر ویب سائٹ دیکھیں</string>
+    <string name="v2_fd_sample_line_1">بلال، کال کرنے کا شکریہ۔ ویب سائٹ کی تاریخ طے کر لیں؟</string>
+    <string name="v2_fd_sample_line_2">جی۔ کیا یہ 15 جنوری کو لائیو ہو سکتی ہے؟</string>
+    <string name="v2_fd_sample_line_3">ہو جائے گا، اگر جمعہ تک پروڈکٹ کی تصاویر مل جائیں۔</string>
+    <string name="v2_fd_sample_line_4">میں جمعہ تک بھیج دوں گا، کوئی مسئلہ نہیں۔</string>
+    <string name="v2_fd_sample_line_5">بہت اچھا۔ میں پیر کو قیمتوں کی فہرست شیئر کر دوں گی، اور 14 تاریخ کو ہم مل کر دیکھ لیں گے۔</string>
+</resources>

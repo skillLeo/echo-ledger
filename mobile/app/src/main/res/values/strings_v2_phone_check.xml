@@ -41,7 +41,7 @@
     <string name="v2_pc_d_calls_voice_only">This phone can record only your voice in WhatsApp calls: hearing the other side needs Android 14 or newer.</string>
     <string name="v2_pc_d_calls_voice_only_helper">With the capture helper this phone can record only your voice in WhatsApp calls: the other side needs Android 14 or newer. Without it Android gives other apps no sound during a call.</string>
     <string name="v2_pc_d_calls_none">This phone cannot record WhatsApp calls: its Android version gives other apps no sound during a call. Voice notes work.</string>
-    <string name="v2_pc_d_not_in_build">Recording calls is in the website version of EchoLedger: Google Play does not allow the capture helper it needs.</string>
+    <string name="v2_pc_d_not_in_build">Not available in this version of EchoLedger.</string>
     <string name="v2_pc_d_sim_no_line">This device has no phone line.</string>
     <string name="v2_pc_d_sim_android">Recording SIM calls needs Android 12 or newer.</string>
     <string name="v2_pc_d_sim_helper">SIM calls record through the capture helper.</string>

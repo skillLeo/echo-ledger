@@ -15,15 +15,20 @@ return [
     // budget (US cents). `practice`: Practice's own allowance (since 1.9.0-h), counted apart from the live one: Practice
     // sessions, their questions, facts, summary and report are billed to it.
     'plans' => [
-        // Since the owner's decision of 2026-12-16: one 15-minute live session a month in Fast, $0.25 of model budget,
-        // as Admin › Plans has it on the server.
+        // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
+        // budget, as Admin › Plans has it on the server.
         'free' => ['claim' => 'free', 'live_modes' => ['fast'], 'seconds' => 15 * 60, 'cents' => 25, 'practice' => ['seconds' => 30 * 60, 'cents' => 100]],
-        // Since v2.0 (the owner's decision 2026-11-17): Pro 5 hours and $15 a month of live Live Assist, Ultra 10 hours
-        // and $60; each plan's own values in Admin › Plans win over these (AssistPlans::config).
-        'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 1500, 'practice' => ['seconds' => 5 * 3600, 'cents' => 500]],
-        'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 10 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000]],
+        // The owner's decision of 2026-12-16 (before it, Pro had $15 live and $5 Practice, Business 10 hours and $60):
+        // Pro 5 hours of live Live Assist with $3 of model budget and $1 for Practice; Business 3 hours and $3 per person
+        // and $1 for Practice. Each plan's own values in Admin › Plans win over these (AssistPlans::config).
+        'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100]],
+        'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100]],
         'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000]],
     ],
+
+    // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
+    // (AssistPlans::hasNoLimit), and a finite sum keeps the token's budget a plain number. Their usage is still recorded.
+    'super_admin_cents' => (int) env('ASSIST_SUPER_ADMIN_CENTS', 100_000_000),
 
     // A Practice session runs this mode on every plan, Free included, within the plan's assist time.
     'practice_modes' => ['fast'],

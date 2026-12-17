@@ -564,14 +564,6 @@ pub fn end_with_recording(app: &AppHandle) {
     });
 }
 
-/// The recording was stopped and deleted: a call's session ends with it, without its last turns (nothing more of a
-/// deleted call goes anywhere).
-pub fn end_with_deleted_recording(app: &AppHandle) {
-    if let Some(taken) = app.state::<crate::AppState>().assist.take_call() {
-        end_taken_without_last_turns(app, taken);
-    }
-}
-
 /// "End it and start this one": the active session ends, then this start is tried once more.
 pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>) -> AppResult<AssistStarted> {
     let state = app.state::<crate::AppState>();
@@ -732,10 +724,8 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
         // Stopped by the app: `end` tells the card.
         AssistEvent::Ended(EndReason::Closed) => {}
         AssistEvent::Ended(reason) => {
-            if state.assist.session_id().as_deref() != Some(id) {
-                return;
-            }
-            let Some(taken) = state.assist.take() else { return };
+            // Only this session's end: checked and taken under one lock.
+            let Some(taken) = state.assist.take_session(id) else { return };
             state.stream.release(app, crate::stt::one_stream::Feature::Assist);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
             let app = app.clone();
@@ -806,12 +796,13 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     ended
 }
 
-/// Ends Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record stopped
-/// (contract 2.0.0-w, decision 25), so nothing more of it goes anywhere. The session is taken now (its every-second
-/// upkeep has nothing left to send), the card closes whatever the server says, and only the end goes to the server, in
-/// the background. The recording is left to what stopped it.
+/// Ends a call's Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record
+/// stopped (contract 2.0.0-w, decision 25), or one stopped and deleted, so nothing more of it goes anywhere. The session
+/// is taken now (its every-second upkeep has nothing left to send), the card closes whatever the server says, and only
+/// the end goes to the server, in the background. The recording is left to what stopped it; a practice open beside the
+/// call goes on.
 pub fn end_without_last_turns(app: &AppHandle) {
-    if let Some(taken) = app.state::<crate::AppState>().assist.take() {
+    if let Some(taken) = app.state::<crate::AppState>().assist.take_call() {
         end_taken_without_last_turns(app, taken);
     }
 }
@@ -822,13 +813,37 @@ fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
-    let Ok(api) = state.api() else { return };
+    let (app, id) = (app.clone(), taken.id);
     tauri::async_runtime::spawn(async move {
-        match api.assist_end(&taken.id).await {
-            Err(e) if e.code() != Some("session_ended") => eprintln!("[echoledger] ending Live Assist without its last turns: {e}"),
-            _ => {}
+        let end = || {
+            let (app, id) = (app.clone(), id.clone());
+            async move { app.state::<crate::AppState>().api()?.assist_end(&id).await }
+        };
+        if let Err(e) = end_on_server(end, END_AGAIN_AFTER).await {
+            eprintln!("[echoledger] ending Live Assist without its last turns (the server ends it by its own time): {e}");
         }
     });
+}
+
+/// How long before the server is told a session ended once more, when it could not be at first.
+pub const END_AGAIN_AFTER: Duration = Duration::from_secs(5);
+
+/// Tells the server a session ended (`end`): once more after `wait` when it could not be told (no connection, or no
+/// sign-in for a moment), then the failure is the caller's to say. Already ended there is what was wanted.
+pub async fn end_on_server<F, Fut>(mut end: F, wait: Duration) -> AppResult<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = AppResult<()>>,
+{
+    let done = |result: AppResult<()>| match result {
+        Err(e) if e.code() != Some("session_ended") => Err(e),
+        _ => Ok(()),
+    };
+    if done(end().await).is_ok() {
+        return Ok(());
+    }
+    tokio::time::sleep(wait).await;
+    done(end().await)
 }
 
 /// A button on the card.
@@ -929,7 +944,7 @@ pub fn card_offered(running: bool, shown: bool) -> bool {
     running && !shown
 }
 
-/// The card hides; the session goes on.
+/// The card hides: a call's session goes on (the pill brings the card back); a practice's ends.
 pub fn hide_card(app: &AppHandle) {
     // Off the screen now (its page draws nothing and its clicks go through); the window itself goes after the grace.
     crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);
@@ -1451,7 +1466,7 @@ mod tests {
             assert!(body(name).contains("crate::assist::live::end_with_recording(app);"), "{name}");
         }
         // Stop and delete: nothing more of the deleted call goes anywhere.
-        assert!(body("pub async fn stop_and_delete(").contains("crate::assist::live::end_with_deleted_recording(app);"));
+        assert!(body("pub async fn stop_and_delete(").contains("crate::assist::live::end_without_last_turns(app);"));
         // A start while this computer's own session runs gets the same offer, and its End it ends that one here.
         let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("let api = Arc::new(state.api()?);").unwrap()];
@@ -1474,6 +1489,36 @@ mod tests {
         assert_eq!(crate::words::tr_in(&ur, USED_UP), "اس مہینے کا لائیو اسسٹ کا وقت ختم ہو گیا ہے۔");
         let live = include_str!("live.rs");
         assert!(live.contains("return AppError::msg(crate::words::tr(USED_UP));"));
+    }
+
+    #[tokio::test]
+    async fn the_server_is_told_a_session_ended_once_more_when_it_could_not_be_at_first() {
+        use std::sync::atomic::AtomicU32;
+        let calls = Arc::new(AtomicU32::new(0));
+        let answers = |fail: u32| {
+            let calls = calls.clone();
+            move || {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                async move { if n < fail { Err(AppError::NotPaired) } else { Ok(()) } }
+            }
+        };
+        let wait = Duration::from_millis(1);
+        assert!(end_on_server(answers(1), wait).await.is_ok());
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 2, "once more after a failure");
+        assert!(end_on_server(answers(0), wait).await.is_ok());
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 1);
+        assert!(end_on_server(answers(5), wait).await.is_err(), "then it is said, not tried for ever");
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 2);
+        let ended = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async { Err(AppError::Server { status: 409, message: "Ended".into(), code: Some("session_ended".into()), retry_after_secs: None }) }
+        };
+        assert!(end_on_server(ended, wait).await.is_ok(), "already ended: what was wanted");
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 1, "and never asked again");
+        let live = include_str!("live.rs");
+        let quiet = &live[live.find("fn end_taken_without_last_turns(").unwrap()..];
+        let quiet = &quiet[..quiet.find("\n}\n").unwrap()];
+        assert!(quiet.contains("end_on_server(") && !quiet.contains("let Ok(api) = state.api() else { return };"), "{quiet}");
     }
 
     #[tokio::test]

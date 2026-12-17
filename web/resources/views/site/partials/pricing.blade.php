@@ -8,11 +8,17 @@
     $variant = $currency.'-'.$period;
     $student = (array) config('echoledger.site.student_offer');
     $trial = (array) config('echoledger.site.trial');
+    // The trial is on as Admin › Sign-up says (since PR-H06), else as the config says.
+    $trialOn = app(\App\Services\Entitlements\Trials::class)->on() && \App\Services\Entitlements\Trials::plan() !== null;
+    $trialPlan = \App\Services\Entitlements\Trials::plan()?->key;
+    $studentOn = \App\Services\Entitlements\StudentOffer::on();
     $contact = route('site.contact');
     $signUp = route('sign-up');
     $email = \App\Support\Company::supportEmail();
     // US dollar payments by card (Paddle) once they exist; until then a paid plan in dollars starts with a message.
     $cardPayments = (bool) config('echoledger.site.card_payments', false);
+    // The settings page's one name, as the console shows it (Plan & billing in the new design).
+    $planPage = \App\Filament\Support\ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage');
 @endphp
 <div class="pr" data-pricing data-currency="{{ $currency }}" data-period="{{ $period }}" @if ($guessed) data-guess="1" @endif>
     <header class="pr-head">
@@ -42,6 +48,8 @@
                             <p class="pr-amount">{{ $price['amount'] }}</p>
                             @if ($price['per'] !== null)<p class="pr-per">{{ $price['per'] }}</p>@endif
                             @if ($price['note'] !== null)<p class="pr-note">{{ $price['note'] }}</p>@endif
+                            {{-- Since PR-H06: the student price under the price. --}}
+                            @if (isset($card['student'][$key]))<p class="pr-note pr-student" data-student-price>{{ $card['student'][$key] }}</p>@endif
                         </div>
                     @endforeach
                     @if ($card['description'] !== null)
@@ -60,6 +68,10 @@
                             @endif
                         </div>
                     @endforeach
+                    {{-- Since PR-H06: the free trial, on the trial's plan. --}}
+                    @if ($trialOn && $card['key'] === $trialPlan)
+                        <p class="pr-trial" data-trial-link><a href="{{ $signUp }}">{{ __('Try it free for :days days', ['days' => (int) ($trial['days'] ?? 7)]) }}</a> <span>{{ __('No card needed') }}</span></p>
+                    @endif
                     @if ($card['everything'] !== null)
                         <p class="pr-everything">{{ __('Everything in :plan, plus:', ['plan' => $card['everything']]) }}</p>
                     @endif
@@ -78,15 +90,23 @@
         </div>
 
         <section class="pr-offers" aria-label="{{ __('Offers') }}">
-            <p class="pr-offer">
+            <p class="pr-offer" data-offer="student">
                 <strong>{{ __('Students') }}</strong>
                 <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
-                @unless ($student['live'] ?? false)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
+                @if ($studentOn)
+                    <span class="pr-offer-how">{{ __('Sign up, then add it in Settings › :page.', ['page' => $planPage]) }}</span>
+                @else
+                    <span class="pr-soon">{{ __('Coming soon') }}</span>
+                @endif
             </p>
-            <p class="pr-offer">
+            <p class="pr-offer" data-offer="trial">
                 <strong>{{ __('Free trial') }}</strong>
                 <span>{{ __('Try Pro free for :days days. No payment needed.', ['days' => (int) ($trial['days'] ?? 7)]) }}</span>
-                @unless ($trial['live'] ?? false)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
+                @if ($trialOn)
+                    <span class="pr-offer-how">{{ __('It starts when you sign up and ends by itself.') }}</span>
+                @else
+                    <span class="pr-soon">{{ __('Coming soon') }}</span>
+                @endif
             </p>
         </section>
 
@@ -130,8 +150,20 @@
         <div class="pr-faq">
             <details class="pr-faq-item">
                 <summary>{{ __('How do I pay?') }}</summary>
-                <p>{{ __('Choose a plan in the app, under Settings › Plan & usage. In Pakistan, pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay; your plan starts once we have confirmed the payment. Card payments in US dollars are on their way: until then, write to us and we will help.') }}</p>
+                <p>{{ __('Choose a plan in the app, under Settings › :page. In Pakistan, pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay; your plan starts once we have confirmed the payment. Card payments in US dollars are on their way: until then, write to us and we will help.', ['page' => $planPage]) }}</p>
             </details>
+            @if ($trialOn)
+                <details class="pr-faq-item" data-faq="trial">
+                    <summary>{{ __('How does the free trial work?') }}</summary>
+                    <p>{{ __('Every new account gets Pro free for :days days, once per person, with no payment details. When it ends you are on Free and keep all your recordings. To stay on Pro, choose it in Settings › :page.', ['days' => (int) ($trial['days'] ?? 7), 'page' => $planPage]) }}</p>
+                </details>
+            @endif
+            @if ($studentOn)
+                <details class="pr-faq-item" data-faq="student">
+                    <summary>{{ __('Who gets the student price?') }}</summary>
+                    <p>{{ __('Anyone with a university email, like name@university.edu, .edu.pk or .ac.uk. Add it in Settings › :page and open the link we send there. The student price then shows wherever you choose a plan, for :months months.', ['months' => \App\Services\Entitlements\StudentOffer::months(), 'page' => $planPage]) }}</p>
+                </details>
+            @endif
             <details class="pr-faq-item">
                 <summary>{{ __('Does a plan renew by itself?') }}</summary>
                 <p>{{ __('No. A plan runs for the month or the year you paid for. When it ends without a new payment, your account goes back to Free.') }}</p>

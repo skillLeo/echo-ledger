@@ -43,12 +43,13 @@ it('redirects guests from a session detail page to the login page', function () 
 
 it('renders the email first, then the password and Keep me signed in for an account (since v1.6)', function () {
     $html = $this->get('/app/login')->assertOk()->getContent();
-    expect($html)->toContain('wire:model="data.email"')->not->toContain('wire:model="data.password"')->toContain('EchoLedger')->toContain('Continue');
+    expect($html)->toContain('wire:model="data.email"')->not->toContain('="data.password"')->toContain('EchoLedger')->toContain('Continue');
 
     $this->makeAdmin(['email' => 'owner@example.test'], twoFactor: false);
     $this->panelComponent(AppLogin::class)->fillForm(['email' => 'owner@example.test'])->call('authenticate')
         ->assertSet('step', AppLogin::STEP_PASSWORD)
-        ->assertSeeHtml('wire:model="data.password"')->assertSeeHtml('wire:model="data.remember"')->assertSee('Email me a code instead');
+        // Since Filament 5.12 a password field that can be shown binds with .fill (no update on each key or blur).
+        ->assertSeeHtml('wire:model.fill="data.password"')->assertSeeHtml('wire:model="data.remember"')->assertSee('Email me a code instead');
 });
 
 it('offers a show and hide control on the password field', function () {

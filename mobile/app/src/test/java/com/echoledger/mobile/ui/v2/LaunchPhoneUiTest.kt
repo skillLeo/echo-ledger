@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -57,7 +58,10 @@ import org.junit.Test
  */
 class LaunchPhoneUiTest : ScreenTest() {
     private val sent = mutableListOf<AnswerVerdict>()
-    private var arrives = true
+    private var arrives = AiFeedback.Outcome.Sent
+
+    /** While set, a send waits for it (a thumb on its way). */
+    private var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     private fun ask(answer: AskAnswerDto = AskAnswerDto("Bilal agreed to 4,200 cartons by Thursday.")) = show {
         EchoV2Theme(darkTheme = false) {
@@ -73,6 +77,7 @@ class LaunchPhoneUiTest : ScreenTest() {
                 everywhere = true,
                 onFeedback = { _, verdict ->
                     sent += verdict
+                    gate?.await()
                     arrives
                 }
             )
@@ -97,7 +102,7 @@ class LaunchPhoneUiTest : ScreenTest() {
 
     @Test
     fun `a thumb that didn't arrive is taken back and says so`() {
-        arrives = false
+        arrives = AiFeedback.Outcome.Offline
         ask()
         compose.onNodeWithContentDescription("Bad answer").performClick()
         pumpUntil("failed") {
@@ -130,7 +135,7 @@ class LaunchPhoneUiTest : ScreenTest() {
 
     @Test
     fun `a report that didn't arrive stays open with what was written`() {
-        arrives = false
+        arrives = AiFeedback.Outcome.Offline
         ask()
         compose.onNode(hasText("Report") and hasClickAction()).performClick()
         compose.onNodeWithText("Wrong").performClick()
@@ -169,7 +174,7 @@ class LaunchPhoneUiTest : ScreenTest() {
             EchoV2Theme(darkTheme = true) {
                 V2AssistCard(state, true, {}, {}, {}, onFeedback = {
                     reports += it
-                    true
+                    AiFeedback.Outcome.Sent
                 }, onReporting = { keyboard += it })
             }
         }
@@ -202,6 +207,8 @@ class LaunchPhoneUiTest : ScreenTest() {
         val open = AssistCardWindow.keyboardFlags(usual, on = true)
         assertEquals(0, open and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         assertTrue("touches outside still reach the call", open and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0)
+        assertTrue("and the card hears them, to close the report", open and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH != 0)
+        assertEquals("closed, it no longer watches", 0, usual and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
         assertEquals(usual, AssistCardWindow.keyboardFlags(open, on = false))
     }
 
@@ -278,5 +285,157 @@ class LaunchPhoneUiTest : ScreenTest() {
         assertEquals(2, compose.onAllNodes(hasText("Tell them you're recording")).fetchSemanticsNodes().size)
         compose.onNode(hasText("Don't record") and hasClickAction()).assertExists()
         assertTrue(compose.onAllNodes(hasTestTag(FEEDBACK_TAG)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `a refused send says plainly it wasn't sent, without blaming the connection`() {
+        arrives = AiFeedback.Outcome.Failed
+        ask()
+        compose.onNodeWithContentDescription("Good answer").performClick()
+        pumpUntil("not sent") { compose.onAllNodes(hasText("Couldn't send. Try again later.")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodes(hasText("Check the connection", substring = true)).fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasText("Report") and hasClickAction()).performClick()
+        compose.onNodeWithText("Other").performClick()
+        compose.onNode(hasText("Send report") and hasClickAction()).performClick()
+        pumpUntil("report not sent") {
+            compose.onAllNodes(hasText("Couldn't send. Try again later.") and hasAnyAncestor(hasTestTag(REPORT_TAG)))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun `thumb taps while one is on its way are ignored, so the screen shows what was sent`() {
+        val wait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        gate = wait
+        ask()
+        compose.onNodeWithContentDescription("Good answer").performClick()
+        compose.onNodeWithContentDescription("Bad answer").performClick()
+        compose.onNodeWithContentDescription("Bad answer").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(AnswerVerdict(rating = AiFeedback.Rating.Up)), sent)
+        compose.onNodeWithContentDescription("Good answer").assert(selected)
+        wait.complete(Unit)
+        pumpUntil("thanks") { compose.onAllNodes(hasText("Thanks for telling us.")).fetchSemanticsNodes().isNotEmpty() }
+        // Now the other thumb goes.
+        compose.onNodeWithContentDescription("Bad answer").performClick()
+        pumpUntil("down") { sent.size == 2 }
+        assertEquals(AiFeedback.Rating.Down, sent.last().rating)
+    }
+
+    @Test
+    fun `screen readers hear Report this answer on the short button, and the answer alone is announced`() {
+        ask()
+        compose.onNode(hasText("Report") and hasClickAction()).assert(hasContentDescription("Report this answer"))
+        // The answer's text is the live region; the thumbs and Report are not inside it.
+        val live = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        compose.onNode(hasText("Bilal agreed to 4,200 cartons by Thursday.") and live).assertExists()
+        assertTrue(compose.onAllNodes(hasTestTag(FEEDBACK_TAG) and hasAnyAncestor(live)).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasContentDescription("Good answer") and hasAnyAncestor(live)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `Back or the card losing focus closes an open report on the card`() {
+        val state = AssistCard.reduce(
+            listOf(ready, start("s-1"), AssistMessage.Token("s-1", "Yes, 4,200 holds."), AssistMessage.SuggestionEnd("s-1", EndStatus.Done))
+        )
+        var closes by mutableStateOf(0)
+        val keyboard = mutableListOf<Boolean>()
+        show {
+            EchoV2Theme(darkTheme = true) {
+                V2AssistCard(state, true, {
+                }, {}, {}, onFeedback = { AiFeedback.Outcome.Sent }, onReporting = { keyboard += it }, closeReport = closes)
+            }
+        }
+        compose.onNodeWithTag(REPORT_TAG).assertDoesNotExist()
+        compose.onNode(hasText("Report") and hasClickAction()).performClick()
+        compose.onNodeWithTag(REPORT_TAG).assertExists()
+        closes++
+        compose.waitForIdle()
+        compose.onNodeWithTag(REPORT_TAG).assertDoesNotExist()
+        pumpUntil("keyboard given back") { keyboard.lastOrNull() == false }
+        // It opens again as before.
+        compose.onNode(hasText("Report") and hasClickAction()).performClick()
+        compose.onNodeWithTag(REPORT_TAG).assertExists()
+    }
+
+    @Test
+    fun `the card window's root turns Back and focus loss into closing the report, only while one is open`() {
+        var closed = 0
+        val root = com.echoledger.mobile.overlay.ReportKeys(app) { closed++ }
+        fun back(action: Int) = android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_BACK)
+        assertFalse("no report: Back is not taken", root.dispatchKeyEvent(back(android.view.KeyEvent.ACTION_UP)))
+        root.onWindowFocusChanged(false)
+        assertEquals(0, closed)
+        root.reportOpen = true
+        assertTrue(root.dispatchKeyEvent(back(android.view.KeyEvent.ACTION_DOWN)))
+        assertEquals("closes on release", 0, closed)
+        assertTrue(root.dispatchKeyEvent(back(android.view.KeyEvent.ACTION_UP)))
+        assertEquals(1, closed)
+        // Losing focus closes it only after the window had it (the report gave it the keyboard).
+        root.onWindowFocusChanged(false)
+        assertEquals(1, closed)
+        root.onWindowFocusChanged(true)
+        root.onWindowFocusChanged(false)
+        assertEquals(2, closed)
+        root.reportOpen = false
+        root.onWindowFocusChanged(true)
+        root.onWindowFocusChanged(false)
+        assertEquals(2, closed)
+    }
+
+    @Test
+    fun `a tap on the call app below the card closes an open report, though the card keeps the focus`() {
+        var closed = 0
+        val root = com.echoledger.mobile.overlay.ReportKeys(app) { closed++ }
+
+        // Android zeroes an outside touch's position when it lands in another app's window.
+        fun outside() = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+        root.dispatchTouchEvent(outside())
+        assertEquals("no report open: nothing to close", 0, closed)
+        root.reportOpen = true
+        root.onWindowFocusChanged(true)
+        assertTrue(root.dispatchTouchEvent(outside()))
+        assertEquals("closed by the touch, with no focus change", 1, closed)
+        // A touch on the card itself is the card's.
+        val inside = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+        root.dispatchTouchEvent(inside)
+        assertEquals(1, closed)
+    }
+
+    @Test
+    fun `a close that comes while the report is sending is kept, and gives the keyboard back when the send fails`() {
+        val state = AssistCard.reduce(
+            listOf(ready, start("s-1"), AssistMessage.Token("s-1", "Yes, 4,200 holds."), AssistMessage.SuggestionEnd("s-1", EndStatus.Done))
+        )
+        val wait = kotlinx.coroutines.CompletableDeferred<AiFeedback.Outcome>()
+        var closes by mutableStateOf(0)
+        val keyboard = mutableListOf<Boolean>()
+        show {
+            EchoV2Theme(darkTheme = true) {
+                V2AssistCard(state, true, {}, {}, {}, onFeedback = { wait.await() }, onReporting = { keyboard += it }, closeReport = closes)
+            }
+        }
+        compose.onNode(hasText("Report") and hasClickAction()).performClick()
+        compose.onNodeWithText("Wrong").performClick()
+        compose.onNode(hasText("Send report") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        closes++
+        compose.waitForIdle()
+        compose.onNodeWithTag(REPORT_TAG).assertExists()
+        assertEquals("still sending: the keyboard stays", true, keyboard.last())
+        wait.complete(AiFeedback.Outcome.Offline)
+        pumpUntil("closed after the send") { compose.onAllNodes(hasTestTag(REPORT_TAG)).fetchSemanticsNodes().isEmpty() }
+        pumpUntil("keyboard given back") { keyboard.last() == false }
+    }
+
+    @Test
+    fun `the recording notice explains both answers`() {
+        show {
+            EchoV2Theme(darkTheme = false) {
+                V2LiveTab(liveAssist = false, liveTranslate = true, onOpen = {}, notice = RecordingNoticeAsk { })
+            }
+        }
+        compose.onNodeWithText("Recommended. A short reminder as each call recording starts.").assertExists()
+        compose.onNodeWithText("No reminder. You can turn it on in Settings.").assertExists()
     }
 }

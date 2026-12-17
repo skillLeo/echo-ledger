@@ -39,6 +39,11 @@
         @media (min-width: 720px) { .pr-offers { grid-template-columns: 1fr 1fr; } }
         .pr-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding: 14px 18px; border: 1px dashed var(--line); border-radius: 14px; font-size: 15px; }
         .pr-offer span:first-of-type { color: var(--muted); }
+        .pr-student { margin-top: 2px; color: var(--accent); font-weight: 500; }
+        .pr-trial { margin: -4px 0 0; font-size: 14px; text-align: center; }
+        .pr-trial a { font-weight: 600; }
+        .pr-trial span { color: var(--muted); }
+        .pr-offer-how { flex-basis: 100%; color: var(--muted); font-size: 14px; }
         .pr-soon { padding: 1px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
         .pr-section { margin-top: 56px; }
         .pr-h2 { margin: 0 0 16px; font-size: 24px; }

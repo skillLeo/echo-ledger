@@ -728,6 +728,12 @@ async fn closing_a_practice_s_card_takes_the_practice_once_and_leaves_a_call_s_s
     assert_eq!(registry.session_id().as_deref(), Some("01JS"), "a call's session goes on");
     assert_eq!(registry.take_call().map(|t| t.id).as_deref(), Some("01JS"));
     assert!(registry.take_call().is_none(), "once");
+    // A session's own end (the relay's): only that session, checked and taken under one lock.
+    let late = Events::default();
+    registry.begin(running(session(&late)));
+    assert!(registry.take_session("01JOTHER").is_none(), "another session's end takes nothing");
+    assert_eq!(registry.take_session("01JS").map(|t| t.id).as_deref(), Some("01JS"));
+    assert!(registry.take_session("01JS").is_none());
 }
 
 #[tokio::test]

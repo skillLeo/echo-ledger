@@ -23,6 +23,19 @@ describe("collectRegions", () => {
     expect(collectRegions(document, 2)).toEqual([{ x: 20, y: 40, w: 60, h: 80 }]);
   });
 
+  it("sends a resize handle as it is, named by its edge, the rest padded", () => {
+    const handle = document.createElement("span");
+    handle.setAttribute("data-hit", "");
+    handle.setAttribute("data-edge", "ne");
+    handle.getBoundingClientRect = () => box(100, 6, 14, 14);
+    const button = document.createElement("button");
+    button.setAttribute("data-hit", "");
+    button.getBoundingClientRect = () => box(10, 10, 20, 20);
+    document.body.append(handle, button);
+
+    expect(collectRegions(document, 2, 6)).toEqual([{ x: 200, y: 12, w: 28, h: 28, edge: "ne" }, { x: 8, y: 8, w: 64, h: 64 }]);
+  });
+
   it("ignores zero-size regions and elements without the marker", () => {
     const hidden = document.createElement("div");
     hidden.setAttribute("data-hit", "");

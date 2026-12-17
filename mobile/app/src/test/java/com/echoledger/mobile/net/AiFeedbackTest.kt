@@ -106,19 +106,50 @@ class AiFeedbackTest : AppTest() {
     fun `the app says whether feedback arrived`() = runBlocking {
         val report = AiFeedback.Report(AiFeedback.Surface.Ask, reason = AiFeedback.Reason.Harmful, note = "Unsafe advice")
         val vm = com.echoledger.mobile.ui.MainViewModel(app).clearedAfterTest()
-        assertFalse("not signed in: nothing to send it with", vm.sendAiFeedback(report))
+        assertEquals("not signed in: nothing to send it with", AiFeedback.Outcome.Failed, vm.sendAiFeedback(report))
         assertTrue(server.requestsTo("POST", "/api/v1/ai-feedback").isEmpty())
 
         app.pairLocally(server)
         server.on("POST", "/api/v1/ai-feedback", FakeServer.json(201, """{"id":"f1"}"""))
-        assertTrue(vm.sendAiFeedback(report))
+        assertEquals(AiFeedback.Outcome.Sent, vm.sendAiFeedback(report))
         assertEquals("harmful", sent().text("reason"))
         assertEquals("Unsafe advice", sent().text("note"))
 
+        // The server answered no: plainly not sent, never "check the connection".
         server.on("POST", "/api/v1/ai-feedback", FakeServer.json(500, """{"message":"Server Error"}"""))
-        assertFalse(vm.sendAiFeedback(report))
+        assertEquals(AiFeedback.Outcome.Failed, vm.sendAiFeedback(report))
         server.on("POST", "/api/v1/ai-feedback", FakeServer.json(404, """{"message":"Not Found"}"""))
-        assertFalse("an older server without the route", vm.sendAiFeedback(report))
+        assertEquals("an older server without the route", AiFeedback.Outcome.Failed, vm.sendAiFeedback(report))
+        server.on("POST", "/api/v1/ai-feedback", FakeServer.json(422, """{"message":"The reason field is invalid."}"""))
+        assertEquals(AiFeedback.Outcome.Failed, vm.sendAiFeedback(report))
+        // No answer at all: the phone is offline.
+        server.close()
+        assertEquals(AiFeedback.Outcome.Offline, vm.sendAiFeedback(report))
+    }
+
+    @Test
+    fun `how a send went is told apart by whether the server answered`() = runBlocking {
+        assertEquals(AiFeedback.Outcome.Sent, AiFeedback.attempt { })
+        assertEquals(AiFeedback.Outcome.Failed, AiFeedback.attempt { throw ApiException(422, "Invalid", "validation_failed") })
+        assertEquals(AiFeedback.Outcome.Failed, AiFeedback.attempt { throw NotPairedException() })
+        assertEquals(AiFeedback.Outcome.Failed, AiFeedback.attempt { throw java.io.IOException(EMPTY_ANSWER) })
+        assertEquals(AiFeedback.Outcome.Offline, AiFeedback.attempt { throw java.net.UnknownHostException("no network") })
+        assertEquals(AiFeedback.Outcome.Offline, AiFeedback.attempt { throw java.net.SocketTimeoutException("timeout") })
+    }
+
+    @Test
+    fun `text is cut by characters, so an emoji at the limit is never split`() {
+        val emoji = "\uD83D\uDC4D"
+        val note = "a".repeat(AiFeedback.NOTE_MAX - 1) + emoji + emoji
+        val cut = AiFeedback.cut(note, AiFeedback.NOTE_MAX)
+        assertEquals(AiFeedback.NOTE_MAX, cut.codePointCount(0, cut.length))
+        assertTrue("ends on a whole emoji", cut.endsWith(emoji))
+        assertFalse("no lone half of a pair", Character.isHighSurrogate(cut.last()))
+        val many = emoji.repeat(AiFeedback.EXCERPT_MAX + 10)
+        val body = AiFeedback.body(AiFeedback.Report(AiFeedback.Surface.Ask, reason = AiFeedback.Reason.Other, note = note, excerpt = many))
+        assertEquals(cut, body.text("note"))
+        assertEquals(emoji.repeat(AiFeedback.EXCERPT_MAX), body.text("answer_excerpt"))
+        assertEquals("short text stays as it is", "ok $emoji", AiFeedback.cut("ok $emoji", AiFeedback.NOTE_MAX))
     }
 
     @Test
@@ -163,10 +194,10 @@ class AiFeedbackTest : AppTest() {
         val assist = ApiAssistServer({ api }, { emptyList() })
         val report = AiFeedback.Report(AiFeedback.Surface.LiveAssist, reason = AiFeedback.Reason.Other, excerpt = "Say yes.")
         server.on("POST", "/api/v1/ai-feedback", FakeServer.json(201, """{"id":"f2"}"""))
-        assertTrue(assist.aiFeedback(report))
+        assertEquals(AiFeedback.Outcome.Sent, assist.aiFeedback(report))
         assertEquals("Say yes.", sent().text("answer_excerpt"))
         server.on("POST", "/api/v1/ai-feedback", FakeServer.json(422, """{"message":"The reason field is invalid."}"""))
-        assertFalse(assist.aiFeedback(report))
-        assertFalse("signed out", ApiAssistServer({ null }, { emptyList() }).aiFeedback(report))
+        assertEquals(AiFeedback.Outcome.Failed, assist.aiFeedback(report))
+        assertEquals("signed out", AiFeedback.Outcome.Failed, ApiAssistServer({ null }, { emptyList() }).aiFeedback(report))
     }
 }

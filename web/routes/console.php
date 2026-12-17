@@ -46,6 +46,12 @@ Schedule::command('stt:refusal-alert')->everyFifteenMinutes()->withoutOverlappin
 // W-INC-1125: the web PHP too (--web, /health/php), the fix command in the email, and "fixed" when it passes again.
 Schedule::command('echoledger:health --report --web')->everyFiveMinutes()->withoutOverlapping(5);
 
+// Since QA-H10: the scheduler's heartbeat for /healthz, and the outside dead-man's switch when HEALTHCHECK_PING_URL is set.
+Schedule::command('echoledger:heartbeat')->everyMinute();
+
+// Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").
+Schedule::command('echoledger:backup')->dailyAt('02:00')->timezone('Asia/Karachi')->withoutOverlapping(720)->runInBackground();
+
 // Recordings left in "assembling" by a request or worker that died (docs/API.md "complete").
 Schedule::command('recordings:recover')->everyFiveMinutes()->withoutOverlapping(10);
 
@@ -76,6 +82,8 @@ Schedule::command('model:prune', ['--model' => [AiFeedback::class]])->dailyAt('0
 Schedule::command('transcripts:prune-versions')->daily()->withoutOverlapping(30);
 // Since v1.6: a plan given until a date ends then; the workspace goes back to the default plan.
 Schedule::command('echoledger:end-plans')->hourly()->withoutOverlapping(30);
+// Since PR-H06: free trials past their end are closed and their person told (the trial's plan already stopped then).
+Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30);
 // Since v1.7: payment receipts are erased 90 days after their request was decided or cancelled (the rows stay).
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 

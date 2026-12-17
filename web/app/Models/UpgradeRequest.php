@@ -23,7 +23,8 @@ use Illuminate\Support\Carbon;
  * @property string $plan
  * @property string|null $message
  * @property string|null $promo_code since v1.6.2
- * @property int|null $percent the promo code's discount
+ * @property int|null $percent the promo code's discount (since PR-H06 the student offer's, when `offer` says so)
+ * @property string|null $offer since PR-H06: `student` when the price is the student offer's (no promo code), else null
  * @property string|null $amount_due the price after the discount, as shown
  * @property string $status
  * @property string|null $reply
@@ -94,7 +95,7 @@ class UpgradeRequest extends Model
 
     protected $fillable = ['user_id', 'workspace_id', 'plan', 'message', 'promo_code', 'percent', 'amount_due', 'status', 'reply', 'approved_plan', 'approved_until', 'decided_by', 'decided_at',
         'reference_code', 'amount_due_pkr', 'payment_reference', 'payer_name', 'paid_at', 'proof_requested_at', 'proof_request_note', 'cancelled_at',
-        'kind', 'storage_addon_id', 'addon_bytes', 'addon_period', 'currency', 'direction', 'starts_at', 'started_at'];
+        'kind', 'storage_addon_id', 'addon_bytes', 'addon_period', 'currency', 'direction', 'starts_at', 'started_at', 'offer'];
 
     /** @var array<string, mixed> */
     protected $attributes = ['kind' => self::KIND_PLAN];

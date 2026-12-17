@@ -58,6 +58,10 @@ return [
 
     // The public website's company pages and Pricing (since v2.1): Pricing, Refund, Contact, About and the legal pages
     // read the company's details, the prices and the offers here (App\Support\Company, App\Support\SitePricing).
+    // Since PR-H06: the key of the hashes kept to give the free trial once per person (trial_claims) and of the
+    // student offer's links. Stable on purpose: changing it forgets who had a trial. Unset, the app key is used.
+    'hash_key' => env('ECHOLEDGER_HASH_KEY'),
+
     'site' => [
         // Pricing for every visitor; off, /pricing is 404 unless the new design (ui_v2.website) shows it.
         'pricing' => (bool) env('ECHOLEDGER_SITE_PRICING', true),
@@ -83,9 +87,29 @@ return [
         'refund_days' => 14,
         // Card payments in US dollars: off, a paid plan in dollars leads to Contact with "Card payments coming soon".
         'card_payments' => (bool) env('ECHOLEDGER_CARD_PAYMENTS', false),
-        // Offers on Pricing: `live` false shows them as "Coming soon".
-        'student_offer' => ['percent' => 30, 'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', false)],
-        'trial' => ['days' => 7, 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', false)],
+        // Offers (since PR-H06). `live` false shows them on Pricing as "Coming soon" and offers neither. Admin › Sign-up
+        // switches the trial on or off and lists more university domains (App\Services\Entitlements\Trials, StudentOffer).
+        // The student offer is `percent` off `plan` for a university email confirmed by a link, for `months` after
+        // that; `paddle_discount_id` is the discount card checkout applies once Paddle is live (StudentOffer::checkout()).
+        'student_offer' => [
+            'percent' => 30,
+            'plan' => 'pro',
+            'months' => 12,
+            'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', true),
+            'paddle_discount_id' => env('PADDLE_STUDENT_DISCOUNT_ID'),
+            // The academic zones whose addresses count as university ones (a name must come before the zone), beside
+            // the domains staff add on Admin › Sign-up. Only zones kept for universities: a country's ".ac" or ".edu"
+            // that anyone may register is left out.
+            'academic_suffixes' => [
+                'edu', 'edu.pk', 'ac.uk', 'ac.jp', 'edu.au', 'ac.in', 'edu.in', 'ac.nz', 'ac.za', 'edu.sg', 'edu.my',
+                'ac.kr', 'edu.cn', 'ac.cn', 'edu.hk', 'edu.tw', 'ac.th', 'ac.id', 'edu.bd', 'ac.bd', 'edu.lk', 'ac.lk',
+                'edu.np', 'edu.sa', 'ac.ae', 'edu.qa', 'edu.kw', 'edu.om', 'edu.jo', 'edu.eg', 'ac.ma', 'edu.tr',
+                'ac.il', 'ac.ir', 'edu.ng', 'edu.gh', 'ac.ke', 'ac.ug', 'ac.tz', 'ac.at', 'edu.ph', 'edu.vn', 'edu.mx',
+                'edu.br', 'edu.ar', 'edu.co',
+            ],
+        ],
+        // A new account's own workspace has `plan` for `days`, no payment details, once per person.
+        'trial' => ['days' => 7, 'plan' => 'pro', 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', true)],
         // Named in the Privacy Policy: the company hosting this server, and how long its backups are kept.
         'hosting_provider' => env('ECHOLEDGER_HOSTING_PROVIDER', 'Hostinger'),
         'backup_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),
@@ -111,5 +135,50 @@ return [
             // none set phone passkeys are off (passkeys_available false) and App Links list no key.
             '',
         ))))),
+    ],
+
+    // Since QA-H10 (docs/ADMIN_GUIDE.md "Uptime and error alerts"): errors, failed jobs and failed backups told off the
+    // server (App\Services\Health\ErrorAlerts), and the scheduler's heartbeat for /healthz and an outside check.
+    // Nothing set: nothing is sent.
+    'alerts' => [
+        // ntfy (https://ntfy.sh/<topic>), a Discord or Slack incoming webhook, or any URL that takes JSON.
+        'webhook_url' => env('ERROR_ALERT_WEBHOOK_URL'),
+        'email' => env('ERROR_ALERT_EMAIL'),
+        'per_hour' => (int) env('ERROR_ALERT_PER_HOUR', 10),
+        'repeat_minutes' => (int) env('ERROR_ALERT_REPEAT_MINUTES', 60),
+        // A dead-man's switch such as https://hc-ping.com/<uuid>: pinged by the scheduler every few minutes.
+        'heartbeat_url' => env('HEALTHCHECK_PING_URL'),
+        // The counts live in the file cache, which works while the database does not.
+        'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'file'),
+    ],
+
+    // Since QA-H01 (docs/ADMIN_GUIDE.md "Backups"): the nightly `echoledger:backup` (App\Services\Backup\Backups).
+    'backup' => [
+        // 32 random bytes in base64 (`openssl rand -base64 32`): the database copy is encrypted with it, and only an
+        // encrypted copy leaves the server. Keep it in a password manager: without it a backup cannot be opened.
+        'key' => env('BACKUP_ENCRYPTION_KEY'),
+        'connection' => env('BACKUP_DB_CONNECTION'),
+        'mysqldump' => env('BACKUP_MYSQLDUMP', 'mysqldump'),
+        'local_path' => env('BACKUP_LOCAL_PATH') ?: storage_path('app/backups'),
+        // How many database copies stay on this server; 0 keeps none here.
+        'local_keep' => (int) env('BACKUP_LOCAL_KEEP', 7),
+        // Also a copy of the recordings on this server's backup path (a second disk on a VPS); off by default.
+        'local_recordings' => (bool) env('BACKUP_LOCAL_RECORDINGS', false),
+        // Off the server: a disk of config/filesystems.php by name, or any S3-compatible bucket. Neither set: off.
+        'disk' => env('BACKUP_DISK'),
+        's3' => [
+            'bucket' => env('BACKUP_S3_BUCKET'),
+            'key' => env('BACKUP_S3_KEY'),
+            'secret' => env('BACKUP_S3_SECRET'),
+            'region' => env('BACKUP_S3_REGION', 'auto'),
+            'endpoint' => env('BACKUP_S3_ENDPOINT'),
+            'path_style' => (bool) env('BACKUP_S3_PATH_STYLE', false),
+        ],
+        // A folder inside the bucket, so one bucket can hold more than one server's backups.
+        'prefix' => env('BACKUP_PREFIX', ''),
+        // How long the off-site database copies and erased files stay: the days the Privacy Policy names.
+        'keep_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),
+        'allow_removals' => false,
+        'status_file' => env('BACKUP_STATUS_FILE'),
     ],
 ];

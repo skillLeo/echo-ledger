@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Connector\ApproveController;
 use App\Http\Controllers\Connector\AuthorizeController;
+use App\Http\Controllers\Connector\ConfirmController;
 use App\Http\Controllers\Connector\RegisterController;
 use App\Mcp\Servers\EchoLedgerServer;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -10,7 +12,6 @@ use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Mcp\Server\Registrar;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
-use Laravel\Passport\Http\Controllers\ApproveAuthorizationController;
 use Laravel\Passport\Http\Controllers\DenyAuthorizationController;
 use Laravel\Passport\Http\Middleware\CheckToken;
 
@@ -28,7 +29,10 @@ Route::post('/oauth/register', RegisterController::class)->middleware('throttle:
 Route::get('/oauth/authorize', [AuthorizeController::class, 'authorize'])
     ->middleware(['web', AuthenticateSession::class, 'throttle:oauth-consent'])->name('passport.authorizations.authorize');
 Route::middleware(['web', 'auth:web', AuthenticateSession::class, 'throttle:oauth-consent'])->group(function (): void {
-    Route::post('/oauth/authorize', [ApproveAuthorizationController::class, 'approve'])->name('passport.authorizations.approve');
+    // Since the QA-H03 follow-up: Allow needs "Confirm it's you" from the last 10 minutes (ConfirmController).
+    Route::post('/oauth/authorize', [ApproveController::class, 'approve'])->name('passport.authorizations.approve');
+    Route::post('/oauth/authorize/confirm', ConfirmController::class)->name('connector.confirm');
+    Route::post('/oauth/authorize/code', [ConfirmController::class, 'sendCode'])->name('connector.code');
     Route::delete('/oauth/authorize', [DenyAuthorizationController::class, 'deny'])->name('passport.authorizations.deny');
 });
 Route::post('/oauth/token', [AccessTokenController::class, 'issueToken'])->middleware('throttle:oauth-token')->name('passport.token');

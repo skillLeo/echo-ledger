@@ -116,7 +116,7 @@ fn process_loopback_requires_windows_11_build() {
 
 #[test]
 fn cursor_hit_testing_respects_window_origin_including_negative_monitors() {
-    let regions = [RectPx { x: 10.0, y: 10.0, w: 50.0, h: 20.0 }];
+    let regions = [RectPx { x: 10.0, y: 10.0, w: 50.0, h: 20.0, edge: None }];
     assert!(cursor_in_regions((120.0, 120.0), (100, 100), &regions)); // local (20,20)
     assert!(!cursor_in_regions((100.0, 100.0), (100, 100), &regions)); // local (0,0) → outside
     // Monitor to the left of the primary (negative x).

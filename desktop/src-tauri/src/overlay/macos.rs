@@ -128,6 +128,69 @@ extern "C-unwind" fn send_event(panel: *mut AnyObject, _cmd: Sel, event: *mut An
     }
 }
 
+/// AppKit's `NSCursorFrameResizePosition` of an edge or corner (pure): top 1, left 2, bottom 4, right 8, a corner both.
+pub fn frame_resize_position(edge: super::place::Edge) -> usize {
+    let (x, y) = edge.sides();
+    let across = match x {
+        -1 => 2,
+        1 => 8,
+        _ => 0,
+    };
+    let down = match y {
+        -1 => 1,
+        1 => 4,
+        _ => 0,
+    };
+    across | down
+}
+
+/// The arrows a Mac before macOS 15 shows for an edge (pure): up-down on the top and the bottom, left-right on the sides;
+/// a corner has no diagonal ones there, so it shows its nearer side's (`rows`: nearer the top or bottom).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OlderArrows {
+    UpDown,
+    LeftRight,
+}
+
+pub fn older_arrows(edge: super::place::Edge, rows: bool) -> OlderArrows {
+    match edge.sides() {
+        (0, _) => OlderArrows::UpDown,
+        (_, 0) => OlderArrows::LeftRight,
+        _ if rows => OlderArrows::UpDown,
+        _ => OlderArrows::LeftRight,
+    }
+}
+
+/// Shows the system's resize arrows for `edge` (none: the usual arrow). The captions and the card are panels that are
+/// never key, so their page's own cursors never show: the click-through poll sets these while the pointer is over one
+/// of their edges or corners, or one is pulled.
+pub fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<super::place::Edge>, rows: bool) {
+    let _ = app.run_on_main_thread(move || {
+        let Some(class) = AnyClass::get(c"NSCursor") else { return };
+        // SAFETY: NSCursor's class methods, on the main thread; each answer is checked before it is used.
+        unsafe {
+            let cursor: *mut AnyObject = match edge {
+                None => msg_send![class, arrowCursor],
+                Some(edge) => {
+                    let frame: bool = msg_send![class, respondsToSelector: sel!(frameResizeCursorFromPosition:inDirections:)];
+                    if frame {
+                        // Both ways (NSCursorFrameResizeDirectionsAll): the window grows and shrinks from there.
+                        msg_send![class, frameResizeCursorFromPosition: frame_resize_position(edge), inDirections: 3usize]
+                    } else {
+                        match older_arrows(edge, rows) {
+                            OlderArrows::UpDown => msg_send![class, resizeUpDownCursor],
+                            OlderArrows::LeftRight => msg_send![class, resizeLeftRightCursor],
+                        }
+                    }
+                }
+            };
+            if let Some(cursor) = cursor.as_ref() {
+                let _: () = msg_send![cursor, set];
+            }
+        }
+    });
+}
+
 /// The panel class, made the first time it is asked for; none when this macOS lays `NSPanel` out unlike `NSWindow`.
 fn panel_class() -> Option<&'static AnyClass> {
     static CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
@@ -529,6 +592,26 @@ mod tests {
         assert!(tao_window_shape(shaped(c"ShapedDealloc", &["dealloc"], &[c"ivars"])).unwrap_err().contains("dealloc"), "a dealloc the panel would skip");
         assert_eq!(tao_window_shape(shaped(c"ShapedDropFlag", &[], &[c"ivars", c"drop_flag"])).unwrap_err(), "its class keeps state that needs cleaning up (ivars, drop_flag)");
         assert_eq!(TAO_WINDOW_METHODS, ["canBecomeKeyWindow", "canBecomeMainWindow", "sendEvent:"], "sorted, as compared");
+    }
+
+    #[test]
+    fn each_edge_asks_appkit_for_its_own_resize_arrows() {
+        use super::super::place::Edge;
+        let want = [(Edge::N, 1), (Edge::W, 2), (Edge::S, 4), (Edge::E, 8), (Edge::Nw, 3), (Edge::Ne, 9), (Edge::Sw, 6), (Edge::Se, 12)];
+        for (edge, position) in want {
+            assert_eq!(frame_resize_position(edge), position, "{edge:?}");
+        }
+        use OlderArrows::{LeftRight, UpDown};
+        for rows in [true, false] {
+            let older = [(Edge::N, UpDown), (Edge::S, UpDown), (Edge::E, LeftRight), (Edge::W, LeftRight)];
+            for (edge, arrows) in older {
+                assert_eq!(older_arrows(edge, rows), arrows, "{edge:?}: an edge's own arrows wherever on it");
+            }
+        }
+        for corner in [Edge::Ne, Edge::Nw, Edge::Se, Edge::Sw] {
+            assert_eq!(older_arrows(corner, true), UpDown, "{corner:?}: nearer the top or bottom, before macOS 15");
+            assert_eq!(older_arrows(corner, false), LeftRight, "{corner:?}: nearer the side");
+        }
     }
 
     #[test]

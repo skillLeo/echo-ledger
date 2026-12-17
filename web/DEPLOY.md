@@ -265,8 +265,11 @@ The phone app opens this server's `/s/`, `/p/` and `/r/` links itself when the s
 itself is the web root and a root `.htaccess` rewrites into `public/`, put this line before that pass-through:
 ```
 RewriteRule ^\.well-known/assetlinks\.json$ public/.well-known/assetlinks.json [L]
+RewriteRule ^\.well-known/security\.txt$ public/.well-known/security.txt [L]
 ```
-Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON naming `com.echoledger.mobile`.
+The second line is for `security.txt` (since 2.1, where to report a security problem), which the app writes too.
+Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON naming `com.echoledger.mobile`, and
+`curl -s https://<server>/.well-known/security.txt` returns text starting `Contact: mailto:`.
 
 ## Updating
 Upload the new code, then: `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`, then

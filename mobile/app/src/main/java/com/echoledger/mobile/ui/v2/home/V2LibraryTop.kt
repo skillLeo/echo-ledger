@@ -1,6 +1,17 @@
 package com.echoledger.mobile.ui.v2.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,8 +109,15 @@ fun V2LibraryTop(
     setupHidden: Boolean,
     banner: NeedsBanner?,
     actions: LibraryTopActions,
-    server: List<com.echoledger.mobile.core.ServerBanners.Banner> = emptyList()
+    server: List<com.echoledger.mobile.core.ServerBanners.Banner> = emptyList(),
+    /** The account's first day (PR-H06): the question and its steps; null when not known. */
+    firstDay: FirstDayUi? = null,
+    /** The free Pro trial's days left (plan.trial), or null without a trial. */
+    trialDays: Int? = null,
+    /** Plan & usage, from the trial's line. */
+    onPlans: () -> Unit = {}
 ) {
+    var sampleOpen by remember { mutableStateOf(false) }
     // As classic (v1.6.1): every banner has ×. An announcement stays closed on this phone; the others close for now and
     // come back once what they say changes (another reason, another count).
     var closed by remember { mutableStateOf(emptySet<String>()) }
@@ -110,10 +128,126 @@ fun V2LibraryTop(
                 ServerLine(b, actions) { b.key?.let(actions.onCloseAnnouncement) ?: run { closed = closed + key } }
             }
         }
-        if (checklist.isNotEmpty() && !setupHidden) SetupCard(checklist, actions)
+        trialDays?.let { TrialLine(it, onPlans) }
+        if (checklist.isNotEmpty() && !setupHidden) SetupCard(checklist, actions, firstDay) { sampleOpen = true }
         banner?.let { b ->
             val key = "needs:$b"
             if (key !in closed) NeedsLine(b, actions) { closed = closed + key }
+        }
+    }
+    if (sampleOpen) {
+        EchoBottomSheet(onDismiss = {
+            sampleOpen = false
+            firstDay?.onSampleSeen?.invoke()
+        }, title = stringResource(R.string.v2_fd_sample_title)) { SampleRecording() }
+    }
+}
+
+/** What the first day shows and where its answers go (PR-H06). */
+class FirstDayUi(
+    val state: FirstDayState,
+    val onUseCase: (UseCase) -> Unit,
+    val onSkip: () -> Unit,
+    /** The sample recording was opened and closed: its step is done. */
+    val onSampleSeen: () -> Unit,
+    /** Live Assist's coach (the Live tab's coach card), for interviews. */
+    val onCoach: () -> Unit
+)
+
+/** "5 days left in your free Pro trial · See plans", above Get started while the trial runs. */
+@Composable
+private fun TrialLine(days: Int, onPlans: () -> Unit) {
+    val c = EchoV2.colors
+    val res = LocalContext.current.resources
+    val words = if (days <= 0) res.getString(R.string.v2_fd_trial_today) else res.getQuantityString(R.plurals.v2_fd_trial_days, days, days)
+    EchoCard(Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            Icon(EchoIcons.Assist, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
+            Text(words, style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
+            EchoButton(stringResource(R.string.v2_fd_see_plans), onPlans, kind = EchoButtonKind.Quiet)
+        }
+    }
+}
+
+/** The question: calls, meetings or interviews, each with its line; Not now puts it off for good. */
+@Composable
+private fun UseCaseQuestion(ui: FirstDayUi) {
+    val c = EchoV2.colors
+    Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), modifier = Modifier.padding(vertical = EchoTokens.Space.s4)) {
+        Text(stringResource(R.string.v2_fd_question), style = EchoV2.type.body, color = c.textPrimary)
+        listOf(
+            Triple(UseCase.Calls, EchoIcons.PhoneCall, R.string.v2_fd_calls to R.string.v2_fd_calls_line),
+            Triple(UseCase.Meetings, EchoIcons.Meeting, R.string.v2_fd_meetings to R.string.v2_fd_meetings_line),
+            Triple(UseCase.Interviews, EchoIcons.Assist, R.string.v2_fd_interviews to R.string.v2_fd_interviews_line)
+        ).forEach { (use, icon, words) ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(EchoTokens.Component.cardRadius))
+                    .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Component.cardRadius))
+                    .clickable(role = Role.Button) { ui.onUseCase(use) }
+                    .padding(EchoTokens.Space.s12),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+            ) {
+                Box(Modifier.size(EchoTokens.Icon.lg + EchoTokens.Space.s16).background(c.accentSoft, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(words.first), style = EchoV2.type.bodyStrong, color = c.textPrimary)
+                    Text(stringResource(words.second), style = EchoV2.type.meta, color = c.textSecondary)
+                }
+            }
+        }
+        EchoButton(stringResource(R.string.v2_fd_not_now), ui.onSkip, kind = EchoButtonKind.Quiet)
+    }
+}
+
+/**
+ * The sample recording: a short made-up call with what EchoLedger gives after each call (summary, action items,
+ * transcript). It lives only here: never in the library or on the server.
+ */
+@Composable
+fun SampleRecording() {
+    val c = EchoV2.colors
+    Column(
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12),
+        modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
+            .padding(top = EchoTokens.Space.s8, bottom = EchoTokens.Space.s16)
+    ) {
+        Text(stringResource(R.string.v2_fd_sample_about), style = EchoV2.type.meta, color = c.textSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            Icon(EchoIcons.WhatsApp, null, Modifier.size(EchoTokens.Icon.sm), tint = c.textSecondary)
+            Text(stringResource(R.string.v2_fd_sample_meta), style = EchoV2.type.meta, color = c.textSecondary)
+        }
+        Text(stringResource(R.string.v2_fd_summary), style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+        Text(stringResource(R.string.v2_fd_sample_summary), style = EchoV2.type.body, color = c.textPrimary)
+        Text(stringResource(R.string.v2_fd_action_items), style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+        listOf(R.string.v2_fd_sample_action_1, R.string.v2_fd_sample_action_2, R.string.v2_fd_sample_action_3).forEach {
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.sm), tint = c.accentText)
+                Text(stringResource(it), style = EchoV2.type.body, color = c.textPrimary)
+            }
+        }
+        Text(stringResource(R.string.v2_fd_transcript), style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+        listOf(
+            Triple(true, "0:00", R.string.v2_fd_sample_line_1),
+            Triple(false, "0:06", R.string.v2_fd_sample_line_2),
+            Triple(true, "0:11", R.string.v2_fd_sample_line_3),
+            Triple(false, "0:17", R.string.v2_fd_sample_line_4),
+            Triple(true, "0:22", R.string.v2_fd_sample_line_5)
+        ).forEach { (me, at, line) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                Text(
+                    stringResource(if (me) R.string.v2_fd_me else R.string.v2_fd_bilal),
+                    style = EchoV2.type.caption,
+                    color = if (me) c.accentText else c.textSecondary
+                )
+                Text(at, style = EchoV2.type.caption, color = c.textSecondary)
+                Text(stringResource(line), style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -199,7 +333,7 @@ fun setupShowsCapture(checklist: List<Pair<ChecklistItem, Boolean>>, setupHidden
 
 /** "Finish setting up": what is done and what is left, each with its one action; Hide puts it away. */
 @Composable
-private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: LibraryTopActions) {
+private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: LibraryTopActions, firstDay: FirstDayUi?, onSample: () -> Unit) {
     val c = EchoV2.colors
     EchoCard(Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -218,6 +352,7 @@ private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: Librar
             }
             EchoIconButton(EchoIcons.Close, stringResource(R.string.v2_lib_setup_hide), actions.onHideSetup)
         }
+        firstDay?.takeIf { it.state.asks }?.let { UseCaseQuestion(it) }
         items.forEach { (item, done) ->
             val (title, action, run) = when (item) {
                 ChecklistItem.Capture -> Triple(R.string.v2_home_check_capture, R.string.v2_home_action_set_up, actions.onSetup)
@@ -231,6 +366,10 @@ private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: Librar
                 )
 
                 ChecklistItem.Language -> Triple(R.string.v2_home_check_language, R.string.v2_home_action_choose, actions.onChooseLanguage)
+
+                ChecklistItem.Coach -> Triple(R.string.v2_fd_check_coach, R.string.v2_fd_action_start, firstDay?.onCoach ?: {})
+
+                ChecklistItem.Sample -> Triple(R.string.v2_fd_check_sample, R.string.v2_fd_action_open, onSample)
             }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = EchoTokens.Space.s4),
@@ -249,7 +388,12 @@ private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: Librar
                     color = if (done) c.textSecondary else c.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                if (!done) EchoButton(stringResource(action), run, kind = EchoButtonKind.Secondary)
+                if (!done) {
+                    EchoButton(stringResource(action), run, kind = EchoButtonKind.Secondary)
+                } else if (item == ChecklistItem.Sample) {
+                    // The sample can be opened again while the card shows.
+                    EchoButton(stringResource(action), run, kind = EchoButtonKind.Quiet)
+                }
             }
         }
     }

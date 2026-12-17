@@ -27,6 +27,7 @@ use App\Http\Controllers\RequestLinkPageController;
 use App\Http\Controllers\ScreenMediaController;
 use App\Http\Controllers\ServerHealthController;
 use App\Http\Controllers\SiteController;
+use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\EnsureConsoleAccess;
@@ -45,17 +46,27 @@ $console = ['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWork
 // The public site (since v1.5): the landing page, the downloads page, the legal pages and the apps' update manifests (docs/API.md
 // "Public pages and app downloads"). Nothing here shows anyone's data; throttled per IP.
 Route::middleware('throttle:site')->group(function (): void {
-    Route::get('/', [SiteController::class, 'home'])->name('site.home');
-    Route::get('/downloads', [DownloadsController::class, 'page'])->name('downloads');
-    // Since v2.1 the company's pages, in the visitor's language (English or Urdu, VisitorLanguage): Pricing (for every
-    // visitor unless echoledger.site.pricing is off; the new design has its own), Refund, Contact and About.
+    // Since v2.1 the site's pages, in the visitor's language (English or Urdu, VisitorLanguage): Home and Downloads,
+    // Pricing (for every visitor unless echoledger.site.pricing is off; the new design has its own), Refund, Contact,
+    // About and Security; since PR-H01 the Interview coach.
     Route::middleware(VisitorLanguage::class)->group(function (): void {
+        Route::get('/', [SiteController::class, 'home'])->name('site.home');
+        Route::get('/downloads', [DownloadsController::class, 'page'])->name('downloads');
         Route::get('/pricing', [SiteController::class, 'pricing'])->name('site.pricing');
+        // Since PR-H01: Live Assist, the interview and meeting coach.
+        Route::get('/interview-coach', [SiteController::class, 'interviewCoach'])->name('site.interview-coach');
         Route::get('/refund', [SiteController::class, 'refund'])->name('site.refund');
         Route::get('/contact', [SiteController::class, 'contact'])->name('site.contact');
         Route::get('/about', [SiteController::class, 'about'])->name('site.about');
+        Route::get('/security', [SiteController::class, 'security'])->name('site.security');
     });
     Route::permanentRedirect('/refund-policy', '/refund')->name('site.refund-policy');
+    // QA-H06/H14: the addresses people try for help reach Contact; the sitemap, robots.txt and security.txt (RFC 9116).
+    Route::permanentRedirect('/support', '/contact')->name('site.support');
+    Route::permanentRedirect('/help', '/contact')->name('site.help');
+    Route::get('/sitemap.xml', [SiteController::class, 'sitemap'])->name('site.sitemap');
+    Route::get('/robots.txt', [SiteController::class, 'robots'])->name('site.robots');
+    Route::get('/.well-known/security.txt', [SiteController::class, 'securityTxt'])->name('site.security-txt');
     // The legal pages (drafts for review), linked from the site, the console and the apps.
     Route::get('/terms', [LegalController::class, 'terms'])->name('legal.terms');
     // Since v1.6: the sign-up page's short address (docs/API.md "Sign-up and sign-in with an email code").
@@ -207,6 +218,12 @@ Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(funct
 Route::middleware(['signed', 'throttle:account'])->group(function (): void {
     Route::get('/account/email/restore/{user}', [EmailRestoreController::class, 'show'])->whereNumber('user')->name('account.email.restore');
     Route::post('/account/email/restore/{user}', [EmailRestoreController::class, 'restore'])->whereNumber('user')->name('account.email.restore.store');
+});
+// Since PR-H06: the student offer's link from the university inbox; signed, 24 hours, for the account that asked,
+// signed in. The link shows a page; its button confirms the address (StudentEmailController).
+Route::middleware([AuthenticateSession::class, 'signed', 'throttle:account'])->group(function (): void {
+    Route::get('/student/confirm/{user}', [StudentEmailController::class, 'show'])->whereNumber('user')->name('student.confirm');
+    Route::post('/student/confirm/{user}', [StudentEmailController::class, 'confirm'])->whereNumber('user')->name('student.confirm.store');
 });
 // Signed for its 24 hours and fetched without a session, as the apps download it too.
 Route::get('/account/export/{export}/download', [AccountPageController::class, 'download'])

@@ -80,6 +80,8 @@ class RequestStatus extends RequestPage
                     : [__('Plan'), __(':plan, 1 month', ['plan' => $this->planName()]), null],
                 [__('Amount'), UpgradeFlow::amount($request), null],
                 is_string($payload['promo_code'] ?? null) ? [__('Promo code'), (string) $payload['promo_code'], null] : null,
+                // Since PR-H06: priced with the student offer.
+                ($payload['offer'] ?? null) === 'student' ? [__('Student offer'), __(':percent% off', ['percent' => (int) $request->percent]), null] : null,
                 UpgradeFlow::reference($request) !== null ? [__('Reference'), (string) UpgradeFlow::reference($request), (string) UpgradeFlow::reference($request)] : null,
                 [__('Requested'), UpgradeFlow::day($request->created_at, year: true), null],
                 is_string($payment['reference'] ?? null) && $payment['reference'] !== '' ? [__('Transaction ID'), (string) $payment['reference'], null] : null,

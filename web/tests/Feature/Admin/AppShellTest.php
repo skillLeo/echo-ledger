@@ -11,12 +11,14 @@ use App\Filament\Support\CommandPalette;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Livewire\Shell\Sidebar;
+use App\Mail\EmailCodeMail;
 use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\Workspace;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -130,7 +132,7 @@ describe('the person\'s choices', function () {
 
         $this->actingAs($a->fresh(), 'web');
         $html = (string) $this->get('/app')->assertOk()->getContent();
-        expect($html)->toContain('--sidebar-width: 300px')->toContain('--collapsed-sidebar-width: 64px')
+        expect($html)->toContain('--sidebar-width: 300px')->toContain('--sidebar-collapsed-width: 64px')
             ->toContain("localStorage.setItem('filament:sidebar:desktop_open', 'false')")->toContain('data-style="soft"');
 
         $this->actingAs($b, 'web');
@@ -427,9 +429,17 @@ describe('Settings (v1.7, the account page before)', function () {
         $codeOnly = Fx::user();
         $codeOnly->forceFill(['has_password' => false])->save();
         $this->actingAs($codeOnly->fresh(), 'web');
-        Livewire::test(EditProfile::class, ['subpage' => 'security'])
-            ->callAction('changePassword', ['password' => 'a-first-long-password-1', 'passwordConfirmation' => 'a-first-long-password-1'])
-            ->assertHasNoActionErrors();
+        // Since QA-H03 with the code emailed as the dialog opens (Accounts/WebAccountProofTest).
+        Mail::fake();
+        $page = Livewire::test(EditProfile::class, ['subpage' => 'security'])->mountAction('changePassword');
+        $code = '';
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+        $page->setActionData(['password' => 'a-first-long-password-1', 'passwordConfirmation' => 'a-first-long-password-1', 'proof' => $code])
+            ->callMountedAction()->assertHasNoActionErrors();
         expect(Hash::check('a-first-long-password-1', (string) $codeOnly->fresh()->password))->toBeTrue()->and($codeOnly->fresh()->has_password)->toBeTrue();
 
         Livewire::test(EditProfile::class, ['subpage' => 'security'])

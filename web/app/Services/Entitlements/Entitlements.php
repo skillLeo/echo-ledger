@@ -51,30 +51,60 @@ final class Entitlements
     /** @var array<int, Plan> */
     private array $plans = [];
 
+    /** @var array<int, Plan> */
+    private array $paid = [];
+
+    /** @var array<int, Workspace|null> */
+    private array $workspaces = [];
+
     /**
      * The workspace's plan as it applies now: past its end date, the default plan, or since 2.0.0-ap the lower plan
-     * approved to start then (until the hourly run switches it).
+     * approved to start then (until the hourly run switches it). Since PR-H06 the free trial's plan while the trial
+     * runs and the workspace's own plan costs nothing (Trials::covers()).
      */
     public function plan(int $workspaceId): Plan
     {
         if (isset($this->plans[$workspaceId])) {
             return $this->plans[$workspaceId];
         }
+        $paid = $this->paidPlan($workspaceId);
+        $trial = Trials::covers($this->workspaces[$workspaceId] ?? null, $paid) ? Trials::plan() : null;
+
+        // Kept for this request only (the service is made again for the next one).
+        return $this->plans[$workspaceId] = $trial instanceof Plan && $trial->ranksAbove($paid) ? $trial : $paid;
+    }
+
+    /**
+     * Since PR-H06: the plan the workspace is on without the free trial, which plan changes start from (a trial
+     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial).
+     */
+    public function paidPlan(int $workspaceId): Plan
+    {
+        if (isset($this->paid[$workspaceId])) {
+            return $this->paid[$workspaceId];
+        }
         $workspace = Workspace::query()->with('plan')->find($workspaceId);
-        $plan = match (true) {
+        $this->workspaces[$workspaceId] = $workspace;
+
+        return $this->paid[$workspaceId] = match (true) {
             ! $workspace instanceof Workspace => Plan::personal(),
             $workspace->plan_expires_at !== null && $workspace->plan_expires_at->isPast() => UpgradeRequests::nextPlan($workspace->id) ?? Plan::defaultPlan(),
             default => $workspace->plan ?? Plan::personal(),
         };
+    }
 
-        // Kept for this request only (the service is made again for the next one).
-        return $this->plans[$workspaceId] = $plan;
+    /** Since PR-H06: when the workspace's free trial ends while it is on it (plan() is the trial's plan), else null. */
+    public function trialEndsAt(int $workspaceId): ?Carbon
+    {
+        return $this->plan($workspaceId)->is($this->paidPlan($workspaceId)) ? null : Trials::endsAt($this->workspaces[$workspaceId] ?? null);
     }
 
     /** Forgets what was read, after a plan or an override changed. */
     public function forget(): void
     {
         $this->plans = [];
+        $this->paid = [];
+        $this->workspaces = [];
     }
 
     /** @return array{features: array<string, bool>, limits: array<string, int|float|null>} the person's own overrides */
@@ -269,6 +299,9 @@ final class Entitlements
                 'color' => $plan->colorOrDefault(),
                 'expires_at' => $workspace?->plan_expires_at?->toAtomString(),
                 'trial_minutes_left' => $this->trialMinutesLeft($workspaceId, $user->id),
+                // Since PR-H06: the free trial while it runs (`plan` is then the trial's plan), else null.
+                'trial' => ($trialEnd = $this->trialEndsAt($workspaceId)) !== null
+                    ? ['ends_at' => $trialEnd->toAtomString(), 'days_left' => Trials::daysLeft($trialEnd), 'after' => $this->paidPlan($workspaceId)->key] : null,
                 // Since 2.0.0-ap: the plan approved to start when this one ends, or null.
                 'next' => self::nextPayload($workspaceId),
             ],
@@ -283,12 +316,14 @@ final class Entitlements
                 'max_file_minutes' => ['limit' => $limit('max_file_minutes')],
                 'uploads_per_day' => ['limit' => $limit('uploads_per_day'), 'used' => $limits->uploadsToday($workspaceId, $user->id)],
                 'ai_usd_month' => ['limit' => $limit('ai_usd_month'), 'used' => round($limits->aiSpent($workspaceId), 2)],
-                // Since 2.0.0-aq (PR-H02): the month's live Live Assist time in seconds, its use and when it starts again.
+                // Since 2.0.0-ar (PR-H02): the month's live Live Assist time in seconds, its use and when it starts again.
                 'assist_seconds' => $meters['assist_seconds'],
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
             'upgrade_request' => app(UpgradeRequests::class)->latestPayload($user),
+            // Since PR-H06: the student offer and whether this person has it (null while it is off).
+            'student_offer' => StudentOffer::payload($user),
             // Since 2.0.0-ap each card says where it is from the plan now: `current`, `higher` or `lower`.
             'plans' => array_map(fn (Plan $p): array => [...self::planCard($p, $language), 'change' => self::change($plan, $p)], $this->offered()),
         ];

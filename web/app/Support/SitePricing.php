@@ -8,6 +8,7 @@ use App\Filament\Support\UpgradeFlow;
 use App\Models\Plan;
 use App\Services\Assist\AssistPlans;
 use App\Services\Entitlements\Features;
+use App\Services\Entitlements\StudentOffer;
 use Illuminate\Http\Request;
 
 /**
@@ -72,7 +73,7 @@ final class SitePricing
      * The plans on offer as Pricing's cards, cheapest first.
      *
      * @param  list<Plan>  $plans
-     * @return list<array{key: string, name: string, description: string|null, everything: string|null, lines: list<string>, limits: list<string>, prices: array<string, array{amount: string, per: string|null, note: string|null, contact: bool, saving: int}>, free: bool}>
+     * @return list<array{key: string, name: string, description: string|null, everything: string|null, lines: list<string>, limits: list<string>, prices: array<string, array{amount: string, per: string|null, note: string|null, contact: bool, saving: int}>, student: array<string, string>, free: bool}>
      */
     public static function cards(array $plans): array
     {
@@ -95,6 +96,8 @@ final class SitePricing
                 'lines' => $lines,
                 'limits' => self::limits($plan),
                 'prices' => self::prices($plan),
+                // Since PR-H06: the student price of each currency and period, on the student offer's plan.
+                'student' => self::studentPrices($plan),
                 'free' => $plan->costsNothing(),
             ];
             $below = $plan;
@@ -165,6 +168,33 @@ final class SitePricing
         return $best;
     }
 
+    /**
+     * Since PR-H01, for the Interview coach page: what Live Assist gives on each plan on offer, from the plan's own
+     * allowances (Admin › Plans), with the plan's price a month in rupees and US dollars ("Contact us" without one).
+     *
+     * @param  list<Plan>  $plans
+     * @return list<array{key: string, name: string, live: string|null, practice: string|null, pkr: string, usd: string, free: bool}>
+     */
+    public static function coach(array $plans): array
+    {
+        $rows = [];
+        foreach (self::cards($plans) as $i => $card) {
+            $plan = $plans[$i];
+            $assist = self::assist($plan);
+            $rows[] = [
+                'key' => $plan->key,
+                'name' => $plan->name,
+                'live' => $assist['live'] > 0 ? (self::shared($plan) ? __(':time a month per person', ['time' => self::duration($assist['live'])]) : __(':time a month', ['time' => self::duration($assist['live'])])) : null,
+                'practice' => $assist['practice'] > 0 ? __(':time a month', ['time' => self::duration($assist['practice'])]) : null,
+                'pkr' => $card['prices']['pkr-month']['amount'],
+                'usd' => $card['prices']['usd-month']['amount'],
+                'free' => $card['free'],
+            ];
+        }
+
+        return $rows;
+    }
+
     /** Minutes as people say them: "30 minutes", "5 hours", "1 hour 30 minutes". */
     public static function duration(int $minutes): string
     {
@@ -201,6 +231,41 @@ final class SitePricing
         }
 
         return $prices;
+    }
+
+    /**
+     * Since PR-H06: "Students: Rs 2,099 a month" for each currency and period of the student offer's plan (rupees
+     * whole, dollars with cents when they have them), or [] for another plan or while the offer is off.
+     *
+     * @return array<string, string>
+     */
+    private static function studentPrices(Plan $plan): array
+    {
+        if (! StudentOffer::on() || $plan->key !== StudentOffer::plan()?->key || $plan->costsNothing()) {
+            return [];
+        }
+        $out = [];
+        foreach (self::prices($plan) as $variant => $price) {
+            $amount = $price['contact'] ? null : self::amountOf($price['amount']);
+            if ($amount === null) {
+                continue;
+            }
+            [$currency, $period] = explode('-', $variant);
+            $paidYearly = $period === 'year' && $price['per'] === __('a year');
+            $student = StudentOffer::discount($amount);
+            $money = $currency === 'pkr' ? Plan::rupees((int) round($student)) : '$'.number_format($student, fmod($student, 1.0) === 0.0 ? 0 : 2);
+            $out[$variant] = $paidYearly ? __('Students: :amount a year', ['amount' => $money]) : __('Students: :amount a month', ['amount' => $money]);
+        }
+
+        return $out;
+    }
+
+    /** The number in a price as written ("Rs 2,999", "$12"), or null. */
+    private static function amountOf(string $amount): ?float
+    {
+        $digits = preg_replace('/[^0-9.]/', '', str_replace(',', '', $amount));
+
+        return is_string($digits) && $digits !== '' && is_numeric($digits) ? (float) $digits : null;
     }
 
     /** @return array{amount: string, per: string, note: string, contact: bool, saving: int} */

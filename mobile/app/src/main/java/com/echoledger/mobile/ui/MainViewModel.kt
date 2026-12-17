@@ -192,6 +192,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun forgetAccount() = withContext(Dispatchers.Main.immediate) {
         newAccount()
+        firstDaySync.reset()
+        _syncedAccount.value = null
         graph.library.clear()
         graph.views.clear()
         com.echoledger.mobile.calls.CallShotsStore.clearAccount(getApplication())
@@ -780,7 +782,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         WidgetStateStore.refresh(getApplication())
     }
 
+    /** The first day (PR-H06) is decided only after the signed-in account's own sync has ended well. */
+    private val firstDaySync = com.echoledger.mobile.ui.v2.home.FirstDaySync()
+    private val _syncedAccount = MutableStateFlow<String?>(null)
+
+    /** The account (its first-day key) whose list last came in a sync that worked, or null. */
+    val syncedAccount: StateFlow<String?> = _syncedAccount.asStateFlow()
+
+    private suspend fun firstDayKey(): String? = graph.settings.current().let {
+        com.echoledger.mobile.ui.v2.home.FirstDay.account(it.account?.server ?: it.serverUrl, it.account?.email)
+    }
+
     fun refresh() = viewModelScope.launch {
+        firstDaySync.step(true, firstDayKey(), ok = true, hasSynced = false)
         _syncing.value = true
         try {
             withContext(Dispatchers.IO) {
@@ -798,7 +812,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     it.liveTranslate,
                                     config.liveTranslate
                                 ),
-                                plan = com.echoledger.mobile.core.PlanState.from(config.plan, config.workspace),
+                                plan = com.echoledger.mobile.core.PlanState.from(config.plan, config.workspace, keep = it.plan),
                                 serverNotices = com.echoledger.mobile.core.ServerNotices(
                                     config.appUpdate,
                                     config.announcement,
@@ -852,6 +866,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _offline.value = true
             _message.value = "Offline: showing the last synced library"
         } finally {
+            firstDaySync.step(false, firstDayKey(), ok = !_offline.value, hasSynced = graph.library.hasSynced())
+            _syncedAccount.value = firstDaySync.syncedFor
             _syncing.value = false
         }
         reloadLocal()
@@ -1677,18 +1693,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A thumbs up or down, or a report, on an AI answer; false when it did not arrive (the screen says so). */
-    suspend fun sendAiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val api = graph.api() ?: return@withContext false
-            api.sendAiFeedback(report)
-            true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
+    /** A thumbs up or down, or a report, on an AI answer, and how it went (the screen says so). */
+    suspend fun sendAiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): com.echoledger.mobile.core.AiFeedback.Outcome =
+        withContext(Dispatchers.IO) {
+            val api = graph.api() ?: return@withContext com.echoledger.mobile.core.AiFeedback.Outcome.Failed
+            com.echoledger.mobile.core.AiFeedback.attempt { api.sendAiFeedback(report) }
         }
-    }
 
     /** The plain words for a refused workspace call, by its code (never the server's text about its AI provider). */
     internal fun workspaceProblem(e: Throwable, failed: String): String = when ((e as? ApiException)?.code) {

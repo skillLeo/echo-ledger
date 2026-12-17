@@ -178,8 +178,8 @@ fun V2AskContent(
     inProject: Boolean = false,
     /** "All my recordings" is the picker's first choice ([EVERYWHERE]; since 2.0.0-o). */
     everywhere: Boolean = false,
-    /** Thumbs and Report under the answer; none without it. True when it arrived. */
-    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> Boolean)? = null
+    /** Thumbs and Report under the answer, and how sending went; none without it. */
+    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null
 ) {
     val c = EchoV2.colors
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
@@ -275,10 +275,11 @@ fun V2AskContent(
 private fun AnswerPart(
     answer: AskAnswerDto,
     onOpenAt: (String, Long) -> Unit,
-    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> Boolean)? = null
+    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null
 ) {
     val c = EchoV2.colors
-    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+    // Only the answer is announced when it arrives: the thumbs, Report and the sources below are not read out with it.
+    Column {
         Text(
             answer.answer,
             style = EchoV2.type.content(answer.answer, EchoV2.type.body),
@@ -286,6 +287,7 @@ private fun AnswerPart(
             modifier = Modifier
                 .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
                 .padding(top = EchoTokens.Space.s16, bottom = if (onFeedback == null) EchoTokens.Space.s16 else EchoTokens.Space.s4)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
         onFeedback?.let { send ->
             EchoAnswerFeedback(

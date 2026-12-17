@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
+use App\Mail\SecurityChangeMail;
 use App\Models\User;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Accounts\InviteLinks;
@@ -15,7 +16,10 @@ use App\Services\Accounts\JoinSession;
 use App\Services\Accounts\SignInGuard;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\TwoFactorCodes;
+use App\Services\Accounts\WebProof;
 use App\Services\AuditLog;
+use App\Services\Entitlements\Trials;
+use App\Services\WebSessions;
 use App\Support\Brand;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\View\View;
@@ -23,6 +27,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Two\AbstractProvider;
 use Symfony\Component\HttpFoundation\Response;
@@ -60,6 +65,9 @@ final class GoogleController extends Controller
         if ($intent === 'link' && $this->unconfirmed(Auth::guard('web')->user())) {
             return $this->notLinked();
         }
+        if ($intent === 'link' && ! WebProof::fresh()) {
+            return $this->proofFirst();
+        }
         $request->session()->put('google.intent', $intent);
         $provider = $this->google->provider();
         // Confirming it is you: Google asks which account, rather than taking whichever is open in the browser.
@@ -92,7 +100,12 @@ final class GoogleController extends Controller
         }
 
         if ($intent === 'link' && $signedIn instanceof User) {
-            return $this->unconfirmed($signedIn) ? $this->notLinked() : $this->linkSignedIn($signedIn, $profile['id']);
+            return match (true) {
+                $this->unconfirmed($signedIn) => $this->notLinked(),
+                // Since QA-H03: "Confirm it's you" in the last 10 minutes, on the way back from Google too.
+                ! WebProof::fresh() => $this->proofFirst(),
+                default => $this->linkSignedIn($signedIn, $profile['id']),
+            };
         }
         if ($confirming) {
             return $this->confirmSignedIn($request, $signedIn, $profile['id']);
@@ -175,7 +188,10 @@ final class GoogleController extends Controller
             }
             // Google verified the address and its owner proved the account is theirs: the address is confirmed too.
             $user->forceFill(['google_id' => $state['google_id'], 'email_verified_at' => $user->email_verified_at ?? now()])->save();
+            // Since PR-H06: an account that had the free trial passes it on to its Google account (once per person).
+            app(Trials::class)->linkGoogle($user);
             $this->audit->record('google_linked', $user->id, $user, 'Google account linked at sign-in');
+            self::tellLinked($user);
         }
 
         return $this->signIn($request, $user);
@@ -188,6 +204,21 @@ final class GoogleController extends Controller
     private function unconfirmed(mixed $user): bool
     {
         return $user instanceof User && ! $user->hasVerifiedEmail();
+    }
+
+    /** Linking Google needs "Confirm it's you" first (QA-H03): back to Sign-in & security, where the row asks for it. */
+    private function proofFirst(): RedirectResponse
+    {
+        session()->flash('google.status', __('Confirm it’s you first: tap Google sign-in again.'));
+
+        return redirect()->to(EditProfile::settingsUrl('security'));
+    }
+
+    /** The account holder hears of a Google account linked (SecurityChangeMail), with the browser it was linked in. */
+    private static function tellLinked(User $user): void
+    {
+        Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED,
+            WebSessions::describe((string) request()->userAgent()), EditProfile::settingsUrl('security'), web: true));
     }
 
     private function notLinked(): Response
@@ -204,7 +235,9 @@ final class GoogleController extends Controller
             return redirect()->to($profile);
         }
         $user->forceFill(['google_id' => $googleId])->save();
+        app(Trials::class)->linkGoogle($user);
         $this->audit->record('google_linked', $user->id, $user);
+        self::tellLinked($user);
         session()->flash('google.status', 'Google account linked. You can now sign in with Google.');
 
         return redirect()->to($profile);

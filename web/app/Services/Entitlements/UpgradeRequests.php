@@ -139,7 +139,8 @@ final class UpgradeRequests
         if (! $plan instanceof Plan) {
             throw ValidationException::withMessages(['plan' => 'Choose one of the plans on offer.']);
         }
-        $current = app(Entitlements::class)->plan($workspaceId);
+        // Since PR-H06 from the plan paid for: during the free trial, Pro is a move up from Free.
+        $current = app(Entitlements::class)->paidPlan($workspaceId);
         $change = Plan::changeBetween($current, $plan);
         if ($change === Plan::SAME) {
             // The plan in use, or one at the same place and price (Plan::changeBetween()).
@@ -179,9 +180,12 @@ final class UpgradeRequests
             // A lower plan starts when the paid plan ends (null: at once).
             $startsAt = $lower ? self::paidEnd($workspaceId) : null;
             $until = $promoFree ? ($startsAt ?? now())->copy()->addMonths(max(1, $promo->months)) : null;
-            // Since v1.7: whole rupees to pay, after the code.
+            // Since PR-H06 without a code, the student offer's percent when the person has it for this plan.
+            $student = ! $promo instanceof PromoCode && ! $free ? StudentOffer::percentFor($user, $plan) : 0;
+            $percent = $promo instanceof PromoCode ? $promo->percent : ($student > 0 ? $student : null);
+            // Since v1.7: whole rupees to pay, after the code (or the student offer).
             $pkr = $plan->pricePkr();
-            $duePkr = $pkr === null ? null : ($promo instanceof PromoCode ? (int) round($pkr * (100 - min(100, $promo->percent)) / 100) : $pkr);
+            $duePkr = $pkr === null ? null : ($percent !== null ? (int) round($pkr * (100 - min(100, $percent)) / 100) : $pkr);
 
             $request = UpgradeRequest::query()->create([
                 'user_id' => $user->id,
@@ -189,12 +193,13 @@ final class UpgradeRequests
                 'plan' => $plan->key,
                 'message' => filled($message) ? mb_substr(trim((string) $message), 0, 1000) : null,
                 'promo_code' => $promo?->code,
-                'percent' => $promo?->percent,
+                'percent' => $percent,
+                'offer' => $student > 0 ? StudentOffer::OFFER : null,
                 // Since v1.7 written from the rupee price when the plan has one, so the text and the number agree.
                 'amount_due' => match (true) {
                     $free => 'Free',
                     $duePkr !== null => Plan::rupees($duePkr).' a month',
-                    $promo instanceof PromoCode => PromoCodes::discounted($plan, $promo->percent),
+                    $percent !== null => PromoCodes::discounted($plan, $percent),
                     default => $plan->displayPrice(),
                 },
                 // 0: nothing to pay (a 100 % code, or a lower plan that costs nothing).
@@ -316,7 +321,7 @@ final class UpgradeRequests
      */
     public static function startsFor(int $workspaceId, Plan $plan): ?Carbon
     {
-        $current = app(Entitlements::class)->plan($workspaceId);
+        $current = app(Entitlements::class)->paidPlan($workspaceId);
 
         return Plan::changeBetween($current, $plan) === Plan::LOWER ? self::paidEnd($workspaceId) : null;
     }
@@ -684,6 +689,8 @@ final class UpgradeRequests
             // approved plan starts (in the future: it waits for the paid plan to end; null until approved).
             'change' => $request->isStorage() ? null : $request->direction,
             'starts_at' => $request->starts_at?->toAtomString(),
+            // Since PR-H06 (additive, last): `student` when `percent` is the student offer's, else null.
+            'offer' => $request->offer,
         ];
         if ($created) {
             // A 100 % promo code (since 2.0.0-ap also a lower plan that costs nothing) approves the request at once: the
