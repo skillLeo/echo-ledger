@@ -2392,9 +2392,10 @@ fn check_system_side(app: &AppHandle) {
     }
     let state = app.state::<crate::AppState>();
     let Some(mut side) = state.capture.system_side() else { return };
-    // Only silence so far: whether the call plays sound tells a quiet call from a computer whose sound isn't heard.
+    // Only silence so far: whether the call plays sound (read by the detection loop) tells a quiet call from a
+    // computer whose sound isn't heard.
     if crate::audio::health::wants_playing(&side) {
-        side.playing = state.system_playing.lock().unwrap_or_else(|p| p.into_inner()).get(Instant::now(), crate::audio::platform::others_playing);
+        side.playing = state.system_playing.load(Ordering::SeqCst);
     }
     let verdict = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).look(&side);
     if verdict == crate::audio::health::SystemVerdict::Same {
