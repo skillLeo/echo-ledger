@@ -149,6 +149,18 @@ describe('long lines and long calls', function () {
         expect(echoKept($segments))->toHaveCount(2);
     });
 
+    it('never drops a line of more than 80 words, even an 85-word echo with a 5-word reply that would score 0.89', function () {
+        $said = implode(' ', array_map(fn (int $i): string => 'word'.$i, range(1, 85)));
+        $mine = $said.' yes I will send it';
+        $segments = [
+            new Segment(2, 'Client', 10_000, 40_000, $said),
+            new Segment(1, 'Me', 10_100, 43_000, $mine),
+        ];
+
+        expect(TranscriptNormalizer::coverage($mine, $said))->toBe(0.0)
+            ->and(echoKept($segments))->toHaveCount(2);
+    });
+
     it('compares a line only with the lines that start near it, so a long call finishes quickly', function () {
         $segments = [];
         for ($i = 0; $i < 3000; $i++) {
