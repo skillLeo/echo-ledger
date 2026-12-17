@@ -248,6 +248,24 @@ describe('the follow-up review', function () {
         expect($user->fresh()->google_id)->toBe('google-sub-7');
     });
 
+    it('checks again when Unlink is pressed: a passkey removed while the dialog was open keeps Google', function () {
+        $user = User::factory()->create(['google_id' => 'google-sub-9']);
+        $user->forceFill(['has_password' => false])->save();
+        $key = passkeyRow($user, 'Phone');
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('unlinkGoogle')->assertActionMounted('unlinkGoogle');
+        $code = '';
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $key->delete();
+        $page->setActionData(['proof' => $code])->callMountedAction()->assertNotified('Google is your only way to sign in');
+        expect($user->fresh()->google_id)->toBe('google-sub-9');
+    });
+
     it('says what signs you in after Unlink, with no hint that contradicts it', function () {
         $user = User::factory()->create(['password' => 'a-long-password-1', 'google_id' => 'google-sub-8']);
         $this->actingAs($user->fresh(), 'web');

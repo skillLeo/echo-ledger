@@ -40,7 +40,7 @@ final class ConsentPage
         $name = mb_substr(trim((string) $client->name) ?: 'An app', 0, 80);
         // Since the QA-H03 follow-up: the app would keep a lasting token, so "Confirm it's you" first (10 minutes).
         if (! WebProof::fresh()) {
-            return $this->confirmFirst($user, $name, (string) $parameters['authToken']);
+            return self::withFormAction($this->confirmFirst($user, $name, (string) $parameters['authToken']), self::origins($client));
         }
         $origins = self::origins($client);
         /** @var list<Scope> $scopes */
@@ -55,7 +55,18 @@ final class ConsentPage
             // Passport finds the request in the session by this token; nothing else of it goes through the form.
             'authToken' => (string) $parameters['authToken'],
         ]);
-        // Allow and Cancel send the browser on to the app's registered address; the console's policy allows only this site.
+
+        return self::withFormAction($response, $origins);
+    }
+
+    /**
+     * Allow and Cancel send the browser on to the app's registered address (Cancel on the "Confirm it's you" page too,
+     * Passport's Deny); the console's policy allows forms only to this site, and Chrome applies that to the redirect.
+     *
+     * @param  list<string>  $origins
+     */
+    private static function withFormAction(Response $response, array $origins): Response
+    {
         $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", trim("form-action 'self' ".implode(' ', $origins)), SecurityHeaders::CONSOLE_CSP));
 
         return $response;

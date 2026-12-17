@@ -156,7 +156,8 @@ describe('error alerts', function () {
 
     it('takes out a quote that never closes, through to the end', function () {
         expect(ErrorAlerts::clean("Could not save 'Ali Khan and the rest"))->toBe("Could not save '…'")
-            ->and(ErrorAlerts::clean('Bad name “Sara Bano'))->toBe('Bad name “…”');
+            ->and(ErrorAlerts::clean('Bad name “Sara Bano'))->toBe('Bad name “…”')
+            ->and(ErrorAlerts::clean('Project ‘Ali Khan’ and ‘Sara'))->toBe('Project ‘…’ and ‘…’');
     });
 
     it('takes out a quoted value that runs over several lines', function () {

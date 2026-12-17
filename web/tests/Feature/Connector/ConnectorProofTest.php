@@ -92,3 +92,36 @@ it('cancels with Deny, which tells the app no', function () {
     $location = (string) $this->delete('/oauth/authorize', ['auth_token' => (string) session('authToken')])->assertRedirect()->headers->get('Location');
     expect($location)->toStartWith(CONNECTOR_REDIRECT.'?')->toContain('error=access_denied');
 });
+
+it('lets Cancel on the "Confirm it\'s you" page reach the app: its address is in the page\'s form-action', function () {
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $csp = (string) $this->actingAs($this->person, 'web')->get(connectorAuthorizeUrl($client, $challenge))->assertOk()
+        ->assertSee('Confirm it’s you')->headers->get('Content-Security-Policy');
+
+    expect($csp)->toMatch("~form-action 'self'[^;]*https://claude\\.ai~");
+});
+
+it('sends no 6th code in an hour, and says so', function () {
+    $codeOnly = Fx::user(['email' => 'many.codes@example.test']);
+    $codeOnly->forceFill(['has_password' => false])->save();
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $url = connectorAuthorizeUrl($client, $challenge);
+    $this->actingAs($codeOnly->fresh(), 'web');
+    foreach (range(1, 5) as $_) {
+        $this->post(route('connector.code'), ['back' => $url])->assertRedirect($url)->assertSessionHasNoErrors();
+    }
+
+    $this->post(route('connector.code'), ['back' => $url])->assertRedirect($url)->assertSessionHasErrors(['proof' => 'Use the last code we sent, or try again in an hour.']);
+    Mail::assertQueued(EmailCodeMail::class, 5);
+});
+
+it('emails no code to an account that proves itself with its password', function () {
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $url = connectorAuthorizeUrl($client, $challenge);
+
+    $this->actingAs($this->person, 'web')->post(route('connector.code'), ['back' => $url])->assertRedirect($url);
+    Mail::assertNotQueued(EmailCodeMail::class);
+});
