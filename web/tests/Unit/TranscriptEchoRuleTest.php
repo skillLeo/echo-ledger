@@ -137,3 +137,28 @@ describe('coverage, as the desktop app measures it', function () {
             ->and(TranscriptNormalizer::coverage('a b c d', 'a b c d'))->toBe(0.0);
     });
 });
+
+describe('long lines and long calls', function () {
+    it('keeps a long microphone line that is an echo of more than 80 words followed by your reply', function () {
+        $said = implode(' ', array_map(fn (int $i): string => 'word'.$i, range(1, 85)));
+        $segments = [
+            new Segment(2, 'Client', 10_000, 40_000, $said),
+            new Segment(1, 'Me', 10_100, 44_000, $said." yes sure I'll do it"),
+        ];
+
+        expect(echoKept($segments))->toHaveCount(2);
+    });
+
+    it('compares a line only with the lines that start near it, so a long call finishes quickly', function () {
+        $segments = [];
+        for ($i = 0; $i < 3000; $i++) {
+            $segments[] = new Segment($i % 2 + 1, $i % 2 === 0 ? 'Me' : 'Client', $i * 1000, $i * 1000 + 900, implode(' ', str_split(md5((string) $i), 4)));
+        }
+
+        $started = hrtime(true);
+        $kept = TranscriptNormalizer::dedupeBleed($segments);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        expect($kept)->toHaveCount(3000)->and($seconds)->toBeLessThan(0.5);
+    });
+});
