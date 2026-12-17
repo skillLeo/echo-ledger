@@ -127,5 +127,11 @@
   "Not recorded: your storage is full. Free up space to record calls again.",
   "No sound is coming in. Check the microphone.",
   "No sound is coming in from this computer.",
-  "No sound coming in"
+  "No sound coming in",
+  "This month's Live Assist time is used up.",
+  "A Live Assist practice is already running for you on this computer.",
+  "A Live Assist practice is already running for you on another device.",
+  "Live Assist is already running for you on this computer.",
+  "Live Assist is already running for you on another device.",
+  "End it and start this one"
 ]

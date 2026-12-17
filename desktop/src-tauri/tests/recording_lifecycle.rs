@@ -1366,12 +1366,18 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     }
     let live = include_str!("../src/assist/live.rs");
     // Not async: nothing waits on the server before the recording stops.
-    let quiet = &live[live.find("pub fn end_without_last_turns(app: &AppHandle) {").expect("a plain function")..];
-    let quiet = &quiet[..quiet.find("\n}\n").unwrap()];
+    let part = |start: &str| {
+        let from = &live[live.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        from[..from.find("\n}\n").unwrap()].to_string()
+    };
+    // It takes the session, then ends what it took (end_taken_without_last_turns, shared with Stop and delete).
+    let quiet = part("pub fn end_without_last_turns(app: &AppHandle) {") + &part("fn end_taken_without_last_turns(");
+    let quiet = quiet.as_str();
     assert!(quiet.contains("assist_end(") && !quiet.contains("send_last_turns") && !quiet.contains("stop_recording"), "{quiet}");
     // Taken at once, the card closed before anything can fail (no server), and only the end sent, in the background.
     let at = |step: &str| quiet.find(step).unwrap_or_else(|| panic!("{step}"));
-    assert!(at("state.assist.take()") < at("lifecycle::hide(app, WINDOW, \"assist\")"));
+    // Only a call's session: a practice open beside the call goes on.
+    assert!(at(".assist.take_call()") < at("lifecycle::hide(app, WINDOW, \"assist\")"));
     assert!(at("lifecycle::hide(app, WINDOW, \"assist\")") < at("state.api()"));
     assert!(at("state.api()") < at("tauri::async_runtime::spawn(") && at("tauri::async_runtime::spawn(") < at("assist_end("));
     let drop = body("fn drop_for_rule(");

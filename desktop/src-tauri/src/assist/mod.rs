@@ -61,6 +61,8 @@ pub struct Running {
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.
     pub captions_were_on: bool,
+    /// A practice (no call, no recording): it ends when its card closes.
+    pub practice: bool,
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
@@ -109,6 +111,11 @@ impl Registry {
         self.lock().as_ref().filter(|r| r.handle.is_running()).map(|r| (r.id.clone(), r.handle.clone()))
     }
 
+    /// Whether the running session is a practice; none when none runs.
+    pub fn practice(&self) -> Option<bool> {
+        self.lock().as_ref().map(|r| r.practice)
+    }
+
     /// The running session's id, also while its connection is down.
     pub fn session_id(&self) -> Option<String> {
         self.lock().as_ref().map(|r| r.id.clone())
@@ -124,9 +131,33 @@ impl Registry {
         self.lock().as_mut().map(f)
     }
 
+    /// [`Registry::take`] for a practice only (its card closed): none when a call's session runs, which goes on.
+    pub fn take_practice(&self) -> Option<Taken> {
+        self.take_if(|r| r.practice)
+    }
+
+    /// [`Registry::take`] for a call's session only (its recording ended): a practice records nothing and goes on.
+    pub fn take_call(&self) -> Option<Taken> {
+        self.take_if(|r| !r.practice)
+    }
+
+    /// [`Registry::take`] for the session `id` only (its own end): none when another one runs.
+    pub fn take_session(&self, id: &str) -> Option<Taken> {
+        self.take_if(|r| r.id == id)
+    }
+
     /// Stops the session's connection and forgets it: its id and the turns that still wait.
     pub fn take(&self) -> Option<Taken> {
-        self.lock().take().map(|mut running| {
+        self.take_if(|_| true)
+    }
+
+    /// [`Registry::take`] when the running session is one `which` picks: taken under one lock, so only once.
+    fn take_if(&self, which: impl FnOnce(&Running) -> bool) -> Option<Taken> {
+        let mut guard = self.lock();
+        if !guard.as_ref().is_some_and(which) {
+            return None;
+        }
+        guard.take().map(|mut running| {
             running.handle.stop();
             let mut rows = Vec::new();
             while !running.batch.is_empty() {

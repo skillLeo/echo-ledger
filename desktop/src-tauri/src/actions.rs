@@ -870,6 +870,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
+    crate::assist::live::end_with_recording(app);
     emit_status(app);
     emit_recording_state(app);
     ended
@@ -952,6 +953,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
+    crate::assist::live::end_without_last_turns(app);
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1050,6 +1052,7 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
         }
     }
     forget_captions(app, running.as_deref());
+    crate::assist::live::end_with_recording(app);
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -2473,6 +2476,7 @@ async fn end_after_problem(app: &AppHandle) {
         }
     }
     forget_captions(app, Some(info.client_ref.as_str()));
+    crate::assist::live::end_with_recording(app);
     emit_status(app);
     emit_recording_state(app);
 }

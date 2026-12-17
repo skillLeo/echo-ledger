@@ -57,7 +57,7 @@ export type CardState = {
   /** Another session runs (409 session_active): the card offers to end it and start this one. */
   sessionActive: SessionActive | null;
   /** What the last start asked for (the offer's prep and call), to ask again after ending the running session. */
-  pendingStart: { prepId: string | null; clientRef: string | null } | null;
+  pendingStart: { prepId: string | null; clientRef: string | null; mode?: AssistMode | null; practice?: boolean } | null;
   /** The last other turn needed no reply. */
   skipped: boolean;
   budget: { left: number | null; total: number | null };
@@ -194,8 +194,11 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     }
     case "thinking":
       return { ...state, thinking: { level: m.level, waits: m.first_words_ms } };
-    case "session_active":
-      return { ...state, sessionActive: sessionActiveOf(m) };
+    case "session_active": {
+      // A start made elsewhere (the pill, the Live page): the core says what it was, so the card can start it again.
+      const again = m.again ? { prepId: m.again.prep_id, clientRef: m.again.client_ref, mode: (m.again.mode || null) as AssistMode | null, practice: m.again.practice } : null;
+      return { ...state, sessionActive: sessionActiveOf(m), pendingStart: again ?? state.pendingStart };
+    }
     case "offer":
       return { ...state, offer: { prepId: m.prep_id, title: m.title, clientRef: m.client_ref, caller: m.caller?.trim() || null }, ended: false };
     case "suggestion_start": {
@@ -311,12 +314,14 @@ export function sessionActiveOf(e: unknown): SessionActive {
   return { session_id: str(o.session_id), practice: o.practice === true, text: str(o.text), action: str(o.action) };
 }
 
-/** What the card says of a running session when it is drawn: the core's words, else the app's (the window's language, or `lang`). */
+/** What the card says of a running session when it is drawn: the core's words (English) in an English window, else the
+ * app's in the window's language (or `lang`). */
 export function sessionActiveWords(a: SessionActive, lang?: Lang): { text: string; action: string } {
   const { t } = wordsIn(lang);
+  const core = (lang ?? language()) === "en";
   return {
-    text: a.text ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
-    action: a.action ?? t("End it and start this one"),
+    text: (core ? a.text : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
+    action: (core ? a.action : null) ?? t("End it and start this one"),
   };
 }
 
