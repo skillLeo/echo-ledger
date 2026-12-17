@@ -432,7 +432,7 @@ fn a_running_recording_looks_at_its_permissions_again() {
     assert!(detect.contains("lock(&detect.playing).get(Instant::now(), crate::audio::platform::others_playing)"));
     // "Can't hear your computer's sound" reads what the detection loop found, and the loop reads only while it is wanted.
     assert!(check.contains("state.system_playing.load(Ordering::SeqCst)"));
-    assert!(detect.contains("let playing = wants && lock(&detect.playing)"));
+    assert!(detect.contains("let playing = wants && crate::detect::decide::call_plays(trees,"), "the call's own app, from the trees already read");
 }
 
 /// The sound tests hold `capture_test`; a real call that starts during one must not lose its screen moments for it.

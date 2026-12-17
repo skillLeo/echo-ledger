@@ -280,6 +280,7 @@ impl CaptureController {
             signal: after(&active.link.system_signal),
             mic_heard: after(&active.link.mic_heard),
             playing: false,
+            heard_before: active.link.system_signal.lock().unwrap_or_else(|p| p.into_inner()).is_some(),
         })
     }
 
@@ -302,6 +303,13 @@ impl CaptureController {
             && !active.capture_notes.iter().any(|l| l == line)
         {
             active.capture_notes.push(line.to_string());
+        }
+    }
+
+    /// Takes out the recording's notes that start with `start` (a guess that turned out wrong).
+    pub fn unnote(&self, start: &str) {
+        if let Some(active) = self.lock().as_mut() {
+            active.capture_notes.retain(|l| !l.starts_with(start));
         }
     }
 

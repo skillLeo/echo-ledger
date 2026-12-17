@@ -318,9 +318,10 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     if let Some(payload) = lock(&detect.far_side).tick(silent_ms, enabled) {
         let _ = app.emit("capture:far_side", payload);
     }
-    // The system-side check's "Can't hear your computer's sound" (a Mac): only once the call's first 10 s were silence.
+    // The system-side check's "Can't hear your computer's sound" (a Mac): whether the call's own app runs its sound
+    // output, from the trees just read; only once the call's first 20 s were silence.
     let wants = cfg!(target_os = "macos") && state.capture.system_side().is_some_and(|side| crate::audio::health::wants_playing(&side));
-    let playing = wants && lock(&detect.playing).get(Instant::now(), crate::audio::platform::others_playing);
+    let playing = wants && crate::detect::decide::call_plays(trees, recorded.filter(|_| recording).map(|(pid, _)| pid));
     state.system_playing.store(playing, std::sync::atomic::Ordering::SeqCst);
 
     let users: Vec<MicUser> = trees.iter().zip(&verdicts).map(|(t, v)| explain(t, v, rules, recorded.filter(|_| recording))).collect();

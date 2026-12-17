@@ -2424,7 +2424,7 @@ fn system_side_changed(app: &AppHandle, verdict: crate::audio::health::SystemVer
         SystemVerdict::Missing(problem) => {
             let reason = problem.reason();
             eprintln!("[echoledger] capture: the other side isn't being recorded: {reason}; the microphone records on");
-            state.capture.note(&format!("Other side not recorded: {reason}"));
+            state.capture.note(&problem.note());
             // Setup, the Mac check and the next recording say System Audio Recording is missing; not for silence, which
             // only says the computer's sound was not heard.
             if problem.names_permission() {
@@ -2432,6 +2432,8 @@ fn system_side_changed(app: &AppHandle, verdict: crate::audio::health::SystemVer
             }
         }
         SystemVerdict::Recording => {
+            // Silence said as a guess turned out wrong: the notes no longer say it.
+            state.capture.unnote(crate::audio::health::NO_SOUND_NOTE);
             if state.permission_memory_now().system_audio_failing.is_some() {
                 eprintln!("[echoledger] capture: the other side is being recorded again");
             }
