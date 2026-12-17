@@ -3,6 +3,7 @@
 // `?assistfixture` plays the fixture session instead of listening to the core. It speaks the main window's language
 // (D-264): Urdu only while the account's is Urdu in the new design, English in classic.
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
@@ -95,9 +96,18 @@ export default function AssistApp() {
   const [state, dispatch, local] = useAssistCard(fixture);
   const [now, setNow] = useState(() => Date.now());
   const concealed = useConcealed();
+  // Hidden with its × (or by the core): off the screen at once, its clicks going through; the core showing the card
+  // again (a session, an offer, the pill's Show Live Assist card) brings it back.
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const un = listen<boolean>("assist:visibility", (e) => setHidden(!e.payload));
+    return () => {
+      void un.then((f) => f()).catch(() => undefined);
+    };
+  }, []);
   // live_assist alone: the card is the same in classic and the new design (classic reaches it from its Record page).
   const on = fixture || ui.flags.live_assist;
-  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed]);
+  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);
@@ -133,9 +143,10 @@ export default function AssistApp() {
       dispatch({ type: "session_active_dismissed" });
       run(() => assist.keepRunning());
     }
+    setHidden(true);
     run(() => assist.hideCard());
   };
-  const showing = !(concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
+  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
   // Esc over the card hides it, as its × does (PILL-06).
   useEscape(showing, onHide);
 
@@ -157,6 +168,8 @@ export default function AssistApp() {
           },
           onHide,
           onDragStart: () => void assist.dragCard().catch(() => undefined),
+          onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
+          onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),

@@ -1,22 +1,30 @@
-//! The pill moves like a native window. A press on its body that moves 4 px (the page decides: buttons stay buttons)
-//! asks for the system's own drag; the core starts it only while that press is still held, because a drag started after
+//! The pill, the captions and the Live Assist card move like native windows. A press on the pill's body that moves 4 px
+//! (the page decides: buttons stay buttons), or on the captions' header or the card's bar, asks for the system's own drag; the core starts it only while that press is still held, because a drag started after
 //! the release leaves Windows' move loop waiting for a release that already came (the window sticks to the pointer),
 //! and macOS' drag needs the press's own event, which a request that went through the page no longer has (it silently
 //! did nothing). On Windows the drag is Tauri's `start_dragging`; on a Mac the panel starts it itself at the press's next
-//! move (`macos::arm_drag`). While it is held the click-through poll leaves the pill clickable. Once the button is up,
-//! a pill dropped near an edge or corner glides onto it, anything off its display comes back, it is drawn against the
+//! move (`macos::arm_drag`). While it is held the click-through poll leaves the window clickable. Once the button is up,
+//! the captions and the card stay where they were dropped (`place::dropped`), and a pill dropped near an edge or corner
+//! glides onto it, anything off its display comes back, it is drawn against the
 //! side it is near (so it opens towards the middle) with its window wholly on the display, and that place is kept, for
 //! that display too. The window's position is never set while the pointer moves.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-use super::PILL;
+use super::{ASSIST, OVERLAY, PILL};
 
-/// A drag of the pill is under way (asked for and its button still held).
-static DRAGGING: AtomicBool = AtomicBool::new(false);
+/// The windows the person moves with the system's drag (the captions and the card are resized too, `place`).
+pub const MOVED: [&str; 3] = [PILL, OVERLAY, ASSIST];
+
+/// The window being dragged or resized (its place in [`MOVED`] plus one; 0: none), asked for with its button still held.
+static DRAGGING: AtomicUsize = AtomicUsize::new(0);
+
+fn slot(label: &str) -> Option<usize> {
+    MOVED.iter().position(|l| *l == label).map(|i| i + 1)
+}
 
 /// How often the end of a drag is looked for.
 const DROP_POLL: Duration = Duration::from_millis(30);
@@ -32,9 +40,16 @@ pub fn starts(button_held: bool, dragging: bool) -> bool {
     button_held && !dragging
 }
 
-/// A drag begins: only while its press is held, and only one (taken in one step, so two asks at once start one drag).
-fn begin(button_held: bool) -> bool {
-    button_held && DRAGGING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+/// A drag or a resize of `label` begins: only while its press is held, and only one (taken in one step, so two asks at
+/// once start one).
+pub fn begin(label: &str, button_held: bool) -> bool {
+    let Some(slot) = slot(label) else { return false };
+    button_held && DRAGGING.compare_exchange(0, slot, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+/// The drag or resize under way is over.
+pub fn end() {
+    DRAGGING.store(0, Ordering::SeqCst);
 }
 
 /// How far in from its window's edges the page draws the pill (pure): the room above it in a window that draws it at
@@ -44,23 +59,26 @@ pub fn inset_of(window: (i32, u32), pill: (i32, u32), up: bool) -> i32 {
     gap.max(0)
 }
 
-/// Whether the click-through poll leaves `label` clickable whatever the pointer is over: the pill while it is dragged.
+/// Whether the click-through poll leaves `label` clickable whatever the pointer is over: the window being dragged or
+/// resized.
 pub fn holds(label: &str) -> bool {
-    label == PILL && DRAGGING.load(Ordering::SeqCst)
+    slot(label).is_some_and(|slot| DRAGGING.load(Ordering::SeqCst) == slot)
 }
 
-/// The page asks for the system's drag of its window (a press on the pill's body moved 4 px). Call from an async
-/// command: the drop is watched on a task of its own.
+/// The page asks for the system's drag of its window (a press on the pill's body moved 4 px, a press on the captions'
+/// header or the card's bar). Call from an async command: the drop is watched on a task of its own.
 pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
-    if window.label() != PILL || !begin(super::pointer::button_held()) {
+    let Some(label) = MOVED.iter().copied().find(|l| *l == window.label()) else { return };
+    if !begin(label, super::pointer::button_held()) {
         return;
     }
+    let from = super::frame_of(window).map(|(at, _)| at);
     #[cfg(target_os = "macos")]
     super::macos::arm_drag(window);
     #[cfg(not(target_os = "macos"))]
     {
         if let Err(e) = window.start_dragging() {
-            eprintln!("[echoledger] the recording controls could not be dragged: {e}");
+            eprintln!("[echoledger] the {} could not be dragged: {e}", crate::privacy::window_name(label));
         }
     }
     let app = app.clone();
@@ -85,8 +103,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
         super::macos::disarm_drag();
         // The window server's last move lands first.
         tokio::time::sleep(DROP_POLL).await;
-        DRAGGING.store(false, Ordering::SeqCst);
-        dropped(&app).await;
+        end();
+        if label == PILL {
+            dropped(&app).await;
+        } else {
+            super::place::dropped(&app, label, from);
+        }
     });
 }
 
@@ -165,13 +187,22 @@ mod tests {
     }
 
     #[test]
-    fn only_the_pill_being_dragged_stays_clickable_whatever_the_pointer_is_over() {
+    fn only_the_window_being_dragged_stays_clickable_whatever_the_pointer_is_over() {
         assert!(!holds(PILL), "no drag");
-        DRAGGING.store(true, Ordering::SeqCst);
+        assert!(!begin(PILL, false), "let go already");
+        assert!(begin(PILL, true));
         assert!(holds(PILL));
-        assert!(!holds(super::super::OVERLAY), "the captions follow the pointer as before");
-        DRAGGING.store(false, Ordering::SeqCst);
+        assert!(!holds(OVERLAY), "the captions follow the pointer as before");
+        assert!(!begin(ASSIST, true), "one drag at a time");
+        end();
         assert!(!holds(PILL));
+        // The captions and the card are dragged and resized the same way; the other windows never are.
+        assert!(begin(ASSIST, true) && holds(ASSIST) && !holds(PILL));
+        end();
+        assert!(begin(OVERLAY, true) && holds(OVERLAY));
+        end();
+        assert!(!begin(super::super::REVIEW, true) && !holds(super::super::REVIEW));
+        assert_eq!(MOVED, [PILL, OVERLAY, ASSIST]);
     }
 
     #[test]
@@ -181,9 +212,11 @@ mod tests {
             let at = &code[code.find(name).unwrap()..];
             at[..at.find("\n}\n").unwrap()].to_string()
         };
-        assert!(body("fn begin(").contains("DRAGGING.compare_exchange(false, true"), "two asks at once start one drag");
+        assert!(body("pub fn begin(").contains("DRAGGING.compare_exchange(0, slot"), "two asks at once start one drag");
         let start = body("pub fn start<");
-        assert!(start.contains("!begin(super::pointer::button_held())") && !start.contains("DRAGGING.store(true"));
+        assert!(start.contains("!begin(label, super::pointer::button_held())") && !start.contains("DRAGGING.store("));
+        // The captions and the card stay where they were dropped (no corner, no stack), and that place is kept.
+        assert!(start.contains("super::place::dropped(&app, label, from);"));
         assert!(start.contains("if held_rounds == 0 {\n            cancel_move_loop(&dragged);"), "a release before Windows' move loop calls it off");
         let drop = body("async fn dropped<");
         assert!(drop.contains("settle_pill(area, (x, y), size, visible, inset, threshold, margin)"));

@@ -144,6 +144,8 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistHintLevel: null,
     assistThinking: null,
     captionOffset: null,
+    captionPlace: null,
+    assistCardPlace: null,
     browserAutomation: false,
     autoRecordApps: {},
     captionStyle: { size: "medium", width: "normal", opacity: 85, compact: false, autoHideSeconds: 0, meColor: null, clientColor: null },

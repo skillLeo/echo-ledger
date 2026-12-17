@@ -376,6 +376,11 @@ pub struct Settings {
     pub assist_thinking: Option<String>,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
+    /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
+    /// or in `overlay_corner` with no pill, at the size the caption settings give.
+    pub caption_place: Option<crate::overlay::place::WindowPlace>,
+    /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
+    pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
@@ -477,6 +482,8 @@ impl Default for Settings {
             assist_hint_level: None,
             assist_thinking: None,
             caption_offset: None,
+            caption_place: None,
+            assist_card_place: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
             input_device: None,

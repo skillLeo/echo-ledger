@@ -108,16 +108,29 @@ describe("the card", () => {
     expect(within(card).getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
   });
 
-  it("a press on its bar tells the core a drag starts, so only the person's drag is saved; a press on a button does not (PILL-06)", () => {
+  it("a press on its bar tells the core a drag starts; a press on a button does not (PILL-06)", () => {
     const a = { ...actions(), onDragStart: vi.fn() };
     const { container } = render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={a} />);
-    const bar = container.querySelector("[data-tauri-drag-region]")!;
-    expect(bar).toHaveClass("el-assist__bar");
+    const bar = container.querySelector(".el-assist__bar")!;
+    expect(container.querySelector("[data-tauri-drag-region]"), "the core's drag, never the webview's").toBeNull();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Hide the card" }), { button: 0 });
     fireEvent.pointerDown(bar, { button: 2 });
     expect(a.onDragStart).not.toHaveBeenCalled();
     fireEvent.pointerDown(bar, { button: 0 });
     expect(a.onDragStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the bar's More menu and the rewrites' More rewrites apart, each doing only its own thing", () => {
+    render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={{ ...actions(), onResetPlace: vi.fn() }} />);
+    const menuButton = screen.getByRole("button", { name: "More" });
+    const rewrites = screen.getByRole("button", { name: "More rewrites" });
+    expect(menuButton).not.toBe(rewrites);
+    fireEvent.click(rewrites);
+    expect(screen.queryByRole("menu", { name: "Live Assist" }), "More rewrites opens no menu").toBeNull();
+    expect(screen.getByRole("button", { name: "Fewer rewrites" })).toBeInTheDocument();
+    fireEvent.click(menuButton);
+    const menu = screen.getByRole("menu", { name: "Live Assist" });
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent), "the menu holds no rewrite").toEqual(["Reset position"]);
   });
 
   it("the in-call controls: help now and the rewrites in one row, the rest behind More; mode, hints, mute, hide", () => {
@@ -263,17 +276,90 @@ describe("the assist window", () => {
     expect(screen.getByRole("button", { name: /^Hints: Keywords/ })).toBeInTheDocument();
   });
 
-  it("a press on the card's bar asks the core to save the drag that follows, and only that (PILL-06)", async () => {
+  it("a press anywhere on the card's bar but its buttons drags the card (the core's drag, as the pill's)", async () => {
     respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
     respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
-    respond("assist_card_drag", null);
+    respond("overlay_drag", null);
     const { container } = render(<AssistApp />);
     await act(flushAsync);
     await screen.findByText("Ask for the LC copy.");
-    expect(callsOf("assist_card_drag")).toHaveLength(0);
-    fireEvent.pointerDown(container.querySelector(".el-assist__bar[data-tauri-drag-region]")!, { button: 0 });
+    const bar = container.querySelector<HTMLElement>(".el-assist__bar")!;
+    expect(bar.hasAttribute("data-tauri-drag-region"), "never the webview's own drag: it does nothing on a Mac, and a double click zoomed").toBe(false);
+    expect(callsOf("overlay_drag")).toHaveLength(0);
+    fireEvent.pointerDown(bar, { button: 0 });
     await act(flushAsync);
-    expect(callsOf("assist_card_drag")).toHaveLength(1);
+    expect(callsOf("overlay_drag")).toHaveLength(1);
+    // Its empty middle (the budget's room) drags too; its buttons stay buttons, a right press is not a drag.
+    fireEvent.pointerDown(bar.querySelector(".el-assist__budget")!, { button: 0 });
+    fireEvent.pointerDown(within(bar).getByRole("button", { name: "Hide the card" }), { button: 0 });
+    fireEvent.pointerDown(bar, { button: 2 });
+    await act(flushAsync);
+    expect(callsOf("overlay_drag")).toHaveLength(2);
+  });
+
+  it("its × takes the card off the screen at once, and the core showing it again brings it back", async () => {
+    // Owner report: the × did nothing (the window only went after the lifecycle's 30 s grace).
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
+    respond("assist_card_hide", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await screen.findByText("Ask for the LC copy.");
+    fireEvent.click(screen.getByRole("button", { name: "Hide the card" }));
+    await act(flushAsync);
+    expect(callsOf("assist_card_hide")).toHaveLength(1);
+    expect(screen.queryByTestId("assist-card"), "gone at once").toBeNull();
+    await act(async () => emitEvent("assist:visibility", true));
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    await act(async () => emitEvent("assist:visibility", false));
+    expect(screen.queryByTestId("assist-card"), "the core hid it").toBeNull();
+  });
+
+  it("Reset position in its menu puts the card back in its own place and size, as the captions' does", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
+    respond("overlay_reset_place", null);
+    respond("overlay_drag", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await screen.findByText("Ask for the LC copy.");
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.pointerDown(more, { button: 0 });
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu", { name: "Live Assist" });
+    expect(menu.closest("[data-hit]"), "inside what takes clicks").not.toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
+    await act(flushAsync);
+    expect(callsOf("overlay_reset_place")).toHaveLength(1);
+    expect(screen.queryByRole("menu", { name: "Live Assist" }), "the menu closes").toBeNull();
+    expect(callsOf("overlay_drag"), "a press on More is not a drag").toHaveLength(0);
+  });
+
+  it("minimises to its bar and back, and resizes from its edges while whole", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
+    respond("overlay_resize", null);
+    const { container } = render(<AssistApp />);
+    await act(flushAsync);
+    await screen.findByText("Ask for the LC copy.");
+    const handles = container.querySelectorAll<HTMLElement>(".el-assist .resize-handle[data-hit]");
+    expect(handles).toHaveLength(8);
+    fireEvent.pointerDown(container.querySelector(".resize-handle[data-edge='se']")!, { button: 0 });
+    await act(flushAsync);
+    expect(callsOf("overlay_resize")).toEqual([{ edge: "se" }]);
+    const minimise = screen.getByRole("button", { name: "Minimize the card" });
+    expect(minimise).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(minimise);
+    expect(screen.queryByText("Ask for the LC copy."), "only its bar").toBeNull();
+    expect(screen.getByTestId("assist-card")).toHaveClass("el-assist--minimised");
+    expect(container.querySelectorAll(".resize-handle"), "a bar is not resized").toHaveLength(0);
+    const whole = screen.getByRole("button", { name: "Show the whole card" });
+    expect(whole).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Hide the card" }), "the × still there").toBeInTheDocument();
+    fireEvent.click(whole);
+    expect(screen.getByText("Ask for the LC copy.")).toBeInTheDocument();
   });
 });
 

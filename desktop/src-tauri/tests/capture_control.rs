@@ -363,12 +363,12 @@ fn microphone_consent_any_deny_blocks() {
 mod system_side {
     use desktop_lib::audio::RecordingMode;
     use desktop_lib::audio::health::{
-        DIGITAL_SILENCE, FAR_SIDE_SILENT_MS, FarSideMonitor, PLAYING_EVERY, PlayingCache, SYSTEM_CHECK_AFTER_MS, SystemProblem, SystemSide, SystemVerdict, SystemWatch,
+        DIGITAL_SILENCE, FAR_SIDE_SILENT_MS, FarSideMonitor, NO_SOUND_AFTER_MS, NO_SOUND_NOTE, PLAYING_EVERY, PlayingCache, SYSTEM_CHECK_AFTER_MS, SystemProblem, SystemSide, SystemVerdict, SystemWatch,
         far_side_enabled, has_signal, system_side_problem,
     };
     use std::time::{Duration, Instant};
     use desktop_lib::audio::platform::{Streams, open_keeping_mic};
-    use desktop_lib::permissions::{Access, Kind, OtherSide, Permissions, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN, missing_with};
+    use desktop_lib::permissions::{Access, Kind, OtherSide, Permissions, SYSTEM_NO_SOUND, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN, missing_with};
 
     const CALL: Streams = Streams { mic: true, system: true };
     const ON: Permissions = Permissions { microphone: Access::Allowed, system_audio: Access::Allowed, screen: Access::Allowed };
@@ -471,6 +471,90 @@ mod system_side {
         assert!(matches!(again, SystemVerdict::Missing(SystemProblem::Failed(_))));
         assert!(!watch.still(&heard_now));
         assert!(watch.still(&SystemVerdict::Same));
+    }
+
+    /// The tap is let through but hears nothing at all for the first 20 s of a call while the microphone hears the call
+    /// and the call's app plays sound: "Can't hear your computer's sound", with System Audio Recording's settings. Taken
+    /// away once it hears sound.
+    #[test]
+    fn twenty_silent_seconds_of_a_call_that_plays_is_can_t_hear_your_computer_s_sound() {
+        let playing = |ms: u64| SystemSide { playing: true, ..zeros(ms, true) };
+        assert_eq!(NO_SOUND_AFTER_MS, 20_000);
+        assert_eq!(system_side_problem(&playing(19_999)), None, "not before 20 s");
+        let problem = system_side_problem(&playing(20_000)).expect("said at 20 s");
+        assert_eq!(problem, SystemProblem::NoSound);
+        assert_eq!(problem.reason(), "the system audio tap heard only silence for 20 s while the call's app played sound");
+        // Nothing plays (the other person is not there yet): a quiet call, never this.
+        assert_eq!(system_side_problem(&zeros(60_000, true)), None);
+        // The microphone heard nothing either: nobody has spoken yet (a call app keeps its sound open while silent).
+        assert_eq!(system_side_problem(&SystemSide { playing: true, ..zeros(60_000, false) }), None);
+        // It heard sound since: never this.
+        assert_eq!(system_side_problem(&SystemSide { signal: true, ..playing(60_000) }), None);
+        // Buffers with no data are still the permission's own warning, from 3 s.
+        assert_eq!(system_side_problem(&SystemSide { playing: true, ..empty(3_000) }), Some(SystemProblem::NoData));
+
+        let mut watch = SystemWatch::default();
+        assert_eq!(watch.look(&playing(5_000)), SystemVerdict::Same);
+        assert_eq!(watch.look(&playing(20_000)), SystemVerdict::Missing(SystemProblem::NoSound));
+        assert_eq!(watch.warning(), Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        assert_eq!(SYSTEM_NO_SOUND, "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.");
+        assert!(!problem.names_permission(), "a guess, never kept as System Audio Recording being off");
+        assert!(SystemProblem::NoData.names_permission());
+        // Try again: the same words after it, never "quit and reopen" (nothing says the permission is the cause), and
+        // nothing said again: no second log line or note.
+        watch.retry();
+        assert_eq!(watch.look(&playing(20_000)), SystemVerdict::Same);
+        assert_eq!(watch.warning(), Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        // The permission's own warning after a try still turns to "quit and reopen".
+        let mut held = SystemWatch::default();
+        held.look(&empty(3_000));
+        held.retry();
+        assert_eq!(held.look(&empty(3_000)), SystemVerdict::Missing(SystemProblem::NoData));
+        assert_eq!(held.warning(), Some((OtherSide::Permission, SYSTEM_NOT_RECORDED_REOPEN)));
+        // The other side is heard: the warning goes.
+        assert_eq!(watch.look(&heard(22_000)), SystemVerdict::Recording);
+        assert_eq!(watch.warning(), None);
+
+        let missing = missing_with(RecordingMode::Call, &ON, Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        assert_eq!((missing[0].kind, missing[0].other_side), (Kind::SystemAudio, Some(OtherSide::NoSound)));
+        assert_eq!(serde_json::to_value(OtherSide::NoSound).unwrap(), "no_sound");
+    }
+
+    /// Once the computer's sound was heard in a recording, "Can't hear your computer's sound" never comes again in it:
+    /// not after a quiet stretch, a Resume or a Try again (each starts the side's counts afresh).
+    #[test]
+    fn once_the_computer_s_sound_was_heard_it_is_never_said_again_in_that_recording() {
+        // After a Resume or Try again: nothing heard since, but heard before in this recording.
+        let after = |ms: u64| SystemSide { playing: true, heard_before: true, ..zeros(ms, true) };
+        assert_eq!(system_side_problem(&after(60_000)), None);
+        let mut watch = SystemWatch::default();
+        assert_eq!(watch.look(&heard(4_000)), SystemVerdict::Recording);
+        for ms in (0..=60_000).step_by(1_000) {
+            assert_eq!(watch.look(&after(ms)), SystemVerdict::Same, "after a resume, {ms} ms");
+        }
+        watch.retry();
+        for ms in (0..=60_000).step_by(1_000) {
+            assert_eq!(watch.look(&after(ms)), SystemVerdict::Same, "after Try again, {ms} ms");
+        }
+        assert_eq!(watch.warning(), None);
+        // The watch remembers it too, whatever a look says.
+        let forgetful = SystemSide { playing: true, ..zeros(60_000, true) };
+        assert_eq!(watch.look(&forgetful), SystemVerdict::Same);
+        assert_eq!(watch.warning(), None);
+        // The permission's own warning still comes: a tap that gives no data is never sound heard.
+        assert!(matches!(watch.look(&SystemSide { heard_before: true, ..empty(3_000) }), SystemVerdict::Missing(SystemProblem::NoData)));
+    }
+
+    /// What the recording's notes say: a guess for silence, taken out again once the sound is heard.
+    #[test]
+    fn the_notes_say_silence_as_a_guess() {
+        assert_eq!(SystemProblem::NoSound.note(), "Computer's sound possibly not heard: the system audio tap heard only silence for 20 s while the call's app played sound");
+        assert!(SystemProblem::NoSound.note().starts_with(NO_SOUND_NOTE));
+        assert_eq!(SystemProblem::NoData.note(), "Other side not recorded: the system audio tap delivered buffers with no audio data for 3 s");
+        let actions = include_str!("../src/actions.rs");
+        let changed = &actions[actions.find("fn system_side_changed").unwrap()..actions.find("pub fn retry_system_audio").unwrap()];
+        assert!(changed.contains("state.capture.note(&problem.note())"));
+        assert!(changed.contains("state.capture.unnote(crate::audio::health::NO_SOUND_NOTE)"), "taken out once the sound is heard");
     }
 
     #[test]

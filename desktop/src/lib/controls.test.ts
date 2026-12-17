@@ -166,6 +166,10 @@ describe("missingShort", () => {
     expect(missingShort([notRecorded])).toBe("The other side isn't being recorded");
     expect(otherSideNotRecorded([notRecorded])).toEqual(notRecorded);
     expect(otherSideNotRecorded([{ kind: "system_audio", sentence: "System audio is off for EchoLedger." }])).toBeNull();
+    // Only silence for the call's first 10 s while it plays sound: the computer's sound isn't heard.
+    const noSound = { kind: "system_audio" as const, sentence: "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.", otherSide: "no_sound" as const };
+    expect(missingShort([noSound])).toBe("Can't hear your computer's sound");
+    expect(otherSideNotRecorded([noSound])).toEqual(noSound);
     expect(missingShort([{ kind: "microphone", sentence: "" }])).toMatch(/recording the other side/);
     expect(missingShort([{ kind: "microphone", sentence: "" }, { kind: "system_audio", sentence: "" }])).toMatch(/Nothing is being recorded/);
     expect(missingShort([{ kind: "screen", sentence: "" }])).toBeNull();

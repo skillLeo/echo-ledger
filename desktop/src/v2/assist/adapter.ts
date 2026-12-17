@@ -26,7 +26,7 @@
 //   assist_shown { suggestionId, renderMs }               → void            the first text of a suggestion was drawn
 //   A start refused because another session runs comes as an `assist:message` of type `session_active`, or as
 //   assist_start's rejection carrying the same fields with `code: "session_active"`.
-import { api, errorMessage } from "../../lib/ipc";
+import { api, errorMessage, type ResizeEdge } from "../../lib/ipc";
 import { listen } from "@tauri-apps/api/event";
 import { wordsIn, type Lang } from "../../i18n";
 
@@ -151,7 +151,12 @@ export const assist = {
   /** When a suggestion's first text appeared, from its suggestion_start (1.9.0-n's "shown" report). */
   shown: (suggestionId: string, renderMs: number) => api.assistShown(suggestionId, renderMs),
   hideCard: () => api.assistCardHide(),
-  dragCard: () => api.assistCardDrag(),
+  /** A press on the card's bar: the core's drag while it is held; dropped, the card stays there and that place is kept. */
+  dragCard: () => api.overlayDrag(),
+  /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
+  resizeCard: (edge: ResizeEdge) => api.overlayResize(edge),
+  /** More › Reset position: the card back in its own place and size. */
+  resetPlace: () => api.resetOverlayPlace(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,
   listen: (cb: (m: AssistMessage) => void) => listen<AssistMessage>("assist:message", (e) => cb(e.payload)),
 };

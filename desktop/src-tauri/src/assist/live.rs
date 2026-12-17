@@ -449,7 +449,7 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
             *state.assist.pending() = Some(attempt);
             let this_device = state.settings().device_id.clone();
             let message = active_message(&active, this_device.as_deref());
-            crate::lifecycle::show(app, WINDOW, "assist");
+            show_window(app);
             emit(app, &message);
             return Err(AppError::msg(message["text"].as_str().unwrap_or_default()));
         }
@@ -501,7 +501,7 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
             on_event(app, &started.session_id, meeting_type.as_deref(), event);
         }
     }
-    crate::lifecycle::show(app, WINDOW, "assist");
+    show_window(app);
     spawn_upkeep(app, started.session_id.clone());
     Ok(started)
 }
@@ -845,7 +845,7 @@ pub fn snapshot(app: &AppHandle) -> Option<Snapshot> {
 /// The pill's More › Show Live Assist card (PILL-06): the card of the session that runs comes back on the screen.
 pub fn show_card(app: &AppHandle) {
     if app.state::<crate::AppState>().assist.session_id().is_some() {
-        crate::lifecycle::show(app, WINDOW, "assist");
+        show_window(app);
     }
 }
 
@@ -856,6 +856,9 @@ pub fn card_offered(running: bool, shown: bool) -> bool {
 
 /// The card hides; the session goes on.
 pub fn hide_card(app: &AppHandle) {
+    // Off the screen now (its page draws nothing and its clicks go through); the window itself goes after the grace.
+    crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);
+    crate::overlay::make_click_through(app, WINDOW);
     crate::lifecycle::hide(app, WINDOW, "assist");
     // Closing the card while it asked about another session is "Keep running".
     if app.state::<crate::AppState>().assist.pending().is_some() {
@@ -1009,7 +1012,7 @@ pub fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo)
                 Arming::Wait => tokio::time::sleep(Duration::from_secs(2)).await,
                 Arming::Offer(_) => {
                     if let Some(offer) = offer {
-                        crate::lifecycle::show(&app, WINDOW, "assist");
+                        show_window(&app);
                         emit(&app, &offer);
                     }
                     return;
@@ -1021,99 +1024,15 @@ pub fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo)
 
 // ---- the card window ---------------------------------------------------------------------------------------------
 
-static MOVES: AtomicU64 = AtomicU64::new(0);
-
-/// Whether the card's next rest ends a drag the person started on its bar ([`CardDrag`]).
-static DRAG: std::sync::Mutex<CardDrag> = std::sync::Mutex::new(CardDrag { pressed: false, moved: false });
-
-/// Whose the card's moves are (PILL-06). Only a drag the page started on the card's bar (`assist_card_drag`) is the
-/// person's and is saved; every other move is the system's and is not: a display that went away, a rescale, the pill's
-/// stack, a first placement after a slow start.
-#[derive(Debug, Default)]
-pub struct CardDrag {
-    pressed: bool,
-    /// The card moved since the press: a click on the bar moves nothing, and is not a drag.
-    moved: bool,
+/// The card comes on: built when needed, and its page told to draw it again (a card hidden with its
+/// × stays built for a while, drawing nothing).
+fn show_window(app: &AppHandle) {
+    crate::lifecycle::show(app, WINDOW, "assist");
+    crate::lifecycle::emit(app, WINDOW, VISIBILITY, true);
 }
 
-/// What to do once the card has not moved for a moment ([`CardDrag::rested`]).
-#[derive(Debug, PartialEq, Eq)]
-pub enum Rest {
-    /// Not the person's move: nothing is saved.
-    Skip,
-    /// The person still holds the button (a drag not begun yet, or paused): wait for the next rest.
-    Wait,
-    /// The person's drag ended here: save the place.
-    Save,
-}
-
-impl CardDrag {
-    /// The pointer went down on the card's bar: the native drag starts from there.
-    pub fn press(&mut self) {
-        (self.pressed, self.moved) = (true, false);
-    }
-
-    /// The card's window moved (the system says so).
-    pub fn moved(&mut self) {
-        self.moved |= self.pressed;
-    }
-
-    /// The card came to rest, with the primary button `held` or not: saved once per drag the page started that moved
-    /// it. A press let go with no move (a click on the bar) saves nothing.
-    pub fn rested(&mut self, held: bool) -> Rest {
-        match (self.pressed, held) {
-            (false, _) => Rest::Skip,
-            (true, true) => Rest::Wait,
-            (true, false) => {
-                let moved = std::mem::take(&mut self.moved);
-                self.pressed = false;
-                if moved { Rest::Save } else { Rest::Skip }
-            }
-        }
-    }
-}
-
-/// The page's pointer-down on the card's bar (`assist_card_drag`): the moves that follow are the person's, and the place
-/// they end at is saved once the card rests.
-pub fn card_drag(app: &AppHandle) {
-    DRAG.lock().unwrap_or_else(|p| p.into_inner()).press();
-    rest_later(app);
-}
-
-/// The card's window moved (`WindowEvent::Moved`).
-pub fn card_moved(app: &AppHandle) {
-    DRAG.lock().unwrap_or_else(|p| p.into_inner()).moved();
-    rest_later(app);
-}
-
-/// Once the card rests (half a second, the button let go), a drag the person started that moved it is saved for the next
-/// session (relative to the pill while the pill is on the screen); other moves are not.
-fn rest_later(app: &AppHandle) {
-    let generation = MOVES.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            if MOVES.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            let rest = DRAG.lock().unwrap_or_else(|p| p.into_inner()).rested(crate::overlay::pointer::button_held());
-            match rest {
-                Rest::Skip => return,
-                Rest::Wait => continue,
-                Rest::Save => break,
-            }
-        }
-        let Some(window) = app.get_webview_window(WINDOW) else { return };
-        if crate::overlay::remember_beside_pill(&app, WINDOW) {
-            return;
-        }
-        let Some(position) = crate::overlay::pill_position(&window) else { return };
-        if let Ok(settings) = app.state::<crate::AppState>().update_settings(|s| s.assist_card_position = Some(position)) {
-            let _ = app.emit("settings:changed", &settings);
-        }
-    });
-}
+/// What the card's page hears when it is shown or hidden (`AssistApp`).
+pub const VISIBILITY: &str = "assist:visibility";
 
 #[cfg(test)]
 mod tests {
@@ -1131,40 +1050,27 @@ mod tests {
         let live = include_str!("live.rs");
         let show = &live[live.find("pub fn show_card(").unwrap()..];
         let show = &show[..show.find("\n}\n").unwrap()];
-        assert!(show.contains("assist.session_id().is_some()") && show.contains("crate::lifecycle::show(app, WINDOW, \"assist\");"), "only a running session's card: {show}");
+        assert!(show.contains("assist.session_id().is_some()") && show.contains("show_window(app);"), "only a running session's card: {show}");
         assert!(include_str!("../lib.rs").contains("commands::assist_card_show,"), "registered");
     }
 
     #[test]
-    fn only_a_drag_the_page_started_on_the_card_s_bar_is_saved_and_once() {
-        // PILL-06: a display gone, a rescale, the stack or a slow first placement move the card too; none is saved.
-        let mut drag = CardDrag::default();
-        drag.moved();
-        assert_eq!(drag.rested(false), Rest::Skip, "a move nobody started");
-        drag.moved();
-        assert_eq!(drag.rested(true), Rest::Skip, "the button held elsewhere");
-        drag.press();
-        assert_eq!(drag.rested(true), Rest::Wait, "pressed, not moved yet: wait");
-        drag.moved();
-        assert_eq!(drag.rested(true), Rest::Wait, "dragged, paused with the button down: wait");
-        drag.moved();
-        assert_eq!(drag.rested(false), Rest::Save, "let go: the place is saved");
-        drag.moved();
-        assert_eq!(drag.rested(false), Rest::Skip, "a later move of the system's is not");
-        // A click on the bar: pressed and let go with no move. The stacked spot is not taken for the person's.
-        drag.press();
-        assert_eq!(drag.rested(true), Rest::Wait);
-        assert_eq!(drag.rested(false), Rest::Skip, "a click is not a drag");
-        drag.moved();
-        assert_eq!(drag.rested(false), Rest::Skip, "nor is the system's next move after it");
-        // A system move before the press does not count for the press that follows.
-        drag.moved();
-        drag.press();
-        assert_eq!(drag.rested(false), Rest::Skip);
-        // The page tells the core: pointer-down on the bar itself (the drag region), as the captions' grip does.
-        let card = include_str!("../../../src/v2/assist/AssistCard.tsx");
-        assert!(card.contains("onPointerDown={(e) => dragStart(e, actions)}"), "the bar tells the core");
-        assert!(include_str!("../lib.rs").contains("commands::assist_card_drag,"), "registered");
+    fn the_card_s_close_button_takes_it_off_the_screen_at_once_and_showing_it_brings_it_back() {
+        // Its × only let the window go after the lifecycle's grace: the card stayed drawn, and took clicks, for 30 s.
+        let live = include_str!("live.rs");
+        let body = |at: &str| {
+            let from = &live[live.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        let hide = body("pub fn hide_card(");
+        assert!(hide.contains("crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);"), "{hide}");
+        assert!(hide.contains("crate::overlay::make_click_through(app, WINDOW);"), "its clicks go through at once: {hide}");
+        assert!(body("fn show_window(").contains("crate::lifecycle::emit(app, WINDOW, VISIBILITY, true);"));
+        // Every way the card comes on tells the page: a card hidden with its × draws again for the next session or offer.
+        assert_eq!(live.matches(concat!("crate::lifecycle::", "show(")).count(), 1, "only in show_window");
+        assert!(live.matches("show_window(").count() >= 5);
+        let page = include_str!("../../../src/v2/assist/AssistApp.tsx");
+        assert!(page.contains("listen<boolean>(\"assist:visibility\""), "the page hears it");
     }
 
     fn frame(message: ClientMessage) -> serde_json::Value {

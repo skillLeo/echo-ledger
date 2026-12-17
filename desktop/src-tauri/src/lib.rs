@@ -188,6 +188,9 @@ pub struct AppState {
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
     pub system_watch: Mutex<audio::health::SystemWatch>,
+    /// Whether the call's app runs its sound output, for the system-side check's "Can't hear your computer's sound": read
+    /// by the detection loop from the trees it reads anyway (only while the check needs it), never on the ticker.
+    pub system_playing: std::sync::atomic::AtomicBool,
     /// What went wrong with the last recording's capture, for Copy diagnostics.
     pub last_capture_notes: Mutex<Vec<String>>,
     /// The devices of the running recording: a channel without one, or news of a change (Phase 1B).
@@ -283,6 +286,7 @@ impl AppState {
             recording_missing: Mutex::new(Vec::new()),
             permission_memory: Mutex::new(permission_memory),
             system_watch: Mutex::new(audio::health::SystemWatch::default()),
+            system_playing: std::sync::atomic::AtomicBool::new(false),
             last_capture_notes: Mutex::new(Vec::new()),
             device_status: Mutex::new(audio::devices::DeviceStatus::default()),
             mac_check: Mutex::new(None),
@@ -775,7 +779,9 @@ pub fn run() {
             commands::shortcut_defaults,
             commands::subscribe_captions,
             commands::overlay_set_hit_regions,
-            commands::overlay_snap,
+            commands::overlay_drag,
+            commands::overlay_resize,
+            commands::overlay_reset_place,
             commands::toggle_captions,
             commands::start_recording,
             commands::stop_recording,
@@ -812,7 +818,6 @@ pub fn run() {
             commands::assist_shown,
             commands::assist_card_hide,
             commands::assist_card_show,
-            commands::assist_card_drag,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,
@@ -1087,8 +1092,6 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         #[cfg(not(windows))]
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
-        // The Live Assist card moved: a drag the person started on its bar is kept for the next session.
-        WindowEvent::Moved(_) if window.label() == assist::live::WINDOW => assist::live::card_moved(window.app_handle()),
         // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         WindowEvent::Destroyed => {

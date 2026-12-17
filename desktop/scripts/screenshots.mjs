@@ -648,6 +648,28 @@ const SCREENS = [
   ["controls-translate-box", "controls-translate-box", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 480, height: 120 }],
   ["controls-translate-subtitles", "controls-translate-subtitles", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 720, height: 90 }],
   ["controls-check-card", "controls-check-card", async (page) => { await page.waitForSelector("[data-testid=check-card]"); }, { width: 640, height: 360 }],
+  // The Live Assist card's window at its first size: the card fills it (resized from its edges), and minimised to its bar.
+  ["controls-assist-card", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.hover(".el-assist__body");
+    return { keepPointer: true };
+  }, { width: 560, height: 360 }],
+  ["controls-assist-minimised", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.getByRole("button", { name: "Minimize the card" }).click();
+    await page.waitForSelector(".el-assist--minimised");
+  }, { width: 560, height: 360 }],
+  ["controls-assist-menu", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.waitForSelector(".el-assist__menu");
+  }, { width: 560, height: 360 }],
+  // The captions' More menu: Reset position, in the lines' place.
+  ["controls-captions-menu", "controls", async (page) => {
+    await page.waitForSelector(".overlay-card .caption-line");
+    await page.locator(".overlay-card").getByRole("button", { name: "More" }).click();
+    await page.waitForSelector(".overlay-menu");
+  }],
   ["settings-mac-check", "settings-mac-check", async (page) => {
     await settingsReady(page);
     await nav(page, "Help");
