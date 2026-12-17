@@ -8,6 +8,7 @@ use App\Models\AppRelease;
 use App\Models\Plan;
 use App\Services\Accounts\SignUp;
 use App\Services\Entitlements\Entitlements;
+use App\Support\Company;
 use App\Support\SitePricing;
 use App\Support\WebsiteV2;
 use Illuminate\Contracts\View\View;
@@ -73,6 +74,50 @@ final class SiteController
     public function about(): View
     {
         return view('site.about');
+    }
+
+    /** `/security` (since v2.1, PR-H05): how recordings are protected and how to report a security problem. */
+    public function security(): View
+    {
+        return view('site.security');
+    }
+
+    /**
+     * `/sitemap.xml` (since v2.1, QA-H06): the site's public pages, for search engines; Pricing while it is public.
+     */
+    public function sitemap(Request $request): Response
+    {
+        $routes = ['site.home', ...(SitePricing::on($request) ? ['site.pricing'] : []), 'downloads', 'site.about', 'site.security',
+            'site.contact', 'site.refund', 'legal.terms', 'legal.privacy'];
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'."\n";
+        foreach ($routes as $route) {
+            $xml .= '  <url><loc>'.e(route($route)).'</loc></url>'."\n";
+        }
+
+        return response($xml.'</urlset>'."\n", 200, ['Content-Type' => 'application/xml; charset=UTF-8']);
+    }
+
+    /** `/robots.txt` (since v2.1, QA-H06): every crawler welcome on the public pages, and where the sitemap is. */
+    public function robots(): Response
+    {
+        return response("User-agent: *\nDisallow:\n\nSitemap: ".route('site.sitemap')."\n", 200, ['Content-Type' => 'text/plain; charset=UTF-8']);
+    }
+
+    /**
+     * `/.well-known/security.txt` (since v2.1, RFC 9116): where to report a security problem. It expires within the
+     * year the RFC allows and is written fresh on each request, so it never goes stale.
+     */
+    public function securityTxt(): Response
+    {
+        $lines = [
+            'Contact: mailto:'.Company::supportEmail(),
+            'Expires: '.now()->utc()->addMonths(6)->startOfDay()->format('Y-m-d\TH:i:s\Z'),
+            'Preferred-Languages: en, ur',
+            'Canonical: '.route('site.security-txt'),
+            'Policy: '.route('site.security'),
+        ];
+
+        return response(implode("\n", $lines)."\n", 200, ['Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     /** `/sign-up` (since v1.6): the console's sign-up page while sign-up is open, else its sign-in page. */

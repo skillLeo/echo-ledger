@@ -12,7 +12,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-16')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-17')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 
@@ -45,7 +45,11 @@
             <li><strong>Usage:</strong> how many minutes each engine transcribed and what it cost, per workspace.</li>
             <li><strong>Payment receipts:</strong> the receipts you send with an upgrade request are encrypted, seen only by our payments team, and deleted 90 days after we decide on the request. For a refund we keep the payment's reference and amount, and the account the money went back to.</li>
             <li><strong>Live Assist:</strong> the text of the call while Live Assist runs, the preparation notes and files you give it, and the suggestions it made, kept with the session in your account until you delete them.</li>
+            <li><strong>Device checks:</strong> when your app sends its device check, or you attach it to a message to support: the app's version, the phone or computer's make, model and system version, and which recording and permission checks pass. No recordings and no words.</li>
         </ul>
+
+        <h2>Calls on the Android app from our website</h2>
+        <p>The Android app you download from our website (not the Google Play version) can record phone calls. To label each call, and only with the permissions you allow, it reads from your phone: the call log (who a call was with, their number, and how long the call lasted), the name a contact has in your contacts, and the caller's name shown in a call app's notification. For the calls you asked it to record, it can also bring in the recording your phone's own call app made of them. These details are kept with the call's recording in your account, are never used for anything else, and go when you delete the recording. The Google Play version asks for none of these permissions.</p>
 
         <h2>Transcription and translation</h2>
         <p>A transcript is made by sending the recording's audio to a speech-recognition engine; the readable versions in Roman Urdu, Urdu and English, the notes and the summaries are made by sending the transcript's text to a language engine. Live Translate for games and videos sends the sound your phone plays directly from your phone to the translation engine, with a key that works for a few minutes. These engines are the only ones that receive your recordings, and only for the task you asked for.</p>
