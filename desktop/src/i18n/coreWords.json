@@ -124,5 +124,8 @@
   ":count recording has waited a day on this computer. Free up space to upload it.|:count recordings have waited a day on this computer. Free up space to upload them.",
   "Storage still full: :count recording waited more than :days days. Free up space to upload it.|Storage still full: :count recordings waited more than :days days. Free up space to upload them.",
   "Storage still full: :count recording waited more than a day. Free up space to upload it.|Storage still full: :count recordings waited more than a day. Free up space to upload them.",
-  "Not recorded: your storage is full. Free up space to record calls again."
+  "Not recorded: your storage is full. Free up space to record calls again.",
+  "No sound is coming in. Check the microphone.",
+  "No sound is coming in from this computer.",
+  "No sound coming in"
 ]
