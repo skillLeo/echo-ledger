@@ -1162,7 +1162,9 @@ it (a viewer too).
 - `rating`: `up`, `down` or `null`. `reason`: `wrong`, `harmful`, `offensive`, `other` or `null`. At least one of the
   two; a report usually sends both (`down` and the reason).
 - `note` (optional): what the person wrote, at most 500 characters. `answer_excerpt` (optional): the answer's text, at
-  most 2000 characters; cut longer answers on the device. Both are trimmed and stored encrypted.
+  most 2000 characters; cut longer answers on the device. Both are trimmed and stored encrypted. The answer's text is
+  kept only with `rating: "down"` or a `reason` (the Privacy Policy says so); with a thumbs up alone it is dropped, so
+  don't send it then.
 - `201` with the row's id (a ULID string; one row per call, nothing is merged). `422 validation_failed` for anything
   else; `429` past 30 a minute for one person (all their devices). Drop the report on `404` (a server before this one),
   `422` and `429`; retry on network errors and `5xx`.
