@@ -182,6 +182,7 @@ describe('the recordings, off the server', function () {
         $source->put('files/2026/12/a.elr', 'sealed-audio');
         $source->put('client-files/7/f.elr', 'sealed-file');
         $source->put('payment-proofs/2026/12/p.elr', 'sealed-receipt');
+        $source->put('avatars/9/3-128.elr', 'sealed-picture');
         // Plaintext on its way in, or anything the app may write there one day: never off the server.
         $source->put('request-parts/01J/0.part', 'plaintext-audio-from-a-request-link');
         $source->put('parts/01K/0.part', 'plaintext-part');
@@ -193,7 +194,28 @@ describe('the recordings, off the server', function () {
 
         expect(Storage::disk('backup-target')->allFiles('recordings'))->toEqualCanonicalizing([
             'recordings/files/2026/12/a.elr', 'recordings/client-files/7/f.elr', 'recordings/payment-proofs/2026/12/p.elr',
+            'recordings/avatars/9/3-128.elr',
         ]);
+    });
+
+    it('keeps erased files aside under the target\'s own folder, with BACKUP_PREFIX and a local copy of the recordings', function () {
+        backupOffsite();
+        config(['echoledger.backup.prefix' => 'server-a', 'echoledger.backup.local_recordings' => true]);
+        $source = Storage::disk('recordings');
+        $source->put('files/2026/12/a.elr', 'sealed-a');
+        $source->put('files/2026/12/b.elr', 'sealed-b');
+        $this->artisan('echoledger:backup')->assertSuccessful();
+
+        $source->delete('files/2026/12/b.elr');
+        $this->artisan('echoledger:backup')->assertSuccessful();
+
+        $day = now()->utc()->format('Ymd');
+        expect(Storage::disk('backup-target')->exists("server-a/removed/{$day}/recordings/files/2026/12/b.elr"))->toBeTrue()
+            ->and(Storage::disk('backup-target')->exists('server-a/recordings/files/2026/12/a.elr'))->toBeTrue();
+        $local = config('echoledger.backup.local_path');
+        expect(is_file("{$local}/removed/{$day}/recordings/files/2026/12/b.elr"))->toBeTrue()
+            ->and(is_file("{$local}/recordings/files/2026/12/a.elr"))->toBeTrue()
+            ->and(glob("{$local}/*dings*") ?: [])->toBe(["{$local}/recordings"]);
     });
 
     it('never empties the copy when the recordings look gone all at once', function () {

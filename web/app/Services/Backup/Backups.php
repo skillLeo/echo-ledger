@@ -33,10 +33,10 @@ final class Backups
 {
     /**
      * Only these folders are copied, and in them only sealed files (.elr, RecordingCipher): recordings, screens,
-     * project files and payment receipts. Anything else on the disk (upload parts of the apps and of request links,
+     * project files, payment receipts and profile pictures. Anything else on the disk (upload parts of the apps and of request links,
      * plaintext until the whole file is in; account exports; temp files; a folder a later version adds) stays here.
      */
-    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/'];
+    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/'];
 
     /** A run removes no more than this share of the copy (and at least this many files) at once: a listing that came back short never empties the backup. */
     private const MAX_REMOVE_SHARE = 0.2;
@@ -76,10 +76,10 @@ final class Backups
 
         $this->database($report, $offsite);
         if ($recordings && $offsite !== null) {
-            $this->files($report, $offsite, self::prefix().'recordings/');
+            $this->files($report, $offsite, self::prefix());
         }
         if ($recordings && (bool) config('echoledger.backup.local_recordings', false) && (int) config('echoledger.backup.local_keep', 7) > 0) {
-            $this->files($report, $this->local(), 'recordings/');
+            $this->files($report, $this->local(), '');
         }
         if (! $report['offsite']) {
             $report['notes'][] = 'No off-site target is set: the database copy stays on this server only.';
@@ -163,13 +163,15 @@ final class Backups
     }
 
     /**
-     * Copies every stored file that the target lacks or holds at another size, then removes from the target what is no
-     * longer stored here.
+     * Copies every stored file that the target lacks or holds at another size into [$base]recordings/, then moves what
+     * is no longer stored here to [$base]removed/<date>/recordings/. [$base] is the target's own folder: BACKUP_PREFIX
+     * in the bucket, none on this server's backup path.
      *
      * @param  array<string, mixed>  $report
      */
-    private function files(array &$report, Filesystem $target, string $prefix): void
+    private function files(array &$report, Filesystem $target, string $base): void
     {
+        $prefix = $base.'recordings/';
         $source = app(RecordingFiles::class)->disk();
         try {
             $have = [];
@@ -216,22 +218,22 @@ final class Backups
             }
             // Not deleted at once: kept under removed/<date>/ for the backup days, so a file erased here by mistake
             // (a bad command, a fault) can still be brought back, on storage with or without versions.
-            $removed = self::prefix().'removed/'.now()->utc()->format('Ymd').'/'.substr($prefix, strlen(self::prefix()));
+            $removed = $base.'removed/'.now()->utc()->format('Ymd').'/recordings/';
             foreach ($gone as $path) {
                 $target->move($prefix.$path, $removed.$path);
                 $report['removed']++;
             }
-            $this->pruneRemoved($target);
+            $this->pruneRemoved($target, $base);
         } catch (Throwable $e) {
             $report['errors'][] = 'Copying the stored files failed: '.self::short($e);
         }
     }
 
     /** Lets go of the files kept under removed/<date>/ once their date is older than the backup days. */
-    private function pruneRemoved(Filesystem $target): void
+    private function pruneRemoved(Filesystem $target, string $base): void
     {
         $cutoff = now()->utc()->subDays(max(1, (int) config('echoledger.backup.keep_days', 30)))->format('Ymd');
-        foreach ($target->directories(self::prefix().'removed') as $folder) {
+        foreach ($target->directories($base.'removed') as $folder) {
             if (preg_match('/^\d{8}$/', basename($folder)) === 1 && basename($folder) < $cutoff) {
                 $target->deleteDirectory($folder);
             }

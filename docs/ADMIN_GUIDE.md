@@ -755,9 +755,10 @@ plain words, so running it again is safe (`--dry-run` only counts them).
   fail with 400 (see `web/DEPLOY.md`).
 - **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. It also
   removes every passkey of the account and unlinks Google (staff too), and emails the account holder, naming them.
-- Adding a passkey, linking Google or unlinking it in the console asks for the password first (a two-step code when two-step is
-  on; a code by email for an account with neither), as the apps do. A confirmation counts 10 minutes for adding
-  a passkey or linking Google, and the account holder gets an email about each change. Changing the password
+- Adding a passkey, linking Google or unlinking it, turning on two-step sign-in and choosing a first password in the
+  console ask for the password first (a two-step code when two-step is
+  on; a code by email for an account with neither), as the apps do. A confirmation counts 10 minutes, in that browser
+  and for that account only, and the account holder gets an email about each passkey or Google change. Changing the password
   on the profile ends other browsers and leaves devices signed in. A new email address counts once the link sent to it is
   opened; a Google account links only to a confirmed address.
 - An account in its 7-day deletion grace serves no share or request link until it cancels.

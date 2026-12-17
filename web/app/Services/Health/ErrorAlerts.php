@@ -224,7 +224,7 @@ final class ErrorAlerts
 
     /**
      * The message with what could be a person's data taken out: a database error loses its SQL (with the values in it),
-     * then email addresses, links, long numbers and long quoted text go, and it is cut short.
+     * then email addresses, links, long numbers and every quoted text go, and it is cut short.
      */
     public static function clean(string $message): string
     {
@@ -232,7 +232,10 @@ final class ErrorAlerts
         $message = (string) preg_replace('/[^\s@,;:<>()"\']+@[^\s@,;:<>()"\']+\.[a-z]{2,}/i', '[email]', $message);
         $message = (string) preg_replace('#https?://\S+#i', '[link]', $message);
         $message = (string) preg_replace('/\d{5,}/', '[number]', $message);
-        $message = (string) preg_replace('/(["\'])[^"\']{40,}\1/u', '$1…$1', $message);
+        // Every quoted string, however short: a client or a project is often named in quotes ('Ali Khan'). A quote
+        // inside a word (can't) opens nothing.
+        $message = (string) preg_replace('/(?<![\p{L}\p{N}])(["\'])(?:(?!\1).)*\1(?![\p{L}\p{N}])/u', '$1…$1', $message);
+        $message = (string) preg_replace('/“[^”]*”/u', '“…”', $message);
         $message = trim((string) preg_replace('/\s+/u', ' ', $message));
 
         return $message === '' ? '(no message)' : Str::limit($message, self::MESSAGE_CHARS);

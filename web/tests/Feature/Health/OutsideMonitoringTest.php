@@ -144,6 +144,11 @@ describe('error alerts', function () {
         });
     });
 
+    it('takes every quoted name out of the message, however short, and keeps words like can\'t', function () {
+        expect(ErrorAlerts::clean("Couldn't save the project 'Ali Khan' for \"Sara\" or “Bilal”"))
+            ->toBe("Couldn't save the project '…' for \"…\" or “…”");
+    });
+
     it('sends Discord and Slack their own shapes, and JSON to any other address', function () {
         Http::fake();
         foreach (['https://discord.com/api/webhooks/1/x', 'https://hooks.slack.com/services/T/B/x', 'https://alerts.example/hook'] as $url) {
