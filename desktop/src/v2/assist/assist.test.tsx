@@ -8,7 +8,7 @@ import type { AssistMessage } from "./adapter";
 import { FIXTURE_SESSION, fixtureStream } from "./fixture";
 import { EMPTY_CARD, cardReducer, errorText, errorWords, isSessionActive, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState } from "./card";
 import { AssistCard, CONSENT_LINE, INTERVIEW_NOTE } from "./AssistCard";
-import AssistApp from "./AssistApp";
+import AssistApp, { reduce } from "./AssistApp";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -461,6 +461,8 @@ describe("contract 1.9.0-n on the card", () => {
     const fromCore = play([{ type: "session_active", session_id: "as-0", practice: true, text: "Your practice session is still running.", action: "End practice and start" }]);
     expect(fromCore.sessionActive).toEqual({ session_id: "as-0", practice: true, text: "Your practice session is still running.", action: "End practice and start" });
     expect(sessionActiveWords(fromCore.sessionActive!)).toEqual({ text: "Your practice session is still running.", action: "End practice and start" });
+    // The core's words are English: an Urdu window says the app's own (the catalogue gives them their Urdu).
+    expect(sessionActiveWords(fromCore.sessionActive!, "ur")).toEqual({ text: "A practice session is running.", action: "End it and start this one" });
     expect(isSessionActive({ code: "session_active", message: "x" })).toBe(true);
     expect(isSessionActive("Another session: session_active")).toBe(true);
     expect(isSessionActive({ code: "budget_exhausted" })).toBe(false);
@@ -516,6 +518,52 @@ describe("the offer and session_active in the assist window", () => {
     await act(flushAsync);
     expect(callsOf("assist_start")).toEqual([{ prepId: "pr1", mode: null, practice: false, clientRef: "rec-7" }]);
     expect(callsOf("assist_start_replacing")).toEqual([{ sessionId: "as-0", prepId: "pr1", mode: null, practice: false, clientRef: "rec-7" }]);
+  });
+});
+
+describe("session_active for a start made elsewhere (the pill, the Live page)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+  });
+
+  it("the core's refusal says what to start again: the card offers it and starts that one", async () => {
+    // A Practice left running refused the pill's Assist now: the card said nothing it could act on.
+    respond("assist_start_replacing", { session_id: "as-2", auto_saved: false, mode: "fast", allowed_modes: ["fast"], seconds_left: 3600, practice: false });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", { type: "session_active", session_id: "as-0", practice: true, text: "A Live Assist practice is already running for you on this computer.", action: "End it and start this one",
+      again: { prep_id: null, client_ref: "rec-9", mode: "fast", practice: false } }));
+    expect(screen.getByRole("alert")).toHaveTextContent("A Live Assist practice is already running for you on this computer.");
+    fireEvent.click(screen.getByRole("button", { name: "End it and start this one" }));
+    await act(flushAsync);
+    expect(callsOf("assist_start_replacing")).toEqual([{ sessionId: "as-0", prepId: null, mode: "fast", practice: false, clientRef: "rec-9" }]);
+  });
+});
+
+describe("what the card starts again, and its × on a practice", () => {
+  const refused = (prep: string): AssistMessage => ({ type: "session_active", session_id: "as-0", practice: true, text: "x", action: "y",
+    again: { prep_id: prep, client_ref: null, mode: "fast", practice: false } });
+
+  it("the latest refused start is the one started again; a failure forgets it", () => {
+    const first = reduce(EMPTY_CARD, { type: "starting", prepId: "old", clientRef: null });
+    expect(reduce(first, refused("new")).pendingStart).toEqual({ prepId: "new", clientRef: null, mode: "fast", practice: false });
+    const kept = reduce(first, { type: "session_active", session_id: "as-0", practice: true, text: "x", action: "y" });
+    expect(kept.pendingStart?.prepId).toBe("old", "no again: the card's own start");
+    expect(reduce(first, { type: "local_error", text: "Offline" }).pendingStart).toBeNull();
+  });
+
+  it("closing a practice's card ends it, and says so; a call's card only hides", () => {
+    const a = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
+    const { unmount } = render(<AssistCard state={play([{ ...READY, practice: true }])} hint="full" muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "End practice" }));
+    expect(a.onHide).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<AssistCard state={play([READY])} hint="full" muted={false} actions={a} />);
+    expect(screen.getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "End practice" })).toBeNull();
   });
 });
 
