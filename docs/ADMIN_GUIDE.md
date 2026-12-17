@@ -454,6 +454,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 
 - `php artisan echoledger:erase-accounts` hourly: erases accounts whose 7 days are over.
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
+- `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
+  90 days after they arrived (see "Reported answers").
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
 - `php artisan recordings:retention` daily at 03:00 Pakistan time: recordings past their **Keep recordings for** go to
@@ -601,6 +603,24 @@ and the app shows them the fix.
 - **What to do with it:** many of one reason on one device: help that person with the fix their app shows (turn the
   permission back on, start the capture helper again). One reason growing on many devices after an app update usually
   means a fault in that version: give the developers the system and the app version.
+
+## 9c2. Reported answers
+
+**Admin panel → Diagnostics → Reported answers** (staff with the device-reports permission) lists the AI answers people
+reported with **Report this answer** in Ask, Live Assist or a practice interview, on the phone, the computer or the web
+console. Google Play requires apps that make AI content to offer this.
+
+- **Each row:** when it was reported, the person, where (Ask, Live Assist or Practice, and which app), the reason
+  (*Wrong*, *Harmful*, *Offensive* or *Other*), the start of the answer they sent with their note under it, and whether
+  it was reviewed and by whom. Newest first. The menu badge counts the reports not reviewed yet.
+- **Read** opens one report in full. **Mark reviewed** records you as the reviewer (**Not reviewed** undoes it).
+- **Filters:** the reason, and Not reviewed or Reviewed.
+- The heading counts the thumbs up and down of the last 30 days. A thumbs up or down alone is not listed.
+- **What it never shows:** the recording or the conversation around the answer, only what the person chose to send.
+- **How long it is kept:** each report and rating is deleted 90 days after it arrived (`model:prune` for this model, daily
+  at 04:15), and at once with its person. People find them in **Export my data** (`answer-feedback.json`).
+- **What to do with it:** a *Harmful* or *Offensive* report first. Read the answer, and if a prompt or a setting caused
+  it, tell the developers with the date and where it was; nothing here is used to train a model.
 
 ## 9d. Why a transcript failed (since v1.8.1)
 
