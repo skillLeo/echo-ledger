@@ -112,6 +112,8 @@ export default function DictationApp() {
   const [ended, setEnded] = useState(false);
   /** The permission that kept this dictation from starting: the capsule then stays until it is closed. */
   const [refused, setRefused] = useState<PermissionKind | null>(null);
+  /** The pointer is over the capsule (the core's look, or the menu's own events): its right-click menu waits. */
+  const [menuHeld, setMenuHeld] = useState(false);
   const concealed = useConcealed();
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
 
@@ -139,6 +141,8 @@ export default function DictationApp() {
         }
       }),
       listenTo("dictation:level", (l) => setLevel(typeof l === "number" ? l : 0)),
+      // The core's look at the pointer over the capsule (a Mac's window never hears the mouse): its menu waits under it.
+      listen<boolean>("dictation:pointer", (e) => setMenuHeld(e.payload === true)),
       listenTo("dictation:state", (s) => {
         if (!s) return;
         setHolding(s.mode === "push_to_talk");
@@ -207,9 +211,7 @@ export default function DictationApp() {
   }, [visible]);
   useEffect(() => setMenuOpen(false), [finals.length]);
   // The pointer over the menu holds it; leaving gives it MENU_MS again.
-  const [menuHeld, setMenuHeld] = useState(false);
   useEffect(() => {
-    if (!menuOpen) setMenuHeld(false);
     if (!menuOpen || menuHeld) return;
     const timer = window.setTimeout(() => setMenuOpen(false), MENU_MS);
     return () => window.clearTimeout(timer);

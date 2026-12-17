@@ -1067,6 +1067,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut cursor_scale = 1.0;
         // Whether the pointer was over the pill, the button held and Esc held, at the last round.
         let (mut pill_inside, mut pill_held, mut pill_escape) = (false, false, false);
+        let mut dictation_inside = false;
         // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
         let mut pill_kept: Option<Vec<RectPx>> = None;
         // Whether Esc was held over each of the other floating windows at the last round.
@@ -1139,6 +1140,15 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                         let _ = app.emit_to(label, "window:escape", ());
                     }
                     escape_over.insert(label, escape);
+                }
+                // The capsule's page hears when the pointer comes onto the capsule and leaves it (its right-click menu
+                // waits under the pointer): a Mac's floating window never hears the mouse itself.
+                if label == DICTATION {
+                    let inside = regions.contains_key(DICTATION) && !want_ignore;
+                    if dictation_inside != inside {
+                        let _ = app.emit_to(DICTATION, "dictation:pointer", inside);
+                    }
+                    dictation_inside = inside;
                 }
                 // The pill's page sees the pointer only while its window takes it: it hears here when the pointer comes
                 // onto the pill and leaves it, and when a press begins anywhere else (it never takes focus).
@@ -1754,6 +1764,9 @@ mod tests {
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
         let poll = &poll[..poll.find("\n}\n").unwrap()];
         assert!(poll.contains("pointer_news(") && poll.contains("\"pill:pointer\"") && poll.contains("\"pill:outside\""));
+        // The capsule's page hears the same of its capsule (its right-click menu waits under the pointer), as a Mac's
+        // floating window never hears the mouse.
+        assert!(poll.contains("let inside = regions.contains_key(DICTATION) && !want_ignore;\n                    if dictation_inside != inside {\n                        let _ = app.emit_to(DICTATION, \"dictation:pointer\", inside);"), "{poll}");
         // Esc while its controls or its menu show, read from the system (its window never takes the keyboard, so the key
         // stays the app's), and only then.
         assert!(poll.contains("let watching = shown && escape_watched(PILL_OPEN.load(SeqCst), PILL_CONTROLS.load(SeqCst));"), "{poll}");

@@ -411,6 +411,24 @@ describe("dictation capsule", () => {
     }
   });
 
+  it("keeps the menu while the core says the pointer is over the capsule (a Mac's window never hears the mouse)", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    vi.useFakeTimers();
+    try {
+      fireEvent.contextMenu(capsule(container));
+      await act(async () => emitEvent("dictation:pointer", true));
+      act(() => vi.advanceTimersByTime(MENU_MS * 3));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      await act(async () => emitEvent("dictation:pointer", false));
+      act(() => vi.advanceTimersByTime(MENU_MS + 100));
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes that menu on Escape without ending the dictation, and a press on it never drags", async () => {
     respond("overlay_drag", null);
     const { container } = await renderDictation();
