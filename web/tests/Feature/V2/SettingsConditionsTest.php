@@ -102,7 +102,8 @@ it('WEB-SET-015: Google sign-in shows on Sign-in & security once Google is set u
 
     fakeGoogle();
     $html = v2SetPage($user, 'security');
-    expect(v2SetShows($html, 'a|google sign-in not connected'))->toBeTrue('Google sign-in, Not connected, a link to Google');
+    // Since QA-H03 a button: "Confirm it's you" first, then Google.
+    expect(v2SetShows($html, 'button|google sign-in not connected'))->toBeTrue('Google sign-in, Not connected, a button to link Google');
 
     $user->forceFill(['google_id' => 'google-sub-1'])->save();
     expect(v2SetShows(v2SetPage($user, 'security'), 'button|google sign-in connected'))->toBeTrue('Google sign-in, Connected (Unlink)');
