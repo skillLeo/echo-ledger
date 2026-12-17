@@ -178,7 +178,7 @@ export default function AssistApp() {
             const running = state.sessionActive;
             dispatch({ type: "session_active_dismissed" });
             dispatch({ type: "starting", prepId: again?.prepId ?? null, clientRef: again?.clientRef ?? null });
-            run(() => assist.startReplacing(running?.session_id ?? null, again?.prepId ?? null, null, false, again?.clientRef ?? null));
+            run(() => assist.startReplacing(running?.session_id ?? null, again?.prepId ?? null, again?.mode ?? null, again?.practice ?? false, again?.clientRef ?? null));
           },
           onKeepRunning: () => {
             dispatch({ type: "session_active_dismissed" });

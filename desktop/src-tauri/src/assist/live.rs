@@ -448,14 +448,16 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
             // turned on waits for the answer: the next start owns it, "Keep running" undoes it.
             *state.assist.pending() = Some(attempt);
             let this_device = state.settings().device_id.clone();
-            let message = active_message(&active, this_device.as_deref());
+            let again = Again { prep_id: prep_id.clone(), client_ref: client_ref.clone(), mode: mode.clone(), practice };
+            let message = active_message(&active, this_device.as_deref(), &again);
             show_window(app);
             emit(app, &message);
-            return Err(AppError::msg(message["text"].as_str().unwrap_or_default()));
+            // With its code: the window that started it (the Prep screen) offers "End it and start this one" too.
+            return Err(AppError::coded("session_active", message));
         }
         Err(e) => {
             undo(app, &attempt).await;
-            return Err(e);
+            return Err(refusal_without_recording(e, state.capture.is_recording()));
         }
     };
     let handle = session::connect(api, &answer, pins, on_plan, move |event| {
@@ -482,6 +484,7 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
         controls: false,
         started_recording,
         captions_were_on,
+        practice,
         settings,
     });
     // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05). After
@@ -506,13 +509,61 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     Ok(started)
 }
 
-/// The card's offer when another session of this person is active (pure): what it says, and the action that ends it
-/// and starts this one (`assist_start_replacing` with `session_id`).
-pub fn active_message(active: &crate::net::models::ActiveAssist, this_device: Option<&str>) -> serde_json::Value {
+/// The start a `session_active` refused, for "End it and start this one" wherever it was made (the card, the pill, the
+/// Live page, the Prep screen).
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct Again {
+    pub prep_id: Option<String>,
+    pub client_ref: Option<String>,
+    pub mode: String,
+    pub practice: bool,
+}
+
+/// The card's offer when another session of this person is active (pure): what it says, the action that ends it and
+/// starts this one (`assist_start_replacing` with `session_id`) and the start to make `again`.
+pub fn active_message(active: &crate::net::models::ActiveAssist, this_device: Option<&str>, again: &Again) -> serde_json::Value {
     let here = this_device.is_some() && active.device_id.as_deref() == this_device;
     let what = if active.practice { "A Live Assist practice" } else { "Live Assist" };
     let text = format!("{what} is already running for you {}.", if here { "on this computer" } else { "on another device" });
-    serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "text": text, "action": "End it and start this one"})
+    serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "text": text, "action": "End it and start this one", "again": again})
+}
+
+/// This month's time is used up, with no recording whose captions go on.
+pub const USED_UP: &str = "This month's Live Assist time is used up.";
+
+/// A start refused because this month's time is used up (pure): "Captions go on" only while a recording runs, whose
+/// captions do; with none (a practice, or nothing recording) it would promise something that isn't there.
+pub fn refusal_without_recording(e: AppError, recording: bool) -> AppError {
+    if !recording && e.code() == Some("budget_exhausted") {
+        return AppError::msg(crate::words::tr(USED_UP));
+    }
+    e
+}
+
+/// Whether closing the card ends the session (pure): a practice's, which nothing brings back; a call's card comes
+/// back from the pill's More menu while its session goes on.
+pub fn ends_with_card(practice: Option<bool>) -> bool {
+    practice == Some(true)
+}
+
+/// Whether a recording that stops ends the session (pure): a call's, which listens to that recording; a practice
+/// records nothing.
+pub fn ends_with_recording(practice: Option<bool>) -> bool {
+    practice == Some(false)
+}
+
+/// The recording stopped: a call's session ends with it, so it never holds the next start back (a session left
+/// running refuses every other start until its time is over).
+pub fn end_with_recording(app: &AppHandle) {
+    if !ends_with_recording(app.state::<crate::AppState>().assist.practice()) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = end(&app).await {
+            eprintln!("[echoledger] ending Live Assist as its recording stopped: {e}");
+        }
+    });
 }
 
 /// "End it and start this one": the active session ends, then this start is tried once more.
@@ -860,8 +911,18 @@ pub fn hide_card(app: &AppHandle) {
     crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);
     crate::overlay::make_click_through(app, WINDOW);
     crate::lifecycle::hide(app, WINDOW, "assist");
+    let state = app.state::<crate::AppState>();
+    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile).
+    if ends_with_card(state.assist.practice()) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = end(&app).await {
+                eprintln!("[echoledger] ending a Live Assist practice: {e}");
+            }
+        });
+    }
     // Closing the card while it asked about another session is "Keep running".
-    if app.state::<crate::AppState>().assist.pending().is_some() {
+    if state.assist.pending().is_some() {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { keep_running(&app).await });
     }
@@ -1317,11 +1378,69 @@ mod tests {
     #[test]
     fn an_active_session_is_offered_to_be_ended_and_this_one_started() {
         let active = crate::net::models::ActiveAssist { session_id: "01JCOLD".into(), practice: false, device_id: Some("dev-1".into()) };
-        let here = active_message(&active, Some("dev-1"));
-        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one"}));
-        assert_eq!(active_message(&active, Some("dev-2"))["text"], "Live Assist is already running for you on another device.");
+        let again = Again::default();
+        let here = active_message(&active, Some("dev-1"), &again);
+        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one",
+            "again": {"prep_id": null, "client_ref": null, "mode": "", "practice": false}}));
+        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], "Live Assist is already running for you on another device.");
         let practice = crate::net::models::ActiveAssist { practice: true, ..active };
-        assert_eq!(active_message(&practice, None)["text"], "A Live Assist practice is already running for you on another device.");
+        assert_eq!(active_message(&practice, None, &again)["text"], "A Live Assist practice is already running for you on another device.");
+    }
+
+    #[test]
+    fn a_refused_start_keeps_its_code_and_says_what_to_start_again() {
+        // A Practice left running refused a real call's Start now for up to 20 min: the Prep screen got plain text (no
+        // code, so no "End it and start this one"), and the card had nothing to start again for a start made elsewhere.
+        let active = crate::net::models::ActiveAssist { session_id: "01JPRAC".into(), practice: true, device_id: Some("dev-1".into()) };
+        let again = Again { prep_id: Some("p1".into()), client_ref: Some("rec-1".into()), mode: "fast".into(), practice: false };
+        let message = active_message(&active, Some("dev-1"), &again);
+        assert_eq!(message["again"], json!({"prep_id": "p1", "client_ref": "rec-1", "mode": "fast", "practice": false}));
+        let refused = AppError::coded("session_active", message);
+        assert_eq!(refused.to_string(), "A Live Assist practice is already running for you on this computer.", "what a plain caller shows");
+        let sent = serde_json::to_value(&refused).unwrap();
+        assert_eq!(sent["code"], "session_active");
+        assert_eq!(sent["message"], "A Live Assist practice is already running for you on this computer.");
+        assert_eq!(sent["session_id"], "01JPRAC");
+        assert_eq!(sent["practice"], true);
+        assert_eq!(sent["again"]["prep_id"], "p1");
+        let live = include_str!("live.rs");
+        let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("return Err(AppError::coded(\"session_active\", message));"), "{start}");
+    }
+
+    #[test]
+    fn a_practice_ends_when_its_card_closes_and_a_call_s_session_when_its_recording_stops() {
+        assert!(ends_with_card(Some(true)), "a practice has nothing else to come back to");
+        assert!(!ends_with_card(Some(false)), "a call's card comes back from the pill");
+        assert!(!ends_with_card(None));
+        assert!(ends_with_recording(Some(false)));
+        assert!(!ends_with_recording(Some(true)), "a practice records nothing");
+        assert!(!ends_with_recording(None));
+        let live = include_str!("live.rs");
+        let hide = &live[live.find("pub fn hide_card(").unwrap()..];
+        assert!(hide[..hide.find("\n}\n").unwrap()].contains("if ends_with_card(state.assist.practice())"));
+        let actions = include_str!("../actions.rs");
+        for name in ["pub async fn stop_recording(", "pub async fn stop_and_delete("] {
+            let body = &actions[actions.find(name).unwrap()..];
+            assert!(body[..body.find("\n}\n").unwrap()].contains("crate::assist::live::end_with_recording(app);"), "{name}");
+        }
+    }
+
+    #[test]
+    fn time_used_up_says_captions_go_on_only_while_a_recording_runs() {
+        let used_up = AppError::Server { status: 402, message: "Allowance used".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
+        assert_eq!(refusal_without_recording(used_up, false).to_string(), "This month's Live Assist time is used up.");
+        let used_up = AppError::Server { status: 402, message: "Allowance used".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
+        assert_eq!(refusal_without_recording(used_up, true).to_string(), "This month's Live Assist time is used up. Captions go on.");
+        assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");
+        // Said in the window's language: one of the core's lines, with its Urdu.
+        assert!(crate::words::KNOWN.contains(&format!("{USED_UP:?}")), "in src/i18n/coreWords.json");
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        let ur = crate::words::accept("ur", [(USED_UP.to_string(), catalogue[USED_UP].clone())].into_iter().collect());
+        assert_eq!(crate::words::tr_in(&ur, USED_UP), "اس مہینے کا لائیو اسسٹ کا وقت ختم ہو گیا ہے۔");
+        let live = include_str!("live.rs");
+        assert!(live.contains("return AppError::msg(crate::words::tr(USED_UP));"));
     }
 
     #[tokio::test]

@@ -61,6 +61,8 @@ pub struct Running {
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.
     pub captions_were_on: bool,
+    /// A practice (no call, no recording): it ends when its card closes.
+    pub practice: bool,
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
@@ -107,6 +109,11 @@ impl Registry {
     /// The running session's id and connection.
     pub fn current(&self) -> Option<(String, client::AssistHandle)> {
         self.lock().as_ref().filter(|r| r.handle.is_running()).map(|r| (r.id.clone(), r.handle.clone()))
+    }
+
+    /// Whether the running session is a practice; none when none runs.
+    pub fn practice(&self) -> Option<bool> {
+        self.lock().as_ref().map(|r| r.practice)
     }
 
     /// The running session's id, also while its connection is down.

@@ -673,6 +673,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         controls: true,
         started_recording: None,
         captions_were_on: true,
+        practice: false,
         settings: Default::default(),
     }
 }
