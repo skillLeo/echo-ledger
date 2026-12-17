@@ -25,7 +25,7 @@ const problems = [];
 const WORDS = {
   en: { help: "Help", contact: "Contact support", feedback: "Send feedback", problem: "Problem", free: "52 of 120 free minutes left", pro: "370 of 600 minutes left", whatsapp: "WhatsApp support",
     message: "The upload stopped at 90% on hotel Wi-Fi and didn't start again until I quit the app." },
-  ur: { help: "مدد", contact: "سپورٹ سے رابطہ کریں", feedback: "رائے بھیجیں", problem: "مسئلہ", free: "مفت منٹ باقی ہیں", pro: "منٹ باقی ہیں", whatsapp: "WhatsApp سپورٹ",
+  ur: { help: "مدد", contact: "سپورٹ سے رابطہ کریں", feedback: "رائے بھیجیں", problem: "مسئلہ", free: "مفت منٹ باقی ہیں", pro: "منٹ باقی ہیں", whatsapp: "واٹس ایپ سپورٹ",
     message: "ہوٹل کے وائی فائی پر اپ لوڈ 90% پر رک گیا اور ایپ بند کرنے تک دوبارہ شروع نہیں ہوا۔" },
 };
 
