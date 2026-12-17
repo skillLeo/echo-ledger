@@ -119,8 +119,8 @@ describe('Live Assist plan limits', function () {
         expect($changes)->toHaveKeys(['assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd'])->not->toHaveKey('name');
 
         Livewire::test(Plans::class)->callTableAction('edit', $pro, ['assist_minutes' => null, 'assist_usd' => null])->assertHasNoTableActionErrors();
-        // Empty: config/assist.php's value for the plan.
-        expect(AssistPlans::config('pro', $pro->fresh()))->toMatchArray(['seconds' => 5 * 3600, 'cents' => 1500]);
+        // Empty: config/assist.php's value for the plan (the owner's decision of 2026-12-16: 5 hours, $3).
+        expect(AssistPlans::config('pro', $pro->fresh()))->toMatchArray(['seconds' => 5 * 3600, 'cents' => 300]);
     });
 
     it('stops at nothing left, never below, when a plan is lowered under this month\'s use', function () {
