@@ -12,7 +12,7 @@
                 <ul style="margin:.75rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:.5rem" aria-label="{{ __('Guide sections') }}">
                     @foreach ($results as $r)
                         <li>
-                            <button type="button" wire:click="open(@js($r['id']))" style="text-align:left;width:100%" @if (($open['id'] ?? null) === $r['id']) aria-current="true" @endif>
+                            <button type="button" wire:click="open(@js($r['id']))" style="text-align:start;width:100%" @if (($open['id'] ?? null) === $r['id']) aria-current="true" @endif>
                                 <strong>{{ \App\Services\Help\Guides::heading($r) }}</strong>
                                 @if ($q !== '')<span style="display:block;font-size:.875rem;opacity:.75">{{ $r['excerpt'] }}</span>@endif
                             </button>

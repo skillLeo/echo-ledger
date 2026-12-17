@@ -5,14 +5,17 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Support\SettingsContext;
+use App\Filament\Support\UpgradeFlow;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\Help\Guides;
 use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -188,3 +191,19 @@ function settingsFreeWithoutKey(): User
 
     return $user->fresh();
 }
+
+it('gives the refund rule and the policy on the Pay page, in English and Urdu (QA-H06)', function () {
+    $owner = launchConsoleAs($this, Fx::user(), 'en');
+    app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.account_title' => 'EXAMPLE PRIVATE LIMITED',
+        'payment.account_number' => '0123456789', 'payment.iban' => 'PK36SCBL0000001123456702']);
+    $request = app(UpgradeRequests::class)->create($owner, (int) $owner->current_workspace_id, 'pro', null);
+    SettingsContext::forget();
+
+    $en = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect(launchConsoleWords($en))->toContain('ask within 14 days of your first payment and we refund it in full.')->toContain('Read the refund policy')
+        ->and($en)->toContain('href="'.route('site.refund').'"');
+
+    launchConsoleAs($this, $owner, 'ur');
+    expect(launchConsoleWords((string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent()))
+        ->toContain('پہلی ادائیگی کے 14 دن کے اندر کہیں')->toContain('رقم کی واپسی کی پالیسی پڑھیں');
+});
