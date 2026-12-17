@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\AiExport;
+use App\Models\AiFeedback;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
@@ -398,6 +399,11 @@ function isoApiCases(array $b): array
         // Since 2.0.0-ad (ADM-01): a refusal is counted server-wide, with nothing of anyone; the answer has no body.
         'api.stt.refusals' => ['POST', '/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'],
             fn (TestResponse $r): bool => $r->status() === 204 && $r->getContent() === ''],
+        // PR-H08: a rating or report is always the token's person's own, whatever ids the body carries; Bob gets none.
+        'api.v1.ai-feedback' => ['POST', '/api/v1/ai-feedback', ['surface' => 'ask', 'rating' => 'down', 'reason' => 'wrong', 'client' => 'android',
+            'user_id' => $b['bob']->id, 'workspace_id' => $b['device']->workspace_id],
+            fn (TestResponse $r): bool => $r->status() === 201 && AiFeedback::query()->whereKey((string) $r->json('id'))->value('user_id') === $b['aliceDevice']->user_id
+                && ! AiFeedback::query()->where('user_id', $b['bob']->id)->exists()],
         // Live Translate holds no workspace data; without a Soniox key it says so and leaks nothing of the other one.
         'api.live-translate.token' => ['POST', '/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'],
             fn (TestResponse $r): bool => $r->status() === 503 && $r->json('code') === 'provider_not_configured'],

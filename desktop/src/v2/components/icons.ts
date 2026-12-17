@@ -111,6 +111,7 @@ export { PlayIcon, PauseIcon, StopIcon, ChevronDownIcon, MoreIcon } from "../../
 export { LucideStarIcon as ImportantIcon } from "../../components/Icons";
 // UX-07: the zoom's − beside PlusIcon (the avatar's row, the chip), and its glyph, a magnifier with +.
 export { LucideMinusIcon as MinusIcon, LucideZoomInIcon as ZoomIcon } from "../../components/Icons";
+export { LucideThumbsUpIcon as ThumbUpIcon, LucideThumbsDownIcon as ThumbDownIcon } from "../../components/Icons";
 
 /**
  * The glyphs that point a way or read as text, mirrored in a right-to-left window like every chevron and arrow (D-231;

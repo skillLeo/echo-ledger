@@ -4,7 +4,8 @@
 // Live on the Free plan with Live Translate's tag (PlanBadge), a project's Files tab with the screens kept in its
 // meetings (ProjectScreens, "&projectscreens=1") and their viewer, the Live Translate overlay's own window unlocked to
 // move it (Done) and hidden (its pill), over a game and over a video ("&translate=editing|hidden"), and the Live Assist
-// card's window playing its development session ("controls-assist"). The main window is 1280 × 800; each floating
+// card's window playing its development session ("controls-assist"), also at its smallest (CARD_MIN, "assist-card-min",
+// measured against overlay/place.rs's URDU_AT_320 in Urdu). The main window is 1280 × 800; each floating
 // window is its own size (the core's: Live Translate's box 480 × 120 and subtitles 720 × 90, the Assist card 560 × 440).
 // The floating windows have no account of their own: they speak what the main window keeps on this computer
 // (localStorage "echoledger-language", { on, account } as useFollowLanguage writes it), set here before the page loads.
@@ -30,6 +31,10 @@ const placeRs = await readFile(join(dirname(fileURLToPath(import.meta.url)), "..
 const cardMinMatch = /pub const CARD_MIN: \(f64, f64\) = \(([\d.]+), ([\d.]+)\);/.exec(placeRs);
 if (!cardMinMatch) throw new Error("CARD_MIN not found in overlay/place.rs");
 const CARD_MIN = { width: Number(cardMinMatch[1]), height: Number(cardMinMatch[2]) };
+/** What place.rs's test says the card needs at 320 px in Urdu (URDU_AT_320): this run measures it again. */
+const urduAtMatch = /const URDU_AT_320: f64 = ([\d.]+);/.exec(placeRs);
+if (!urduAtMatch) throw new Error("URDU_AT_320 not found in overlay/place.rs");
+const URDU_AT_320 = Number(urduAtMatch[1]);
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "urdu-d264");
@@ -309,6 +314,9 @@ try {
         else {
           console.log(`  ${CARD_MIN.width}x${CARD_MIN.height}: needs ${fit.needs} px tall; the answer shows ${fit.body} px (its question and a line: ${fit.line})`);
           if (fit.needs > CARD_MIN.height) say?.(`needs ${fit.needs} px, CARD_MIN is ${CARD_MIN.height}`);
+          // In Urdu (the widest words) the measure is place.rs's URDU_AT_320: a card that needs more says so here, so
+          // that number and CARD_MIN are measured again rather than left behind.
+          if (urdu && CARD_MIN.width === 320 && fit.needs > URDU_AT_320) say?.(`needs ${fit.needs} px in Urdu, place.rs's URDU_AT_320 says ${URDU_AT_320}`);
           if (!fit.actions || !fit.thinking) say?.(`not in view: ${[!fit.actions && "the actions", !fit.thinking && "Thinking"].filter(Boolean).join(", ")}`);
           if (fit.body + 0.5 < fit.line) say?.(`the answer shows ${fit.body} px, less than its question and a line (${fit.line})`);
           if (!fit.firstLine) say?.("the answer's first line is not in view");

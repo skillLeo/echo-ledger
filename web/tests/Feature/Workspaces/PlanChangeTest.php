@@ -678,7 +678,7 @@ describe('cancelling a change waiting to start', function () {
     it('tells staff to refund a change the customer paid for, and only then', function () {
         // Pro, below Business, with a price: paid for and approved to start when Business ends.
         $request = UpgradeRequest::query()->findOrFail($this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated()->json('id'));
-        planChangeApprove($request, 'pro');
+        planChangeApprove($request, 'pro', $this->end->copy()->addMonth()->format('Y-m-d H:i'));
         expect((int) $request->fresh()->amount_due_pkr)->toBeGreaterThan(0)->and(UpgradeRequests::waitsToStart($request->fresh()))->toBeTrue();
 
         $this->api($this->token)->postJson('/api/v1/plan-change/cancel')->assertOk();
