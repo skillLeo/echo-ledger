@@ -166,6 +166,10 @@ describe('the end of a long line', function () {
             ->and(echoKept([$said, new Segment(1, 'Me', 17_300, 23_000, $tail)], $loud))->toHaveCount(2);
     });
 
+    it('keeps a tail that ends well before the line kept', function () use ($long, $tail) {
+        expect(echoKept([new Segment(2, 'Client', 10_000, 22_000, $long), new Segment(1, 'Me', 18_300, 20_400, $tail)], fn (): array => ECHO_LOUD_SYSTEM))->toHaveCount(2);
+    });
+
     it('keeps the same words said again after the line, and its first words said later', function () use ($long, $tail) {
         $said = new Segment(2, 'Client', 10_000, 22_000, $long);
         $loud = fn (): array => ECHO_LOUD_SYSTEM;
@@ -205,6 +209,13 @@ describe('your read-back of a phrase in their line', function () {
         $segments = [new Segment(2, 'Client', 10_000, 18_000, $long), new Segment(1, 'Me', 14_400, 16_200, $phrase)];
 
         expect(echoKept($segments, fn (Segment $s): array => $s->channel === 1 ? ECHO_LOUD_MIC : ECHO_LOUD_SYSTEM))->toHaveCount(2);
+    })->with($lines);
+
+    it('is kept when the levels point to system audio and the line has no word times: a phrase from the middle', function (string $long, string $phrase) {
+        $segments = [new Segment(2, 'Client', 10_000, 18_000, $long), new Segment(1, 'Me', 14_400, 16_200, $phrase)];
+
+        expect(echoKept($segments, fn (): array => ECHO_LOUD_SYSTEM))->toHaveCount(2)
+            ->and(echoKept($segments, fn (): array => [0.09, 0.08]))->toHaveCount(2);
     })->with($lines);
 
     it('is kept with word times even when the levels point to system audio: it starts after the phrase', function () {

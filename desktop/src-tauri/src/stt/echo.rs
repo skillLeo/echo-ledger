@@ -7,9 +7,9 @@
 //! - they are on different channels and heard at the same moment ([`same_moment`]: with engine times their spans
 //!   overlap, as the server's own check has it; without, they arrived within [`ECHO_ARRIVAL_MS`]), and with engine
 //!   times the line dropped starts within [`ECHO_START_MS`] of the line kept. When each channel's level over both
-//!   lines is known, within that of when its words were said in the line kept ([`said_at`]) instead: the microphone
-//!   can catch only the end of a long sentence, which started well before it, and the levels tell that echo from your
-//!   own read-back of a phrase. Without them, a phrase heard in the middle of a line is never dropped;
+//!   lines is known, it may instead be the end of the line kept ([`at_the_end`]): the microphone can catch only the end
+//!   of a long sentence, which started well before it. A phrase from the middle of a line is never dropped: your own
+//!   read-back of it looks the same;
 //! - each channel's level over each line points to the same side ([`kept_side`]): when each line was louder on its own
 //!   side, two people spoke;
 //! - the line kept covers the line dropped ([`coverage`]): an unbroken run of its words, with at most a fifth of the
@@ -191,8 +191,8 @@ pub fn heard_span(turn: &FinalTurn) -> (u64, u64) {
 /// Which of two lines on different channels goes as the echo of the other (pure): none unless they were heard at the
 /// same moment, the levels over each (`levels`) point to one side, the line kept covers the line dropped, and (with
 /// engine times) the line dropped starts within [`ECHO_START_MS`] of the line kept. Only when every level over both
-/// lines is known may it start within that of when its words were said further into the line kept (the end of a long
-/// line, on the run said closest to it): without levels your own read-back of a phrase looks the same, and is kept.
+/// lines is known may it instead be the end of the line kept ([`at_the_end`]): without levels, or from the middle of
+/// a line, your own read-back of a phrase looks the same, and is kept.
 pub fn echo_of<'a>(a: &'a FinalTurn, b: &'a FinalTurn, levels: impl Fn(&FinalTurn) -> [Option<f32>; 2]) -> Option<(&'a FinalTurn, f32)> {
     if a.channel == b.channel || !same_moment(a, b) {
         return None;
@@ -205,11 +205,21 @@ pub fn echo_of<'a>(a: &'a FinalTurn, b: &'a FinalTurn, levels: impl Fn(&FinalTur
     let together = if !(timed(a) && timed(b)) {
         true
     } else if known {
-        runs.iter().map(|&(at, _)| dropped.start_ms.abs_diff(said_at(kept, at, total))).min().is_some_and(|off| off <= ECHO_START_MS)
+        runs.iter().any(|&(at, last)| at == 0 && dropped.start_ms.abs_diff(kept.start_ms) <= ECHO_START_MS || at_the_end(dropped, kept, at, last, total))
     } else {
         dropped.start_ms.abs_diff(kept.start_ms) <= ECHO_START_MS
     };
     (cover >= MIN_COVER && together).then_some((dropped, cover))
+}
+
+/// Whether `dropped` is the end of `kept`, heard with it: the run they share (words `at` to `last` of `kept`'s `total`)
+/// takes `kept`'s last word (or the one before), `dropped` starts within [`ECHO_START_MS`] of when the run was said
+/// ([`said_at`]) and ends within that of `kept`'s end. A phrase from the middle of a line is never dropped this way:
+/// your own read-back of it, said just after, looks the same in time and can be as quiet as the speakers.
+pub fn at_the_end(dropped: &FinalTurn, kept: &FinalTurn, at: usize, last: usize, total: usize) -> bool {
+    last + 2 >= total
+        && dropped.start_ms.abs_diff(said_at(kept, at, total)) <= ECHO_START_MS
+        && dropped.end_ms.abs_diff(kept.end_ms) <= ECHO_START_MS
 }
 
 /// The in-progress lines shown now, per channel (index [`Channel::index`]): the microphone's is held back while it is
@@ -410,18 +420,33 @@ mod tests {
     }
 
     #[test]
-    fn your_read_back_of_a_phrase_in_their_line_is_kept() {
+    fn your_read_back_of_a_phrase_in_their_line_is_kept_even_when_the_speakers_are_as_loud() {
         // "forty two Baker Street" is words 6-9 of 15 over 8 s (about 13.2 s in); you say it back 1.2 s after.
         let long = turn(Channel::System, "okay so the delivery address is forty two Baker Street and please ring the bell", 10_000, 18_000, 60_000);
         let back = turn(Channel::Mic, "forty two Baker Street", 14_400, 16_200, 60_100);
         assert!(echo_of(&back, &long, |_| NO_LEVELS).is_none(), "no levels");
         assert!(echo_of(&back, &long, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }).is_none(), "louder in the microphone");
+        // You talk over them on a laptop microphone: both lines count as system audio's, and it is still kept.
+        assert!(echo_of(&back, &long, |_| LOUD_SYSTEM).is_none(), "a phrase from the middle");
+        assert!(echo_of(&back, &long, |_| [Some(0.09), Some(0.08)]).is_none());
         // Urdu, the same.
         let long = turn(Channel::System, "ٹھیک ہے تو ڈلیوری کا پتہ بیالیس بیکر اسٹریٹ ہے اور براہ کرم گھنٹی بجائیں", 10_000, 18_000, 60_000);
         let back = turn(Channel::Mic, "بیالیس بیکر اسٹریٹ", 14_400, 16_200, 60_100);
         assert!(coverage(&back.text, &long.text) >= MIN_COVER);
         assert!(echo_of(&back, &long, |_| NO_LEVELS).is_none(), "no levels");
         assert!(echo_of(&back, &long, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }).is_none(), "louder in the microphone");
+        assert!(echo_of(&back, &long, |_| LOUD_SYSTEM).is_none(), "a phrase from the middle");
+    }
+
+    #[test]
+    fn only_the_end_of_a_line_goes_by_where_its_words_were_said() {
+        let long = turn(Channel::System, "so what I wanted to go over today is the plan for the next quarter and then we can talk about the budget for the new office in March", 10_000, 22_000, 60_000);
+        let tail = |start, end| turn(Channel::Mic, "about the budget for the new office in March", start, end, 60_200);
+        assert!(at_the_end(&tail(18_300, 22_100), &long, 20, 28, 29));
+        assert!(at_the_end(&tail(18_300, 22_100), &long, 20, 27, 29), "all but its last word");
+        assert!(!at_the_end(&tail(18_300, 22_100), &long, 20, 26, 29), "two words short of the end");
+        assert!(!at_the_end(&tail(18_300, 20_400), &long, 20, 28, 29), "ends 1.6 s before it");
+        assert!(echo_of(&tail(18_300, 20_400), &long, |_| LOUD_SYSTEM).is_none());
     }
 
     #[test]

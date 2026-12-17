@@ -148,9 +148,9 @@ final class TranscriptNormalizer
      * A line goes only when all of these hold, else both are kept:
      * - it is on the other channel from a line heard at the same moment: their spans overlap (half a second of slack),
      *   and it starts at most a second and a half from the line kept. Only when `$levels` knows every level over both
-     *   lines may it start that close to when its words were said further into the line kept ([saidAt]), or with each
-     *   word's time, start and end within [ECHO_WORD_MS] of the words it shares: the microphone can catch only the end
-     *   of a long sentence. Without levels your own read-back of a phrase looks the same, and is kept;
+     *   lines may it be the end of the line kept ([heardTogether]), or with each word's time, start and end within
+     *   [ECHO_WORD_MS] of the words it shares: the microphone can catch only the end of a long sentence. Without levels
+     *   your own read-back of a phrase looks the same, and is kept;
      * - the side kept is the one both lines were louder on, from `$levels` (each channel's level over a line: the
      *   microphone's, then system audio's, RMS 0-1, null when not known). Each louder on its own side: two people
      *   spoke. Without levels system audio's line is kept, as before;
@@ -283,8 +283,11 @@ final class TranscriptNormalizer
 
     /**
      * Whether `$drop` was heard as the words it shares with `$keep` (`$runs` of [matched], first and last word of
-     * `$total`): it starts within [ECHO_START_MS] of `$keep`. When every level is `$known`, of when the words of the run
-     * said closest were said instead; with each word's time, starting and ending within [ECHO_WORD_MS] of them.
+     * `$total`): it starts within [ECHO_START_MS] of `$keep`. When every level is `$known`, with each word's time it
+     * starts and ends within [ECHO_WORD_MS] of the words of a run; without, it may be the end of `$keep` instead (the
+     * run takes its last word or the one before, it starts within [ECHO_START_MS] of when the run was said and ends
+     * within that of `$keep`'s end). A phrase from the middle of a line is never dropped by an even spread of its words:
+     * your own read-back of it looks the same.
      *
      * @param  list<array{0: int, 1: int}>  $runs
      */
@@ -297,7 +300,9 @@ final class TranscriptNormalizer
         foreach ($runs as [$first, $last]) {
             $together = $times !== null
                 ? abs($drop->startMs - $times[$first][0]) <= self::ECHO_WORD_MS && abs($drop->endMs - $times[$last][1]) <= self::ECHO_WORD_MS
-                : abs($drop->startMs - self::saidAt($keep, $first, $total)) <= self::ECHO_START_MS;
+                : ($first === 0 && abs($drop->startMs - $keep->startMs) <= self::ECHO_START_MS)
+                    || ($last + 2 >= $total && abs($drop->startMs - self::saidAt($keep, $first, $total)) <= self::ECHO_START_MS
+                        && abs($drop->endMs - $keep->endMs) <= self::ECHO_START_MS);
             if ($together) {
                 return true;
             }
