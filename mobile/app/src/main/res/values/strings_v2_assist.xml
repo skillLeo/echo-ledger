@@ -10,8 +10,8 @@
     <string name="v2_assist_help_now">Help me now</string>
     <string name="v2_assist_regenerate">Regenerate</string>
     <string name="v2_assist_shorter">Shorter</string>
-    <string name="v2_assist_formal">More formal</string>
-    <string name="v2_assist_urdu">Urdu</string>
+    <string name="v2_assist_formal">Professional</string>
+    <string name="v2_assist_urdu">Explain in Urdu</string>
     <string name="v2_assist_writing">Writing a suggestion</string>
     <string name="v2_assist_no_reply">No reply needed</string>
     <string name="v2_assist_waiting">Suggestions appear here when they ask you something.</string>
@@ -55,4 +55,19 @@
     <string name="v2_assist_server">The server had a problem. Try again in a minute.</string>
     <string name="v2_assist_certificate">The server\'s certificate is not the one this phone expects. Check the server address.</string>
     <string name="v2_assist_busy_retrying">Live Assist is busy right now. Try again in a moment.</string>
+    <!-- The answer controls (contract 1.9.0-s): rewrites, the answer style and the thinking level. -->
+    <string name="v2_assist_detailed">Detailed</string>
+    <string name="v2_assist_humanize">Humanize</string>
+    <string name="v2_assist_more_rewrites">More rewrites</string>
+    <string name="v2_assist_fewer_rewrites">Fewer rewrites</string>
+    <string name="v2_assist_hint_keywords">Keywords</string>
+    <string name="v2_assist_hint_outline">Outline</string>
+    <string name="v2_assist_hint_full">Full answer</string>
+    <string name="v2_assist_hint_natural">Humanize answers</string>
+    <string name="v2_assist_hint_change">Hints: %1$s. Change to %2$s</string>
+    <string name="v2_assist_thinking">Thinking</string>
+    <string name="v2_assist_thinking_less">Less</string>
+    <string name="v2_assist_thinking_medium">Medium</string>
+    <string name="v2_assist_thinking_more">More</string>
+    <string name="v2_assist_wait">~%1$s s</string>
 </resources>
