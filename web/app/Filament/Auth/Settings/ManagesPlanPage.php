@@ -16,6 +16,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Support\Brand;
@@ -52,7 +53,8 @@ trait ManagesPlanPage
         $cards = [];
         $below = $trialEnd !== null ? $paid : $plan;
         foreach ($higher as $p) {
-            $cards[] = ['key' => $p->key, 'name' => $p->name, 'price' => UpgradeFlow::priceText($p), 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name,
+            $studentPrice = UpgradeFlow::studentPriceText($context->user, $p);
+            $cards[] = ['key' => $p->key, 'name' => $p->name, 'price' => $studentPrice ?? UpgradeFlow::priceText($p), 'was' => $studentPrice !== null ? UpgradeFlow::priceText($p) : null, 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name,
                 'lines' => UpgradeFlow::highlights($p, $below), 'url' => UpgradeFlow::chooseUrl($p->key)];
             $below = $p;
         }
@@ -110,6 +112,7 @@ trait ManagesPlanPage
             'matrixPlans' => array_map(fn (Plan $p): array => ['key' => $p->key, 'name' => $p->name, 'yours' => $p->is($plan),
                 'features' => array_values(array_filter(Features::keys(), fn (string $f): bool => $p->allows($f))), 'plan' => $p], $matrixPlans),
             'features' => array_map(fn (string $key): array => ['key' => $key, 'name' => Features::all()[$key]['name'], 'has' => (bool) ($features[$key] ?? false)], Features::keys()),
+            'student' => $context->flag('student_offer') ? $this->studentData($context->user) : null,
             'history' => $history->map(fn (UpgradeRequest $r): array => [
                 'id' => $r->id, 'title' => __(':plan, 1 month', ['plan' => $planNames[(string) $r->plan] ?? UpgradeFlow::planName(null)]), 'value' => UpgradeFlow::amount($r),
                 'line' => match (UpgradeFlow::stage($r)) {
@@ -123,6 +126,70 @@ trait ManagesPlanPage
                 'url' => UpgradeFlow::statusUrl($r),
             ])->all(),
         ];
+    }
+
+    /**
+     * Since PR-H06, Settings › Plan & billing › Student offer: what to show for [$user]'s university email.
+     *
+     * @return array{status: string, title: string, sub: string, value: string|null}
+     */
+    private function studentData(User $user): array
+    {
+        $percent = StudentOffer::percent();
+        $plan = (string) StudentOffer::plan()?->name;
+        $status = StudentOffer::status($user);
+
+        return match ($status) {
+            'active' => ['status' => $status, 'title' => __('Student offer'), 'value' => __(':percent% off :plan', ['percent' => $percent, 'plan' => $plan]),
+                'sub' => __(':email · until :date', ['email' => (string) $user->student_email, 'date' => UpgradeFlow::day(StudentOffer::until($user), year: true)])],
+            'pending' => ['status' => $status, 'title' => __('Check your university email'), 'value' => null,
+                'sub' => __('We sent a link to :email. Open it within :hours hours.', ['email' => (string) $user->student_pending_email, 'hours' => StudentOffer::LINK_HOURS])],
+            'expired' => ['status' => $status, 'title' => __('Student offer ended'), 'value' => __('Confirm again'),
+                'sub' => __('Confirm your university email again to keep :percent% off :plan.', ['percent' => $percent, 'plan' => $plan])],
+            default => ['status' => $status, 'title' => __('Student? Get :percent% off :plan', ['percent' => $percent, 'plan' => $plan]), 'value' => __('Add'),
+                'sub' => __('Add your university email to get the student price.')],
+        };
+    }
+
+    /** Since PR-H06: Student offer › Add (or Send again): the university email, then the link goes there. */
+    public function studentOfferAction(): Action
+    {
+        return Action::make('studentOffer')->label(__('University email'))
+            ->modalHeading(__('Student price'))->modalWidth('sm')
+            ->modalDescription(fn (): string => __('We send a link to your university email. Open it and you get :percent% off :plan.', ['percent' => StudentOffer::percent(), 'plan' => (string) StudentOffer::plan()?->name]))
+            ->fillForm(fn (): array => ['email' => $this->account()->student_pending_email ?? ''])
+            ->schema([TextInput::make('email')->label(__('University email'))->email()->required()->maxLength(255)->autocomplete('email')
+                ->placeholder('name@university.edu.pk')->helperText(__('Addresses ending in .edu, .edu.pk, .ac.uk and similar work.'))])
+            ->modalSubmitActionLabel(__('Send link'))
+            ->action(function (array $data): void {
+                abort_unless($this->context()->flag('student_offer'), 403);
+                try {
+                    app(StudentOffer::class)->send($this->account(), (string) ($data['email'] ?? ''));
+                } catch (ApiError $e) {
+                    throw ValidationException::withMessages(['mountedActions.0.data.email' => match ($e->apiCode()) {
+                        'not_university_email' => __('Use your university email, for example name@university.edu.pk.'),
+                        'student_email_in_use' => __('This university email is used by another account.'),
+                        default => __('Too many tries. Please try again later.'),
+                    }]);
+                }
+                SettingsContext::forget();
+                Notification::make()->title(__('Link sent. Check your university email.'))->success()->send();
+            });
+    }
+
+    /** Since PR-H06: Student offer › Remove (the offer, or the link waiting). */
+    public function removeStudentOfferAction(): Action
+    {
+        return Action::make('removeStudentOffer')->label(__('Remove'))->color('danger')
+            ->requiresConfirmation()->modalIcon(null)
+            ->modalHeading(__('Remove the student offer?'))
+            ->modalDescription(__('Plans you already asked for keep their price. You can add your university email again later.'))
+            ->modalCancelActionLabel(__('Keep it'))->modalSubmitActionLabel(__('Remove'))
+            ->action(function (): void {
+                app(StudentOffer::class)->remove($this->account());
+                SettingsContext::forget();
+                Notification::make()->title(__('Student offer removed'))->success()->send();
+            });
     }
 
     /** @return list<array{title: string, value: string}> what the plan includes, as facts */

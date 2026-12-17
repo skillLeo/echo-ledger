@@ -16,6 +16,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
@@ -156,7 +157,9 @@ class CustomerResource extends Resource
                 // Since PR-H06: on the free trial (its days left) or past it.
                 TextColumn::make('offer')->label('Trial')->badge()->placeholder('—')
                     ->state(fn (User $record): ?string => $customers->trialLine($record))
-                    ->color(fn (?string $state): string => str_starts_with((string) $state, 'Trial ended') ? 'gray' : 'success'),
+                    ->color(fn (?string $state): string => str_starts_with((string) $state, 'Trial ended') ? 'gray' : 'success')
+                    // Since PR-H06: the student offer, under the trial.
+                    ->description(fn (User $record): ?string => StudentOffer::status($record) === 'active' ? 'Student price' : null),
                 TextColumn::make('status')->badge()
                     ->state(fn (User $record): string => Customers::status($record))
                     ->color(fn (string $state): string => match ($state) {
@@ -189,6 +192,14 @@ class CustomerResource extends Resource
                         ->when($data['value'] === 'on', fn ($q) => $q->whereNull('workspaces.trial_ended_at')->where('workspaces.trial_ends_at', '>', now()))
                         ->when($data['value'] !== 'on', fn ($q) => $q->where(fn ($q) => $q->whereNotNull('workspaces.trial_ended_at')->orWhere('workspaces.trial_ends_at', '<=', now())))
                         ->select('workspace_user.user_id'))),
+                // Since PR-H06: who confirmed a university email for the student offer, and whose link waits.
+                SelectFilter::make('student')->label('Student offer')
+                    ->options(['active' => 'Student price', 'pending' => 'Link sent, not confirmed'])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'active' => $query->whereNotNull('student_email')->where('student_verified_at', '>', now()->subMonths(StudentOffer::months())),
+                        'pending' => $query->whereNotNull('student_pending_email'),
+                        default => $query,
+                    }),
                 SelectFilter::make('status')->label('Status')
                     ->options(['active' => 'Active', 'suspended' => 'Suspended', 'unconfirmed' => 'Not confirmed', 'deleting' => 'Being deleted'])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {

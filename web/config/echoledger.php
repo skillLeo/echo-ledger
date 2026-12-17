@@ -91,7 +91,7 @@ return [
             'percent' => 30,
             'plan' => 'pro',
             'months' => 12,
-            'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', false),
+            'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', true),
             'paddle_discount_id' => env('PADDLE_STUDENT_DISCOUNT_ID'),
         ],
         // A new account's own workspace has `plan` for `days`, no payment details, once per person.

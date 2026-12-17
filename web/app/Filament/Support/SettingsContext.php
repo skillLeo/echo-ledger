@@ -20,6 +20,7 @@ use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\WebSessions;
@@ -83,6 +84,9 @@ final class SettingsContext
             'deleting' => $user->deletes_at !== null,
             'browsers' => WebSessions::available(),
             'member' => $role !== null && ! $role->manages(),
+            // Since PR-H06: the student offer, for whoever buys the plan, unless it is above the offer's plan already.
+            'student_offer' => $buyer && ($role === null || $role->manages()) && ($offer = StudentOffer::on() ? StudentOffer::plan() : null) !== null
+                && ! $this->paidPlan()->ranksAbove($offer),
             // Their own recordings to change (Free up space): what the API's ownContent allows (no workspace: their own).
             'own_content' => $workspace === 0 || $role?->records() === true,
             // BE-06: the initials' colours need the new design's colours; the console's language, the new frame.

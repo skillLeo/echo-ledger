@@ -186,7 +186,9 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->color(fn (string $state): string => self::STAGES[$state][1] ?? 'gray')
                     ->description(fn (UpgradeRequest $r): ?string => $r->stage() === UpgradeRequest::STAGE_NEEDS_RECEIPT ? $r->proof_request_note : null),
                 // Since v1.6.2: the promo code and what is to be paid after it.
+                // Since PR-H06 "Student" for the student offer's price.
                 TextColumn::make('promo_code')->label('Code')->fontFamily('mono')->placeholder('—')
+                    ->state(fn (UpgradeRequest $r): ?string => $r->promo_code ?? ($r->offer === 'student' ? 'Student' : null))
                     ->description(fn (UpgradeRequest $r): ?string => $r->percent !== null ? $r->percent.' % off' : null),
                 TextColumn::make('amount_due')->label('To pay')->placeholder('—')
                     ->state(fn (UpgradeRequest $r): ?string => $r->amount_due_pkr !== null ? Plan::rupees($r->amount_due_pkr) : $r->amount_due),

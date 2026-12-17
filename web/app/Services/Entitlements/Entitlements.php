@@ -319,6 +319,8 @@ final class Entitlements
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
             'upgrade_request' => app(UpgradeRequests::class)->latestPayload($user),
+            // Since PR-H06: the student offer and whether this person has it (null while it is off).
+            'student_offer' => StudentOffer::payload($user),
             // Since 2.0.0-ap each card says where it is from the plan now: `current`, `higher` or `lower`.
             'plans' => array_map(fn (Plan $p): array => [...self::planCard($p, $language), 'change' => self::change($plan, $p)], $this->offered()),
         ];

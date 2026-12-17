@@ -83,7 +83,7 @@
             <p class="pr-offer">
                 <strong>{{ __('Students') }}</strong>
                 <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
-                @unless ($student['live'] ?? false)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
+                @unless (\App\Services\Entitlements\StudentOffer::on())<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
             </p>
             <p class="pr-offer">
                 <strong>{{ __('Free trial') }}</strong>

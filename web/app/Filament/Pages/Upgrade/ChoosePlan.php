@@ -14,6 +14,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PlanChange;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Support\Brand;
@@ -347,10 +348,13 @@ class ChoosePlan extends Page
         $plans = $this->plans();
         $selected = $this->selected();
         $percent = $this->promoApplied !== null && $this->promoApplied['plan'] === $this->plan ? $this->promoApplied['percent'] : 0;
+        // Since PR-H06: without a code, the student offer on its plan (UpgradeRequests::create() prices the request so).
+        $student = $percent === 0 && $selected !== null && ! $this->lower() ? StudentOffer::percentFor($context->user, $selected) : 0;
+        $percent = $percent > 0 ? $percent : $student;
         $cards = [];
         $below = $context->paidPlan();
         foreach ($context->higherPlans() as $plan) {
-            $cards[] = ['key' => $plan->key, 'name' => $plan->name, 'price' => UpgradeFlow::priceText($plan),
+            $cards[] = ['key' => $plan->key, 'name' => $plan->name, 'price' => UpgradeFlow::studentPriceText($context->user, $plan) ?? UpgradeFlow::priceText($plan),
                 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name, 'lines' => UpgradeFlow::highlights($plan, $below)];
             $below = $plan;
         }
@@ -391,6 +395,7 @@ class ChoosePlan extends Page
             'toPay' => $selected !== null ? UpgradeFlow::price($selected, $percent) : null,
             'percent' => $percent,
             'free' => $percent >= 100,
+            'studentLine' => $student > 0 ? __('Student offer: :percent% off :plan', ['percent' => $student, 'plan' => $selected->name]) : null,
             'promoLine' => $this->promoApplied !== null
                 ? ($this->promoApplied['plan'] === $this->plan
                     ? trans_choice(':code: :percent% off :plan for 1 month|:code: :percent% off :plan for :count months', $months,
@@ -398,7 +403,7 @@ class ChoosePlan extends Page
                     : __('This code is for :plan.', ['plan' => $this->promoApplied['plan_name']]))
                 : null,
             'promoOk' => $this->promoApplied !== null && $this->promoApplied['plan'] === $this->plan,
-            'firstMonths' => trans_choice('for the first month|for the first :count months', $months),
+            'firstMonths' => $student > 0 ? __('Student price') : trans_choice('for the first month|for the first :count months', $months),
             'backUrl' => EditProfile::settingsUrl('plan'),
         ];
     }

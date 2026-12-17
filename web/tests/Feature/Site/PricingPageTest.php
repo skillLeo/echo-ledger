@@ -125,7 +125,7 @@ it('says Contact us for Business outside Pakistan', function () {
 });
 
 it('lists the student offer and the 7-day trial, each marked Coming soon while it is off', function () {
-    config(['echoledger.site.trial.live' => false]);
+    config(['echoledger.site.trial.live' => false, 'echoledger.site.student_offer.live' => false]);
     $html = (string) $this->get('/pricing')->getContent();
 
     expect($html)->toContain('30% off Pro')->toContain('university email')->toContain('7 days')

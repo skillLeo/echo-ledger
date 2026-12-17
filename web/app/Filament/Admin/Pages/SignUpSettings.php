@@ -12,6 +12,7 @@ use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\Trials;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
@@ -71,6 +72,7 @@ class SignUpSettings extends Page
             // Shown off while it cannot run (no keys), whatever the switch says.
             'turnstile' => app(Turnstile::class)->active(),
             'trial' => app(Trials::class)->on(),
+            'student_domains' => app(StudentOffer::class)->extraDomains(),
         ]);
     }
 
@@ -98,6 +100,9 @@ class SignUpSettings extends Page
                 // Since PR-H06: the free trial, once per person (their email address and Google account).
                 Toggle::make('trial')->label(fn (): string => 'Free '.(Trials::plan()->name ?? 'Pro').' trial for '.Trials::days().' days')
                     ->helperText('New accounts get it at sign-up, with no payment. Once per person: an email address or Google account that had one gets no second trial. When it ends, the account is on the plan above again and keeps its recordings.'),
+                // Since PR-H06: the student offer's university addresses beyond .edu, .edu.XX and .ac.XX.
+                TagsInput::make('student_domains')->label('More university email domains')->placeholder('university.example')
+                    ->helperText(fn (): string => 'The student offer ('.StudentOffer::percent().'% off '.(StudentOffer::plan()->name ?? 'Pro').') takes addresses ending in .edu, or .edu or .ac and a country (.edu.pk, .ac.uk). Add a university whose addresses end otherwise; its subdomains count too.'),
                 Textarea::make('payment_instructions')->label('Payment instructions')->rows(5)->maxLength(2000)
                     ->placeholder('Bank: … · Account name: … · Account number: … · Reference: your email')
                     ->helperText('Shown after someone presses "Request upgrade", with "We\'ll activate it once confirmed".'),
@@ -126,6 +131,7 @@ class SignUpSettings extends Page
             'upgrade.payment_instructions' => $text !== '' ? $text : null,
         ]);
         $settings->set(Trials::SETTING, (bool) ($data['trial'] ?? false));
+        $settings->set(StudentOffer::DOMAINS_SETTING, EmailGate::cleanDomains((array) ($data['student_domains'] ?? [])));
         // The switch is kept only once the keys are there (the field is disabled, and so not sent, without them).
         if (app(Turnstile::class)->configured() && array_key_exists('turnstile', $data)) {
             $settings->set(Turnstile::SETTING, (bool) $data['turnstile']);

@@ -150,6 +150,9 @@ final class SettingsRegistry
             $e('plan.compare', 'See every feature', 'plan', 'action', ['aliases' => ['Compare plans'], 'keywords' => ['features', 'difference', 'all features', "what's included"], 'ru' => ['farq'], 'ur' => ['موازنہ']]),
             $e('plan.promo', 'Promo code', 'plan', 'action', ['requires' => ['can_upgrade' => true],
                 'keywords' => ['discount', 'coupon', 'voucher', 'offer'], 'ru' => ['discount', 'riayat', 'code'], 'ur' => ['رعایت', 'کوڈ']]),
+            // Since PR-H06: the student price, with a university email confirmed by a link.
+            $e('plan.student', 'Student offer', 'plan', 'action', ['requires' => ['student_offer' => true],
+                'keywords' => ['student', 'university', 'college', 'edu', 'student price'], 'ru' => ['student', 'talib ilm', 'university'], 'ur' => ['طالب علم', 'یونیورسٹی']]),
             $e('plan.request', 'Upgrade request', 'plan', 'action', ['requires' => ['buyer' => true],
                 'keywords' => ['request', 'pending', 'status', 'approval', 'waiting'], 'ru' => ['darkhwast', 'intezar'], 'ur' => ['درخواست']]),
             $e('plan.payment_details', 'Payment details', 'plan', 'action', ['requires' => ['buyer' => true],

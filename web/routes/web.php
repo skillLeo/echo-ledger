@@ -27,6 +27,7 @@ use App\Http\Controllers\RequestLinkPageController;
 use App\Http\Controllers\ScreenMediaController;
 use App\Http\Controllers\ServerHealthController;
 use App\Http\Controllers\SiteController;
+use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\EnsureConsoleAccess;
@@ -207,6 +208,12 @@ Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(funct
 Route::middleware(['signed', 'throttle:account'])->group(function (): void {
     Route::get('/account/email/restore/{user}', [EmailRestoreController::class, 'show'])->whereNumber('user')->name('account.email.restore');
     Route::post('/account/email/restore/{user}', [EmailRestoreController::class, 'restore'])->whereNumber('user')->name('account.email.restore.store');
+});
+// Since PR-H06: the student offer's link from the university inbox; signed, 24 hours, no sign-in. The link shows a
+// page; its button confirms the address (StudentEmailController).
+Route::middleware(['signed', 'throttle:account'])->group(function (): void {
+    Route::get('/student/confirm/{user}', [StudentEmailController::class, 'show'])->whereNumber('user')->name('student.confirm');
+    Route::post('/student/confirm/{user}', [StudentEmailController::class, 'confirm'])->whereNumber('user')->name('student.confirm.store');
 });
 // Signed for its 24 hours and fetched without a session, as the apps download it too.
 Route::get('/account/export/{export}/download', [AccountPageController::class, 'download'])

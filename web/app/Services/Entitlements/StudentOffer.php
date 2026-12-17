@@ -1,0 +1,252 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Entitlements;
+
+use App\Exceptions\ApiError;
+use App\Mail\StudentEmailMail;
+use App\Models\Plan;
+use App\Models\User;
+use App\Services\Accounts\EmailGate;
+use App\Services\AuditLog;
+use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAlerts;
+use App\Support\Api\AccountRules;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+
+/**
+ * The student offer (PR-H06): 30% off Pro for a person who confirmed a university email address. They add the address
+ * in Settings › Plan & billing; we send a link there, and opening it confirms the address. From then on every price of
+ * Pro they see (Settings, Upgrade, the request, Pricing) is the student price, and a request for Pro is priced with it
+ * (UpgradeRequests::create()), for months() after the confirmation. One university address counts for one account.
+ *
+ * A university address is one at a domain ending in .edu, or with .edu or .ac just before its country (.edu.pk,
+ * .ac.uk, .ac.jp …), or at one of the domains staff add on Admin › Sign-up. The payment provider is not live yet:
+ * checkout() is what card checkout will apply (Paddle's discount id from config), while bank transfers already pay the
+ * student price.
+ */
+final class StudentOffer
+{
+    /** Admin › Sign-up › More university domains. */
+    public const DOMAINS_SETTING = 'student.domains';
+
+    /** Hours a link works. */
+    public const LINK_HOURS = 24;
+
+    /** Links one person may ask for in an hour. */
+    public const SENDS_PER_HOUR = 3;
+
+    public const OFFER = 'student';
+
+    public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit) {}
+
+    public static function on(): bool
+    {
+        return (bool) config('echoledger.site.student_offer.live', true) && self::plan() instanceof Plan;
+    }
+
+    public static function percent(): int
+    {
+        return max(1, min(99, (int) config('echoledger.site.student_offer.percent', 30)));
+    }
+
+    public static function months(): int
+    {
+        return max(1, (int) config('echoledger.site.student_offer.months', 12));
+    }
+
+    /** The plan the offer is for (Pro) while it is on offer. */
+    public static function plan(): ?Plan
+    {
+        return Plan::query()->where('key', (string) config('echoledger.site.student_offer.plan', 'pro'))->where('on_offer', true)->whereNull('archived_at')->first();
+    }
+
+    /** @return list<string> the university domains staff added (Admin › Sign-up) */
+    public function extraDomains(): array
+    {
+        return EmailGate::cleanDomains((array) ($this->settings->get(self::DOMAINS_SETTING) ?? []));
+    }
+
+    /** Whether [$email] is a university address: .edu, .edu.XX, .ac.XX, or one of the domains staff added (or below one). */
+    public function isUniversityEmail(string $email): bool
+    {
+        $email = Str::lower(trim($email));
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return false;
+        }
+        $domain = Str::afterLast($email, '@');
+        $labels = explode('.', $domain);
+        $count = count($labels);
+        if ($count >= 2 && $labels[$count - 1] === 'edu') {
+            return true;
+        }
+        // A country's academic zone: a name, then edu or ac, then the country (lums.edu.pk, ox.ac.uk).
+        if ($count >= 3 && in_array($labels[$count - 2], ['edu', 'ac'], true) && preg_match('/^[a-z]{2}$/', $labels[$count - 1]) === 1) {
+            return true;
+        }
+        foreach ($this->extraDomains() as $extra) {
+            if ($domain === $extra || str_ends_with($domain, '.'.$extra)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** `none`, `pending` (a link waits), `active` or `expired` (confirmed longer ago than months()). */
+    public static function status(User $user): string
+    {
+        return match (true) {
+            $user->student_verified_at !== null && filled($user->student_email) => self::until($user)?->isFuture() === true ? 'active' : 'expired',
+            filled($user->student_pending_email) && $user->student_sent_at !== null => 'pending',
+            default => 'none',
+        };
+    }
+
+    /** Until when the confirmed address gives the offer. */
+    public static function until(User $user): ?Carbon
+    {
+        return $user->student_verified_at?->copy()->addMonths(self::months());
+    }
+
+    /** The percent off [$plan] for [$user]: the offer's on its plan while confirmed, else 0. */
+    public static function percentFor(?User $user, Plan $plan): int
+    {
+        if (! $user instanceof User || ! self::on() || self::status($user) !== 'active') {
+            return 0;
+        }
+
+        return $plan->key === self::plan()?->key ? self::percent() : 0;
+    }
+
+    /** The student price of an amount, to the cent (Rs 2,999 → 2,099.30, shown as Rs 2,099; $12 → $8.40). */
+    public static function discount(float $amount): float
+    {
+        return round($amount * (100 - self::percent()) / 100, 2);
+    }
+
+    /**
+     * What card checkout applies for [$user] buying [$plan]: the percent off and the discount Paddle knows it by
+     * (config `site.student_offer.paddle_discount_id`), or null without the offer. The Paddle integration passes
+     * `paddle_discount_id` as the checkout's discount, and its webhook checks percentFor() again before it applies.
+     *
+     * @return array{offer: string, percent: int, paddle_discount_id: string|null}|null
+     */
+    public static function checkout(User $user, Plan $plan): ?array
+    {
+        $percent = self::percentFor($user, $plan);
+        $paddle = config('echoledger.site.student_offer.paddle_discount_id');
+
+        return $percent > 0 ? ['offer' => self::OFFER, 'percent' => $percent, 'paddle_discount_id' => is_string($paddle) && $paddle !== '' ? $paddle : null] : null;
+    }
+
+    /**
+     * Sends the confirmation link to [$email] for [$user]: `422 not_university_email`, `422 student_email_in_use` when
+     * another account confirmed it, `429 rate_limited` past SENDS_PER_HOUR. The address waits until its link is opened.
+     */
+    public function send(User $user, string $email): void
+    {
+        $email = Str::lower(trim($email));
+        if (! $this->isUniversityEmail($email)) {
+            throw new ApiError(422, 'not_university_email', 'Use your university email, for example name@university.edu.pk.');
+        }
+        if (self::takenBy($email, $user)) {
+            throw new ApiError(422, 'student_email_in_use', 'This university email is used by another account.');
+        }
+        $key = 'student-offer-send:'.$user->id;
+        if (RateLimiter::tooManyAttempts($key, self::SENDS_PER_HOUR)) {
+            throw new ApiError(429, 'rate_limited', 'Too many tries. Please try again later.');
+        }
+        RateLimiter::hit($key, 3600);
+        $user->forceFill(['student_pending_email' => $email, 'student_sent_at' => now()])->save();
+        $language = StorageAlerts::language($user);
+        Mail::to($email)->queue((new StudentEmailMail(self::link($user), self::LINK_HOURS, self::percent(), (string) self::plan()?->name, self::months()))->locale($language));
+        $this->audit->record('student_email_sent', $user->id, $user, 'Student email link sent to '.AccountRules::maskEmail($email));
+    }
+
+    /** The signed link for [$user]'s waiting address: it names the address by a keyed hash, so a later address voids it. */
+    public static function link(User $user): string
+    {
+        return URL::temporarySignedRoute('student.confirm', now()->addHours(self::LINK_HOURS), [
+            'user' => $user->id, 'address' => self::digest((string) $user->student_pending_email), 'lang' => StorageAlerts::language($user),
+        ]);
+    }
+
+    public static function digest(string $email): string
+    {
+        return hash_hmac('sha256', 'student:'.Str::lower(trim($email)), (string) config('app.key'));
+    }
+
+    /** Whether the link for [$address] (its digest) still matches [$user]'s waiting address. */
+    public static function waitsFor(User $user, string $address): bool
+    {
+        return filled($user->student_pending_email) && hash_equals(self::digest((string) $user->student_pending_email), $address);
+    }
+
+    /**
+     * Confirms [$user]'s waiting address from its link: `confirmed`, `gone` (another address was asked for since, or it
+     * was confirmed already) or `in_use` (another account confirmed it meanwhile).
+     */
+    public function confirm(User $user, string $address): string
+    {
+        $result = DB::transaction(function () use ($user, $address): string {
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->first();
+            if (! $locked instanceof User || ! self::waitsFor($locked, $address)) {
+                return 'gone';
+            }
+            $email = (string) $locked->student_pending_email;
+            if (self::takenBy($email, $locked)) {
+                return 'in_use';
+            }
+            $locked->forceFill(['student_email' => $email, 'student_verified_at' => now(), 'student_pending_email' => null, 'student_sent_at' => null])->save();
+
+            return 'confirmed';
+        });
+        if ($result === 'confirmed') {
+            $this->audit->record('student_verified', $user->id, $user, 'Student email confirmed: '.self::percent().'% off '.(self::plan()->name ?? 'Pro'));
+        }
+
+        return $result;
+    }
+
+    /** The person stops the offer (or cancels the waiting link). */
+    public function remove(User $user): void
+    {
+        $user->forceFill(['student_email' => null, 'student_verified_at' => null, 'student_pending_email' => null, 'student_sent_at' => null])->save();
+        $this->audit->record('student_removed', $user->id, $user, 'Student offer removed');
+    }
+
+    /** Whether an account other than [$user] has [$email] confirmed for the offer now. */
+    private static function takenBy(string $email, User $user): bool
+    {
+        return User::query()->whereKeyNot($user->id)->where('student_email', Str::lower(trim($email)))
+            ->where('student_verified_at', '>', now()->subMonths(self::months()))->exists();
+    }
+
+    /**
+     * For `GET /api/me/entitlements`: the offer, whether this person has it, and until when.
+     *
+     * @return array{status: string, percent: int, plan: string|null, email: string|null, until: string|null}|null
+     */
+    public static function payload(User $user): ?array
+    {
+        if (! self::on()) {
+            return null;
+        }
+        $status = self::status($user);
+        $email = match ($status) {
+            'active', 'expired' => $user->student_email,
+            'pending' => $user->student_pending_email,
+            default => null,
+        };
+
+        return ['status' => $status, 'percent' => self::percent(), 'plan' => self::plan()?->key,
+            'email' => $email !== null ? AccountRules::maskEmail($email) : null, 'until' => $status === 'active' ? self::until($user)?->toAtomString() : null];
+    }
+}
