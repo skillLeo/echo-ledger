@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Stt\Data\Segment;
+use App\Stt\Data\Word;
 use App\Stt\TranscriptNormalizer;
 
 /**
@@ -117,6 +118,53 @@ describe('echoes that go', function () {
     });
 });
 
+describe('the end of a long line', function () {
+    /** 29 words over 12 s; "about the budget…" is its last 9, from word 20 (8.3 s in). */
+    $long = 'so what I wanted to go over today is the plan for the next quarter and then we can talk about the budget for the new office in March';
+    $tail = 'about the budget for the new office in March';
+
+    it('drops the microphone echo of only the end of a long system audio line', function () use ($long, $tail) {
+        $segments = [new Segment(2, 'Client', 10_000, 22_000, $long), new Segment(1, 'Me', 18_300, 22_100, $tail)];
+
+        expect(echoKept($segments))->toBe(['2: '.$long])
+            ->and(echoKept(array_reverse($segments), fn (): array => ECHO_LOUD_SYSTEM))->toBe(['2: '.$long]);
+    });
+
+    it('drops the end of your long sentence played back on system audio', function () use ($long, $tail) {
+        $segments = [new Segment(1, 'Me', 10_000, 22_000, $long), new Segment(2, 'Client', 18_400, 22_200, $tail)];
+
+        expect(echoKept($segments, fn (): array => ECHO_LOUD_MIC))->toBe(['1: '.$long]);
+    });
+
+    it('places the words by their own times when the line has them', function () use ($tail) {
+        // The first 20 words in 2 s, then a pause: the tail started at 17 s, not where an even spread would put it.
+        $words = [];
+        foreach (explode(' ', 'so what I wanted to go over today is the plan for the next quarter and then we can talk') as $n => $w) {
+            $words[] = new Word($w, 10_000 + $n * 100, 10_000 + $n * 100 + 90);
+        }
+        foreach (explode(' ', $tail) as $n => $w) {
+            $words[] = new Word($w, 17_000 + $n * 550, 17_000 + $n * 550 + 500);
+        }
+        $said = new Segment(2, 'Client', 10_000, 22_000, implode(' ', array_map(fn (Word $w): string => $w->text, $words)), $words);
+
+        expect(TranscriptNormalizer::saidAt($said, 20, 29))->toBe(17_000)
+            ->and(echoKept([$said, new Segment(1, 'Me', 17_100, 22_100, $tail)]))->toHaveCount(1)
+            ->and(echoKept([$said, new Segment(1, 'Me', 18_600, 22_100, $tail)]))->toHaveCount(2);
+    });
+
+    it('keeps the same words said again after the line, and its first words said later', function () use ($long, $tail) {
+        $said = new Segment(2, 'Client', 10_000, 22_000, $long);
+
+        expect(echoKept([$said, new Segment(1, 'Me', 22_400, 25_000, $tail)]))->toHaveCount(2)
+            ->and(echoKept([$said, new Segment(1, 'Me', 14_000, 16_000, 'so what I wanted to go over today')]))->toHaveCount(2);
+    });
+
+    it('finds where the shared words start in the line kept', function () {
+        expect(TranscriptNormalizer::matched('budget for the new office', 'talk about the budget for the new office'))->toBe([1.0, 3, 8])
+            ->and(TranscriptNormalizer::saidAt(new Segment(2, 'x', 10_000, 22_000, 'x'), 21, 30))->toBe(18_400);
+    });
+});
+
 describe('coverage, as the desktop app measures it', function () {
     it('covers one sentence written two ways, or a part of it', function () {
         expect(TranscriptNormalizer::coverage("okay I'll send the invoice tomorrow", "Okay, I'll send the invoice tomorrow."))->toBe(1.0)
@@ -189,20 +237,20 @@ describe('long lines and long calls', function () {
             ->and(TranscriptNormalizer::dedupeBleed($segments))->toHaveCount(3000);
         foreach ($pairs as [$mine, $theirs]) {
             expect($segments[$mine]->channel)->toBe(1)->and($segments[$theirs]->channel)->toBe(2)
-                ->and(abs($segments[$mine]->startMs - $segments[$theirs]->startMs))->toBeLessThanOrEqual(TranscriptNormalizer::ECHO_START_MS);
+                ->and(TranscriptNormalizer::sameMoment($segments[$mine], $segments[$theirs]))->toBeTrue();
         }
     });
 
-    it('finds every pair that starts close together, whatever the order of the lines', function () {
+    it('finds every pair heard at the same moment, whatever the order and length of the lines', function () {
         $segments = [];
         mt_srand(7);
         for ($i = 0; $i < 300; $i++) {
-            $segments[] = new Segment(mt_rand(1, 2), 'x', $start = mt_rand(0, 120_000), $start + 1000, 'line '.$i);
+            $segments[] = new Segment(mt_rand(1, 2), 'x', $start = mt_rand(0, 120_000), $start + mt_rand(300, $i % 10 === 0 ? 15_000 : 3000), 'line '.$i);
         }
         $expected = [];
         foreach ($segments as $i => $a) {
             foreach ($segments as $j => $b) {
-                if ($a->channel === 1 && $b->channel === 2 && abs($a->startMs - $b->startMs) <= TranscriptNormalizer::ECHO_START_MS) {
+                if ($a->channel === 1 && $b->channel === 2 && $a->startMs <= $b->endMs + 500 && $b->startMs <= $a->endMs + 500) {
                     $expected[] = [$i, $j];
                 }
             }
