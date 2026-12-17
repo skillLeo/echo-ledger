@@ -154,6 +154,12 @@ describe('error alerts', function () {
             ->toBe("Could not save '…' today, and can't retry");
     });
 
+    it('takes out a quote that never closes, through to the end', function () {
+        expect(ErrorAlerts::clean("Could not save 'Ali Khan and the rest"))->toBe("Could not save '…'")
+            ->and(ErrorAlerts::clean('Bad name “Sara Bano'))->toBe('Bad name “…”')
+            ->and(ErrorAlerts::clean('Project ‘Ali Khan’ and ‘Sara'))->toBe('Project ‘…’ and ‘…’');
+    });
+
     it('takes out a quoted value that runs over several lines', function () {
         expect(ErrorAlerts::clean("Could not save note 'Call Ali Khan\nabout the merger\r\non Monday' for \"Sara\nBano\""))
             ->toBe("Could not save note '…' for \"…\"");

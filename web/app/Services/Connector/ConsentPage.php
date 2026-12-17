@@ -11,7 +11,6 @@ use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\DeviceSignIn;
 use App\Services\Accounts\WebProof;
 use App\Services\Workspaces\Workspaces;
-use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Passport\Client as OAuthClient;
 use Laravel\Passport\Scope;
 use Symfony\Component\HttpFoundation\Response;
@@ -41,7 +40,7 @@ final class ConsentPage
         $name = mb_substr(trim((string) $client->name) ?: 'An app', 0, 80);
         // Since the QA-H03 follow-up: the app would keep a lasting token, so "Confirm it's you" first (10 minutes).
         if (! WebProof::fresh()) {
-            return $this->confirmFirst($user, $name);
+            return self::withFormAction($this->confirmFirst($user, $name, (string) $parameters['authToken']), self::origins($client));
         }
         $origins = self::origins($client);
         /** @var list<Scope> $scopes */
@@ -56,21 +55,33 @@ final class ConsentPage
             // Passport finds the request in the session by this token; nothing else of it goes through the form.
             'authToken' => (string) $parameters['authToken'],
         ]);
-        // Allow and Cancel send the browser on to the app's registered address; the console's policy allows only this site.
+
+        return self::withFormAction($response, $origins);
+    }
+
+    /**
+     * Allow and Cancel send the browser on to the app's registered address (Cancel on the "Confirm it's you" page too,
+     * Passport's Deny); the console's policy allows forms only to this site, and Chrome applies that to the redirect.
+     *
+     * @param  list<string>  $origins
+     */
+    private static function withFormAction(Response $response, array $origins): Response
+    {
         $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", trim("form-action 'self' ".implode(' ', $origins)), SecurityHeaders::CONSOLE_CSP));
 
         return $response;
     }
 
-    /** The proof's form, with a code sent by email to an account that has nothing else to prove itself with (5 an hour). */
-    private function confirmFirst(User $user, string $name): Response
+    /**
+     * The proof's form. An account with nothing else to prove itself with asks for its email code with a button
+     * (ConfirmController::sendCode): opening the page sends nothing. Cancel is Passport's Deny, as on the Allow page.
+     */
+    private function confirmFirst(User $user, string $name, string $authToken): Response
     {
         $kind = AccountProof::accepts($user)[0] ?? 'password';
-        if ($kind === 'email_code' && ! session()->has('errors')) {
-            RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
-        }
 
-        return response()->view('auth.connector-confirm', ['name' => $name, 'kind' => $kind, 'email' => $user->email, 'back' => request()->fullUrl()]);
+        return response()->view('auth.connector-confirm', ['name' => $name, 'kind' => $kind, 'email' => $user->email,
+            'back' => request()->fullUrl(), 'authToken' => $authToken, 'codeSent' => session('connector.code_sent') === true]);
     }
 
     /**

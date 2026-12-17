@@ -26,7 +26,14 @@
                     name="proof" required autofocus maxlength="255">
             </label>
             @if ($kind === 'email_code')
-                <p class="hint">{{ __('Sent to :email. It works for 10 minutes.', ['email' => $email]) }}</p>
+                <p class="hint">
+                    @if ($codeSent)
+                        {{ __('Sent to :email. It works for 10 minutes.', ['email' => $email]) }}
+                    @else
+                        {{ __('We email the code to :email when you ask for it.', ['email' => $email]) }}
+                    @endif
+                    <button type="submit" form="el-connector-code" style="background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline;">{{ $codeSent ? __('Send another code') : __('Email me a code') }}</button>
+                </p>
             @elseif ($kind === 'otp')
                 <p class="hint">{{ __('Or one of your recovery codes.') }}</p>
             @endif
@@ -35,8 +42,20 @@
             @enderror
             <div class="actions">
                 <button type="submit" class="button">{{ __('Continue') }}</button>
-                <a href="{{ url('/app') }}">{{ __('Cancel') }}</a>
+                {{-- Cancel is the consent page's Deny: the app hears no, as when Cancel is pressed there. --}}
+                <button type="submit" form="el-connector-deny" class="button secondary">{{ __('Cancel') }}</button>
             </div>
         </form>
+        <form id="el-connector-deny" method="post" action="{{ route('passport.authorizations.deny') }}">
+            @csrf
+            @method('DELETE')
+            <input type="hidden" name="auth_token" value="{{ $authToken }}">
+        </form>
+        @if ($kind === 'email_code')
+            <form id="el-connector-code" method="post" action="{{ route('connector.code') }}">
+                @csrf
+                <input type="hidden" name="back" value="{{ $back }}">
+            </form>
+        @endif
     </div>
 @endsection

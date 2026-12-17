@@ -168,24 +168,34 @@ trait ManagesSecurityPages
     {
         return Action::make('unlinkGoogle')->label(__('Unlink'))->color('danger')
             ->modalIcon(null)->modalHeading(__('Unlink Google?'))->modalWidth('md')
-            ->modalDescription(__('You then sign in with your email and password. Never set one? Use "Forgot password?" on the sign-in page.'))
-            ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
+            ->modalDescription(__('Google will no longer sign you in. You sign in with your password or a passkey.'))
+            // Asked before anything else (no code is emailed for an unlink that cannot happen), and again on Unlink.
+            ->beforeFormFilled(function (Action $action): void {
+                $this->refuseIfGoogleIsTheOnlyWayIn($action);
+                $this->sendProofCodeWhenNeeded();
+            })
             ->schema(fn (): array => [$this->proofField()])
             ->modalSubmitActionLabel(__('Unlink'))
             ->action(function (array $data, Schema $schema, Action $action): void {
+                $this->refuseIfGoogleIsTheOnlyWayIn($action);
                 $this->checkProof($data, $schema);
-                $user = $this->account();
-                // As the apps (AccountSecurityController::unlinkGoogle, 409 last_sign_in_method).
-                if (! AccountProof::hasPassword($user) && ! Passkey::query()->where('user_id', $user->id)->exists()) {
-                    Notification::make()->title(__('Google is your only way to sign in'))
-                        ->body(__('Choose a password or add a passkey first.'))->warning()->send();
-                    $action->cancel();
-                }
                 $this->account()->forceFill(['google_id' => null])->save();
                 app(AuditLog::class)->record('google_unlinked', $this->account()->id, $this->account());
                 $this->tellAccountHolder(SecurityChangeMail::GOOGLE_UNLINKED);
                 Notification::make()->title(__('Google unlinked'))->success()->send();
             });
+    }
+
+    /** As the apps (AccountSecurityController::unlinkGoogle, 409 last_sign_in_method): with no password and no passkey, Google stays. */
+    private function refuseIfGoogleIsTheOnlyWayIn(Action $action): void
+    {
+        $user = $this->account();
+        if (AccountProof::hasPassword($user) || Passkey::query()->where('user_id', $user->id)->exists()) {
+            return;
+        }
+        Notification::make()->title(__('Google is your only way to sign in'))
+            ->body(__('Choose a password or add a passkey first.'))->warning()->send();
+        $action->cancel();
     }
 
     /**

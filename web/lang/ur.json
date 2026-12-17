@@ -2620,5 +2620,8 @@
     "Choose a password or add a passkey first.": "پہلے پاس ورڈ بنائیں یا پاس کی شامل کریں۔",
     "This passkey is your only way to sign in": "یہ پاس کی ہی آپ کے سائن اِن کا واحد طریقہ ہے",
     "Choose a password first.": "پہلے پاس ورڈ بنائیں۔",
-    ":app wants to read your recordings. To connect it, confirm it is you.": ":app آپ کی ریکارڈنگز پڑھنا چاہتی ہے۔ اسے جوڑنے کے لیے تصدیق کریں کہ یہ آپ ہیں۔"
+    ":app wants to read your recordings. To connect it, confirm it is you.": ":app آپ کی ریکارڈنگز پڑھنا چاہتی ہے۔ اسے جوڑنے کے لیے تصدیق کریں کہ یہ آپ ہیں۔",
+    "Google will no longer sign you in. You sign in with your password or a passkey.": "گوگل اب آپ کو سائن اِن نہیں کرے گا۔ آپ اپنے پاس ورڈ یا پاس کی سے سائن اِن کریں گے۔",
+    "We email the code to :email when you ask for it.": "آپ کے کہنے پر ہم کوڈ :email پر ای میل کرتے ہیں۔",
+    "Send another code": "ایک اور کوڈ بھیجیں"
 }
