@@ -328,6 +328,8 @@ mod tests {
             ("after_call_card.rs", include_str!("after_call_card.rs")),
             ("storage.rs", include_str!("storage.rs")),
             ("assist/live.rs", include_str!("assist/live.rs")),
+            ("app_feedback.rs", include_str!("app_feedback.rs")),
+            ("commands.rs", include_str!("commands.rs")),
         ];
         // tr("…"), tr_with("…", …) and tr_count("…", …), and the tray's w("Mac", "Windows") pairs.
         let called = regex::Regex::new(r#"\btr(?:_with|_count_with|_count)?\("((?:[^"\\]|\\.)*)""#).unwrap();

@@ -3587,6 +3587,31 @@ pub async fn ai_feedback(
     state.api()?.ai_feedback(&report).await
 }
 
+/// Send feedback (Settings › Help): `POST /api/v1/feedback` with this app's version; too many at once and no connection
+/// come back coded (`too_many_attempts` with `retry_after`, `offline`) for the window's own words.
+#[tauri::command]
+pub async fn app_feedback(state: State<'_, AppState>, message: String, kind: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let feedback = crate::app_feedback::feedback(&message, &kind, Some(env!("CARGO_PKG_VERSION")))?;
+    state.api()?.app_feedback(&feedback).await.map_err(crate::app_feedback::refusal)
+}
+
+/// The support contact from the last config read, with no request: none before the first one, from an older server,
+/// or when its link isn't WhatsApp's on https (Help then hides WhatsApp support).
+#[tauri::command]
+pub fn support_contact(state: State<'_, AppState>) -> Option<crate::app_feedback::SupportContact> {
+    crate::app_feedback::contact(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|c| c.support.as_ref()))
+}
+
+/// WhatsApp support: opens the config's own WhatsApp link in the browser (WhatsApp, else WhatsApp Web); the window
+/// passes no address, so nothing else can be opened from here.
+#[tauri::command]
+pub fn support_whatsapp_open(app: AppHandle) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = support_contact(app.state::<AppState>()).and_then(|c| c.whatsapp_url).ok_or_else(|| AppError::msg(crate::words::tr("WhatsApp support isn't available right now.")))?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| AppError::msg(e.to_string()))
+}
+
 /// "Copy for AI": the client's brief, memory and last call notes as one text, ready to paste into a chat project.
 #[tauri::command]
 pub async fn client_bundle(state: State<'_, AppState>, id: String, notes: Option<u32>) -> AppResult<String> {

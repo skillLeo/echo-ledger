@@ -478,6 +478,8 @@ export const LucideThumbsDownIcon = L(["M17 14V2", "M9 18.12 10 14H4.17a2 2 0 0 
 export const LucideSquareIcon = (p: IconProps) => (
   <Svg {...p}><rect width="18" height="18" x="3" y="3" rx="2" /></Svg>
 );
+/** Send feedback (Help): an idea, apart from Ask's bubble and the chat apps'. */
+export const LucideLightbulbIcon = L(["M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "M9 18h6", "M10 22h4"]);
 export const LucideExternalLinkIcon = L(["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"]);
 export const LucideChevronRightIcon = L(["m9 18 6-6-6-6"]);
 export const LucideChevronLeftIcon = L(["m15 18-6-6 6-6"]);

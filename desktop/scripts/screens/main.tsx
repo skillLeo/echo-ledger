@@ -246,6 +246,11 @@ function entitlementsHere() {
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
   // `&unlimited=1`: minutes without a monthly limit (the Ultra account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
+  // `&meter=1`: the free meter (Free's 120 minutes and 30 of Live Assist; Pro's 600 and 5 hours), part used.
+  if (params.get("meter") === "1") {
+    e.limits.monthly_minutes = free ? { limit: 120, used: 68, resets_at: "2027-01-01" } : { limit: 600, used: 230, resets_at: "2027-01-01" };
+    e.limits.assist_seconds = free ? { limit: 1800, used: 1080, resets_at: "2027-01-01" } : { limit: 18000, used: 4500, resets_at: "2027-01-01" };
+  }
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.
     const decided = requestStage === "approved" || requestStage === "declined" ? { decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() } : {};
@@ -531,6 +536,10 @@ const commands: Record<string, (args: Args) => unknown> = {
   help_guide: () => HELP_GUIDE,
   help_whats_new: () => ({ data: WHATS_NEW }),
   support_send: () => null,
+  // Help's WhatsApp support and Send feedback (`&nowhatsapp=1`: a server without a WhatsApp link).
+  support_contact: () => (params.get("nowhatsapp") === "1" ? null : { whatsapp: "+92 310 1111571", whatsappUrl: "https://wa.me/923101111571" }),
+  support_whatsapp_open: () => null,
+  app_feedback: () => ({ id: "fb_2" }),
   last_device_report: () => ({ sentAt: new Date(Date.now() - 86_400_000).toISOString() }),
   unsure_markers: () => null,
   pending_list: () => (empty ? [] : PENDING),

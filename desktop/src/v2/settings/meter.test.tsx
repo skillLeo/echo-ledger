@@ -1,0 +1,93 @@
+// The profile card's meter (Settings in the new look): the month's minutes left with a bar ("free" only on Free), Live
+// Assist's minutes left when the plan limits them, when they start again, and Upgrade on the card; without a limit, only
+// what was used. In English and Urdu.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { makeEntitlements } from "../../test/fixtures";
+import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { rowDate } from "../../lib/format";
+import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import { AccountCard, assistLeftLine, minutesLeftLine } from "./AccountCard";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+const ACCOUNT = { name: "Ayesha Siddiqui", email: "ayesha@qureshitextiles.pk", email_verified: true, two_factor: false, google: false, created_at: null, workspace: null, deletes_at: null };
+const iso = (value: string | number) => `${FSI}${value}${PDI}`;
+const PRO = { key: "pro", name: "Pro", badge: "PRO", color: "#7c3aed", expires_at: null, trial_minutes_left: null };
+
+beforeEach(() => {
+  resetTauriMock();
+  resetLanguageForTests();
+  respond("account_get", ACCOUNT);
+});
+afterEach(() => {
+  cleanup();
+  resetLanguageForTests();
+});
+
+const card = async () => {
+  render(<AccountCard />);
+  await act(flushAsync);
+  return screen.getByRole("region", { name: "Ayesha Siddiqui" });
+};
+
+describe("the profile card's meter", () => {
+  it("Free: minutes left of the free 120 with the bar, Live Assist's minutes left, when they start again, and Upgrade", async () => {
+    resetEntitlementsForTests(makeEntitlements({ limits: {
+      monthly_minutes: { limit: 120, used: 68, resets_at: "2027-01-01" },
+      assist_seconds: { limit: 1800, used: 1080, resets_at: "2027-01-01" },
+    } }));
+    const c = await card();
+    expect(within(c).getByText("52 of 120 free minutes left this month")).toBeInTheDocument();
+    const bar = within(c).getByRole("progressbar", { name: "Minutes used this month" });
+    expect(bar).toHaveAttribute("aria-valuenow", "68");
+    expect(bar).toHaveAttribute("aria-valuemax", "120");
+    expect(within(c).getByText("Live Assist: 12 of 30 minutes left")).toBeInTheDocument();
+    expect(within(c).getByText(`Resets ${rowDate("2027-01-01")}`)).toBeInTheDocument();
+    expect(within(c).getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
+  });
+
+  it("a paid plan: no word free, and no Live Assist line when its time isn't limited", async () => {
+    resetEntitlementsForTests(makeEntitlements({ plan: PRO, limits: {
+      monthly_minutes: { limit: 600, used: 230, resets_at: "2027-01-01" },
+      assist_seconds: { limit: null, used: 900, resets_at: null },
+    } }));
+    const c = await card();
+    expect(within(c).getByText("370 of 600 minutes left this month")).toBeInTheDocument();
+    expect(within(c).getByRole("progressbar", { name: "Minutes used this month" })).toBeInTheDocument();
+    expect(within(c).queryByText(/Live Assist/)).toBeNull();
+  });
+
+  it("unlimited: no bar, only what was used", async () => {
+    resetEntitlementsForTests(makeEntitlements({ plan: PRO, limits: { monthly_minutes: { limit: null, used: 651, resets_at: "2027-01-01" } } }));
+    const c = await card();
+    expect(within(c).getByText("651 minutes used this month")).toBeInTheDocument();
+    expect(within(c).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("the lines: never below zero, Live Assist in whole minutes left", () => {
+    expect(minutesLeftLine(130, 120, true)).toBe("0 of 120 free minutes left this month");
+    expect(minutesLeftLine(0.4, 120, false)).toBe("120 of 120 minutes left this month");
+    expect(assistLeftLine(1080, 1800)).toBe("Live Assist: 12 of 30 minutes left");
+    expect(assistLeftLine(1830, 1800)).toBe("Live Assist: 0 of 30 minutes left");
+    expect(assistLeftLine(30, 1800)).toBe("Live Assist: 29 of 30 minutes left");
+    expect(assistLeftLine(0, null)).toBeNull();
+  });
+
+  it("in Urdu", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    expect(minutesLeftLine(68, 120, true)).toBe(`اس مہینے ${iso(120)} میں سے ${iso(52)} مفت منٹ باقی ہیں`);
+    expect(minutesLeftLine(599, 600, false)).toBe(`اس مہینے ${iso(600)} میں سے ${iso(1)} منٹ باقی ہے`);
+    expect(assistLeftLine(1080, 1800)).toBe(`لائیو اسسٹ: ${iso(30)} میں سے ${iso(12)} منٹ باقی ہیں`);
+    resetEntitlementsForTests(makeEntitlements({ limits: {
+      monthly_minutes: { limit: 120, used: 68, resets_at: "2027-01-01" },
+      assist_seconds: { limit: 1800, used: 1080, resets_at: "2027-01-01" },
+    } }));
+    const c = await card();
+    expect(within(c).getByRole("progressbar", { name: "اس مہینے استعمال شدہ منٹ" })).toBeInTheDocument();
+    expect(stripIsolates(c.textContent ?? "")).toContain("اس مہینے 120 میں سے 52 مفت منٹ باقی ہیں");
+    expect(within(c).getByRole("button", { name: "اپ گریڈ کریں" })).toBeInTheDocument();
+  });
+});
