@@ -3,6 +3,7 @@
 //! together, closed by stop, pause or the end of the recording) is reported once to `usage.json` (A5.4).
 
 pub mod captions;
+pub mod echo;
 pub mod latency;
 pub mod one_stream;
 pub mod protocol;
@@ -21,7 +22,7 @@ use tokio::sync::watch;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
-use captions::{CaptionEvent, CaptionHub, FinalTurn};
+use captions::{CaptionEvent, CaptionHub, FinalTurn, Heard};
 use protocol::SttEvent;
 use stream::SessionUsage;
 
@@ -542,28 +543,52 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     let hub = app.state::<CaptionHub>();
     let caption = caption_event(channel, stream, &event);
     let record_turns = recording.is_some();
+    let state = app.state::<crate::AppState>();
     // Screen moments: "look at this page" in a recording's captions takes a screen (since v1.5).
     if record_turns && let SttEvent::Partial { text } | SttEvent::Final { text, .. } = &event {
-        app.state::<crate::AppState>().screens.heard(text);
+        state.screens.heard(text);
     }
+    let mut heard = Heard::Kept;
+    let mut partial = None;
     match (&event, &caption) {
         (SttEvent::Partial { text }, _) => {
             // Live Assist (1.9.0-e): the other person's words as they come; never the microphone's.
             if record_turns {
-                let line = app.state::<crate::AppState>().assist.heard_partial(channel, text);
+                let line = state.assist.heard_partial(channel, text);
                 crate::assist::live::emit_line(app, line);
+                partial = Some(state.captions.lock().unwrap().gate.partial(channel, text));
             }
         }
         (SttEvent::Final { text, .. }, Some(CaptionEvent::Final { start_ms: start, end_ms: end, .. })) => {
             let (start, end, text) = (*start, *end, text.clone());
             if record_turns {
-                // Live Assist: every finished turn, the microphone's as context.
-                let line = app.state::<crate::AppState>().assist.heard_final(channel, &text, start, end);
-                crate::assist::live::emit_line(app, line);
-                let state = app.state::<crate::AppState>();
-                state.captions.lock().unwrap().push_for(recording.unwrap_or_default(), FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end });
+                // One sentence heard on both channels (the microphone re-hearing the speakers) is kept once, on the
+                // side it was said on, judged by each channel's level over each line.
+                let turn = FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end };
+                let levels = |t: &FinalTurn| {
+                    let (from, to) = echo::heard_span(t);
+                    state.capture.levels_between(from, to)
+                };
+                let mut captions = state.captions.lock().unwrap();
+                heard = captions.push_heard(recording.unwrap_or_default(), turn, levels);
+                partial = Some(match &heard {
+                    Heard::Echo { .. } => captions.gate.echo(channel, &text),
+                    _ => {
+                        captions.gate.kept(channel);
+                        echo::PartialShow::Nothing
+                    }
+                });
+                drop(captions);
+                // Live Assist: every finished turn, the microphone's as context; never an echo, and one sent before it
+                // was found to be one no longer goes with the session's turns.
+                if let Heard::Replaced { echo } = &heard {
+                    state.assist.unheard_final(echo.channel, &echo.text);
+                }
+                if !matches!(heard, Heard::Echo { .. }) {
+                    let line = state.assist.heard_final(channel, &text, start, end);
+                    crate::assist::live::emit_line(app, line);
+                }
             } else {
-                let state = app.state::<crate::AppState>();
                 state.dictation_text.lock().unwrap().push(text);
             }
         }
@@ -571,12 +596,32 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     }
     // A recording's last turns once another records (a call that took over from a voice note) are kept with it, never
     // shown under the other's captions.
-    let state = app.state::<crate::AppState>();
     let running = state.capture.info().map(|i| i.client_ref);
     if let Some(caption) = caption
         && shows_turn(recording, running.as_deref(), state.recording_switch.load(Ordering::SeqCst))
     {
-        hub.send(targets, caption);
+        for event in shown_events(caption, &heard, partial.as_ref()) {
+            hub.send(targets, event);
+        }
+    }
+}
+
+/// What the caption windows are sent for a caption (pure). A final the echo of the other channel's line is held back,
+/// and an in-progress line the echo of system audio's too: each clears its channel's in-progress line only when the
+/// gate says it showed the echo's own words (`partial`), never your own. A final that replaces an echo shown before
+/// takes that line back first.
+pub fn shown_events(caption: CaptionEvent, heard: &Heard, partial: Option<&echo::PartialShow>) -> Vec<CaptionEvent> {
+    use echo::PartialShow;
+    let clear = |speaker: String, channel: u8| vec![CaptionEvent::Partial { speaker, channel, text: String::new() }];
+    match (caption, heard, partial) {
+        (CaptionEvent::Final { speaker, channel, .. }, Heard::Echo { .. }, Some(PartialShow::Clear)) => clear(speaker, channel),
+        (CaptionEvent::Final { .. }, Heard::Echo { .. }, _) => vec![],
+        (CaptionEvent::Partial { speaker, channel, .. }, _, Some(PartialShow::Clear)) => clear(speaker, channel),
+        (CaptionEvent::Partial { .. }, _, Some(PartialShow::Nothing)) => vec![],
+        (caption, Heard::Replaced { echo }, _) => {
+            vec![CaptionEvent::Retract { channel: (echo.channel.index() + 1) as u8, text: echo.text.clone() }, caption]
+        }
+        (caption, _, _) => vec![caption],
     }
 }
 

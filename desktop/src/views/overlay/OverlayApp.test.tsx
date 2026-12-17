@@ -47,7 +47,9 @@ function baseResponses() {
   respond("get_settings", makeSettings());
   respond("hide_captions", {});
   respond("copy_last_minutes", "text");
-  respond("overlay_snap", undefined);
+  respond("overlay_drag", undefined);
+  respond("overlay_resize", undefined);
+  respond("overlay_reset_place", undefined);
 }
 
 describe("caption overlay", () => {
@@ -240,18 +242,88 @@ describe("caption overlay", () => {
     expect(screen.getByRole("button", { name: "Hide captions" })).toBeInTheDocument();
   });
 
-  it("starts a window drag from the grip and snaps to a corner shortly after", async () => {
-    await renderOverlay();
+  it("a press on the grip or the header asks the core for the system's drag, and nothing snaps it anywhere afterwards", async () => {
+    // Owner report: dragged, the captions went back to a corner 400 ms later. The core keeps them where they are dropped.
+    const { container } = await renderOverlay();
+    await act(async () => emitEvent("overlay:visibility", true));
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     await act(async () => {
-      fireEvent.mouseDown(screen.getByTitle("Drag"));
+      fireEvent.pointerDown(screen.getByTitle("Drag"), { button: 0 });
     });
-    expect(currentWindow.startDragging).toHaveBeenCalledTimes(1);
-    expect(callsOf("overlay_snap")).toHaveLength(0);
+    expect(callsOf("overlay_drag")).toHaveLength(1);
     await act(async () => {
+      fireEvent.pointerDown(screen.getByTestId("caption-header"), { button: 0 });
+    });
+    expect(callsOf("overlay_drag")).toHaveLength(2);
+    // A press on one of the header's buttons stays a press on that button.
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Hide captions" }), { button: 0 });
+    });
+    expect(callsOf("overlay_drag")).toHaveLength(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(callsOf("overlay_snap")).toHaveLength(0);
+    expect(currentWindow.startDragging).not.toHaveBeenCalled();
+    // The header takes the press (a hit region), so the drag can start anywhere on it.
+    expect(screen.getByTestId("caption-header")).toHaveAttribute("data-hit");
+    expect(root(container).querySelectorAll("[data-tauri-drag-region]")).toHaveLength(0);
+  });
+
+  it("resizes from any edge or corner, and the captions fill the size the person gave them", async () => {
+    const { container } = await renderOverlay();
+    await act(async () => emitEvent("overlay:visibility", true));
+    const handles = container.querySelectorAll<HTMLElement>(".resize-handle[data-hit]");
+    expect([...handles].map((h) => h.dataset.edge)).toEqual(["n", "s", "e", "w", "ne", "nw", "se", "sw"]);
+    expect(root(container)).not.toHaveClass("sized");
+    await act(async () => {
+      fireEvent.pointerDown(container.querySelector(".resize-handle[data-edge='sw']")!, { button: 0 });
+    });
+    expect(callsOf("overlay_resize")).toEqual([{ edge: "sw" }]);
+    expect(callsOf("overlay_drag"), "an edge never starts a drag").toHaveLength(0);
+    expect(root(container), "filled at once, before the size is kept").toHaveClass("sized");
+    expect(body().style.maxHeight, "as many lines as fit").toBe("");
+    // Let go: no longer resizing (a press on an edge that moved nothing keeps no size, so nothing else would clear it).
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    await act(async () => {
+      fireEvent.pointerUp(window);
       await vi.advanceTimersByTimeAsync(400);
     });
-    expect(callsOf("overlay_snap")).toHaveLength(1);
+    expect(root(container)).not.toHaveClass("sized");
+    await act(async () => {
+      fireEvent.pointerDown(container.querySelector(".resize-handle[data-edge='e']")!, { button: 0 });
+    });
+    expect(root(container)).toHaveClass("sized");
+    await act(async () => {
+      fireEvent.pointerCancel(window);
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(root(container), "a cancelled press too").not.toHaveClass("sized");
+    vi.useRealTimers();
+    // Kept by the core: the next window opens at that size and fills it as well.
+    await act(async () => emitEvent("settings:changed", makeSettings({ captionPlace: { x: 40, y: 600, w: 300, h: 80 } })));
+    expect(root(container)).toHaveClass("sized");
+    // Hidden captions offer no edges (their window lets every click through).
+    await act(async () => emitEvent("overlay:visibility", false));
+    expect(container.querySelectorAll(".resize-handle[data-hit]")).toHaveLength(0);
+  });
+
+  it("Reset position in its menu puts the captions back in their own place and size", async () => {
+    respond("get_settings", makeSettings({ captionPlace: { x: 40, y: 600, w: 300, h: 80 } }));
+    const { container } = await renderOverlay();
+    await act(async () => emitEvent("overlay:visibility", true));
+    await waitFor(() => expect(root(container)).toHaveClass("sized"));
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu", { name: "Captions" });
+    expect(menu).toHaveAttribute("data-hit");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
+    await waitFor(() => expect(callsOf("overlay_reset_place")).toHaveLength(1));
+    expect(screen.queryByRole("menu", { name: "Captions" }), "the menu closes").toBeNull();
+    await act(async () => emitEvent("settings:changed", makeSettings({ captionPlace: null })));
+    expect(root(container)).not.toHaveClass("sized");
   });
 
   it("draws nothing while EchoLedger's windows are off the screen, and shows its privacy badge otherwise", async () => {
@@ -393,15 +465,18 @@ describe("caption overlay layout", () => {
     expect(lineStyle.paddingBottom).toBe("2px");
   });
 
-  it("leaves the dictation box, which shares the overlay styles, top-anchored with its block layout", () => {
+  it("centres the dictation capsule, which shares the overlay styles, in its small window: one 40 px row", () => {
     document.documentElement.dataset.window = "dictation";
     const dictationRoot = document.createElement("div");
-    dictationRoot.className = "overlay-root";
-    dictationRoot.innerHTML = '<div class="overlay-card dictation-card"></div>';
+    dictationRoot.className = "overlay-root dictation-root";
+    dictationRoot.innerHTML = '<div class="dictation-capsule"></div>';
     document.body.appendChild(dictationRoot);
     try {
-      expect(getComputedStyle(dictationRoot).justifyContent).toBe("flex-start");
-      expect(getComputedStyle(dictationRoot.firstElementChild as HTMLElement).display).toBe("block");
+      expect(getComputedStyle(dictationRoot).justifyContent).toBe("center");
+      const capsule = getComputedStyle(dictationRoot.firstElementChild as HTMLElement);
+      expect(capsule.display).toBe("flex");
+      expect(capsule.height).toBe("40px");
+      expect(capsule.minWidth).toBe("260px");
     } finally {
       dictationRoot.remove();
       delete document.documentElement.dataset.window;
@@ -493,14 +568,19 @@ describe("overlay hit regions", () => {
   const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y, toJSON: () => ({}) }) as DOMRect;
   // padding 6 css px on every side, scaled by the device pixel ratio of 2
   const region = (r: DOMRect) => ({ x: (r.left - 6) * 2, y: (r.top - 6) * 2, w: (r.width + 12) * 2, h: (r.height + 12) * 2 });
+  let headRect = rect(12, 8, 436, 28);
   let toolsRect = rect(300, 8, 90, 28);
   let bodyRect = rect(12, 44, 436, 74);
   let jumpRect = rect(190, 96, 80, 22);
+  const edgeRect = rect(6, 6, 448, 6);
+  // The header drags the window, so it takes clicks too; shown, the captions' eight edges resize it.
+  const edges = () => Array.from({ length: 8 }, () => region(edgeRect));
 
   beforeEach(() => {
     resetTauriMock();
     vi.stubGlobal("ResizeObserver", NoopResizeObserver);
     vi.stubGlobal("devicePixelRatio", 2);
+    headRect = rect(12, 8, 436, 28);
     toolsRect = rect(300, 8, 90, 28);
     bodyRect = rect(12, 44, 436, 74);
     jumpRect = rect(190, 96, 80, 22);
@@ -508,6 +588,8 @@ describe("overlay hit regions", () => {
       if (!this.hasAttribute("data-hit")) return rect(0, 0, 0, 0);
       if (this.classList.contains("overlay-body")) return bodyRect;
       if (this.classList.contains("overlay-jump")) return jumpRect;
+      if (this.classList.contains("overlay-head")) return headRect;
+      if (this.classList.contains("resize-handle")) return edgeRect;
       return toolsRect;
     });
     respond("subscribe_captions", undefined);
@@ -522,10 +604,10 @@ describe("overlay hit regions", () => {
 
   const lastRegions = () => callsOf("overlay_set_hit_regions").at(-1)?.regions;
 
-  it("reports the toolbar rectangle in physical pixels with padding on mount", async () => {
+  it("reports the header and toolbar rectangles in physical pixels with padding on mount", async () => {
     await renderOverlay();
     await waitFor(() => expect(callsOf("overlay_set_hit_regions").length).toBeGreaterThan(0));
-    expect(callsOf("overlay_set_hit_regions")[0]).toEqual({ regions: [{ x: (300 - 6) * 2, y: (8 - 6) * 2, w: (90 + 12) * 2, h: (28 + 12) * 2 }], scale: 2 });
+    expect(callsOf("overlay_set_hit_regions")[0]).toEqual({ regions: [region(headRect), { x: (300 - 6) * 2, y: (8 - 6) * 2, w: (90 + 12) * 2, h: (28 + 12) * 2 }], scale: 2 });
   });
 
   it("re-reports when the toolbar moves after the captions grow", async () => {
@@ -534,7 +616,7 @@ describe("overlay hit regions", () => {
     toolsRect = rect(300, 40, 90, 28);
     await pushChannelMessage(final(1, "Me", "A long sentence that wraps onto a second line and pushes the toolbar upward."));
     await waitFor(() => expect(callsOf("overlay_set_hit_regions").length).toBe(2));
-    expect(callsOf("overlay_set_hit_regions")[1]).toEqual({ regions: [{ x: (300 - 6) * 2, y: (40 - 6) * 2, w: (90 + 12) * 2, h: (28 + 12) * 2 }], scale: 2 });
+    expect(callsOf("overlay_set_hit_regions")[1]).toEqual({ regions: [region(headRect), { x: (300 - 6) * 2, y: (40 - 6) * 2, w: (90 + 12) * 2, h: (28 + 12) * 2 }], scale: 2 });
   });
 
   it("does not resend an unchanged region when other content changes", async () => {
@@ -545,7 +627,8 @@ describe("overlay hit regions", () => {
     expect(callsOf("overlay_set_hit_regions")).toHaveLength(1);
   });
 
-  it("reports no regions when the toolbar has no size", async () => {
+  it("reports no regions when the header and the toolbar have no size", async () => {
+    headRect = rect(0, 0, 0, 0);
     toolsRect = rect(0, 0, 0, 0);
     await renderOverlay();
     await waitFor(() => expect(callsOf("overlay_set_hit_regions").length).toBe(1));
@@ -561,18 +644,18 @@ describe("overlay hit regions", () => {
     expect(callsOf("overlay_set_hit_regions")).toHaveLength(1);
   });
 
-  it("adds the scroll area while the captions are visible, so the wheel scrolls them; nothing else is clickable", async () => {
+  it("adds the scroll area and the edges while the captions are visible, so the wheel scrolls them; nothing else is clickable", async () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), ...edges()]));
     await emitEvent("overlay:visibility", false);
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect)]));
   });
 
   it("re-reports on a scroll of the caption body within a frame (no waiting for the safety timer)", async () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), ...edges()]));
     const before = callsOf("overlay_set_hit_regions").length;
 
     toolsRect = rect(300, 20, 90, 28);
@@ -582,7 +665,7 @@ describe("overlay hit regions", () => {
     fireEvent.scroll(body());
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(callsOf("overlay_set_hit_regions").length).toBeGreaterThan(before);
-    expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect)]);
+    expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), ...edges()]);
   });
 
   it("re-reports when the window is resized", async () => {
@@ -591,16 +674,16 @@ describe("overlay hit regions", () => {
     toolsRect = rect(260, 8, 90, 28);
     window.dispatchEvent(new Event("resize"));
     await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(lastRegions()).toEqual([region(toolsRect)]);
+    expect(lastRegions()).toEqual([region(headRect), region(toolsRect)]);
   });
 
   it("re-reports when the Caption lines setting resizes the body", async () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), ...edges()]));
     bodyRect = rect(12, 44, 436, 124);
     await emitEvent("settings:changed", makeSettings({ captionLines: 5 }));
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), ...edges()]));
   });
 
   it("makes Jump to live clickable while it is shown", async () => {
@@ -610,9 +693,9 @@ describe("overlay hit regions", () => {
     setScrollMetrics(body(), { scrollHeight: 1_500, clientHeight: 74 });
     userScroll(body(), 200);
     await screen.findByRole("button", { name: "Jump to live" });
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect), region(jumpRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), region(jumpRect), ...edges()]));
     fireEvent.click(screen.getByRole("button", { name: "Jump to live" }));
-    await waitFor(() => expect(lastRegions()).toEqual([region(toolsRect), region(bodyRect)]));
+    await waitFor(() => expect(lastRegions()).toEqual([region(headRect), region(toolsRect), region(bodyRect), ...edges()]));
   });
 });
 

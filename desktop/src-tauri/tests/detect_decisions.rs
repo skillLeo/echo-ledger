@@ -656,3 +656,21 @@ fn a_source_or_default_dont_record_never_starts_capture_and_says_why() {
     assert_eq!(apply_call_rules(Verdict::Record(SourceApp::Zoom), &Policy::default()), Verdict::Record(SourceApp::Zoom));
     assert_eq!(apply_call_rules(Verdict::Ask, &rules), Verdict::Ask);
 }
+
+// ---- Whether the call plays sound ("Can't hear your computer's sound") ------------------------------------------
+
+#[test]
+fn the_call_plays_sound_when_the_recorded_app_or_a_two_way_app_runs_its_output() {
+    use desktop_lib::detect::decide::call_plays;
+    let whatsapp = tree(400, "net.whatsapp.WhatsApp", true, &[]);
+    let quiet_zoom = tree(500, "us.zoom.xos", false, &[]);
+    // The recorded call's own app decides.
+    assert!(call_plays(&[whatsapp.clone(), quiet_zoom.clone()], Some(400)));
+    assert!(!call_plays(&[whatsapp.clone(), quiet_zoom.clone()], Some(500)), "another app playing is not the call");
+    // A call recorded by hand (no app known): any app that holds the microphone and runs its sound output.
+    assert!(call_plays(std::slice::from_ref(&whatsapp), None));
+    assert!(!call_plays(std::slice::from_ref(&quiet_zoom), None));
+    // The recorded app gone from the list: nothing known to play.
+    assert!(!call_plays(&[quiet_zoom], Some(400)));
+    assert!(!call_plays(&[], None));
+}

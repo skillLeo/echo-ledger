@@ -5,6 +5,9 @@
 // are in the window's language (D-264); the suggestions, the captions and the consent line (said to the other side,
 // English in every language) are shown as they are.
 import { useState, type PointerEvent, type ReactNode } from "react";
+import { ResizeHandles } from "../../components/ResizeHandles";
+import { dragsFromHeader } from "../../lib/floatingDrag";
+import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { Button, Icons, Progress } from "../components";
 import { CONSENT_LINE, type AssistMode, type HintLevel, type SendKind } from "./adapter";
@@ -44,8 +47,12 @@ export type AssistCardActions = {
   onHint: (level: HintLevel) => void;
   onMute: () => void;
   onHide: () => void;
-  /** A press on the card's bar, where the window is dragged from: only the person's drag is saved (PILL-06). */
+  /** A press on the card's bar, where the window is dragged from (anywhere but its buttons): the core's drag. */
   onDragStart?: () => void;
+  /** A press on one of the card's edges or corners: the core resizes its window while it is held. */
+  onResize?: (edge: ResizeEdge) => void;
+  /** More › Reset position: the card goes back to its own place and size. */
+  onResetPlace?: () => void;
   onCopyConsent: () => void;
   /** The core's offer: Start (with the call's client_ref) or Not now. */
   onStartOffer: () => void;
@@ -55,9 +62,9 @@ export type AssistCardActions = {
   onKeepRunning: () => void;
 };
 
-/** A primary press on the bar itself (its buttons are not where the window drags from) tells the core a drag starts. */
+/** A primary press on the bar anywhere but its buttons tells the core a drag starts. */
 function dragStart(e: PointerEvent, actions: AssistCardActions) {
-  if (e.button === 0 && e.target === e.currentTarget) actions.onDragStart?.();
+  if (dragsFromHeader(e.target, e.button)) actions.onDragStart?.();
 }
 
 function Bold({ text }: { text: string }) {
@@ -75,6 +82,10 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
   const [noteSeen, setNoteSeen] = useState(false);
+  /** Minimised to its bar: the person keeps the call in view and opens the card again when they want it. */
+  const [minimised, setMinimised] = useState(false);
+  /** More: Reset position, under the bar. */
+  const [menuOpen, setMenuOpen] = useState(false);
   const s = shown(state);
   const parsed = s?.text ? parseSuggestion(s.text) : null;
   const question = s?.turnId ? state.turns[s.turnId] : null;
@@ -107,7 +118,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
     if (!state.offer && !sessionActive && !state.error) return null;
     return (
       <section className="el-assist el-assist--offer" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-        <div className="el-assist__bar">
+        <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
           <span className="el-assist__budget" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
@@ -129,8 +140,8 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const mode = modeLabel(state.mode);
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : 0;
   return (
-    <section className="el-assist" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-      <div className="el-assist__bar" data-tauri-drag-region onPointerDown={(e) => dragStart(e, actions)}>
+    <section className={`el-assist${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
+      <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {badge}
         <Button size="sm" variant="quiet" disabled={!nextMode}
           aria-label={nextMode ? t("Mode: :mode. Change to :next", { mode, next: modeLabel(nextMode) }) : t("Mode: :mode", { mode })}
@@ -143,8 +154,22 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
+        {actions.onResetPlace && (
+          <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)} />
+        )}
+        <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
+          aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
+          onClick={() => setMinimised((m) => !m)} />
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
       </div>
+      {menuOpen && actions.onResetPlace && (
+        <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
+          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>
+        </div>
+      )}
+      {/* Minimised: its bar alone, and a question about a running session, which waits for an answer. */}
+      {minimised ? sessionActive : <>
 
       {reminder && (
         <div className="el-assist__note" role="note">
@@ -203,6 +228,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
           ))}
         </ol>
       )}
+      {/* Its edges and corners resize the window (the core follows the pointer). */}
+      {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
+      </>}
     </section>
   );
 }

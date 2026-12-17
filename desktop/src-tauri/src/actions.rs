@@ -1502,6 +1502,41 @@ pub fn card_hover(app: &AppHandle, id: &str, over: bool) -> AppResult<()> {
     Ok(())
 }
 
+/// The mouse over the Undo confirmation or the grouped card, or off it: over it, its time stops where it is (held for at
+/// most `after_call_card::HOVER_HOLD`) and its calls' choices wait with it; off it, it counts on from there. Nothing
+/// when neither is on screen.
+pub fn undo_hover(app: &AppHandle, over: bool) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let now = Instant::now();
+    let shown = surfaces(&state).undo_shown(now);
+    let Some((key, calls, left)) = shown else {
+        crate::after_call_card::undo_hover_forget();
+        return Ok(());
+    };
+    let Some(wait) = crate::after_call_card::undo_hover_wait(&key, over, left) else { return Ok(()) };
+    let at = Utc::now() + chrono::Duration::from_std(wait).unwrap_or_default();
+    {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let files = DecisionFiles::in_dir(&state.data_dir);
+        // Each call waits with the card (a Delete's files a little later); its offers stay on it.
+        for call in &calls {
+            let applied = if call.kind == CallChoice::Delete { files.discard_later(&call.id, at + discard_slack()) } else { files.choose(&call.id, call.kind, at) };
+            if let Err(e) = applied {
+                eprintln!("[echoledger] holding the Undo of {}: {e}", call.id);
+            }
+        }
+    }
+    surfaces(&state).hold_undo(now + wait, &at.to_rfc3339());
+    schedule_keep(app, at);
+    schedule_discard(app, at + discard_slack());
+    refresh_after(app, wait);
+    if over {
+        crate::after_call_card::watch_undo_hover(app);
+    }
+    refresh_after_call(app);
+    Ok(())
+}
+
 /// The offer of a rule a card's answer makes now, counted for this sign-in (2.0.0-x), with that sign-in's id: only while
 /// the account's rules are kept. The answer always counts; `show` false holds the offer back.
 fn offer_rule_for(state: &crate::AppState, decision: &PendingDecision, choice: CallChoice, show: bool) -> Option<(String, crate::call_prefs::RuleOffer)> {
@@ -1540,6 +1575,10 @@ fn wait_for_rule_offer(app: &AppHandle, id: &str, sign_in: String, offer: crate:
     let (app, id) = (app.clone(), id.to_string());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(seconds + 1)).await;
+        // Held while the mouse is over it (`undo_hover`): not ignored while it still shows.
+        while shown_done(&app.state::<crate::AppState>()).is_some_and(|d| d.id == id) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
         if let Some(ignored) = take_rule_offer(&app.state::<crate::AppState>(), &id) {
             crate::call_prefs::queue_declined(&app, &ignored.sign_in, ignored.offer.declined());
         }
@@ -2424,7 +2463,12 @@ fn check_system_side(app: &AppHandle) {
         return;
     }
     let state = app.state::<crate::AppState>();
-    let Some(side) = state.capture.system_side() else { return };
+    let Some(mut side) = state.capture.system_side() else { return };
+    // Only silence so far: whether the call plays sound (read by the detection loop) tells a quiet call from a
+    // computer whose sound isn't heard.
+    if crate::audio::health::wants_playing(&side) {
+        side.playing = state.system_playing.load(Ordering::SeqCst);
+    }
     let verdict = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).look(&side);
     if verdict == crate::audio::health::SystemVerdict::Same {
         return;
@@ -2452,11 +2496,16 @@ fn system_side_changed(app: &AppHandle, verdict: crate::audio::health::SystemVer
         SystemVerdict::Missing(problem) => {
             let reason = problem.reason();
             eprintln!("[echoledger] capture: the other side isn't being recorded: {reason}; the microphone records on");
-            state.capture.note(&format!("Other side not recorded: {reason}"));
-            // Setup, the Mac check and the next recording say System Audio Recording is missing.
-            state.system_audio_checked(Some(Err(reason)));
+            state.capture.note(&problem.note());
+            // Setup, the Mac check and the next recording say System Audio Recording is missing; not for silence, which
+            // only says the computer's sound was not heard.
+            if problem.names_permission() {
+                state.system_audio_checked(Some(Err(reason)));
+            }
         }
         SystemVerdict::Recording => {
+            // Silence said as a guess turned out wrong: the notes no longer say it.
+            state.capture.unnote(crate::audio::health::NO_SOUND_NOTE);
             if state.permission_memory_now().system_audio_failing.is_some() {
                 eprintln!("[echoledger] capture: the other side is being recorded again");
             }

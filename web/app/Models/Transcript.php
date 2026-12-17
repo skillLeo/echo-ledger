@@ -8,7 +8,6 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
-use App\Services\SettingsRepository;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -170,12 +169,15 @@ class Transcript extends Model
         return ($name !== '' ? $name : $label).': '.$words;
     }
 
-    /** @return Builder<static> */
+    /**
+     * Never a transcript of a recording in the library, however old: only what is left of a recording the person
+     * deleted and whose media was erased, once the retention period is over.
+     *
+     * @return Builder<static>
+     */
     public function prunable(): Builder
     {
-        $days = app(SettingsRepository::class)->retentionDays();
-
-        return static::query()->where('created_at', '<', now()->subDays($days));
+        return static::query()->whereIn('capture_session_id', CaptureSession::erasedPastRetentionIds());
     }
 
     /** @return array<string, string> */
