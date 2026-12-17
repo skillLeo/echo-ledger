@@ -230,6 +230,12 @@ data class AppSettings(
     val uiDesign: com.echoledger.mobile.data.UiDesignDto? = null,
     /** The Live Assist relay host's pins from the server (`relay_pins`, since 1.9.0-g); empty: it can't connect yet. */
     val relayPins: List<String> = emptyList(),
+    /**
+     * The Live Assist card's answer style (`keywords` | `outline` | `full` | `natural`) and thinking level (`less` |
+     * `medium` | `more`) last chosen during a call (1.9.0-s); the next call starts with them. Null: never chosen.
+     */
+    val assistHintLevel: String? = null,
+    val assistThinking: String? = null,
     /** How long a deleted recording can be restored, in hours, from the server (since 2.0.0-b; 48 on an older one). */
     val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
 ) {

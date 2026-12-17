@@ -11,12 +11,16 @@ import com.echoledger.mobile.ui.v2.assist.AssistMessage.Token
 import com.echoledger.mobile.ui.v2.assist.AssistProblem
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.EndStatus
+import com.echoledger.mobile.ui.v2.assist.FirstWords
+import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.ModeReason
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionStatus
 import com.echoledger.mobile.ui.v2.assist.SuggestionText
+import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
+import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -333,6 +337,71 @@ class AssistCardTest {
                 from = s
             )
         assertEquals(3, failing.practiceDone)
+    }
+
+    @Test
+    fun theThinkingLevelAndItsWaitsComeFromTheRelayAndAChoiceShowsAtOnce() {
+        val info = ThinkingInfo(ThinkingLevel.Less, "claude-haiku-5-5", FirstWords(380, 1_500, 12_000, measured = true))
+        val older = play(ready)
+        assertFalse("a relay before 1.9.0-s: no answer controls", older.controls)
+        assertNull(older.waits)
+        val s = play(ready.copy(thinking = info, hintLevel = HintLevel.Natural))
+        assertTrue(s.controls)
+        assertEquals(ThinkingLevel.Less, s.thinking)
+        assertEquals(HintLevel.Natural, s.style)
+        // Picked on the card: shown at once, before the relay says it.
+        val chosen = play(AssistMessage.Choice(HintLevel.Natural, ThinkingLevel.More), from = s)
+        assertEquals(ThinkingLevel.More, chosen.thinking)
+        val told = play(AssistMessage.Thinking(ThinkingInfo(ThinkingLevel.Medium, "m", FirstWords(400, 1_600, 3_100, true))), from = chosen)
+        assertEquals(ThinkingLevel.Medium, told.thinking)
+        assertEquals(3_100L, told.waits?.more)
+        assertEquals(
+            "a level this app doesn't know changes nothing",
+            ThinkingLevel.Medium,
+            play(AssistMessage.Thinking(info.copy(level = null)), from = told).thinking
+        )
+        // An older relay after a restart: the controls go, and the natural style shows as what it gets, Full answer.
+        val back = play(ready, from = told)
+        assertFalse(back.controls)
+        assertEquals(HintLevel.Full, back.style)
+    }
+
+    @Test
+    fun theStyleTurnsInOrderAndHumanizeAnswersOnlyWithTheControls() {
+        val turns = generateSequence(HintLevel.Keywords) { it.next(controls = true) }.take(5).toList()
+        assertEquals(listOf(HintLevel.Keywords, HintLevel.Outline, HintLevel.Full, HintLevel.Natural, HintLevel.Keywords), turns)
+        assertEquals(HintLevel.Keywords, HintLevel.Full.next(controls = false))
+        assertEquals(HintLevel.Full, HintLevel.Natural.forRelay(controls = false))
+        assertEquals(HintLevel.Natural, HintLevel.Natural.forRelay(controls = true))
+    }
+
+    @Test
+    fun theWaitIsInTenthsUnderTenSecondsAndTenPlusFromThere() {
+        assertEquals("0.4", FirstWords.seconds(380, rtl = false))
+        assertEquals("1.5", FirstWords.seconds(1_500, rtl = false))
+        assertEquals("3", FirstWords.seconds(3_000, rtl = false))
+        assertEquals("9.9", FirstWords.seconds(9_940, rtl = false))
+        assertEquals("10+", FirstWords.seconds(10_000, rtl = false))
+        assertEquals("10+", FirstWords.seconds(48_000, rtl = false))
+        assertEquals("the plus stays after the 10 in Urdu", "\u206610+\u2069", FirstWords.seconds(12_000, rtl = true))
+        assertEquals("1.5", FirstWords.seconds(1_500, rtl = true))
+    }
+
+    @Test
+    fun rewritesWaitWhileAnAnswerIsWrittenAndRateLimitedKeepsTheAnswer() {
+        assertFalse("nothing on the card", CardState().canRewrite)
+        val writing = play(ready, start("s-1"), Token("s-1", "Yes"))
+        assertFalse(writing.canRewrite)
+        val done = play(SuggestionEnd("s-1", EndStatus.Done), from = writing)
+        assertTrue(done.canRewrite)
+        // A rewrite pressed too soon: the relay says rate_limited (retry, no suggestion named) and the answer stays.
+        val limited = play(Error("rate_limited", "One change at a time: try again in a moment.", true, null, false), from = done)
+        assertEquals("Yes", limited.shown?.text)
+        assertEquals(AssistProblem.TooFast, limited.problem)
+        val rewrite = play(start("s-2", SuggestionKind.Detailed, replaces = "s-1"), Token("s-2", "Yes, and in detail"), from = limited)
+        assertNull(rewrite.problem)
+        assertEquals(SuggestionKind.Detailed, rewrite.shown?.kind)
+        assertFalse(rewrite.canRewrite)
     }
 
     @Test

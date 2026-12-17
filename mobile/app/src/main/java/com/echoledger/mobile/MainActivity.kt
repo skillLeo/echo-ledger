@@ -1073,11 +1073,20 @@ class MainActivity : FragmentActivity() {
                 start = { endOther ->
                     val graph = (application as EchoLedgerApp).graph
                     graph.api()?.let { api ->
+                        val settings = graph.settings.current()
                         com.echoledger.mobile.assist.AssistHub.start(
                             api,
-                            graph.settings.current().relayPins,
+                            settings.relayPins,
                             graph.scope,
-                            endOther = endOther
+                            endOther = endOther,
+                            remembered = com.echoledger.mobile.assist.AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
+                            onChosen = { choice ->
+                                graph.scope.launch {
+                                    graph.settings.update {
+                                        it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire)
+                                    }
+                                }
+                            }
                         )
                     } ?: com.echoledger.mobile.assist.AssistHub.Start.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
                 },

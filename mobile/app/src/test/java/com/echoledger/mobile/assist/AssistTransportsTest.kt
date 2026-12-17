@@ -156,6 +156,8 @@ class AssistTransportsTest {
             val grant = HttpGrant.of(AssistHttpDto(sse.url("/api/assist/sessions/01JSESSION/live"), ready), "01JSESSION")
             val assist = PhoneAssist("01JSESSION", grant, null, Server(api), scope, elapsed = elapsed)
             assist.start()
+            // The session's settings go first, on their own stream.
+            assertEquals("context_update", sse.next().also { it.end() }.json.s("type"))
 
             val owner = mutableMapOf<String, SseStandIn.Post>()
             val writing = mutableSetOf<String>()
@@ -245,6 +247,7 @@ class AssistTransportsTest {
         val assist = PhoneAssist("a1", grant, null, server, scope, elapsed = elapsed)
         assist.start()
         assertTrue("the card has its ready at once", history(assist).first() is AssistMessage.Ready)
+        assertEquals("the settings first", "context_update", sse.next().also { it.end() }.json.s("type"))
 
         assist.caption(other = true, "What is the", final = false)
         assist.caption(other = true, "What is the price?", final = true, startMs = 0, endMs = 900)
@@ -319,6 +322,9 @@ class AssistTransportsTest {
         assertEquals("a1", ready.sessionId)
         assertEquals("fast", ready.mode.name.lowercase())
 
+        // The session's settings go first; HTTP mode's ready has no thinking here, so the style goes as any relay takes it.
+        val settings = requests.poll(5, TimeUnit.SECONDS)!!
+        assertEquals("context_update", Json.parseToJsonElement(settings.body!!.utf8()).jsonObject.s("type"))
         started.assist.send(SendKind.HelpNow)
         val post = requests.poll(5, TimeUnit.SECONDS)!!
         assertEquals("/api/assist/sessions/a1/live", post.url.encodedPath)
