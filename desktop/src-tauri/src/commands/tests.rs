@@ -656,3 +656,29 @@ fn a_new_sign_in_holds_the_queue_lock_from_retiring_the_last_id_until_its_own_is
     let unpair = &code[code.find("pub async fn unpair(").unwrap()..];
     assert!(unpair[..unpair.find("\n}\n").unwrap()].contains("crate::call_prefs::forget(&state);"));
 }
+
+#[test]
+fn the_recording_reminder_is_on_unless_turned_off_and_a_file_from_before_it_reminds() {
+    // PR-H07 (the owner's decision): "Remind me" is the default, for a new install and for settings kept before it.
+    assert!(Settings::default().recording_reminder);
+    let before: Settings = serde_json::from_value(json!({"autoMode": true})).unwrap();
+    assert!(before.recording_reminder);
+    let mut s = Settings::default();
+    patch(json!({"recordingReminder": false})).apply(&mut s);
+    assert!(!s.recording_reminder);
+    patch(json!({"autoMode": false})).apply(&mut s);
+    assert!(!s.recording_reminder, "another setting leaves it");
+    patch(json!({"recordingReminder": true})).apply(&mut s);
+    assert!(s.recording_reminder);
+}
+
+#[test]
+fn the_pill_reminds_to_tell_them_only_for_a_call_while_the_reminder_is_on() {
+    use crate::audio::RecordingMode;
+    assert!(consent_reminder(Some(RecordingMode::Call), true));
+    assert!(!consent_reminder(Some(RecordingMode::Call), false));
+    for mode in [RecordingMode::MicNote, RecordingMode::VoiceNote] {
+        assert!(!consent_reminder(Some(mode), true), "{mode:?}: nobody else is on it");
+    }
+    assert!(!consent_reminder(None, true), "nothing records");
+}

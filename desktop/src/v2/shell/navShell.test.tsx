@@ -18,7 +18,11 @@ const setWidth = (width: number) => {
   window.dispatchEvent(new Event("resize"));
 };
 
-function App({ onPlace = vi.fn(), onHome = vi.fn(), toggleCalls = vi.fn(), avatar = true, tone, start = "library" }: { onPlace?: ReturnType<typeof vi.fn>; onHome?: ReturnType<typeof vi.fn>; toggleCalls?: ReturnType<typeof vi.fn>;
+function App({ onPlace = vi.fn(), onHome = vi.fn(), toggleCalls = vi.fn(), avatar = true, tone, start = "library", coach = false, recording = false }: { onPlace?: ReturnType<typeof vi.fn>; onHome?: ReturnType<typeof vi.fn>; toggleCalls?: ReturnType<typeof vi.fn>;
+  /** Coach is in the rail (Live Assist is on). */
+  coach?: boolean;
+  /** Something is recorded. */
+  recording?: boolean;
   /** The place shown first (null: Home). */
   start?: Place | null;
   /** Without it, the account isn't read yet (no avatar). */
@@ -28,7 +32,7 @@ function App({ onPlace = vi.fn(), onHome = vi.fn(), toggleCalls = vi.fn(), avata
   const [place, setPlace] = useState<Place | null>(start);
   const panel = (name: string) => <ul aria-label={`${name} views`}><li><button type="button">First {name} view</button></li><li><button type="button" aria-expanded={false}>A group</button></li></ul>;
   return (
-    <NavShell place={place} onPlace={(p, again) => { onPlace(p, again); setPlace(p); }} onHome={() => { onHome(); setPlace(null); }}
+    <NavShell place={place} onPlace={(p, again) => { onPlace(p, again); setPlace(p); }} onHome={() => { onHome(); setPlace(null); }} coach={coach} recording={recording}
       status={{ kind: "ready", text: "Ready to record" }} libraryCount={4} activityCount={2} activityTone={tone} liveDot liveDotWords="recording" setupAttention onSetupHealth={() => undefined}
       onHelp={() => undefined} onRecord={() => undefined} onUpload={() => undefined} callRecording={{ on: true, toggle: toggleCalls }} onSearch={() => undefined} searchKeys="⌘K"
       me={avatar ? { name: "Ayesha Khan", email: "ayesha@example.test", plan: null } : null} account={avatar ? [{ label: "Sign out", onPick: () => undefined }] : undefined}
@@ -449,5 +453,28 @@ describe("the three levels", () => {
     expect(menu.getByRole("menuitemcheckbox", { name: "Auto-record Calls & Meetings" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(menu.getByRole("menuitemcheckbox", { name: "Auto-record Calls & Meetings" }));
     expect(toggleCalls).toHaveBeenCalled();
+  });
+
+  it("PR-H01: with Coach in the rail, Record's menu has Start with Live Assist, which opens Coach; not while recording", () => {
+    setWidth(1440);
+    const onPlace = vi.fn();
+    const { unmount } = render(<App coach onPlace={onPlace} />);
+    fireEvent.click(rail().getByRole("button", { name: "Record" }));
+    const menu = screen.getByRole("menu", { name: "Record" });
+    expect([...menu.querySelectorAll('[role^="menuitem"] .el-menu__label')].map((m) => m.textContent)).toEqual(
+      ["Record Now", "Start with Live Assist", "Import Audio Files…", "Auto-record Calls & Meetings"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Start with Live Assist" }));
+    expect(onPlace).toHaveBeenCalledWith("coach", false);
+    unmount();
+    // Without Live Assist: not offered.
+    const without = render(<App />);
+    fireEvent.click(rail().getByRole("button", { name: "Record" }));
+    expect(within(screen.getByRole("menu", { name: "Record" })).queryByRole("menuitem", { name: "Start with Live Assist" })).toBeNull();
+    without.unmount();
+    // While something records: Record's menu is the recording's.
+    render(<App coach recording />);
+    fireEvent.click(rail().getByRole("button", { name: /^Recording/ }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Start with Live Assist" })).toBeNull();
   });
 });

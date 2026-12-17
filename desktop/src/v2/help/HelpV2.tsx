@@ -139,7 +139,7 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
           <EmptyState icon={Icons.SearchIcon} title={t("No guide matches")} body={t("Try other words, or ask us in Contact support.")}
             action={<Button onClick={() => setQuery("")}>{t("Clear search")}</Button>} />
         ) : (
-          <EmptyState icon={Icons.HelpIcon} title={t("No guides yet")} body={t("Your server has no user guide. Contact support can help.")} />
+          <EmptyState icon={Icons.HelpIcon} title={t("No guides yet")} body={t("The user guide isn't here yet. Contact support can help.")} />
         )
       ) : (
         <Card>

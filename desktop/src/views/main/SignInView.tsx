@@ -5,7 +5,7 @@
 // as a small link (pairing codes, for older servers and the console's "Sign in a device").
 //
 // The server is built in (lib/server.ts); "Use a different server" sits under Advanced. A build without one asks for
-// the server address as before. An older server (no /api/auth/start) gets the v1.5 sign-in: password and browser.
+// the server address under Advanced too, open from the start. An older server (no /api/auth/start) gets the v1.5 sign-in: password and browser.
 import { useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type AppStatus, type AuthOptions } from "../../lib/ipc";
 import { DEFAULT_SERVER, cleanServer, serverHost } from "../../lib/server";
@@ -89,8 +89,9 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   const builtIn = cleanServer(defaultServer);
   const before = cleanServer(serverUrl);
   const [server, setServer] = useState(before || builtIn || "https://");
-  // A server other than the built-in one is shown, so the person sees where they sign in.
-  const [advanced, setAdvanced] = useState(!!builtIn && !!before && before !== builtIn);
+  // A server other than the built-in one is shown, so the person sees where they sign in; with none built in, the
+  // address it needs is in view from the start.
+  const [advanced, setAdvanced] = useState(!builtIn || (!!before && before !== builtIn));
   const [step, setStep] = useState<Step>({ kind: "email" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -286,7 +287,6 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
             {step.kind === "email" && (
               <>
                 <p className="page-sub">Type your email to sign in, or to make a free account. Your recordings and projects are on every computer and phone you sign in on.</p>
-                {!builtIn && serverField("Server address")}
                 <label className="field">Email
                   <input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
                 </label>
@@ -387,7 +387,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
                 <button type="button" className="btn text compact" aria-expanded={advanced} aria-controls={ids.advanced} onClick={() => setAdvanced((a) => !a)}>Advanced</button>
                 {advanced && (
                   <div id={ids.advanced} className="sign-in-advanced-body">
-                    {builtIn && serverField("Use a different server")}
+                    {serverField(builtIn ? "Use a different server" : "Server address")}
                     {builtIn && target !== builtIn && (
                       <button type="button" className="btn text compact" onClick={() => setServer(builtIn)}>Use {serverHost(builtIn)} again</button>
                     )}

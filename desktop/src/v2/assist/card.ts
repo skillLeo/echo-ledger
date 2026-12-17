@@ -29,6 +29,8 @@ export type CaptionLine = { turnId: string; channel: "me" | "other"; text: strin
 
 export type CardState = {
   sessionId: string | null;
+  /** A practice session (its `ready`): what is said about its answers is said about practice. */
+  practice: boolean;
   meetingType: MeetingType | null;
   mode: LiveMode;
   requestedMode: AssistMode | null;
@@ -58,8 +60,6 @@ export type CardState = {
   pendingStart: { prepId: string | null; clientRef: string | null; mode?: AssistMode | null; practice?: boolean } | null;
   /** The last other turn needed no reply. */
   skipped: boolean;
-  /** The session is a practice (no call): its × ends it. */
-  practice: boolean;
   budget: { left: number | null; total: number | null };
   ended: boolean;
   /**
@@ -70,9 +70,9 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
+  sessionId: null, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
-  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practice: false,
+  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
 };
 
 /** A thinking level's name, in the window's language. */
@@ -185,8 +185,8 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         : state.suggestions;
       const shownGone = m.resumed && state.suggestions.find((s) => s.id === state.shownId)?.status === "streaming";
       return {
-        ...state, practice: m.practice === true, suggestions, shownId: shownGone ? null : state.shownId,
-        sessionId: m.session_id, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
+        ...state, suggestions, shownId: shownGone ? null : state.shownId,
+        sessionId: m.session_id, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,

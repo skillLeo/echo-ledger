@@ -236,22 +236,30 @@ final class UpgradeRequests
     }
 
     /**
-     * Approves: the workspace goes on [$planKey], until [$until] or not, with an optional [$message]; the person is told.
+     * Approves: the workspace goes on [$planKey], until [$until], with an optional [$message]; the person is told.
      * Since 2.0.0-ap a plan below the one the workspace is on while its paid time runs starts when that ends
      * (startsAt()); [$until] must then be after that (`422 validation_failed`), and `409 plan_change_waiting` while
      * another approved change waits to start in the workspace.
+     * Since QA-M01 a plan with a price always ends: with no [$until] it ends a month after it starts, unless staff chose
+     * [$noEndDate], which the audit log records. A free plan keeps no end unless one is given.
      */
-    public function approve(UpgradeRequest $request, User $admin, string $planKey, ?Carbon $until, ?string $message = null): void
+    public function approve(UpgradeRequest $request, User $admin, string $planKey, ?Carbon $until, ?string $message = null, bool $noEndDate = false): void
     {
         $message = filled($message) ? mb_substr(trim((string) $message), 0, 1000) : null;
         self::assertKind($request, UpgradeRequest::KIND_PLAN);
         $plan = Plan::query()->where('key', $planKey)->firstOrFail();
-        DB::transaction(function () use ($request, $admin, $plan, $until, $message): void {
+        $forever = $noEndDate && ! $plan->costsNothing();
+        DB::transaction(function () use ($request, $admin, $plan, &$until, $message, $noEndDate): void {
             // The workspace first (as create() and cancelWaiting()), then the request.
             Workspace::query()->whereKey($request->workspace_id)->lockForUpdate()->first();
             self::assertOpen(self::lock($request));
             self::assertNothingWaiting($request->workspace_id, $request->id);
             $startsAt = self::startsFor($request->workspace_id, $plan);
+            if ($noEndDate) {
+                $until = null;
+            } elseif ($until === null && ! $plan->costsNothing()) {
+                $until = ($startsAt ?? now())->copy()->addMonth();
+            }
             if ($startsAt !== null && $until !== null && $until->lessThanOrEqualTo($startsAt)) {
                 throw new ApiError(422, 'validation_failed', 'The end date must be after '.$startsAt->format('M j, Y H:i').', when the plan starts.');
             }
@@ -268,6 +276,9 @@ final class UpgradeRequests
         $this->audit->record('upgrade_approved', $admin->id, $request, self::waitsToStart($request)
             ? "{$plan->name} approved for {$request->user->email} from {$request->starts_at?->toDateString()}"
             : "Upgrade to {$plan->name} approved for ".$request->user->email);
+        if ($forever) {
+            $this->audit->record('plan_no_end_date', $admin->id, $request, "{$plan->name} given to {$request->user->email} with no end date by {$admin->email}");
+        }
         $this->tell($request, true, $plan->name, $until, $message);
     }
 

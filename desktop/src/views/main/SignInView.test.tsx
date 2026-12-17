@@ -61,9 +61,14 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     expect(document.body.textContent).not.toMatch(/token|keychain/i);
   });
 
-  it("asks for the server address as before when the build has none built in", () => {
+  it("asks for the server address under Advanced, open, when the build has none built in", () => {
     setup({ builtIn: "" });
+    const advanced = button("Advanced");
+    expect(advanced).toHaveAttribute("aria-expanded", "true");
     const server = screen.getByLabelText(/Server address/) as HTMLInputElement;
+    expect(document.getElementById(advanced.getAttribute("aria-controls")!)).toContainElement(server);
+    // The email comes first, the server address after it.
+    expect(email().compareDocumentPosition(server) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(server.value).toBe("https://");
     fireEvent.change(email(), { target: { value: "sam@example.test" } });
     expect(button("Continue")).toBeDisabled();

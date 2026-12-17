@@ -296,9 +296,15 @@ pack's prices are at least 1.
 **Admin panel → Upgrade requests** lists the waiting requests first: who asked, the plan they are **On now**, the plan
 they ask for and their message (the badge counts the waiting ones; the bell tells you too; **Status** shows the
 approved and declined ones). **Customer** opens their page. Once the payment is confirmed press **Approve**: choose the
-plan (archived plans are not offered), if you like until when (then it goes back to the default plan), and an optional
-word to them. **Decline** needs a reply. Either way the person gets an email and a notification in the apps, with your
-words. One request waits at a time per person.
+plan (archived plans are not offered), until when (then it goes back to the default plan), and an optional word to
+them. **Decline** needs a reply. Either way the person gets an email and a notification in the apps, with your words.
+One request waits at a time per person.
+
+**The end date.** A plan with a price always gets one: **Until** is filled in at one month from when the plan starts
+(or the promo code's months) and cannot be left empty. Change it if they paid for longer. Only staff who may change
+customers' plans (the Admin role and the super admin) see **No end date**, for a plan you give on purpose; the plan
+then stays on until someone changes it, and the activity log records who chose it ("Paid plan given with no end
+date"). A free plan needs no end date.
 
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
@@ -448,6 +454,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 
 - `php artisan echoledger:erase-accounts` hourly: erases accounts whose 7 days are over.
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
+- `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
+  90 days after they arrived (see "Reported answers").
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
 - `php artisan recordings:retention` daily at 03:00 Pakistan time: recordings past their **Keep recordings for** go to
@@ -595,6 +603,24 @@ and the app shows them the fix.
 - **What to do with it:** many of one reason on one device: help that person with the fix their app shows (turn the
   permission back on, start the capture helper again). One reason growing on many devices after an app update usually
   means a fault in that version: give the developers the system and the app version.
+
+## 9c2. Reported answers
+
+**Admin panel → Diagnostics → Reported answers** (staff with the device-reports permission) lists the AI answers people
+reported with **Report this answer** in Ask, Live Assist or a practice interview, on the phone, the computer or the web
+console. Google Play requires apps that make AI content to offer this.
+
+- **Each row:** when it was reported, the person, where (Ask, Live Assist or Practice, and which app), the reason
+  (*Wrong*, *Harmful*, *Offensive* or *Other*), the start of the answer they sent with their note under it, and whether
+  it was reviewed and by whom. Newest first. The menu badge counts the reports not reviewed yet.
+- **Read** opens one report in full. **Mark reviewed** records you as the reviewer (**Not reviewed** undoes it).
+- **Filters:** the reason, and Not reviewed or Reviewed.
+- The heading counts the thumbs up and down of the last 30 days. A thumbs up or down alone is not listed.
+- **What it never shows:** the recording or the conversation around the answer, only what the person chose to send.
+- **How long it is kept:** each report and rating is deleted 90 days after it arrived (`model:prune` for this model, daily
+  at 04:15), and at once with its person. People find them in **Export my data** (`answer-feedback.json`).
+- **What to do with it:** a *Harmful* or *Offensive* report first. Read the answer, and if a prompt or a setting caused
+  it, tell the developers with the date and where it was; nothing here is used to train a model.
 
 ## 9d. Why a transcript failed (since v1.8.1)
 
