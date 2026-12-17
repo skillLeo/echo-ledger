@@ -344,7 +344,7 @@ If the relay must go back, roll the web server back first, then the relay.
 only `keywords`, `outline` and `full`: its preps page fails on any prep saved as `natural`. In the web folder:
 
 ```
-php artisan tinker --execute="echo App\Models\AssistPrep::query()->where('hint_level', 'natural')->update(['hint_level' => 'full']);"
+php artisan tinker --execute="echo App\Models\AssistPrep::withTrashed()->where('hint_level', 'natural')->update(['hint_level' => 'full']);"
 ```
 
 It prints how many preps changed. The older web server refuses `natural` when a prep is saved (from the site or
