@@ -184,6 +184,8 @@ export interface EntitlementPlan {
   color: string | null;
   expires_at: string | null;
   trial_minutes_left: number | null;
+  /** Since 2.2: the free Pro trial while it runs (`days_left`, and the plan it goes back to), else null or absent. */
+  trial?: { days_left: number; after?: string | null } | null;
   /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
   next?: NextPlan | null;
 }

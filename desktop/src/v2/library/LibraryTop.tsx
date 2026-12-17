@@ -1,14 +1,20 @@
 // The top of the Library when Library is where the app starts (PLAN_V2_PARITY 2: Home is removed as a tab): the
-// get-started checklist as a card that can be hidden, until setup is done. What needs the person is the sidebar's
+// get-started checklist as a card that can be hidden, until setup is done. The first day (PR-H06): it asks once what
+// EchoLedger is for (calls, meetings or interviews), which adds that answer's step, with a sample recording to explore;
+// while the account is on its free Pro trial, a line above it says the days left. What needs the person is the sidebar's
 // Needs you now (PLAN_LIBRARY_FILTERS: it took the Library header's "6 need you" button's place).
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { AppStatus, LibraryItem } from "../../lib/ipc";
 import { useReadyReport } from "../../views/main/ReadyCheck";
 import { accessOf, usePermissions } from "../../views/main/Permissions";
 import { permissionKinds } from "../setup/SetupHealth";
 import { checklist, type ChecklistItem } from "../home/HomeV2";
 import { Button, Card, Icon, Icons } from "../components";
-import { t } from "../../i18n";
+import type { IconType } from "../components/Button";
+import { useEntitlements } from "../../lib/entitlements";
+import { markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
+import { SampleRecording } from "./SampleRecording";
+import { t, tc, useLanguage } from "../../i18n";
 
 const HIDDEN_KEY = "echoledger-library-setup-hidden";
 const readHidden = () => {
@@ -45,20 +51,57 @@ export type LibraryTopProps = {
   onSetup: () => void;
   onReadyCheck: () => void;
   onRecord?: () => void;
+  /** Calls & meetings settings, where calls are set to record by themselves (the first day's calls and meetings step). */
+  onAutoRecord?: () => void;
+  /** Coach, for a practice interview; left out where Coach isn't (no Live Assist, a viewer). */
+  onCoach?: () => void;
+  /** Plan & usage, from the trial's line. */
+  onPlan?: () => void;
 };
 
-export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord }: LibraryTopProps) {
+/** What the first day's question offers (PR-H06): each answer's icon, name and one line, in the window's language. */
+const useCases = (): readonly { id: UseCase; icon: IconType; title: string; line: string }[] => [
+  { id: "calls", icon: Icons.PhoneIcon, title: t("Calls"), line: t("WhatsApp, phone and Zoom calls") },
+  { id: "meetings", icon: Icons.UsersIcon, title: t("Meetings"), line: t("Teams, Meet and Zoom meetings") },
+  { id: "interviews", icon: Icons.SparkleIcon, title: t("Interviews"), line: t("Practice, and get ready for the real one") },
+];
+
+/** The free Pro trial's line (plan.trial from the server, since 2.2): the days left, or that it ends today. */
+export function trialLine(trial: { days_left: number } | null | undefined): string | null {
+  if (!trial || !Number.isFinite(trial.days_left)) return null;
+  const days = Math.max(0, Math.floor(trial.days_left));
+  return days === 0 ? t("Your free Pro trial ends today") : tc(":count day left in your free Pro trial|:count days left in your free Pro trial", days);
+}
+
+export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onAutoRecord, onCoach, onPlan }: LibraryTopProps) {
+  useLanguage();
   // An old needs-action dismissal is cleared once (the banner it hid is gone).
   useEffect(() => forgetDismissed(), []);
   const [report] = useReadyReport();
   const [permissions] = usePermissions();
   const [hidden, setHidden] = useState(readHidden);
+  const [sampleOpen, setSampleOpen] = useState(false);
+  const day = useFirstDay();
+  const entitlements = useEntitlements();
+  const questionId = useId();
   const live = (items ?? []).filter((i) => !i.deleted);
   const kinds = permissionKinds(status.platform);
   const permissionsOk = permissions ? kinds.every((k) => accessOf(permissions, k) === "allowed") : null;
   const known = permissions !== null && (report !== null || status.callsReady != null) && items !== null;
-  const steps = known && !hidden ? checklist({ permissionsOk, ready: report?.ready ?? status.callsReady ?? null, recordings: live.length }) : null;
-  const run = (id: ChecklistItem["id"]) => (id === "permissions" ? onSetup() : id === "ready" ? onReadyCheck() : onRecord?.());
+  const steps = known && !hidden ? checklist({
+    permissionsOk, ready: report?.ready ?? status.callsReady ?? null, recordings: live.length,
+    useCase: day.useCase, autoRecord: status.autoMode, sample: day.sample, practice: day.practice, coach: !!onCoach,
+  }) : null;
+  const ask = !!steps && day.useCase === null;
+  const trial = trialLine(entitlements?.plan?.trial);
+  const run = (id: ChecklistItem["id"]) => {
+    if (id === "permissions") onSetup();
+    else if (id === "ready") onReadyCheck();
+    else if (id === "first") onRecord?.();
+    else if (id === "auto") onAutoRecord?.();
+    else if (id === "practice") onCoach?.();
+    else setSampleOpen(true);
+  };
   const hide = () => {
     setHidden(true);
     try {
@@ -67,29 +110,62 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord }: L
       // Storage can be unavailable: hidden until the window closes.
     }
   };
-  if (!steps) return null;
+  // Opened is enough: closing it ticks its step (ticking on open would close it with the checklist when it is the last).
+  const closeSample = () => {
+    setSampleOpen(false);
+    markFirstDay("sample");
+  };
+  if (!steps && !trial && !sampleOpen) return null;
   return (
     <div className="el-library-top">
-      <Card className="el-library-setup" label={t("Get started")}>
-        <div className="el-group__head">
-          <h2 className="el-body-strong">{t("Get started")}</h2>
-          <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide Get started")} onClick={hide} />
-        </div>
-        <ol className="el-steps" aria-label={t("Get started")}>
-          {steps.map((item, i) => (
-            <li key={item.id} className={`el-step${item.done ? " el-step--done" : ""}`}>
-              <span className="el-step__number" aria-hidden="true">{item.done ? <Icon icon={Icons.CheckIcon} /> : i + 1}</span>
-              <div className="el-step__main el-home-check">
-                {/* Home's checklist words (HomeV2.tsx's checklist()), already in the window's language. */}
-                <span className="el-step__title">{item.title}</span>
-                <span className="el-caption">{item.done ? t("Done") : t("To do")}</span>
+      {trial && (
+        <Card className="el-trial-line">
+          <span className="el-trial-line__text" data-testid="trial-line" dir="auto">
+            <Icon icon={Icons.SparkleIcon} />
+            <span>{trial}</span>
+          </span>
+          {onPlan && <Button size="sm" variant="quiet" onClick={onPlan}>{t("See plans")}</Button>}
+        </Card>
+      )}
+      {steps && (
+        <Card className="el-library-setup" label={t("Get started")}>
+          <div className="el-group__head">
+            <h2 className="el-body-strong">{t("Get started")}</h2>
+            <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide Get started")} onClick={hide} />
+          </div>
+          {ask && (
+            <div className="el-first-day">
+              <div role="group" aria-labelledby={questionId} className="el-first-day__question">
+                <p className="el-body" id={questionId} dir="auto">{t("What will you use EchoLedger for?")}</p>
+                <div className="el-first-day__choices">
+                  {useCases().map((c) => (
+                    <button key={c.id} type="button" className="el-first-day__choice" onClick={() => setUseCase(c.id)}>
+                      <span className="el-first-day__choice-icon"><Icon icon={c.icon} size="md" /></span>
+                      <span className="el-first-day__choice-title el-body-strong">{c.title}</span>
+                      <span className="el-first-day__choice-line el-caption el-secondary">{c.line}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              {!item.done && <Button size="sm" onClick={() => run(item.id)}>{item.action}</Button>}
-            </li>
-          ))}
-        </ol>
-      </Card>
+              <Button size="sm" variant="quiet" className="el-first-day__skip" onClick={() => setUseCase("skipped")}>{t("Not now")}</Button>
+            </div>
+          )}
+          <ol className="el-steps" aria-label={t("Get started")}>
+            {steps.map((item, i) => (
+              <li key={item.id} className={`el-step${item.done ? " el-step--done" : ""}`}>
+                <span className="el-step__number" aria-hidden="true">{item.done ? <Icon icon={Icons.CheckIcon} /> : i + 1}</span>
+                <div className="el-step__main el-home-check">
+                  {/* Home's checklist words (HomeV2.tsx's checklist()), already in the window's language. */}
+                  <span className="el-step__title">{item.title}</span>
+                  <span className="el-caption">{item.done ? t("Done") : t("To do")}</span>
+                </div>
+                {!item.done && <Button size="sm" onClick={() => run(item.id)}>{item.action}</Button>}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+      <SampleRecording open={sampleOpen} onClose={closeSample} />
     </div>
   );
 }
-

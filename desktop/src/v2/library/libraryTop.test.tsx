@@ -83,6 +83,8 @@ describe("the top of the Library", () => {
     const card = screen.getByRole("region", { name: "Get started" });
     expect(within(card).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "1Allow the microphone and system audioTo doSet up", "2Pass the Ready checkTo doCheck", "Make a test recordingDone",
+      // The first day's sample recording (PR-H06; firstDay.test.tsx).
+      "4Explore a sample recordingTo doOpen",
     ]);
     fireEvent.click(within(card).getByRole("button", { name: "Set up" }));
     expect(top.onSetup).toHaveBeenCalled();

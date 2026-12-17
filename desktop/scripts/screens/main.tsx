@@ -246,6 +246,9 @@ function entitlementsHere() {
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
   // `&unlimited=1`: minutes without a monthly limit (the Ultra account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
+  // `&trial=5`: the free Pro trial with that many days left (PR-H06).
+  const trialDays = params.get("trial");
+  if (trialDays !== null && e.plan) e.plan = { ...e.plan, trial: { days_left: Number(trialDays), after: "free" } };
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.
     const decided = requestStage === "approved" || requestStage === "declined" ? { decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() } : {};

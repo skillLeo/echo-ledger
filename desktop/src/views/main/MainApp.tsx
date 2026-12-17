@@ -1342,6 +1342,10 @@ export default function MainApp() {
               status, onRecord: canRecord && !status.recording ? record : undefined, onActivity: () => goTo("activity"),
               onSetup: () => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic"),
               onReadyCheck: () => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic"),
+              // The first day (PR-H06): calls recording by themselves, a practice interview in Coach, the trial's plans.
+              onAutoRecord: canRecord ? () => openAccount("calls") : undefined,
+              onCoach: ui.flags["ui_v2.live"] && assistOffered ? () => setPlaceRequest((r) => ({ place: "coach", seq: (r?.seq ?? 0) + 1 })) : undefined,
+              onPlan: () => openAccount("plan"),
             } : undefined} />
         </Suspense>
       )}
