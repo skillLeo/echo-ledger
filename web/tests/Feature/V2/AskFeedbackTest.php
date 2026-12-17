@@ -129,3 +129,11 @@ it('reads in Urdu', function () {
     }
     app()->setLocale('en');
 });
+
+it('keeps the answer on the server: the browser cannot change what a report sends', function () {
+    $page = answered();
+
+    expect(fn () => $page->set('answer', ['answer' => 'Something the model never said.', 'citations' => []]))->toThrow(Exception::class);
+    $page->callAction('reportAnswer', ['reason' => 'wrong']);
+    expect(AiFeedback::query()->sole()->answer_excerpt)->toBe('Launch is on November 15.');
+});

@@ -53,7 +53,12 @@ class Ask extends Page
 
     public string $askLanguage = 'en';
 
-    /** @var array{answer: string, citations: list<array<string, mixed>>}|null */
+    /**
+     * The answer, set only by ask() on the server: locked, so a report always carries the answer that was given.
+     *
+     * @var array{answer: string, citations: list<array<string, mixed>>}|null
+     */
+    #[Locked]
     public ?array $answer = null;
 
     public ?string $askError = null;
