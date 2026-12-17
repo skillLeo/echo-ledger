@@ -254,6 +254,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "quietFrom",
             "quietHours",
             "quietTo",
+            "recordingReminder",
             "screenAutoOff",
             "screenExcludedApps",
             "screenMoments",
@@ -272,7 +273,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 73, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, and whether Live Assist helps on every call");
+    assert_eq!(keys.len(), 74, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, and the recording reminder (PR-H07)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");

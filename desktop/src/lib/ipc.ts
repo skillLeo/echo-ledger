@@ -570,8 +570,7 @@ export interface Settings {
   shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
   assistEveryCall: boolean;
-  /** "Recording reminder" (PR-H07): "Let them know you're recording" by the pill when a call starts recording. */
-  recordingReminder: boolean;
+  recordingReminder: boolean; // "Let them know you're recording" by the pill when a call starts recording (on by default)
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
   mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
