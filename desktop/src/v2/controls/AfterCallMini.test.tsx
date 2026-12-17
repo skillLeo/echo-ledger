@@ -173,6 +173,17 @@ describe("the small after-call card", () => {
     expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: true });
   });
 
+  it("focus inside Deleted · Undo holds its time too, and leaving it lets it count on", async () => {
+    draw(small({ done: makeCallDone({ id: "p1", kind: "delete", callerName: "Ali" }) }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    fireEvent.focus(undo);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    fireEvent.blur(undo, { relatedTarget: document.body });
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
+  });
+
   it("Transcribing… and Saved as audio keep their Undo; an offer gets its own line", async () => {
     const { unmount } = draw(small({ done: makeCallDone({ id: "p1", kind: "transcribe", callerName: "Ali" }) }));
     expect(screen.getByTestId("after-call-mini-done")).toHaveTextContent("Transcribing…");

@@ -435,10 +435,25 @@ fn hover_holding(id: &str) -> bool {
 static UNDO_HOVER: Mutex<Hover> = Mutex::new(Hover { held: None });
 
 /// How long the confirmation or grouped card named `key`, with `left` to go, stays from now as the mouse comes over it
-/// (`over`: [`HOVER_HOLD`]) or leaves it (what it had left, at least [`RESUME_FLOOR`]); none when nothing changes.
+/// (`over`: [`HOVER_HOLD`]) or leaves it (what the held card had left, at least [`RESUME_FLOOR`]; a grouped card that
+/// card joined meanwhile, the longer of that and its own `left`); none when nothing changes.
 pub fn undo_hover_wait(key: &str, over: bool, left: Duration) -> Option<Duration> {
     let mut hover = lock(&UNDO_HOVER);
-    if over { hover.enter(key, left).then_some(HOVER_HOLD) } else { hover.leave(key) }
+    if over {
+        return hover.enter(key, left).then_some(HOVER_HOLD);
+    }
+    // Leaving the card shown now lets go of the one held, also when that one's calls were grouped into it meanwhile; then
+    // the grouped card keeps its own time when that is longer, so a call that joined it never loses any.
+    let held = hover.holding().filter(|held| ids_within(held, key)).map(str::to_string)?;
+    let held_left = hover.leave(&held)?;
+    Some(if held == key { held_left } else { held_left.max(left) })
+}
+
+/// Whether every call of the card named `held` is on the card named `shown` (pure; both name their calls' ids, joined
+/// by commas): a confirmation held under the mouse and then grouped with another call is still the card it leaves.
+pub fn ids_within(held: &str, shown: &str) -> bool {
+    let shown: Vec<&str> = shown.split(',').collect();
+    held.split(',').all(|id| shown.contains(&id))
 }
 
 /// Nothing to hold any more (the confirmation or grouped card went while the mouse was over it).
@@ -1757,6 +1772,20 @@ mod tests {
         assert_eq!(undo_hover_wait("a", false, Duration::ZERO), Some(left), "counts on from where it stopped");
         assert_eq!(undo_hover_wait("a", false, left), None, "let go already");
         undo_hover_forget();
+        // Held as "a", then grouped with "b" under the mouse: leaving the grouped card lets "a" go too.
+        assert_eq!(undo_hover_wait("a", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a,b", false, Duration::ZERO), Some(left), "its calls are all on the card now shown");
+        // b joined with more time than a had left: nobody's time is cut short (a Delete's files never go sooner).
+        assert_eq!(undo_hover_wait("a", true, Duration::from_secs(2)), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a,b", false, Duration::from_secs(8)), Some(Duration::from_secs(8)));
+        // Leaving the same card it held: what it had left, not the hold the card shows now.
+        assert_eq!(undo_hover_wait("a", true, Duration::from_secs(3)), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a", false, HOVER_HOLD - Duration::from_secs(1)), Some(Duration::from_secs(3)));
+        assert!(!undo_holding());
+        assert_eq!(undo_hover_wait("a,c", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a", false, Duration::ZERO), None, "a call of it is no longer shown: not this card");
+        undo_hover_forget();
+        assert!(ids_within("a", "a,b") && ids_within("b,a", "a,b,c") && !ids_within("a,d", "a,b") && !ids_within("a", "ab"));
         let code = include_str!("after_call_card.rs");
         let body = |at: &str| {
             let from = &code[code.find(at).unwrap()..];
