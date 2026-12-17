@@ -86,7 +86,18 @@ final class Trials
     {
         $value = $kind === self::EMAIL ? self::normalizeEmail($value) : trim($value);
 
-        return hash_hmac('sha256', $kind.':'.$value, (string) config('app.key'));
+        return hash_hmac('sha256', $kind.':'.$value, self::hashKey());
+    }
+
+    /**
+     * The key of the kept hashes: config `echoledger.hash_key` (ECHOLEDGER_HASH_KEY), apart from the app key so that
+     * rotating the app key does not forget who had a trial; the app key only while it is unset.
+     */
+    public static function hashKey(): string
+    {
+        $key = config('echoledger.hash_key');
+
+        return is_string($key) && $key !== '' ? $key : (string) config('app.key');
     }
 
     /** Whether the address or the Google account had a trial before (on any account, deleted ones too). */
@@ -111,7 +122,8 @@ final class Trials
             return false;
         }
         try {
-            $this->remember($user);
+            // A savepoint: a duplicate (two sign-ups with one address at once) leaves the sign-up's transaction usable.
+            DB::transaction(fn () => $this->remember($user));
         } catch (UniqueConstraintViolationException) {
             // Two sign-ups with one address at the same moment: the other one has it.
             return false;
@@ -200,12 +212,35 @@ final class Trials
                 }
                 $trialPlan = (string) (self::plan()->name ?? 'Pro');
                 app(ActivityFeed::class)->post($owner, 'plan_trial', ActivityFeed::line('Your :plan trial has ended', ['plan' => $trialPlan]),
-                    ActivityFeed::line('You are on :plan now. Your recordings stay. Upgrade any time to get :trial back.', ['plan' => $plan->name, 'trial' => $trialPlan]), null, 'heroicon-o-sparkles');
+                    self::endedLine($plan, $trialPlan), null, 'heroicon-o-sparkles');
                 // A plan email, like an upgrade decided: it always comes (Notifications › Plan & payments).
-                Mail::to($owner->email)->queue((new TrialEndedMail($trialPlan, $plan->name, EditProfile::settingsUrl('plan')))->locale(StorageAlerts::language($owner)));
+                Mail::to($owner->email)->queue((new TrialEndedMail($trialPlan, $plan->name, EditProfile::settingsUrl('plan'), self::keptDays($plan)))->locale(StorageAlerts::language($owner)));
             });
 
         return $ended;
+    }
+
+    /**
+     * What the person reads when the trial ends: the plan they are on, how long it keeps recordings (as Pricing's
+     * questions say it: older ones move to Trash after a warning), and how to get the trial's plan back.
+     *
+     * @return array{key: string, params: array<string, mixed>}
+     */
+    public static function endedLine(Plan $plan, string $trialPlan): array
+    {
+        $days = self::keptDays($plan);
+
+        return $days !== null
+            ? ActivityFeed::line('You are on :plan now. Recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays. Upgrade any time to get :trial back.', ['plan' => $plan->name, 'days' => $days, 'trial' => $trialPlan])
+            : ActivityFeed::line('You are on :plan now. Your recordings stay. Upgrade any time to get :trial back.', ['plan' => $plan->name, 'trial' => $trialPlan]);
+    }
+
+    /** The days [$plan] keeps recordings, or null when it keeps them for good. */
+    public static function keptDays(Plan $plan): ?int
+    {
+        $days = $plan->limit('retention_days');
+
+        return $days === null ? null : (int) $days;
     }
 
     /** A date as the console writes one ("Dec 24"). */

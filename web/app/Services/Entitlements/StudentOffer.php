@@ -122,10 +122,18 @@ final class StudentOffer
     public static function status(User $user): string
     {
         return match (true) {
-            $user->student_verified_at !== null && filled($user->student_email) => self::until($user)?->isFuture() === true ? 'active' : 'expired',
-            filled($user->student_pending_email) && $user->student_sent_at !== null => 'pending',
+            // A link that still works comes first (a new address asked for while an offer runs); an older one is none.
+            filled($user->student_pending_email) && $user->student_sent_at !== null && $user->student_sent_at->gt(now()->subHours(self::LINK_HOURS)) => 'pending',
+            self::active($user) => 'active',
+            $user->student_verified_at !== null && filled($user->student_email) => 'expired',
             default => 'none',
         };
+    }
+
+    /** Whether [$user] has a confirmed university address within its months (also while a new link waits). */
+    public static function active(User $user): bool
+    {
+        return $user->student_verified_at !== null && filled($user->student_email) && self::until($user)?->isFuture() === true;
     }
 
     /** Until when the confirmed address gives the offer. */
@@ -137,7 +145,7 @@ final class StudentOffer
     /** The percent off [$plan] for [$user]: the offer's on its plan while confirmed, else 0. */
     public static function percentFor(?User $user, Plan $plan): int
     {
-        if (! $user instanceof User || ! self::on() || self::status($user) !== 'active') {
+        if (! $user instanceof User || ! self::on() || ! self::active($user)) {
             return 0;
         }
 
@@ -209,7 +217,7 @@ final class StudentOffer
 
     public static function digest(string $email): string
     {
-        return hash_hmac('sha256', 'student:'.self::normalize($email), (string) config('app.key'));
+        return hash_hmac('sha256', 'student:'.self::normalize($email), Trials::hashKey());
     }
 
     /** Whether the link for [$address] (its digest) still matches [$user]'s waiting address. */
@@ -285,6 +293,6 @@ final class StudentOffer
         };
 
         return ['status' => $status, 'percent' => self::percent(), 'plan' => self::plan()?->key,
-            'email' => $email !== null ? AccountRules::maskEmail($email) : null, 'until' => $status === 'active' ? self::until($user)?->toAtomString() : null];
+            'email' => $email !== null ? AccountRules::maskEmail($email) : null, 'until' => self::active($user) ? self::until($user)?->toAtomString() : null];
     }
 }

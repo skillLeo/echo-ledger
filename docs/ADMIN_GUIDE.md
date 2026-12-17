@@ -122,8 +122,10 @@ their name and the Terms (no password needed; they can set one later with **Forg
 - **Free Pro trial for 7 days** (since 2.2): on by default. Every new account's own workspace gets Pro for 7 days
   at sign-up, with no payment details. Once per person: an email address (its `+` part and a Gmail address's dots
   don't count) or Google account that had a trial gets none again, even after deleting the account (only a keyed
-  hash of the address and the Google id is kept). The workspace stays on the plan above; when the trial ends it is
-  on that plan again on the minute, keeps every recording, and the hourly run (`echoledger:end-trials`) tells the
+  hash of the address and the Google id is kept, keyed with `ECHOLEDGER_HASH_KEY` in `.env`: set it once and keep it,
+  as changing it forgets who had a trial; unset, the app key is used). While it runs the workspace keeps recordings
+  as Pro does. The workspace stays on the plan above; when the trial ends it is on that plan again on the minute,
+  nothing is deleted then (the plan's own keeping applies, with its warning 3 days before), and the hourly run (`echoledger:end-trials`) tells the
   person in the bell and by email. A plan bought during the trial wins over it. Switching it off here stops new
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known

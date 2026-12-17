@@ -17,6 +17,8 @@
     $email = \App\Support\Company::supportEmail();
     // US dollar payments by card (Paddle) once they exist; until then a paid plan in dollars starts with a message.
     $cardPayments = (bool) config('echoledger.site.card_payments', false);
+    // The settings page's one name, as the console shows it (Plan & billing in the new design).
+    $planPage = \App\Filament\Support\ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage');
 @endphp
 <div class="pr" data-pricing data-currency="{{ $currency }}" data-period="{{ $period }}" @if ($guessed) data-guess="1" @endif>
     <header class="pr-head">
@@ -92,7 +94,7 @@
                 <strong>{{ __('Students') }}</strong>
                 <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
                 @if ($studentOn)
-                    <span class="pr-offer-how">{{ __('Sign up, then add it in Settings › Plan & billing.') }}</span>
+                    <span class="pr-offer-how">{{ __('Sign up, then add it in Settings › :page.', ['page' => $planPage]) }}</span>
                 @else
                     <span class="pr-soon">{{ __('Coming soon') }}</span>
                 @endif
@@ -148,18 +150,18 @@
         <div class="pr-faq">
             <details class="pr-faq-item">
                 <summary>{{ __('How do I pay?') }}</summary>
-                <p>{{ __('Choose a plan in the app, under Settings › Plan & usage. In Pakistan, pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay; your plan starts once we have confirmed the payment. Card payments in US dollars are on their way: until then, write to us and we will help.') }}</p>
+                <p>{{ __('Choose a plan in the app, under Settings › :page. In Pakistan, pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay; your plan starts once we have confirmed the payment. Card payments in US dollars are on their way: until then, write to us and we will help.', ['page' => $planPage]) }}</p>
             </details>
             @if ($trialOn)
                 <details class="pr-faq-item" data-faq="trial">
                     <summary>{{ __('How does the free trial work?') }}</summary>
-                    <p>{{ __('Every new account gets Pro free for :days days, once per person, with no payment details. When it ends you are on Free and keep all your recordings. To stay on Pro, choose it in Settings › Plan & billing.', ['days' => (int) ($trial['days'] ?? 7)]) }}</p>
+                    <p>{{ __('Every new account gets Pro free for :days days, once per person, with no payment details. When it ends you are on Free and keep all your recordings. To stay on Pro, choose it in Settings › :page.', ['days' => (int) ($trial['days'] ?? 7), 'page' => $planPage]) }}</p>
                 </details>
             @endif
             @if ($studentOn)
                 <details class="pr-faq-item" data-faq="student">
                     <summary>{{ __('Who gets the student price?') }}</summary>
-                    <p>{{ __('Anyone with a university email, like name@university.edu, .edu.pk or .ac.uk. Add it in Settings › Plan & billing and open the link we send there. The student price then shows wherever you choose a plan, for :months months.', ['months' => \App\Services\Entitlements\StudentOffer::months()]) }}</p>
+                    <p>{{ __('Anyone with a university email, like name@university.edu, .edu.pk or .ac.uk. Add it in Settings › :page and open the link we send there. The student price then shows wherever you choose a plan, for :months months.', ['months' => \App\Services\Entitlements\StudentOffer::months(), 'page' => $planPage]) }}</p>
                 </details>
             @endif
             <details class="pr-faq-item">

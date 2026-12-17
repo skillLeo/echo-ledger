@@ -710,8 +710,8 @@ final class RetentionPolicy
     }
 
     /**
-     * The plan's retention of a workspace (its owner's own days instead, when they have them, the last owner by id
-     * winning), since when it counts, and since STO-A the general days of its plan (generalDays(): its default, else
+     * The plan's retention of a workspace (during the free trial the trial's plan; its owner's own days instead, when
+     * they have them, the last owner by id winning), since when it counts, and since STO-A the general days of its plan (generalDays(): its default, else
      * the console's; null = never) and whether it has a default. One query, read once.
      *
      * @return array{0: int|null, 1: Carbon|null, 2: int|null, 3: bool}
@@ -720,15 +720,38 @@ final class RetentionPolicy
     {
         /** @var array{0: int|null, 1: Carbon|null, 2: int|null, 3: bool} */
         return $this->remember('workspace.'.$workspaceId, function () use ($workspaceId): array {
+            // Since PR-H06 during the free trial the trial's plan, as Entitlements::plan() and daysForWorkspace() read it
+            // (Trials::covers()): the trial's plan comes with the same query, so a page of the Library reads no more.
+            $priced = ['sort_order', 'price_pkr', 'price_amount', 'price_usd', 'price_label'];
+            $kept = ['retention_days', 'retention_from', 'default_retention_days'];
+            $columns = ['plans.id as base_id', 'trial.id as trial_id', 'workspaces.trial_ends_at', 'workspaces.trial_ended_at', 'users.entitlement_overrides as overrides'];
+            foreach ([...$priced, ...$kept] as $column) {
+                array_push($columns, "plans.{$column} as base_{$column}", "trial.{$column} as trial_{$column}");
+            }
             $rows = DB::table('workspaces')
                 ->leftJoin('plans', 'plans.id', '=', 'workspaces.plan_id')
+                ->leftJoin('plans as trial', fn ($join) => $join->where('trial.key', '=', (string) config('echoledger.site.trial.plan', 'pro'))
+                    ->where('trial.on_offer', '=', true)->whereNull('trial.archived_at'))
                 ->leftJoin('workspace_user', fn ($join) => $join->on('workspace_user.workspace_id', '=', 'workspaces.id')->where('workspace_user.role', 'owner'))
                 ->leftJoin('users', fn ($join) => $join->on('users.id', '=', 'workspace_user.user_id')->whereNotNull('users.entitlement_overrides'))
                 ->where('workspaces.id', $workspaceId)->orderBy('users.id')
-                ->get(['plans.retention_days', 'plans.retention_from', 'plans.default_retention_days', 'users.entitlement_overrides as overrides']);
+                ->get($columns);
             $first = $rows->first();
-            $days = $first?->retention_days !== null ? (int) $first->retention_days : null;
-            $from = $first?->retention_from !== null ? Carbon::parse((string) $first->retention_from) : null;
+            $as = function (string $prefix) use ($first, $priced): Plan {
+                $plan = new Plan;
+                foreach ($priced as $column) {
+                    $plan->setAttribute($column, $first?->{$prefix.$column});
+                }
+                $plan->setAttribute('id', $first?->{$prefix.'id'});
+
+                return $plan;
+            };
+            $endsAt = $first?->trial_ends_at !== null ? Carbon::parse((string) $first->trial_ends_at) : null;
+            $onTrial = $first?->trial_id !== null && $first->trial_ended_at === null && $endsAt !== null && $endsAt->isFuture()
+                && $as('base_')->costsNothing() && $as('trial_')->ranksAbove($as('base_'));
+            $prefix = $onTrial ? 'trial_' : 'base_';
+            $days = $first?->{$prefix.'retention_days'} !== null ? (int) $first->{$prefix.'retention_days'} : null;
+            $from = $first?->{$prefix.'retention_from'} !== null ? Carbon::parse((string) $first->{$prefix.'retention_from'}) : null;
             foreach ($rows as $row) {
                 $limits = is_string($row->overrides) ? (json_decode($row->overrides, true)['limits'] ?? null) : null;
                 if (is_array($limits) && array_key_exists('retention_days', $limits)) {
@@ -736,7 +759,7 @@ final class RetentionPolicy
                 }
             }
             $plan = new Plan;
-            $plan->default_retention_days = $first?->default_retention_days !== null ? (int) $first->default_retention_days : null;
+            $plan->default_retention_days = $first?->{$prefix.'default_retention_days'} !== null ? (int) $first->{$prefix.'default_retention_days'} : null;
 
             return [$days, $from, $this->generalDays($plan), $plan->default_retention_days !== null];
         });

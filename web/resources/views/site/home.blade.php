@@ -45,7 +45,7 @@
         <ol aria-label="{{ __('How it works') }}">
             <li><div><strong>{{ __('Prepare') }}</strong><span>{{ __('The job description, your CV, your notes.') }}</span></div></li>
             <li><div><strong>{{ __('Practise') }}</strong><span>{{ __('Real questions, out loud, with a report after.') }}</span></div></li>
-            <li><div><strong>{{ __('Get help live') }}</strong><span>{{ __('A short answer on your screen, hidden from your screen share.') }}</span></div></li>
+            <li><div><strong>{{ __('Get help live') }}</strong><span>{{ __('A short answer on your screen while you talk.') }}</span></div></li>
         </ol>
     </section>
 

@@ -58,6 +58,10 @@ return [
 
     // The public website's company pages and Pricing (since v2.1): Pricing, Refund, Contact, About and the legal pages
     // read the company's details, the prices and the offers here (App\Support\Company, App\Support\SitePricing).
+    // Since PR-H06: the key of the hashes kept to give the free trial once per person (trial_claims) and of the
+    // student offer's links. Stable on purpose: changing it forgets who had a trial. Unset, the app key is used.
+    'hash_key' => env('ECHOLEDGER_HASH_KEY'),
+
     'site' => [
         // Pricing for every visitor; off, /pricing is 404 unless the new design (ui_v2.website) shows it.
         'pricing' => (bool) env('ECHOLEDGER_SITE_PRICING', true),

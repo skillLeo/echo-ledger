@@ -197,7 +197,8 @@ it('shows the student price under Pro\'s, in each currency and period, and nowhe
     expect($pro[0])->toContain('Students: Rs 2,099 a month')->toContain('Students: $8.40 a month')
         ->toContain('Students: Rs 20,993 a year')->toContain('Students: $75.60 a year')
         ->and($business[0])->not->toContain('data-student-price')
-        ->and($html)->toContain('Sign up, then add it in Settings › Plan &amp; billing.')
+        // The settings page by the name the console gives it (Plan & usage in the classic console).
+        ->and($html)->toContain('Sign up, then add it in Settings › Plan &amp; usage.')
         ->toContain('data-faq="student"');
 
     config(['echoledger.site.student_offer.live' => false]);

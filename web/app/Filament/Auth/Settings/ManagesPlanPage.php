@@ -84,6 +84,7 @@ trait ManagesPlanPage
                 default => $expires !== null ? __('Paid until :date', ['date' => UpgradeFlow::day($expires, year: true)]) : __('No end date'),
             },
             'footer' => match (true) {
+                $trialEnd !== null && Trials::keptDays($paid) !== null => __('After your trial you are on :plan again. Then recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.', ['plan' => $paid->name, 'days' => Trials::keptDays($paid)]),
                 $trialEnd !== null => __('After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.', ['plan' => $paid->name]),
                 ! $free && $expires !== null => __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]),
                 default => null,

@@ -113,7 +113,18 @@ class CustomerResource extends Resource
                     ->whereIn('capture_session_id', CaptureSession::acrossPeople()->withoutGlobalScope(WorkspaceScope::class)->withTrashed()->select('id')->whereColumn('capture_sessions.user_id', 'users.id')),
                 'last_active_at' => Device::query()->withoutGlobalScopes()->selectRaw('MAX(last_seen_at)')->whereColumn('devices.user_id', 'users.id'),
                 'active_devices' => Device::query()->withoutGlobalScopes()->counting()->selectRaw('COUNT(*)')->whereColumn('devices.user_id', 'users.id'),
+                // Since PR-H06: the free trial of the person's own workspace (the first they own), for the Trial column.
+                'home_trial_ends_at' => self::homeWorkspaceColumn('trial_ends_at'),
+                'home_trial_ended_at' => self::homeWorkspaceColumn('trial_ended_at'),
             ]);
+    }
+
+    /** A column of the first workspace the row's person owns, as a subquery (Customers::homeWorkspaceId()). */
+    private static function homeWorkspaceColumn(string $column): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('workspace_user')->join('workspaces', 'workspaces.id', '=', 'workspace_user.workspace_id')
+            ->whereColumn('workspace_user.user_id', 'users.id')->where('workspace_user.role', 'owner')
+            ->orderBy('workspace_user.workspace_id')->limit(1)->select('workspaces.'.$column);
     }
 
     /** The quick look: the numbers, the plan and the latest devices, metadata only. */

@@ -63,8 +63,15 @@ final class Customers
      */
     public function trialLine(User $user): ?string
     {
-        $home = $this->homeWorkspaceId($user);
-        $workspace = $home === null ? null : Workspace::query()->find($home);
+        // The Customers list reads the trial's columns with each row (CustomerResource::getEloquentQuery()); elsewhere
+        // the person's own workspace is read here.
+        if (array_key_exists('home_trial_ends_at', $user->getAttributes())) {
+            $workspace = new Workspace;
+            $workspace->forceFill(['trial_ends_at' => $user->getAttribute('home_trial_ends_at'), 'trial_ended_at' => $user->getAttribute('home_trial_ended_at')]);
+        } else {
+            $home = $this->homeWorkspaceId($user);
+            $workspace = $home === null ? null : Workspace::query()->find($home);
+        }
         if (! $workspace instanceof Workspace || $workspace->trial_ends_at === null) {
             return null;
         }

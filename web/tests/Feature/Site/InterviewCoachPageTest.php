@@ -33,7 +33,8 @@ it('explains it in three steps and says plainly that some interviews do not allo
 
     expect($html)->toContain('data-honest-use')->toContain('Some interviews don&#039;t allow AI help. Check the rules.')
         ->toContain('>Prepare<')->toContain('>Practise<')->toContain('>Get help live<')
-        ->toContain('hidden from your screen share')
+        // Marketing never says the card is kept out of a screen share: on an interview page that reads as hiding it.
+        ->not->toContain('screen share')
         ->toContain('href="'.route('sign-up').'"');
     // The note comes before the steps: nobody reads how it works without reading it.
     expect(strpos($html, 'data-honest-use'))->toBeLessThan(strpos($html, '>How it works<'));
@@ -84,7 +85,7 @@ it('names no provider and none of the words we never use', function () {
     preg_match('/<section class="home-coach".*?<\/section>/s', (string) $this->get('/')->getContent(), $section);
 
     expect(vendorNamesIn($page))->toBe([])->and(vendorNamesIn($section[0]))->toBe([])
-        ->and($page.$section[0])->not->toMatch('/undetectable|stealth|bypass|invisible|cheat/i');
+        ->and($page.$section[0])->not->toMatch('/undetectable|stealth|bypass|invisible|cheat|screen share/i');
 });
 
 it('reads in Urdu, right to left', function () {

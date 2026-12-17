@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Admin\Pages\SignUpSettings;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Auth\Login;
@@ -11,6 +12,7 @@ use App\Filament\Support\SettingsContext;
 use App\Mail\EmailCodeMail;
 use App\Mail\TrialEndedMail;
 use App\Models\AuditEvent;
+use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
 use App\Models\User;
@@ -21,6 +23,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Staff\Customers;
 use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Carbon;
@@ -160,7 +163,7 @@ it('shows the days left in the console and to the apps', function () {
     SettingsContext::forget();
     $html = (string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent();
     expect($html)->toContain('data-plan-trial')->toContain('Free trial')->toContain('5 days left')
-        ->toContain('After your trial you are on Free again. Your recordings stay.')
+        ->toContain('After your trial you are on Free again. Then recordings older than 30 days move to Trash; we email you 3 days before')
         ->toContain('Upgrade to Pro');
 
     $device = Fx::device($user);
@@ -234,4 +237,57 @@ it('shows staff who is on the trial, and whose trial ended', function () {
 
 it('posts its notices under one kind that opens Plan & billing', function () {
     expect(ActivityFeed::KINDS)->toContain(ActivityFeed::PLAN_TRIAL);
+});
+
+it('keeps the trial plan\'s days while it runs, and every recording when it ends (Free warns before anything goes)', function () {
+    Plan::query()->where('key', 'free')->update(['retention_days' => 30, 'retention_from' => now()->subYear()]);
+    Plan::query()->where('key', 'pro')->update(['retention_days' => 365, 'retention_from' => now()->subYear()]);
+    // The console's general days out of the way: the plan's own days decide.
+    app(SettingsRepository::class)->set('retention_days', 365);
+    $user = trialSignUp('keeps@example.test');
+    $old = Fx::session($user, null, ['created_at' => now()->subDays(40)]);
+    $recent = Fx::session($user, null, ['created_at' => now()->subDays(10)]);
+
+    // During the trial: Pro's 365 days, so a 40-day-old recording stays (Free's 30 would move it).
+    retentionMovesEverything();
+    $this->artisan('recordings:retention')->assertSuccessful();
+    expect(CaptureSession::withTrashed()->withoutGlobalScopes()->whereKey($old->id)->value('deleted_at'))->toBeNull();
+
+    // The trial ends: nothing goes at once; the 40-day-old one is only warned about first.
+    Carbon::setTestNow(now()->addDays(7)->addMinute());
+    $this->artisan('echoledger:end-trials')->assertSuccessful();
+    app(SettingsRepository::class)->set('retention.dry_run', false);
+    CaptureSession::query()->withoutGlobalScopes()->update(['retention_warned_at' => null]);
+    $this->artisan('recordings:retention')->assertSuccessful();
+    foreach ([$old, $recent] as $session) {
+        expect(CaptureSession::withTrashed()->withoutGlobalScopes()->whereKey($session->id)->value('deleted_at'))->toBeNull();
+    }
+    expect(CaptureSession::query()->withoutGlobalScopes()->whereKey($old->id)->value('retention_warned_at'))->not->toBeNull()
+        ->and(CaptureSession::query()->withoutGlobalScopes()->whereKey($recent->id)->value('retention_warned_at'))->toBeNull();
+    Mail::assertQueued(TrialEndedMail::class, fn (TrialEndedMail $mail): bool => $mail->days === 30);
+});
+
+it('keys its hashes with their own stable key, so a new app key does not forget who had a trial', function () {
+    config(['echoledger.hash_key' => 'trial-hash-key-for-tests']);
+    $user = trialSignUp('stable@example.test');
+    expect(DB::table('trial_claims')->where('user_id', $user->id)->value('digest'))->toBe(hash_hmac('sha256', 'email:stable@example.test', 'trial-hash-key-for-tests'));
+
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+    expect(app(Trials::class)->claimed('stable@example.test'))->toBeTrue();
+
+    // Without one, the app key (as before).
+    config(['echoledger.hash_key' => null]);
+    expect(Trials::hashKey())->toBe((string) config('app.key'));
+});
+
+it('reads the Trial column with each row of Customers, not once a row', function () {
+    $on = trialSignUp('row-one@example.test');
+    $never = Fx::user();
+    $rows = CustomerResource::getEloquentQuery()->whereKey([$on->id, $never->id])->get()->keyBy('id');
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    expect(app(Customers::class)->trialLine($rows[$on->id]))->toBe('Trial, 7 days left')
+        ->and(app(Customers::class)->trialLine($rows[$never->id]))->toBeNull()
+        ->and(DB::getQueryLog())->toBe([]);
 });

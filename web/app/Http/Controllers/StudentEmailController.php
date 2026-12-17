@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Filament\Auth\EditProfile;
+use App\Filament\Support\ConsoleV2;
 use App\Models\User;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Storage\StorageAlerts;
@@ -81,11 +82,17 @@ final class StudentEmailController extends Controller
             App::setLocale(StorageAlerts::language($account));
         }
 
-        return $this->message(410, __('This link no longer works'), __('It is more than a day old, it was used already, or you asked for another link since. Add your university email again in Settings › Plan & billing.'));
+        return $this->message(410, __('This link no longer works'), __('It is more than a day old, it was used already, or you asked for another link since. Add your university email again in Settings › :page.', ['page' => self::planPage()]));
+    }
+
+    /** The settings page's one name, as the console shows it (Plan & billing in the new design). */
+    private static function planPage(): string
+    {
+        return ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage');
     }
 
     private function message(int $status, string $title, string $message): Response
     {
-        return response()->view('auth.message', ['title' => $title, 'message' => $message, 'back' => EditProfile::settingsUrl('plan'), 'backLabel' => __('Open Plan & billing')], $status);
+        return response()->view('auth.message', ['title' => $title, 'message' => $message, 'back' => EditProfile::settingsUrl('plan'), 'backLabel' => __('Open :page', ['page' => self::planPage()])], $status);
     }
 }

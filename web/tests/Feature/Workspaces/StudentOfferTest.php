@@ -149,7 +149,8 @@ it('only works signed, for its own account and the latest address, within 24 hou
     $fresh = studentLink('ali@stanford.edu');
     Carbon::setTestNow(now()->addHours(25));
     $this->post($fresh)->assertForbidden();
-    expect(StudentOffer::status($this->student->fresh()))->toBe('pending');
+    // A link over its 24 hours is no longer waiting.
+    expect(StudentOffer::status($this->student->fresh()))->toBe('none');
 });
 
 it('gives one university address to one account', function () {
@@ -351,4 +352,16 @@ it('sends at most 3 links a day to one address, whichever accounts ask', functio
     Carbon::setTestNow(now()->addDay()->addMinute());
     app(StudentOffer::class)->send(Fx::user(), 'ali@mit.edu');
     Mail::assertQueuedCount(4);
+});
+
+it('says a new link waits while the offer still runs, and keeps the student price meanwhile', function () {
+    confirmStudent($this->student, 'ali@mit.edu');
+    $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+    app(StudentOffer::class)->send($this->student->fresh(), 'ali@stanford.edu');
+
+    expect(StudentOffer::status($this->student->fresh()))->toBe('pending')
+        ->and(StudentOffer::percentFor($this->student->fresh(), $pro))->toBe(30);
+
+    Carbon::setTestNow(now()->addHours(StudentOffer::LINK_HOURS + 1));
+    expect(StudentOffer::status($this->student->fresh()))->toBe('active');
 });

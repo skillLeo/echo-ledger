@@ -69,7 +69,7 @@
             </li>
             <li>
                 <h3>{{ __('Get help live') }}</h3>
-                <p>{{ __('During the call it follows what the other side asks and shows a short answer you can put in your own words. The card is private: it is hidden from your screen share.') }}</p>
+                <p>{{ __('During the call it follows what the other side asks and shows a short answer you can put in your own words.') }}</p>
             </li>
         </ol>
 
@@ -112,10 +112,6 @@
         <details>
             <summary>{{ __('Is it allowed in my interview?') }}</summary>
             <p>{{ __("It depends on the company. Some interviews don't allow AI help, so check the rules first. If it is not allowed, use Practice before the day and go in on your own.") }}</p>
-        </details>
-        <details>
-            <summary>{{ __('Does the other side see it?') }}</summary>
-            <p>{{ __('The card is on your own screen and is hidden from your screen share. Live Assist does not join the call and never speaks.') }}</p>
         </details>
         <details>
             <summary>{{ __('Can I try it for free?') }}</summary>
