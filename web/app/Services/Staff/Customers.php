@@ -190,6 +190,10 @@ final class Customers
         }
         $this->entitlements->forget();
         $this->audit->record('plan_assigned', $staff->id, $user, Str::limit($user->email, 120, '')." is now on the {$plan->name} plan".($until !== null ? ' until '.$until->toDateString() : ''));
+        // QA-M01: a plan with a price given with no end date is written down as such, as on Upgrade requests.
+        if ($until === null && ! $plan->costsNothing()) {
+            $this->audit->record('plan_no_end_date', $staff->id, $user, "{$plan->name} given to ".Str::limit($user->email, 120, '')." with no end date by {$staff->email}");
+        }
 
         return true;
     }

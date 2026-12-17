@@ -1,6 +1,7 @@
 //! EchoLedger desktop. Tray app: dual-channel capture, live captions overlay, dictation, auto mode, uploads.
 
 pub mod account;
+pub mod ai_feedback;
 mod actions;
 pub mod activity;
 pub mod after_call;
@@ -974,6 +975,7 @@ pub fn run() {
             commands::client_instructions_add,
             commands::client_file_delete,
             commands::client_ask,
+            commands::ai_feedback,
             commands::client_bundle,
             commands::session_notes,
             commands::session_notes_write,

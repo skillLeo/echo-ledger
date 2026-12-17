@@ -47,7 +47,7 @@
         </style>
 
         <link
-            href="https://echoledger.test/fonts/filament/filament/inter/index.css?v=5.10.3.0"
+            href="https://echoledger.test/fonts/filament/filament/inter/index.css?v=5.12.6.0"
             rel="stylesheet"
             data-navigate-track
         />
@@ -59,7 +59,7 @@
     </style>
 
         <link
-            href="https://echoledger.test/css/filament/filament/app.css?v=5.10.3.0"
+            href="https://echoledger.test/css/filament/filament/app.css?v=5.12.6.0"
             rel="stylesheet"
             data-navigate-track
         />
@@ -73,10 +73,10 @@
         <style>
             :root {
                 --font-family: 'Inter';
-                --mono-font-family: 'ui-monospace';
-                --serif-font-family: 'ui-serif';
+                --font-family-mono: 'ui-monospace';
+                --font-family-serif: 'ui-serif';
                 --sidebar-width: 240px;
-                --collapsed-sidebar-width: 64px;
+                --sidebar-collapsed-width: 64px;
                 --default-theme-mode: system;
             }
 
@@ -713,11 +713,11 @@
             <button
                 class="fi-icon-btn fi-size-md fi-layout-sidebar-toggle-btn" title="Expand sidebar" aria-label="Expand sidebar" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" x-cloak="x-cloak" x-data="{}" aria-controls="fi-main-sidebar" x-bind:aria-expanded="$store.sidebar.isOpen" x-on:click="$store.sidebar.open($event.currentTarget)"
 >
+    
     <svg class="fi-icon fi-size-lg" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
 </svg>
 
-    
     </button>
         </div>
     
@@ -748,7 +748,7 @@
         data-style="light"
         data-panel="admin"
     >
-        <div class="el-sb-inner" x-data="elShellSidebar(JSON.parse('{\u0022width\u0022:240,\u0022min\u0022:200,\u0022max\u0022:320,\u0022usual\u0022:240,\u0022collapsed\u0022:false,\u0022open\u0022:[\u0022projects\u0022,\u0022shared\u0022],\u0022pages\u0022:[{\u0022id\u0022:\u0022018540cc29b9cc6dc822edf64c64a4c1\u0022,\u0022label\u0022:\u0022Overview\u0022,\u0022group\u0022:\u0022\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022aaa2081d6892b0c68cf869f7c29d5b85\u0022,\u0022label\u0022:\u0022Customers\u0022,\u0022group\u0022:\u0022Customers\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/customers\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002293b3d986236a5270456b565c1d9ae4cf\u0022,\u0022label\u0022:\u0022Plans\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/plans\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c482ea84f2c78f58a8bce2df77c2e135\u0022,\u0022label\u0022:\u0022Upgrade requests\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/upgrade-requests\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002283a5096e9bd17af6be8bfda821c96919\u0022,\u0022label\u0022:\u0022Promo codes\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/promo-codes\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c83817acbdd5b6e8f086919039cb1226\u0022,\u0022label\u0022:\u0022Storage add-ons\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-addons\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022f5a23c74b00e5c21bb1850fa3622ceb7\u0022,\u0022label\u0022:\u0022Server usage\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/server-usage\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00226c276c63ec7ba8a795dd1cfaffd5da95\u0022,\u0022label\u0022:\u0022Live Assist\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/live-assist\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002264529ef696591b114c68586ba885250c\u0022,\u0022label\u0022:\u0022Storage\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-report\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00224f06cd73374bf6f803a21ab35b1f4ab6\u0022,\u0022label\u0022:\u0022API Credentials\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/api-credentials\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00222bc29039b1b853a2fec5095b88ffe855\u0022,\u0022label\u0022:\u0022Settings\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/settings\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002234aa7b174c3b86ef7eafb6a02ead665c\u0022,\u0022label\u0022:\u0022Staff\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/staff\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022f68a249de5c699eba288d85a0fb7b62e\u0022,\u0022label\u0022:\u0022Sign-up\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/sign-up\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022fec96dULID\u0022,\u0022label\u0022:\u0022Device reports\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/device-reports\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bd69c481970f6e7207080c571148cd6a\u0022,\u0022label\u0022:\u0022Accuracy Lab\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/accuracy-lab\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022dd43a53a3359cd501b93fbdca1862d4d\u0022,\u0022label\u0022:\u0022Storage alerts\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-alerts\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bd8af2f33c5d555ea5cd526a5089baa3\u0022,\u0022label\u0022:\u0022App versions\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/app-versions\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022aec6a1f3df749a03cb2c1368f11f6385\u0022,\u0022label\u0022:\u0022Announcement\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/announcement\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00228cf2eb4290f859d757032c19ef0592cf\u0022,\u0022label\u0022:\u0022Activity log\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/activity-log\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022cd781f561a624d384f7c316182748db9\u0022,\u0022label\u0022:\u0022Interface flags\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/interface-flags\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002201567a2288a1c0c2f8bc5f79d29411b5\u0022,\u0022label\u0022:\u0022Screen-share checks\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/share-checks\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c7ff3240bb50f799ef8c1b9d9e4644f9\u0022,\u0022label\u0022:\u0022Missed recordings\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/missed-recordings\u0022,\u0022words\u0022:\u0022\u0022}],\u0022place\u0022:null}'))" x-on:el-place.window="place = $event.detail.place ?? place">
+        <div class="el-sb-inner" x-data="elShellSidebar(JSON.parse('{\u0022width\u0022:240,\u0022min\u0022:200,\u0022max\u0022:320,\u0022usual\u0022:240,\u0022collapsed\u0022:false,\u0022open\u0022:[\u0022projects\u0022,\u0022shared\u0022],\u0022pages\u0022:[{\u0022id\u0022:\u0022018540cc29b9cc6dc822edf64c64a4c1\u0022,\u0022label\u0022:\u0022Overview\u0022,\u0022group\u0022:\u0022\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022aaa2081d6892b0c68cf869f7c29d5b85\u0022,\u0022label\u0022:\u0022Customers\u0022,\u0022group\u0022:\u0022Customers\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/customers\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002293b3d986236a5270456b565c1d9ae4cf\u0022,\u0022label\u0022:\u0022Plans\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/plans\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c482ea84f2c78f58a8bce2df77c2e135\u0022,\u0022label\u0022:\u0022Upgrade requests\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/upgrade-requests\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002283a5096e9bd17af6be8bfda821c96919\u0022,\u0022label\u0022:\u0022Promo codes\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/promo-codes\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c83817acbdd5b6e8f086919039cb1226\u0022,\u0022label\u0022:\u0022Storage add-ons\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-addons\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022f5a23c74b00e5c21bb1850fa3622ceb7\u0022,\u0022label\u0022:\u0022Server usage\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/server-usage\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00226c276c63ec7ba8a795dd1cfaffd5da95\u0022,\u0022label\u0022:\u0022Live Assist\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/live-assist\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002264529ef696591b114c68586ba885250c\u0022,\u0022label\u0022:\u0022Storage\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-report\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00224f06cd73374bf6f803a21ab35b1f4ab6\u0022,\u0022label\u0022:\u0022API Credentials\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/api-credentials\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00222bc29039b1b853a2fec5095b88ffe855\u0022,\u0022label\u0022:\u0022Settings\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/settings\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002234aa7b174c3b86ef7eafb6a02ead665c\u0022,\u0022label\u0022:\u0022Staff\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/staff\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022f68a249de5c699eba288d85a0fb7b62e\u0022,\u0022label\u0022:\u0022Sign-up\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/sign-up\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022fec96dULID\u0022,\u0022label\u0022:\u0022Device reports\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/device-reports\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bd69c481970f6e7207080c571148cd6a\u0022,\u0022label\u0022:\u0022Accuracy Lab\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/accuracy-lab\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022dd43a53a3359cd501b93fbdca1862d4d\u0022,\u0022label\u0022:\u0022Storage alerts\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-alerts\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bd8af2f33c5d555ea5cd526a5089baa3\u0022,\u0022label\u0022:\u0022App versions\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/app-versions\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022aec6a1f3df749a03cb2c1368f11f6385\u0022,\u0022label\u0022:\u0022Announcement\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/announcement\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00228cf2eb4290f859d757032c19ef0592cf\u0022,\u0022label\u0022:\u0022Activity log\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/activity-log\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022cd781f561a624d384f7c316182748db9\u0022,\u0022label\u0022:\u0022Interface flags\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/interface-flags\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002201567a2288a1c0c2f8bc5f79d29411b5\u0022,\u0022label\u0022:\u0022Screen-share checks\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/share-checks\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c7ff3240bb50f799ef8c1b9d9e4644f9\u0022,\u0022label\u0022:\u0022Missed recordings\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/missed-recordings\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022d3c832914416539019f68391fd0debcc\u0022,\u0022label\u0022:\u0022Reported answers\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/reported-answers\u0022,\u0022words\u0022:\u0022\u0022}],\u0022place\u0022:null}'))" x-on:el-place.window="place = $event.detail.place ?? place">
             <header class="el-sb-brand">
                 <a href="https://echoledger.test/admin" class="el-sb-logo" aria-label="Admin panel home">
                     <!--[if BLOCK]><![endif]-->        <div
@@ -948,6 +948,12 @@
 </svg>
     <!--[if ENDBLOCK]><![endif]-->    <span class="el-sb-label">Missed recordings</span>
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></a>
+                                                            <a href="https://echoledger.test/admin/reported-answers" class="el-sb-item"     x-bind:title="rail() ? 'Reported answers' : null">
+    <!--[if BLOCK]><![endif]-->        <svg class="fi-icon fi-size-md el-sb-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
+  <path stroke-linecap="round" stroke-linejoin="round" d="M3 3v1.5M3 21v-6m0 0 2.77-.693a9 9 0 0 1 6.208.682l.108.054a9 9 0 0 0 6.086.71l3.114-.732a48.524 48.524 0 0 1-.005-10.499l-3.11.732a9 9 0 0 1-6.085-.711l-.108-.054a9 9 0 0 0-6.208-.682L3 4.5M3 15V4.5"/>
+</svg>
+    <!--[if ENDBLOCK]><![endif]-->    <span class="el-sb-label">Reported answers</span>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></a>
                             <!--[if ENDBLOCK]><![endif]-->                        </div>
                     <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </nav>
 
@@ -1029,7 +1035,7 @@
     class="fi-dropdown fi-user-menu"
 >
     <div
-        x-on:mousedown="if ($event.button === 0) toggle($event)"
+        x-on:mousedown="$event.button === 0 && toggle($event)"
         class="fi-dropdown-trigger"
     >
         <!--[if BLOCK]><![endif]-->            <button
@@ -1051,7 +1057,8 @@
             x-ref="panel"
             x-transition:enter-start="fi-opacity-0"
             x-transition:leave-end="fi-opacity-0"
-                        class="fi-dropdown-panel "
+                            role="menu"
+                                    class="fi-dropdown-panel "
             style=""
         >
             <!--[if BLOCK]><![endif]-->        
@@ -1145,19 +1152,19 @@
 </div>
     <!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]-->        <div class="fi-dropdown-list">
-    <!--[if BLOCK]><![endif]-->                <!--[if BLOCK]><![endif]-->                    <a href="https://echoledger.test/app" class="fi-dropdown-list-item fi-ac-grouped-action "><svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
+    <!--[if BLOCK]><![endif]-->                <!--[if BLOCK]><![endif]-->                    <a href="https://echoledger.test/app" class="fi-dropdown-list-item fi-ac-grouped-action " role="menuitem" tabindex="-1"><svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3"/>
 </svg><span class="fi-dropdown-list-item-label">Back to the app</span></a>
-                <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]-->                    <a href="https://echoledger.test/app/settings" class="fi-dropdown-list-item fi-ac-grouped-action "><svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
+                <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]-->                    <a href="https://echoledger.test/app/settings" class="fi-dropdown-list-item fi-ac-grouped-action " role="menuitem" tabindex="-1"><svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M17.982 18.725A7.488 7.488 0 0 0 12 15.75a7.488 7.488 0 0 0-5.982 2.975m11.963 0a9 9 0 1 0-11.963 0m11.963 0A8.966 8.966 0 0 1 12 21a8.966 8.966 0 0 1-5.982-2.275M15 9.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
 </svg><span class="fi-dropdown-list-item-label">Account</span></a>
                 <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]-->                    
         <form action="https://echoledger.test/admin/logout" method="post"><input type="hidden" name="_token" value="CSRF" autocomplete="off">
         <button                                                role="menuitem" tabindex="-1" type="submit" class="fi-dropdown-list-item"        >
-            <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" data-slot="icon">
+                        <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" data-slot="icon">
   <path fill-rule="evenodd" d="M3 4.25A2.25 2.25 0 0 1 5.25 2h5.5A2.25 2.25 0 0 1 13 4.25v2a.75.75 0 0 1-1.5 0v-2a.75.75 0 0 0-.75-.75h-5.5a.75.75 0 0 0-.75.75v11.5c0 .414.336.75.75.75h5.5a.75.75 0 0 0 .75-.75v-2a.75.75 0 0 1 1.5 0v2A2.25 2.25 0 0 1 10.75 18h-5.5A2.25 2.25 0 0 1 3 15.75V4.25Z" clip-rule="evenodd"/>
   <path fill-rule="evenodd" d="M19 10a.75.75 0 0 0-.75-.75H8.704l1.048-.943a.75.75 0 1 0-1.004-1.114l-2.5 2.25a.75.75 0 0 0 0 1.114l2.5 2.25a.75.75 0 1 0 1.004-1.114l-1.048-.943h9.546A.75.75 0 0 0 19 10Z" clip-rule="evenodd"/>
-</svg>            
+</svg>
             <span class="fi-dropdown-list-item-label">
                 Sign out            </span>
 
@@ -1194,7 +1201,7 @@
             >
                 
 
-                <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Admin\Pages\Dashboard"
+                <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022419\\u0022:{\\u0022title\\u0022:null,\\u0022body\\u0022:null,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:true},\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Admin\Pages\Dashboard"
     class="fi-page"
 >
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
@@ -1247,11 +1254,7 @@
 
                 <div x-data="filamentSchema({ livewireId: 'WIREID', schemaKey: 'content' })" x-on:form-validation-error.window="handleFormValidationError" x-on:reset-schema-component-state.window="handleClientSideStateReset" class="fi-grid  fi-sc  fi-sc-has-gap" style="--cols-default: repeat(1, minmax(0, 1fr));">
                                                 
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -1264,11 +1267,7 @@
                     </div>
 
                                                                         
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -1388,7 +1387,10 @@
         
     </div>
 
-        <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                setUpFilamentBroadcastNotifications({\n                    $wire,\n                    broadcastChannel: &#039;App.Models.User.1&#039;,\n                    event: &#039;.Illuminate\\\\Notifications\\\\Events\\\\BroadcastNotificationCreated&#039;,\n                    onNotification: (notification) =&gt;\n                        $wire.handleBroadcastNotification(notification),\n                })\n            &lt;\/script&gt;\n            &quot;},&quot;listeners&quot;:[&quot;notificationsSent&quot;,&quot;notificationSent&quot;,&quot;notificationClosed&quot;]}" wire:id="WIREID" wire:name="Filament\Livewire\Notifications" x-data="notificationsComponent()">
+        <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                setUpFilamentBroadcastNotifications({\n                    $wire,\n                    broadcastChannel: &#039;App.Models.User.1&#039;,\n                    event: &#039;.Illuminate\\\\Notifications\\\\Events\\\\BroadcastNotificationCreated&#039;,\n                    onNotifications: (notifications) =&gt;\n                        $wire.handleBroadcastNotifications(notifications),\n                })\n            &lt;\/script&gt;\n            &quot;},&quot;listeners&quot;:[&quot;notificationsSent&quot;,&quot;notificationSent&quot;,&quot;notificationClosed&quot;,&quot;notificationsClosed&quot;]}" wire:id="WIREID" wire:name="Filament\Livewire\Notifications"
+    x-data="notificationsComponent()"
+    data-filament-notifications="pending"
+>
     <div
         class="fi-no fi-align-right fi-vertical-align-start"
         role="status"
@@ -1405,7 +1407,7 @@
 
             
             <script
-                src="https://echoledger.test/js/filament/actions/actions.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/actions/actions.js?v=5.12.6.0"
                 
                 
                 
@@ -1416,7 +1418,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/notifications/notifications.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/notifications/notifications.js?v=5.12.6.0"
                 
                 
                 
@@ -1427,7 +1429,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/schemas/schemas.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/schemas/schemas.js?v=5.12.6.0"
                 
                 
                 
@@ -1438,7 +1440,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/support/support.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/support/support.js?v=5.12.6.0"
                 
                 
                 
@@ -1449,7 +1451,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/tables/tables.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/tables/tables.js?v=5.12.6.0"
                 
                 
                 
@@ -1460,7 +1462,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/filament/echo.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/filament/echo.js?v=5.12.6.0"
                 
                 
                 
@@ -1471,7 +1473,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/filament/app.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/filament/app.js?v=5.12.6.0"
                 
                 
                 
@@ -1530,6 +1532,6 @@
     </div>
 </div>
 
-    <script src="https://echoledger.test/livewire-41192b31/livewire.min.js?id=a964a3c8"   data-csrf="CSRF" data-module-url="https://echoledger.test/livewire-41192b31" data-update-uri="https://echoledger.test/livewire-41192b31/update" data-navigate-once="true"></script>
+    <script src="https://echoledger.test/livewire-41192b31/livewire.min.js?id=13d63228"   data-csrf="CSRF" data-module-url="https://echoledger.test/livewire-41192b31" data-update-uri="https://echoledger.test/livewire-41192b31/update" data-navigate-once="true"></script>
 </body>
 </html>

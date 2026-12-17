@@ -1317,6 +1317,9 @@ button.el-step__head { cursor: pointer; }
 .el-assist__body { display: flex; flex-direction: column; gap: var(--el-space-8); overflow-y: auto; }
 /* The answer's parts keep their height and the answer scrolls (a one-line question would otherwise shrink away). */
 .el-assist__body > * { flex-shrink: 0; }
+/* The answer's live region inside it: laid out as the body is, so the parts keep their places and gaps. */
+.el-assist__said { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-assist__said > * { flex-shrink: 0; }
 .el-assist__question { margin: 0; }
 /* A short card (from CARD_MIN up to --el-breakpoint-short) gives the question one line, its whole text in its
    tooltip: the answer comes first. */
@@ -1372,6 +1375,13 @@ button.el-step__head { cursor: pointer; }
 .el-ai-off { flex-direction: row; align-items: center; justify-content: space-between; }
 .el-workspace-add { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-ask__answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What a person says about an AI answer (Ask, the Live Assist card): quiet icons and a text button, a reason list and a
+   note when reporting. On the card it sits at the answer's end and wraps like its actions. */
+.el-feedback { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-feedback__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+.el-feedback__report { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-feedback--compact { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+.el-feedback [aria-pressed="true"] { color: var(--el-role-accent-text); }
 
 /* ---- Page layout (Library, a recording, Settings in the new look) ------------------------------------------ */
 .el-page { display: flex; flex-direction: column; gap: var(--el-space-16); max-inline-size: calc(var(--el-space-64) * 14); margin-inline: auto; }

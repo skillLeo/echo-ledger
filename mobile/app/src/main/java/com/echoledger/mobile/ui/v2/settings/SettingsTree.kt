@@ -255,6 +255,7 @@ object SettingsTree {
         "account.delete" to R.string.v2_set_item_account_delete,
         "devices.list" to R.string.v2_set_item_devices_list,
         "privacy.consent" to R.string.v2_set_item_privacy_consent,
+        "privacy.notice" to R.string.v2_rn_setting,
         Retention.KEEP_ID to R.string.v2_sto_keep_title,
         Retention.SCOPE_ID to R.string.v2_sto_what,
         "help.check" to R.string.v2_set_item_help_check,

@@ -10,6 +10,7 @@ import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
+import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
@@ -164,7 +165,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const english = rtlWindow ? { lang: "en", dir: "ltr" as const } : {};
   const offer = state.offer ? offerQuestion(state.offer) : null;
 
-  // Only for a start made from this card (its offer): the question needs something to start again.
+  // Only with a start to make again: the card's own (its offer) or the one the core says was refused (`again`).
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
   const sessionActive = state.sessionActive && state.pendingStart && (
@@ -225,7 +226,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
         <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
+        {/* A practice's × ends it (nothing brings its card back); a call's only hides the card. */}
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
+          title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menuOpen && actions.onResetPlace && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
@@ -247,7 +250,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
       {sessionActive}
 
-      <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined} aria-live="polite" aria-busy={s?.status === "streaming"}>
+      <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined}>
+      {/* What is said is read out as it comes; the feedback row after it is not part of that. */}
+      <div className="el-assist__said" aria-live="polite" aria-busy={s?.status === "streaming"}>
         {question && <p className="el-assist__question el-caption" dir="auto" title={question}>{question}</p>}
         {captionsOnly ? null : parsed && parsed.first ? (
           <>
@@ -273,6 +278,12 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
           <p className="el-caption">{t("Suggestions appear here when they ask you something.")}</p>
         ) : null}
         {error}
+      </div>
+      {/* Once written: Helpful, Not helpful, Report (a tap on its reason). At the answer's end, so it scrolls with it
+          and the card's least size stays as measured; outside the live region, so it is never read out with the answer. */}
+      {!captionsOnly && parsed?.first && s?.status === "done" && (
+        <AnswerFeedback key={s.id} compact surface={state.practice ? "practice" : "live_assist"} answer={s.text} />
+      )}
       </div>
 
       {!captionsOnly && (

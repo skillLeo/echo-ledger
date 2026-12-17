@@ -118,6 +118,14 @@ describe("the guide's Markdown", () => {
 });
 
 describe("Help v2", () => {
+  it("no guides yet: says so in account words, never \"your server\"", async () => {
+    respond("help_guides", { data: [] });
+    await show();
+    const empty = screen.getByRole("region", { name: "No guides yet" });
+    expect(empty).toHaveTextContent("The user guide isn't here yet. Contact support can help.");
+    expect(empty.textContent).not.toMatch(/server/i);
+  });
+
   it("lists the guides, searches them on the server, and opens one to read", async () => {
     const { onBack } = await show();
     expect(screen.getByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();

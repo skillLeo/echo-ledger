@@ -165,6 +165,10 @@ export type NavShellProps = {
 
 export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
   onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  // Coach reached any way (its rail item, the Live page's card, Record's Start with Live Assist): its tip is used (PR-H01).
+  useEffect(() => {
+    if (place === "coach") tipDone("coach");
+  }, [place]);
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
   useEffect(() => {
@@ -447,11 +451,11 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     ...(stops
       ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && screensOn ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
         "-", "file.newRecording", ...(onUpload ? ["file.importAudio"] : [])]
-      : [...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : [])]),
+      : [...(onRecord ? ["file.newRecording"] : []), ...(onRecord && coach ? ["file.newWithAssist"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : [])]),
     "-", ...(callRecording ? ["live.autoRecord"] : []),
   ], recordCtx);
-  const recordLive = useRef({ pressRecord, onVoiceNote, onUpload, onPause, onCapture, onDiscard, callRecording, onHome, stops, ctx: recordCtx });
-  recordLive.current = { pressRecord, onVoiceNote, onUpload, onPause, onCapture, onDiscard, callRecording, onHome, stops, ctx: recordCtx };
+  const recordLive = useRef({ pressRecord, onVoiceNote, onUpload, onPause, onCapture, onDiscard, callRecording, onHome, onPlace, coach, stops, ctx: recordCtx });
+  recordLive.current = { pressRecord, onVoiceNote, onUpload, onPause, onCapture, onDiscard, callRecording, onHome, onPlace, coach, stops, ctx: recordCtx };
   // What Record's actions do here, wherever they are asked for (this menu, the system's, the keys, later the menu bar).
   useEffect(() => {
     const r = recordLive;
@@ -471,6 +475,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
         r.current.onUpload?.();
       }),
       registerAction("live.autoRecord", () => r.current.callRecording?.toggle()),
+      // PR-H01: Record's way into Live Assist, the interview and meeting coach: its page, where a session is prepared.
+      registerAction("file.newWithAssist", () => { if (!r.current.stops && r.current.coach) r.current.onPlace("coach", false); }),
       registerAction("go.recordPage", () => r.current.onHome()),
     ];
     // A pick in a menu the system drew (native_menu.rs, the menu bar) runs from MainApp's one listener (menuState.ts).
@@ -651,7 +657,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
       {scrim && <div className="el-panel-scrim" data-testid="panel-scrim" aria-hidden="true" />}
       {/* UX-19: one first-run tip a session, from the app's second open (Record's, then the avatar's), right after the
           rail so its × is the next Tab stop; none while recording, Record's not for someone who can't record. */}
-      <FirstRunTips recording={!!recording} canRecord={!!onRecord} avatar={!!(me && account)} covered={narrow && flyout} />
+      <FirstRunTips recording={!!recording} canRecord={!!onRecord} coach={coach} avatar={!!(me && account)} covered={narrow && flyout} />
       {shown && (
         <PlacePanel place={place!} onHide={togglePanel} flyout={narrow} onClose={closeFlyout} pin={pin} width={widths[place!] ?? null}
           resize={{

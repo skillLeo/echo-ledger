@@ -96,4 +96,18 @@ class CallChoiceWindowsTest : AppTest() {
         assertFalse(StartBanner.isShowing)
         assertEquals("doing nothing records the call", 0, dontRecord)
     }
+
+    @Test
+    fun `the recording notice's reminder shows in the start banner's place, takes no focus and goes after five seconds`() {
+        assertTrue(StartBanner.showReminder(app, "dark"))
+        idle()
+        val banner = window(FloatingWindow.START_BANNER)
+        val p = params(banner)
+        assertEquals(Gravity.TOP, p.gravity and Gravity.VERTICAL_GRAVITY_MASK)
+        assertTrue("under the status bar", p.y >= dimen("status_bar_height"))
+        assertTrue("never takes focus", p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertFalse(banner.isSoundEffectsEnabled)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(StartBanner.SHOW_MS))
+        assertFalse(StartBanner.isShowing)
+    }
 }

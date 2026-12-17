@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\AiExport;
+use App\Models\AiFeedback;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
@@ -82,6 +83,7 @@ const ISO_WEB_BYPASS = [
     'app-links' => 'Android App Links statement: the app package and signing keys, no workspace data',
     'site.home' => 'public landing page: no workspace data',
     'health.php' => 'the web PHP\'s own health check for the deploy (W-INC-1124): ok or not, server-wide, no workspace data',
+    'healthz' => 'the outside uptime monitor\'s check (QA-H10): a word per server-wide check, no account or workspace data',
     'site.pricing' => 'public pricing page (v2.0, for everyone since v2.1): the plans on offer, server-wide, no workspace data',
     'site.refund' => 'public refund policy (since v2.1): the company\'s words, no workspace data',
     'site.refund-policy' => 'the refund policy\'s other address (since v2.1): a redirect, no data',
@@ -400,6 +402,11 @@ function isoApiCases(array $b): array
         // Since 2.0.0-ad (ADM-01): a refusal is counted server-wide, with nothing of anyone; the answer has no body.
         'api.stt.refusals' => ['POST', '/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'],
             fn (TestResponse $r): bool => $r->status() === 204 && $r->getContent() === ''],
+        // PR-H08: a rating or report is always the token's person's own, whatever ids the body carries; Bob gets none.
+        'api.v1.ai-feedback' => ['POST', '/api/v1/ai-feedback', ['surface' => 'ask', 'rating' => 'down', 'reason' => 'wrong', 'client' => 'android',
+            'user_id' => $b['bob']->id, 'workspace_id' => $b['device']->workspace_id],
+            fn (TestResponse $r): bool => $r->status() === 201 && AiFeedback::query()->whereKey((string) $r->json('id'))->value('user_id') === $b['aliceDevice']->user_id
+                && ! AiFeedback::query()->where('user_id', $b['bob']->id)->exists()],
         // Live Translate holds no workspace data; without a Soniox key it says so and leaks nothing of the other one.
         'api.live-translate.token' => ['POST', '/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'],
             fn (TestResponse $r): bool => $r->status() === 503 && $r->json('code') === 'provider_not_configured'],

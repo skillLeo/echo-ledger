@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice;
 use App\Http\Requests\BlockEmailChangeRequest;
 use App\Http\Requests\ConfirmEmailChangeRequest;
+use App\Mail\SecurityChangeMail;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientKeyterm;
@@ -38,10 +40,12 @@ use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\MailSettings;
+use App\Services\Passkeys;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ClaudeScreenDescriber;
 use App\Services\Screens\ScreenDescriber;
@@ -79,9 +83,11 @@ use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -218,6 +224,8 @@ class AppServiceProvider extends ServiceProvider
                 app(MailSettings::class)->apply();
             }
         });
+        // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).
+        Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
         // Since the security review of 2.0.0-l: signing in again after "Put my address back" ends its lock at 24 hours.
@@ -226,9 +234,20 @@ class AppServiceProvider extends ServiceProvider
         // it is out, on browsers, devices and connected apps. Changing the password on the profile keeps the rest.
         Event::listen(PasswordReset::class, function (PasswordReset $event): void {
             if ($event->user instanceof User) {
+                // Since QA-H03 its passkeys and its Google link go too, staff's as well (each stands in for the password),
+                // and the account holder gets an email that names them.
+                $removed = app(Passkeys::class)->removeAll($event->user);
+                // Google too: an intruder may have linked their own Google account. Linking it again asks for proof.
+                $googleUnlinked = $event->user->google_id !== null;
+                if ($googleUnlinked) {
+                    $event->user->forceFill(['google_id' => null])->save();
+                    app(AuditLog::class)->record('google_unlinked', $event->user->id, $event->user, 'Google unlinked with the password reset');
+                }
                 app(AccountSessions::class)->signOutEverywhere($event->user);
                 // Since the security review of 2.0.0-l: the reset after "Put my address back" ends its lock (at 24 hours).
                 EmailChange::resetCompleted($event->user);
+                Mail::to($event->user->email)->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
+                    EditProfile::settingsUrl('security'), removedPasskeys: $removed, googleUnlinked: $googleUnlinked));
             }
         });
         // The account emails carry text people typed (a note, a title, a workspace or device name): with secured
@@ -274,6 +293,8 @@ class AppServiceProvider extends ServiceProvider
             'screen' => Screen::class,
         ]);
 
+        // Since QA-H10: an outside uptime monitor asks every minute or five; 30 a minute per address is plenty.
+        RateLimiter::for('healthz', fn (Request $request) => Limit::perMinute(30)->by('healthz:'.$request->ip()));
         RateLimiter::for('device', fn (Request $request) => Limit::perMinute(240)->by('device:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Since 2.0.0-r (BE-03): Retry all asks every device of the person; 6 a minute per device is plenty.
         RateLimiter::for('retry-all', fn (Request $request) => Limit::perMinute(6)->by('retry-all:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
@@ -376,6 +397,10 @@ class AppServiceProvider extends ServiceProvider
             'account-two-factor' => 10, 'account-passkeys' => 10, 'account-proof-code' => 5] as $name => $perHour) {
             RateLimiter::for($name, fn (Request $request) => Limit::perHour($perHour)->by($name.':'.$person($request)));
         }
+        // PR-H08: ratings and reports of AI answers, per person, whichever of their devices sends them.
+        // The console's Ask page counts in the same bucket: a signed-in person is 'u' and their id too.
+        RateLimiter::for('ai-feedback', fn (Request $request) => Limit::perMinute(30)->by('ai-feedback:'.(($u = $request->user()) instanceof Device ? 'u'.$u->user_id
+            : ($u instanceof User ? 'u'.$u->id : $request->ip()))));
         // Since 2.0.0-w (B5): changes to a person's call rules, from all their devices together.
         RateLimiter::for('call-rules', fn (Request $request) => Limit::perMinute(60)->by('call-rules:'.$person($request)));
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.

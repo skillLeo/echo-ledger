@@ -101,6 +101,9 @@ it('answers the sign-in form\'s own request in the kept language: a suspended ac
     require_once __DIR__.'/../Accounts/Support/account_helpers.php';
     SecurityFixtures::user(['email' => 'farah@example.test', 'suspended_at' => now()]);
     $send = function (string $language): string {
+        // Each send is a request of its own, as in a browser: Livewire's state of the one before goes (Filament 5.12
+        // checks each update's panel against it).
+        Livewire::flushState();
         app()->setLocale('en');
         $page = $this->withCookie(VisitorLanguage::COOKIE, $language)->get('/app/login')->assertOk();
         preg_match('~wire:snapshot="([^"]+)"[^>]*wire:id="[^"]+"[^>]*wire:name="[^"]*login~i', (string) $page->getContent(), $m);

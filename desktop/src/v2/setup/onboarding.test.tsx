@@ -53,8 +53,10 @@ describe("the first-run wizard in the new design", () => {
     next();
     expect(heading()).toBe("Screen recording");
     next();
-    expect(heading()).toBe("Connect to your server");
-    expect(screen.getByText(/^Signed in to/)).toBeInTheDocument();
+    // An account, not a server (PR-M10): the server's address isn't said here.
+    expect(heading()).toBe("Sign in or create your account");
+    expect(screen.getByText(/^You're signed in on/)).toBeInTheDocument();
+    expect(screen.queryByText(/server/i)).toBeNull();
   });
 
   it("DT-HLP-008: on a PC one page for permissions; the test records 10 seconds and says what it heard; Done saves the consent tick", async () => {

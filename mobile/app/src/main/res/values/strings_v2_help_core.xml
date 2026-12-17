@@ -14,6 +14,6 @@
     <string name="v2_help_core_offline">Can\'t reach the server. Check the connection and try again.</string>
     <string name="v2_help_core_sign_in">Sign in on this phone first.</string>
     <string name="v2_help_core_certificate">The server\'s certificate is not the one this phone expects. Check the server address.</string>
-    <string name="v2_help_core_empty_answer">Your server sent an empty answer. Try again in a minute.</string>
-    <string name="v2_help_core_unreadable_answer">Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; otherwise update EchoLedger.</string>
+    <string name="v2_help_core_empty_answer">The server sent an empty answer. Try again in a minute.</string>
+    <string name="v2_help_core_unreadable_answer">The server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; otherwise update EchoLedger.</string>
 </resources>

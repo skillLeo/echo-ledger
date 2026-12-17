@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.AiFeedback
+import com.echoledger.mobile.ui.v2.components.AnswerVerdict
+import com.echoledger.mobile.ui.v2.components.EchoAnswerFeedback
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
@@ -174,13 +177,26 @@ private fun bold(text: String): AnnotatedString = buildAnnotatedString {
 }
 
 /**
+ * A thumb or a report on the card's suggestion [on]: `practice` during a practice, else `live_assist`. A report carries
+ * the suggestion's text (never the call's words), a thumb none.
+ */
+internal fun assistReport(state: CardState, on: Suggestion, verdict: AnswerVerdict) = AiFeedback.Report(
+    surface = if (state.practice != null || state.practiceDone != null) AiFeedback.Surface.Practice else AiFeedback.Surface.LiveAssist,
+    rating = verdict.rating,
+    reason = verdict.reason,
+    note = verdict.note,
+    excerpt = on.text.takeIf { verdict.reason != null }
+)
+
+/**
  * The Live Assist card in the phone's call pill (v1.9 L5, behind `live_assist` and `ui_v2.live`). Collapsed it is a dot
  * that lights when a suggestion is ready; expanded it shows at most three lines (the first line, then bullets) with
  * Help me now and the rewrites (Regenerate, Shorter, Detailed; More rewrites: Professional, Humanize, Explain in Urdu),
  * which wait while an answer is still being written. Its bar has the answer style; under the rewrites the thinking level
  * (Less, Medium, More) shows each level's expected wait, from the relay. Both apply from the next answer on. The
- * interview reminder or the consent line shows once per session. It floats over the call, so it uses the dark roles. A
- * component on [CardState]; the core feeds it through [AssistAdapter].
+ * interview reminder or the consent line shows once per session. Under a finished suggestion: 👍, 👎 and Report
+ * ([onFeedback]). It floats over the call, so it uses the dark roles. A component on [CardState]; the core feeds it
+ * through [AssistAdapter].
  */
 @Composable
 fun V2AssistCard(
@@ -193,7 +209,11 @@ fun V2AssistCard(
     onShown: (suggestionId: String, renderMs: Long) -> Unit = { _, _ -> },
     elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     onHint: (HintLevel) -> Unit = {},
-    onThinking: (ThinkingLevel) -> Unit = {}
+    onThinking: (ThinkingLevel) -> Unit = {},
+    /** A thumb or a report on the suggestion; true when it arrived. None: no thumbs. */
+    onFeedback: (suspend (AiFeedback.Report) -> Boolean)? = null,
+    /** The report opened or closed (its note needs the keyboard). */
+    onReporting: (Boolean) -> Unit = {}
 ) {
     // "shown" once per suggestion, when its first text is drawn (expanded or not: the dot lights then).
     val reported = remember(state.sessionId) { mutableSetOf<String>() }
@@ -208,7 +228,7 @@ fun V2AssistCard(
         if (!expanded) {
             AssistDot(state, onExpand, modifier)
         } else {
-            AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier, onHint, onThinking)
+            AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier, onHint, onThinking, onFeedback, onReporting)
         }
     }
 }
@@ -243,11 +263,14 @@ private fun AssistExpanded(
     onCopyConsent: () -> Unit,
     modifier: Modifier,
     onHint: (HintLevel) -> Unit,
-    onThinking: (ThinkingLevel) -> Unit
+    onThinking: (ThinkingLevel) -> Unit,
+    onFeedback: (suspend (AiFeedback.Report) -> Boolean)?,
+    onReporting: (Boolean) -> Unit
 ) {
     val c = EchoV2.colors
     var noteSeen by remember(state.sessionId) { mutableStateOf(false) }
     var moreRewrites by remember(state.sessionId) { mutableStateOf(false) }
+    var reportingOn by remember(state.sessionId) { mutableStateOf<Suggestion?>(null) }
     // A rewrite tapped waits for the relay's answer (its start or an error), at most 1.5 s, so a double tap sends one:
     // the relay bills each rewrite it starts. The [CardState.replies] count at the tap.
     var pendingAt by remember(state.sessionId) { mutableStateOf<Int?>(null) }
@@ -412,6 +435,21 @@ private fun AssistExpanded(
                     )
                 }
                 problemWords(state)?.let { Text(it, style = EchoV2.type.meta, color = c.danger) }
+            }
+            // A finished suggestion can be rated or reported (Google Play's rule for AI answers). While a report is open
+            // it stays on the suggestion it is about, though newer ones take the card.
+            val rated = reportingOn ?: s?.takeIf { it.status == SuggestionStatus.Done && parsed != null && parsed.first.isNotEmpty() }
+            if (onFeedback != null && rated != null) {
+                EchoAnswerFeedback(
+                    rated.id,
+                    onSend = { onFeedback(assistReport(state, rated, it)) },
+                    modifier = Modifier.padding(horizontal = EchoTokens.Space.s8),
+                    reportInset = EchoTokens.Space.s8,
+                    onReporting = { open ->
+                        reportingOn = if (open) rated else null
+                        onReporting(open)
+                    }
+                )
             }
             if (controlsOn) {
                 // The buttons wrap onto another line rather than scroll out of sight (narrow phones, large text). One

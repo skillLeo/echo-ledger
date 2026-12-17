@@ -12,6 +12,5 @@
     <string name="v2_livetab_dictation_help">Speak instead of typing, in any app</string>
     <string name="v2_livetab_captions">Captions</string>
     <string name="v2_livetab_captions_help">Live words of a call on screen</string>
-    <string name="v2_livetab_assist_section">During a call</string>
     <string name="v2_livetab_tools_section">Tools</string>
 </resources>

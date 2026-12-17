@@ -500,7 +500,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val MAINTENANCE_RECHECK_SECONDS = 600L
         const val ALREADY_THERE = "Already in your Library"
         const val STORAGE_FULL = "On this phone only · storage full"
-        const val NO_CONNECTION = "No connection to your server. It uploads by itself when the phone is back online."
+        const val NO_CONNECTION = "No connection to the server. It uploads by itself when the phone is back online."
         const val INTERRUPTED = "The upload was interrupted. It tries again by itself; tap Retry to try now."
         const val FAILED = "The upload did not go through. Tap Retry; if it keeps failing, copy diagnostics in Settings › Help."
 
@@ -513,7 +513,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
          */
         fun friendly(e: Throwable): String = when (e) {
             is javax.net.ssl.SSLException ->
-                "Your server's certificate could not be checked. Check the server address you signed in with, then tap Retry."
+                "The server's certificate could not be checked. Check the server address you signed in with, then tap Retry."
 
             is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException,
             is java.net.NoRouteToHostException -> NO_CONNECTION

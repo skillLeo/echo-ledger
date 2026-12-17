@@ -139,7 +139,7 @@ class V2RecordingParityTest : ScreenTest() {
         awaitText("Hi, thanks for calling.")
         press("More")
         press("Mark as unread")
-        awaitText("Mark as unread needs a newer EchoLedger server.")
+        awaitText("Mark as unread isn't available yet.")
         compose.onAllNodesWithText("Marked as unread").assertCountEquals(0)
         assertEquals("the dot is back", true, opened())
         compose.mainClock.advanceTimeBy(12_000) // the toast's time runs out

@@ -5,16 +5,21 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.data.StorageInfoDto
 
 /**
  * Get more storage (STO-D, contract 2.0.0-an): the website's page from `GET /api/v1/storage` (`get_more_url`, kept only
  * on the signed-in server by [ApiClient]) opens in the browser; without one, the app's own upgrade as before.
+ *
+ * The Google Play build never leads to a payment outside Google Play (Play's Payments policy): it has no page, so the
+ * banner and the notification open the app's plans, which show no prices there ([BuildConfig.MANUAL_PAYMENTS]).
  */
 object GetMoreStorage {
-    /** The page for [info] in the browser, or null for the app's own upgrade. */
-    fun link(info: StorageInfoDto?): String? = info?.getMoreUrl
+    /** The page for [info] in the browser, or null for the app's own upgrade (always null in the Google Play build). */
+    fun link(info: StorageInfoDto?, sellsOutsidePlay: Boolean = BuildConfig.MANUAL_PAYMENTS): String? =
+        if (sellsOutsidePlay) info?.getMoreUrl else null
 
     /** The browser, never this app (an App Link for the server's pages would only come back here). */
     fun browser(context: Context, link: String): Intent {

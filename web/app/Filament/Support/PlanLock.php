@@ -69,7 +69,9 @@ final class PlanLock
 
     /**
      * A locked feature's button: opens the upgrade flow with the lowest plan that has [$feature] chosen (Compare plans
-     * without a feature), or the request still open.
+     * without a feature), or the request still open. An action that redirects, not a link: since Filament 5.12 an
+     * action with a URL can no longer be mounted from code or a view (a locked switch, "See plans", a view of the
+     * transcript), so the button and those places all go through the same redirect.
      */
     public static function sheet(string $name, ?string $feature = null, ?string $label = null): Action
     {
@@ -78,8 +80,6 @@ final class PlanLock
         return Action::make($name)
             ->label(fn (): HtmlString|string => $feature !== null ? self::label($label, $feature) : $label)
             ->color('gray')
-            ->url(fn (): string => self::url($feature))
-            // Mounted from code or a view (a locked switch, "See plans"): the same address.
             ->action(fn ($livewire) => $livewire->redirect(self::url($feature)));
     }
 

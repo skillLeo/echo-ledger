@@ -88,6 +88,8 @@ final class AuditLog
         'upgrade_requested' => 'Upgrade asked for',
         'upgrade_approved' => 'Upgrade approved',
         'upgrade_declined' => 'Upgrade declined',
+        // Since QA-M01: a paid plan approved with no end date, by choice.
+        'plan_no_end_date' => 'Paid plan given with no end date',
         // Since v1.7: payment receipts.
         'upgrade_paid' => 'Payment receipt sent',
         'upgrade_cancelled' => 'Upgrade request cancelled',

@@ -47,6 +47,25 @@ export const CALL_WORDS = {
   get restored_delete() { return t("Deleted just before EchoLedger closed. Choose again."); },
 };
 
+/**
+ * The Recording reminder (PR-H07): its line beside the pill once a call starts recording and its OK, and the setting's
+ * words, in the window's language.
+ */
+export const REMINDER_WORDS = {
+  get line() { return t("Let them know you're recording"); },
+  get ok() { return t("OK"); },
+  get setting_title() { return t("Recording reminder"); },
+  get remind() { return t("Remind me"); },
+  get remind_help() { return t("When a call starts recording: “Let them know you're recording.”"); },
+  get off() { return t("Don't remind me"); },
+  get off_help() { return t("You tell people yourself."); },
+  get why() { return t("In some places everyone on a call must agree to be recorded."); },
+};
+export const REMINDER_OPTIONS: { value: "remind" | "off"; readonly label: string; readonly hint: string }[] = [
+  { value: "remind", get label() { return REMINDER_WORDS.remind; }, get hint() { return REMINDER_WORDS.remind_help; } },
+  { value: "off", get label() { return REMINDER_WORDS.off; }, get hint() { return REMINDER_WORDS.off_help; } },
+];
+
 /** "0:44 · just now" (card_meta). */
 export const cardMeta = (durationMs: number): string => t(":duration · just now", { duration: reviewDuration(durationMs) });
 /** "3 calls saved as audio" (grouped_audio). */

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The new design's sign-in (parity.csv PH-OTH-039). values-ur/ has the same keys. -->
 <resources>
-    <string name="v2_in_title_email">Sign in or create an account</string>
+    <string name="v2_in_title_email">Sign in or create your account</string>
     <string name="v2_in_title_password">Welcome back</string>
     <string name="v2_in_title_code">Check your email</string>
     <string name="v2_in_title_profile">Create your account</string>

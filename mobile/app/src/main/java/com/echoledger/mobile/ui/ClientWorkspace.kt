@@ -639,7 +639,7 @@ private fun FilesTab(vm: MainViewModel, client: ClientDto, w: WorkspaceDto, onCh
     }
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(
-            "PDF, Word, text and Markdown files and pasted instructions go into the brief and into Ask. They stay encrypted on your server.",
+            "PDF, Word, text and Markdown files and pasted instructions go into the brief and into Ask. They're stored encrypted in your account.",
             style = type.labelM,
             color = c.textMuted
         )
@@ -702,7 +702,7 @@ private fun FilesTab(vm: MainViewModel, client: ClientDto, w: WorkspaceDto, onCh
     removing?.let { id ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            text = { Text("Remove this file from ${client.name}? It is deleted from your server.") },
+            text = { Text("Remove this file from ${client.name}? It is deleted from your account.") },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null

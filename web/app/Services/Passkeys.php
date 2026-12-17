@@ -255,6 +255,24 @@ final class Passkeys
         return true;
     }
 
+    /**
+     * Removes every passkey of [$user] (since QA-H03, "Forgot password?": a passkey counts as both steps of a sign-in,
+     * so whoever added one would otherwise stay in after the owner took the account back). Returns their names, A-Z.
+     *
+     * @return list<string>
+     */
+    public function removeAll(User $user): array
+    {
+        $names = [];
+        foreach (Passkey::query()->where('user_id', $user->id)->orderBy('name')->get() as $passkey) {
+            $passkey->delete();
+            $this->audit->record('passkey_removed', $user->id, $passkey, "Passkey removed with the password reset: {$passkey->name}");
+            $names[] = $passkey->name;
+        }
+
+        return $names;
+    }
+
     private static function apiKey(User $user, string $ceremony): string
     {
         return 'passkeys.register.api:'.$user->id.':'.hash('sha256', $ceremony);

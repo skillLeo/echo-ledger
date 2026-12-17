@@ -136,4 +136,49 @@ return [
             '',
         ))))),
     ],
+
+    // Since QA-H10 (docs/ADMIN_GUIDE.md "Uptime and error alerts"): errors, failed jobs and failed backups told off the
+    // server (App\Services\Health\ErrorAlerts), and the scheduler's heartbeat for /healthz and an outside check.
+    // Nothing set: nothing is sent.
+    'alerts' => [
+        // ntfy (https://ntfy.sh/<topic>), a Discord or Slack incoming webhook, or any URL that takes JSON.
+        'webhook_url' => env('ERROR_ALERT_WEBHOOK_URL'),
+        'email' => env('ERROR_ALERT_EMAIL'),
+        'per_hour' => (int) env('ERROR_ALERT_PER_HOUR', 10),
+        'repeat_minutes' => (int) env('ERROR_ALERT_REPEAT_MINUTES', 60),
+        // A dead-man's switch such as https://hc-ping.com/<uuid>: pinged by the scheduler every few minutes.
+        'heartbeat_url' => env('HEALTHCHECK_PING_URL'),
+        // The counts live in the file cache, which works while the database does not.
+        'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'file'),
+    ],
+
+    // Since QA-H01 (docs/ADMIN_GUIDE.md "Backups"): the nightly `echoledger:backup` (App\Services\Backup\Backups).
+    'backup' => [
+        // 32 random bytes in base64 (`openssl rand -base64 32`): the database copy is encrypted with it, and only an
+        // encrypted copy leaves the server. Keep it in a password manager: without it a backup cannot be opened.
+        'key' => env('BACKUP_ENCRYPTION_KEY'),
+        'connection' => env('BACKUP_DB_CONNECTION'),
+        'mysqldump' => env('BACKUP_MYSQLDUMP', 'mysqldump'),
+        'local_path' => env('BACKUP_LOCAL_PATH') ?: storage_path('app/backups'),
+        // How many database copies stay on this server; 0 keeps none here.
+        'local_keep' => (int) env('BACKUP_LOCAL_KEEP', 7),
+        // Also a copy of the recordings on this server's backup path (a second disk on a VPS); off by default.
+        'local_recordings' => (bool) env('BACKUP_LOCAL_RECORDINGS', false),
+        // Off the server: a disk of config/filesystems.php by name, or any S3-compatible bucket. Neither set: off.
+        'disk' => env('BACKUP_DISK'),
+        's3' => [
+            'bucket' => env('BACKUP_S3_BUCKET'),
+            'key' => env('BACKUP_S3_KEY'),
+            'secret' => env('BACKUP_S3_SECRET'),
+            'region' => env('BACKUP_S3_REGION', 'auto'),
+            'endpoint' => env('BACKUP_S3_ENDPOINT'),
+            'path_style' => (bool) env('BACKUP_S3_PATH_STYLE', false),
+        ],
+        // A folder inside the bucket, so one bucket can hold more than one server's backups.
+        'prefix' => env('BACKUP_PREFIX', ''),
+        // How long the off-site database copies and erased files stay: the days the Privacy Policy names.
+        'keep_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),
+        'allow_removals' => false,
+        'status_file' => env('BACKUP_STATUS_FILE'),
+    ],
 ];

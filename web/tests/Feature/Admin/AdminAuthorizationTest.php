@@ -96,7 +96,7 @@ it('lists the console pages in the navigation for a super admin', function () {
     // The admin panel's own navigation in the app shell's sidebar (since v1.6, P4).
     $nav = (string) preg_replace('/^.*?<nav class="el-sb-nav"|<\/nav>.*$/s', '', $html);
     preg_match_all('/<span class="el-sb-label">\s*([^<]+?)\s*</', $nav, $items);
-    expect($items[1])->toBe(['Overview', 'Customers', 'Plans', 'Upgrade requests', 'Promo codes', 'Storage add-ons', 'Server usage', 'Live Assist', 'Storage', 'API Credentials', 'Settings', 'Staff', 'Sign-up', 'Device reports', 'Accuracy Lab', 'Storage alerts', 'App versions', 'Announcement', 'Activity log', 'Interface flags', 'Screen-share checks', 'Missed recordings']);
+    expect($items[1])->toBe(['Overview', 'Customers', 'Plans', 'Upgrade requests', 'Promo codes', 'Storage add-ons', 'Server usage', 'Live Assist', 'Storage', 'API Credentials', 'Settings', 'Staff', 'Sign-up', 'Device reports', 'Accuracy Lab', 'Storage alerts', 'App versions', 'Announcement', 'Activity log', 'Interface flags', 'Screen-share checks', 'Missed recordings', 'Reported answers']);
 });
 
 it('registers only the B20 role policies: recordings and devices; scoping rests on workspace-scoped queries', function () {
@@ -247,7 +247,15 @@ it('requires a CSRF token or a same-origin request for Livewire updates', functi
 
     $this->postJson(Livewire\Livewire::getUpdateUri(), $payload, ['X-Livewire' => 'true'])->assertStatus(419);
     expect($this->postJson(Livewire\Livewire::getUpdateUri(), $payload, ['X-Livewire' => 'true', 'Sec-Fetch-Site' => 'cross-site'])->getStatusCode())->toBeIn([403, 419]);
-    $this->postJson(Livewire\Livewire::getUpdateUri(), $payload, ['X-Livewire' => 'true', 'Sec-Fetch-Site' => 'same-origin'])->assertOk();
+    // As production answers it, from the web server: outside the testing environment Filament 5.12 reads the panel's
+    // domain from the request only when PHP is not running on the command line, as these tests are.
+    $console = new ReflectionProperty(app(), 'isRunningInConsole');
+    $console->setValue(app(), false);
+    try {
+        $this->postJson(Livewire\Livewire::getUpdateUri(), $payload, ['X-Livewire' => 'true', 'Sec-Fetch-Site' => 'same-origin'])->assertOk();
+    } finally {
+        $console->setValue(app(), true);
+    }
 });
 
 it('forbids framing the console, so its buttons cannot be clickjacked', function () {
