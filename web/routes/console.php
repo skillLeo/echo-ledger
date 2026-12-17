@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\AiFeedback;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -68,6 +69,9 @@ Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30)
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);
 Schedule::command('echoledger:prune-exports')->hourly()->withoutOverlapping(30);
 Schedule::command('model:prune')->daily()->withoutOverlapping(60);
+// PR-H08: ratings and reports of AI answers go 90 days after they were sent (the Privacy Policy says so), on their own
+// line so they never depend on which models the line above prunes.
+Schedule::command('model:prune', ['--model' => [AiFeedback::class]])->dailyAt('04:15')->withoutOverlapping(30);
 // Since 2.1 (RTX-01): the transcript an Improve replaced is kept 30 days as a version, then removed.
 Schedule::command('transcripts:prune-versions')->daily()->withoutOverlapping(30);
 // Since v1.6: a plan given until a date ends then; the workspace goes back to the default plan.

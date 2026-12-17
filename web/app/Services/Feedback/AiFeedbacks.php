@@ -1,0 +1,58 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Feedback;
+
+use App\Models\AiFeedback;
+use App\Models\User;
+use Illuminate\Validation\Rule;
+
+/**
+ * Thumbs up or down and "Report this answer" on AI answers (PR-H08): the one set of rules for the apps' API and the
+ * console's Ask page, and the one place a row is written. The person is always the signed-in one; nothing in the body
+ * names anyone. Free text is trimmed and kept to its limit; the answer's text is kept only as an excerpt.
+ */
+final class AiFeedbacks
+{
+    /** @return array<string, list<mixed>> */
+    public static function rules(): array
+    {
+        return [
+            'surface' => ['required', 'string', Rule::in(array_keys(AiFeedback::SURFACES))],
+            // A row says something: a rating, a reason, or both.
+            'rating' => ['nullable', 'string', Rule::in(AiFeedback::RATINGS), 'required_without:reason'],
+            'reason' => ['nullable', 'string', Rule::in(array_keys(AiFeedback::REASONS))],
+            'note' => ['nullable', 'string', 'max:'.AiFeedback::NOTE_MAX],
+            'answer_excerpt' => ['nullable', 'string', 'max:'.AiFeedback::EXCERPT_MAX],
+            'client' => ['required', 'string', Rule::in(array_keys(AiFeedback::CLIENTS))],
+        ];
+    }
+
+    /** @param  array{surface: string, client: string, rating?: string|null, reason?: string|null, note?: string|null, answer_excerpt?: string|null}  $data */
+    public function record(User $user, array $data): AiFeedback
+    {
+        return AiFeedback::query()->create([
+            'user_id' => $user->id,
+            'surface' => $data['surface'],
+            'client' => $data['client'],
+            'rating' => $data['rating'] ?? null,
+            'reason' => $data['reason'] ?? null,
+            'note' => self::text($data['note'] ?? null, AiFeedback::NOTE_MAX),
+            'answer_excerpt' => self::text($data['answer_excerpt'] ?? null, AiFeedback::EXCERPT_MAX),
+        ]);
+    }
+
+    /** An answer's text cut to what a report keeps, on a whole character. */
+    public static function excerpt(string $answer): string
+    {
+        return (string) self::text($answer, AiFeedback::EXCERPT_MAX);
+    }
+
+    private static function text(?string $text, int $max): ?string
+    {
+        $text = trim((string) $text);
+
+        return $text === '' ? null : mb_substr($text, 0, $max);
+    }
+}

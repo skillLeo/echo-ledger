@@ -376,6 +376,8 @@ class AppServiceProvider extends ServiceProvider
             'account-two-factor' => 10, 'account-passkeys' => 10, 'account-proof-code' => 5] as $name => $perHour) {
             RateLimiter::for($name, fn (Request $request) => Limit::perHour($perHour)->by($name.':'.$person($request)));
         }
+        // PR-H08: ratings and reports of AI answers, per person, whichever of their devices sends them.
+        RateLimiter::for('ai-feedback', fn (Request $request) => Limit::perMinute(30)->by('ai-feedback:'.$person($request)));
         // Since 2.0.0-w (B5): changes to a person's call rules, from all their devices together.
         RateLimiter::for('call-rules', fn (Request $request) => Limit::perMinute(60)->by('call-rules:'.$person($request)));
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.
