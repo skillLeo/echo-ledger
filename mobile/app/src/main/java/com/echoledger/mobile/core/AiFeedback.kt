@@ -34,9 +34,16 @@ object AiFeedback {
         Other("other")
     }
 
-    /** The server's limits: longer text is cut here, never refused there. */
+    /** The server's limits, in characters (code points: an emoji is one): longer text is cut here, never refused there. */
     const val NOTE_MAX = 500
     const val EXCERPT_MAX = 2000
+
+    /** [text]'s first [max] characters, counted and cut by code points, so an emoji or other pair is never split. */
+    fun cut(text: String, max: Int): String =
+        if (text.codePointCount(0, text.length) <= max) text else text.substring(0, text.offsetByCodePoints(0, max))
+
+    /** How sending feedback went: [Offline] when the phone couldn't reach the server, [Failed] when it said no. */
+    enum class Outcome { Sent, Offline, Failed }
 
     /** One rating or one report: at least one of [rating] and [reason]. */
     data class Report(
@@ -51,9 +58,10 @@ object AiFeedback {
         }
 
         /** Never the text itself: a log line says only what kind of feedback it was. */
-        override fun toString(): String =
-            "AiFeedback(${surface.wire}, rating: ${rating?.wire}, reason: ${reason?.wire}, note: ${note?.length ?: 0} chars, " +
-                "excerpt: ${excerpt?.length ?: 0} chars)"
+        override fun toString(): String = "AiFeedback(${surface.wire}, rating: ${rating?.wire}, reason: ${reason?.wire}, note: ${note?.let {
+            it.codePointCount(0, it.length)
+        } ?: 0} chars, " +
+            "excerpt: ${excerpt?.let { it.codePointCount(0, it.length) } ?: 0} chars)"
     }
 
     /** The request's JSON: empty text is left out, long text is cut to the server's limits. */
@@ -61,9 +69,32 @@ object AiFeedback {
         put("surface", report.surface.wire)
         report.rating?.let { put("rating", it.wire) }
         report.reason?.let { put("reason", it.wire) }
-        report.note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it.take(NOTE_MAX)) }
-        report.excerpt?.trim()?.takeIf { it.isNotEmpty() }?.let { put("answer_excerpt", it.take(EXCERPT_MAX)) }
+        report.note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", cut(it, NOTE_MAX)) }
+        report.excerpt?.trim()?.takeIf { it.isNotEmpty() }?.let { put("answer_excerpt", cut(it, EXCERPT_MAX)) }
         put("client", "android")
+    }
+
+    /**
+     * Runs [send] and says how it went: an answer from the server that refused it (404 from an older server, 422) is
+     * [Outcome.Failed]; no answer at all (no connection, a timeout) is [Outcome.Offline].
+     */
+    suspend fun attempt(send: suspend () -> Unit): Outcome = try {
+        send()
+        Outcome.Sent
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: com.echoledger.mobile.net.ApiException) {
+        Outcome.Failed
+    } catch (e: com.echoledger.mobile.net.NotPairedException) {
+        Outcome.Failed
+    } catch (e: java.io.IOException) {
+        if (e.message == com.echoledger.mobile.net.EMPTY_ANSWER || e.message == com.echoledger.mobile.net.UNREADABLE_ANSWER) {
+            Outcome.Failed
+        } else {
+            Outcome.Offline
+        }
+    } catch (e: Exception) {
+        Outcome.Failed
     }
 
     /** The saved feedback's id from `201 {id}` (or `{"data": {"id"}}`), as text; null when the answer has none. */

@@ -19,6 +19,7 @@
     <string name="v2_fb_thanks_rating">Thanks for telling us.</string>
     <string name="v2_fb_thanks_report">Thanks. We\'ll look at this answer.</string>
     <string name="v2_fb_failed">Couldn\'t send. Check the connection and try again.</string>
+    <string name="v2_fb_not_sent">Couldn\'t send. Try again later.</string>
 
     <!-- Recording notice: asked once before calls are recorded, then a reminder as each call recording starts. -->
     <string name="v2_rn_title">Before you record calls</string>

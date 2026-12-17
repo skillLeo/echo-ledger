@@ -123,11 +123,16 @@ class LaunchPhoneShotsTest : ScreenTest() {
                                 onAsk = {},
                                 onOpenAt = { _, _ -> },
                                 everywhere = true,
-                                onFeedback = { _, _ -> true }
+                                onFeedback = { _, _ -> com.echoledger.mobile.core.AiFeedback.Outcome.Sent }
                             )
 
                             "card" -> Column(Modifier.fillMaxSize().background(Color(0xFF3A4048)).padding(top = 48.dp)) {
-                                V2AssistCard(card, true, {}, {}, {}, Modifier.padding(horizontal = 12.dp), onFeedback = { true })
+                                V2AssistCard(card, true, {
+                                }, {
+                                }, {
+                                }, Modifier.padding(horizontal = 12.dp), onFeedback = {
+                                    com.echoledger.mobile.core.AiFeedback.Outcome.Sent
+                                })
                             }
 
                             "live" -> V2LiveTab(

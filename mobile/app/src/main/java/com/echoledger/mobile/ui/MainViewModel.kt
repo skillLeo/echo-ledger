@@ -1676,18 +1676,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A thumbs up or down, or a report, on an AI answer; false when it did not arrive (the screen says so). */
-    suspend fun sendAiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val api = graph.api() ?: return@withContext false
-            api.sendAiFeedback(report)
-            true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
+    /** A thumbs up or down, or a report, on an AI answer, and how it went (the screen says so). */
+    suspend fun sendAiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): com.echoledger.mobile.core.AiFeedback.Outcome =
+        withContext(Dispatchers.IO) {
+            val api = graph.api() ?: return@withContext com.echoledger.mobile.core.AiFeedback.Outcome.Failed
+            com.echoledger.mobile.core.AiFeedback.attempt { api.sendAiFeedback(report) }
         }
-    }
 
     /** The plain words for a refused workspace call, by its code (never the server's text about its AI provider). */
     internal fun workspaceProblem(e: Throwable, failed: String): String = when ((e as? ApiException)?.code) {

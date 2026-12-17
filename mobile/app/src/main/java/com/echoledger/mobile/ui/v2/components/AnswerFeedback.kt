@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -42,20 +43,23 @@ data class AnswerVerdict(val rating: AiFeedback.Rating? = null, val reason: AiFe
 
 /**
  * Under an AI answer (Ask, the Live Assist card): 👍 and 👎, and Report, which opens the reasons (Wrong, Harmful,
- * Offensive, Other), an optional note and Send report, right there; nothing leaves the screen. [onSend] says whether it
- * arrived: a thumb that didn't is taken back, a report that didn't stays open with the problem under it. A new [answer]
- * starts afresh. [onReporting] hears the report open and close (the card's window takes the keyboard only then).
+ * Offensive, Other), an optional note and Send report, right there; nothing leaves the screen. [onSend] says how it
+ * went: a thumb that didn't arrive is taken back, a report that didn't stays open with the problem under it ("Check the
+ * connection" only when the phone was offline). One thumb is sent at a time: taps while one is on its way are ignored.
+ * A new [answer] starts afresh. [onReporting] hears the report open and close (the card's window takes the keyboard
+ * only then); each new [closeRequests] count closes an open report (Back, or the card's window losing focus).
  */
 @Composable
 fun EchoAnswerFeedback(
     answer: Any?,
-    onSend: suspend (AnswerVerdict) -> Boolean,
+    onSend: suspend (AnswerVerdict) -> AiFeedback.Outcome,
     modifier: Modifier = Modifier,
     onReporting: (Boolean) -> Unit = {},
     /** Pictures and tests: open with the report showing. */
     startReporting: Boolean = false,
     /** How far the open report sits in from the thumbs' edge, so it lines up with the text above. */
-    reportInset: Dp = EchoTokens.Space.s12
+    reportInset: Dp = EchoTokens.Space.s12,
+    closeRequests: Int = 0
 ) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
@@ -66,24 +70,52 @@ fun EchoAnswerFeedback(
     var note by remember(answer) { mutableStateOf("") }
     var sending by remember(answer) { mutableStateOf(false) }
     var reported by remember(answer) { mutableStateOf(false) }
-    var failed by remember(answer) { mutableStateOf(false) }
+    // Why the last send failed: null while nothing failed.
+    var failed by remember(answer) { mutableStateOf<AiFeedback.Outcome?>(null) }
+    var ratingSending by remember(answer) { mutableStateOf(false) }
     LaunchedEffect(reporting) { onReporting(reporting) }
+    // Back, a touch outside or focus loss on the card closes the report as Cancel does; the first count is where it
+    // starts. One that comes while the report is sending waits for the send: sent, the report closes anyway; not sent,
+    // it closes then (the person left it), so the keyboard is never kept.
+    val closedAt = remember(answer) { closeRequests }
+    var closeWaiting by remember(answer) { mutableStateOf(false) }
+    LaunchedEffect(closeRequests) {
+        if (closeRequests != closedAt) {
+            if (sending) {
+                closeWaiting = true
+            } else {
+                reporting = false
+                failed = null
+            }
+        }
+    }
+    LaunchedEffect(sending, closeWaiting) {
+        if (!sending && closeWaiting) {
+            closeWaiting = false
+            reporting = false
+            failed = null
+        }
+    }
     // Gone while a report is open (the card collapsed, the answer replaced): the keyboard is given back.
     val open by rememberUpdatedState(reporting)
     val heard by rememberUpdatedState(onReporting)
     DisposableEffect(Unit) { onDispose { if (open) heard(false) } }
 
     fun rate(choice: AiFeedback.Rating) {
-        if (rating == choice) return
+        // One thumb on its way at a time: what the screen shows is always what was last sent.
+        if (rating == choice || ratingSending) return
         val before = rating
         rating = choice
-        failed = false
+        failed = null
+        ratingSending = true
         scope.launch {
-            if (onSend(AnswerVerdict(rating = choice))) {
+            val outcome = onSend(AnswerVerdict(rating = choice))
+            ratingSending = false
+            if (outcome == AiFeedback.Outcome.Sent) {
                 thanked = true
             } else {
                 rating = before
-                failed = true
+                failed = outcome
             }
         }
     }
@@ -106,16 +138,20 @@ fun EchoAnswerFeedback(
                     .semantics { liveRegion = LiveRegionMode.Polite }
             )
             if (!reported && !reporting) {
+                // The button says "Report"; a screen reader hears what it does.
+                val full = stringResource(R.string.v2_fb_report_title)
                 EchoButton(
                     stringResource(R.string.v2_fb_report),
                     { reporting = true },
                     kind = EchoButtonKind.Quiet,
-                    icon = EchoIcons.Report
+                    icon = EchoIcons.Report,
+                    modifier = Modifier.semantics { contentDescription = full }
                 )
             }
         }
-        if (failed && !reporting) {
-            Text(stringResource(R.string.v2_fb_failed), style = EchoV2.type.meta, color = c.danger)
+        val problem = failed
+        if (problem != null && !reporting) {
+            Text(failureWords(problem), style = EchoV2.type.meta, color = c.danger)
         }
         if (reporting && !reported) {
             ReportPanel(
@@ -123,25 +159,25 @@ fun EchoAnswerFeedback(
                 reason = reason,
                 onReason = { reason = it },
                 note = note,
-                onNote = { note = it.take(AiFeedback.NOTE_MAX) },
+                onNote = { note = AiFeedback.cut(it, AiFeedback.NOTE_MAX) },
                 sending = sending,
                 failed = failed,
                 onCancel = {
                     reporting = false
-                    failed = false
+                    failed = null
                 },
                 onSend = {
                     val why = reason ?: return@ReportPanel
                     sending = true
-                    failed = false
+                    failed = null
                     scope.launch {
-                        val ok = onSend(AnswerVerdict(reason = why, note = note.trim().takeIf { it.isNotEmpty() }))
+                        val outcome = onSend(AnswerVerdict(reason = why, note = note.trim().takeIf { it.isNotEmpty() }))
                         sending = false
-                        if (ok) {
+                        if (outcome == AiFeedback.Outcome.Sent) {
                             reported = true
                             reporting = false
                         } else {
-                            failed = true
+                            failed = outcome
                         }
                     }
                 }
@@ -175,7 +211,7 @@ private fun ReportPanel(
     note: String,
     onNote: (String) -> Unit,
     sending: Boolean,
-    failed: Boolean,
+    failed: AiFeedback.Outcome?,
     onCancel: () -> Unit,
     onSend: () -> Unit
 ) {
@@ -214,7 +250,7 @@ private fun ReportPanel(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
         )
         Text(stringResource(R.string.v2_fb_what_we_get), style = EchoV2.type.meta, color = c.textSecondary)
-        if (failed) Text(stringResource(R.string.v2_fb_failed), style = EchoV2.type.meta, color = c.danger)
+        if (failed != null) Text(failureWords(failed), style = EchoV2.type.meta, color = c.danger)
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8, Alignment.End),
@@ -231,6 +267,11 @@ private fun ReportPanel(
         }
     }
 }
+
+/** Why feedback wasn't sent: the connection only when the phone was offline, else plainly not sent. */
+@Composable
+private fun failureWords(outcome: AiFeedback.Outcome): String =
+    stringResource(if (outcome == AiFeedback.Outcome.Offline) R.string.v2_fb_failed else R.string.v2_fb_not_sent)
 
 /** A report reason's name. */
 @Composable

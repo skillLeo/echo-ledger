@@ -78,13 +78,16 @@ class DeviceCheckTest {
     }
 
     @Test
-    fun `the Google Play build says calls are in the website version`() {
+    fun `the Google Play build says calls are not in this version, never naming the website build`() {
         val play = facts(caps(36, helper = false, inBuild = false))
         listOf("app_calls", "sim_calls", "live_translate").forEach {
             assertEquals(it, CheckState.OFF, row(it, play).state)
             assertEquals(it, Capabilities.NOT_IN_THIS_BUILD, row(it, play).detail)
             assertNull(it, row(it, play).fix)
         }
+        // docs/LAUNCH.md 2.10: the Play build never describes call recording or the website build.
+        assertFalse(Capabilities.NOT_IN_THIS_BUILD.contains("website", ignoreCase = true))
+        assertFalse(Capabilities.NOT_IN_THIS_BUILD.contains("record", ignoreCase = true))
     }
 
     @Test
