@@ -33,6 +33,16 @@ pub struct TreeAudio {
     pub urls: Vec<String>,
 }
 
+/// Whether the recorded call plays sound now (pure): the tree of its app (`recorded`, its root pid) runs its sound
+/// output; for a call recorded by hand (no app known), any app holding the microphone does. A call app keeps its
+/// output running while nobody speaks, so this is never enough alone (`audio::health::SystemSide::playing`).
+pub fn call_plays(trees: &[TreeAudio], recorded: Option<u32>) -> bool {
+    match recorded {
+        Some(pid) => trees.iter().any(|t| t.root_pid == pid && t.render_active),
+        None => trees.iter().any(|t| t.capture_active && t.render_active),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Record(SourceApp),

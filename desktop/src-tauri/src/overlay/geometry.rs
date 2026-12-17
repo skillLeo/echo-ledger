@@ -76,20 +76,6 @@ pub fn dock(area: WorkArea, size: (u32, u32), corner: Corner, margin: i32) -> (i
     (x.max(area.x), y.max(area.y))
 }
 
-/// Corner nearest to the window's center — used to snap after the user drags the overlay.
-pub fn nearest_corner(area: WorkArea, pos: (i32, i32), size: (u32, u32)) -> Corner {
-    let cx = pos.0 + size.0 as i32 / 2;
-    let cy = pos.1 + size.1 as i32 / 2;
-    let mid_x = area.x + area.w as i32 / 2;
-    let mid_y = area.y + area.h as i32 / 2;
-    match (cx < mid_x, cy < mid_y) {
-        (true, true) => Corner::TopLeft,
-        (false, true) => Corner::TopRight,
-        (true, false) => Corner::BottomLeft,
-        (false, false) => Corner::BottomRight,
-    }
-}
-
 /// Whether a point lies inside a work area (picks the monitor that hosts the overlay).
 pub fn contains(area: WorkArea, point: (i32, i32)) -> bool {
     point.0 >= area.x && point.0 < area.x + area.w as i32 && point.1 >= area.y && point.1 < area.y + area.h as i32

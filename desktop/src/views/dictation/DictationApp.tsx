@@ -4,6 +4,7 @@ import { announceReady, api, listenTo, subscribeCaptions, type PermissionKind } 
 import { SETTINGS_LABEL, meterLevel } from "../../lib/controls";
 import { useEscape } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
+import { dragsFromHeader } from "../../lib/floatingDrag";
 import { prettyShortcut } from "../../lib/format";
 import { playTone } from "../../lib/sounds";
 import { useConcealed } from "../../lib/privacy";
@@ -167,7 +168,7 @@ export default function DictationApp() {
   // A press on the capsule's body that moves 4 px asks the core for the system's drag (as the pill's does); the core
   // keeps where it is let go. The window's position is never set from here.
   const pressBody = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    if (!dragsFromHeader(e.target, e.button)) return;
     e.preventDefault();
     press.current = { x: e.screenX, y: e.screenY, dragging: false };
   };
@@ -181,7 +182,7 @@ export default function DictationApp() {
       }
       if (Math.hypot(e.screenX - held.x, e.screenY - held.y) < DRAG_THRESHOLD_PX) return;
       held.dragging = true;
-      void api.dictationDrag().catch(() => undefined);
+      void api.overlayDrag().catch(() => undefined);
     };
     const release = () => {
       press.current = null;

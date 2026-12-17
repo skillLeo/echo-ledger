@@ -193,9 +193,9 @@ a[href] { cursor: pointer; }
 :where(img, svg, a) { -webkit-user-drag: none; }
 :focus:not(:focus-visible) { outline: none; }
 html[data-window="overlay"] body, html[data-window="dictation"] body,
-html[data-window="pill"] body, html[data-window="review"] body, html[data-window="translate"] body,
+html[data-window="pill"] body, html[data-window="review"] body, html[data-window="translate"] body, html[data-window="assist"] body,
 html[data-window="overlay"], html[data-window="dictation"],
-html[data-window="pill"], html[data-window="review"], html[data-window="translate"] { background: transparent; }
+html[data-window="pill"], html[data-window="review"], html[data-window="translate"], html[data-window="assist"] { background: transparent; }
 /* Window material (C2): the OS paints Mica / vibrancy behind a transparent page. */
 html[data-material] body, html[data-material] { background: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -775,6 +775,31 @@ html[data-window="dictation"] .overlay-root { justify-content: center; align-ite
 .overlay-root.compact .caption-line.ch-1 { color: var(--caption-me, var(--me)); }
 .overlay-root.compact .caption-line.ch-2 { color: var(--caption-client, var(--client)); }
 .overlay-idle .overlay-card { opacity: 0; pointer-events: none; }
+/* Placed by the person (dragged from its header, resized from its edges, overlay/place.rs): the card fills the size they
+   gave the window, and its body shows as many lines as fit. */
+html[data-window="overlay"] .overlay-head { cursor: grab; }
+.overlay-root.sized .overlay-card { height: 100%; }
+.overlay-root.sized .overlay-body { max-height: none; }
+
+/* ---------- a floating window's edges (components/ResizeHandles.tsx) ---------- */
+/* Thin strips just inside the card's edges and larger corners: the pointer turns into the system's resize arrows, and
+   the bottom-right corner shows the usual grip while the card is hovered. On the screen's sides in every language. */
+.resize-handle { position: absolute; z-index: 3; touch-action: none; }
+.resize-handle--n, .resize-handle--s { left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+.resize-handle--n { top: 0; }
+.resize-handle--s { bottom: 0; }
+.resize-handle--e, .resize-handle--w { top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.resize-handle--e { right: 0; }
+.resize-handle--w { left: 0; }
+.resize-handle--ne, .resize-handle--nw, .resize-handle--se, .resize-handle--sw { width: 14px; height: 14px; }
+.resize-handle--ne { top: 0; right: 0; cursor: nesw-resize; }
+.resize-handle--sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.resize-handle--nw { top: 0; left: 0; cursor: nwse-resize; }
+.resize-handle--se { bottom: 0; right: 0; cursor: nwse-resize; }
+.resize-handle--se::after { content: ""; position: absolute; right: 4px; bottom: 4px; width: 7px; height: 7px; opacity: 0; transition: opacity var(--motion-fast) var(--ease-out);
+  background: linear-gradient(135deg, transparent 0 45%, currentColor 45% 55%, transparent 55% 70%, currentColor 70% 80%, transparent 80%); color: var(--glass-muted, currentColor); }
+:is(.overlay-card, .el-assist):hover .resize-handle--se::after { opacity: 0.8; }
+@media (prefers-reduced-motion: reduce) { .resize-handle--se::after { transition: none; } }
 .caption-message { color: var(--danger); }
 /* Where the live stream stands (connecting, reconnecting, unavailable): a calm line, never the danger red, with Retry
    beside it when it helps. */

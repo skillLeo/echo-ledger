@@ -670,6 +670,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     bluetoothMic: bluetooth,
     // "controls-warning": the other side not being recorded (2.0.6), with the call choice's menu open over it.
     missing: screen === "controls-warning" ? [{ kind: "system_audio", sentence: "The other side isn't being recorded. Allow System Audio Recording for EchoLedger.", otherSide: "permission" }]
+      // "controls-nosound": only silence from the computer's sound in the call's first 10 s while the call plays sound.
+      : screen === "controls-nosound" ? [{ kind: "system_audio", sentence: "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.", otherSide: "no_sound" }]
       : screen === "controls-permission" ? [NO_SYSTEM_AUDIO] : screen === "controls-nothing" ? [{ kind: "microphone", sentence: NOTHING_TO_RECORD }, { kind: "system_audio", sentence: NOTHING_TO_RECORD }] : [],
     deviceNote: screen === "controls-device" ? { text: "Microphone changed to AirPods Pro. Still recording.", warning: false } : null,
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.

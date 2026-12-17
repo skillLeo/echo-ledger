@@ -93,6 +93,9 @@ pub struct Missing {
 pub enum OtherSide {
     /// Not recorded: the tap did not open or carries no data. System Audio Recording is named, with its settings.
     Permission,
+    /// The tap hears only silence while the call plays sound: "Can't hear your computer's sound", with System Audio
+    /// Recording's settings.
+    NoSound,
 }
 
 const NO_MICROPHONE: &str = "The microphone is off for EchoLedger: a recording will have the other side of the call, not your voice.";
@@ -358,6 +361,9 @@ pub fn identity() -> String {
 
 /// The sentence of a call recording whose other side is not being recorded (`audio::health::system_side_problem`).
 pub const SYSTEM_NOT_RECORDED: &str = "The other side isn't being recorded. Allow System Audio Recording for EchoLedger.";
+/// The sentence of a call recording whose system side heard only silence for its first 10 s while the call played sound
+/// (`audio::health::SystemProblem::NoSound`).
+pub const SYSTEM_NO_SOUND: &str = "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.";
 /// The same once trying again did not help: macOS applies it when EchoLedger opens again.
 pub const SYSTEM_NOT_RECORDED_REOPEN: &str = "The other side still isn't being recorded. Allow System Audio Recording for EchoLedger, then quit and reopen EchoLedger.";
 

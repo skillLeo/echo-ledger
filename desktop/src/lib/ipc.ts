@@ -600,8 +600,9 @@ export interface Settings {
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   captionOffset: PillPosition | null; // the same for the captions
-  dictationPosition: PillPosition | null; // where the dictation capsule was dragged to; none: top-centre
-  dictationOffset: PillPosition | null; // where the person left the dictation capsule relative to the pill (logical px)
+  captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
+  assistCardPlace: WindowPlace | null; // the same for the Live Assist card
+  dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -861,8 +862,10 @@ export interface MissingPermission {
   kind: PermissionKind;
   sentence: string;
   /** A call's other side found not recorded by the recording itself (2.0.6): a tap held back (System Audio
-   * Recording). A long silence is the 30-second "not hearing the other side" warning (`capture:far_side`) instead. */
-  otherSide?: "permission";
+   * Recording), or `no_sound`: only silence for the call's first 10 s while it played sound ("Can't hear your
+   * computer's sound"). A long silence later is the 30-second "not hearing the other side" warning
+   * (`capture:far_side`) instead. */
+  otherSide?: "permission" | "no_sound";
 }
 
 export interface PermissionsStatus {
@@ -1663,7 +1666,10 @@ export type CaptionEvent =
   | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
-  | { kind: "probe"; id: number };
+  | { kind: "probe"; id: number }
+  /** Takes back the newest final line of `channel` with exactly `text`: it was the echo of a sentence the other
+   * channel heard where it was said (the microphone re-hearing the speakers). */
+  | { kind: "retract"; channel: number; text: string };
 
 export interface RectPx {
   x: number;
@@ -1689,6 +1695,18 @@ export interface PillPosition {
   x: number;
   y: number;
 }
+
+/** Where the person left a floating window and its size: its top-left as windows are placed (points on a Mac,
+ * physical pixels on Windows), its size in logical px. */
+export interface WindowPlace {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The edge or corner a floating window is resized from, on the screen's sides whatever the language. */
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 /**
  * A finished recording that is not kept yet. Times are RFC 3339 UTC; `deadlineAt` is when the after-call chip keeps it
@@ -2553,7 +2571,13 @@ export const api = {
   /** The window's interactive parts in physical pixels, and the device pixel ratio they were measured at (the core
    * keeps them at the window's current scale, so a move to a monitor with another scale never leaves them stale). */
   setHitRegions: (regions: RectPx[], scale = 1) => invoke<void>("overlay_set_hit_regions", { regions, scale }),
-  snapOverlay: () => invoke<void>("overlay_snap"),
+  /** A press on the captions' header or the Live Assist card's bar: the core starts the system's drag while the press
+   * is held; dropped, the window stays there and that place is kept. */
+  overlayDrag: () => invoke<void>("overlay_drag"),
+  /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
+  overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
+  /** "Reset position": the captions or the card go back to their own place and size. */
+  resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
@@ -2562,7 +2586,6 @@ export const api = {
   /** A press on the pill's body moved 4 px: the core starts the system's drag while the press is held, and glides the
    * dropped pill onto a near edge and keeps its place for that display. */
   pillDrag: () => invoke<void>("pill_drag"),
-  dictationDrag: () => invoke<void>("dictation_drag"),
   recordingState: () => invoke<RecordingState>("recording_state"),
   /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
   pillCheck: () => invoke<RecordingState>("pill_check"),
@@ -2706,8 +2729,6 @@ export const api = {
   assistCardHide: () => invoke<void>("assist_card_hide"),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
-  /** The pointer went down on the card's bar: the drag that follows is the person's, its place saved (PILL-06). */
-  assistCardDrag: () => invoke<void>("assist_card_drag"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */

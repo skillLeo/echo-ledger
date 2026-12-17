@@ -63,7 +63,7 @@ describe("dictation capsule", () => {
   });
 
   it("can be dragged like the pill: a press on its body that moves 4 px asks the core for the drag, a click does not", async () => {
-    respond("dictation_drag", null);
+    respond("overlay_drag", null);
     const { container } = await renderDictation();
     await emitEvent("overlay:visibility", true);
     await emitEvent("dictation:state", running);
@@ -72,18 +72,18 @@ describe("dictation capsule", () => {
     expect(pill).toHaveAttribute("data-hit");
     fireEvent.mouseDown(pill, { button: 0, screenX: 100, screenY: 100 });
     fireEvent.mouseMove(window, { buttons: 1, screenX: 102, screenY: 101 });
-    expect(callsOf("dictation_drag")).toHaveLength(0);
+    expect(callsOf("overlay_drag")).toHaveLength(0);
     fireEvent.mouseMove(window, { buttons: 1, screenX: 106, screenY: 101 });
-    expect(callsOf("dictation_drag")).toHaveLength(1);
+    expect(callsOf("overlay_drag")).toHaveLength(1);
     fireEvent.mouseMove(window, { buttons: 1, screenX: 140, screenY: 120 });
-    expect(callsOf("dictation_drag")).toHaveLength(1);
+    expect(callsOf("overlay_drag")).toHaveLength(1);
     fireEvent.mouseUp(window);
     // A press on the × is the ×'s, never a drag.
     respond("dictation_cancel", null);
     const close = screen.getByRole("button", { name: "Cancel dictation" });
     fireEvent.mouseDown(close, { button: 0, screenX: 10, screenY: 10 });
     fireEvent.mouseMove(window, { buttons: 1, screenX: 40, screenY: 10 });
-    expect(callsOf("dictation_drag")).toHaveLength(1);
+    expect(callsOf("overlay_drag")).toHaveLength(1);
   });
 
   it("fades in the last words heard on its one line, newest kept, and keeps how to finish in its tooltip", async () => {
