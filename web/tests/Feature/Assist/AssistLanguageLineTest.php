@@ -43,6 +43,8 @@ it('names a language line in the wrong letters as the relay does', function (str
     ["One month.\nUrdu: Woh notice period pooch rahi hain.", 'urdu_not_in_urdu_script'],
     ["One month.\nArabic: He asks about the notice.", 'arabic_not_in_arabic_script'],
     ["One month.\nRoman Urdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔", 'roman_urdu_in_urdu_script'],
+    'only letters count: a trailing Urdu full stop is not Urdu script' => ["One month.\nUrdu: Woh notice period pooch rahi hain۔", 'urdu_not_in_urdu_script'],
+    'nor does it put Roman Urdu in Urdu script' => ["One month.\nRoman Urdu: Woh notice period pooch rahi hain۔", null],
     ["One month.\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔", null],
     ["One month.\nUrdu: وہ notice period پوچھ رہی ہیں۔", null],
     ["One month.\nRoman Urdu: Woh notice period pooch rahi hain.", null],

@@ -284,10 +284,13 @@ mod tests {
         assert_eq!(language_line_problem("One month.\nUrdu: Woh notice period pooch rahi hain."), Some("urdu_not_in_urdu_script"));
         assert_eq!(language_line_problem("One month.\nArabic: He asks about the notice."), Some("arabic_not_in_arabic_script"));
         assert_eq!(language_line_problem("One month.\nRoman Urdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"), Some("roman_urdu_in_urdu_script"));
+        // Only letters count: the Urdu full stop alone is not Urdu script.
+        assert_eq!(language_line_problem("One month.\nUrdu: Woh notice period pooch rahi hain۔"), Some("urdu_not_in_urdu_script"));
         for right in [
             "One month.\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔",
             "One month.\nUrdu: وہ notice period پوچھ رہی ہیں۔",
             "One month.\nRoman Urdu: Woh notice period pooch rahi hain.",
+            "One month.\nRoman Urdu: Woh notice period pooch rahi hain۔",
             "One month.\nArabic: يسأل عن فترة الإشعار.",
             "One month.",
             "Urdu: 30",
