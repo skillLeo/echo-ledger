@@ -1,0 +1,178 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Support\SettingsContext;
+use App\Livewire\SendFeedback;
+use App\Models\AppFeedback;
+use App\Models\AssistSession;
+use App\Models\Plan;
+use App\Models\UsageLedgerEntry;
+use App\Models\Workspace;
+use App\Services\Feedback\AppFeedbacks;
+use App\Services\InterfaceFlags;
+use Filament\Facades\Filament;
+use Livewire\Livewire;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+/*
+ * PR-H02 and PR-H09 in the console. The account menu has Send feedback (a small window: the kind as chips, the words,
+ * Send) and WhatsApp support (the support number's wa.me link in a new tab; gone when the server has no number).
+ * Settings › Profile has the month's meter: "52 of 120 free minutes left this month" with a thin bar, "Live Assist:
+ * 12 of 15 minutes left", the day both start again and, on Free, Upgrade. A plan without a limit has no bar and no
+ * "left". English and Urdu.
+ */
+
+beforeEach(function () {
+    Filament::setCurrentPanel('app');
+    $this->owner = Fx::user(['name' => 'Saif Hassam', 'email' => 'saif@example.com']);
+});
+
+function meterConsole(string $language = 'en'): void
+{
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    test()->owner->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
+    SettingsContext::forget();
+    test()->actingAs(test()->owner->fresh(), 'web');
+}
+
+/** The rail's account menu (as AccountMenuTest reads it). */
+function meterMenuOf(string $html): string
+{
+    return preg_match('~<div class="v2-rail-avatar">.*?</form>~s', $html, $m) === 1 ? $m[0] : '';
+}
+
+/** Text without the isolates __() puts round replacements, entities decoded. */
+function meterText(string $html): string
+{
+    return str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($html, ENT_QUOTES));
+}
+
+/** The owner on Free with [$limit] minutes, [$used] of them used, and [$assistSeconds] of live Live Assist used. */
+function meterOnFree(int $limit, int $used, int $assistSeconds): void
+{
+    $owner = test()->owner;
+    Plan::query()->where('key', 'free')->update(['monthly_minutes' => $limit, 'assist_minutes' => 15]);
+    Workspace::query()->whereKey($owner->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'free')->value('id'), 'plan_expires_at' => null]);
+    UsageLedgerEntry::query()->create(['workspace_id' => $owner->current_workspace_id, 'user_id' => $owner->id, 'source' => 'server', 'report_id' => 'meter-minutes',
+        'use_case' => 'final_transcript', 'provider' => 'assemblyai', 'duration_ms' => $used * 60000, 'channels' => 1, 'billed_ms' => $used * 60000,
+        'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
+    AssistSession::query()->create(['workspace_id' => $owner->current_workspace_id, 'user_id' => $owner->id, 'mode' => 'fast', 'practice' => false,
+        'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subMinutes(5), 'ended_at' => now(), 'seconds_used' => $assistSeconds]);
+}
+
+it('puts Send feedback and WhatsApp support in the account menu, after Help', function () {
+    meterConsole();
+    $menu = meterMenuOf((string) $this->get('/app/sessions')->assertOk()->getContent());
+
+    preg_match_all('~data-account-item="([a-z-]+)"~', $menu, $items);
+    expect($items[1])->toBe(['photo', 'plan', 'settings', 'shortcuts', 'help', 'feedback', 'whatsapp', 'sign-out'])
+        ->and($menu)->toContain("x-on:click=\"\$dispatch('open-modal', { id: 'el-send-feedback' })\"")
+        ->toMatch('~<a\s+href="https://wa\.me/923101111571" target="_blank"[^>]*rel="noopener noreferrer"[^>]*data-account-item="whatsapp"~')
+        ->toContain('Send feedback')->toContain('WhatsApp support');
+});
+
+it('leaves WhatsApp support out when the server has no number', function () {
+    config(['support.whatsapp' => '']);
+    meterConsole();
+    $menu = meterMenuOf((string) $this->get('/app/sessions')->assertOk()->getContent());
+
+    expect($menu)->toContain('data-account-item="feedback"')->not->toContain('data-account-item="whatsapp"')->not->toContain('wa.me');
+});
+
+it('names both in Urdu', function () {
+    meterConsole('ur');
+    $menu = meterText(meterMenuOf((string) $this->get('/app/sessions')->assertOk()->getContent()));
+
+    expect($menu)->toContain(__('Send feedback', [], 'ur'))->toContain(__('WhatsApp support', [], 'ur'))
+        ->and(__('Send feedback', [], 'ur'))->not->toBe('Send feedback')
+        ->and(__('WhatsApp support', [], 'ur'))->not->toBe('WhatsApp support');
+});
+
+it('draws the feedback window once on the page, with the kinds as chips', function () {
+    meterConsole();
+    $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
+
+    expect(substr_count($html, 'data-send-feedback'))->toBe(1)
+        ->and($html)->toContain('id="el-send-feedback"')
+        ->toMatch('~role="radiogroup"[^>]*aria-label="Kind"~')
+        ->toContain('>Idea<')->toContain('>Problem<')->toContain('>Other<');
+});
+
+it('sends feedback from the console as the signed-in person, from the web', function () {
+    meterConsole();
+
+    Livewire::test(SendFeedback::class)->set('kind', 'problem')->set('message', '  Uploads stop at 99%.  ')->call('send')
+        ->assertHasNoErrors()->assertNotified(__('Thanks. We read every message.'))->assertSet('message', '')->assertSet('kind', 'other')
+        ->assertDispatched('close-modal', id: 'el-send-feedback');
+
+    $row = AppFeedback::query()->sole();
+    expect([$row->user_id, $row->platform, $row->kind, $row->message, $row->device_id])
+        ->toBe([$this->owner->id, 'web', 'problem', 'Uploads stop at 99%.', null]);
+});
+
+it('asks for the words, and only a known kind', function () {
+    meterConsole();
+
+    Livewire::test(SendFeedback::class)->set('message', '   ')->call('send')->assertHasErrors(['message']);
+    Livewire::test(SendFeedback::class)->set('kind', 'praise')->set('message', 'Hi')->call('send')->assertHasErrors(['kind']);
+    Livewire::test(SendFeedback::class)->set('message', str_repeat('a', 2001))->call('send')->assertHasErrors(['message']);
+    expect(AppFeedback::query()->count())->toBe(0);
+});
+
+it('shares the 10 an hour with the apps and says when to try again', function () {
+    meterConsole();
+    foreach (range(1, 10) as $i) {
+        app(AppFeedbacks::class)->record($this->owner, null, ['message' => "Note {$i}"]);
+    }
+
+    Livewire::test(SendFeedback::class)->set('message', 'One more')->call('send')->assertHasErrors(['message']);
+    expect(AppFeedback::query()->count())->toBe(10);
+});
+
+it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a thin bar, Live Assist, the reset day and Upgrade', function () {
+    $this->travelTo(now()->setDate(2026, 12, 18)->setTime(10, 0));
+    meterOnFree(120, 68, 3 * 60);
+    meterConsole();
+    $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+
+    expect($html)->toContain('data-setting="profile.meter"');
+    $text = meterText($html);
+    expect($text)->toContain('52 of 120 free minutes left this month')
+        ->toContain('Live Assist: 12 of 15 minutes left')
+        ->toContain('Starts again on 1 Jan')
+        ->and($html)->toMatch('~<span class="el-meter-bar" role="progressbar"[^>]*aria-valuenow="68" aria-valuemin="0" aria-valuemax="120"~')
+        ->toMatch('~<a href="[^"]+" class="el-btn el-btn-primary[^"]*" data-meter-upgrade>Upgrade</a>~');
+});
+
+it('shows the meter in Urdu', function () {
+    $this->travelTo(now()->setDate(2026, 12, 18)->setTime(10, 0));
+    meterOnFree(120, 68, 3 * 60);
+    meterConsole('ur');
+    $text = meterText((string) $this->get('/app/settings/profile')->assertOk()->getContent());
+
+    expect($text)->toContain(meterText(__(':left of :limit free minutes left this month', ['left' => '52', 'limit' => '120'], 'ur')))
+        ->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '12', 'limit' => '15'], 'ur')))
+        ->and(__(':left of :limit free minutes left this month', [], 'ur'))->not->toBe(':left of :limit free minutes left this month')
+        ->and(__('Live Assist: :left of :limit minutes left', [], 'ur'))->not->toBe('Live Assist: :left of :limit minutes left');
+});
+
+it('has no bar and no "left" on a plan without a minutes limit, and no Upgrade off Free', function () {
+    $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+    $pro->forceFill(['monthly_minutes' => null])->save();
+    Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => $pro->id, 'plan_expires_at' => now()->addMonth()]);
+    UsageLedgerEntry::query()->create(['workspace_id' => $this->owner->current_workspace_id, 'user_id' => $this->owner->id, 'source' => 'server', 'report_id' => 'meter-pro',
+        'use_case' => 'final_transcript', 'provider' => 'assemblyai', 'duration_ms' => 340 * 60000, 'channels' => 1, 'billed_ms' => 340 * 60000,
+        'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
+    meterConsole();
+    $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+    preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
+    $meter = meterText($card[0] ?? '');
+
+    expect($meter)->toContain('340 minutes used this month')->not->toContain('free minutes left')
+        ->and($meter)->toContain('Live Assist:')
+        ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1)
+        ->and($card[0] ?? '')->not->toContain('data-meter-upgrade');
+});

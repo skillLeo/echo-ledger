@@ -3863,6 +3863,36 @@
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></a>
 
 
+            
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<button
+                class="fi-dropdown-list-item" role="menuitem" tabindex="-1" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" x-on:click="$dispatch('open-modal', { id: 'el-send-feedback' })" data-account-item="feedback"
+>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <span class="fi-dropdown-list-item-label">
+        Send feedback
+    </span>
+
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></button>
+
+
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<a
+            href="https://wa.me/923101111571" target="_blank"
+                class="fi-dropdown-list-item" role="menuitem" tabindex="-1" rel="noopener noreferrer" data-account-item="whatsapp"
+>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <span class="fi-dropdown-list-item-label">
+        WhatsApp support
+    </span>
+
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></a>
+
+
             <!--[if BLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
 <a
             href="https://echoledger.test/admin"
@@ -6313,6 +6343,196 @@ Request link</span>
 </svg></button>
     </div>
 </div>
+<div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[]}" wire:id="WIREID" wire:name="send-feedback" data-send-feedback>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<div
+            aria-describedby="el-send-feedback.description"
+                aria-labelledby="el-send-feedback.heading"
+        aria-modal="true"
+    id="el-send-feedback"
+    role="dialog"
+    tabindex="-1"
+    x-data="filamentModal({
+                id: 'el-send-feedback',
+                isScrollLocked: true,
+                shouldRestoreFocus: true,
+            })"
+            data-fi-modal-id="el-send-feedback"
+        x-on:close-modal.window="if (($event.detail.id === 'el-send-feedback') && isOpen) close()"
+        x-on:close-modal-quietly.window="if (($event.detail.id === 'el-send-feedback') && isOpen) closeQuietly()"
+        x-on:open-modal.window="if (($event.detail.id === 'el-send-feedback') && (! isOpen)) open()"
+        x-bind:class="{
+        'fi-modal-open': isOpen,
+    }"
+    x-cloak
+    x-show="isOpen"
+    class="fi-modal fi-absolute-positioning-context"
+>
+    <!--[if BLOCK]><![endif]-->        <div
+            aria-hidden="true"
+            x-show="isOpen"
+            x-transition.duration.300ms.opacity
+            class="fi-modal-close-overlay"
+        ></div>
+    <!--[if ENDBLOCK]><![endif]-->
+    <div
+                    tabindex="-1"
+                            x-on:click.self="$dispatch(&#039;close-modal&#039;, { id: &#039;el-send-feedback&#039; })"
+                            x-trap.noreturn="isTrapActive"
+                class="fi-modal-window-ctn fi-clickable"
+    >
+        <div
+                            x-on:keydown.window.escape="if (isTopmost()) $dispatch(&#039;close-modal&#039;, { id: &#039;el-send-feedback&#039; })"
+                        x-show="isWindowVisible"
+            x-transition:enter="fi-transition-enter"
+            x-transition:leave="fi-transition-leave"
+                            x-transition:enter-start="fi-transition-enter-start"
+                x-transition:enter-end="fi-transition-enter-end"
+                x-transition:leave-start="fi-transition-leave-start"
+                x-transition:leave-end="fi-transition-leave-end"
+                                                    wire:key="KEY"
+                                    class="fi-modal-window fi-modal-window-has-close-btn fi-modal-window-has-content fi-modal-window-has-footer fi-align-start fi-width-md"
+        >
+            <!--[if BLOCK]><![endif]-->                <div
+                                            wire:key="KEY"
+                                        class="fi-modal-header"
+                >
+                    <!--[if BLOCK]><![endif]-->                        
+                        <button
+                class="fi-icon-btn fi-size-md fi-modal-close-btn" title="Close" aria-label="Close" tabindex="-1" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" x-on:click="$dispatch(&#039;close-modal&#039;, { id: &#039;el-send-feedback&#039; })"
+>
+    <svg class="fi-icon fi-size-lg" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
+  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/>
+</svg>
+
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></button>
+                    <!--[if ENDBLOCK]><![endif]-->
+                    <!--[if BLOCK]><![endif]-->                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+                        <div>
+                            <h2
+                                                                    id="el-send-feedback.heading"
+                                                                class="fi-modal-heading"
+                            >
+                                Send feedback
+                            </h2>
+
+                            <!--[if BLOCK]><![endif]-->                                <p
+                                                                            id="el-send-feedback.description"
+                                                                        class="fi-modal-description"
+                                >
+                                    An idea, a problem, anything. We read every message.
+                                </p>
+                            <!--[if ENDBLOCK]><![endif]-->                        </div>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            <!--[if ENDBLOCK]><![endif]-->
+            <!--[if BLOCK]><![endif]-->                <div
+                                            wire:key="KEY"
+                                        class="fi-modal-content"
+                >
+                    <form wire:submit="send" class="el-feedback-form" id="el-send-feedback-form"
+            x-data="{ kind: $wire.entangle('kind'), length: 0 }">
+            <span class="el-segmented el-feedback-kinds" role="radiogroup" aria-label="Kind" data-radio-keys>
+                <!--[if BLOCK]><![endif]-->                    <button type="button" role="radio" x-bind:aria-checked="kind === 'idea' ? 'true' : 'false'"
+                        x-bind:tabindex="kind === 'idea' ? 0 : -1" x-on:click="kind = 'idea'">Idea</button>
+                                    <button type="button" role="radio" x-bind:aria-checked="kind === 'problem' ? 'true' : 'false'"
+                        x-bind:tabindex="kind === 'problem' ? 0 : -1" x-on:click="kind = 'problem'">Problem</button>
+                                    <button type="button" role="radio" x-bind:aria-checked="kind === 'other' ? 'true' : 'false'"
+                        x-bind:tabindex="kind === 'other' ? 0 : -1" x-on:click="kind = 'other'">Other</button>
+                <!--[if ENDBLOCK]><![endif]-->            </span>
+            <label class="el-feedback-label" for="el-feedback-message">Your message</label>
+            <textarea id="el-feedback-message" class="el-feedback-text" wire:model="message" rows="5" maxlength="2000" dir="auto"
+                x-on:input="length = $event.target.value.length" aria-describedby="el-feedback-count"
+                ></textarea>
+            <span class="el-feedback-foot">
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <span class="el-feedback-count" id="el-feedback-count" x-show="length > 1800" x-cloak x-text="(2000 - length) + ' / 2000'"></span>
+            </span>
+        </form>
+                </div>
+            <!--[if ENDBLOCK]><![endif]-->
+            <!--[if BLOCK]><![endif]-->                <div
+                                            wire:key="KEY"
+                                        class="fi-modal-footer fi-align-start"
+                >
+                    <!--[if BLOCK]><![endif]-->                        <div class="fi-modal-footer-actions">
+                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<button
+                    class="fi-btn fi-size-md" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" x-on:click="$dispatch('close-modal', { id: 'el-send-feedback' })"
+>
+    <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            Cancel
+        <!--[if ENDBLOCK]><![endif]-->    <!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></button>
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<button
+                        x-data="filamentFormButton"
+        x-bind:class="{ 'fi-processing': isProcessing }"
+        class="fi-color fi-color-primary fi-bg-color-600 hover:fi-bg-color-500 dark:fi-bg-color-600 dark:hover:fi-bg-color-500 fi-text-color-50 hover:fi-text-color-50 dark:fi-text-color-50 dark:hover:fi-text-color-50 fi-btn fi-size-md" type="submit" wire:loading.attr="disabled" wire:loading.class="fi-disabled" wire:target="send" x-bind:disabled="isProcessing"
+>
+    <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]-->                <svg
+        fill="none"
+        viewBox="0 0 24 24"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true" wire:loading.delay.default="" wire:target="send" class="fi-icon fi-loading-indicator fi-size-md"
+    >
+        <path
+            clip-rule="evenodd"
+            d="M12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19ZM12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
+            fill-rule="evenodd"
+            fill="currentColor"
+            opacity="0.2"
+        ></path>
+        <path
+            d="M2 12C2 6.47715 6.47715 2 12 2V5C8.13401 5 5 8.13401 5 12H2Z"
+            fill="currentColor"
+        ></path>
+    </svg>
+        <!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]-->                <svg
+        fill="none"
+        viewBox="0 0 24 24"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true" x-cloak="x-cloak" x-show="isProcessing" class="fi-icon fi-loading-indicator fi-size-md"
+    >
+        <path
+            clip-rule="evenodd"
+            d="M12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19ZM12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
+            fill-rule="evenodd"
+            fill="currentColor"
+            opacity="0.2"
+        ></path>
+        <path
+            d="M2 12C2 6.47715 6.47715 2 12 2V5C8.13401 5 5 8.13401 5 12H2Z"
+            fill="currentColor"
+        ></path>
+    </svg>
+        <!--[if ENDBLOCK]><![endif]-->    <!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            <span x-show="! isProcessing">
+                Send
+            </span>
+        <!--[if ENDBLOCK]><![endif]-->    <!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]-->        <span
+            x-cloak
+            x-show="isProcessing"
+            x-text="processingMessage"
+        ></span>
+    <!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></button>
+                            <!--[if ENDBLOCK]><![endif]-->                        </div>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            <!--[if ENDBLOCK]><![endif]-->        </div>
+    </div>
+</div>
+
+<!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+<!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
 <nav class="v2-bn" aria-label="Main">
                                     <a href="https://echoledger.test/app/sessions" class="v2-bn-item is-on"  aria-current="page"  data-bottom="library">
                     <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"

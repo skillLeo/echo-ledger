@@ -1,12 +1,12 @@
 {
     "api_version": "1.1",
     "device": {
-        "id": "01m7ng9kqap6f5v3d60dzkp7qz",
+        "id": "01ma2z6yh968vjfsxzb09dzhrq",
         "name": "Sample phone",
         "platform": "android",
         "source_device": "phone"
     },
-    "server_time": "2026-11-17T19:38:43+00:00",
+    "server_time": "2026-12-17T21:40:56+00:00",
     "retention_days": 30,
     "upload": {
         "chunk_size_bytes": 5242880,
@@ -170,10 +170,10 @@
     },
     "pins": [],
     "usage": {
-        "month": "2026-11",
+        "month": "2026-12",
         "time_zone": "UTC",
-        "period_start": "2026-11-01T00:00:00+00:00",
-        "period_end": "2026-12-01T00:00:00+00:00",
+        "period_start": "2026-12-01T00:00:00+00:00",
+        "period_end": "2027-01-01T00:00:00+00:00",
         "minutes": 0,
         "cost_usd": 0,
         "limit_minutes": null,
@@ -233,7 +233,11 @@
     "announcement": null,
     "maintenance": null,
     "trash": {
-        "keep_hours": 48
+        "keep_hours": 168
+    },
+    "support": {
+        "whatsapp": "+92 310 1111571",
+        "whatsapp_url": "https://wa.me/923101111571"
     },
     "ui_flags": {
         "ui_v2.shell": false,

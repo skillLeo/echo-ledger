@@ -146,6 +146,11 @@
         "ai_usd_month": {
             "limit": null,
             "used": 0
+        },
+        "assist_seconds": {
+            "limit": 144000,
+            "used": 0,
+            "resets_at": "2027-01-01T00:00:00+00:00"
         }
     },
     "engines": [

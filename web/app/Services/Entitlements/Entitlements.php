@@ -12,6 +12,7 @@ use App\Models\UpgradeRequest;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Assist\AssistPlans;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
@@ -258,6 +259,7 @@ final class Entitlements
             ];
         }
         $limit = fn (string $key): int|float|null => $this->limit($workspaceId, $user->id, $key);
+        $meters = $this->meters($user, $workspaceId);
 
         return [
             'plan' => [
@@ -272,9 +274,8 @@ final class Entitlements
             ],
             'features' => $features,
             'limits' => [
-                // Since v1.7: when the month's minutes start again (the 1st of next month in Pakistan).
-                'monthly_minutes' => ['limit' => $limit('monthly_minutes'), 'used' => (int) round($limits->minutesUsed($workspaceId)),
-                    'resets_at' => Carbon::now('Asia/Karachi')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
+                // The month's minutes, and since v1.7 when they start again (meters()).
+                'monthly_minutes' => $meters['monthly_minutes'],
                 'devices' => ['limit' => $limit('devices'), 'used' => $limits->devicesUsed($workspaceId, $user->id)],
                 'storage_bytes' => ['limit' => $limit('storage_bytes'), 'used' => $limits->storageUsed($workspaceId)],
                 'retention_days' => ['limit' => $limit('retention_days')],
@@ -282,12 +283,31 @@ final class Entitlements
                 'max_file_minutes' => ['limit' => $limit('max_file_minutes')],
                 'uploads_per_day' => ['limit' => $limit('uploads_per_day'), 'used' => $limits->uploadsToday($workspaceId, $user->id)],
                 'ai_usd_month' => ['limit' => $limit('ai_usd_month'), 'used' => round($limits->aiSpent($workspaceId), 2)],
+                // Since 2.0.0-aq (PR-H02): the month's live Live Assist time in seconds, its use and when it starts again.
+                'assist_seconds' => $meters['assist_seconds'],
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
             'upgrade_request' => app(UpgradeRequests::class)->latestPayload($user),
             // Since 2.0.0-ap each card says where it is from the plan now: `current`, `higher` or `lower`.
             'plans' => array_map(fn (Plan $p): array => [...self::planCard($p, $language), 'change' => self::change($plan, $p)], $this->offered()),
+        ];
+    }
+
+    /**
+     * The month's two meters (PR-H02): the plan's minutes and the live Live Assist time, each with its limit (null = no
+     * limit), what is used and when it starts again. GET /api/me/entitlements' `limits.monthly_minutes` and
+     * `limits.assist_seconds`, and the console's meter on Settings › Profile, so both always say the same.
+     *
+     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int, used: int, resets_at: string}}
+     */
+    public function meters(User $user, int $workspaceId): array
+    {
+        return [
+            // Since v1.7: when the month's minutes start again (the 1st of next month in Pakistan).
+            'monthly_minutes' => ['limit' => $this->limit($workspaceId, $user->id, 'monthly_minutes'), 'used' => (int) round(app(PlanLimits::class)->minutesUsed($workspaceId)),
+                'resets_at' => Carbon::now('Asia/Karachi')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
+            'assist_seconds' => app(AssistPlans::class)->liveMeter($workspaceId, $user->id),
         ];
     }
 

@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\AssistSession;
+use App\Services\Assist\AssistPlans;
+use App\Services\SettingsRepository;
+use Illuminate\Support\Carbon;
+use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+/*
+| PR-H02 and PR-H09, the server's half for the apps: GET /api/me/entitlements gains limits.assist_seconds (the month's
+| live Live Assist allowance in seconds, what is used of it and when it starts again), and GET /api/config gains
+| support.whatsapp and support.whatsapp_url (config/support.php; both null when the setting is empty).
+*/
+
+uses(ApiClient::class);
+
+beforeEach(function () {
+    $this->person = Fx::user();
+    $this->device = Fx::device($this->person);
+    $this->token = Fx::token($this->device);
+});
+
+it('gives the month\'s live assist seconds, what is used of them and when they start again', function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-18 10:00:00', 'UTC'));
+    app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+    $allowance = app(AssistPlans::class)->allowance($this->device->workspace_id, false)['seconds'];
+    expect($allowance)->toBeGreaterThan(600);
+
+    AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'mode' => 'fast', 'practice' => false,
+        'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subMinutes(20), 'ended_at' => now()->subMinutes(10), 'seconds_used' => 600]);
+    // Practice has its own allowance: it never counts here.
+    AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'mode' => 'fast', 'practice' => true,
+        'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subMinutes(9), 'ended_at' => now()->subMinutes(5), 'seconds_used' => 240]);
+
+    $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()
+        ->assertJsonPath('limits.assist_seconds.limit', $allowance)
+        ->assertJsonPath('limits.assist_seconds.used', 600)
+        ->assertJsonPath('limits.assist_seconds.resets_at', '2027-01-01T00:00:00+05:00');
+});
+
+it('never says more was used than the allowance', function () {
+    $allowance = app(AssistPlans::class)->allowance($this->device->workspace_id, false)['seconds'];
+    AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'mode' => 'fast', 'practice' => false,
+        'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subMinutes(5), 'ended_at' => now(), 'seconds_used' => $allowance + 500]);
+
+    $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()
+        ->assertJsonPath('limits.assist_seconds.used', $allowance);
+});
+
+it('counts only this person\'s sessions', function () {
+    $other = Fx::device(Fx::user());
+    AssistSession::query()->create(['workspace_id' => $other->workspace_id, 'user_id' => $other->user_id, 'mode' => 'fast', 'practice' => false,
+        'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subMinutes(5), 'ended_at' => now(), 'seconds_used' => 300]);
+
+    $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->assertJsonPath('limits.assist_seconds.used', 0);
+});
+
+it('gives the WhatsApp support number and its wa.me link in the config', function () {
+    $this->api($this->token)->getJson('/api/config')->assertOk()
+        ->assertJsonPath('support.whatsapp', '+92 310 1111571')
+        ->assertJsonPath('support.whatsapp_url', 'https://wa.me/923101111571');
+});
+
+it('gives another number as digits only in the link', function () {
+    config(['support.whatsapp' => '+44 (20) 7946-0018']);
+
+    $this->api($this->token)->getJson('/api/config')->assertOk()
+        ->assertJsonPath('support.whatsapp', '+44 (20) 7946-0018')
+        ->assertJsonPath('support.whatsapp_url', 'https://wa.me/442079460018');
+});
+
+it('gives both as null when the setting is empty', function (?string $empty) {
+    config(['support.whatsapp' => $empty]);
+
+    $this->api($this->token)->getJson('/api/config')->assertOk()
+        ->assertJsonPath('support', ['whatsapp' => null, 'whatsapp_url' => null]);
+})->with(['empty' => [''], 'spaces' => ['   '], 'null' => [null], 'no digits' => ['call us']]);

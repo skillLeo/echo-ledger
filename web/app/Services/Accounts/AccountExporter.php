@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Mail\ExportReadyMail;
 use App\Models\AccountExport;
 use App\Models\AiFeedback;
+use App\Models\AppFeedback;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
@@ -135,6 +136,8 @@ final class AccountExporter
                 'call_rules' => $this->callRules($user),
                 // PR-H08: their ratings and reports of AI answers, with the note and the answer's text they sent.
                 'answer_feedback' => $this->answerFeedback($user),
+                // PR-H09: what they wrote with Send feedback.
+                'feedback' => $this->feedback($user),
             ];
             $this->addText('manifest.json', (string) json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
             $this->close();
@@ -397,6 +400,22 @@ final class AccountExporter
         $this->addText('answer-feedback.json', (string) json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
         return 'answer-feedback.json';
+    }
+
+    /** PR-H09: what the person wrote with Send feedback, as feedback.json. */
+    private function feedback(User $user): ?string
+    {
+        $rows = AppFeedback::query()->where('user_id', $user->id)->orderBy('created_at')->get()
+            ->map(fn (AppFeedback $f): array => [
+                'kind' => $f->kind, 'message' => $f->message, 'platform' => $f->platform, 'app_version' => $f->app_version,
+                'sent_at' => $f->created_at->toAtomString(),
+            ])->all();
+        if ($rows === []) {
+            return null;
+        }
+        $this->addText('feedback.json', (string) json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+        return 'feedback.json';
     }
 
     /** Adds text to the ZIP through a file of the working folder. */
