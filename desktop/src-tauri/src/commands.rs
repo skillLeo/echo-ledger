@@ -14,7 +14,7 @@ use crate::net::sync::{LibraryCache, paths};
 pub use crate::net::models::BudgetState;
 use crate::net::uploader::{UploadItem, UploadQueue};
 use crate::overlay::geometry::RectPx;
-use crate::overlay::{HitRegions, redock};
+use crate::overlay::HitRegions;
 use crate::pending::{DecisionFiles, PendingItem};
 use crate::tray::TrayState;
 use crate::settings::Settings;
@@ -1075,8 +1075,9 @@ impl SettingsPatch {
         if let Some(v) = &self.dictation_output && (v == "type" || v == "clipboard") { s.dictation_output = v.clone(); }
         if let Some(v) = &self.client_id { s.client_id = v.clone(); }
         if let Some(v) = self.consent_acknowledged { s.consent_acknowledged = v; }
-        // A corner picked in Settings is where the captions go: a place kept beside the pill is forgotten (PILL-06).
-        if let Some(v) = self.overlay_corner { s.overlay_corner = v; s.caption_offset = None; }
+        // A corner picked in Settings is where the captions go: a place kept beside the pill or where the person left
+        // them is forgotten (PILL-06).
+        if let Some(v) = self.overlay_corner { s.overlay_corner = v; s.caption_offset = None; s.caption_place = None; }
         if let Some(v) = self.ask_unknown_apps { s.ask_unknown_apps = v; }
         if let Some(v) = &self.site_rules { s.site_rules = v.clone(); }
         if let Some(v) = self.browser_automation { s.browser_automation = v; }
@@ -1165,7 +1166,8 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         return Err(AppError::msg(problem));
     }
     let state = app.state::<AppState>();
-    let hiding_before = state.settings().hide_from_sharing;
+    let before = state.settings();
+    let hiding_before = before.hide_from_sharing;
     let lock_before = state.settings().app_lock;
     let updated = state.update_settings(|s| patch.apply(s))?;
     // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
@@ -1194,17 +1196,14 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         crate::audio::platform::set_preferred_mic(updated.input_device.clone());
     }
     if patch.caption_lines.is_some() || patch.caption_style.is_some() {
-        // Resizes and re-docks in the setting's corner (never `show()`).
-        crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, updated.overlay_corner);
-    } else if let Some(corner) = patch.overlay_corner
-        && let Some(w) = app.get_webview_window(crate::overlay::OVERLAY)
-    {
-        // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it.
-        if crate::lifecycle::on_screen(&app, crate::overlay::PILL) {
-            crate::overlay::restack_later(&app);
-        } else {
-            redock(&w, corner);
-        }
+        // Resizes and re-docks in the setting's corner (never `show()`); captions the person placed only change size,
+        // and only for their lines, text size or width.
+        let shape = |s: &crate::settings::Settings| (s.caption_lines, s.caption_style.size, s.caption_style.width);
+        crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, updated.overlay_corner, shape(&before) != shape(&updated));
+    } else if let Some(corner) = patch.overlay_corner {
+        // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it. Placed
+        // by the person before, they take their own size again there.
+        crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, corner, false);
     }
     crate::actions::emit_status(&app);
     Ok(updated)
@@ -1271,20 +1270,24 @@ pub fn overlay_set_hit_regions(window: WebviewWindow, regions: Vec<RectPx>, scal
     crate::overlay::regions_drawn(&window, &regions);
 }
 
-/// After the user drags the overlay: snap to the nearest corner of its monitor's work area and remember it.
+/// A press on the captions' header or the Live Assist card's bar: the system's drag while the press is held; dropped,
+/// the window stays there and that place is kept (`overlay::place`).
 #[tauri::command]
-pub fn overlay_snap(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
-    // Dragged with the pill on the screen: the captions keep that place relative to the pill (PILL-06), not a corner.
-    if window.label() == crate::overlay::OVERLAY && crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY) {
-        return Ok(());
-    }
-    let Some(corner) = crate::overlay::nearest_corner_of(&window) else { return Ok(()) };
-    redock(&window, corner);
-    if window.label() == crate::overlay::OVERLAY {
-        let settings = app.state::<AppState>().update_settings(|s| s.overlay_corner = corner)?;
-        let _ = app.emit("settings:changed", &settings);
-    }
-    Ok(())
+pub async fn overlay_drag(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::drag::start(&app, &window);
+}
+
+/// A press on an edge or a corner of the captions or the Live Assist card: the window is resized while the press is
+/// held, and its size and place are kept (`overlay::place`).
+#[tauri::command]
+pub async fn overlay_resize(app: AppHandle, window: WebviewWindow, edge: crate::overlay::place::Edge) {
+    crate::overlay::place::start_resize(&app, &window, edge);
+}
+
+/// "Reset position": the captions or the card go back to their own place and size.
+#[tauri::command]
+pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::place::reset(&app, window.label());
 }
 
 #[tauri::command]
@@ -3877,12 +3880,6 @@ pub async fn assist_shown(app: AppHandle, suggestion_id: String, render_ms: u64)
 #[tauri::command]
 pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
-}
-
-/// The pointer went down on the card's bar: the drag that follows is the person's, and is saved (PILL-06).
-#[tauri::command]
-pub fn assist_card_drag(app: AppHandle) {
-    crate::assist::live::card_drag(&app);
 }
 
 /// The pill's More › Show Live Assist card: the running session's card comes back (PILL-06).

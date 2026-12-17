@@ -10,6 +10,7 @@ pub mod drag;
 pub mod geometry;
 pub mod hud;
 pub mod pill_life;
+pub mod place;
 pub mod stack;
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -23,7 +24,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, Runtime, WebviewUrl, Webvi
 
 use crate::lifecycle;
 use crate::settings::{CaptionSize, CaptionStyle, CaptionWidth, Settings};
-use geometry::{Corner, PillPosition, RectPx, Spot, WorkArea, area_for, clamp_into, caption_overlay_size_for, cursor_in_regions_scaled, dock, nearest_corner, pill_origin_scaled, rescue_scaled, scale_or_last, settled, size_at, spot_on};
+use geometry::{Corner, PillPosition, RectPx, Spot, WorkArea, area_for, clamp_into, caption_overlay_size_for, cursor_in_regions_scaled, dock, pill_origin_scaled, rescue_scaled, scale_or_last, settled, size_at, spot_on};
 
 pub const OVERLAY: &str = "overlay";
 pub const DICTATION: &str = "dictation";
@@ -289,27 +290,37 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
         let x = x - ((wanted.0 - current.0) / 2.0 * unit).round() as i32;
         let up = label == PILL && latched_anchor().is_some_and(|a| a.up);
         let at = geometry::grown_origin((x, y), height, (wanted.1 * unit).round() as u32, up);
-        set_frame(&window, at, wanted);
+        set_frame(&window, at, wanted, None);
     } else {
         let _ = window.set_size(LogicalSize::new(wanted.0, wanted.1));
     }
 }
 
-/// Puts a window at `at` (in [`Desk`]'s units) with the inner `size` (logical px) in one step.
-fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64)) {
+/// A logical size in physical pixels at `scale` (pure): what a window's inner size takes on a Windows display.
+pub fn frame_px(size: (f64, f64), scale: f64) -> (i32, i32) {
+    ((size.0 * scale).round() as i32, (size.1 * scale).round() as i32)
+}
+
+/// Puts a window at `at` (in [`Desk`]'s units) with the inner `size` (logical px) in one step. `scale`: the scale of the
+/// display it goes to (Windows: its size in physical pixels is taken at that scale); none, the one it is on now.
+pub(crate) fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64), scale: Option<f64>) {
     #[cfg(target_os = "macos")]
-    macos::set_frame(window, at, size);
+    {
+        let _ = scale;
+        macos::set_frame(window, at, size);
+    }
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
-        let scale = scale_of(window);
+        let scale = scale.unwrap_or_else(|| scale_of(window));
         // The window's own edges, if any, on top of the inner size asked for.
         let edges = match (window.outer_size(), window.inner_size()) {
             (Ok(outer), Ok(inner)) => (outer.width.saturating_sub(inner.width) as i32, outer.height.saturating_sub(inner.height) as i32),
             _ => (0, 0),
         };
-        let (w, h) = ((size.0 * scale).round() as i32 + edges.0, (size.1 * scale).round() as i32 + edges.1);
+        let inner = frame_px(size, scale);
+        let (w, h) = (inner.0 + edges.0, inner.1 + edges.1);
         if let Ok(hwnd) = window.hwnd() {
             let hwnd = hwnd.0 as isize;
             let _ = window.run_on_main_thread(move || {
@@ -320,6 +331,7 @@ fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, 
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
+        let _ = scale;
         let _ = window.set_size(LogicalSize::new(size.0, size.1));
         put(window, at);
     }
@@ -359,9 +371,9 @@ pub fn text_scale() -> f64 {
         1.0
     }
 }
-/// The Live Assist card's window: the card (at most 512 px wide) and room for a long suggestion; outside the card it
-/// lets clicks through.
-const ASSIST_SIZE: (f64, f64) = (560.0, 440.0);
+/// The Live Assist card's window as it first opens: the card fills it (a long suggestion scrolls), and the person
+/// resizes it from its edges (`place`); minimised to its bar, the rest lets clicks through.
+pub const ASSIST_SIZE: (f64, f64) = (560.0, 360.0);
 const MARGIN_LOGICAL: f64 = 18.0;
 const PILL_MARGIN_LOGICAL: f64 = 12.0;
 
@@ -392,6 +404,9 @@ pub struct OverlaySetup {
     pub caption_width: CaptionWidth,
     pub pill_position: Option<PillPosition>,
     pub assist_card_position: Option<PillPosition>,
+    /// Where the person left the captions and the card, at their size (`place`).
+    pub caption_place: Option<place::WindowPlace>,
+    pub assist_card_place: Option<place::WindowPlace>,
 }
 
 impl OverlaySetup {
@@ -405,6 +420,8 @@ impl OverlaySetup {
             caption_width: settings.caption_style.width,
             pill_position: settings.pill_position,
             assist_card_position: settings.assist_card_position,
+            caption_place: settings.caption_place,
+            assist_card_place: settings.assist_card_place,
         }
     }
 }
@@ -517,11 +534,18 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     if app.get_webview_window(label).is_some() {
         return Ok(());
     }
-    let size = match label {
-        OVERLAY => caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width),
-        DICTATION => DICTATION_SIZE,
-        PILL => scaled_size(base_now(PILL).unwrap_or(PILL_SIZE), text_scale()),
-        ASSIST => ASSIST_SIZE,
+    // Where the person left the captions or the card, at the size they gave it (`place`).
+    let kept = match label {
+        OVERLAY => setup.caption_place,
+        ASSIST => setup.assist_card_place,
+        _ => None,
+    };
+    let size = match (label, kept) {
+        (_, Some(kept)) => (kept.w.max(place::min_size(label).0), kept.h.max(place::min_size(label).1)),
+        (OVERLAY, _) => caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width),
+        (DICTATION, _) => DICTATION_SIZE,
+        (PILL, _) => scaled_size(base_now(PILL).unwrap_or(PILL_SIZE), text_scale()),
+        (ASSIST, _) => ASSIST_SIZE,
         _ => scaled_size(base_now(REVIEW).unwrap_or(REVIEW_SIZE), text_scale()),
     };
     let window = build(app, label, size)?;
@@ -540,6 +564,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     let _ = window.set_ignore_cursor_events(true);
     match label {
+        // Back where the person left it while that display is connected; else by its own rule.
+        OVERLAY | ASSIST if place::restore(&window, kept) => {}
         OVERLAY => redock(&window, setup.corner),
         DICTATION => redock(&window, top_center_corner(setup.corner)),
         PILL => place_pill(&window, setup.pill_position),
@@ -714,14 +740,6 @@ pub fn redock<R: Runtime>(window: &WebviewWindow<R>, corner: Corner) {
     put(window, dock(area, size, corner, margin_units(scale, MARGIN_LOGICAL)));
 }
 
-/// The corner nearest to where the person dragged a window.
-pub fn nearest_corner_of<R: Runtime>(window: &WebviewWindow<R>) -> Option<Corner> {
-    let desk = Desk::read(window)?;
-    let (position, size) = frame_of(window)?;
-    let (area, _) = desk.holding(centre(position, size));
-    Some(nearest_corner(area, position, size))
-}
-
 /// The Live Translate window (v1.3; hidden from screen sharing like the other floating windows since v1.8.1): top-centre for a game's voice chat, bottom-centre for a video's subtitles, on
 /// the primary monitor's work area; click-through until the person unlocks it (Ctrl+Shift+T). Never focused.
 pub fn create_translate_window<R: Runtime>(app: &AppHandle<R>, subtitles: bool) -> tauri::Result<()> {
@@ -794,6 +812,10 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         if label == PILL {
             placed_pill(&window);
         }
+        // Captions the person placed keep their new place there (with their size), not the one on the display they left.
+        if label == OVERLAY && app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some()) {
+            place::keep(app, OVERLAY);
+        }
     }
     Ok(())
 }
@@ -816,7 +838,8 @@ pub fn pill_position<R: Runtime>(window: &WebviewWindow<R>) -> Option<PillPositi
 }
 
 /// The windows that attach to the pill while it is on the screen, nearest it first (PILL-06, [`stack`]). The after-call
-/// card goes beside the pill by its own rule (`after_call_card::card_spot`); the stack keeps clear of it.
+/// card goes beside the pill by its own rule (`after_call_card::card_spot`), and the captions or the card once the person
+/// placed them (`place`); the stack keeps clear of them.
 pub const ATTACHED: [&str; 3] = [DICTATION, OVERLAY, ASSIST];
 
 /// The room between two windows of the stack (logical px).
@@ -897,10 +920,24 @@ type Attached<R> = (&'static str, WebviewWindow<R>, (i32, i32), stack::Item);
 fn restack<R: Runtime>(app: &AppHandle<R>) {
     let Some((hub, area, scale)) = hub_now(app) else { return };
     let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
-    let others: Vec<stack::Frame> = [REVIEW].iter().filter(|l| lifecycle::on_screen(app, l)).filter_map(|l| app.get_webview_window(l)).filter_map(|w| frame_of(&w)).map(|(at, size)| stack::Frame::new(at, size)).collect();
     let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
+    // Where the person put a window it stays: the stack goes around it, as around the after-call card.
+    let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
+    // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
+    // the stack in order then).
+    let others: Vec<stack::Frame> = [REVIEW, OVERLAY, ASSIST]
+        .iter()
+        .filter(|l| !drag::holds(l))
+        .filter(|l| **l == REVIEW || placed_by_person(l))
+        .filter(|l| lifecycle::on_screen(app, l))
+        .filter_map(|l| app.get_webview_window(l))
+        .filter_map(|w| frame_of(&w))
+        .map(|(at, size)| stack::Frame::new(at, size))
+        .collect();
     let windows: Vec<Attached<R>> = ATTACHED
         .iter()
+        .filter(|l| !drag::holds(l))
+        .filter(|l| !placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
         .filter_map(|(label, window)| {
@@ -927,28 +964,6 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The person left `label` where it is now, with the pill on the screen: that place is kept relative to the pill (it
-/// follows the pill from now on) and the stack is put in order around it. False with no pill on the screen (the window's
-/// own rule keeps its place then).
-pub fn remember_beside_pill<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
-    let (Some((hub, _, scale)), Some(window)) = (hub_now(app), app.get_webview_window(label)) else { return false };
-    let Some((at, _)) = frame_of(&window) else { return false };
-    let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
-    let (dx, dy) = stack::offset_of(hub.pill, at);
-    let offset = Some(PillPosition { x: (f64::from(dx) / unit).round() as i32, y: (f64::from(dy) / unit).round() as i32 });
-    let Some(state) = app.try_state::<crate::AppState>() else { return false };
-    let saved = state.update_settings(|s| match label {
-        OVERLAY => s.caption_offset = offset,
-        ASSIST => s.assist_card_offset = offset,
-        _ => {}
-    });
-    if let Ok(settings) = saved {
-        let _ = app.emit("settings:changed", &settings);
-    }
-    restack_later(app);
-    true
-}
-
 /// Moves overlays back on screen after a display went away or moved. Asked about every few seconds while one is built.
 fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
     let Some(first) = RESCUED.iter().find_map(|label| app.get_webview_window(label)) else { return };
@@ -963,6 +978,7 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
             settled(seen.get_or_insert_with(HashMap::new).insert(label.to_string(), position), position)
         };
         if still
+            && !drag::holds(label)
             && let Some(at) = rescue_scaled(&desk.areas, position, size, frame_scale(&window))
         {
             eprintln!("[echoledger] the {label} window was off screen at {position:?}: moved back to {at:?}");
@@ -977,9 +993,19 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Resizes the caption overlay for the line count, text size and width settings and re-docks it (never `show()`).
-pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style: &CaptionStyle, corner: Corner) {
+/// Captions the person placed stay where they are: only a change of their lines, text size or width (`shape_changed`)
+/// sizes them again, from where they are, and that size is kept (`place`); their opacity or colours move nothing.
+pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style: &CaptionStyle, corner: Corner, shape_changed: bool) {
     let Some(window) = app.get_webview_window(OVERLAY) else { return };
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
+    let placed = app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some());
+    if placed {
+        if shape_changed && let Some((at, _)) = frame_of(&window) {
+            set_frame(&window, at, (w, h), None);
+            place::keep(app, OVERLAY);
+        }
+        return;
+    }
     // `set_size` and the size read back by `redock` go through the same event-loop queue, in order.
     if window.set_size(LogicalSize::new(w, h)).is_ok() {
         // With the pill on the screen the captions are in its stack (PILL-06), else in their corner.
@@ -1154,7 +1180,7 @@ pub fn set_overlay_visible(app: &AppHandle, label: &'static str, visible: bool) 
     }
 }
 
-fn make_click_through(app: &AppHandle, label: &str) {
+pub(crate) fn make_click_through(app: &AppHandle, label: &str) {
     if let Ok(mut map) = app.state::<HitRegions>().0.lock() {
         map.remove(label);
     }
@@ -1341,13 +1367,20 @@ mod tests {
         let drag = include_str!("drag.rs");
         let dropped = &drag[drag.find("async fn dropped<").unwrap()..];
         assert!(dropped[..dropped.find("\n}\n").unwrap()].contains("super::restack_later(app);"), "the stack follows the pill");
-        let commands = include_str!("../commands.rs");
-        let snap = &commands[commands.find("pub fn overlay_snap(").unwrap()..];
-        assert!(snap[..snap.find("\n}\n").unwrap()].contains("crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY)"), "a dragged caption box keeps its place relative to the pill");
-        let live = include_str!("../assist/live.rs");
-        let moved = &live[live.find("fn rest_later(").unwrap()..];
-        let moved = &moved[..moved.find("\n}\n").unwrap()];
-        assert!(moved.contains("Rest::Skip => return,") && moved.contains("crate::overlay::remember_beside_pill(&app, WINDOW)"), "only the person's drag is kept: {moved}");
+        // The captions or the card dropped or resized by the person stay where they were left, and the stack goes around
+        // them (`place::keep`); no corner snap and no place relative to the pill any more.
+        let place = include_str!("place.rs");
+        let keep = &place[place.find("pub fn keep<").unwrap()..];
+        assert!(keep[..keep.find("\n}\n").unwrap()].contains("super::restack_later(app);"), "the stack keeps clear of a window the person placed");
+        assert!(!include_str!("../commands.rs").contains("pub fn overlay_snap("), "a dropped caption box is never snapped to a corner");
+        assert!(!include_str!("../assist/live.rs").contains("fn rest_later("));
+        let restack = body("fn restack<");
+        assert!(restack.contains(".filter(|l| !placed_by_person(l))") && restack.contains(".filter(|l| **l == REVIEW || placed_by_person(l))"), "{restack}");
+        // A window being dragged or resized is the person's until they let go: a restack meanwhile (a rescale on the way
+        // to another display, a show or hide elsewhere) never puts it back, and it is not an obstacle at its old place.
+        assert!(restack.contains(".filter(|l| !drag::holds(l))"), "{restack}");
+        let lib = include_str!("../lib.rs");
+        assert!(lib.contains("overlay::restack_later(window.app_handle())"), "a rescale restacks; the filter keeps a held window out of it");
         // Only what is on the screen counts (the dictation box kept built while idle does not), and only with the pill.
         let restack = body("fn restack<");
         assert!(restack.contains("let Some((hub, area, scale)) = hub_now(app) else { return };"));
@@ -1603,7 +1636,7 @@ mod tests {
         let fit = &fit[..fit.find("\n}\n").unwrap()];
         let pill = &fit[fit.find("} else if let Some(((x, y), (_, height))) = before {").expect("the pill's own branch")..];
         let pill = &pill[..pill.find("\n    } else {").unwrap()];
-        assert!(pill.contains("set_frame(&window, at, wanted);"), "size and position together: {pill}");
+        assert!(pill.contains("set_frame(&window, at, wanted, None);"), "size and position together: {pill}");
         assert!(!pill.contains("set_size(") && !pill.contains("put("), "never a size and then a position: {pill}");
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
         let poll = &poll[..poll.find("\n}\n").unwrap()];
