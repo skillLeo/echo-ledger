@@ -405,7 +405,7 @@ final class AccountExporter
     /** PR-H09: what the person wrote with Send feedback, as feedback.json. */
     private function feedback(User $user): ?string
     {
-        $rows = AppFeedback::query()->where('user_id', $user->id)->orderBy('created_at')->get()
+        $rows = AppFeedback::query()->where('user_id', $user->id)->orderBy('created_at')->orderBy('id')->get()
             ->map(fn (AppFeedback $f): array => [
                 'kind' => $f->kind, 'message' => $f->message, 'platform' => $f->platform, 'app_version' => $f->app_version,
                 'sent_at' => $f->created_at->toAtomString(),

@@ -113,7 +113,7 @@ trait ManagesAccountPages
             'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
             'appLanguage' => Shell::preferences($user)['app_language'],
             // PR-H02: the month's minutes and Live Assist time, as the apps show them.
-            'meter' => UsageMeter::for($context),
+            'meter' => ConsoleV2::any() ? UsageMeter::for($context) : null,
         ];
     }
 
