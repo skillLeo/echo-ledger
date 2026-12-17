@@ -200,3 +200,72 @@ it('runs an answer at the level its budget hold was sized for, even when the car
         ->and($models->requests[0]->maxOutputTokens)->toBe(400, 'sized at Less, so asked at Less')
         ->and($models->requests[0]->options)->not->toHaveKey('effort', 'high');
 });
+
+const PLAIN_MARKDOWN = ['## Notice period', "\n- **One month**,", ' as I said', "\n- I could start on **1 March**", "\nSay next: when would you like me to start?"];
+const PLAIN_MADE = 'Notice period. One month, as I said. I could start on 1 March. When would you like me to start?';
+
+/** The text the card shows for the first suggestion among $events. */
+function cardText(array $events): string
+{
+    $id = collect($events)->firstWhere('event', 'suggestion_start')['data']['suggestion_id'];
+
+    return implode('', array_map(fn (array $e): string => $e['data']['text'], array_filter($events, fn (array $e): bool => $e['event'] === 'token' && $e['data']['suggestion_id'] === $id)));
+}
+
+it('shows a natural answer as plain sentences on every tier, even when the model wrote markdown', function (string $mode, string $model) {
+    $models = fakeAssistModels()->on($model, [...PLAIN_MARKDOWN, ['usage' => [300, 0, 0, 30]]]);
+    [$api, $id] = httpSession($this, 'personal', ['mode' => $mode]);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'natural']]);
+
+    $events = assistLive($api, $id, CONTROLS_QUESTION);
+
+    expect($models->asked())->toBe([$model])
+        ->and(cardText($events))->toBe(PLAIN_MADE)
+        ->and(AssistSuggestion::query()->withoutGlobalScopes()->latest('id')->firstOrFail()->text)->toBe(PLAIN_MADE);
+    expect($models->requests[0]->prompt->text())->toContain('Hint level: natural (one spoken paragraph of plain sentences');
+})->with([
+    'fast' => ['fast', 'claude-haiku-5-5'],
+    'balanced' => ['balanced', 'claude-haiku-5-5'],
+    'deep' => ['deep', 'claude-sonnet-5-5'],
+    'max' => ['max', 'claude-opus-5-5'],
+]);
+
+it('shows a natural answer that followed the instruction as it is, and keeps the other levels\' bullets', function (string $hint, array $chunks, string $shown) {
+    fakeAssistModels()->on('claude-haiku-5-5', [...$chunks, ['usage' => [300, 0, 0, 30]]]);
+    [$api, $id] = httpSession($this, 'personal', ['mode' => 'fast']);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => $hint]]);
+
+    expect(cardText(assistLive($api, $id, CONTROLS_QUESTION)))->toBe($shown);
+})->with([
+    'natural, plain' => ['natural', ['Right, so it\'s one month,', ' as I said.'], 'Right, so it\'s one month, as I said.'],
+    'full' => ['full', PLAIN_MARKDOWN, implode('', PLAIN_MARKDOWN)],
+    'outline' => ['outline', PLAIN_MARKDOWN, implode('', PLAIN_MARKDOWN)],
+]);
+
+it('makes the Humanize rewrite plain and leaves Detailed its bullets', function (string $type, string $shown) {
+    fakeAssistModels()->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]])
+        ->on('claude-haiku-5-5', [...PLAIN_MARKDOWN, ['usage' => [320, 0, 0, 30]]]);
+    [$api, $id] = httpSession($this);
+    assistLive($api, $id, CONTROLS_QUESTION);
+
+    expect(cardText(assistLive($api, $id, ['type' => $type])))->toBe($shown);
+})->with([
+    'humanize' => ['humanize', PLAIN_MADE],
+    'detailed' => ['detailed', implode('', PLAIN_MARKDOWN)],
+]);
+
+it('asks for the natural style first, in every meeting type, with the relay\'s words', function (string $meeting) {
+    $pack = PromptPack::shipped();
+    $rules = $pack->systemRules();
+    expect(strpos($rules, 'At hint level natural this shape does not apply'))->toBeLessThan(strpos($rules, '1. The first line'));
+    $now = $pack->render($meeting, ['hint_level' => 'natural', 'language_help' => 'off', 'question' => 'Why this role?']);
+    $now = substr($now, (int) strrpos($now, '## Now'));
+    expect(strpos($now, 'At hint level natural, answer the question below in one short spoken paragraph'))->toBeLessThan((int) strpos($now, 'at most 2 bullets'));
+    // The pack is the relay's, file for file.
+    foreach (glob(base_path('../services/assist-relay/pack/*')) ?: [] as $file) {
+        expect(file_get_contents(resource_path('prompts/assist/'.basename($file))))->toBe(file_get_contents($file));
+    }
+    $relay = str_replace("\\\n", '', (string) file_get_contents(base_path('../services/assist-relay/src/context.rs')));
+    expect($relay)->toContain('" (one spoken paragraph of plain sentences: no bullets, no bold, no headings, no lists)"')
+        ->toContain('Write a different suggestion in the natural style: one short spoken paragraph of plain sentences, at most 45 words, first person, with contractions. No bullets, no bold, no headings, no lists.');
+})->with(['interview', 'boss', 'existing_client', 'new_client', 'general']);

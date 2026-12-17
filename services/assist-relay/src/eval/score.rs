@@ -445,12 +445,7 @@ fn first_sentence(text: &str) -> &str {
 pub fn natural_problems(text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !is_language_line(l)).collect();
-    if lines.iter().any(|l| l.starts_with("- ") || l.starts_with("* ") || l.starts_with('•') || numbered(l)) {
-        problems.push("a list".to_owned());
-    }
-    if text.contains("**") {
-        problems.push("bold".to_owned());
-    }
+    problems.extend(markdown_in(text).into_iter().map(str::to_owned));
     if lines.len() > 1 {
         problems.push(format!("{} paragraphs, not one", lines.len()));
     }
@@ -465,6 +460,32 @@ pub fn natural_problems(text: &str) -> Vec<String> {
         problems.push(format!("{fillers} fillers in {sentences} sentences"));
     }
     problems
+}
+
+/// Any markdown in an answer that should be plain sentences: a list, bold or other `*`, a heading, code marks, or the
+/// "Say next:" label. Empty when there is none.
+pub fn markdown_in(text: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !is_language_line(l)).collect();
+    let bullet = |l: &str| ["- ", "* ", "+ ", "• ", "– ", "— "].iter().any(|mark| l.starts_with(mark)) || l == "-" || l == "•";
+    if lines.iter().any(|l| bullet(l) || numbered(l)) {
+        found.push("a list");
+    }
+    if text.contains("**") || text.contains("__") {
+        found.push("bold");
+    } else if text.contains('*') {
+        found.push("an asterisk");
+    }
+    if lines.iter().any(|l| l.starts_with('#')) {
+        found.push("a heading");
+    }
+    if text.contains('`') {
+        found.push("code marks");
+    }
+    if lines.iter().any(|l| l.to_lowercase().starts_with("say next:")) {
+        found.push("a \"Say next:\" line");
+    }
+    found
 }
 
 fn numbered(line: &str) -> bool {
@@ -766,6 +787,25 @@ impl Totals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_markdown_in_a_natural_answer_is_found() {
+        for (text, kind) in [
+            ("- one month\n- negotiable", "a list"),
+            ("2) one month", "a list"),
+            ("It's **one month**.", "bold"),
+            ("It's *one* month.", "an asterisk"),
+            ("## Notice\nOne month.", "a heading"),
+            ("It's `one month`.", "code marks"),
+            ("One month.\nSay next: when can I start?", "a \"Say next:\" line"),
+        ] {
+            assert!(markdown_in(text).contains(&kind), "{text:?}: {:?}", markdown_in(text));
+            assert!(natural_problems(text).iter().any(|p| p == kind), "{text:?}");
+        }
+        for plain in ["Right, it's one month - 2025 was busy.\nUrdu: نوٹس پیریڈ ایک مہینہ ہے۔", "Hmm, so 3 things: speed, cost and the team."] {
+            assert!(markdown_in(plain).is_empty(), "{plain:?}");
+        }
+    }
 
     #[test]
     fn numbers_are_read_in_every_usual_form() {

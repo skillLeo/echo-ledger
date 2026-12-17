@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assist\Http\Prompt;
 
 use App\Services\Assist\Http\Origin;
+use App\Services\Assist\Http\PlainText;
 use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\PromptPack;
 
@@ -43,6 +44,12 @@ final class PromptBuilder
     private const REWRITE_NOW = "\n\n## Now\nRewrite the previous suggestion below. This is not a new answer: do not output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
 
     private const REWRITE_REGENERATE = 'Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.';
+
+    /** The natural style: a different suggestion in the same one spoken paragraph. */
+    private const REWRITE_REGENERATE_NATURAL = 'Language: English. Write a different suggestion in the natural style: one short spoken paragraph of plain sentences, at most 45 words, first person, with contractions. No bullets, no bold, no headings, no lists.';
+
+    /** Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now. */
+    private const NATURAL_NOW = ' (one spoken paragraph of plain sentences: no bullets, no bold, no headings, no lists)';
 
     private const REWRITE_SHORTER = 'Language: English. Only a first line of at most 12 words, and at most one bullet.';
 
@@ -118,11 +125,12 @@ final class PromptBuilder
         $segments[] = self::segment('last_turns', 'user', $block(7, implode("\n", $latest)));
         $hint = in_array($settings['hint_level'] ?? null, $this->pack->hintLevels(), true) ? (string) $settings['hint_level'] : $this->pack->defaultHintLevel($meeting);
         $language = in_array($settings['language_help'] ?? null, $this->pack->languageHelp(), true) ? (string) $settings['language_help'] : 'off';
-        $now = $origin->isRewrite() ? self::rewriteNow($origin) : $piece[8].$hint.$piece[9].$language.$piece[10];
+        $natural = $hint === 'natural' ? self::NATURAL_NOW : '';
+        $now = $origin->isRewrite() ? self::rewriteNow($origin, $hint) : $piece[8].$hint.$natural.$piece[9].$language.$piece[10];
         $segments[] = self::segment('now', 'user', $now);
         $segments[] = self::segment('question', 'user', self::question($origin).$piece[11]);
 
-        return new Prompt($segments);
+        return new Prompt($segments, PlainText::applies($origin->kind, $hint));
     }
 
     /** @return list<string> */
@@ -145,11 +153,11 @@ final class PromptBuilder
     }
 
     /** A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in. */
-    private static function rewriteNow(Origin $origin): string
+    private static function rewriteNow(Origin $origin, string $hint): string
     {
         $label = self::LANGUAGES[(string) $origin->language] ?? 'English';
         $target = match ($origin->kind) {
-            'regenerate' => self::REWRITE_REGENERATE,
+            'regenerate' => $hint === 'natural' ? self::REWRITE_REGENERATE_NATURAL : self::REWRITE_REGENERATE,
             'shorter' => self::REWRITE_SHORTER,
             'formal' => self::REWRITE_FORMAL,
             'detailed' => self::REWRITE_DETAILED,

@@ -37,6 +37,15 @@ pub enum Script {
     References,
     /// Each turn's bad answer number `n` (turns with fewer get their reference).
     BadAnswers(usize),
+    /// Each reference written as a model that ignored the natural style would: a heading, bullets and bold.
+    Markdown,
+}
+
+/// `reference` as markdown: a heading, then each sentence a bullet with its words in bold.
+pub fn as_markdown(reference: &str) -> String {
+    let sentences: Vec<String> =
+        reference.split_inclusive(['.', '?', '!']).map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("- **{s}**")).collect();
+    format!("## Answer\n{}", sentences.join("\n"))
 }
 
 /// How a run talks to the models.
@@ -82,7 +91,13 @@ fn state(config: &RelayConfig, providers: Providers) -> AppState {
 impl Runner {
     /// CI: the mocked models, nearly instant, in Fast (one request per suggestion, so the script lines up).
     pub fn scripted(script: Script) -> Runner {
+        Runner::scripted_in(script, Mode::Fast)
+    }
+
+    /// CI in `mode`: Balanced without its upgrade, so there is still one request per suggestion.
+    pub fn scripted_in(script: Script, mode: Mode) -> Runner {
         let mut config = RelayConfig::built_in();
+        config.modes.get_mut(Mode::Balanced).upgrade = None;
         for spec in config.models.values_mut() {
             spec.mock = MockLatency { first_token_ms: 1, token_ms: 0 };
         }
@@ -95,7 +110,7 @@ impl Runner {
             state: state(&config, providers),
             config,
             models: Models::Scripted { script, mocks },
-            mode: Mode::Fast,
+            mode,
             wait: Duration::from_secs(5),
             upgrade_wait: Duration::from_millis(200),
         }
@@ -140,6 +155,7 @@ impl Runner {
             return bad.answer.clone();
         }
         match (&turn.reference, turn.expect()) {
+            (Some(reference), _) if script == Script::Markdown && !crate::skip::is_skip(reference) => as_markdown(reference),
             (Some(reference), _) => reference.clone(),
             (None, Expect::Skip) => "SKIP".into(),
             _ => GENERIC_ANSWER.into(),
@@ -368,6 +384,38 @@ pub async fn ci_check(cases: &[Case]) -> Vec<String> {
                     problems.push(format!("{}/{turn_id}: bad answer {} fails {failed:?}, declared {declared:?}", score.id, round + 1));
                 }
             }
+        }
+    }
+    problems
+}
+
+/// CI, for every mode: a model that answers the natural style with a heading, bullets and bold still leaves one
+/// plain paragraph on the card, with no markdown at all, that passes the natural style's checks. Returns what is wrong.
+pub async fn natural_markdown_check(cases: &[Case]) -> Vec<String> {
+    let natural: Vec<Case> = cases.iter().filter(|c| c.settings.hint_level == crate::domain::HintLevel::Natural).cloned().collect();
+    let mut problems = Vec::new();
+    if natural.is_empty() {
+        problems.push("no natural-style transcripts".to_owned());
+    }
+    for mode in Mode::LADDER {
+        let (scores, _, harness) = run_all(&Runner::scripted_in(Script::Markdown, mode), &natural).await;
+        problems.extend(harness.into_iter().map(|p| format!("{}: {p}", mode.as_str())));
+        let mut answers = 0;
+        for score in &scores {
+            for (turn, output, results) in &score.turns {
+                let Output::Answer(text) = output else { continue };
+                answers += 1;
+                let markdown = super::score::markdown_in(text);
+                if !markdown.is_empty() {
+                    problems.push(format!("{}: {}/{turn}: the card shows {markdown:?}", mode.as_str(), score.id));
+                }
+                for r in results.iter().filter(|r| r.category == Category::Natural && !r.passed) {
+                    problems.push(format!("{}: {}/{turn}: not natural: {}", mode.as_str(), score.id, r.detail));
+                }
+            }
+        }
+        if answers == 0 {
+            problems.push(format!("{}: no natural answer reached the card", mode.as_str()));
         }
     }
     problems

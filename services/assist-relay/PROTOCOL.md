@@ -86,7 +86,8 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 - `settings.mode`: `fast` | `balanced` | `deep` | `max` (default `balanced`). The relay runs the most capable allowed
   mode at or below it and sends `mode_changed` when that changes. `hint_level`: `keywords` | `outline` | `full` |
   `natural` (default: the meeting type's). `natural` is the card's "Humanize answers": one short spoken paragraph, at
-  most 45 words, first person, no bullets or bold. Every level is short: at most 35 words in all (natural 45), the
+  most 45 words, first person, no bullets or bold. Since pack 1.1.1 that is a promise: a list, bold, a heading or
+  "Say next:" the model still wrote is made plain sentences before any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
   language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default, the
   models' plain options, the fastest) | `medium` | `more`; each model maps a level to its own request options (relay.toml
   `thinking`). The relay answers a `thinking` setting with `thinking` (below). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:

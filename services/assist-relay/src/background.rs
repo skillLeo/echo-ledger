@@ -191,6 +191,7 @@ pub fn practice_context(call: &CallContext, asked: &[String], lines: &[String], 
             segment(SegmentKind::LastTurns, Role::User, format!("## Questions already asked\n{asked_text}\n\n## The practice so far\n{call_text}"), false),
             segment(SegmentKind::Question, Role::User, format!("\n\nAsk question {index} of {total}."), false),
         ],
+        plain: false,
     }
 }
 
@@ -203,6 +204,7 @@ pub fn facts_context(call: &CallContext, new_lines: &[String]) -> Context {
             segment(SegmentKind::Facts, Role::User, format!("## The ledger so far\n{}", facts_text(call)), false),
             segment(SegmentKind::Question, Role::User, format!("\n\n## New lines of the call\n{}", new_lines.join("\n")), false),
         ],
+        plain: false,
     }
 }
 
@@ -216,6 +218,7 @@ pub fn summary_context(call: &CallContext, new_lines: &[String]) -> Context {
             segment(SegmentKind::Summary, Role::User, format!("## The previous summary\n{previous}"), false),
             segment(SegmentKind::Question, Role::User, format!("\n\n## New lines of the call\n{}", new_lines.join("\n")), false),
         ],
+        plain: false,
     }
 }
 
