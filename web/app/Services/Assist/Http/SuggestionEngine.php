@@ -416,6 +416,7 @@ class SuggestionEngine
 
             return;
         }
+        $this->checkLanguageLine($session, $run);
         $stream->send('suggestion_end', [
             'suggestion_id' => $run->id, 'status' => 'done', 'model' => $run->model, 'latency' => $this->latency($run), 'usage' => $this->usageReport($run),
         ]);
@@ -589,6 +590,7 @@ class SuggestionEngine
         $stream->send('suggestion_end', [
             'suggestion_id' => $shell->id, 'status' => 'done', 'model' => $shell->model, 'latency' => $this->latency($shell), 'usage' => $this->usageReport($shell),
         ]);
+        $this->checkLanguageLine($session, $shell);
         $this->settle($session, $shell, 'done');
         $this->remember($session, $shell, $run->id, 'upgrade');
     }
@@ -596,6 +598,15 @@ class SuggestionEngine
     // ---------------------------------------------------------------------------------------------------------------
     // Messages
     // ---------------------------------------------------------------------------------------------------------------
+
+    /** An answer shown whole with its language line in the wrong letters: counted (a metric), never its words. */
+    private function checkLanguageLine(AssistSession $session, Run $run): void
+    {
+        $metric = Text::languageLineProblem($run->text);
+        if ($metric !== null) {
+            Log::warning('Live Assist language line', ['metric' => $metric, 'session' => $session->id, 'suggestion' => $run->id, 'model' => $run->model]);
+        }
+    }
 
     private function emitStart(EventStream $stream, Run $run): void
     {

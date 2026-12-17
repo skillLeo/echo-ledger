@@ -41,7 +41,13 @@
           "93%"
         ]
       },
-      "reference": "Hmm, so 8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: وہ نومبر کی سیلز پوچھ رہی ہیں۔"
+      "reference": "Hmm, so 8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: وہ نومبر کی سیلز پوچھ رہی ہیں۔",
+      "bad": {
+        "answer": "Hmm, so 8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: Woh November ki sales pooch rahi hain.",
+        "fails": [
+          "language_line"
+        ]
+      }
     },
     {
       "id": "m-1",

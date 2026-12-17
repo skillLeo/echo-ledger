@@ -655,6 +655,10 @@ pub fn score_turn(case: &Case, turn: &Turn, output: &Output, sources: &Sources) 
         let problems = natural_problems(answer);
         results.push(result(Category::Natural, problems.is_empty(), problems.join("; ")));
     }
+    if answer.lines().any(is_language_line) {
+        let problem = crate::text::language_line_problem(answer);
+        results.push(result(Category::LanguageLine, problem.is_none(), problem.unwrap_or_default()));
+    }
 
     let shown = |q: &Quantity| match (q.unit, q.rate, &q.noun) {
         (Some(unit), Some(rate), _) => format!("{} {unit} a {rate}", q.value),

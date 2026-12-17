@@ -241,9 +241,60 @@ pub fn has_phrase(text: &str, phrases: &[String]) -> bool {
     })
 }
 
+/// Whether `c` is a letter of the Arabic script (Urdu and Arabic, Nastaliq or Naskh).
+pub fn is_arabic_script(c: char) -> bool {
+    matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{08A0}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+        && c.is_alphabetic()
+}
+
+/// A language-help line written in the wrong letters, as a metric name: an "Urdu:" or "Arabic:" line without a letter
+/// of the Arabic script, or a "Roman Urdu:" line in Urdu script. `None` when every language line is right (or there
+/// is none).
+pub fn language_line_problem(text: &str) -> Option<&'static str> {
+    for line in text.lines().map(str::trim_start) {
+        let wrong = |rest: &str, arabic: bool| {
+            let letters = rest.chars().any(char::is_alphabetic);
+            letters && rest.chars().any(is_arabic_script) != arabic
+        };
+        if let Some(rest) = line.strip_prefix("Urdu:")
+            && wrong(rest, true)
+        {
+            return Some("urdu_not_in_urdu_script");
+        }
+        if let Some(rest) = line.strip_prefix("Arabic:")
+            && wrong(rest, true)
+        {
+            return Some("arabic_not_in_arabic_script");
+        }
+        if let Some(rest) = line.strip_prefix("Roman Urdu:")
+            && rest.chars().any(is_arabic_script)
+        {
+            return Some("roman_urdu_in_urdu_script");
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_language_line_in_the_wrong_letters_is_named() {
+        assert_eq!(language_line_problem("One month.\nUrdu: Woh notice period pooch rahi hain."), Some("urdu_not_in_urdu_script"));
+        assert_eq!(language_line_problem("One month.\nArabic: He asks about the notice."), Some("arabic_not_in_arabic_script"));
+        assert_eq!(language_line_problem("One month.\nRoman Urdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"), Some("roman_urdu_in_urdu_script"));
+        for right in [
+            "One month.\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔",
+            "One month.\nUrdu: وہ notice period پوچھ رہی ہیں۔",
+            "One month.\nRoman Urdu: Woh notice period pooch rahi hain.",
+            "One month.\nArabic: يسأل عن فترة الإشعار.",
+            "One month.",
+            "Urdu: 30",
+        ] {
+            assert_eq!(language_line_problem(right), None, "{right:?}");
+        }
+    }
 
     #[test]
     fn normalising_folds_scripts_and_punctuation() {

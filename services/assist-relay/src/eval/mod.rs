@@ -109,10 +109,12 @@ pub enum Category {
     Short,
     /// Natural-style cases only: one spoken paragraph, no list or bold, none of the stock phrases, at most 2 fillers.
     Natural,
+    /// Language help on: its line in the right letters ("Urdu:" in Urdu script, "Roman Urdu:" in English letters).
+    LanguageLine,
 }
 
 impl Category {
-    pub const ALL: [Category; 7] = [
+    pub const ALL: [Category; 8] = [
         Category::AntiRepeat,
         Category::Consistency,
         Category::Skip,
@@ -120,6 +122,7 @@ impl Category {
         Category::NothingInvented,
         Category::Short,
         Category::Natural,
+        Category::LanguageLine,
     ];
 
     pub fn label(self) -> &'static str {
@@ -131,6 +134,7 @@ impl Category {
             Category::NothingInvented => "nothing invented",
             Category::Short => "readable in about 5 s",
             Category::Natural => "natural style",
+            Category::LanguageLine => "language line in its letters",
         }
     }
 }

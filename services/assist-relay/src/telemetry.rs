@@ -93,6 +93,8 @@ pub enum SessionEvent {
     /// A connection turned away before the upgrade (`relay_busy`).
     Refused { reason: &'static str },
     Warmed { session: String, model: String, cost_micros: u64, error: Option<&'static str> },
+    /// A shown answer's language line in the wrong letters (`line`: `urdu_not_in_urdu_script`, …). A metric: no words.
+    LanguageScript { session: String, suggestion: String, model: String, line: &'static str },
     /// One of the relay's own calls: a practice question, facts, or the summary (no content).
     Background { session: String, task: &'static str, model: String, cost_micros: u64, error: Option<&'static str> },
 }
@@ -164,6 +166,9 @@ impl TelemetrySink for LogSink {
             }
             SessionEvent::Background { session, task, model, cost_micros, error } => {
                 tracing::info!(target: "assist_relay::telemetry", event = "background", session = %session, task, model = %model, cost_micros, error);
+            }
+            SessionEvent::LanguageScript { session, suggestion, model, line } => {
+                tracing::warn!(target: "assist_relay::telemetry", event = "language_line_script", session = %session, suggestion = %suggestion, model = %model, metric = line);
             }
             SessionEvent::Warmed { session, model, cost_micros, error } => {
                 tracing::debug!(target: "assist_relay::telemetry", event = "warmed", session = %session, model = %model, cost_micros, error);

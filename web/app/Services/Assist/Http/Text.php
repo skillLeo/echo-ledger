@@ -150,4 +150,30 @@ final class Text
 
         return self::$backchannel = $set;
     }
+
+    /**
+     * A language-help line written in the wrong letters, as a metric name (services/assist-relay/src/text.rs): an
+     * "Urdu:" or "Arabic:" line without a letter of the Arabic script, or a "Roman Urdu:" line in Urdu script. Null when
+     * every language line is right (or there is none).
+     */
+    public static function languageLineProblem(string $text): ?string
+    {
+        $arabic = '/[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{08A0}-\x{08FF}\x{FB50}-\x{FDFF}\x{FE70}-\x{FEFF}]/u';
+        foreach (explode("\n", $text) as $line) {
+            $line = (string) preg_replace('/^[\s\p{Zs}]+/u', '', $line);
+            foreach (['Urdu:' => 'urdu_not_in_urdu_script', 'Arabic:' => 'arabic_not_in_arabic_script'] as $label => $metric) {
+                if (str_starts_with($line, $label)) {
+                    $rest = substr($line, strlen($label));
+                    if (preg_match('/\p{L}/u', $rest) === 1 && preg_match($arabic, $rest) !== 1) {
+                        return $metric;
+                    }
+                }
+            }
+            if (str_starts_with($line, 'Roman Urdu:') && preg_match($arabic, substr($line, strlen('Roman Urdu:'))) === 1) {
+                return 'roman_urdu_in_urdu_script';
+            }
+        }
+
+        return null;
+    }
 }
