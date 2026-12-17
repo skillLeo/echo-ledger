@@ -14,7 +14,7 @@
 {{-- The current plan --}}
 <section class="el-set-section">
     <div class="el-set-box el-plan-card-current" id="setting-plan.current" tabindex="-1" data-setting="plan.current">
-        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}@if ($trialEnd) <span class="el-tag is-success" data-plan-trial>{{ __('Free trial') }}</span>@endif</h{{ $level }}>
+        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}{!! $trialEnd ? ' <span class="el-tag is-success" data-plan-trial>'.e(__('Free trial')).'</span>' : '' !!}</h{{ $level }}>
         @if ($managed)
             <p class="el-plan-line">{{ $managed }}</p>
         @else
@@ -162,7 +162,7 @@
                 <article class="el-plan-card" data-plan-card="{{ $card['key'] }}">
                     <div class="el-plan-card-head">
                         <h{{ $level + 1 }} class="el-plan-card-name">{{ $card['name'] }}</h{{ $level + 1 }}>
-                        <span class="el-plan-card-price">{{ $card['price'] }}@if ($card['was'] ?? null) <s class="is-muted">{{ $card['was'] }}</s>@endif</span>
+                        <span class="el-plan-card-price">{{ $card['price'] }}{!! ($card['was'] ?? null) ? ' <s class="is-muted">'.e($card['was']).'</s>' : '' !!}</span>
                     </div>
                     <ul class="el-plan-lines">
                         @if ($card['everything'])<li class="is-muted">{{ __('Everything in :plan, plus:', ['plan' => $card['everything']]) }}</li>@endif

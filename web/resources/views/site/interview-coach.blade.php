@@ -76,7 +76,7 @@
         <h2>{{ __('Where it helps') }}</h2>
         <ul>
             <li>{{ __('Job interviews, where the company allows it, and practice for every other one.') }}</li>
-            <li>{{ __('Client and sales calls: the facts from your notes when you need them.') }}</li>
+            <li>{{ __('Customer and sales calls: the facts from your notes when you need them.') }}</li>
             <li>{{ __('Your first weeks in a new job: meetings where you want to sound sure.') }}</li>
         </ul>
         <p class="note">{{ __('In the Mac and Windows apps and on Android. Answers in English, with a line in Urdu or Roman Urdu when you want one.') }}</p>
