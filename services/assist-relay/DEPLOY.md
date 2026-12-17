@@ -325,6 +325,21 @@ curl -fsS http://127.0.0.1:8787/healthz && journalctl -u assist-relay -n 5 -o ca
 - A release that exits with code 2 (a settings error) is not restarted by systemd: `systemctl status assist-relay`
   and the journal's `startup_failed` line say which setting is wrong.
 
+### Answer controls (contract 1.9.0-s): order and the one rollback you must not do
+
+This release adds the thinking levels, the natural style and the Detailed and Humanize rewrites. Ship it in this
+order, each one healthy before the next:
+
+1. **The relay.** It reads settings leniently, tells apps `ready.thinking`, and still serves the apps and the server
+   already out there.
+2. **The web server.** Its providers answer now gives each model's `thinking` options and `usage_kinds`.
+3. **The desktop app.** It sends the new settings and rewrites only to a relay that said `ready.thinking`, so an
+   older relay still gets what it understands.
+
+**Once the web server is live, do not roll the relay back to a release older than this one.** The older relay reads
+the server's models strictly, refuses the new `thinking` key, and so fails to load the catalog: no model answers.
+If the relay must go back, roll the web server back first, then the relay.
+
 ## 11. Release gate: before `RELAY_PROVIDERS=live` serves anyone
 
 The provider clients have been tested only against hand-written stand-ins of the providers' documented streaming

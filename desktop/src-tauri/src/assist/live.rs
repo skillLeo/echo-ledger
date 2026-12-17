@@ -179,8 +179,6 @@ fn checked(id: &str) -> AppResult<&str> {
     if valid_id(id) { Ok(id) } else { Err(AppError::msg("That Live Assist item can't be found.")) }
 }
 
-/// The language a `translate` asks for (pure): the prep's language help; when it is off, Urdu if the app's language
-/// (the recording's, else Settings' transcription language) is Urdu, otherwise Roman Urdu.
 /// The relay message for a button on the card (pure): `help_now`, `regenerate`, `shorter`, `formal`, `detailed` and
 /// `humanize` (only to a relay that takes them, `controls`), `translate` (the latest suggestion, explained in Urdu,
 /// whatever the prep's or the app's language) or `cancel` (every shown one).

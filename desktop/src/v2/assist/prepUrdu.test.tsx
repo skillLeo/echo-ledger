@@ -19,7 +19,7 @@ import ur from "../../i18n/ur.json";
 import { CONSENT_LINE, NOT_HERE, type AssistMessage, type Prep } from "./adapter";
 import { AssistCard, INTERVIEW_NOTE, interviewNote } from "./AssistCard";
 import AssistApp from "./AssistApp";
-import { EMPTY_CARD, cardReducer, errorWords, modeNote, offerQuestion, type CardState } from "./card";
+import { EMPTY_CARD, cardReducer, errorWords, modeNote, offerQuestion, waitWords, type CardState } from "./card";
 import { FIXTURE_SESSION } from "./fixture";
 import { MEETING_TYPES, PrepScreen, TEMPLATES, meetingTypes, newDraft, templates, withType } from "./PrepScreen";
 import { LiveAssistClassic } from "../live/LiveAssistSection";
@@ -362,7 +362,7 @@ describe("the Live Assist card in Urdu", () => {
     for (const name of ["ابھی مدد کریں", "دوبارہ لکھیں", "مختصر", "تفصیلی", "پیشہ ورانہ", "قدرتی انداز", "اردو میں سمجھائیں"]) fireEvent.click(within(card).getByRole("button", { name }));
     expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "detailed", "formal", "humanize", "translate"]);
     const thinking = within(card).getByRole("radiogroup", { name: "سوچ" });
-    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual([`کم تقریباً ${iso("0.8")} سیکنڈ`, `درمیانہ تقریباً ${iso("1.5")} سیکنڈ`, `مزید تقریباً ${iso("3")} سیکنڈ`]);
+    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual([`کم تقریباً ${iso("0.8")} سیکنڈ`, `درمیانہ تقریباً ${iso("1.5")} سیکنڈ`, `مزید تقریباً ${iso("\u206610+" + PDI)} سیکنڈ`]);
     expect(within(screen.getByRole("list", { name: "کیپشنز" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "وہ Tell me about a time you handled a difficult client.", "میں Sure, it was with a textile exporter in Faisalabad.",
     ]);
@@ -488,5 +488,17 @@ describe("the card's window follows the main window's language", () => {
     expect(screen.getByRole("button", { name: "Help me now" })).toBeInTheDocument();
     expect(language()).toBe("en");
     expect(document.body.textContent).not.toMatch(URDU);
+  });
+});
+
+describe("the thinking waits in Urdu", () => {
+  it("keeps 10+ in a left-to-right isolate, in the language's digits, inside the Urdu line", async () => {
+    await urdu();
+    const LRI = "\u2066";
+    const long = waitWords(12_000);
+    expect(long).toBe(`تقریباً ${FSI}${LRI}${new Intl.NumberFormat("ur-PK").format(10)}+${PDI}${PDI} سیکنڈ`);
+    expect(waitWords(800)).toBe(`تقریباً ${FSI}${new Intl.NumberFormat("ur-PK", { maximumFractionDigits: 1 }).format(0.8)}${PDI} سیکنڈ`);
+    // English, the same moment: no isolate.
+    expect(waitWords(12_000, "en")).toBe("~10+ s");
   });
 });

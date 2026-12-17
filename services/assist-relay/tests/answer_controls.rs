@@ -270,3 +270,21 @@ async fn detailed_and_humanize_are_billed_as_regenerate_until_the_server_takes_t
         assert_eq!(kind, Some(billed));
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_fallback_runs_at_the_thinking_level_its_answer_started_with() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-fallback-level"));
+    assert_eq!(s.next().await["type"], "ready");
+    // Haiku never answers; meanwhile the card switches to More.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Stall);
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
+    let seen = s.until("suggestion_end").await;
+    assert_eq!(seen.last().unwrap()["model"], "openai/gpt-oss-120b", "the fallback answered");
+    let groq = h.mock(ProviderKind::Groq);
+    let options = groq.options();
+    let last = options.last().unwrap();
+    assert_eq!(last["reasoning_effort"].as_str(), Some("low"), "Less, as the answer started: {last:?}");
+    assert_eq!(groq.outputs().last().copied(), Some(400), "Balanced's 400, within what was held back for it");
+}

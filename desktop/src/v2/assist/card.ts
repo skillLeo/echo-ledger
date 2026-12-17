@@ -11,7 +11,7 @@
 // every error code gets the app's own plain sentence (errorWords); a `session_active` refusal offers to end the running
 // session and start this one; the core's `offer` asks whether to start Live Assist for the call.
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
-import { wordsIn, type Lang } from "../../i18n";
+import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
 import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
 
 export type Suggestion = {
@@ -83,12 +83,20 @@ export function thinkingWords(level: Thinking, lang?: Lang): string {
   }
 }
 
-/** The expected time to the first words, as the card shows it: "~0.8 s" (tenths) under 10 s, "~10+ s" from there. */
+/**
+ * The expected time to the first words, as the card shows it: "~0.8 s" (tenths) under 10 s, "~10+ s" from there, in
+ * the language's digits. In a right-to-left line "10+" is in a left-to-right isolate, so the plus stays after the 10.
+ */
 export function waitWords(ms: number, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  const seconds = ms < 10_000 ? String(Math.round(ms / 100) / 10) : "10+";
+  const rtl = isRtl(lang ?? language());
+  const digits = new Intl.NumberFormat(lang === "en" ? "en-US" : numberLocale(), { maximumFractionDigits: 1 });
+  const seconds = ms < 10_000 ? digits.format(Math.round(ms / 100) / 10) : rtl ? `${LRI}${digits.format(10)}+${PDI}` : `${digits.format(10)}+`;
   return t("~:seconds s", { seconds });
 }
+
+/** U+2066 LEFT-TO-RIGHT ISOLATE (closed by PDI). */
+const LRI = "\u2066";
 
 /** A mode's name, in the window's language. */
 export function modeLabel(mode: LiveMode, lang?: Lang): string {

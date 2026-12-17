@@ -94,6 +94,7 @@ it('rewrites the suggestion it is asked for by id, and the latest when it is not
     $second = assistLive($api, $id, [...ASSIST_NOTICE, 'turn_id' => 'o-2', 'text' => 'And the start date?'])[0]['data']['suggestion_id'];
 
     $byId = assistLive($api, $id, ['type' => 'formal', 'suggestion_id' => $first]);
+    $this->travel(2)->seconds(); // rewrites are at least 1.5 s apart
     $latest = assistLive($api, $id, ['type' => 'shorter']);
 
     expect($byId[0]['data'])->toMatchArray(['turn_id' => 'o-1', 'replaces' => $first]);
@@ -150,6 +151,7 @@ it('tells the person who asked that no budget is free right now, and that sugges
 
     $blocker->delete();
     assistSpend($id, 15);
+    $this->travel(2)->seconds(); // rewrites are at least 1.5 s apart
     $off = assistLive($api, $id, ['type' => 'regenerate']);
     expect(assistNames($off))->toBe(['mode_changed', 'error', 'end'])->and($off[1]['data'])->toMatchArray(['code' => 'budget_exhausted', 'retry' => false]);
 });

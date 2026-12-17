@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 use App\Models\AssistSuggestion;
+use App\Models\AssistUsage;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\Http\FirstWordsBook;
 use App\Services\Assist\PromptPack;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Facades\Cache;
 use Tests\Feature\Security\Support\ApiClient;
 
 require_once __DIR__.'/Support/assist_helpers.php';
@@ -128,4 +130,56 @@ it('tells each level\'s live median of the first words once 5 answers were timed
         ->and($told['first_words_ms']['medium'])->toBe(1000)
         ->and($told['first_words_ms']['more'])->toBe(3000, 'not timed yet: the estimate')
         ->and($told['first_words_ms']['measured'])->toBeFalse();
+});
+
+it('gives Medium and More more output room and time to the first word, and holds the budget for it', function () {
+    config(['assist.models.claude-haiku-5-5.price.output' => 50.0]); // whole cents apart
+    $held = [];
+    $hold = function () use (&$held) {
+        $held[] = (float) AssistUsage::query()->where('outcome', 'pending')->latest('id')->value('cost_usd');
+    };
+    $models = fakeAssistModels()->on('claude-haiku-5-5', [['do' => $hold], 'One month.', ['usage' => [300, 0, 0, 5]]])
+        ->on('claude-haiku-5-5', [['do' => $hold], 'In March.', ['usage' => [300, 0, 0, 5]]]);
+    [$api, $id] = httpSession($this);
+    assistLive($api, $id, CONTROLS_QUESTION);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
+    assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
+
+    expect([$models->requests[0]->maxOutputTokens, $models->requests[0]->firstTokenSeconds])->toBe([400, 2.5])
+        ->and([$models->requests[1]->maxOutputTokens, $models->requests[1]->firstTokenSeconds])->toBe([400 + 4096, 2.5 + 12.0])
+        ->and($held[1])->toBeGreaterThan($held[0], 'the budget held back covers the extra output');
+});
+
+it('times each answer at the level it was asked at, and counts a first word that never came at its timeout', function () {
+    config(['assist.thinking.min_samples' => 1]);
+    [$api, $id] = httpSession($this);
+    $models = fakeAssistModels();
+    // Asked at More; the card switches to Less while it is written.
+    $models->on('claude-haiku-5-5', [['do' => fn () => assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'less']])], 'One month.', ['usage' => [300, 0, 0, 5]]]);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
+    assistLive($api, $id, CONTROLS_QUESTION);
+    $book = app(FirstWordsBook::class);
+    expect($book->median('claude-haiku-5-5', 'more'))->not->toBeNull()
+        ->and($book->median('claude-haiku-5-5', 'less'))->toBeNull();
+
+    // Haiku times out at Less: counted at its 2.5 s; the fallback answers.
+    $models->on('claude-haiku-5-5', [['fail' => 'timeout']])->on('openai/gpt-oss-120b', ['Two weeks.', ['usage' => [300, 0, 0, 5]]]);
+    assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
+    expect($book->median('claude-haiku-5-5', 'less'))->toBe(2500);
+});
+
+it('takes one rewrite at a time, at least 1.5 s apart, and answers rate_limited otherwise', function () {
+    $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
+    [$api, $id] = httpSession($this);
+    assistLive($api, $id, CONTROLS_QUESTION);
+
+    expect(assistNames(assistLive($api, $id, ['type' => 'shorter'])))->toContain('suggestion_end');
+    $soon = collect(assistLive($api, $id, ['type' => 'regenerate']))->firstWhere('event', 'error');
+    expect($soon['data'])->toMatchArray(['code' => 'rate_limited', 'retry' => true]);
+
+    $this->travel(2)->seconds();
+    Cache::lock('assist:rewrite:'.assistSessionOf($id)->id.':writing', 60)->get();
+    $busy = collect(assistLive($api, $id, ['type' => 'detailed']))->firstWhere('event', 'error');
+    expect($busy['data'])->toMatchArray(['code' => 'rate_limited', 'retry' => true], 'one is still being written');
+    expect($models->requests)->toHaveCount(2, 'the refused presses never reached a model');
 });

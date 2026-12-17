@@ -15,6 +15,7 @@ use App\Services\Assist\Http\Ai\ModelRequest;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
 use App\Services\Assist\Http\Prompt\Transcript;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -41,6 +42,9 @@ class SuggestionEngine
 
     /** The card's thinking levels (the relay's `Thinking`). */
     public const THINKING = ['less', 'medium', 'more'];
+
+    /** The least time between two rewrites, in seconds (as the relay's). */
+    private const REWRITE_GAP = 1.5;
 
     private const NO_TOKENS = ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0];
 
@@ -100,8 +104,30 @@ class SuggestionEngine
         if ($kind === 'translate' && ($language === null || $language === 'off')) {
             return;
         }
-        $turn = $target->turn_id !== null ? $this->transcripts->of($session)->find($target->turn_id) : null;
-        $this->start($session, Origin::rewrite($kind, $target->turn_id, $turn['text'] ?? '', (string) $target->text, $language), $stream, microtime(true), 0, $target->suggestion_id);
+        // One rewrite at a time, at least REWRITE_GAP after the last (as the relay): sooner, or while one is still being
+        // written, the press is answered rate_limited and nothing is asked of a model.
+        $key = 'assist:rewrite:'.$session->id;
+        $writing = Cache::lock($key.':writing', 120);
+        $last = Cache::get($key.':at');
+        $now = (float) now()->format('U.u');
+        if (! $writing->get()) {
+            $stream->error('rate_limited', 'One change at a time: try again in a moment.', retry: true);
+
+            return;
+        }
+        if (is_float($last) && $now - $last < self::REWRITE_GAP) {
+            $writing->release();
+            $stream->error('rate_limited', 'One change at a time: try again in a moment.', retry: true);
+
+            return;
+        }
+        Cache::put($key.':at', $now, 60);
+        try {
+            $turn = $target->turn_id !== null ? $this->transcripts->of($session)->find($target->turn_id) : null;
+            $this->start($session, Origin::rewrite($kind, $target->turn_id, $turn['text'] ?? '', (string) $target->text, $language), $stream, microtime(true), 0, $target->suggestion_id);
+        } finally {
+            $writing->release();
+        }
     }
 
     /** The card's thinking level for [$session]'s next request: less (default), medium or more. */
@@ -211,8 +237,10 @@ class SuggestionEngine
             $upgrade = isset($config['upgrade']) && $this->enabled((string) $config['upgrade']) && in_array($origin->kind, [Origin::ANSWER, Origin::HELP_NOW], true) && $this->hard($origin->question) ? (string) $config['upgrade'] : null;
             $prompt = $this->builder->build($call, $transcript, $origin, (string) ($config['transcript'] ?? 'full'));
             $max = (int) ($config['max_output_tokens'] ?? 400);
-            // Both models can bill (the primary failing after its request was taken), upper-bound tokens throughout.
-            $worst = fn (string $model): int => Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max);
+            // Both models can bill (the primary failing after its request was taken), upper-bound tokens throughout,
+            // with the thinking level's extra output (ModelRequest::for adds it to the request).
+            $output = $max + ModelRequest::room($this->level($session))['output_tokens'];
+            $worst = fn (string $model): int => Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $output);
             $candidates[] = [
                 'mode' => $candidate, 'primary' => $primary, 'fallback' => $fallback, 'upgrade' => $upgrade, 'max' => $max, 'prompt' => $prompt,
                 'cents' => self::cents($worst($primary) + ($fallback !== null ? $worst($fallback) : 0)),
@@ -245,7 +273,10 @@ class SuggestionEngine
                 $upgrade = $upgrade['reservation'] === null ? null : $upgrade;
             }
 
-            return new Run($id, $origin, $plan['mode'], $plan['primary'], $plan['fallback'], $plan['prompt'], $plan['max'], $reservation, $t0, $replaces, $upgrade);
+            $run = new Run($id, $origin, $plan['mode'], $plan['primary'], $plan['fallback'], $plan['prompt'], $plan['max'], $reservation, $t0, $replaces, $upgrade);
+            $run->thinking = $this->level($session);
+
+            return $run;
         }
 
         return null;
@@ -308,7 +339,7 @@ class SuggestionEngine
     private function attempt(AssistSession $session, Run $run, EventStream $stream): void
     {
         $run->hold = (bool) config("assist.models.{$run->model}.hold_until_complete", false);
-        foreach ($this->models->stream(ModelRequest::for($run->model, $run->prompt, $run->max, $this->level($session))) as $event) {
+        foreach ($this->models->stream(ModelRequest::for($run->model, $run->prompt, $run->max, $run->thinking)) as $event) {
             if ($stream->aborted()) {
                 $this->gone($session, $run);
 
@@ -379,7 +410,7 @@ class SuggestionEngine
         // The live median of each level's wait (as the relay keeps it): request to the first words on the card, for an
         // answer its own model wrote.
         if (! $run->fallbackUsed && $run->firstSentAt !== null) {
-            $this->firstWords->record($run->model, $this->level($session), (int) round(($run->firstSentAt - $run->requestedAt) * 1000));
+            $this->firstWords->record($run->model, $run->thinking, (int) round(($run->firstSentAt - $run->requestedAt) * 1000));
         }
         $this->settle($session, $run, 'done');
         $this->remember($session, $run, $run->replaces, $run->origin->kind);
@@ -413,6 +444,10 @@ class SuggestionEngine
     /** A model failed: the fallback answers when there is one, otherwise the suggestion ends with an error. */
     private function failover(AssistSession $session, Run $run, EventStream $stream, ModelFailure $e): ?Run
     {
+        // A first word that never came counts in its level's median at its timeout, as on the relay.
+        if ($e->reason === ModelFailure::TIMEOUT && ! $run->fallbackUsed && $run->firstTokenAt === null) {
+            $this->firstWords->record($run->model, $run->thinking, ModelRequest::firstTokenMs($run->model, $run->thinking));
+        }
         $out = $stream->expired() || $stream->aborted();
         if ($run->fallback !== null && ! $out) {
             if (! $run->gate->isOpen()) {
@@ -501,8 +536,9 @@ class SuggestionEngine
         }
         $shell = new Run($upgrade['id'], $run->origin, $run->mode, $upgrade['model'], null, $upgrade['prompt'], $upgrade['max'], $reservation, $run->t0, $run->id);
         $shell->hold = true;
+        $shell->thinking = $run->thinking;
         try {
-            foreach ($this->models->stream(ModelRequest::for($shell->model, $shell->prompt, $shell->max, $this->level($session))) as $event) {
+            foreach ($this->models->stream(ModelRequest::for($shell->model, $shell->prompt, $shell->max, $shell->thinking)) as $event) {
                 if ($stream->aborted() || $stream->expired()) {
                     $this->settle($session, $shell, 'cancelled');
 

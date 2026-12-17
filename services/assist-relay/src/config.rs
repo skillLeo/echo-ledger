@@ -448,7 +448,6 @@ impl RelayConfig {
         self.models.get(id)
     }
 
-    /// These settings with the server's models and mode map in place, checked like the file.
     /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,
     /// `humanize`) a server that hasn't said it takes them would refuse, so it is still billed whatever the deploy order.
     pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
@@ -457,6 +456,7 @@ impl RelayConfig {
         if new && !taken { SuggestionKind::Regenerate } else { kind }
     }
 
+    /// These settings with the server's models and mode map in place, checked like the file.
     pub fn with_catalog(&self, catalog: Catalog) -> Result<RelayConfig, ConfigError> {
         let mut next = self.clone();
         if let Some(models) = catalog.models {

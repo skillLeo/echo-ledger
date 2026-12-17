@@ -66,6 +66,13 @@ const HISTORY: usize = 20;
 /// The card's rewrites (Regenerate, Shorter, Detailed…) one at a time and at least this far apart: pressed again sooner,
 /// or while one is still being written, the press is answered `rate_limited` with `retry`.
 const REWRITE_GAP: Duration = Duration::from_millis(1500);
+
+/// What one attempt may write: its output tokens (with its level's room) and the thinking level its answer started at.
+#[derive(Clone, Copy)]
+struct Ask {
+    max_output_tokens: u32,
+    thinking: Thinking,
+}
 /// The question and task lines, for estimates before the request is built.
 const QUESTION_TOKENS: u32 = 80;
 
@@ -1061,7 +1068,7 @@ impl Engine {
                     && self.is_hard(origin.question())
             });
             let fallback = plan.fallback.clone().filter(|model| self.model_allowed(model));
-            let output = self.output_room(plan.max_output_tokens);
+            let output = self.output_room(plan.max_output_tokens, self.thinking);
             let base = self.worst_case(&plan.primary, fallback.as_deref(), &context, output);
             let with_upgrade = base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, output)));
             let free = self.remaining();
@@ -1124,11 +1131,11 @@ impl Engine {
     ) {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
-        let max_output_tokens = self.output_room(config.modes.get(mode).max_output_tokens);
+        let max_output_tokens = self.output_room(config.modes.get(mode).max_output_tokens, self.thinking);
         // Held back from the budget until the suggestion is charged (charge() releases it).
         let worst = self.worst_case(&model, fallback.as_deref(), &context, max_output_tokens);
         self.reserved.insert(id.clone(), worst);
-        let task = self.spawn_attempt(&id, 1, &model, &context, max_output_tokens, &origin);
+        let task = self.spawn_attempt(&id, 1, &model, &context, Ask { max_output_tokens, thinking: self.thinking }, &origin);
         let active = Active {
             id: id.clone(),
             visibility,
@@ -1158,24 +1165,17 @@ impl Engine {
     }
 
     /// Streams one attempt in its own task. Aborting the task drops the provider stream, which cancels the request.
-    fn spawn_attempt(
-        &self,
-        id: &str,
-        attempt: u32,
-        model: &str,
-        context: &Arc<Context>,
-        max_output_tokens: u32,
-        origin: &Origin,
-    ) -> JoinHandle<()> {
+    fn spawn_attempt(&self, id: &str, attempt: u32, model: &str, context: &Arc<Context>, ask: Ask, origin: &Origin) -> JoinHandle<()> {
+        let Ask { max_output_tokens, thinking } = ask;
         let config = self.config();
         let spec = config.model(model);
         let provider = self.deps.providers.get(spec.map_or(ProviderKind::Anthropic, |s| s.provider));
-        let first_token_timeout = self.first_token_timeout(model, self.thinking);
+        let first_token_timeout = self.first_token_timeout(model, thinking);
         let request = CompletionRequest {
             model: model.to_owned(),
             context: context.clone(),
             max_output_tokens,
-            options: spec.map(|s| s.options_for(self.thinking)).unwrap_or_default(),
+            options: spec.map(|s| s.options_for(thinking)).unwrap_or_default(),
             purpose: origin.purpose(),
             question: origin.question().to_owned(),
         };
@@ -1303,8 +1303,9 @@ impl Engine {
                 }
             };
             let attempt = active.attempt + 1;
-            let max_output_tokens = self.output_room(config.modes.get(active.mode).max_output_tokens);
-            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, max_output_tokens, &active.origin);
+            // The fallback answers at the level its answer started with, within what was held back for it.
+            let max_output_tokens = self.output_room(config.modes.get(active.mode).max_output_tokens, active.thinking);
+            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, Ask { max_output_tokens, thinking: active.thinking }, &active.origin);
             let provider = config.model(&fallback).map_or(active.provider, |spec| spec.provider);
             if let Some(active) = self.active.get_mut(id) {
                 active.task.abort();
@@ -1410,9 +1411,9 @@ impl Engine {
         }
     }
 
-    /// A mode's output tokens with the thinking level's extra room.
-    fn output_room(&self, max_output_tokens: u32) -> u32 {
-        max_output_tokens.saturating_add(self.config().thinking.room(self.thinking).output_tokens)
+    /// A mode's output tokens with a thinking level's extra room.
+    fn output_room(&self, max_output_tokens: u32, level: Thinking) -> u32 {
+        max_output_tokens.saturating_add(self.config().thinking.room(level).output_tokens)
     }
 
     /// How long `model` may take to its first token at the thinking level in use.

@@ -151,9 +151,9 @@ describe("the card", () => {
     expect(screen.getByRole("button", { name: "Hints: Humanize answers. Change to Keywords" })).toHaveTextContent("Humanize answers");
     // The relay's estimates, before it has measured.
     const thinking = screen.getByRole("radiogroup", { name: "Thinking" });
-    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Less ~0.8 s", "Medium ~1.5 s", "More ~3 s"]);
+    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Less ~0.8 s", "Medium ~1.5 s", "More ~10+ s"]);
     expect(within(thinking).getByRole("radio", { name: "Less ~0.8 s" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(thinking).getByRole("radio", { name: "More ~3 s" }));
+    fireEvent.click(within(thinking).getByRole("radio", { name: "More ~10+ s" }));
     expect(a.onThinking).toHaveBeenCalledWith("more");
     // The relay's measured medians, and the level it answers at.
     const waits = { less: 420, medium: 1260, more: 12_400, measured: true };
