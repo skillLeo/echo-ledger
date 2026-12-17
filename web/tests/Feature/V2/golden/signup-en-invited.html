@@ -47,7 +47,7 @@
         </style>
 
         <link
-            href="https://echoledger.test/fonts/filament/filament/inter/index.css?v=5.10.3.0"
+            href="https://echoledger.test/fonts/filament/filament/inter/index.css?v=5.12.6.0"
             rel="stylesheet"
             data-navigate-track
         />
@@ -59,7 +59,7 @@
     </style>
 
         <link
-            href="https://echoledger.test/css/filament/filament/app.css?v=5.10.3.0"
+            href="https://echoledger.test/css/filament/filament/app.css?v=5.12.6.0"
             rel="stylesheet"
             data-navigate-track
         />
@@ -73,10 +73,10 @@
         <style>
             :root {
                 --font-family: 'Inter';
-                --mono-font-family: 'ui-monospace';
-                --serif-font-family: 'ui-serif';
+                --font-family-mono: 'ui-monospace';
+                --font-family-serif: 'ui-serif';
                 --sidebar-width: 240px;
-                --collapsed-sidebar-width: 64px;
+                --sidebar-collapsed-width: 64px;
                 --default-theme-mode: system;
             }
 
@@ -774,11 +774,7 @@
         <!--[if ENDBLOCK]><![endif]-->
         <div x-data="filamentSchema({ livewireId: 'WIREID', schemaKey: 'content' })" x-on:form-validation-error.window="handleFormValidationError" x-on:reset-schema-component-state.window="handleClientSideStateReset" class="fi-grid  fi-sc  fi-sc-has-gap" style="--cols-default: repeat(1, minmax(0, 1fr));">
                                                 
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -824,7 +820,10 @@
 
     </div>
 
-        <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;notificationsSent&quot;,&quot;notificationSent&quot;,&quot;notificationClosed&quot;]}" wire:id="WIREID" wire:name="Filament\Livewire\Notifications" x-data="notificationsComponent()">
+        <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;notificationsSent&quot;,&quot;notificationSent&quot;,&quot;notificationClosed&quot;,&quot;notificationsClosed&quot;]}" wire:id="WIREID" wire:name="Filament\Livewire\Notifications"
+    x-data="notificationsComponent()"
+    data-filament-notifications="pending"
+>
     <div
         class="fi-no fi-align-right fi-vertical-align-start"
         role="status"
@@ -841,7 +840,7 @@
 
             
             <script
-                src="https://echoledger.test/js/filament/actions/actions.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/actions/actions.js?v=5.12.6.0"
                 
                 
                 
@@ -852,7 +851,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/notifications/notifications.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/notifications/notifications.js?v=5.12.6.0"
                 
                 
                 
@@ -863,7 +862,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/schemas/schemas.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/schemas/schemas.js?v=5.12.6.0"
                 
                 
                 
@@ -874,7 +873,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/support/support.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/support/support.js?v=5.12.6.0"
                 
                 
                 
@@ -885,7 +884,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/tables/tables.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/tables/tables.js?v=5.12.6.0"
                 
                 
                 
@@ -896,7 +895,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/filament/echo.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/filament/echo.js?v=5.12.6.0"
                 
                 
                 
@@ -907,7 +906,7 @@
         
                 
             <script
-                src="https://echoledger.test/js/filament/filament/app.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/filament/app.js?v=5.12.6.0"
                 
                 
                 

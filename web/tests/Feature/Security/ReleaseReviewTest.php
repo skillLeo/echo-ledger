@@ -38,6 +38,7 @@ use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignInGuard;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\MailSettings;
 use App\Services\PairingService;
@@ -390,6 +391,8 @@ it('M6 still links Google to a confirmed account', function () {
     $user = Fx::user();
     fakeGoogle('own-google-sub', 'own@gmail.test', 'Own');
     $this->actingAs($user, 'web');
+    // Since QA-H03 after "Confirm it's you" (Accounts/WebAccountProofTest).
+    WebProof::remember();
 
     $this->get('/auth/google/redirect?intent=link')->assertRedirect();
     $this->get('/auth/google/callback?code=a&state=b')->assertRedirect();
@@ -728,7 +731,9 @@ it('M3 leaves the address as it is until the link sent to the new one is opened,
     expect($user->fresh()->email)->toBe('ana@corp.test')
         ->and($user->fresh()->hasVerifiedEmail())->toBeTrue()
         ->and($url)->toStartWith('https://echoledger.test/app/');
-    Notification::assertSentTo($user, NoticeOfEmailChangeRequest::class, fn (NoticeOfEmailChangeRequest $mail): bool => $mail->newEmail === 'ceo@corp.test');
+    // Since Filament 5.12 the notice goes to the old address on demand, not through the account.
+    Notification::assertSentOnDemand(NoticeOfEmailChangeRequest::class, fn (NoticeOfEmailChangeRequest $mail, array $channels, object $notifiable): bool => $mail->newEmail === 'ceo@corp.test'
+        && $notifiable->routes['mail'] === 'ana@corp.test');
 });
 
 it('M3 changes the address when its link is opened, confirmed, and keeps the devices signed in', function () {

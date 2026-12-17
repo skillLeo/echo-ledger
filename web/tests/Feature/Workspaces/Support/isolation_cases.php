@@ -83,6 +83,7 @@ const ISO_WEB_BYPASS = [
     'app-links' => 'Android App Links statement: the app package and signing keys, no workspace data',
     'site.home' => 'public landing page: no workspace data',
     'health.php' => 'the web PHP\'s own health check for the deploy (W-INC-1124): ok or not, server-wide, no workspace data',
+    'healthz' => 'the outside uptime monitor\'s check (QA-H10): a word per server-wide check, no account or workspace data',
     'site.pricing' => 'public pricing page (v2.0, for everyone since v2.1): the plans on offer, server-wide, no workspace data',
     'site.refund' => 'public refund policy (since v2.1): the company\'s words, no workspace data',
     'site.refund-policy' => 'the refund policy\'s other address (since v2.1): a redirect, no data',

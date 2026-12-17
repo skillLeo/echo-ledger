@@ -1,12 +1,15 @@
 <?php
 
 use App\Exceptions\ApiExceptionRenderer;
+use App\Http\Controllers\HealthzController;
 use App\Http\Middleware\SecurityHeaders;
+use App\Services\Health\ErrorAlerts;
 use App\Support\SitePricing;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
 use League\OAuth2\Server\Exception\OAuthServerException;
@@ -17,6 +20,10 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // Since QA-H10: /healthz for an outside uptime monitor, outside the web middleware (no session, no cookie).
+        then: function (): void {
+            Route::get('/healthz', HealthzController::class)->middleware('throttle:healthz')->name('healthz');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
@@ -41,6 +48,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // An expired or wrong token of the connector is an everyday answer (401), not a server error: Passport's guard
         // would otherwise write each one to the log.
         $exceptions->dontReport(OAuthServerException::class);
+        // Since QA-H10: an error the app reports is also told off the server when ERROR_ALERT_* is set (rate-limited,
+        // without anyone's data); the log keeps it as before.
+        $exceptions->report(function (Throwable $e): void {
+            ErrorAlerts::exception($e);
+        });
         // Never put secrets or audio into logs/flash data.
         $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'pairing_code', 'token']);
     })->create();

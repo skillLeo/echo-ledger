@@ -114,7 +114,8 @@ class Recording extends Model
         if (! in_array($this->upload_status->value, self::UNFINISHED_UPLOAD, true)) {
             return;
         }
-        CaptureSession::withTrashed()->withoutGlobalScopes()->whereKey($this->capture_session_id)->whereNull('deleted_at')
+        // withoutGlobalScopes() drops the workspace scope and SoftDeletes' own, so whereNull('deleted_at') keeps a session in Trash as it is.
+        CaptureSession::query()->withoutGlobalScopes()->whereKey($this->capture_session_id)->whereNull('deleted_at')
             ->whereIn('status', self::UNFINISHED_SESSION)
             ->update(['status' => SessionStatus::Failed->value, 'updated_at' => now()]);
     }

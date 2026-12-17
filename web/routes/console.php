@@ -46,6 +46,12 @@ Schedule::command('stt:refusal-alert')->everyFifteenMinutes()->withoutOverlappin
 // W-INC-1125: the web PHP too (--web, /health/php), the fix command in the email, and "fixed" when it passes again.
 Schedule::command('echoledger:health --report --web')->everyFiveMinutes()->withoutOverlapping(5);
 
+// Since QA-H10: the scheduler's heartbeat for /healthz, and the outside dead-man's switch when HEALTHCHECK_PING_URL is set.
+Schedule::command('echoledger:heartbeat')->everyMinute();
+
+// Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").
+Schedule::command('echoledger:backup')->dailyAt('02:00')->timezone('Asia/Karachi')->withoutOverlapping(720)->runInBackground();
+
 // Recordings left in "assembling" by a request or worker that died (docs/API.md "complete").
 Schedule::command('recordings:recover')->everyFiveMinutes()->withoutOverlapping(10);
 

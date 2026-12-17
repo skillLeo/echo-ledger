@@ -148,7 +148,8 @@ it('lists as many rows in each console place as its count says, and the Audio on
                 expect(array_filter($rows, fn (string $row): bool => ! str_contains($row, 'Audio only')))->toBe([], "{$name}: every Audio only row says so");
             }
             if ($place === 'needs_you') {
-                $failed = array_filter($rows, fn (string $row): bool => str_contains($row, 'Failed · Retry'));
+                // "Failed · Retry", or "Failed" alone when no recording is left to retry (an upload abandoned and removed).
+                $failed = array_filter($rows, fn (string $row): bool => str_contains($row, 'Failed'));
                 expect(count($failed))->toBe(app(LibraryFacets::class)->needsYou((int) $owner->current_workspace_id, $owner->id)['failed'], "{$name}: the failed are in Needs you");
             }
             if ($place === 'all') {
