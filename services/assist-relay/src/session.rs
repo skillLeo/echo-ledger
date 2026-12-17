@@ -1627,6 +1627,17 @@ impl Engine {
 
     /// Telemetry for the log, and the usage record for the server.
     fn record(&self, active: &Active, outcome: Outcome, latency: Latency, usage: UsageReport, error: Option<&'static str>) {
+        // An answer shown whole with its language line in the wrong letters: counted, never its words.
+        if outcome == Outcome::Done
+            && let Some(line) = crate::text::language_line_problem(&active.text)
+        {
+            self.deps.telemetry.event(&SessionEvent::LanguageScript {
+                session: self.session_id.clone(),
+                suggestion: active.id.clone(),
+                model: active.model.clone(),
+                line,
+            });
+        }
         let trigger = if active.visibility == Visibility::Upgrade { Trigger::Upgrade } else { active.origin.trigger() };
         let kind = if active.visibility == Visibility::Upgrade { SuggestionKind::Upgrade } else { active.origin.kind() };
         self.deps.reports.report(Report::Usage(UsageRecord {
