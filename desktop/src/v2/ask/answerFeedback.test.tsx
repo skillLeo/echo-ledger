@@ -111,6 +111,61 @@ describe("on Ask's answer", () => {
     expect(Array.from(String(callsOf("ai_feedback")[0].answerExcerpt))).toHaveLength(EXCERPT_MAX);
   });
 
+  it("the newest thumb wins: a choice made while one is sending stands, whatever the older one answers", async () => {
+    const answers: { ok: (v: unknown) => void; no: (e: unknown) => void }[] = [];
+    respondWith("ai_feedback", () => new Promise((ok, no) => answers.push({ ok, no })));
+    render(<AnswerFeedback surface="ask" answer={ANSWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+    fireEvent.click(screen.getByRole("button", { name: "Not helpful" }));
+    expect(callsOf("ai_feedback").map((c) => c.rating)).toEqual(["up", "down"]);
+    expect(screen.getByRole("button", { name: "Not helpful" })).toHaveAttribute("aria-pressed", "true");
+    await act(async () => answers[1].ok({ id: "b" }));
+    await act(async () => answers[0].no(new Error("Network error")));
+    expect(screen.getByRole("button", { name: "Not helpful" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("alert"), "the older one's failure is not this choice's").toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Thanks for telling us.");
+  });
+
+  it("each error shows with its own action: a thumb's beside the thumbs, a report's in the report; starting a report clears the thumb's", async () => {
+    fail("ai_feedback", "Network error: offline");
+    render(<AnswerFeedback surface="ask" answer={ANSWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Not helpful" }));
+    await act(flushAsync);
+    expect(within(screen.getByRole("group", { name: "How was this answer?" })).getByRole("alert")).toHaveTextContent("Couldn't send. Try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Report this answer" }));
+    expect(screen.queryByRole("alert"), "a new report starts clean").toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Wrong" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }));
+    await act(flushAsync);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(within(screen.getByRole("group", { name: "How was this answer?" })).queryByRole("alert")).toBeNull();
+  });
+
+  it("on the card too: a thumb's error goes once a report starts, and a report's shows once, in the report", async () => {
+    fail("ai_feedback", "Network error: offline");
+    render(<AnswerFeedback compact surface="live_assist" answer={ANSWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+    await act(flushAsync);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Report this answer" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Wrong" }));
+    await act(flushAsync);
+    expect(within(screen.getByRole("group", { name: "Report this answer" })).getByRole("alert")).toHaveTextContent("Couldn't send. Try again.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("two answers' reports on one page keep their own reasons (each list has its own name)", () => {
+    render(<><AnswerFeedback surface="ask" answer="One" /><AnswerFeedback surface="ask" answer="Two" /></>);
+    for (const b of screen.getAllByRole("button", { name: "Report this answer" })) fireEvent.click(b);
+    const groups = screen.getAllByRole("group", { name: "What's wrong with this answer?" });
+    const names = groups.map((g) => within(g).getAllByRole("radio")[0].getAttribute("name"));
+    expect(new Set(names).size).toBe(2);
+    fireEvent.click(within(groups[0]).getByRole("radio", { name: "Wrong" }));
+    fireEvent.click(within(groups[1]).getByRole("radio", { name: "Other" }));
+    expect(within(groups[0]).getByRole("radio", { name: "Wrong" })).toBeChecked();
+  });
+
   it("speaks Urdu in an Urdu window", async () => {
     await act(() => setLanguage("ur", { root: false }));
     render(<AnswerFeedback surface="ask" answer={ANSWER} />);
@@ -136,7 +191,10 @@ describe("on the Live Assist card", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Not helpful" }));
     await act(flushAsync);
     expect(callsOf("ai_feedback")).toEqual([{ surface: "live_assist", rating: "down", reason: null, note: null, answerExcerpt: SUGGESTION.trim() }]);
-    fireEvent.click(within(card).getByRole("button", { name: "Report" }));
+    const short = within(card).getByRole("button", { name: "Report this answer" });
+    expect(short).toHaveTextContent(/^Report$/);
+    expect(short).toHaveAttribute("title", "Report this answer");
+    fireEvent.click(short);
     const report = within(card).getByRole("group", { name: "Report this answer" });
     expect(within(report).queryByRole("textbox")).toBeNull();
     expect(within(report).getAllByRole("button").map((b) => b.textContent)).toEqual(["Wrong", "Harmful", "Offensive", "Other", "Cancel"]);
@@ -155,10 +213,17 @@ describe("on the Live Assist card", () => {
     expect(callsOf("ai_feedback")[0]).toMatchObject({ surface: "practice", rating: "up" });
   });
 
+  it("sits outside the answer's live region, so screen readers don't read it out with each answer", () => {
+    render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={actions()} />);
+    const thumbs = screen.getByRole("button", { name: "Helpful" });
+    expect(thumbs.closest("[aria-live]")).toBeNull();
+    expect(screen.getByText(/Talk about the Qureshi Textiles/).closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+  });
+
   it("nothing to rate while a suggestion is still being written", () => {
     const writing = play(FIXTURE_SESSION.filter((m) => !(m.type === "suggestion_end" && m.suggestion_id === "s2")));
     render(<AssistCard state={writing} hint="outline" muted={false} actions={actions()} />);
     expect(screen.queryByRole("button", { name: "Helpful" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report this answer" })).toBeNull();
   });
 });

@@ -144,6 +144,10 @@ describe("parity with today's project page", () => {
     ["button: Payment terms · 0:31", { tab: "Ask", role: "button", name: /^Payment terms/, state: "answered" }],
     ["button: Copy answer", { tab: "Ask", role: "button", name: "Copy answer", state: "answered" }],
     ["button: Clear the answer", { tab: "Ask", role: "button", name: "Clear the answer", state: "answered" }],
+    // PR-H08: what a person says about the answer, on both pages.
+    ["button: Helpful", { tab: "Ask", role: "button", name: "Helpful", state: "answered" }],
+    ["button: Not helpful", { tab: "Ask", role: "button", name: "Not helpful", state: "answered" }],
+    ["button: Report this answer", { tab: "Ask", role: "button", name: "Report this answer", state: "answered" }],
     ["switch: AI notes", { tab: M, role: "switch", name: "AI notes" }],
     ["button: Edit", { tab: M, role: "button", name: "Edit" }],
     ["button: Make again", { tab: M, role: "button", name: "Write again" }],

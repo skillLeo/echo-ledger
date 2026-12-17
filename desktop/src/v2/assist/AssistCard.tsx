@@ -250,7 +250,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
       {sessionActive}
 
-      <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined} aria-live="polite" aria-busy={s?.status === "streaming"}>
+      <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined}>
+      {/* What is said is read out as it comes; the feedback row after it is not part of that. */}
+      <div className="el-assist__said" aria-live="polite" aria-busy={s?.status === "streaming"}>
         {question && <p className="el-assist__question el-caption" dir="auto" title={question}>{question}</p>}
         {captionsOnly ? null : parsed && parsed.first ? (
           <>
@@ -267,11 +269,6 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
                 <span className="el-caption" {...(rtlWindow ? { lang, dir: "rtl" as const } : { dir: "ltr" as const })}>{languageName(parsed.language.label)}</span> {parsed.language.text}
               </p>
             )}
-            {/* Once written: Helpful, Not helpful, Report (a tap on its reason). At the answer's end, so it scrolls with it
-                and the card's least size stays as measured. */}
-            {s?.status === "done" && (
-              <AnswerFeedback key={s.id} compact surface={state.practice ? "practice" : "live_assist"} answer={s.text} />
-            )}
           </>
         ) : s?.status === "streaming" ? (
           <p className="el-caption">{t("Writing a suggestion")}</p>
@@ -281,6 +278,12 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
           <p className="el-caption">{t("Suggestions appear here when they ask you something.")}</p>
         ) : null}
         {error}
+      </div>
+      {/* Once written: Helpful, Not helpful, Report (a tap on its reason). At the answer's end, so it scrolls with it
+          and the card's least size stays as measured; outside the live region, so it is never read out with the answer. */}
+      {!captionsOnly && parsed?.first && s?.status === "done" && (
+        <AnswerFeedback key={s.id} compact surface={state.practice ? "practice" : "live_assist"} answer={s.text} />
+      )}
       </div>
 
       {!captionsOnly && (

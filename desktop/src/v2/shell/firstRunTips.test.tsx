@@ -95,9 +95,9 @@ describe("first-run tips (UX-19)", () => {
     await open({ coach: true });
     const shown = tip()!;
     expect(shown).toHaveAttribute("data-tip", "coach");
-    expect(shown).toHaveTextContent("Interview or big meeting? Practise with Coach");
+    expect(shown).toHaveTextContent("Interview or big meeting? Practice with Coach");
     const coach = screen.getByRole("button", { name: "Live Assist, interview and meeting coach" });
-    expect(coach).toHaveAccessibleDescription("Interview or big meeting? Practise with Coach");
+    expect(coach).toHaveAccessibleDescription("Interview or big meeting? Practice with Coach");
     fireEvent.pointerDown(coach);
     expect(tip()).toBeNull();
     await open({ coach: true });

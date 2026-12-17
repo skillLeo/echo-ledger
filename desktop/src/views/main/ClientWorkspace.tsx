@@ -27,6 +27,7 @@ import { ProjectScreens } from "./ScreenMoments";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
 import { wordsIn, type Lang } from "../../i18n";
+import { AnswerFeedback } from "../../v2/ask/AnswerFeedback";
 
 type Tab = "recordings" | "files" | "notes" | "screens" | "ai_notes";
 const TABS: readonly [Tab, string][] = [["recordings", "Recordings"], ["files", "Files"], ["notes", "Notes"], ["screens", "Screens"], ["ai_notes", "AI notes"]];
@@ -851,6 +852,13 @@ function Ask({ ws, clientId, onOpenRecording }: { ws: Workspace; clientId: strin
           )}
           <button type="button" className="btn ghost compact" style={{ marginTop: 10 }} onClick={() => void navigator.clipboard.writeText(answer.data.answer).catch(() => undefined)}><CopyIcon size={14} />Copy answer</button>
           <button type="button" className="btn ghost compact" style={{ marginTop: 10 }} aria-label="Clear the answer" onClick={() => setAnswer(null)}><CloseIcon size={14} /></button>
+        </div>
+      )}
+      {/* PR-H08: Helpful, Not helpful and Report this answer, as on the new look's Ask (its own parts, outside the
+          answer's live region); a new answer starts afresh. */}
+      {answer && !asking && (
+        <div className="el-root el-embedded ask-feedback">
+          <AnswerFeedback key={answer.data.answer} surface="ask" answer={answer.data.answer} />
         </div>
       )}
     </>
