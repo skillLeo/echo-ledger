@@ -927,6 +927,10 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     }
     let auto = state.auto_started.load(Ordering::SeqCst);
     let running = state.capture.info().map(|i| i.client_ref);
+    // Kept before the recording ends: an automatic Live Assist start waiting on this call sees it declined.
+    if let Some(client_ref) = running.as_deref() {
+        mark_deleting(&state, client_ref);
+    }
     match end_capture(app).await {
         Ok(Some((finished, session, provider))) => {
             decide_finished(app, finished, session, provider, auto, true, Some(CallChoice::Delete))?;
@@ -945,6 +949,12 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     emit_status(app);
     emit_recording_state(app);
     Ok(())
+}
+
+/// "Stop and delete" for the running recording `client_ref`, kept as its choice (ending its start banner) while it ends.
+fn mark_deleting(state: &crate::AppState, client_ref: &str) {
+    *state.call_choice.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), CallChoice::Delete));
+    *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// The pill's menu during a call or meeting: "Transcribe this call" or "Save audio only" is what happens when it ends,
@@ -4086,7 +4096,26 @@ mod help_on_every_call_tests {
         assert!(wants_auto_help(None));
         assert!(wants_auto_help(Some(CallChoice::Transcribe)));
         assert!(wants_auto_help(Some(CallChoice::Audio)));
+        // "Stop and delete" is kept for its call before the recording ends: the banner wait ends at once and the
+        // automatic start sees Delete while end_capture still runs.
+        let dir = std::env::temp_dir().join(format!("el-delete-choice-{}", std::process::id()));
+        let state = crate::AppState::load(dir.clone(), true);
+        *state.start_banner.lock().unwrap() = Some(("rec-1".into(), Instant::now()));
+        assert!(start_banner_shows(&state, "rec-1"));
+        assert!(wants_auto_help(call_choice_of(&state, "rec-1")));
+        mark_deleting(&state, "rec-1");
+        assert!(!wants_auto_help(call_choice_of(&state, "rec-1")), "declined: no Live Assist");
+        assert!(!start_banner_shows(&state, "rec-1"), "the wait ends at once");
+        assert!(wants_auto_help(call_choice_of(&state, "rec-2")), "another call is not touched");
+        let _ = std::fs::remove_dir_all(dir);
+        // The pill's Delete goes to stop_and_delete, which keeps it before anything else.
         let code = include_str!("actions.rs");
+        let now = &code[code.find("pub async fn call_choice_now(").unwrap()..];
+        assert!(now[..now.find("\n}\n").unwrap()].contains("return stop_and_delete(app).await;"));
+        let stop = &code[code.find("pub async fn stop_and_delete(").unwrap()..];
+        let stop = &stop[..stop.find("\n}\n").unwrap()];
+        let marked = stop.find("mark_deleting(&state, ").expect("kept first");
+        assert!(marked < stop.find("end_capture(app)").unwrap());
         let help = &code[code.find("fn help_on_every_call(").unwrap()..];
         let help = &help[..help.find("\n}\n").unwrap()];
         let chosen = help.find("wants_auto_help(call_choice_of(&state, &client_ref))").expect("asks the call's choice");
