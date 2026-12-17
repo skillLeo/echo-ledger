@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -312,6 +313,22 @@ private fun ShellBody(
     val library by vm.library.collectAsState()
     val settings by vm.settings.collectAsState()
     val pending by vm.pending.collectAsState()
+    // The account's first day (PR-H06): kept on this phone per account, decided once that account's own sync has worked.
+    val syncedAccount by vm.syncedAccount.collectAsState()
+    val dayKey = FirstDay.account(settings.account?.server ?: settings.serverUrl, settings.account?.email)
+    val dayStore = remember { FirstDayStore(context) }
+    val dayState = remember(dayKey) { mutableStateOf(dayStore.get(dayKey)) }
+    var firstDay by dayState
+    val setDay: ((FirstDayState) -> FirstDayState) -> Unit = remember(dayState) {
+        { change -> dayState.value = change(dayState.value).also { dayStore.save(dayKey, it) } }
+    }
+    val dayKeyNow by rememberUpdatedState(dayKey)
+    val dayStateNow by rememberUpdatedState(dayState)
+    LaunchedEffect(Unit) {
+        FirstDay.coachWhenStarted(com.echoledger.mobile.assist.AssistHub.active, { dayKeyNow }, dayStore) { key ->
+            if (key == dayKeyNow) dayStateNow.value = dayStore.get(key)
+        }
+    }
     // v2.1 UX-15: each opening of the app is counted once (not again on a rotation); from the second one, "Tap to record
     // · Hold for more" over Record, at most three times and never after the first long press.
     var openCounted by rememberSaveable { mutableStateOf(false) }
@@ -701,13 +718,6 @@ private fun ShellBody(
 
                         V2Route.Tabs -> when (tab) {
                             V2Tab.Library -> if (flags.library) {
-                                // The account's first day (PR-H06): kept on this phone per account, decided once its list has come.
-                                val dayKey = FirstDay.account(settings.account?.server ?: settings.serverUrl, settings.account?.email)
-                                val dayStore = remember { FirstDayStore(context) }
-                                var firstDay by remember(dayKey) { mutableStateOf(dayStore.get(dayKey)) }
-                                val setDay: ((FirstDayState) -> FirstDayState) -> Unit = remember(dayKey) {
-                                    { change -> firstDay = change(firstDay).also { dayStore.save(dayKey, it) } }
-                                }
                                 val coachAvailable = flags.isOn(UiFlags.LIVE_ASSIST)
                                 // Worked out again only when what it reads changes (not each second of a recording).
                                 val facts = remember(readiness, setup, recording, library, pending, settings.transcriptionLanguage, firstDay, coachAvailable) {
@@ -730,11 +740,9 @@ private fun ShellBody(
                                     )
                                 }
                                 val home = remember(facts) { HomeModel.state(facts) }
-                                val syncingNow by vm.syncing.collectAsState()
-                                val synced = !syncingNow && vm.hasSynced()
                                 val fresh = FirstDay.fresh(facts)
-                                LaunchedEffect(dayKey, synced, fresh) {
-                                    if (dayKey != null) setDay { FirstDay.decide(it, synced, fresh) }
+                                LaunchedEffect(dayKey, syncedAccount, fresh) {
+                                    if (dayKey != null) setDay { FirstDay.decide(it, syncedAccount == dayKey, fresh) }
                                 }
                                 val badge = bell
                                 val failedIds = remember(pending) { pending.filter { it.state == "failed" }.map { it.id } }
@@ -786,10 +794,8 @@ private fun ShellBody(
                                                     onUseCase = { use -> setDay { it.copy(useCase = use) } },
                                                     onSkip = { setDay { it.copy(skipped = true) } },
                                                     onSampleSeen = { setDay { it.copy(sample = true) } },
-                                                    onCoach = {
-                                                        setDay { it.copy(coach = true) }
-                                                        choose(LiveEntry.LiveAssist)
-                                                    }
+                                                    // Done once a Live Assist session really starts (the watcher above).
+                                                    onCoach = { choose(LiveEntry.LiveAssist) }
                                                 ).takeIf { firstDay.eligible == true },
                                                 trialDays = settings.plan.trialDaysLeft,
                                                 onPlans = { route = V2Route.SettingsPage("plan") }

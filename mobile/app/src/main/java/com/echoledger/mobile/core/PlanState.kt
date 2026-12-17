@@ -129,7 +129,8 @@ data class PlanState(
         const val NO_LIVE_TRANSLATE = "Live Translate is not in your plan."
         const val NO_AI_NOTES = "AI notes, memory and Ask are not in your plan."
 
-        fun from(plan: PlanDto?, workspace: ConfigWorkspaceDto?): PlanState = PlanState(
+        /** [keep]: the plan known so far; what only the entitlements answer says (the trial's days) stays until it comes again. */
+        fun from(plan: PlanDto?, workspace: ConfigWorkspaceDto?, keep: PlanState? = null): PlanState = PlanState(
             name = plan?.name,
             liveTranslate = plan?.features?.liveTranslate ?: true,
             aiNotes = plan?.features?.aiNotes ?: true,
@@ -137,7 +138,8 @@ data class PlanState(
             workspaceId = workspace?.id,
             role = workspace?.role,
             monthlyMinutes = plan?.limits?.monthlyMinutes,
-            usedMinutes = plan?.used?.minutes
+            usedMinutes = plan?.used?.minutes,
+            trialDaysLeft = keep?.trialDaysLeft
         )
 
         /**
