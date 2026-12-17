@@ -261,7 +261,9 @@ links them. Server settings (`.env`):
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
-hours, at most 3 an hour). Opening it shows a page whose button confirms the address. From then on, for 12 months,
+hours; at most 3 an hour per person and 3 a day per address, whoever asks). The email names the account that asked
+(masked) and says to ignore it if that wasn't them. The link works only signed in to that account: signed out it
+asks to sign in first, and another account is refused. Opening it shows a page whose button confirms the address. From then on, for 12 months,
 every Pro price they see is 30% less (Rs 2,099 instead of Rs 2,999 a month), and a request for Pro is priced so: it
 reaches **Upgrade requests** with **Student** in the Code column and the amount after the discount. A promo code, when
 they type one, is used instead. Addresses are kept lower case and without their `+` part, and one university address counts for one account at a

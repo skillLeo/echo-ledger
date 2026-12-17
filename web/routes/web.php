@@ -212,9 +212,9 @@ Route::middleware(['signed', 'throttle:account'])->group(function (): void {
     Route::get('/account/email/restore/{user}', [EmailRestoreController::class, 'show'])->whereNumber('user')->name('account.email.restore');
     Route::post('/account/email/restore/{user}', [EmailRestoreController::class, 'restore'])->whereNumber('user')->name('account.email.restore.store');
 });
-// Since PR-H06: the student offer's link from the university inbox; signed, 24 hours, no sign-in. The link shows a
-// page; its button confirms the address (StudentEmailController).
-Route::middleware(['signed', 'throttle:account'])->group(function (): void {
+// Since PR-H06: the student offer's link from the university inbox; signed, 24 hours, for the account that asked,
+// signed in. The link shows a page; its button confirms the address (StudentEmailController).
+Route::middleware([AuthenticateSession::class, 'signed', 'throttle:account'])->group(function (): void {
     Route::get('/student/confirm/{user}', [StudentEmailController::class, 'show'])->whereNumber('user')->name('student.confirm');
     Route::post('/student/confirm/{user}', [StudentEmailController::class, 'confirm'])->whereNumber('user')->name('student.confirm.store');
 });

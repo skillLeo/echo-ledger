@@ -7,5 +7,7 @@
 {{ __('Confirm my university email') }}
 </x-mail::button>
 
-{{ __('The link works for :hours hours. If you did not ask for this, you can ignore this email.', ['hours' => $hours]) }}
+{{ __('You asked for this from the :brand account :account. The link works for :hours hours, signed in to that account.', ['brand' => \App\Support\Brand::name(), 'account' => $account, 'hours' => $hours]) }}
+
+{{ __("If this wasn't you, ignore this email: nothing changes, and the link works for no other account.") }}
 </x-mail::message>

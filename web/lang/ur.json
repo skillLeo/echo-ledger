@@ -2545,5 +2545,9 @@
     "The job description, your CV, your notes.": "نوکری کی تفصیل، آپ کی CV، آپ کے نوٹس۔",
     "Real questions, out loud, with a report after.": "اصل سوال، بول کر، بعد میں رپورٹ کے ساتھ۔",
     "A short answer on your screen, hidden from your screen share.": "آپ کی اسکرین پر مختصر جواب، جو اسکرین شیئر میں نظر نہیں آتا۔",
-    "Remove the student offer": "طلبہ کی رعایت ہٹائیں"
+    "Remove the student offer": "طلبہ کی رعایت ہٹائیں",
+    "This link is for another account": "یہ لنک کسی اور اکاؤنٹ کا ہے",
+    "It works only signed in to the account that asked for it. Sign out, then sign in to that account and open the link again.": "یہ صرف اسی اکاؤنٹ میں سائن اِن ہو کر کام کرتا ہے جس نے اسے مانگا تھا۔ سائن آؤٹ کریں، پھر اس اکاؤنٹ میں سائن اِن کر کے لنک دوبارہ کھولیں۔",
+    "You asked for this from the :brand account :account. The link works for :hours hours, signed in to that account.": "آپ نے یہ :brand اکاؤنٹ :account سے مانگا تھا۔ یہ لنک :hours گھنٹے کام کرے گا، اسی اکاؤنٹ میں سائن اِن ہو کر۔",
+    "If this wasn't you, ignore this email: nothing changes, and the link works for no other account.": "اگر یہ آپ نے نہیں مانگا تو اس ای میل کو نظر انداز کر دیں: کچھ نہیں بدلے گا، اور یہ لنک کسی اور اکاؤنٹ کے لیے کام نہیں کرتا۔"
 }

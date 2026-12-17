@@ -241,7 +241,8 @@ it ends you are on Free again, with every recording kept; there is nothing to ca
 
 **Student price (since 2.2).** Students get 30% off Pro. In **Account → Plan & billing → Student offer** press
 **Add**, type your university email (ending in .edu, .edu.pk, .ac.uk and similar) and press **Send link**. Open the
-link in that inbox and press **Confirm my university email**. For the next 12 months every Pro price you see is the
+link in that inbox, signed in to the same EchoLedger account (it works for no other), and press **Confirm my
+university email**. For the next 12 months every Pro price you see is the
 student price (Rs 2,099 instead of Rs 2,999 a month), and **Request Pro** asks for that amount. One university email
 works for one account. **Remove** there stops it.
 

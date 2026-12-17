@@ -17,6 +17,7 @@ use App\Models\Workspace;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Support\Api\AccountRules;
 use Filament\Facades\Filament;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -63,6 +64,8 @@ function confirmStudent(User $user, string $email): void
 {
     app(StudentOffer::class)->send($user, $email);
     $link = studentLink(strtolower($email));
+    // The link works for the account that asked, signed in.
+    test()->actingAs($user->fresh(), 'web');
     test()->get($link)->assertOk()->assertSee('Confirm my university email');
     test()->post($link)->assertOk()->assertSee('You get the student price');
 }
@@ -125,6 +128,7 @@ it('refuses an address that is not a university one, and too many links', functi
 });
 
 it('only works signed, for its own account and the latest address, within 24 hours', function () {
+    $this->actingAs($this->student, 'web');
     app(StudentOffer::class)->send($this->student, 'ali@mit.edu');
     $link = studentLink('ali@mit.edu');
 
@@ -226,6 +230,7 @@ it('reads its link page in the person\'s language', function () {
     $this->student->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
     app(StudentOffer::class)->send($this->student->fresh(), 'ali@mit.edu');
 
+    $this->actingAs($this->student->fresh(), 'web');
     $this->get(studentLink('ali@mit.edu'))->assertOk()->assertSee('dir="rtl"', false)->assertSee('lang="ur"', false);
 });
 
@@ -245,6 +250,7 @@ it('lets staff add university domains and see who has the student price', functi
 it('keeps the university address in one form: lower case, without its plus part, for storing and for one account each', function () {
     app(StudentOffer::class)->send($this->student, '  Ali+Offer@MIT.edu ');
     expect($this->student->fresh()->student_pending_email)->toBe('ali@mit.edu');
+    $this->actingAs($this->student->fresh(), 'web');
     $this->post(studentLink('ali+offer@mit.edu'))->assertOk();
     expect($this->student->fresh()->student_email)->toBe('ali@mit.edu');
 
@@ -298,8 +304,51 @@ it('lets nobody hold an address by asking first: whoever opens their link first 
         return true;
     });
 
-    $this->post($links[1])->assertOk()->assertSee('You get the student price');
+    $this->actingAs($b->fresh(), 'web')->post($links[1])->assertOk()->assertSee('You get the student price');
     expect(StudentOffer::status($b->fresh()))->toBe('active');
-    $this->post($links[0])->assertStatus(409);
+    $this->actingAs($a->fresh(), 'web')->post($links[0])->assertStatus(409);
     expect(StudentOffer::status($a->fresh()))->toBe('pending')->and($a->fresh()->student_email)->toBeNull();
+});
+
+it('confirms only for the account that asked, signed in: a guest is sent to sign in, another account is refused', function () {
+    app(StudentOffer::class)->send($this->student, 'ali@mit.edu');
+    $link = studentLink('ali@mit.edu');
+
+    // Signed out: to the sign-in page, and back to the link after it.
+    $this->get($link)->assertRedirect(Filament::getPanel('app')->getLoginUrl());
+    $this->post($link)->assertRedirect(Filament::getPanel('app')->getLoginUrl());
+    expect(StudentOffer::status($this->student->fresh()))->toBe('pending');
+
+    // Signed in as someone else: refused, nothing changes for either.
+    $other = Fx::user(['consent_seen_at' => now()]);
+    $this->actingAs($other, 'web')->get($link)->assertForbidden()->assertSee('another account');
+    $this->actingAs($other, 'web')->post($link)->assertForbidden();
+    expect(StudentOffer::status($this->student->fresh()))->toBe('pending')->and(StudentOffer::status($other->fresh()))->toBe('none');
+
+    $this->actingAs($this->student->fresh(), 'web')->post($link)->assertOk();
+    expect(StudentOffer::status($this->student->fresh()))->toBe('active');
+});
+
+it('names the account that asked in the email, with what to do if it was not you', function () {
+    app(StudentOffer::class)->send($this->student, 'ali@mit.edu');
+
+    Mail::assertQueued(StudentEmailMail::class, function (StudentEmailMail $mail): bool {
+        $html = $mail->render();
+        $masked = AccountRules::maskEmail($this->student->email);
+
+        return $mail->account === $masked && str_contains($html, e($masked)) && str_contains($html, 'If this wasn')
+            && ! str_contains($html, $this->student->email);
+    });
+});
+
+it('sends at most 3 links a day to one address, whichever accounts ask', function () {
+    foreach (range(1, 3) as $i) {
+        app(StudentOffer::class)->send(Fx::user(), 'Ali+'.$i.'@MIT.edu');
+    }
+    expect(fn () => app(StudentOffer::class)->send(Fx::user(), 'ali@mit.edu'))->toThrow(ApiError::class, 'Too many tries');
+    Mail::assertQueuedCount(3);
+
+    Carbon::setTestNow(now()->addDay()->addMinute());
+    app(StudentOffer::class)->send(Fx::user(), 'ali@mit.edu');
+    Mail::assertQueuedCount(4);
 });

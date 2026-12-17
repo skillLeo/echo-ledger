@@ -44,6 +44,9 @@ final class StudentOffer
     /** Links one person may ask for in an hour. */
     public const SENDS_PER_HOUR = 3;
 
+    /** Links one university address may get in a day, from every account together. */
+    public const SENDS_PER_ADDRESS_PER_DAY = 3;
+
     public const OFFER = 'student';
 
     public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit) {}
@@ -164,7 +167,8 @@ final class StudentOffer
 
     /**
      * Sends the confirmation link to [$email] for [$user]: `422 not_university_email`, `422 student_email_in_use` when
-     * another account confirmed it, `429 rate_limited` past SENDS_PER_HOUR. The address waits until its link is opened.
+     * another account confirmed it, `429 rate_limited` past SENDS_PER_HOUR (the person) or SENDS_PER_ADDRESS_PER_DAY
+     * (the address). The email names the account that asked (masked); its link works only for that account, signed in. The address waits until its link is opened.
      */
     public function send(User $user, string $email): void
     {
@@ -179,14 +183,19 @@ final class StudentOffer
         if (self::takenBy($email, $user)) {
             throw new ApiError(422, 'student_email_in_use', 'This university email is used by another account.');
         }
-        $key = 'student-offer-send:'.$user->id;
-        if (RateLimiter::tooManyAttempts($key, self::SENDS_PER_HOUR)) {
-            throw new ApiError(429, 'rate_limited', 'Too many tries. Please try again later.');
+        // Per person (3 an hour) and per address (3 a day, whichever accounts ask), so nobody floods an inbox.
+        $limits = [['student-offer-send:'.$user->id, self::SENDS_PER_HOUR, 3600], ['student-offer-to:'.hash('sha256', $email), self::SENDS_PER_ADDRESS_PER_DAY, 86400]];
+        foreach ($limits as [$key, $max]) {
+            if (RateLimiter::tooManyAttempts($key, $max)) {
+                throw new ApiError(429, 'rate_limited', 'Too many tries. Please try again later.');
+            }
         }
-        RateLimiter::hit($key, 3600);
+        foreach ($limits as [$key, , $decay]) {
+            RateLimiter::hit($key, $decay);
+        }
         $user->forceFill(['student_pending_email' => $email, 'student_sent_at' => now()])->save();
         $language = StorageAlerts::language($user);
-        Mail::to($typed)->queue((new StudentEmailMail(self::link($user), self::LINK_HOURS, self::percent(), (string) self::plan()?->name, self::months()))->locale($language));
+        Mail::to($typed)->queue((new StudentEmailMail(self::link($user), self::LINK_HOURS, self::percent(), (string) self::plan()?->name, self::months(), AccountRules::maskEmail($user->email)))->locale($language));
         $this->audit->record('student_email_sent', $user->id, $user, 'Student email link sent to '.AccountRules::maskEmail($email));
     }
 
