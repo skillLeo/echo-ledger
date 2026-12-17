@@ -1317,6 +1317,9 @@ button.el-step__head { cursor: pointer; }
 .el-assist__body { display: flex; flex-direction: column; gap: var(--el-space-8); overflow-y: auto; }
 /* The answer's parts keep their height and the answer scrolls (a one-line question would otherwise shrink away). */
 .el-assist__body > * { flex-shrink: 0; }
+/* The answer's live region inside it: laid out as the body is, so the parts keep their places and gaps. */
+.el-assist__said { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-assist__said > * { flex-shrink: 0; }
 .el-assist__question { margin: 0; }
 /* A short card (from CARD_MIN up to --el-breakpoint-short) gives the question one line, its whole text in its
    tooltip: the answer comes first. */

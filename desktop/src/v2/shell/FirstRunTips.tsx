@@ -1,7 +1,7 @@
 // UX-19: a few first-run tips, from the second time the app opens, one a session, each beside what it points at with
 // its ×. Once closed (× or Esc), or once the person uses what it points at, it never shows again; one left open comes
 // back the next run, in at most three sessions, and then the next one comes. 1 (PR-H01): Coach, "Interview or big
-// meeting? Practise with Coach" (only while Coach is in the rail, Live Assist on). 2: Record, "More ways to
+// meeting? Practice with Coach" (only while Coach is in the rail, Live Assist on). 2: Record, "More ways to
 // record: voice note, import" (not for someone who can't record). 3: the avatar, "Your account, theme, zoom and settings
 // are here". None while something is recorded: the tip waits. In the window's language.
 import { useEffect, useId, useLayoutEffect, useState } from "react";
@@ -14,7 +14,7 @@ export type TipId = "coach" | "record" | "avatar";
 /** The tips in the order they come, one a session: the interview and meeting coach first (PR-H01). */
 export const TIPS: readonly TipId[] = ["coach", "record", "avatar"];
 const WORDS: Record<TipId, string> = {
-  coach: "Interview or big meeting? Practise with Coach",
+  coach: "Interview or big meeting? Practice with Coach",
   record: "More ways to record: voice note, import",
   avatar: "Your account, theme, zoom and settings are here",
 };
