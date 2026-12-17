@@ -669,7 +669,8 @@ mod tests {
         for call in ["gate.partial(", "gate.echo(", "gate.kept("] {
             let at = on_caption.find(call).unwrap_or_else(|| panic!("{call}"));
             assert!(shows < at, "{call} after the turn is known to show");
-            assert!(on_caption[..at].rfind("shows").is_some_and(|s| s > shows), "{call} only when it shows");
+            let guard = on_caption[..at].rfind("if shows {").unwrap_or_else(|| panic!("{call} only when it shows"));
+            assert!(guard > shows && !on_caption[guard..at].contains("\n    }\n"), "{call} inside that guard");
         }
     }
 
