@@ -87,6 +87,7 @@ const ISO_WEB_BYPASS = [
     'site.refund-policy' => 'the refund policy\'s other address (since v2.1): a redirect, no data',
     'site.contact' => 'public contact page (since v2.1): the company\'s details, no workspace data',
     'site.about' => 'public about page (since v2.1): the company\'s details, no workspace data',
+    'site.interview-coach' => 'public Interview coach page (since PR-H01): the plans on offer, server-wide, no workspace data',
     'legacy.profile' => 'the account page\'s old address (before v1.7): a redirect to Settings, no data',
     'legacy.security' => 'the security centre\'s old address (before v1.7): a redirect to Settings, no data',
     'app.passkeys' => 'the desktop app\'s passkeys link (since 2.0.0-l): a redirect to Settings, no data',

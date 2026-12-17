@@ -19,6 +19,14 @@
         </p>
     </section>
 
+    {{-- Since PR-H01: the interview and meeting coach, right under the opening. --}}
+    <section class="s-band" aria-labelledby="s-coach" data-home-coach>
+        <h2 id="s-coach" class="s-title">{{ __('Live Assist: your interview and meeting coach') }}</h2>
+        <p class="s-text">{{ __('Prepare for an interview or an important call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
+        <p class="s-note">{{ __("Some interviews don't allow AI help. Check the rules.") }}</p>
+        <p class="s-note"><a class="s-link" href="{{ route('site.interview-coach') }}">{{ __('See how it works') }}</a></p>
+    </section>
+
     <section class="s-points" aria-label="What it does">
         @foreach ([
             ['phone', "Calls that don't disturb you", 'Recording starts when the call is answered. Unanswered and very short calls are skipped by themselves, with nothing to tap afterwards.'],

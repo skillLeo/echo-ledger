@@ -168,6 +168,33 @@ final class SitePricing
         return $best;
     }
 
+    /**
+     * Since PR-H01, for the Interview coach page: what Live Assist gives on each plan on offer, from the plan's own
+     * allowances (Admin › Plans), with the plan's price a month in rupees and US dollars ("Contact us" without one).
+     *
+     * @param  list<Plan>  $plans
+     * @return list<array{key: string, name: string, live: string|null, practice: string|null, pkr: string, usd: string, free: bool}>
+     */
+    public static function coach(array $plans): array
+    {
+        $rows = [];
+        foreach (self::cards($plans) as $i => $card) {
+            $plan = $plans[$i];
+            $assist = self::assist($plan);
+            $rows[] = [
+                'key' => $plan->key,
+                'name' => $plan->name,
+                'live' => $assist['live'] > 0 ? (self::shared($plan) ? __(':time a month per person', ['time' => self::duration($assist['live'])]) : __(':time a month', ['time' => self::duration($assist['live'])])) : null,
+                'practice' => $assist['practice'] > 0 ? __(':time a month', ['time' => self::duration($assist['practice'])]) : null,
+                'pkr' => $card['prices']['pkr-month']['amount'],
+                'usd' => $card['prices']['usd-month']['amount'],
+                'free' => $card['free'],
+            ];
+        }
+
+        return $rows;
+    }
+
     /** Minutes as people say them: "30 minutes", "5 hours", "1 hour 30 minutes". */
     public static function duration(int $minutes): string
     {

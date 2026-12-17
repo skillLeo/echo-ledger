@@ -49,9 +49,12 @@ Route::middleware('throttle:site')->group(function (): void {
     Route::get('/', [SiteController::class, 'home'])->name('site.home');
     Route::get('/downloads', [DownloadsController::class, 'page'])->name('downloads');
     // Since v2.1 the company's pages, in the visitor's language (English or Urdu, VisitorLanguage): Pricing (for every
-    // visitor unless echoledger.site.pricing is off; the new design has its own), Refund, Contact and About.
+    // visitor unless echoledger.site.pricing is off; the new design has its own), Refund, Contact and About; since
+    // PR-H01 the Interview coach.
     Route::middleware(VisitorLanguage::class)->group(function (): void {
         Route::get('/pricing', [SiteController::class, 'pricing'])->name('site.pricing');
+        // Since PR-H01: Live Assist, the interview and meeting coach.
+        Route::get('/interview-coach', [SiteController::class, 'interviewCoach'])->name('site.interview-coach');
         Route::get('/refund', [SiteController::class, 'refund'])->name('site.refund');
         Route::get('/contact', [SiteController::class, 'contact'])->name('site.contact');
         Route::get('/about', [SiteController::class, 'about'])->name('site.about');

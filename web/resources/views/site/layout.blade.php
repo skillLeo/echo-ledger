@@ -67,6 +67,7 @@
 <header class="site">
     <a class="brand" href="{{ route('site.home') }}"><img src="{{ asset('mark.svg') }}" width="24" height="24" alt="">@brand</a>
     <nav class="site" aria-label="{{ __('Site') }}">
+        <a href="{{ route('site.interview-coach') }}" @if (request()->routeIs('site.interview-coach')) aria-current="page" @endif>{{ __('Interview coach') }}</a>
         @if ($pricingOn)<a href="{{ route('site.pricing') }}" @if (request()->routeIs('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>@endif
         <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
         <a href="{{ url('/app') }}">{{ __('Sign in') }}</a>
@@ -77,6 +78,7 @@
 </main>
 <footer class="site">
     <nav class="footer-links" aria-label="{{ __('More about :name', ['name' => \App\Support\Brand::name()]) }}">
+        <a href="{{ route('site.interview-coach') }}">{{ __('Interview coach') }}</a>
         @if ($pricingOn)<a href="{{ route('site.pricing') }}">{{ __('Pricing') }}</a>@endif
         <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
         <a href="{{ route('site.about') }}">{{ __('About') }}</a>
