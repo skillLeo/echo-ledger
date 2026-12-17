@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch: rating and reporting an AI answer, the recording notice, the coach card. values-ur/ has the same keys. -->
+<resources>
+    <!-- Ask's answers and the Live Assist card: thumbs and Report this answer. -->
+    <string name="v2_fb_good">Good answer</string>
+    <string name="v2_fb_bad">Bad answer</string>
+    <string name="v2_fb_chosen">Chosen</string>
+    <string name="v2_fb_report">Report</string>
+    <string name="v2_fb_report_title">Report this answer</string>
+    <string name="v2_fb_why">What\'s wrong with it?</string>
+    <string name="v2_fb_wrong">Wrong</string>
+    <string name="v2_fb_harmful">Harmful</string>
+    <string name="v2_fb_offensive">Offensive</string>
+    <string name="v2_fb_other">Other</string>
+    <string name="v2_fb_note">Add a note (optional)</string>
+    <string name="v2_fb_what_we_get">We get this answer and your note, and keep them for 90 days.</string>
+    <string name="v2_fb_send">Send report</string>
+    <string name="v2_fb_sending">Sending…</string>
+    <string name="v2_fb_thanks_rating">Thanks for telling us.</string>
+    <string name="v2_fb_thanks_report">Thanks. We\'ll look at this answer.</string>
+    <string name="v2_fb_failed">Couldn\'t send. Check the connection and try again.</string>
+</resources>

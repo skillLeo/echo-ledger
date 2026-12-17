@@ -649,6 +649,17 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("v1/stt/refusals").post(body).build(), null as KSerializer<Unit>?)
     }
 
+    /**
+     * `POST /api/v1/ai-feedback`: a thumbs up or down, or a report, on an AI answer ([com.echoledger.mobile.core.AiFeedback])
+     * → `201 {id}`; the saved feedback's id, or null when the answer gives none.
+     */
+    suspend fun sendAiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): String? {
+        val body = com.echoledger.mobile.core.AiFeedback.body(report).toString().toRequestBody(jsonType)
+        val answer =
+            call(request("v1/ai-feedback").post(body).build(), kotlinx.serialization.json.JsonObject.serializer(), allowEmpty = true)
+        return com.echoledger.mobile.core.AiFeedback.idOf(answer)
+    }
+
     suspend fun postTranscript(sessionId: String, transcript: DeviceTranscript) {
         val body = ApiJson.encodeToString(DeviceTranscript.serializer(), transcript).toRequestBody(jsonType)
         call(request("sessions/$sessionId/transcripts").post(body).build(), null as KSerializer<Unit>?)

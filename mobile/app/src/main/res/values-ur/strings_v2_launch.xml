@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch: rating and reporting an AI answer, the recording notice, the coach card. values/ has the same keys. -->
+<resources>
+    <string name="v2_fb_good">اچھا جواب</string>
+    <string name="v2_fb_bad">خراب جواب</string>
+    <string name="v2_fb_chosen">منتخب</string>
+    <string name="v2_fb_report">رپورٹ کریں</string>
+    <string name="v2_fb_report_title">یہ جواب رپورٹ کریں</string>
+    <string name="v2_fb_why">اس میں کیا مسئلہ ہے؟</string>
+    <string name="v2_fb_wrong">غلط</string>
+    <string name="v2_fb_harmful">نقصان دہ</string>
+    <string name="v2_fb_offensive">توہین آمیز</string>
+    <string name="v2_fb_other">کچھ اور</string>
+    <string name="v2_fb_note">نوٹ لکھیں (اختیاری)</string>
+    <string name="v2_fb_what_we_get">ہمیں یہ جواب اور آپ کا نوٹ ملے گا، اور ہم انہیں 90 دن رکھیں گے۔</string>
+    <string name="v2_fb_send">رپورٹ بھیجیں</string>
+    <string name="v2_fb_sending">بھیجا جا رہا ہے…</string>
+    <string name="v2_fb_thanks_rating">بتانے کا شکریہ۔</string>
+    <string name="v2_fb_thanks_report">شکریہ۔ ہم یہ جواب دیکھیں گے۔</string>
+    <string name="v2_fb_failed">نہیں بھیجا جا سکا۔ کنکشن دیکھ کر دوبارہ کوشش کریں۔</string>
+</resources>
