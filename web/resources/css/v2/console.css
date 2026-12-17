@@ -3301,7 +3301,7 @@ button.v2-row-tile:focus-visible,
     --el-edge-closing-opacity: var(--el-desktop-resize-closing-opacity);
     --el-panel-usual: calc(var(--el-space-20) * 13);
     --sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));
-    --collapsed-sidebar-width: calc(var(--el-space-24) * 3);
+    --sidebar-collapsed-width: calc(var(--el-space-24) * 3);
 }
 
 :root:has(.v2-frame[data-place='home']) {
@@ -3819,7 +3819,7 @@ button.v2-row-tile:focus-visible,
     :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .fi-sidebar.v2-frame {
         position: sticky;
         inset-block-start: 0;
-        width: var(--collapsed-sidebar-width);
+        width: var(--sidebar-collapsed-width);
         translate: none;
         box-shadow: none;
         transition: none;

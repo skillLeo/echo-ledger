@@ -47,7 +47,7 @@
         </style>
 
         <link
-            href="https://echoledger.test/fonts/filament/filament/inter/index.css?v=5.10.3.0"
+            href="https://echoledger.test/fonts/filament/filament/inter/index.css?v=5.12.6.0"
             rel="stylesheet"
             data-navigate-track
         />
@@ -59,7 +59,7 @@
     </style>
 
         <link
-            href="https://echoledger.test/css/filament/filament/app.css?v=5.10.3.0"
+            href="https://echoledger.test/css/filament/filament/app.css?v=5.12.6.0"
             rel="stylesheet"
             data-navigate-track
         />
@@ -73,10 +73,10 @@
         <style>
             :root {
                 --font-family: 'Inter';
-                --mono-font-family: 'ui-monospace';
-                --serif-font-family: 'ui-serif';
+                --font-family-mono: 'ui-monospace';
+                --font-family-serif: 'ui-serif';
                 --sidebar-width: 240px;
-                --collapsed-sidebar-width: 64px;
+                --sidebar-collapsed-width: 64px;
                 --default-theme-mode: system;
             }
 
@@ -3549,11 +3549,11 @@
             <button
                 class="fi-icon-btn fi-size-md fi-layout-sidebar-toggle-btn" title="Expand sidebar" aria-label="Expand sidebar" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" x-cloak="x-cloak" x-data="{}" aria-controls="fi-main-sidebar" x-bind:aria-expanded="$store.sidebar.isOpen" x-on:click="$store.sidebar.open($event.currentTarget)"
 >
+    
     <svg class="fi-icon fi-size-lg" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
 </svg>
 
-    
     </button>
         </div>
     
@@ -3611,7 +3611,7 @@
     class="fi-dropdown" wire:key="KEY"
 >
     <div
-        x-on:mousedown="if ($event.button === 0) toggle($event)"
+        x-on:mousedown="$event.button === 0 && toggle($event)"
         class="fi-dropdown-trigger"
     >
         <button type="button" class="v2-rail-rec-more" aria-label="Record options" data-record-menu tabindex="-1">
@@ -3626,7 +3626,8 @@
             x-ref="panel"
             x-transition:enter-start="fi-opacity-0"
             x-transition:leave-end="fi-opacity-0"
-                            wire:ignore.self
+                            role="menu"
+                                        wire:ignore.self
                 wire:key="KEY"
                         class="fi-dropdown-panel "
             style=""
@@ -3637,11 +3638,11 @@
             href="https://echoledger.test/app/upload?record=1"
                 class="fi-dropdown-list-item" role="menuitem" tabindex="-1" data-record-now="data-record-now"
 >
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]-->        <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z"/>
 </svg>
     <!--[if ENDBLOCK]><![endif]-->
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <span class="fi-dropdown-list-item-label">
         Record a voice note
@@ -3655,11 +3656,11 @@
             href="https://echoledger.test/app/upload"
                 class="fi-dropdown-list-item" role="menuitem" tabindex="-1" data-import="data-import" x-on:click="if (document.querySelector('.v2-library')) { $event.preventDefault(); close(); $dispatch('el-upload-pick') }"
 >
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]-->        <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/>
 </svg>
     <!--[if ENDBLOCK]><![endif]-->
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <span class="fi-dropdown-list-item-label">
         Import audio files
@@ -3744,7 +3745,7 @@
     class="fi-dropdown fi-user-menu v2-um is-rail"
 >
     <div
-        x-on:mousedown="if ($event.button === 0) toggle($event)"
+        x-on:mousedown="$event.button === 0 && toggle($event)"
         class="fi-dropdown-trigger"
     >
         <button type="button" class="fi-user-menu-trigger v2-um-trigger is-rail" aria-label="Account, Bilal Qureshi" title="Account, theme and settings" tabindex="-1">
@@ -3760,7 +3761,8 @@
             x-ref="panel"
             x-transition:enter-start="fi-opacity-0"
             x-transition:leave-end="fi-opacity-0"
-                        class="fi-dropdown-panel fi-width-xs fi-scrollable"
+                            role="menu"
+                                    class="fi-dropdown-panel fi-width-xs fi-scrollable"
             style=""
         >
             <div class="fi-dropdown-list">
@@ -4392,7 +4394,7 @@
     class="fi-dropdown"
 >
     <div
-        x-on:mousedown="if ($event.button === 0) toggle($event)"
+        x-on:mousedown="$event.button === 0 && toggle($event)"
         class="fi-dropdown-trigger"
     >
         <button type="button" class="el-tb-workspace-btn" aria-label="Personal, Owner, workspace">
@@ -4412,7 +4414,8 @@
             x-ref="panel"
             x-transition:enter-start="fi-opacity-0"
             x-transition:leave-end="fi-opacity-0"
-                        class="fi-dropdown-panel fi-width-xs"
+                            role="menu"
+                                    class="fi-dropdown-panel fi-width-xs"
             style=""
         >
             <div
@@ -4430,11 +4433,11 @@
 <button
                 class="fi-dropdown-list-item" role="menuitem" tabindex="-1" type="submit" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled"
 >
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]-->        <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" data-slot="icon">
   <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd"/>
 </svg>
     <!--[if ENDBLOCK]><![endif]-->
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <span class="fi-dropdown-list-item-label">
         Personal<!--[if BLOCK]><![endif]--> <span class="el-muted"> · Owner</span><!--[if ENDBLOCK]><![endif]-->
@@ -4449,11 +4452,11 @@
 <button
                 class="fi-dropdown-list-item" role="menuitem" tabindex="-1" type="submit" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled"
 >
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]-->        <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21"/>
 </svg>
     <!--[if ENDBLOCK]><![endif]-->
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <span class="fi-dropdown-list-item-label">
         Qureshi Textiles team<!--[if BLOCK]><![endif]--> <span class="el-muted"> · Owner</span><!--[if ENDBLOCK]><![endif]-->
@@ -4471,12 +4474,12 @@
             href="https://echoledger.test/app/workspace"
                 class="fi-dropdown-list-item" role="menuitem" tabindex="-1"
 >
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]-->        <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z"/>
   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
 </svg>
     <!--[if ENDBLOCK]><![endif]-->
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
     <span class="fi-dropdown-list-item-label">
         Manage workspace
@@ -4519,40 +4522,23 @@
             </label>
 
             <div
-        class="fi-input-wrp"
+        class="fi-input-wrp" wire:loading.class.delay.default="fi-loading" wire:target="search"
 >
     <!--[if BLOCK]><![endif]-->        <div
-                                        x-on:click="if (! $event.target.closest('.fi-input-wrp-actions')) $dispatch('focus-input')"
+                            x-on:click="! $event.target.closest('.fi-input-wrp-actions') && $dispatch('focus-input')"
                         class="fi-input-wrp-prefix fi-input-wrp-prefix-has-content fi-inline"
         >
             <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
-            <svg wire:loading.remove.delay.default="1" wire:target="search" class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" data-slot="icon">
+            <svg class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" data-slot="icon">
   <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clip-rule="evenodd"/>
 </svg>
 
-            <!--[if BLOCK]><![endif]-->                    <svg
-        fill="none"
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true" wire:loading.delay.default="" wire:target="search" class="fi-icon fi-loading-indicator fi-size-md"
-    >
-        <path
-            clip-rule="evenodd"
-            d="M12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19ZM12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
-            fill-rule="evenodd"
-            fill="currentColor"
-            opacity="0.2"
-        ></path>
-        <path
-            d="M2 12C2 6.47715 6.47715 2 12 2V5C8.13401 5 5 8.13401 5 12H2Z"
-            fill="currentColor"
-        ></path>
-    </svg>
+            <!--[if BLOCK]><![endif]-->                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-md fi-loading-indicator-default"></svg>
             <!--[if ENDBLOCK]><![endif]-->
             <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </div>
     <!--[if ENDBLOCK]><![endif]-->
     <div
-                class="fi-input-wrp-content-ctn"
+        class="fi-input-wrp-content-ctn"
     >
         <input
                     autocomplete="off"
@@ -4571,7 +4557,7 @@
     </div>
 
     <!--[if BLOCK]><![endif]-->        <div
-                            x-on:click="if (! $event.target.closest('.fi-input-wrp-actions')) $dispatch('focus-input')"
+                            x-on:click="! $event.target.closest('.fi-input-wrp-actions') && $dispatch('focus-input')"
                         class="fi-input-wrp-suffix fi-inline fi-input-wrp-suffix-has-label"
         >
             <!--[if BLOCK]><![endif]-->                <span class="fi-input-wrp-label">
@@ -4608,7 +4594,7 @@
             x-bind:inert="! isOpen"
             x-bind:aria-hidden="! isOpen"
             x-cloak
-            x-on:mousedown.self.prevent
+            x-on:mousedown.prevent
             x-on:click="linkActivated($event)"
             x-transition:enter-start="fi-transition-enter-start"
             x-transition:leave-end="fi-transition-leave-end"
@@ -4626,7 +4612,7 @@
     class="fi-dropdown"
 >
     <div
-        x-on:mousedown="if ($event.button === 0) toggle($event)"
+        x-on:mousedown="$event.button === 0 && toggle($event)"
         class="fi-dropdown-trigger"
     >
         <button type="button" class="v2-icon-btn v2-tb-create" aria-label="Create" title="Create (upload, a project, a request link)">
@@ -4641,7 +4627,8 @@
             x-ref="panel"
             x-transition:enter-start="fi-opacity-0"
             x-transition:leave-end="fi-opacity-0"
-                        class="fi-dropdown-panel "
+                            role="menu"
+                                    class="fi-dropdown-panel "
             style=""
         >
             <div class="fi-dropdown-list">
@@ -4725,7 +4712,7 @@ Request link</span>
             >
                 
 
-                <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;query&quot;:{&quot;as&quot;:&quot;q&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Pages\Search"
+                <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022419\\u0022:{\\u0022title\\u0022:null,\\u0022body\\u0022:null,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:true},\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;query&quot;:{&quot;as&quot;:&quot;q&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Pages\Search"
     class="fi-page"
 >
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
@@ -4784,11 +4771,7 @@ Request link</span>
 
                 <div x-data="filamentSchema({ livewireId: 'WIREID', schemaKey: 'content' })" x-on:form-validation-error.window="handleFormValidationError" x-on:reset-schema-component-state.window="handleClientSideStateReset" class="fi-grid  fi-sc  fi-sc-has-gap" style="--cols-default: repeat(1, minmax(0, 1fr));">
                                                 
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -4797,18 +4780,13 @@ Request link</span>
         <div x-data="filamentSchema({ livewireId: 'WIREID', schemaKey: 'form' })" x-on:form-validation-error.window="handleFormValidationError" x-on:reset-schema-component-state.window="handleClientSideStateReset" class="fi-grid  fi-sc  fi-sc-has-gap" style="--cols-default: repeat(1, minmax(0, 1fr));">
                                                 
         <div                                        wire:partial="schema-component::form.q"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.q',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.q\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.q\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-field">
-            
                             <label                                            for="form.q"
                                         class="fi-fo-field-label fi-sr-only"
                 >
@@ -4832,17 +4810,14 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
                     </div>
 
                                                                         
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: 'filters',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -4853,18 +4828,13 @@ Request link</span>
         <div class="fi-grid fi-grid-cols lg:fi-grid-cols fi-sc  fi-sc-has-gap" style="--cols-default: repeat(2, minmax(0, 1fr)); --cols-lg: repeat(4, minmax(0, 1fr));">
                                                 
         <div                                        wire:partial="schema-component::form.client_id"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.client_id',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.client_id\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.client_id\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -4912,6 +4882,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -4919,18 +4890,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.source_app"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.source_app',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.source_app\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.source_app\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5038,6 +5004,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5045,18 +5012,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.source_device"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.source_device',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.source_device\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.source_device\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5112,6 +5074,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5119,18 +5082,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.status"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.status',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.status\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.status\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5198,6 +5156,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5205,18 +5164,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.from"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.from',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.from\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.from\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5244,11 +5198,43 @@ Request link</span>
             
                         <div class="fi-input-wrp-content-ctn">
                 
+        <div
+            x-data="{ isLoading: true }"
+            x-on:async-component-ready.stop="isLoading = false"
+            x-bind:data-loading="isLoading"
+            data-loading="true"
+            wire:key="KEY"
+            class="fi-async-component"
+        >
+            <div
+                x-show="isLoading"
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                x-bind:aria-busy="isLoading ? 'true' : 'false'"
+                class="fi-async-component-loading"
+            >
+                <span class="fi-sr-only">Loading...</span>
+
+                <div aria-hidden="true" class="fi-loading-placeholder-content">
+                    <span aria-hidden="true" class="fi-loading-placeholder">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-sm fi-loading-indicator-default"></svg>
+
+    <span>Loading...</span>
+</span>
+                </div>
+            </div>
+
+            
 
                                     <div hidden data-field-accessibility ></div>
                     <div
+                        x-bind:inert="isLoading"
+                        x-bind:aria-hidden="isLoading"
+                        inert
+                        aria-hidden="true"
                         x-load
-                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.10.3.0"
+                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.12.6.0"
                         x-data="dateTimePickerFormComponent({
                                     defaultFocusedDate: null,
                                     displayFormat: 'MMM D, YYYY',
@@ -5266,7 +5252,7 @@ Request link</span>
                             x-on:keydown.escape="if (isOpen()) { $event.preventDefault(); $event.stopPropagation(); closePanel(true) }"
                             x-on:click.outside="isOpen() && closePanel()"
                             x-on:livewire:navigating.window="closePanel()"
-                                                                    >
+                                                class="fi-async-component-content"                    >
                         <input x-ref="maxDate" type="hidden" value="" />
                         <input x-ref="minDate" type="hidden" value="" />
                         <input x-ref="disabledDates" type="hidden" value="[]" />
@@ -5343,6 +5329,8 @@ Request link</span>
                     </div>
                 
         
+                </div>
+
                     </div>
 
                     </div>
@@ -5350,6 +5338,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5357,18 +5346,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.to"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.to',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.to\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.to\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5396,11 +5380,43 @@ Request link</span>
             
                         <div class="fi-input-wrp-content-ctn">
                 
+        <div
+            x-data="{ isLoading: true }"
+            x-on:async-component-ready.stop="isLoading = false"
+            x-bind:data-loading="isLoading"
+            data-loading="true"
+            wire:key="KEY"
+            class="fi-async-component"
+        >
+            <div
+                x-show="isLoading"
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                x-bind:aria-busy="isLoading ? 'true' : 'false'"
+                class="fi-async-component-loading"
+            >
+                <span class="fi-sr-only">Loading...</span>
+
+                <div aria-hidden="true" class="fi-loading-placeholder-content">
+                    <span aria-hidden="true" class="fi-loading-placeholder">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-sm fi-loading-indicator-default"></svg>
+
+    <span>Loading...</span>
+</span>
+                </div>
+            </div>
+
+            
 
                                     <div hidden data-field-accessibility ></div>
                     <div
+                        x-bind:inert="isLoading"
+                        x-bind:aria-hidden="isLoading"
+                        inert
+                        aria-hidden="true"
                         x-load
-                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.10.3.0"
+                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.12.6.0"
                         x-data="dateTimePickerFormComponent({
                                     defaultFocusedDate: null,
                                     displayFormat: 'MMM D, YYYY',
@@ -5418,7 +5434,7 @@ Request link</span>
                             x-on:keydown.escape="if (isOpen()) { $event.preventDefault(); $event.stopPropagation(); closePanel(true) }"
                             x-on:click.outside="isOpen() && closePanel()"
                             x-on:livewire:navigating.window="closePanel()"
-                                                                    >
+                                                class="fi-async-component-content"                    >
                         <input x-ref="maxDate" type="hidden" value="" />
                         <input x-ref="minDate" type="hidden" value="" />
                         <input x-ref="disabledDates" type="hidden" value="[]" />
@@ -5495,6 +5511,8 @@ Request link</span>
                     </div>
                 
         
+                </div>
+
                     </div>
 
                     </div>
@@ -5502,6 +5520,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5509,18 +5528,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.tag"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.tag',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.tag\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.tag\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5584,6 +5598,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5591,18 +5606,13 @@ Request link</span>
 
                                                                         
         <div                                        wire:partial="schema-component::form.bookmarked"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.bookmarked',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.bookmarked\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.bookmarked\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
-        <div data-field-wrapper class="fi-fo-field">
-            
+        <div data-field-wrapper class="fi-fo-toggle-wrp fi-fo-field">
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -5644,6 +5654,7 @@ Request link</span>
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -5662,11 +5673,7 @@ Request link</span>
                     </div>
 
                                                                         
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -5739,7 +5746,10 @@ Request link</span>
         
     </div>
 
-        <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                setUpFilamentBroadcastNotifications({\n                    $wire,\n                    broadcastChannel: &#039;App.Models.User.1&#039;,\n                    event: &#039;.Illuminate\\\\Notifications\\\\Events\\\\BroadcastNotificationCreated&#039;,\n                    onNotification: (notification) =&gt;\n                        $wire.handleBroadcastNotification(notification),\n                })\n            &lt;\/script&gt;\n            &quot;},&quot;listeners&quot;:[&quot;notificationsSent&quot;,&quot;notificationSent&quot;,&quot;notificationClosed&quot;]}" wire:id="WIREID" wire:name="Filament\Livewire\Notifications" x-data="notificationsComponent()">
+        <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                setUpFilamentBroadcastNotifications({\n                    $wire,\n                    broadcastChannel: &#039;App.Models.User.1&#039;,\n                    event: &#039;.Illuminate\\\\Notifications\\\\Events\\\\BroadcastNotificationCreated&#039;,\n                    onNotifications: (notifications) =&gt;\n                        $wire.handleBroadcastNotifications(notifications),\n                })\n            &lt;\/script&gt;\n            &quot;},&quot;listeners&quot;:[&quot;notificationsSent&quot;,&quot;notificationSent&quot;,&quot;notificationClosed&quot;,&quot;notificationsClosed&quot;]}" wire:id="WIREID" wire:name="Filament\Livewire\Notifications"
+    x-data="notificationsComponent()"
+    data-filament-notifications="pending"
+>
     <div
         class="fi-no fi-align-right fi-vertical-align-start"
         role="status"
@@ -5756,7 +5766,7 @@ Request link</span>
 
             
             <script
-                src="https://echoledger.test/js/filament/actions/actions.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/actions/actions.js?v=5.12.6.0"
                 
                 
                 
@@ -5767,7 +5777,7 @@ Request link</span>
         
                 
             <script
-                src="https://echoledger.test/js/filament/notifications/notifications.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/notifications/notifications.js?v=5.12.6.0"
                 
                 
                 
@@ -5778,7 +5788,7 @@ Request link</span>
         
                 
             <script
-                src="https://echoledger.test/js/filament/schemas/schemas.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/schemas/schemas.js?v=5.12.6.0"
                 
                 
                 
@@ -5789,7 +5799,7 @@ Request link</span>
         
                 
             <script
-                src="https://echoledger.test/js/filament/support/support.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/support/support.js?v=5.12.6.0"
                 
                 
                 
@@ -5800,7 +5810,7 @@ Request link</span>
         
                 
             <script
-                src="https://echoledger.test/js/filament/tables/tables.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/tables/tables.js?v=5.12.6.0"
                 
                 
                 
@@ -5811,7 +5821,7 @@ Request link</span>
         
                 
             <script
-                src="https://echoledger.test/js/filament/filament/echo.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/filament/echo.js?v=5.12.6.0"
                 
                 
                 
@@ -5822,7 +5832,7 @@ Request link</span>
         
                 
             <script
-                src="https://echoledger.test/js/filament/filament/app.js?v=5.10.3.0"
+                src="https://echoledger.test/js/filament/filament/app.js?v=5.12.6.0"
                 
                 
                 
@@ -5941,6 +5951,6 @@ Request link</span>
                 </a>
                         </nav>
 
-    <script src="https://echoledger.test/livewire-41192b31/livewire.min.js?id=a964a3c8"   data-csrf="CSRF" data-module-url="https://echoledger.test/livewire-41192b31" data-update-uri="https://echoledger.test/livewire-41192b31/update" data-navigate-once="true"></script>
+    <script src="https://echoledger.test/livewire-41192b31/livewire.min.js?id=13d63228"   data-csrf="CSRF" data-module-url="https://echoledger.test/livewire-41192b31" data-update-uri="https://echoledger.test/livewire-41192b31/update" data-navigate-once="true"></script>
 </body>
 </html>

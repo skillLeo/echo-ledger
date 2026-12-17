@@ -136,7 +136,9 @@ function webParityControls(string $html, string $scope = 'main'): array
     // Hidden as drawn: a <template>, hidden, aria-hidden, display: none, and anything under an x-show the server cannot
     // know is true (a modal, the selection's bar, a waiting queue). x-cloak alone is not hidden: it only waits for
     // Alpine (Filament's tab headers, its closed menus), and neither is x-show="true || ..." (its toolbar).
-    $hidden = 'ancestor-or-self::*[self::template or @hidden or @aria-hidden="true" or contains(translate(@style, " ", ""), "display:none")'
+    // Since Filament 5.12 a field drawn by its own script (a date picker) waits inert and aria-hidden with x-load until
+    // the script is in: shown once it loads, so not hidden here.
+    $hidden = 'ancestor-or-self::*[self::template or @hidden or (@aria-hidden="true" and not(@x-load)) or contains(translate(@style, " ", ""), "display:none")'
         .' or (@x-show and not(starts-with(normalize-space(@x-show), "true")))]';
     $skip = '[not('.$hidden.')]'.($scope === 'main' ? '[not(ancestor::nav) and not(ancestor::aside) and not(ancestor::*[contains(@class,"el-settings-nav")])]' : '');
     $kinds = 'self::a or self::button or self::select or self::textarea or (self::input and not(@type="hidden"))'

@@ -130,7 +130,7 @@ describe('the person\'s choices', function () {
 
         $this->actingAs($a->fresh(), 'web');
         $html = (string) $this->get('/app')->assertOk()->getContent();
-        expect($html)->toContain('--sidebar-width: 300px')->toContain('--collapsed-sidebar-width: 64px')
+        expect($html)->toContain('--sidebar-width: 300px')->toContain('--sidebar-collapsed-width: 64px')
             ->toContain("localStorage.setItem('filament:sidebar:desktop_open', 'false')")->toContain('data-style="soft"');
 
         $this->actingAs($b, 'web');
