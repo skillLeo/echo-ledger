@@ -25,6 +25,10 @@ return [
         'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000]],
     ],
 
+    // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
+    // (AssistPlans::hasNoLimit), and a finite sum keeps the token's budget a plain number. Their usage is still recorded.
+    'super_admin_cents' => (int) env('ASSIST_SUPER_ADMIN_CENTS', 100_000_000),
+
     // A Practice session runs this mode on every plan, Free included, within the plan's assist time.
     'practice_modes' => ['fast'],
 

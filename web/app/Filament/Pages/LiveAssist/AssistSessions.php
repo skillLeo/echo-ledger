@@ -79,6 +79,9 @@ class AssistSessions extends Page implements HasTable
     {
         $plans = app(AssistPlans::class);
         $workspace = (int) CurrentWorkspace::id();
+        if ($plans->hasNoLimit(self::personId())) {
+            return __('This month · Live Assist and Practice: No limit');
+        }
         $plan = $plans->for($workspace);
         $live = $plan['live_modes'] === [] ? __('Live Assist in calls is not in your plan')
             : __('Live Assist: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]);
