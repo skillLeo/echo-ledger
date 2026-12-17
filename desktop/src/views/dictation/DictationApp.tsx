@@ -112,8 +112,13 @@ export default function DictationApp() {
   const [ended, setEnded] = useState(false);
   /** The permission that kept this dictation from starting: the capsule then stays until it is closed. */
   const [refused, setRefused] = useState<PermissionKind | null>(null);
-  /** The pointer is over the capsule (the core's look, or the menu's own events): its right-click menu waits. */
-  const [menuHeld, setMenuHeld] = useState(false);
+  /**
+   * The pointer is over the capsule, by the core's look or by the menu's own events: its right-click menu waits while
+   * either says so (one source's "away" never lets go of the other's "here").
+   */
+  const [pointerByCore, setPointerByCore] = useState(false);
+  const [pointerOnMenu, setPointerOnMenu] = useState(false);
+  const menuHeld = pointerByCore || pointerOnMenu;
   const concealed = useConcealed();
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
 
@@ -142,7 +147,7 @@ export default function DictationApp() {
       }),
       listenTo("dictation:level", (l) => setLevel(typeof l === "number" ? l : 0)),
       // The core's look at the pointer over the capsule (a Mac's window never hears the mouse): its menu waits under it.
-      listen<boolean>("dictation:pointer", (e) => setMenuHeld(e.payload === true)),
+      listen<boolean>("dictation:pointer", (e) => setPointerByCore(e.payload === true)),
       listenTo("dictation:state", (s) => {
         if (!s) return;
         setHolding(s.mode === "push_to_talk");
@@ -210,6 +215,10 @@ export default function DictationApp() {
     if (!visible) setMenuOpen(false);
   }, [visible]);
   useEffect(() => setMenuOpen(false), [finals.length]);
+  // A menu that closed under the pointer hears no leave: the next one starts unheld by the window's events.
+  useEffect(() => {
+    if (!menuOpen) setPointerOnMenu(false);
+  }, [menuOpen]);
   // The pointer over the menu holds it; leaving gives it MENU_MS again.
   useEffect(() => {
     if (!menuOpen || menuHeld) return;
@@ -264,7 +273,7 @@ export default function DictationApp() {
             </span>
             <span className="dictation-line">
               {menuOpen ? (
-                <span className="dictation-menu" role="menu" aria-label={t("Dictation")} onPointerEnter={() => setMenuHeld(true)} onPointerLeave={() => setMenuHeld(false)}>
+                <span className="dictation-menu" role="menu" aria-label={t("Dictation")} onPointerEnter={() => setPointerOnMenu(true)} onPointerLeave={() => setPointerOnMenu(false)}>
                   <button type="button" role="menuitem" className="dictation-menu-item" autoFocus onClick={resetPlace}>{t("Reset position")}</button>
                 </span>
               ) : message ? (

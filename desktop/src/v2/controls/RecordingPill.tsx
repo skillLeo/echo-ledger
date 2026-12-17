@@ -12,7 +12,7 @@ import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
 import { api, type CallChoice, type HideFor, type PillAnchor, type ScreenHoldReason } from "../../lib/ipc";
 import { sourceLabel } from "../../lib/controls";
-import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
+import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
 import { t, tc, useLanguage } from "../../i18n";
 import { Button, Icons } from "../components";
 import { TIP_DELAY_MS } from "../components/Tip";
@@ -47,6 +47,8 @@ export type PillModel = {
   shareHide?: "minutes15" | "hour1" | "until_quit" | "until_off" | "other" | null;
   /** "Recording this call · Don't record" (its first 5 s, "At the start of the call"). */
   banner?: boolean;
+  /** "Let them know you're recording" with OK (PR-H07), after the banner. */
+  reminder?: boolean;
   /** "Capture slides automatically" for this meeting's app (MOM-01); on unless turned off. */
   screensAuto?: boolean;
   /** Stop and save was pressed: "Saving…" until the recording is kept, nothing to press. */
@@ -89,6 +91,8 @@ export type PillActions = {
   onShowAssist?: () => void;
   /** More › Get help on this call: Live Assist on this recording, no prep. */
   onAssistNow?: () => void;
+  /** The reminder's OK. */
+  onReminderDone?: () => void;
 };
 
 /** Who and where, as the pill names a recording: the person, then the app ("Muneeb · WhatsApp"); the app alone; "Voice
@@ -567,6 +571,11 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <div className="el-pill-banner" lang="en" data-hit data-material role="status" data-testid="start-banner">
           <span dir="auto">{CALL_WORDS.start_banner}</span>
           <Button size="sm" variant="quiet" onClick={() => actions.onChoice("delete")}>{CALL_WORDS.dont_record}</Button>
+        </div>
+      ) : model.reminder ? (
+        <div className="el-pill-banner" data-hit data-material role="status" data-testid="consent-reminder">
+          <span dir="auto">{REMINDER_WORDS.line}</span>
+          <Button size="sm" variant="quiet" onClick={actions.onReminderDone}>{REMINDER_WORDS.ok}</Button>
         </div>
       ) : null}
     </div>

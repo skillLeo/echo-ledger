@@ -10,6 +10,7 @@ import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
+import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
@@ -263,6 +264,11 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
               <p className="el-assist__language" lang={parsed.language.label === "Arabic" ? "ar" : parsed.language.label === "Urdu" ? "ur" : "en"} dir={rtl ? "rtl" : "ltr"}>
                 <span className="el-caption" {...(rtlWindow ? { lang, dir: "rtl" as const } : { dir: "ltr" as const })}>{languageName(parsed.language.label)}</span> {parsed.language.text}
               </p>
+            )}
+            {/* Once written: Helpful, Not helpful, Report (a tap on its reason). At the answer's end, so it scrolls with it
+                and the card's least size stays as measured. */}
+            {s?.status === "done" && (
+              <AnswerFeedback key={s.id} compact surface={state.practice ? "practice" : "live_assist"} answer={s.text} />
             )}
           </>
         ) : s?.status === "streaming" ? (

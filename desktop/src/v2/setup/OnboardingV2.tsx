@@ -220,10 +220,10 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
 
         {step === "Sign in" && (
           <section className="el-wizard__body" aria-label="Sign in">
-            {title("Connect to your server")}
+            {title("Sign in or create your account")}
             {status.paired ? (
               <>
-                <p dir="auto">Signed in to {status.serverUrl} as {status.deviceName}.</p>
+                <p dir="auto">You're signed in on {status.deviceName}.</p>
                 {actions(<Button variant="primary" onClick={next}>Continue</Button>)}
               </>
             ) : (
