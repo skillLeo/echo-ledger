@@ -216,10 +216,20 @@ reports.
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
 - **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart. An empty box is the server's default for that plan. The plans have: Free, one
-  short live session a month in Fast (15 minutes, $0.25) and Practice (30 minutes, $1); Pro, 5 hours and $3 of live
-  Live Assist and $1 for Practice; Ultra, 10 hours and $60. A change applies at once, to this month's allowance too,
-  and goes in the activity log.
+  minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
+  change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
+  **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's.
+- **Launch values** (set on 16 Dec 2026):
+
+  | Plan | Price | Minutes a month | People | Live Assist live | Practice |
+  |---|---|---|---|---|---|
+  | Free | free | 120 | 1 | 15 minutes in Fast, $0.25 | 30 minutes, $1 |
+  | Pro | Rs 2,999 / US$ 12 a month; Rs 29,990 / US$ 108 a year | 600 | 1 | 5 hours, $3 | $1 |
+  | Business | Rs 12,499 a month per team ("Contact us" outside Pakistan) | 3,000, shared by the team | up to 5 | 3 hours per person, $3 | $1 |
+
+  Live Assist's minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the
+  costs need to go back, the earlier values were: Free 0 minutes (own Groq key or on the computer) and no live minutes;
+  Pro 300 minutes, $15 live and $5 Practice; Business 10 people, 900 minutes, 600 live minutes and $60, $10 Practice.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
@@ -231,8 +241,17 @@ and the offers are in the server's `config/echoledger.php` under `site` (the pla
 plan with no dollar price shows **Contact us** to visitors outside Pakistan (Business today). Visitors in Pakistan see
 rupees, others US dollars, and either can switch.
 
-`/refund`, `/contact` and `/about` give the refund policy and the company's details, and every site page's footer
-links them. Server settings (`.env`):
+`/refund`, `/contact`, `/about` and `/security` give the refund policy, the company's details and how recordings are
+protected, and every site page's footer links them. `/support` and `/help` lead to Contact. Home, Downloads and these
+pages read in English or Urdu (the visitor's browser, or the English · اردو switch in the footer); the Terms and the
+Privacy Policy stay in English.
+
+For search engines and shared links: `/sitemap.xml` lists the public pages, `/robots.txt` points to it (the app writes
+it; delete an old `public/robots.txt` left on the server, or it wins), `/.well-known/security.txt` names the support
+address for security reports, and every page has a canonical address and a preview picture (`public/og-image.png`).
+The pages ask search engines to stay away until `ECHOLEDGER_SITE_INDEXABLE=true`.
+
+Server settings (`.env`):
 - `ECHOLEDGER_SUPPORT_EMAIL`: the support address on Contact, Refund, Pricing, the Terms and the Privacy Policy
   (default contact@skillleo.com; set support@echoledger.app once that mailbox works).
 - `ECHOLEDGER_SITE_PRICING=false` hides `/pricing` again.
@@ -246,7 +265,7 @@ links them. Server settings (`.env`):
 never see this page or the list of codes.
 
 1. **New promo code:** type the code (for example `SAVE50`; 6–24 letters, digits or `-`, case does not matter), choose
-   the **one plan** it is for (Pro or Ultra), the **discount** (1–100 %), and optionally an **end date**, a **maximum
+   the **one plan** it is for (Pro or Business), the **discount** (1–100 %), and optionally an **end date**, a **maximum
    number of uses**, **once per person** (on by default) and **how many months** the plan lasts once it is switched on.
 2. Give the code to whoever should have it. In the upgrade sheet they press **Have a promo code?**, type it and press
    **Apply**: the price becomes, for example, "Rs 2,999 → Rs 1,500 / month with SAVE50". A code for another plan says
