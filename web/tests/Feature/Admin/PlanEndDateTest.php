@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Filament\Admin\Pages\UpgradeRequestsPage;
+use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
+use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Models\AuditEvent;
 use App\Models\Plan;
 use App\Models\StaffRole;
@@ -132,4 +134,29 @@ it('keeps no end date from the service only when asked', function () {
 
     expect(anaWorkspace()->plan_expires_at)->toBeNull()
         ->and(AuditEvent::query()->where('event', 'plan_no_end_date')->exists())->toBeTrue();
+});
+
+it('logs a paid plan given with no end date from Change plan too, on a customer and for many', function () {
+    $this->actingAs(Fx::superAdmin(['email' => 'boss@example.test']), 'web');
+    $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+    $bob = Fx::user(['email' => 'bob@example.test']);
+
+    Livewire::test(ViewCustomer::class, ['record' => $this->ana->id])->callAction('changePlan', ['plan_id' => $pro->id, 'until' => null]);
+    Livewire::test(ListCustomers::class)->callTableBulkAction('changePlan', [$bob], ['plan_id' => $pro->id, 'until' => null]);
+
+    $events = AuditEvent::query()->where('event', 'plan_no_end_date')->orderBy('id')->pluck('summary')->all();
+    expect($events)->toHaveCount(2)
+        ->and($events[0])->toContain('Pro')->toContain('ana@example.test')->toContain('boss@example.test')
+        ->and($events[1])->toContain('bob@example.test');
+});
+
+it('logs nothing extra for Change plan with an end date, or to a free plan', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    Livewire::test(ViewCustomer::class, ['record' => $this->ana->id])
+        ->callAction('changePlan', ['plan_id' => Plan::query()->where('key', 'pro')->value('id'), 'until' => now()->addMonth()->toDateTimeString()])
+        ->callAction('changePlan', ['plan_id' => Plan::free()->id, 'until' => null]);
+
+    expect(AuditEvent::query()->where('event', 'plan_no_end_date')->exists())->toBeFalse()
+        ->and(AuditEvent::query()->where('event', 'plan_assigned')->count())->toBe(2);
 });

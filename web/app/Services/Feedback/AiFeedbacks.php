@@ -69,9 +69,15 @@ final class AiFeedbacks
         return $reason !== null || $rating === 'down';
     }
 
+    /** Spaces and new lines around a person's text, gone (Unicode spaces too); what the length limits count. */
+    public static function trim(string $text): string
+    {
+        return (string) preg_replace('/^[\s\x{00A0}\x{200B}\x{FEFF}]+|[\s\x{00A0}\x{200B}\x{FEFF}]+$/u', '', $text);
+    }
+
     private static function text(?string $text, int $max): ?string
     {
-        $text = trim((string) $text);
+        $text = self::trim((string) $text);
 
         return $text === '' ? null : mb_substr($text, 0, $max);
     }

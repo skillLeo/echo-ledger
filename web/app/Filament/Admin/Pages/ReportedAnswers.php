@@ -20,6 +20,8 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -46,6 +48,12 @@ class ReportedAnswers extends Page implements HasTable
     protected static ?string $title = 'Reported answers';
 
     protected static ?string $slug = 'reported-answers';
+
+    /** Text a person wrote, escaped, in its own direction block. */
+    public static function isolated(string $text): HtmlString
+    {
+        return new HtmlString('<bdi dir="auto">'.e($text).'</bdi>');
+    }
 
     public static function canAccess(): bool
     {
@@ -94,9 +102,11 @@ class ReportedAnswers extends Page implements HasTable
                     ->color(fn (string $state): string => match ($state) {
                         'harmful', 'offensive' => 'danger', 'wrong' => 'warning', default => 'gray',
                     }),
-                TextColumn::make('answer_excerpt')->label('Answer')->placeholder('Not sent')->limit(140)->wrap()
-                    ->extraAttributes(['dir' => 'auto'])
-                    ->description(fn (AiFeedback $record): ?string => filled($record->note) ? 'Note: '.$record->note : null),
+                // The person's words in their own direction (an Urdu note reads right to left inside the English row).
+                TextColumn::make('answer_excerpt')->label('Answer')->placeholder('Not sent')->wrap()
+                    ->formatStateUsing(fn (string $state): HtmlString => self::isolated(Str::limit($state, 140)))
+                    ->description(fn (AiFeedback $record): ?HtmlString => filled($record->note)
+                        ? new HtmlString('Note: '.self::isolated((string) $record->note)->toHtml()) : null),
                 TextColumn::make('reviewed_at')->label('Reviewed')->placeholder('Not yet')->since()
                     ->description(fn (AiFeedback $record): ?string => $record->reviewer !== null ? 'by '.$record->reviewer->name : null),
             ])
@@ -132,6 +142,7 @@ class ReportedAnswers extends Page implements HasTable
                     ->visible(fn (AiFeedback $record): bool => $record->reviewed_at !== null)
                     ->action(function (AiFeedback $record): void {
                         $record->forceFill(['reviewed_at' => null, 'reviewed_by' => null])->save();
+                        Notification::make()->title('Marked not reviewed')->success()->send();
                     }),
             ]);
     }

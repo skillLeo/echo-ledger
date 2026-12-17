@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\AiFeedbackRequest;
 use App\Models\Device;
 use App\Services\Feedback\AiFeedbacks;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 /**
  * POST /api/v1/ai-feedback (PR-H08): a thumbs up or down on an AI answer, or a report of a bad one, from the phone or
@@ -19,12 +19,12 @@ use Illuminate\Http\Request;
  */
 final class AiFeedbackController extends Controller
 {
-    public function __invoke(Request $request, AiFeedbacks $feedback): JsonResponse
+    public function __invoke(AiFeedbackRequest $request, AiFeedbacks $feedback): JsonResponse
     {
         $device = $request->user();
         abort_unless($device instanceof Device, 401);
         /** @var array{surface: string, client: string, rating?: string|null, reason?: string|null, note?: string|null, answer_excerpt?: string|null} $data */
-        $data = $request->validate(AiFeedbacks::rules());
+        $data = $request->validated();
 
         return response()->json(['id' => $feedback->record($device->user, $data)->id], 201);
     }

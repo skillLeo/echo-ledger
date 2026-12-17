@@ -74,7 +74,7 @@ it('marks a report reviewed, with who did it, and back', function () {
         ->and(ReportedAnswers::getNavigationBadge())->toBe('1');
     $this->get('/admin/reported-answers')->assertSee('by Ayesha');
 
-    Livewire::test(ReportedAnswers::class)->callTableAction('unreview', $this->old);
+    Livewire::test(ReportedAnswers::class)->callTableAction('unreview', $this->old)->assertNotified('Marked not reviewed');
     expect($this->old->fresh()->reviewed_at)->toBeNull()->and($this->old->fresh()->reviewed_by)->toBeNull();
 });
 
@@ -94,4 +94,28 @@ it('goes when it is 90 days old', function () {
     $this->artisan('model:prune', ['--model' => [AiFeedback::class]])->assertSuccessful();
 
     expect(AiFeedback::query()->count())->toBe(0);
+});
+
+it('shows what people wrote as text, never as markup, in the table and the Read window', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    $bad = app(AiFeedbacks::class)->record($this->sana, ['surface' => 'ask', 'client' => 'web', 'reason' => 'other',
+        'note' => '<script>alert("note")</script>', 'answer_excerpt' => '<img src=x onerror=alert(1)><script>alert("answer")</script>']);
+
+    $html = (string) $this->get('/admin/reported-answers')->assertOk()->getContent();
+    expect($html)->not->toContain('<script>alert("note")')->not->toContain('<script>alert("answer")')->not->toContain('<img src=x')
+        ->toContain('&lt;script&gt;alert(&quot;note&quot;)&lt;/script&gt;')->toContain('&lt;img src=x onerror=alert(1)&gt;');
+
+    $modal = $this->modalHtml(Livewire::test(ReportedAnswers::class)->mountTableAction('open', $bad));
+    expect($modal)->not->toContain('<script>alert(')->not->toContain('<img src=x')
+        ->toContain('&lt;script&gt;alert(&quot;note&quot;)&lt;/script&gt;')->toContain('&lt;script&gt;alert(&quot;answer&quot;)&lt;/script&gt;');
+});
+
+it('keeps an Urdu note and answer in their own direction inside the English row', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    app(AiFeedbacks::class)->record($this->sana, ['surface' => 'ask', 'client' => 'android', 'reason' => 'wrong',
+        'note' => 'کال میں 30 دن کہا گیا تھا، 60 نہیں۔', 'answer_excerpt' => 'ادائیگی 60 دن بعد ہوگی۔']);
+
+    $html = (string) $this->get('/admin/reported-answers')->assertOk()->getContent();
+    expect($html)->toContain('Note: <bdi dir="auto">کال میں 30 دن کہا گیا تھا، 60 نہیں۔</bdi>')
+        ->toContain('<bdi dir="auto">ادائیگی 60 دن بعد ہوگی۔</bdi>');
 });

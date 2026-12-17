@@ -140,3 +140,16 @@ it('says in the Privacy Policy that a reported answer is kept 90 days for review
     $this->get('/privacy')->assertOk()->assertSee('Answers you rate or report')
         ->assertSee('so our staff can review it')->assertSee('never to train an AI model')->assertSee('deleted after 90 days');
 });
+
+it('trims the note and the answer before their length is checked', function () {
+    $note = str_repeat('a', 500);
+    $answer = str_repeat('b', 2000);
+    $id = $this->api($this->token)->postJson('/api/v1/ai-feedback', ['surface' => 'ask', 'reason' => 'wrong', 'client' => 'android',
+        'note' => "\n  \u{00A0}{$note}\u{00A0} \n", 'answer_excerpt' => "\t{$answer}\u{FEFF}\n"])->assertCreated()->json('id');
+
+    $row = AiFeedback::query()->findOrFail($id);
+    expect($row->note)->toBe($note)->and($row->answer_excerpt)->toBe($answer);
+    // Over the limit once trimmed is still too long.
+    $this->api($this->token)->postJson('/api/v1/ai-feedback', ['surface' => 'ask', 'reason' => 'wrong', 'client' => 'android', 'note' => " {$note}a "])
+        ->assertStatus(422)->assertJsonValidationErrors(['note']);
+});
