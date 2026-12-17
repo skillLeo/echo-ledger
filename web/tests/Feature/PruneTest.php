@@ -46,8 +46,8 @@ function pruneSessionAged(int $days, array $attributes = [], UploadStatus $uploa
     ]);
     $at = now()->subDays($days);
     CaptureSession::withTrashed()->withoutGlobalScopes()->whereKey($session->id)->update(['created_at' => $at, 'updated_at' => $at]);
-    Recording::query()->where('capture_session_id', $session->id)->update(['created_at' => $at]);
-    Transcript::query()->where('capture_session_id', $session->id)->update(['created_at' => $at]);
+    Recording::query()->where('capture_session_id', $session->id)->update(['created_at' => $at, 'updated_at' => $at]);
+    Transcript::query()->where('capture_session_id', $session->id)->update(['created_at' => $at, 'updated_at' => $at]);
 
     return $session;
 }
@@ -111,6 +111,15 @@ it('keeps a recording in Trash that can still be restored', function () {
     expect(pruneRecordingsOf($session))->toBe(1)->and(pruneTranscriptsOf($session))->toBe(1);
 });
 
+it('keeps a recording deleted long ago whose media was never erased', function () {
+    $session = pruneSessionAged(400);
+    pruneTrashSession($session, 40, erased: false);
+
+    Artisan::call('model:prune', ['--model' => [Recording::class, Transcript::class]]);
+
+    expect(pruneRecordingsOf($session))->toBe(1)->and(pruneTranscriptsOf($session))->toBe(1);
+});
+
 it('removes what is left of an erased recording once its retention window is over', function () {
     $erased = pruneSessionAged(400);
     pruneTrashSession($erased, 40, erased: true);
@@ -129,14 +138,39 @@ it('waits for the retention window before removing what is left of an erased rec
     expect(pruneRecordingsOf($erased))->toBe(1)->and(pruneTranscriptsOf($erased))->toBe(1);
 });
 
-it('removes an upload that was abandoned and never finished', function () {
+it('removes an upload that was abandoned and never finished, and marks its recording failed', function () {
     $abandoned = pruneSessionAged(40, ['status' => SessionStatus::Uploading], UploadStatus::Uploading);
     $finished = pruneSessionAged(40, [], UploadStatus::Ready);
 
     Artisan::call('model:prune', ['--model' => [Recording::class]]);
 
-    expect(pruneRecordingsOf($abandoned))->toBe(0)->and(pruneRecordingsOf($finished))->toBe(1);
+    expect(pruneRecordingsOf($abandoned))->toBe(0)->and(pruneRecordingsOf($finished))->toBe(1)
+        ->and(CaptureSession::withoutGlobalScopes()->find($abandoned->id)->status)->toBe(SessionStatus::Failed)
+        ->and(CaptureSession::withoutGlobalScopes()->find($finished->id)->status)->toBe(SessionStatus::Completed);
 });
+
+it('keeps an old upload that received a chunk recently', function () {
+    $session = pruneSessionAged(40, ['status' => SessionStatus::Uploading], UploadStatus::Uploading);
+    Recording::query()->where('capture_session_id', $session->id)->update(['updated_at' => now()->subDay()]);
+
+    Artisan::call('model:prune', ['--model' => [Recording::class]]);
+
+    expect(pruneRecordingsOf($session))->toBe(1)
+        ->and(CaptureSession::withoutGlobalScopes()->find($session->id)->status)->toBe(SessionStatus::Uploading);
+});
+
+it('gives an unfinished upload at least 7 days without a chunk, whatever the retention setting', function (int $idleDays, int $left) {
+    app(SettingsRepository::class)->set('retention_days', 1);
+    $session = pruneSessionAged($idleDays, ['status' => SessionStatus::Uploading], UploadStatus::Uploading);
+
+    Artisan::call('model:prune', ['--model' => [Recording::class]]);
+
+    expect(pruneRecordingsOf($session))->toBe($left);
+})->with([
+    'idle 3 days: kept' => [3, 1],
+    'idle 6 days: kept' => [6, 1],
+    'idle 8 days: removed' => [8, 0],
+]);
 
 it('keeps an unfinished upload of a finished session', function () {
     $session = pruneSessionAged(400, [], UploadStatus::Failed);
