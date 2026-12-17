@@ -2615,5 +2615,10 @@
     ":left of :total left": ":total میں سے :left باقی",
     "Used up until :date. Captions keep working.": ":date تک ختم۔ کیپشنز چلتے رہیں گے۔",
     "Live Assist in calls, :value": "کالز میں لائیو اسسٹ، :value",
-    "Live Assist, :value": "لائیو اسسٹ، :value"
+    "Live Assist, :value": "لائیو اسسٹ، :value",
+    "Google is your only way to sign in": "گوگل ہی آپ کے سائن اِن کا واحد طریقہ ہے",
+    "Choose a password or add a passkey first.": "پہلے پاس ورڈ بنائیں یا پاس کی شامل کریں۔",
+    "This passkey is your only way to sign in": "یہ پاس کی ہی آپ کے سائن اِن کا واحد طریقہ ہے",
+    "Choose a password first.": "پہلے پاس ورڈ بنائیں۔",
+    ":app wants to read your recordings. To connect it, confirm it is you.": ":app آپ کی ریکارڈنگز پڑھنا چاہتی ہے۔ اسے جوڑنے کے لیے تصدیق کریں کہ یہ آپ ہیں۔"
 }

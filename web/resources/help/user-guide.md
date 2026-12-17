@@ -866,7 +866,8 @@ on **Zero Data Retention** at Groq. Your administrator has the details per provi
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
   passkey, linking or unlinking Google, turning on two-step sign-in or choosing a first password first asks
   **Confirm it's you**: your password, or a code from your authenticator app when
-  two-step sign-in is on, or a code we email you when you have neither. You get an email about each change.
+  two-step sign-in is on, or a code we email you when you have neither. You get an email about each change, and
+  about a password set or changed. Google or your last passkey cannot be removed while it is your only way in.
 - **Forgot password?** signs you out everywhere, removes your passkeys and unlinks Google, so nobody who added one
   keeps a way in. The email after the reset names them; add the ones you use again under **Security**.
 
@@ -1069,7 +1070,8 @@ the transcript) know what "this page" or "click here" meant.
 
 Add EchoLedger as a connector in Claude or ChatGPT, and you can ask them things like "What did Omar ask for on Tuesday's
 call?". They read what you can open in the apps, and nothing else: they cannot record, change, share or delete
-anything. You disconnect them under **Profile → Connected apps**.
+anything. Before you press **Allow**, EchoLedger asks **Confirm it's you** (your password, or a code), and you get an
+email once the app is connected. You disconnect them under **Profile → Connected apps**.
 
 The connector shows how to add it, what the AI can and cannot see, and example questions when you set it up.
 

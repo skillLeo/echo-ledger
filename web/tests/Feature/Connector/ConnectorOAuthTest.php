@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Auth\Login;
 use App\Models\AuditEvent;
 use App\Models\ConnectedApp;
+use App\Services\Accounts\WebProof;
 use App\Services\Connector\ConnectedApps;
 use Carbon\CarbonInterval;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
@@ -28,6 +29,8 @@ beforeEach(function () {
     connectorKeys();
     Mail::fake();
     $this->person = Fx::user(['name' => 'Ayesha Khan', 'email' => 'ayesha@example.test']);
+    // Since the QA-H03 follow-up the consent page asks "Confirm it's you" first (ConnectorProofTest): given here.
+    $this->withSession([WebProof::SESSION => ['user' => $this->person->id, 'at' => now()->getTimestamp()]]);
 });
 
 describe('discovery and registration', function () {
@@ -176,7 +179,7 @@ describe('discovery and registration', function () {
     it('serves only the routes the connector uses, none of Passport\'s others', function () {
         $served = collect(app('router')->getRoutes()->getRoutes())->map(fn ($route): string => $route->uri())->filter(fn (string $uri): bool => str_starts_with($uri, 'oauth'))->unique()->sort()->values()->all();
 
-        expect($served)->toBe(['oauth/authorize', 'oauth/register', 'oauth/token']);
+        expect($served)->toBe(['oauth/authorize', 'oauth/authorize/confirm', 'oauth/register', 'oauth/token']);
         foreach (['oauth/clients', 'oauth/personal-access-tokens', 'oauth/scopes', 'oauth/tokens', 'oauth/token/refresh', 'oauth/device', 'oauth/device/code'] as $uri) {
             $this->postJson('/'.$uri)->assertNotFound();
         }
@@ -470,8 +473,11 @@ describe('the code flow with PKCE', function () {
 
         $this->withSession(['password_hash_web' => 'from before the change'])->actingAs($this->person, 'web')
             ->delete('/oauth/authorize', ['auth_token' => 'x'])->assertRedirect(route('filament.app.auth.login'));
-        // The same address still works after signing in again.
-        $this->actingAs($this->person, 'web')->get($url)->assertOk()->assertSee('Allow Claude');
+        // The same address still works after signing in again: "Confirm it's you" first (the old proof went with the
+        // session), then Allow.
+        $this->actingAs($this->person, 'web')->get($url)->assertOk()->assertSee('Confirm it’s you')->assertDontSee('Allow Claude');
+        $this->withSession([WebProof::SESSION => ['user' => $this->person->id, 'at' => now()->getTimestamp()]])
+            ->get($url)->assertOk()->assertSee('Allow Claude');
     });
 });
 
