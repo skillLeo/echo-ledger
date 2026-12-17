@@ -50,6 +50,10 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.help.HelpSource
+import com.echoledger.mobile.ui.v2.home.FirstDay
+import com.echoledger.mobile.ui.v2.home.FirstDayState
+import com.echoledger.mobile.ui.v2.home.FirstDayStore
+import com.echoledger.mobile.ui.v2.home.FirstDayUi
 import com.echoledger.mobile.ui.v2.home.HomeFacts
 import com.echoledger.mobile.ui.v2.home.HomeModel
 import com.echoledger.mobile.ui.v2.home.LibraryTop
@@ -697,26 +701,40 @@ private fun ShellBody(
 
                         V2Route.Tabs -> when (tab) {
                             V2Tab.Library -> if (flags.library) {
+                                // The account's first day (PR-H06): kept on this phone per account, decided once its list has come.
+                                val dayKey = FirstDay.account(settings.account?.server ?: settings.serverUrl, settings.account?.email)
+                                val dayStore = remember { FirstDayStore(context) }
+                                var firstDay by remember(dayKey) { mutableStateOf(dayStore.get(dayKey)) }
+                                val setDay: ((FirstDayState) -> FirstDayState) -> Unit = remember(dayKey) {
+                                    { change -> firstDay = change(firstDay).also { dayStore.save(dayKey, it) } }
+                                }
+                                val coachAvailable = flags.isOn(UiFlags.LIVE_ASSIST)
                                 // Worked out again only when what it reads changes (not each second of a recording).
-                                val home = remember(readiness, setup, recording, library, pending, settings.transcriptionLanguage) {
-                                    HomeModel.state(
-                                        HomeFacts(
-                                            chip = readiness.chip,
-                                            callsPossible = setup.callsPossible,
-                                            captureReady = setup.helperReady,
-                                            micAllowed = setup.ready.capabilities.micPermission,
-                                            notificationsAllowed = setup.ready.capabilities.notificationPermission,
-                                            live = com.echoledger.mobile.recording.LiveRecording(active = recording),
-                                            library = library,
-                                            pending = pending,
-                                            transcriptionLanguage = settings.transcriptionLanguage,
-                                            syncing = false,
-                                            hasSynced = true,
-                                            offline = false,
-                                            usedMinutes = null,
-                                            monthlyMinutes = null
-                                        )
+                                val facts = remember(readiness, setup, recording, library, pending, settings.transcriptionLanguage, firstDay, coachAvailable) {
+                                    HomeFacts(
+                                        chip = readiness.chip,
+                                        callsPossible = setup.callsPossible,
+                                        captureReady = setup.helperReady,
+                                        micAllowed = setup.ready.capabilities.micPermission,
+                                        notificationsAllowed = setup.ready.capabilities.notificationPermission,
+                                        live = com.echoledger.mobile.recording.LiveRecording(active = recording),
+                                        library = library,
+                                        pending = pending,
+                                        transcriptionLanguage = settings.transcriptionLanguage,
+                                        syncing = false,
+                                        hasSynced = true,
+                                        offline = false,
+                                        usedMinutes = null,
+                                        monthlyMinutes = null,
+                                        firstDay = FirstDay.input(firstDay, coachAvailable)
                                     )
+                                }
+                                val home = remember(facts) { HomeModel.state(facts) }
+                                val syncingNow by vm.syncing.collectAsState()
+                                val synced = !syncingNow && vm.hasSynced()
+                                val fresh = FirstDay.fresh(facts)
+                                LaunchedEffect(dayKey, synced, fresh) {
+                                    if (dayKey != null) setDay { FirstDay.decide(it, synced, fresh) }
                                 }
                                 val badge = bell
                                 val failedIds = remember(pending) { pending.filter { it.state == "failed" }.map { it.id } }
@@ -729,7 +747,9 @@ private fun ShellBody(
                                     reselected,
                                     settings.serverNotices,
                                     settings.closedAnnouncements,
-                                    searchAsked
+                                    searchAsked,
+                                    firstDay,
+                                    settings.plan.trialDaysLeft
                                 ) {
                                     LibraryExtras(
                                         actions = { ActivityBell(badge) { route = V2Route.Activity } },
@@ -760,7 +780,19 @@ private fun ShellBody(
                                                 server = com.echoledger.mobile.core.ServerBanners.of(
                                                     settings.serverNotices,
                                                     settings.closedAnnouncements
-                                                )
+                                                ),
+                                                firstDay = FirstDayUi(
+                                                    firstDay,
+                                                    onUseCase = { use -> setDay { it.copy(useCase = use) } },
+                                                    onSkip = { setDay { it.copy(skipped = true) } },
+                                                    onSampleSeen = { setDay { it.copy(sample = true) } },
+                                                    onCoach = {
+                                                        setDay { it.copy(coach = true) }
+                                                        choose(LiveEntry.LiveAssist)
+                                                    }
+                                                ).takeIf { firstDay.eligible == true },
+                                                trialDays = settings.plan.trialDaysLeft,
+                                                onPlans = { route = V2Route.SettingsPage("plan") }
                                             )
                                         },
                                         scrollToTop = reselected,

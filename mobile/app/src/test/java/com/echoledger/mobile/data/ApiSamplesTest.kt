@@ -251,7 +251,9 @@ class ApiSamplesTest {
         "shared_save.client_id",
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
-        "activity.data[0].missed_recording_id"
+        "activity.data[0].missed_recording_id",
+        // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
+        "entitlements.plan.trial"
     )
 
     @Test

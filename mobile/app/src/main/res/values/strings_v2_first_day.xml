@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The first day (PR-H06) at the top of Library: the question, its steps, the sample recording and the trial's line, as on the desktop. values-ur/ has the same keys. -->
+<resources>
+    <string name="v2_fd_question">What will you use EchoLedger for?</string>
+    <string name="v2_fd_calls">Calls</string>
+    <string name="v2_fd_calls_line">WhatsApp, phone and Zoom calls</string>
+    <string name="v2_fd_meetings">Meetings</string>
+    <string name="v2_fd_meetings_line">Teams, Meet and Zoom meetings</string>
+    <string name="v2_fd_interviews">Interviews</string>
+    <string name="v2_fd_interviews_line">Practice, and get ready for the real one</string>
+    <string name="v2_fd_not_now">Not now</string>
+    <string name="v2_fd_check_coach">Get ready with Live Assist</string>
+    <string name="v2_fd_check_sample">Explore a sample recording</string>
+    <string name="v2_fd_action_open">Open</string>
+    <string name="v2_fd_action_start">Start</string>
+    <plurals name="v2_fd_trial_days">
+        <item quantity="one">%d day left in your free Pro trial</item>
+        <item quantity="other">%d days left in your free Pro trial</item>
+    </plurals>
+    <string name="v2_fd_trial_today">Your free Pro trial ends today</string>
+    <string name="v2_fd_see_plans">See plans</string>
+    <string name="v2_fd_sample_title">Sample recording</string>
+    <string name="v2_fd_sample_about">A made-up call, to show what you get after each call. It isn\'t in your library.</string>
+    <string name="v2_fd_sample_meta">WhatsApp call with Bilal · 4 min</string>
+    <string name="v2_fd_summary">Summary</string>
+    <string name="v2_fd_action_items">Action items</string>
+    <string name="v2_fd_transcript">Transcript</string>
+    <string name="v2_fd_me">Me</string>
+    <string name="v2_fd_bilal">Bilal</string>
+    <string name="v2_fd_sample_summary">Ayesha and Bilal agreed that the shop\'s new website goes live on 15 January. Bilal sends the product photos by Friday; Ayesha shares the price list on Monday.</string>
+    <string name="v2_fd_sample_action_1">Bilal: send the product photos by Friday</string>
+    <string name="v2_fd_sample_action_2">Ayesha: share the price list on Monday</string>
+    <string name="v2_fd_sample_action_3">Both: check the website together on 14 January</string>
+    <string name="v2_fd_sample_line_1">Bilal, thanks for calling. Shall we fix the date for the website?</string>
+    <string name="v2_fd_sample_line_2">Yes. Can it go live on 15 January?</string>
+    <string name="v2_fd_sample_line_3">That works if I have the product photos by Friday.</string>
+    <string name="v2_fd_sample_line_4">I\'ll send them by Friday, no problem.</string>
+    <string name="v2_fd_sample_line_5">Great. I\'ll share the price list on Monday, and we check it together on the 14th.</string>
+</resources>
