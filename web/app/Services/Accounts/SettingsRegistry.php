@@ -129,6 +129,9 @@ final class SettingsRegistry
             $e('profile.name', 'Name', 'profile', 'action', ['keywords' => ['change name'], 'ru' => ['naam'], 'ur' => ['نام']]),
             $e('profile.email', 'Email', 'profile', 'action', ['keywords' => ['change email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
             // BE-06 (contract 2.0.0-r §6): the apps' profile in the console.
+            // PR-H02: the month's minutes and Live Assist time left.
+            $e('profile.meter', 'This month', 'profile', 'info', ['keywords' => ['minutes left', 'free minutes', 'usage', 'live assist', 'limit', 'meter'],
+                'ru' => ['minute', 'kitne minute'], 'ur' => ['منٹ', 'باقی منٹ']]),
             $e('profile.photo', 'Photo', 'profile', 'action', ['keywords' => ['picture', 'avatar', 'profile picture', 'photo'], 'ru' => ['tasveer', 'photo'], 'ur' => ['تصویر']]),
             $e('profile.color', 'Colour', 'profile', 'choice', ['requires' => ['v2' => true], 'keywords' => ['color', 'colour', 'initials', 'avatar colour'],
                 'ru' => ['rang'], 'ur' => ['رنگ']]),
