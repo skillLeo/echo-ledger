@@ -13,8 +13,6 @@ import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.filled.ThumbDown as ThumbDownFilled
-import androidx.compose.material.icons.filled.ThumbUp as ThumbUpFilled
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
@@ -213,11 +211,9 @@ object EchoIcons {
     val Translate: ImageVector get() = Icons.Outlined.Translate
     val Assist: ImageVector get() = Icons.Outlined.AutoAwesome
 
-    /** An AI answer's thumbs (outlined; filled once chosen) and Report this answer. */
+    /** An AI answer's thumbs (the chosen one in the accent, on its soft circle) and Report this answer. */
     val GoodAnswer: ImageVector get() = Icons.Outlined.ThumbUp
-    val GoodAnswerChosen: ImageVector get() = Icons.Filled.ThumbUpFilled
     val BadAnswer: ImageVector get() = Icons.Outlined.ThumbDown
-    val BadAnswerChosen: ImageVector get() = Icons.Filled.ThumbDownFilled
     val Report: ImageVector get() = Icons.Outlined.Flag
     val Upload: ImageVector get() = Icons.Outlined.FileUpload
     val Missed: ImageVector get() = Icons.AutoMirrored.Outlined.PhoneMissed

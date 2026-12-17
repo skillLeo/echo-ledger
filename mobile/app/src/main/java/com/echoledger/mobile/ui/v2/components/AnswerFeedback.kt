@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -156,16 +157,13 @@ private fun Thumb(which: AiFeedback.Rating, chosen: AiFeedback.Rating?, onRate: 
     val up = which == AiFeedback.Rating.Up
     val state = stringResource(R.string.v2_fb_chosen)
     EchoIconButton(
-        icon = when {
-            up && on -> EchoIcons.GoodAnswerChosen
-            up -> EchoIcons.GoodAnswer
-            on -> EchoIcons.BadAnswerChosen
-            else -> EchoIcons.BadAnswer
-        },
+        icon = if (up) EchoIcons.GoodAnswer else EchoIcons.BadAnswer,
         contentDescription = stringResource(if (up) R.string.v2_fb_good else R.string.v2_fb_bad),
         onClick = { onRate(which) },
         tint = if (on) c.accent else c.textSecondary,
-        modifier = Modifier.semantics { if (on) stateDescription = state }
+        modifier = Modifier
+            .background(if (on) c.accentSoft else c.clear, CircleShape)
+            .semantics { if (on) stateDescription = state }
     )
 }
 
