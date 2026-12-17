@@ -137,9 +137,9 @@ class LiveAssistUiTest {
     fun theInterviewReminderAndTheConsentLine() {
         val interview = CardState(sessionId = "a", meetingType = MeetingType.Interview)
         show { V2AssistCard(interview, true, {}, {}, {}) }
-        compose.onNodeWithText("Check whether this interview allows AI help.").assertExists()
+        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertExists()
         compose.onNodeWithText("OK").performClick()
-        compose.onNodeWithText("Check whether this interview allows AI help.").assertDoesNotExist()
+        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertDoesNotExist()
     }
 
     /** A finished answer from a relay of 1.9.0-s, which tells [waits]; [extra] after it. */
