@@ -696,6 +696,9 @@ describe("Ask", () => {
     await waitFor(() => expect(callsOf("ai_feedback")).toEqual([{ surface: "ask", rating: "down", reason: null, note: null, answerExcerpt: "Launch is on November 15." }]));
     expect(screen.getByRole("button", { name: "Report this answer" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not helpful" }).closest("[aria-live]")).toBeNull();
+    // The classic page is English: its feedback row is too, marked so.
+    expect(screen.getByRole("button", { name: "Not helpful" }).closest(".ask-feedback")).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("button", { name: "Not helpful" }).closest(".ask-feedback")).toHaveAttribute("dir", "ltr");
   });
 
   it("needs three characters and shows the server's refusal", async () => {
