@@ -29,7 +29,10 @@ import kotlinx.coroutines.launch
  * live-words windows ([com.echoledger.mobile.core.ShareGuard]), and while EchoLedger's text is hidden it is the grey dot. Text only; it never reads another app's screen.
  */
 internal object AssistCardWindow {
-    private var view: ComposeView? = null
+    private var view: ReportKeys? = null
+
+    /** Counts Back presses and focus losses while a report is open; the card closes its report on each new count. */
+    private val closeReport = kotlinx.coroutines.flow.MutableStateFlow(0)
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
     private var params: WindowManager.LayoutParams? = null
@@ -65,6 +68,10 @@ internal object AssistCardWindow {
         if (!Settings.canDrawOverlays(app)) return false
         val wm = app.getSystemService(WindowManager::class.java) ?: return false
         val lifecycleOwner = OverlayOwner().also { it.start() }
+        val root = ReportKeys(app) { closeReport.value += 1 }.apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+        }
         val compose = ComposeView(app).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
@@ -77,11 +84,16 @@ internal object AssistCardWindow {
                     V2AssistHost(
                         adapter,
                         Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp),
-                        onReporting = ::keyboard
+                        onReporting = { open ->
+                            root.reportOpen = open
+                            keyboard(open)
+                        },
+                        closeReport = closeReport.collectAsState().value
                     )
                 }
             }
         }
+        root.addView(compose)
         val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -93,11 +105,11 @@ internal object AssistCardWindow {
             y = (TOP_MARGIN_DP * app.resources.displayMetrics.density).toInt()
             title = FloatingWindow.ASSIST_CARD.title
         }
-        if (!PrivateWindows.add(wm, compose, layout)) {
+        if (!PrivateWindows.add(wm, root, layout)) {
             lifecycleOwner.stop()
             return false
         }
-        view = compose
+        view = root
         owner = lifecycleOwner
         windowManager = wm
         params = layout
@@ -141,4 +153,37 @@ internal object AssistCardWindow {
     const val ENDED_VISIBLE_MS = 4_000L
     private const val TOP_MARGIN_DP = 48
     private const val MAX_WIDTH_DP = 420
+}
+
+/**
+ * The card window's root: while a report on a suggestion is open ([reportOpen]), and so the window has the keyboard,
+ * Back closes the report instead of reaching the call app, and so does the window losing focus (a tap on the call app
+ * underneath, the home screen) once it had it. [onClose] asks the card to close it.
+ */
+internal class ReportKeys(context: Context, private val onClose: () -> Unit) : android.widget.FrameLayout(context) {
+    var reportOpen: Boolean = false
+        set(value) {
+            field = value
+            if (!value) hadFocus = false
+        }
+    private var hadFocus = false
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (reportOpen && event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onClose()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!reportOpen) return
+        if (hasWindowFocus) {
+            hadFocus = true
+        } else if (hadFocus) {
+            hadFocus = false
+            onClose()
+        }
+    }
 }

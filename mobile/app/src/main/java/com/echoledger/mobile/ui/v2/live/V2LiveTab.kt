@@ -201,7 +201,12 @@ private fun NoticeCard(ask: RecordingNoticeAsk) {
             EchoButton(stringResource(R.string.v2_rn_remind), { ask.onAnswer(true) }, Modifier.fillMaxWidth())
             Text(stringResource(R.string.v2_rn_remind_help), style = EchoV2.type.caption, color = c.textSecondary)
         }
-        EchoButton(stringResource(R.string.v2_rn_self), { ask.onAnswer(false) }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary)
+        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+            EchoButton(stringResource(R.string.v2_rn_self), {
+                ask.onAnswer(false)
+            }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary)
+            Text(stringResource(R.string.v2_rn_self_help), style = EchoV2.type.caption, color = c.textSecondary)
+        }
     }
 }
 
