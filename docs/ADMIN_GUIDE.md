@@ -248,8 +248,11 @@ Privacy Policy stay in English.
 
 For search engines and shared links: `/sitemap.xml` lists the public pages, `/robots.txt` points to it (the app writes
 it; delete an old `public/robots.txt` left on the server, or it wins), `/.well-known/security.txt` names the support
-address for security reports, and every page has a canonical address and a preview picture (`public/og-image.png`).
-The pages ask search engines to stay away until `ECHOLEDGER_SITE_INDEXABLE=true`.
+address for security reports, and every public page has a canonical address and a preview picture
+(`public/og-image.png`). On shared hosting `/.well-known/` needs the rewrite line in `web/DEPLOY.md` ("Android App
+Links"); check with `curl -s https://<server>/.well-known/security.txt` (text starting `Contact: mailto:`). The pages
+ask search engines to stay away until `ECHOLEDGER_SITE_INDEXABLE=true`; invitation, invite link and account pages
+never get indexed or previewed (their address can hold a secret token).
 
 Server settings (`.env`):
 - `ECHOLEDGER_SUPPORT_EMAIL`: the support address on Contact, Refund, Pricing, the Terms and the Privacy Policy

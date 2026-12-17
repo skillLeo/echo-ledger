@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Models\AppRelease;
+use App\Services\Accounts\InviteLinks;
 use App\Services\InterfaceFlags;
+use App\Services\Workspaces\Workspaces;
 use App\Support\DownloadsPage;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
  * The site pages a payment provider, Google Play and a shared link look for (PR-H05, QA-H06, QA-H14, QA-M13): Security
@@ -59,7 +63,11 @@ it('lists the public pages in sitemap.xml and points robots.txt at it', function
 
     $robots = $this->get('/robots.txt')->assertOk();
     expect($robots->headers->get('Content-Type'))->toStartWith('text/plain')
-        ->and($robots->getContent())->toContain("User-agent: *\nDisallow:\n")->toContain('Sitemap: '.route('site.sitemap'));
+        ->and($robots->getContent())->toStartWith("User-agent: *\n")->toContain('Sitemap: '.route('site.sitemap'))
+        ->toContain("Disallow: /app/\n")->toContain("Disallow: /admin/\n")->toContain("Disallow: /api/\n")
+        ->toContain("Disallow: /oauth/\n")->toContain("Disallow: /mcp\n")
+        // Shared links and the public pages stay open to crawlers.
+        ->not->toContain('Disallow: /s/')->not->toMatch('/^Disallow:\s*\/?\s*$/m');
 });
 
 it('sends /support and /help to Contact', function (string $url) {
@@ -190,4 +198,22 @@ it('has an Urdu line for every word of the site pages', function () {
     }
 
     expect(array_values(array_unique($missing)))->toBe([]);
+});
+
+it('gives an invite link\'s page no canonical address, no preview and noindex, even once the site is indexable', function () {
+    config(['echoledger.site_indexable' => true]);
+    $owner = Fx::user(['name' => 'Omar Owner']);
+    $team = app(Workspaces::class)->createFor($owner, 'Secret Team');
+    ['url' => $url] = app(InviteLinks::class)->create($team, $owner, WorkspaceRole::Member, 7, 2);
+    $token = basename((string) parse_url($url, PHP_URL_PATH));
+
+    $html = (string) $this->get($url)->assertOk()->getContent();
+    expect($html)->toContain('Join Secret Team on')->toContain('<meta name="robots" content="noindex, nofollow">')
+        ->not->toContain('rel="canonical"')->not->toContain('og:')->not->toContain('twitter:')
+        ->and(substr_count($html, $token))->toBe(0, 'the secret token is nowhere in the page');
+
+    foreach (['/', '/security', '/terms'] as $public) {
+        expect((string) $this->get($public)->getContent())->toContain('<meta name="robots" content="index, follow">')->toContain('rel="canonical"');
+    }
+    expect((string) $this->get('/account/delete')->getContent())->toContain('noindex, nofollow')->not->toContain('rel="canonical"');
 });

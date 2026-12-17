@@ -31,10 +31,16 @@ final class DownloadsPage
      */
     public static function installing(): array
     {
+        // The buttons and settings the system shows, in English as it shows them, keep their left-to-right order (bdi).
+        $path = fn (string $words): string => '<bdi dir="ltr">'.e($words).'</bdi>';
+
         return [
-            self::labelled('Android:', 'open the APK and allow your browser to install apps when Android asks. Play Protect may warn about an unknown developer: choose More details → Install anyway. The app then updates itself from this page.'),
-            self::labelled('Windows:', 'run the installer. Until the app is code-signed, SmartScreen may say Windows protected your PC: choose More info → Run anyway.'),
-            self::labelled('Mac:', 'open the disk image and drag :name to Applications. Until the app is notarized, macOS stops it the first time: close the message, open System Settings → Privacy & Security, click Open Anyway next to :name and confirm with your password or Touch ID.', ['name' => Brand::name()]),
+            self::labelled('Android:', 'open the APK and allow your browser to install apps when Android asks. Play Protect may warn about an unknown developer: choose :path. The app then updates itself from this page.',
+                html: ['path' => $path('More details → Install anyway')]),
+            self::labelled('Windows:', 'run the installer. Until the app is code-signed, SmartScreen may say :warning: choose :path.',
+                html: ['warning' => $path('Windows protected your PC'), 'path' => $path('More info → Run anyway')]),
+            self::labelled('Mac:', 'open the disk image and drag :name to Applications. Until the app is notarized, macOS stops it the first time: close the message, open :settings, click :button next to :name and confirm with your password or Touch ID.',
+                ['name' => Brand::name()], ['settings' => $path('System Settings → Privacy & Security'), 'button' => $path('Open Anyway')]),
         ];
     }
 
@@ -59,23 +65,26 @@ final class DownloadsPage
     }
 
     /**
-     * "<strong>Android:</strong> open the APK …", both parts in the page's language.
+     * "<strong>Android:</strong> open the APK …", both parts in the page's language; [$html] replacements are the
+     * page's own markup.
      *
      * @param  array<string, string>  $replace
+     * @param  array<string, string>  $html
      */
-    private static function labelled(string $label, string $text, array $replace = []): string
+    private static function labelled(string $label, string $text, array $replace = [], array $html = []): string
     {
-        return '<strong>'.e(__($label)).'</strong> '.e(__($text, $replace));
+        return '<strong>'.e(__($label)).'</strong> '.self::line($text, $html, $replace);
     }
 
     /**
      * A sentence whose [$html] replacements are the page's own markup; the sentence itself is escaped around them.
      *
      * @param  array<string, string>  $html
+     * @param  array<string, string>  $replace  plain replacements, escaped with the sentence
      */
-    private static function line(string $key, array $html): string
+    private static function line(string $key, array $html, array $replace = []): string
     {
-        $marks = [];
+        $marks = $replace;
         foreach ($html as $name => $value) {
             $marks[$name] = "\u{E000}{$name}\u{E001}";
         }

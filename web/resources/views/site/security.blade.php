@@ -76,7 +76,7 @@
         </ul>
 
         <h2>{{ __('Found a security problem?') }}</h2>
-        <p>{!! __('Please write to :email with the steps to see it. We reply within 2 working days and keep you posted until it is fixed. Please don\'t look at other people\'s data or share the problem before it is fixed.', [
+        <p>{!! __('Please write to :email with the steps to see it. We reply as soon as we can and keep you posted until it is fixed. Please don\'t look at other people\'s data or share the problem before it is fixed.', [
             'email' => '<a href="mailto:'.e($email).'">'.e($email).'</a>',
         ]) !!}</p>
         <p class="note">{!! __('Our :file is there too. More in the :privacy and on :contact.', [

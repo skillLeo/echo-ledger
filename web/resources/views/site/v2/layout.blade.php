@@ -14,7 +14,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="{{ config('echoledger.site_indexable') && $keep === [] ? 'index, follow' : 'noindex, nofollow' }}">
+    <meta name="robots" content="{{ \App\Support\SitePages::indexable(request()) && $keep === [] ? 'index, follow' : 'noindex, nofollow' }}">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     @include('site.partials.meta')
     <title>@yield('title', \App\Support\Brand::name())</title>
