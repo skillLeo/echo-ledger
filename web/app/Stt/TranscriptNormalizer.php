@@ -154,37 +154,56 @@ final class TranscriptNormalizer
      */
     public static function dedupeBleed(array $segments, float $threshold = self::ECHO_MIN_COVER, ?callable $levels = null): array
     {
-        // System audio's lines by start, so each microphone line is compared only with those that start near it.
+        $dropped = [];
+        foreach (self::nearbyPairs($segments) as [$i, $j]) {
+            if (isset($dropped[$i]) || isset($dropped[$j])) {
+                continue;
+            }
+            [$mine, $theirs] = [$segments[$i], $segments[$j]];
+            if (! self::sameMoment($mine, $theirs)) {
+                continue;
+            }
+            $side = $levels === null ? 2 : self::keptSide($levels($mine), $levels($theirs));
+            if ($side === null) {
+                continue;
+            }
+            [$keep, $drop] = $side === 1 ? [$mine, $j] : [$theirs, $i];
+            if (self::coverage($segments[$drop]->text, $keep->text) * 100 >= $threshold) {
+                $dropped[$drop] = true;
+            }
+        }
+
+        return array_values(array_filter($segments, fn (int $k): bool => ! isset($dropped[$k]), ARRAY_FILTER_USE_KEY));
+    }
+
+    /**
+     * The pairs of lines that could be one sentence heard twice: each microphone line (by its key in `$segments`) with
+     * each system audio line that starts at most [ECHO_START_MS] from it, in the order given, then by start. System
+     * audio's lines are sorted once and searched, so a long call costs about one pair per nearby line, not n squared.
+     *
+     * @param  array<int, Segment>  $segments  in any order
+     * @return list<array{0: int, 1: int}> microphone line, system audio line
+     */
+    public static function nearbyPairs(array $segments): array
+    {
         $theirLines = array_keys(array_filter($segments, fn (Segment $s): bool => $s->channel === 2));
         usort($theirLines, fn (int $a, int $b): int => [$segments[$a]->startMs, $a] <=> [$segments[$b]->startMs, $b]);
         $starts = array_map(fn (int $k): int => $segments[$k]->startMs, $theirLines);
 
-        $dropped = [];
+        $pairs = [];
         foreach ($segments as $i => $mine) {
             if ($mine->channel !== 1) {
                 continue;
             }
             for ($n = self::firstAtOrAfter($starts, $mine->startMs - self::ECHO_START_MS); $n < count($theirLines); $n++) {
-                $j = $theirLines[$n];
-                $theirs = $segments[$j];
-                if ($theirs->startMs > $mine->startMs + self::ECHO_START_MS || isset($dropped[$i])) {
+                if ($starts[$n] > $mine->startMs + self::ECHO_START_MS) {
                     break;
                 }
-                if (isset($dropped[$j]) || ! self::sameMoment($mine, $theirs)) {
-                    continue;
-                }
-                $side = $levels === null ? 2 : self::keptSide($levels($mine), $levels($theirs));
-                if ($side === null) {
-                    continue;
-                }
-                [$keep, $drop] = $side === 1 ? [$mine, $j] : [$theirs, $i];
-                if (self::coverage($segments[$drop]->text, $keep->text) * 100 >= $threshold) {
-                    $dropped[$drop] = true;
-                }
+                $pairs[] = [$i, $theirLines[$n]];
             }
         }
 
-        return array_values(array_filter($segments, fn (int $k): bool => ! isset($dropped[$k]), ARRAY_FILTER_USE_KEY));
+        return $pairs;
     }
 
     /**
