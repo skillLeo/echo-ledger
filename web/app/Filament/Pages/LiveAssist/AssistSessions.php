@@ -79,14 +79,17 @@ class AssistSessions extends Page implements HasTable
     {
         $plans = app(AssistPlans::class);
         $workspace = (int) CurrentWorkspace::id();
-        if ($plans->hasNoLimit(self::personId())) {
-            return __('This month · Live Assist and Practice: No limit');
-        }
         $plan = $plans->for($workspace);
-        $live = $plan['live_modes'] === [] ? __('Live Assist in calls is not in your plan')
-            : __('Live Assist: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]);
+        // The super admin has no time limit; a plan without live modes still has no live calls, for them too.
+        $noLimit = $plans->hasNoLimit(self::personId());
+        $live = match (true) {
+            $plan['live_modes'] === [] => __('Live Assist in calls is not in your plan'),
+            $noLimit => __('Live Assist: No time limit'),
+            default => __('Live Assist: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]),
+        };
 
-        return __('This month · :live · Practice: :time left', ['live' => $live, 'time' => self::left($plans->left($workspace, self::personId(), true)['seconds_left'])]);
+        return $noLimit ? __('This month · :live · Practice: No time limit', ['live' => $live])
+            : __('This month · :live · Practice: :time left', ['live' => $live, 'time' => self::left($plans->left($workspace, self::personId(), true)['seconds_left'])]);
     }
 
     public function content(Schema $schema): Schema
