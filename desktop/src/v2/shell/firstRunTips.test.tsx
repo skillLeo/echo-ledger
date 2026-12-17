@@ -95,9 +95,9 @@ describe("first-run tips (UX-19)", () => {
     await open({ coach: true });
     const shown = tip()!;
     expect(shown).toHaveAttribute("data-tip", "coach");
-    expect(shown).toHaveTextContent("Interview or big meeting coming up? Practise with Coach");
+    expect(shown).toHaveTextContent("Interview or big meeting? Practise with Coach");
     const coach = screen.getByRole("button", { name: "Live Assist, interview and meeting coach" });
-    expect(coach).toHaveAccessibleDescription("Interview or big meeting coming up? Practise with Coach");
+    expect(coach).toHaveAccessibleDescription("Interview or big meeting? Practise with Coach");
     fireEvent.pointerDown(coach);
     expect(tip()).toBeNull();
     await open({ coach: true });
@@ -354,7 +354,7 @@ describe("first-run tips (UX-19)", () => {
     window.localStorage.clear();
     await open({ coach: true });
     await open({ coach: true });
-    expect(screen.getByRole("note", { name: "ٹپ" })).toHaveTextContent("انٹرویو یا اہم میٹنگ آنے والی ہے؟ کوچ کے ساتھ مشق کریں");
+    expect(screen.getByRole("note", { name: "ٹپ" })).toHaveTextContent("انٹرویو یا اہم میٹنگ؟ کوچ کے ساتھ مشق کریں");
   });
 
   it("no tip in any other test (vitest.setup.ts turns them off)", async () => {
