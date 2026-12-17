@@ -18,10 +18,10 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const AYESHA = { name: "Ayesha Khan", email: "ayesha@example.test", plan: null };
-type ShellProps = { me?: typeof AYESHA | null; canRecord?: boolean; recording?: boolean };
-function Shell({ me = AYESHA, canRecord = true, recording = false }: ShellProps) {
+type ShellProps = { me?: typeof AYESHA | null; canRecord?: boolean; recording?: boolean; coach?: boolean; place?: "library" | "coach" };
+function Shell({ me = AYESHA, canRecord = true, recording = false, coach = false, place = "library" }: ShellProps) {
   return (
-    <NavShell place="library" onPlace={() => undefined} onHome={() => undefined} status={{ kind: "ready", text: "Ready to record" }}
+    <NavShell place={place} coach={coach} onPlace={() => undefined} onHome={() => undefined} status={{ kind: "ready", text: "Ready to record" }}
       onSetupHealth={() => undefined} onHelp={() => undefined} onRecord={canRecord ? () => undefined : undefined} recording={recording}
       onUpload={canRecord ? () => undefined : undefined} onVoiceNote={canRecord ? () => undefined : undefined}
       callRecording={{ on: true, toggle: () => undefined }} onSearch={() => undefined} searchKeys="⌘K"
@@ -57,11 +57,12 @@ describe("first-run tips (UX-19)", () => {
   });
 
   it("chooses none on the first open, then each in turn until it is done (pure)", () => {
-    expect(TIPS).toEqual(["record", "avatar"]);
+    expect(TIPS).toEqual(["coach", "record", "avatar"]);
     expect(nextTip(1, [])).toBeNull();
-    expect(nextTip(2, [])).toBe("record");
-    expect(nextTip(5, ["record"])).toBe("avatar");
-    expect(nextTip(9, ["record", "avatar"])).toBeNull();
+    expect(nextTip(2, [])).toBe("coach");
+    expect(nextTip(2, ["coach"])).toBe("record");
+    expect(nextTip(5, ["coach", "record"])).toBe("avatar");
+    expect(nextTip(9, ["coach", "record", "avatar"])).toBeNull();
   });
 
   it("none the first time; from the second, Record's, beside it; its × closes it for good, and one a session", async () => {
@@ -87,6 +88,42 @@ describe("first-run tips (UX-19)", () => {
     expect(tip()).toBeNull();
     await open();
     expect(tip()).toBeNull();
+  });
+
+  it("PR-H01: with Coach in the rail its tip comes first, beside it; opening Coach is using it, then Record's comes", async () => {
+    await open({ coach: true });
+    await open({ coach: true });
+    const shown = tip()!;
+    expect(shown).toHaveAttribute("data-tip", "coach");
+    expect(shown).toHaveTextContent("Interview or big meeting coming up? Practise with Coach");
+    const coach = screen.getByRole("button", { name: "Live Assist, interview and meeting coach" });
+    expect(coach).toHaveAccessibleDescription("Interview or big meeting coming up? Practise with Coach");
+    fireEvent.pointerDown(coach);
+    expect(tip()).toBeNull();
+    await open({ coach: true });
+    expect(tip()).toHaveAttribute("data-tip", "record");
+    // Coach reached another way (the Live page's card): as good as using it.
+    window.localStorage.clear();
+    await open({ coach: true });
+    await open({ coach: true, place: "coach" });
+    expect(tip()).toBeNull();
+    await open({ coach: true });
+    expect(tip()).toHaveAttribute("data-tip", "record");
+  });
+
+  it("without Live Assist (no Coach in the rail) there is no Coach tip: Record's comes", async () => {
+    await open();
+    await open();
+    expect(tip()).toHaveAttribute("data-tip", "record");
+  });
+
+  it("closed from the keyboard, Coach's tip gives focus to Coach", async () => {
+    await open({ coach: true });
+    await open({ coach: true });
+    const close = screen.getByRole("button", { name: "Close tip" });
+    close.focus();
+    fireEvent.click(close, { detail: 0 });
+    expect(screen.getByRole("button", { name: "Live Assist, interview and meeting coach" })).toHaveFocus();
   });
 
   it("a tip not closed comes back the next run; using what it points at is as good as closing it", async () => {
@@ -314,6 +351,10 @@ describe("first-run tips (UX-19)", () => {
     await open();
     expect(screen.getByRole("note", { name: "ٹپ" })).toHaveTextContent("ریکارڈ کرنے کے مزید طریقے: وائس نوٹ، امپورٹ");
     expect(screen.getByRole("button", { name: "ٹپ بند کریں" })).toBeInTheDocument();
+    window.localStorage.clear();
+    await open({ coach: true });
+    await open({ coach: true });
+    expect(screen.getByRole("note", { name: "ٹپ" })).toHaveTextContent("انٹرویو یا اہم میٹنگ آنے والی ہے؟ کوچ کے ساتھ مشق کریں");
   });
 
   it("no tip in any other test (vitest.setup.ts turns them off)", async () => {
