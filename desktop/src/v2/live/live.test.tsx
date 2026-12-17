@@ -7,6 +7,7 @@ import type { Prep } from "../assist/adapter";
 import { PrepScreen, TEMPLATES, newDraft, withType } from "../assist/PrepScreen";
 import { CONSENT_LINE, INTERVIEW_NOTE } from "../assist/AssistCard";
 import { LiveV2 } from "./LiveV2";
+import { CoachV2 } from "./CoachV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -211,8 +212,7 @@ describe("ending the running session from the prep", () => {
 describe("the Live tab", () => {
   const props = () => ({ onCaptions: vi.fn(), onSettings: vi.fn(), onSetup: vi.fn(), run: <T,>(fn: () => Promise<T>) => fn() });
 
-  it("UX-10: the live tools, Live Assist (when on), Live Translate, Dictation and Captions; no Record or Voice note of its own", async () => {
-    respond("assist_preps_list", [PREP]);
+  it("UX-10: the live tools as cards (Live Assist when on, Live Translate, Dictation, Captions); no Record or Voice note of its own", async () => {
     const p = props();
     respond("translate_apps", [{ pid: 4242, name: "Valorant" }]);
     respond("translate_status", null);
@@ -223,20 +223,37 @@ describe("the Live tab", () => {
     expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Voice note" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/by (it|them)sel(f|ves)/);
+    // The upcoming sessions are Coach's.
+    expect(callsOf("assist_preps_list")).toHaveLength(0);
+    const tools = screen.getByRole("list", { name: "Live tools" });
+    fireEvent.click(within(tools).getByRole("button", { name: "Prepare a call" }));
+    expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    await act(flushAsync);
+    fireEvent.click(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" }));
+    await act(flushAsync);
+    expect(screen.getByRole("region", { name: "Live Translate" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: "How to dictate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dictation settings" }));
+    expect(p.onSettings).toHaveBeenCalledWith("voice");
+    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
+    expect(p.onSettings).toHaveBeenCalledWith("captions");
+  });
+
+  it("Coach: the upcoming sessions, each opening its prep", async () => {
+    respond("assist_preps_list", [PREP]);
+    render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} />);
+    await act(flushAsync);
     expect(callsOf("assist_preps_list")).toEqual([{ status: "scheduled" }]);
     const upcoming = screen.getByRole("list", { name: "Upcoming sessions" });
     fireEvent.click(within(upcoming).getByRole("button", { name: "March order with Qureshi Textiles" }));
     expect(screen.getByRole("heading", { level: 1, name: "Edit prep" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: "Coach" }));
     await act(flushAsync);
-    const during = screen.getByRole("list", { name: "During a call" });
-    fireEvent.click(within(during).getByRole("button", { name: "Live Translate" }));
-    await act(flushAsync);
-    expect(screen.getByRole("region", { name: "Live Translate" })).toBeInTheDocument();
-    fireEvent.click(within(during).getByRole("button", { name: "Dictation" }));
-    expect(p.onSettings).toHaveBeenCalledWith("voice");
-    fireEvent.click(within(during).getByRole("button", { name: "Captions" }));
-    expect(p.onSettings).toHaveBeenCalledWith("captions");
+    expect(screen.getByRole("list", { name: "Upcoming sessions" })).toBeInTheDocument();
   });
 
   it("UX-10: Auto-record calls & meetings is one line, On or Off with Change (Calls & meetings), or Needs setup with Fix (the setup)", async () => {
@@ -285,9 +302,9 @@ describe("the Live tab", () => {
     const p = props();
     render(<LiveV2 status={makeStatus({ recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" }, captionsLive: false })} assistOn={false} projects={[]} {...p} />);
     await act(flushAsync);
-    expect(screen.queryByRole("region", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Live Assist" })).toBeNull();
     expect(callsOf("assist_preps_list")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn on captions" }));
     expect(p.onCaptions).toHaveBeenCalled();
     // Stop is Record's, in the rail (UX-10: no second Record).
     expect(screen.queryByRole("button", { name: "Stop and save" })).toBeNull();
@@ -301,17 +318,20 @@ describe("the Live tab's and the prep's states", () => {
     let answer: (v: unknown) => void = () => undefined;
     const { respondWith } = await import("../../test/tauri");
     respondWith("assist_preps_list", () => new Promise((r) => (answer = r)));
-    render(<LiveV2 status={makeStatus()} assistOn projects={[]} {...props()} />);
+    render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} />);
     await act(flushAsync);
     expect(screen.getByRole("status", { busy: true })).toHaveTextContent("Loading sessions");
     expect(screen.queryByText("No sessions scheduled")).toBeNull();
+    // None scheduled: Coach's card says what to do next, with no empty list under it.
     await act(async () => answer([]));
-    expect(screen.getByRole("button", { name: "No sessions scheduled" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Upcoming sessions" })).toBeNull();
+    expect(screen.queryByText("No sessions scheduled")).toBeNull();
+    expect(screen.getByRole("button", { name: "Prepare a call" })).toBeInTheDocument();
   });
 
   it("sessions that fail to load say so", async () => {
     fail("assist_preps_list", "offline");
-    render(<LiveV2 status={makeStatus()} assistOn projects={[]} {...props()} />);
+    render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} />);
     await act(flushAsync);
     expect(screen.getByRole("alert")).toHaveTextContent("Sessions didn't load");
     expect(screen.queryByText("No sessions scheduled")).toBeNull();

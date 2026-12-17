@@ -341,6 +341,10 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = banner.then(|| (info.client_ref.clone(), Instant::now()));
     state.recording_switch.store(false, Ordering::SeqCst);
     on_recording_started(app, &info);
+    // Not on a voice note turned call: its captions wait for the note (PILL-05), and the person is already there.
+    if note.is_none() {
+        help_on_every_call(app, auto, &info.client_ref);
+    }
     match note {
         // The call's captions start once the note's last turns are in (never two sessions at once), unless the person
         // turns captions on or off meanwhile.
@@ -717,7 +721,7 @@ async fn end_capture_with(app: &AppHandle, pill: PillAfter) -> AppResult<Option<
         keep_capture_notes(&state, done);
     }
     if let (Some(heard), Some(done)) = (sides, finished.as_ref()) {
-        check_sides(app, done.output.duration_ms, heard);
+        check_sides(app, done.output.duration_ms, heard, &done.info.client_ref);
     }
     Ok(finished.map(|f| (f, session, provider)))
 }
@@ -746,14 +750,87 @@ fn keep_capture_notes(state: &crate::AppState, done: &crate::audio::FinishedReco
     }
 }
 
+/// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that recording, with no
+/// prep, while live_assist is on. It waits out the 5 s "Recording this call · Don't record" banner, and a call stopped
+/// meanwhile gets nothing. A month whose Live Assist minutes are used starts nothing more (no captions, no session) once
+/// the server has said so, and says it once, calmly; the call records all the same.
+fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
+    let state = app.state::<crate::AppState>();
+    if !assists_every_call(auto, state.settings().assist_every_call, crate::ui_flags::cached(&state).is_on("live_assist")) {
+        return;
+    }
+    let app = app.clone();
+    let client_ref = client_ref.to_string();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<crate::AppState>();
+        while start_banner_shows(&state, &client_ref) {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let still_this_call = state.capture.info().is_some_and(|i| i.client_ref == client_ref);
+        if !still_this_call {
+            return;
+        }
+        let month = chrono::Utc::now().format("%Y-%m").to_string();
+        if !state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).may_start(&month) {
+            return;
+        }
+        if let Err(e) = crate::assist::live::start(&app, None, None, false, Some(client_ref)).await {
+            eprintln!("[echoledger] Live Assist on an automatic call: {e}");
+            let first = state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).refused(&e, &month);
+            if first {
+                crate::notifications::send(&app, crate::notifications::Category::Usage, &crate::words::tr(ASSIST_EVERY_CALL_OFF), &e.to_string());
+            }
+        }
+    });
+}
+
+/// The month (UTC, "YYYY-MM") whose Live Assist minutes the server said are used (`402 budget_exhausted`): automatic
+/// starts wait for the next month, and the notice is said once.
+#[derive(Debug, Default)]
+pub struct AutoHelpBudget {
+    spent: Option<String>,
+}
+
+impl AutoHelpBudget {
+    /// Whether an automatic start may try this month.
+    pub fn may_start(&self, month: &str) -> bool {
+        self.spent.as_deref() != Some(month)
+    }
+
+    /// A refused automatic start: whether its notice is said (not when this month's minutes were already known used).
+    pub fn refused(&mut self, e: &AppError, month: &str) -> bool {
+        let minutes_used = matches!(e, AppError::Server { status: 402, code: Some(code), .. } if code == "budget_exhausted");
+        if !minutes_used {
+            return true;
+        }
+        let first = self.may_start(month);
+        self.spent = Some(month.to_string());
+        first
+    }
+}
+
+/// The one calm line when Live Assist could not join a call by itself.
+pub const ASSIST_EVERY_CALL_OFF: &str = "Live Assist isn't helping on this call. The call is still recording.";
+
+/// Whether a call that has just started gets Live Assist by itself: recorded by itself, the setting on, Live Assist on.
+pub fn assists_every_call(auto: bool, setting: bool, live_assist: bool) -> bool {
+    auto && setting && live_assist
+}
+
 /// After each call (Phase 1C, A5): a side that was never heard is said, with why and how to fix it, as Call capture &
 /// readiness, and on the page (`capture:one_sided`).
-fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool)) {
+fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), client_ref: &str) {
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
-    let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else { return };
-    // In the window's language, on the page and in the notification.
-    let words = said.in_words();
+    let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else {
+        // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
+        if crate::call_guard::both_sides_heard(duration_ms, heard) {
+            let _ = app.emit("capture:both_sides", client_ref);
+        }
+        return;
+    };
+    // In the window's language, on the page and in the notification; tied to its recording.
+    let words = said.in_words().for_recording(client_ref);
     let _ = app.emit("capture:one_sided", &words);
     crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
 }
@@ -3934,5 +4011,79 @@ mod pill_tests {
         let check = &commands[commands.find("pub fn pill_check(").expect("the pill's watchdog asks the core")..];
         assert!(check[..check.find("\n}\n").unwrap()].contains("crate::actions::close_orphan_pill(&app)"));
         assert!(lib.contains("commands::pill_check,"), "registered");
+    }
+}
+
+#[cfg(test)]
+mod help_on_every_call_tests {
+    use super::*;
+
+    fn exhausted() -> AppError {
+        AppError::Server { status: 402, message: "This month's Live Assist time is used up. Captions keep working.".into(), code: Some("budget_exhausted".into()), retry_after_secs: None }
+    }
+
+    #[test]
+    fn a_month_with_no_live_assist_minutes_left_starts_nothing_more_and_says_so_once() {
+        let mut budget = AutoHelpBudget::default();
+        // The first call of the month finds out: the server refuses, the notice is said once.
+        assert!(budget.may_start("2026-12"));
+        assert!(budget.refused(&exhausted(), "2026-12"), "said once");
+        // Every later call that month: no start at all (no captions, no session), no second notice.
+        for _ in 0..5 {
+            assert!(!budget.may_start("2026-12"), "nothing starts once the month's minutes are used");
+        }
+        assert!(!budget.refused(&exhausted(), "2026-12"), "never a second notice");
+        // A new month starts again.
+        assert!(budget.may_start("2027-01"));
+        // Another refusal is not about minutes: said, and nothing is remembered.
+        let mut other = AutoHelpBudget::default();
+        assert!(other.refused(&AppError::msg("Live Assist isn't on for you yet."), "2026-12"));
+        assert!(other.may_start("2026-12"));
+        assert!(other.refused(&AppError::Server { status: 402, message: "Practice".into(), code: Some("other".into()), retry_after_secs: None }, "2026-12"));
+        assert!(other.may_start("2026-12"));
+        // help_on_every_call asks before it starts anything, and only a first refusal is said.
+        let code = include_str!("actions.rs");
+        let help = &code[code.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        let asked = help.find(".may_start(&month)").expect("asks first");
+        assert!(asked < help.find("assist::live::start(").unwrap(), "before Live Assist (and its captions) start");
+        let refused = help.find(".refused(&e, &month)").expect("a refusal is remembered");
+        assert!(help[refused..].contains("if first {\n                crate::notifications::send("), "the notice only on a first refusal");
+    }
+
+    #[test]
+    fn help_on_every_call_waits_out_the_start_banner_and_skips_a_voice_note_turned_call() {
+        let code = include_str!("actions.rs");
+        let start = &code[code.find("pub async fn start_call_recording_with(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("if note.is_none() {\n        help_on_every_call(app, auto, &info.client_ref);"), "not on the voice note → call switch (PILL-05)");
+        let help = &code[code.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        let waited = help.find("start_banner_shows(&state, &client_ref)").expect("waits while \"Don't record\" can still be chosen");
+        assert!(waited < help.find("assist::live::start(").unwrap());
+        assert!(help.contains("still_this_call"), "a call stopped meanwhile gets nothing and no notice");
+    }
+
+    #[test]
+    fn help_on_every_call_starts_live_assist_only_on_a_call_recorded_by_itself_with_the_setting_and_live_assist_on() {
+        assert!(assists_every_call(true, true, true));
+        assert!(!assists_every_call(false, true, true), "a call recorded by hand: the person starts it");
+        assert!(!assists_every_call(true, false, true), "the setting is off unless turned on");
+        assert!(!assists_every_call(true, true, false), "no Live Assist for this person");
+        assert!(!crate::settings::Settings::default().assist_every_call);
+        let code = include_str!("actions.rs");
+        let start = &code[code.find("pub async fn start_call_recording_with(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("help_on_every_call(app, auto, &info.client_ref);"), "after the call's recording has started");
+        let help = &code[code.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        assert!(help.contains("assist::live::start(&app, None, None, false, Some(client_ref))"), "no prep, on this recording, not practice");
+        assert!(help.contains("ASSIST_EVERY_CALL_OFF"), "a refused start says so once");
+        assert!(include_str!("../../src/i18n/coreWords.json").contains(ASSIST_EVERY_CALL_OFF));
+        // The pill's More offers "Get help on this call" on a call while no session runs and Live Assist is on.
+        let commands = include_str!("commands.rs");
+        let pill = &commands[commands.find("assist_help: info.as_ref()").unwrap()..];
+        let pill = &pill[..pill.find("\n    }").unwrap()];
+        assert!(pill.contains("RecordingMode::Call") && pill.contains("session_id().is_none()") && pill.contains("is_on(\"live_assist\")"));
     }
 }

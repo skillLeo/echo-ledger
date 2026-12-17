@@ -78,12 +78,16 @@ const MAX = 4000;
  * The prep for a new session, or for an upcoming one (`prep`). In `lang`: the window's when left out, "en" on classic's
  * English page.
  */
-export function PrepScreen({ prep = null, projects, onBack, onStarted, lang }: {
+export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, practice = false, backLabel }: {
   prep?: Prep | null;
   projects: { id: string; name: string }[];
   onBack: () => void;
   onStarted: () => void;
   lang?: Lang;
+  /** Practice an interview: an interview's prep, started as practice (no call is recorded). */
+  practice?: boolean;
+  /** The back button's words: the page it goes back to ("Live" when left out). */
+  backLabel?: string;
 }) {
   const windowLang = useLanguage();
   const shown = lang ?? windowLang;
@@ -160,7 +164,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang }: {
   });
   const startNow = (prepId: string) => run("start", async () => {
     try {
-      await assist.start(prepId, draft.mode);
+      await assist.start(prepId, draft.mode, null, practice);
       onStarted();
     } catch (e) {
       if (!isSessionActive(e)) throw e;
@@ -182,8 +186,8 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang }: {
 
   return (
     <div className="el-page el-page--narrow" data-v2="assist-prep">
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Live")}</Button>
-      <header className="el-page__head"><h1 className="el-title-l">{prep ? t("Edit prep") : t("New Live Assist session")}</h1></header>
+      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{backLabel ?? t("Live")}</Button>
+      <header className="el-page__head"><h1 className="el-title-l">{prep ? t("Edit prep") : practice ? t("Practice an interview") : t("New Live Assist session")}</h1></header>
 
       <section className="el-group" aria-label={t("The meeting")}>
         <h2 className="el-caption el-body-strong el-group__title">{t("The meeting")}</h2>
@@ -273,7 +277,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang }: {
                 const { prepId, running } = activeFor;
                 setActiveFor(null);
                 void run("start", async () => {
-                  await assist.startReplacing(running.session_id, prepId, draft.mode);
+                  await assist.startReplacing(running.session_id, prepId, draft.mode, practice);
                   onStarted();
                 });
               }}>{sessionActiveWords(activeFor.running, lang).action}</Button>

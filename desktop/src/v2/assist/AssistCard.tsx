@@ -18,7 +18,7 @@ export { CONSENT_LINE } from "./adapter";
 /** The reminder for an interview (in place of the consent line), in `lang`: the window's when left out. */
 export function interviewNote(lang?: Lang): string {
   const { t: say } = wordsIn(lang);
-  return say("Check whether this interview allows AI help.");
+  return say("Some interviews don't allow AI help. Check the rules.");
 }
 export const INTERVIEW_NOTE = interviewNote("en");
 

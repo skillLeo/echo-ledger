@@ -20,12 +20,12 @@ describe("the places' panels", () => {
     respond("storage_info", null);
   });
 
-  it("Live: each part of the Live page, and no second Auto-record (UX-10: the Live page's one line has it, with one name)", () => {
+  it("Live: its overview and each tool's page (Live Assist is Coach's), and no second Auto-record (UX-10: the Live page's one line has it, with one name)", () => {
     const onPart = vi.fn();
     render(<LivePanel onPart={onPart} />);
     expect(screen.queryByRole("button", { name: /Call recording|Auto-record/ })).toBeNull();
     expect(document.body.textContent).not.toMatch(/Call recording|Auto-record/);
-    for (const [name, part] of [["Live Assist", "assist"], ["Live Translate", "translate"], ["Dictation", "dictation"], ["Captions", "captions"]] as const) {
+    for (const [name, part] of [["Overview", "overview"], ["Live Translate", "translate"], ["Dictation", "dictation"], ["Captions", "captions"]] as const) {
       fireEvent.click(screen.getByRole("button", { name }));
       expect(onPart).toHaveBeenLastCalledWith(part);
     }

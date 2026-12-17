@@ -124,9 +124,9 @@ it('reminds an interview to check that AI help is allowed (outline by default), 
     $pack = assistPack();
     $consent = (string) $pack->manifest()['consent_line'];
 
-    expect($pack->reminder('interview'))->toBe('Check whether this interview allows AI help.')
+    expect($pack->reminder('interview'))->toBe('Some interviews don\'t allow AI help. Check the rules.')
         ->and($pack->defaultHintLevel('interview'))->toBe('outline')
-        ->and($pack->raw('interview'))->toContain('"Check whether this interview allows AI help."')
+        ->and($pack->raw('interview'))->toContain('"Some interviews don\'t allow AI help. Check the rules."')
         ->and($consent)->toBe('Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?')
         // The contract's own words (docs/API_ASSIST.md, since revision 1.9.0-b), wherever its lines break.
         ->and(preg_replace('/\s+/', ' ', (string) file_get_contents(dirname(__DIR__, 3).'/docs/API_ASSIST.md')))->toContain('"'.$consent.'"');

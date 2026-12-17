@@ -4,10 +4,6 @@
 // once one no longer does (drop it then); scripts/i18nExtract.mjs --seed=web keeps them. The UX terms (Trash ردی,
 // Organise منظم کریں, layout انداز) are the web's since fix/W-urdu-terms.
 export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
-  "About":
-    "The app's own section (معلومات: version and licences of this app), where the website's link opens its About us page (ہمارے بارے میں).",
-  "Recordings kept":
-    "A setting's label in the app (ریکارڈنگز کتنی دیر رہیں: how long they should stay, which the user chooses), where the website's pricing line states the plan's rule (کتنی دیر رہتی ہیں).",
   "You'll be signed out on every phone, computer and browser, including this one.":
     "This computer, not this browser: in the app \"this one\" is the computer it runs on (اس کمپیوٹر سے بھی), where the web's line says this browser (اس براؤزر سے بھی).",
   ":count recordings":
@@ -18,4 +14,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "STO-C: the storage words are the phone's on both apps (اسٹوریج بھر گئی, a title on its own, as the phone's full sheet and the tray's line), where the web says بھر چکی ہے.",
   "Storage almost full":
     "STO-C: the phone's words (اسٹوریج تقریباً بھر گئی) on the Record button and the pill, where the web says بھر چکی ہے.",
+  "About":
+    "The app's About page (its version and licences: معلومات), where the web's About is the site's page about the company (ہمارے بارے میں).",
+  "Recordings kept":
+    "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
 };

@@ -401,6 +401,8 @@ export interface OneSided {
   title: string;
   reason: string;
   fix: string;
+  /** The recording it is about (absent from an older core): dismissed, it never shows again for it. */
+  clientRef?: string | null;
 }
 
 /** Notification categories (Phase 1C), the phone's channels; `call_capture` is Critical (never held by quiet hours). */
@@ -567,6 +569,7 @@ export interface Settings {
   shortcuts: Partial<Record<ShortcutAction, string>>;
   shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
+  assistEveryCall: boolean;
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
   mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
@@ -781,6 +784,7 @@ export interface CaptionStyle {
  */
 export interface SettingsPatch {
   captionsOnRecord?: boolean;
+  assistEveryCall?: boolean;
   autoMode?: boolean;
   hideFromSharing?: ShareHiding;
   oldWindowsSharing?: OldWindowsSharing;
@@ -1822,6 +1826,8 @@ export interface RecordingState {
   switching?: boolean;
   /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
   assistCardHidden?: boolean;
+  /** A call records, Live Assist is on and no session runs: More offers "Get help on this call". */
+  assistHelp?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }
@@ -2206,6 +2212,8 @@ export interface EventPayloads {
   "menu:action": string;
   "ready:changed": ReadyReport;
   "capture:one_sided": OneSided;
+  /** A call long enough to tell where both sides were heard (its recording): an earlier "Only your voice" is over. */
+  "capture:both_sides": string;
   /** Something about screen-share privacy changed: read `privacy_status` again (since v1.8.1). */
   "privacy:changed": null;
   /** EchoLedger's windows are off the screen (the shortcut or the Mac safety net): draw nothing. */

@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(pack.language_prefix(LanguageHelp::Arabic), Some("Arabic:"));
         assert_eq!(pack.template(MeetingType::Interview).default_hint_level, HintLevel::Outline);
         assert_eq!(pack.template(MeetingType::Boss).default_hint_level, HintLevel::Full);
-        assert_eq!(pack.template(MeetingType::Interview).reminder, "Check whether this interview allows AI help.");
+        assert_eq!(pack.template(MeetingType::Interview).reminder, "Some interviews don't allow AI help. Check the rules.");
         assert_eq!(pack.template(MeetingType::General).reminder, pack.consent_line);
         for rule in ["At most 20 words", "at most 2 bullets", "At most 35 words in all", "- natural:", "**bold**", "Say next:", "exactly SKIP", "Never invent"] {
             assert!(pack.system_rules().contains(rule), "{rule}");

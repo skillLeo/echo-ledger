@@ -135,6 +135,8 @@ pub struct AppState {
     pub call_choice: Mutex<Option<(String, after_call::CallChoice)>>,
     /// "Recording this call · Don't record" beside the pill: the recording it is for and when it started.
     pub start_banner: Mutex<Option<(String, Instant)>>,
+    /// Coach's "Help on every call automatically": the month whose Live Assist minutes are used.
+    pub auto_help_budget: Mutex<actions::AutoHelpBudget>,
     /// The current recording's microphone is Bluetooth (v1.5): the pill says "Accuracy is lower with Bluetooth mics".
     pub bluetooth_mic: AtomicBool,
     /// The once-a-second `recording:state` task is running.
@@ -263,6 +265,7 @@ impl AppState {
             after_call: Mutex::new(after_call::Surfaces::default()),
             call_choice: Mutex::new(None),
             start_banner: Mutex::new(None),
+            auto_help_budget: Mutex::new(actions::AutoHelpBudget::default()),
             bluetooth_mic: AtomicBool::new(false),
             ticker_running: AtomicBool::new(false),
             recording_switch: AtomicBool::new(false),

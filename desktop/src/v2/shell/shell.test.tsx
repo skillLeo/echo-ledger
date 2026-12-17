@@ -281,6 +281,21 @@ describe("the shell", () => {
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("Coach going away while it is open (Live Assist turned off) brings back Live", () => {
+    const onPlace = vi.fn();
+    const shell = (coach: boolean) => (
+      <Shell tab="library" onGo={vi.fn()} status={{ kind: "ready", text: "Ready to record" }} library={<p>Library views</p>} nav={{ onPlace }}
+        live={<h1>Live page</h1>} coach={coach ? <h1>Coach page</h1> : undefined}><p>page library</p></Shell>
+    );
+    const { rerender } = render(shell(true));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /^Coach$|interview and meeting coach/ }));
+    expect(screen.getByRole("heading", { name: "Coach page" })).toBeInTheDocument();
+    rerender(shell(false));
+    expect(screen.getByRole("heading", { name: "Live page" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" })).toHaveAttribute("aria-current", "page");
+    expect(onPlace).toHaveBeenLastCalledWith("live", false);
+  });
+
   it("maps today's pages to modules and words the status", () => {
     expect(moduleOf("record")).toBe("record");
     expect(moduleOf("activity")).toBe("activity");
