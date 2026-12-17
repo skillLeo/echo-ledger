@@ -194,12 +194,12 @@ mod tests {
     /// A 1440×900 display less a 25 pt menu bar, as a Mac lays it out.
     const AREA: WorkArea = WorkArea { x: 0, y: 25, w: 1440, h: 875 };
     const GAP: i32 = 8;
-    /// The pill's window closed (352×84), the captions (640×150), the Live Assist card (560×440), the dictation box
-    /// (420×110) and the small after-call card's window (320×72), as overlay/mod.rs builds them at 100 %.
+    /// The pill's window closed (352×84), the captions (640×150), the Live Assist card (560×440), the dictation capsule
+    /// ([`crate::overlay::DICTATION_SIZE`]) and the small after-call card's window (320×72), as overlay/mod.rs builds them at 100 %.
     const PILL: (u32, u32) = (352, 84);
     const CAPTIONS: (u32, u32) = (640, 150);
     const ASSIST: (u32, u32) = (560, 440);
-    const DICTATION: (u32, u32) = (420, 110);
+    const DICTATION: (u32, u32) = (crate::overlay::DICTATION_SIZE.0 as u32, crate::overlay::DICTATION_SIZE.1 as u32);
     const CARD: (u32, u32) = (320, 72);
 
     fn hub(at: (i32, i32), side: PillSide, up: bool) -> Hub {
@@ -264,7 +264,7 @@ mod tests {
         let items = [item(DICTATION), item(CAPTIONS), item(ASSIST)];
         let placed = stack(AREA, top, &[], &items, GAP, false);
         assert_eq!(placed[0].at.1, 37 + 84 + GAP);
-        assert_eq!(placed[1].at.1, 37 + 84 + GAP + 110 + GAP, "the captions under the dictation box");
+        assert_eq!(placed[1].at.1, 37 + 84 + GAP + DICTATION.1 as i32 + GAP, "the captions under the dictation capsule");
         in_order(AREA, top, &[], &placed, &items);
     }
 

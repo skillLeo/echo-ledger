@@ -182,6 +182,7 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
     match label {
         PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
         REVIEW => Some((review_floor().0, review_height())),
+        DICTATION => Some(DICTATION_SIZE),
         _ => None,
     }
 }
@@ -530,7 +531,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     let size = match label {
         OVERLAY => caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width),
-        DICTATION => DICTATION_SIZE,
+        DICTATION => scaled_size(DICTATION_SIZE, text_scale()),
         PILL => scaled_size(base_now(PILL).unwrap_or(PILL_SIZE), text_scale()),
         ASSIST => ASSIST_SIZE,
         _ => scaled_size(base_now(REVIEW).unwrap_or(REVIEW_SIZE), text_scale()),
@@ -554,11 +555,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     let _ = window.set_ignore_cursor_events(true);
     match label {
         OVERLAY => redock(&window, setup.corner),
-        // Where the person left it, kept on its display; else top-centre on the corner's side.
-        DICTATION => match setup.dictation_position {
-            Some(saved) => place_pill(&window, Some(saved)),
-            None => redock(&window, top_center_corner(setup.corner)),
-        },
+        DICTATION => place_dictation_at(&window, setup.dictation_position, setup.corner),
         PILL => place_pill(&window, setup.pill_position),
         // Top-centre, under the webcam, until the person drags it elsewhere (L4).
         ASSIST => place_pill(&window, setup.assist_card_position),
@@ -567,6 +564,22 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     // In order around the pill (PILL-06): the window just built, and the rest around it.
     restack_later(app);
     Ok(())
+}
+
+/// The dictation capsule where the person left it, kept on a connected display ([`place_pill`] clamps it), else
+/// top-centre on the captions corner's side.
+fn place_dictation_at<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosition>, corner: Corner) {
+    match saved {
+        Some(saved) => place_pill(window, Some(saved)),
+        None => redock(window, top_center_corner(corner)),
+    }
+}
+
+/// [`place_dictation_at`] from the settings now.
+fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let settings = state.settings();
+    place_dictation_at(window, settings.dictation_position, settings.overlay_corner);
 }
 
 /// Puts the after-call window next to the recording pill (the call choice): under the pill where it is now, else
@@ -920,6 +933,8 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let windows: Vec<Attached<R>> = ATTACHED
         .iter()
         .filter(|l| lifecycle::on_screen(app, l))
+        // One being dragged is the person's: nothing moves it until it is let go.
+        .filter(|l| !drag::holds(l))
         .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
         .filter_map(|(label, window)| {
             let (at, size) = frame_of(&window)?;
@@ -973,6 +988,10 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
     let Some(first) = RESCUED.iter().find_map(|label| app.get_webview_window(label)) else { return };
     let Some(desk) = Desk::read(&first) else { return };
     for label in RESCUED {
+        // One being dragged is the person's: neither resized nor moved until it is let go.
+        if drag::holds(label) {
+            continue;
+        }
         fit_to_text_size(app, label);
         let Some(window) = app.get_webview_window(label) else { continue };
         let Some((position, size)) = frame_of(&window) else { continue };
@@ -1165,6 +1184,14 @@ pub fn escape_news(was_held: bool, held: bool, open: bool) -> bool {
 pub fn set_overlay_visible(app: &AppHandle, label: &'static str, visible: bool) {
     if visible {
         lifecycle::show(app, label, label);
+        // With no pill on the screen the capsule goes where it was left (kept on a connected display) or top-centre;
+        // with the pill, the stack places it. Kept built between presses, it is placed again each time it shows.
+        if label == DICTATION
+            && !lifecycle::on_screen(app, PILL)
+            && let Some(window) = app.get_webview_window(label)
+        {
+            place_dictation(app, &window);
+        }
         // The capsule kept built while idle is see-through: a dictation brings it on once its page has drawn (`drawn`).
         if label == DICTATION && lifecycle::phases(app, &[label]).first().is_some_and(|(_, phase)| *phase == lifecycle::Phase::Ready) {
             drawn(app, label);
@@ -1448,7 +1475,20 @@ mod tests {
         assert_eq!(setup.dictation_position, Some(PillPosition { x: 600, y: 32 }));
         let code = include_str!("mod.rs");
         let create = &code[code.find("pub fn create_overlay<").unwrap()..];
-        assert!(create.contains("DICTATION => match setup.dictation_position {\n            Some(saved) => place_pill(&window, Some(saved)),"), "kept on its display, like the pill");
+        assert!(create.contains("DICTATION => place_dictation_at(&window, setup.dictation_position, setup.corner),"), "kept on its display, like the pill");
+        let at = &code[code.find("fn place_dictation_at<").unwrap()..];
+        assert!(at[..at.find("\n}\n").unwrap()].contains("Some(saved) => place_pill(window, Some(saved)),"));
+        // Kept built between presses: placed again from the setting each time it shows without the pill.
+        let set = &code[code.find("pub fn set_overlay_visible(").unwrap()..];
+        assert!(set[..set.find("\n}\n").unwrap()].contains("&& !lifecycle::on_screen(app, PILL)\n            && let Some(window) = app.get_webview_window(label)\n        {\n            place_dictation(app, &window);"));
+        // Nothing moves a window while it is dragged: not the stack, not the rescue.
+        let restack = &code[code.find("fn restack<").unwrap()..];
+        assert!(restack[..restack.find("\n}\n").unwrap()].contains(".filter(|l| !drag::holds(l))"));
+        let keep = &code[code.find("fn keep_on_screen<").unwrap()..];
+        assert!(keep[..keep.find("\n}\n").unwrap()].contains("if drag::holds(label) {\n            continue;"));
+        // It follows the system's text size, like the pill.
+        assert_eq!(base_now(DICTATION), Some(DICTATION_SIZE));
+        assert!(create.contains("DICTATION => scaled_size(DICTATION_SIZE, text_scale()),"));
         assert!(code.contains("DICTATION => s.dictation_offset = offset,"));
     }
 

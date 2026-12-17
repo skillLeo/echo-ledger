@@ -74,7 +74,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     #[cfg(not(target_os = "macos"))]
     {
         if let Err(e) = window.start_dragging() {
-            eprintln!("[echoledger] the recording controls could not be dragged: {e}");
+            eprintln!("[echoledger] the {} window could not be dragged: {e}", window.label());
         }
     }
     let app = app.clone();
