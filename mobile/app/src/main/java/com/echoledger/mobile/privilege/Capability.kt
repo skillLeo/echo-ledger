@@ -45,9 +45,11 @@ data class Capabilities(
         /** Your voice beside a call, through the helper. */
         const val MIN_VOICE_ONLY_SDK = 31
 
-        /** Why the Google Play build records no calls (mobile/DISTRIBUTION.md). */
-        const val NOT_IN_THIS_BUILD =
-            "Recording calls is in the website version of EchoLedger: Google Play does not allow the capture helper it needs."
+        /**
+         * What the Google Play build says where calls would be (mobile/DISTRIBUTION.md): it never describes call
+         * recording or the website build (docs/LAUNCH.md 2.10).
+         */
+        const val NOT_IN_THIS_BUILD = "Not available in this version of EchoLedger."
     }
 }
 

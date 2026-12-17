@@ -938,7 +938,7 @@ fun SetupScreen(vm: MainViewModel, capabilities: Capabilities, onBack: () -> Uni
             Text("2 · Call capture", fontWeight = FontWeight.SemiBold)
             if (!capabilities.helperInBuild) {
                 Text(
-                    "${Capabilities.NOT_IN_THIS_BUILD} Call recordings from the Phone app or WhatsApp can still be shared to EchoLedger.",
+                    "${Capabilities.NOT_IN_THIS_BUILD} Audio files can still be shared to EchoLedger.",
                     color = Brand.Muted,
                     fontSize = 13.sp
                 )
