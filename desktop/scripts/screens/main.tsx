@@ -589,6 +589,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
+  // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).
+  ...(params.get("pagemenus") === "1" ? { native_menu_popup: () => Promise.reject(new Error("No system menus in the fixture")) } : {}),
   // A noise filter holds the microphone all the time, beside the Meet tab and an editor (D-014).
   mic_users: () => [makeMicUser({ name: "Krisp", app: null, playsAudio: false, site: null, decision: "ignored", reason: "unknown_app" }), makeMicUser(),
     makeMicUser({ name: "Code.exe", app: null, playsAudio: false, site: null, decision: "ignored", reason: "dictation" })],

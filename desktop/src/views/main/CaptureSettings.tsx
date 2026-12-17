@@ -29,7 +29,7 @@ import { CALL_APPS, setting } from "../../lib/settingsRegistry";
 import { SourceAppIcon } from "../../components/Icons";
 import { ActionRow, ChoiceListRow, EntityRow, InfoRow, LinkRow, ResetRow, Section, SegmentedRow, SelectRow, SliderRow, SwitchRow, rowAttrs } from "./SettingsControls";
 import { ACCOUNT_DEFAULTS, accountAfterCall, accountAfterEachCall, accountAskWhen, ruleProblem, useCallRules, useOffersReset } from "../../lib/callRules";
-import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, afterEachCallOf, afterEachCallPatch } from "../../lib/callChoice";
+import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, REMINDER_OPTIONS, REMINDER_WORDS, afterEachCallOf, afterEachCallPatch } from "../../lib/callChoice";
 import { t } from "../../i18n";
 
 type Patch = (p: SettingsPatch) => Promise<boolean>;
@@ -92,6 +92,11 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
             onChange={(v) => void (account ? saveAccount({ ask_when: v === "start" ? "at_start" : "after_call" }) : patch({ askWhen: v }))} />
         </Section>
       )}
+      {/* PR-H07: "Let them know you're recording" by the pill when a call starts recording; Remind me by default. */}
+      <Section title={REMINDER_WORDS.setting_title} footer={<p>{REMINDER_WORDS.why}</p>}>
+        <ChoiceListRow id="calls.reminder" value={settings.recordingReminder === false ? "off" : "remind"} options={REMINDER_OPTIONS}
+          onChange={(v) => void patch({ recordingReminder: v === "remind" })} />
+      </Section>
       {account && onRules && (
         <Section title="Call rules" footer={<>
           <p>For a contact or an app, on every device of your account.</p>
@@ -148,6 +153,7 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
         void patch({
           autoMode: true, askUnknownApps: false, browserAutomation: false, afterCall: optionDefault("calls.after") as Settings["afterCall"], askWhen: optionDefault("calls.ask_when") as Settings["askWhen"],
           skipCallsShorterThanS: Number(optionDefault("calls.skip_short")), autoRecordApps: Object.fromEntries(AUTO_RECORD_APPS.map((a) => [a, true])),
+          recordingReminder: optionDefault("calls.reminder") === "remind",
         });
         if (account) void saveAccount({ ...ACCOUNT_DEFAULTS });
       }} />
