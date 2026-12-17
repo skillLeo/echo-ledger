@@ -77,6 +77,7 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::Error(error) if handled_by_app(&error.code) => return None,
         ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry).to_string(), ..error.clone() }),
         ServerMessage::ModeChanged(change) => tagged("mode_changed", change),
+        ServerMessage::Thinking(thinking) => tagged("thinking", thinking),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -119,16 +120,20 @@ pub fn ended_message(reason: &str, message: Option<&str>) -> Value {
 pub struct Snapshot {
     pub messages: Vec<Value>,
     pub hint_level: String,
+    /// `less` | `medium` | `more` (1.9.0-s).
+    pub thinking: String,
     pub paused: bool,
     pub muted_until: Option<String>,
     pub meeting_type: Option<String>,
 }
 
-/// The card's side of a running session: the messages so far (bounded), the hint level, pause and mute.
+/// The card's side of a running session: the messages so far (bounded), the hint level, the thinking level, pause and
+/// mute.
 #[derive(Debug)]
 pub struct Card {
     messages: VecDeque<Value>,
     pub hint_level: String,
+    pub thinking: String,
     pub paused: bool,
     pub muted_until: Option<DateTime<Utc>>,
     pub meeting_type: Option<String>,
@@ -136,7 +141,7 @@ pub struct Card {
 
 impl Card {
     pub fn new(meeting_type: Option<String>, hint_level: Option<String>) -> Self {
-        Card { messages: VecDeque::new(), hint_level: hint_level.unwrap_or_else(|| "outline".into()), paused: false, muted_until: None, meeting_type }
+        Card { messages: VecDeque::new(), hint_level: hint_level.unwrap_or_else(|| "outline".into()), thinking: "less".into(), paused: false, muted_until: None, meeting_type }
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
@@ -150,6 +155,13 @@ impl Card {
         // A resumed connection: a suggestion running when it dropped gets no end (1.9.0-n), so it leaves the card.
         if message["type"] == "ready" && message["resumed"] == true {
             self.drop_unfinished();
+        }
+        // The level the relay answers at (1.9.0-s): its `ready` and each `thinking` say it.
+        let told = if message["type"] == "thinking" { &message["level"] } else { &message["thinking"]["level"] };
+        if matches!(message["type"].as_str(), Some("thinking" | "ready"))
+            && let Some(level) = told.as_str().filter(|l| ["less", "medium", "more"].contains(l))
+        {
+            self.thinking = level.to_string();
         }
         self.messages.push_back(message.clone());
         while self.messages.len() > MAX_KEPT {
@@ -200,6 +212,7 @@ impl Card {
         Snapshot {
             messages: self.messages.iter().cloned().collect(),
             hint_level: self.hint_level.clone(),
+            thinking: self.thinking.clone(),
             paused: self.paused,
             muted_until: self.muted_until.filter(|until| *until > now).map(|until| until.to_rfc3339()),
             meeting_type: self.meeting_type.clone(),
@@ -273,6 +286,14 @@ impl TurnBatch {
         self.waiting.len() >= BATCH_SIZE
     }
 
+    /// A final line taken back as the echo of the other side's (`stt::echo`): the newest waiting row of `channel` with
+    /// its words goes from the queue; true when one did. One already sent stays sent.
+    pub fn withdraw(&mut self, channel: &str, text: &str) -> bool {
+        let Some(at) = self.waiting.iter().rposition(|r| r.channel == channel && r.text == text.trim()) else { return false };
+        self.waiting.remove(at);
+        true
+    }
+
     /// Turns wait and the last batch went [`BATCH_EVERY`] ago (or they are [`BATCH_SIZE`]).
     pub fn due(&self, now: Instant) -> bool {
         !self.waiting.is_empty() && (self.waiting.len() >= BATCH_SIZE || now.duration_since(self.last_sent) >= BATCH_EVERY)
@@ -338,7 +359,7 @@ mod tests {
 
     #[test]
     fn the_relay_s_messages_reach_the_card_as_sent_without_seq() {
-        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None };
+        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None };
         let sent = relay_message(&ServerMessage::Ready(ready.clone()), Some("interview")).unwrap();
         assert_eq!((sent["type"].as_str(), sent["meeting_type"].as_str(), sent["requested_mode"].as_str()), (Some("ready"), Some("interview"), Some("balanced")));
         assert!(sent.get("seq").is_none());
@@ -349,6 +370,13 @@ mod tests {
         assert_eq!(end["status"], "superseded");
         let changed = relay_message(&ServerMessage::ModeChanged(ModeChanged { from: "deep".into(), to: "fast".into(), reason: ModeReason::Requested, requested: Some("fast".into()) }), None).unwrap();
         assert_eq!(changed, json!({"type": "mode_changed", "from": "deep", "to": "fast", "reason": "requested", "requested": "fast"}), "as the relay sends it");
+        let waits = crate::assist::protocol::FirstWords { less: 380, medium: 1500, more: 3000, measured: true };
+        let thinking = crate::assist::protocol::Thinking { level: "more".into(), model: "claude-sonnet-5-5".into(), first_words_ms: waits };
+        let told = relay_message(&ServerMessage::Thinking(thinking), None).unwrap();
+        assert_eq!(told, json!({"type": "thinking", "level": "more", "model": "claude-sonnet-5-5", "first_words_ms": {"less": 380, "medium": 1500, "more": 3000, "measured": true}}));
+        let mut card = Card::new(None, None);
+        card.record(&told);
+        assert_eq!(card.snapshot(chrono::Utc::now()).thinking, "more", "a window opened later shows the level the relay uses");
         let error = |code: &str| RelayError { code: code.into(), message: "RELAY TEXT from the provider".into(), retry: true, suggestion_id: Some("s2".into()), in_reply_to: None, fatal: false };
         let sent = relay_message(&ServerMessage::Error(error("provider_timeout")), None).unwrap();
         assert_eq!(sent, json!({"type": "error", "code": "provider_timeout", "message": "Live Assist couldn't make this suggestion. Try again, or press Help now.", "retry": true, "suggestion_id": "s2", "in_reply_to": null, "fatal": false}));
@@ -370,6 +398,22 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+    }
+
+    #[test]
+    fn a_turn_taken_back_as_an_echo_never_goes_to_the_server_if_it_still_waits() {
+        let now = Instant::now();
+        let mut batch = TurnBatch::new(now);
+        let echo = TurnRow::of("as-1", &turn("m-4", Channel::Me, "can you send me the report", true)).unwrap();
+        let other = TurnRow::of("as-1", &turn("o-5", Channel::Other, "Can you send me the report?", true)).unwrap();
+        let older = TurnRow::of("as-1", &turn("m-2", Channel::Me, "can you send me the report", true)).unwrap();
+        batch.push(older.clone());
+        batch.push(echo.clone());
+        batch.push(other.clone());
+        // Matched by channel and words, newest first: the start time on the card's clock is not compared.
+        assert!(batch.withdraw("me", " can you send me the report "));
+        assert!(!batch.withdraw("other", "something else"));
+        assert_eq!(batch.take(now), vec![older, other], "the newest of the two went");
     }
 
     #[test]

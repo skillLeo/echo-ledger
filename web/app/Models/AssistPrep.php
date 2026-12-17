@@ -44,7 +44,7 @@ final class AssistPrep extends Model
 
     public const MEETING_TYPES = ['interview', 'boss', 'existing_client', 'new_client', 'general'];
 
-    public const HINT_LEVELS = ['keywords', 'outline', 'full'];
+    public const HINT_LEVELS = ['keywords', 'outline', 'full', 'natural'];
 
     public const MODES = ['fast', 'balanced', 'deep', 'max'];
 

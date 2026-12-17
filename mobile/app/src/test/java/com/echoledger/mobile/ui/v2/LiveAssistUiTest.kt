@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,8 +16,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,19 +39,27 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistFixtures
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.CONSENT_TAG
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.EndStatus
+import com.echoledger.mobile.ui.v2.assist.FirstWords
 import com.echoledger.mobile.ui.v2.assist.FixtureAssistAdapter
+import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.ModeReason
+import com.echoledger.mobile.ui.v2.assist.STYLE_TAG
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.TEXT_TAG
+import com.echoledger.mobile.ui.v2.assist.THINKING_TAG
+import com.echoledger.mobile.ui.v2.assist.TITLE_TAG
+import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
+import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import com.echoledger.mobile.ui.v2.assist.V2AssistCard
 import com.echoledger.mobile.ui.v2.assist.V2AssistHost
 import com.echoledger.mobile.ui.v2.live.LiveEntry
@@ -91,14 +112,26 @@ class LiveAssistUiTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("Delivery to the Hyderabad godown by Thursday", substring = true).assertExists()
+        // One rewrite at a time: the fixture never answers, so each waits out the card's 1.5 s.
+        val rewrite = { words: String ->
+            compose.onNodeWithText(words).performClick()
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Regenerate").assertIsEnabled() }.isSuccess }
+        }
         compose.onNodeWithText("Help me now").performClick()
-        compose.onNodeWithText("Shorter").performClick()
-        compose.onNodeWithText("More formal").performClick()
-        // The language line's label also says Urdu; the button is the one that clicks.
-        compose.onNode(
-            androidx.compose.ui.test.hasText("Urdu") and androidx.compose.ui.test.hasClickAction()
-        ).performClick()
-        assertEquals(listOf(SendKind.HelpNow, SendKind.Shorter, SendKind.Formal, SendKind.Translate), adapter.sent)
+        rewrite("Shorter")
+        rewrite("Detailed")
+        // Professional, Humanize and Explain in Urdu wait behind More rewrites.
+        compose.onNodeWithText("Professional").assertDoesNotExist()
+        compose.onNodeWithText("More rewrites").performClick()
+        rewrite("Professional")
+        rewrite("Humanize")
+        rewrite("Explain in Urdu")
+        compose.onNodeWithText("Fewer rewrites").performClick()
+        compose.onNodeWithText("Humanize").assertDoesNotExist()
+        assertEquals(
+            listOf(SendKind.HelpNow, SendKind.Shorter, SendKind.Detailed, SendKind.Formal, SendKind.Humanize, SendKind.Translate),
+            adapter.sent
+        )
         // "shown" once, when the first text was drawn.
         assertEquals(listOf("s-1"), adapter.shown.map { it.first })
         assertTrue(adapter.shown.single().second >= 0)
@@ -117,9 +150,211 @@ class LiveAssistUiTest {
     fun theInterviewReminderAndTheConsentLine() {
         val interview = CardState(sessionId = "a", meetingType = MeetingType.Interview)
         show { V2AssistCard(interview, true, {}, {}, {}) }
-        compose.onNodeWithText("Check whether this interview allows AI help.").assertExists()
+        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertExists()
         compose.onNodeWithText("OK").performClick()
-        compose.onNodeWithText("Check whether this interview allows AI help.").assertDoesNotExist()
+        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertDoesNotExist()
+    }
+
+    /** A finished answer from a relay of 1.9.0-s, which tells [waits]; [extra] after it. */
+    private fun withControls(waits: FirstWords = FirstWords(420, 1_600, 12_400, measured = true), vararg extra: AssistMessage) =
+        AssistCard.reduce(
+            listOf(
+                AssistMessage.Ready(
+                    "01JS",
+                    LiveMode.Balanced,
+                    listOf(LiveMode.Balanced),
+                    resumed = false,
+                    meetingType = null,
+                    thinking = ThinkingInfo(ThinkingLevel.Less, "claude-haiku-5-5", waits)
+                ),
+                AssistMessage.SuggestionStart("s-1", null, SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+                AssistMessage.Token("s-1", "Yes, 4,200 holds for sixty cartons."),
+                AssistMessage.SuggestionEnd("s-1", EndStatus.Done)
+            ) + extra
+        )
+
+    @Test
+    fun theThinkingRowShowsEachLevelsWaitFromTheRelayAndPicksOne() {
+        val adapter = FixtureAssistAdapter(meetingType = null, stepMs = 10)
+        show { V2AssistHost(adapter, startExpanded = true) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        // TalkBack hears the group's name once, on the choice itself.
+        compose.onNode(hasContentDescription("Thinking") and hasAnyAncestor(hasTestTag(THINKING_TAG)), useUnmergedTree = true)
+            .assertExists()
+        // Each level's name over its wait, from the relay.
+        compose.onNodeWithText("Less").assertIsSelected().assert(hasText("~0.4 s"))
+        compose.onNodeWithText("Medium").assert(hasText("~1.6 s"))
+        // The relay's median past 10 s is "~10+ s".
+        compose.onNodeWithText("More").assert(hasText("~10+ s")).performClick()
+        assertEquals(listOf<Any>(ThinkingLevel.More), adapter.chosen)
+    }
+
+    @Test
+    fun aChosenLevelShowsAtOnceAndEachTouchTargetIsAtLeast48dp() {
+        var state by mutableStateOf(withControls())
+        show { V2AssistCard(state, true, {}, {}, {}) }
+        state = AssistCard.reduce(state, AssistMessage.Choice(HintLevel.Outline, ThinkingLevel.Medium))
+        compose.onNodeWithText("Medium").assertIsSelected()
+        val min = 48 * compose.onRoot().fetchSemanticsNode().layoutInfo.density.density - 0.5f
+        for (words in listOf("Less", "Medium", "More", "Regenerate", "Shorter", "Detailed", "More rewrites")) {
+            val size = compose.onNodeWithText(words).fetchSemanticsNode().size
+            assertTrue("$words is ${size.height} px high", size.height >= min)
+        }
+        val style = compose.onNodeWithTag(STYLE_TAG).fetchSemanticsNode().size
+        assertTrue("the style button is ${style.height} px high", style.height >= min && style.width >= min)
+    }
+
+    @Test
+    fun theRewritesWaitWhileAnAnswerIsWritten() {
+        val writing = AssistCard.reduce(
+            listOf(
+                AssistMessage.SuggestionStart("s-2", null, SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+                AssistMessage.Token("s-2", "Yes, 4,200 holds")
+            ),
+            withControls()
+        )
+        var state by mutableStateOf(writing)
+        val sent = mutableListOf<SendKind>()
+        show { V2AssistCard(state, true, {}, { sent += it }, {}) }
+        for (words in listOf("Regenerate", "Shorter", "Detailed")) compose.onNodeWithText(words).assertIsNotEnabled()
+        compose.onNodeWithText("Help me now").assertIsEnabled()
+        compose.onNodeWithText("More rewrites").performClick()
+        for (words in listOf("Professional", "Humanize", "Explain in Urdu")) compose.onNodeWithText(words).assertIsNotEnabled()
+        state = AssistCard.reduce(state, AssistMessage.SuggestionEnd("s-2", EndStatus.Done))
+        compose.onNodeWithText("Humanize").assertIsEnabled().performClick()
+        assertEquals(listOf(SendKind.Humanize), sent)
+    }
+
+    @Test
+    fun theStyleButtonTurnsToTheNextStyle() {
+        var state by mutableStateOf(withControls(extra = arrayOf(AssistMessage.Choice(HintLevel.Full, ThinkingLevel.Less))))
+        val picked = mutableListOf<HintLevel>()
+        show { V2AssistCard(state, true, {}, {}, {}, onHint = { picked += it }) }
+        compose.onNodeWithTag(STYLE_TAG).assertTextEquals("Full answer")
+        compose.onNodeWithContentDescription("Hints: Full answer. Change to Humanize answers").performClick()
+        state = AssistCard.reduce(state, AssistMessage.Choice(HintLevel.Natural, ThinkingLevel.Less))
+        compose.onNodeWithTag(STYLE_TAG).assertTextEquals("Humanize answers").performClick()
+        assertEquals(listOf(HintLevel.Natural, HintLevel.Keywords), picked)
+    }
+
+    @Test
+    fun aRewriteTapWaitsForTheRelaySoADoubleTapSendsOne() {
+        compose.mainClock.autoAdvance = false
+        var state by mutableStateOf(withControls())
+        val sent = mutableListOf<SendKind>()
+        show { V2AssistCard(state, true, {}, { sent += it }, {}) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Regenerate").performClick()
+        compose.onNodeWithText("Shorter").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals("one tap reached the relay", listOf(SendKind.Regenerate), sent)
+        compose.onNodeWithText("Detailed").assertIsNotEnabled()
+        compose.onNodeWithText("Help me now").assertIsEnabled()
+        // No answer within 1.5 s: the rewrites open again.
+        compose.mainClock.advanceTimeBy(1_600)
+        compose.onNodeWithText("Detailed").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Shorter").assertIsNotEnabled()
+        // The relay's answer (here rate_limited) opens them at once.
+        state = AssistCard.reduce(state, AssistMessage.Error("rate_limited", "One change at a time.", true, null, false))
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Shorter").assertIsEnabled()
+        assertEquals(listOf(SendKind.Regenerate, SendKind.Detailed), sent)
+    }
+
+    @Test
+    fun moreRewritesSaysWhetherItIsOpenToTalkBack() {
+        show { V2AssistCard(withControls(), true, {}, {}, {}) }
+        compose.onNodeWithText("More rewrites")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
+            .performClick()
+        compose.onNodeWithText("Fewer rewrites")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+    }
+
+    @Test
+    fun onACardOf384dpTheTitleKeepsItsWordsBesideTheLongestStyle() {
+        var lang by mutableStateOf(EchoLanguage.English)
+        val state = withControls(extra = arrayOf(AssistMessage.Choice(HintLevel.Natural, ThinkingLevel.Less)))
+        compose.setContent {
+            EchoV2Theme(darkTheme = true, language = lang) {
+                androidx.compose.foundation.layout.Box(Modifier.width(384.dp).testTag("card-384")) { V2AssistCard(state, true, {}, {}, {}) }
+            }
+        }
+        for (language in EchoLanguage.entries) {
+            lang = language
+            compose.waitForIdle()
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag(TITLE_TAG).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            val title = results.single()
+            assertTrue("$language: the title is cut", !title.hasVisualOverflow)
+            assertEquals(language.name, 1, title.lineCount)
+            // The longest style stays whole too.
+            compose.onNodeWithTag(STYLE_TAG).assertTextEquals(
+                if (language ==
+                    EchoLanguage.Urdu
+                ) {
+                    "قدرتی انداز کے جواب"
+                } else {
+                    "Humanize answers"
+                }
+            )
+            // The picture: the card at its widest, More rewrites open.
+            compose.onNodeWithText(if (language == EchoLanguage.Urdu) "مزید انداز" else "More rewrites").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("card-384").captureRoboImage(
+                File(outDir, "assist-384-more-${if (language == EchoLanguage.Urdu) "ur" else "en"}.png")
+            )
+            compose.onNodeWithText(if (language == EchoLanguage.Urdu) "کم انداز" else "Fewer rewrites").performClick()
+        }
+    }
+
+    @Test
+    fun anOlderRelayHasNoThinkingDetailedOrHumanize() {
+        val older = AssistCard.reduce(
+            listOf(
+                AssistMessage.Ready("01JS", LiveMode.Balanced, listOf(LiveMode.Balanced), resumed = false, meetingType = null),
+                AssistMessage.Choice(HintLevel.Natural, ThinkingLevel.More),
+                AssistMessage.SuggestionStart("s-1", null, SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+                AssistMessage.Token("s-1", "Yes."),
+                AssistMessage.SuggestionEnd("s-1", EndStatus.Done)
+            )
+        )
+        show { V2AssistCard(older, true, {}, {}, {}) }
+        compose.onNodeWithTag(THINKING_TAG).assertDoesNotExist()
+        compose.onNode(hasContentDescription("Thinking"), useUnmergedTree = true).assertDoesNotExist()
+        for (words in listOf("Detailed", "Humanize", "More rewrites")) compose.onNodeWithText(words).assertDoesNotExist()
+        for (words in listOf("Regenerate", "Shorter", "Professional", "Explain in Urdu")) compose.onNodeWithText(words).assertIsEnabled()
+        // It gets the full style for the natural one, and the card says so.
+        compose.onNodeWithTag(STYLE_TAG).assertTextEquals("Full answer")
+    }
+
+    @Test
+    fun theAnswerControlsInUrdu() {
+        show(EchoLanguage.Urdu) { V2AssistCard(withControls(), true, {}, {}, {}) }
+        compose.onNode(hasContentDescription("سوچ") and hasAnyAncestor(hasTestTag(THINKING_TAG)), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("کم").assertIsSelected().assert(hasText("تقریباً 0.4 سیکنڈ"))
+        compose.onNodeWithText("مزید").assert(hasText("تقریباً \u206610+\u2069 سیکنڈ"))
+        // Drawn, the plus is to the right of the 10, and the words go right to left around it.
+        val wait = "تقریباً \u206610+\u2069 سیکنڈ"
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(wait), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult]
+            .action?.invoke(results)
+        val layout = results.single()
+        val one = layout.getBoundingBox(wait.indexOf('1'))
+        val zero = layout.getBoundingBox(wait.indexOf('0'))
+        val plus = layout.getBoundingBox(wait.indexOf('+'))
+        assertTrue("1 ${one.left}, 0 ${zero.left}, + ${plus.left}", one.left < zero.left && zero.left < plus.left)
+        assertTrue("about is at the right", layout.getBoundingBox(0).left > plus.left)
+        assertTrue("seconds is at the left", layout.getBoundingBox(wait.length - 1).left < one.left)
+        compose.onNodeWithText("تفصیلی").assertExists()
+        compose.onNodeWithText("مزید انداز").performClick()
+        for (words in listOf("پیشہ ورانہ", "قدرتی انداز", "اردو میں سمجھائیں")) compose.onNodeWithText(words).assertExists()
     }
 
     @Test
@@ -190,6 +425,42 @@ class LiveAssistUiTest {
         Modifier.fillMaxWidth().background(EchoV2.colors.bgCanvas).padding(EchoTokens.Space.s16).testTag("shot"),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)
     ) { content() }
+
+    @Test
+    fun answerControlScreenshots() {
+        var dark by mutableStateOf(false)
+        var language by mutableStateOf(EchoLanguage.English)
+        val writing = AssistCard.reduce(
+            listOf(
+                AssistMessage.SuggestionStart("s-2", null, SuggestionKind.Detailed, false, "s-1", LiveMode.Balanced, false),
+                AssistMessage.Token("s-2", "Yes, 4,200 holds for sixty cartons if payment stays at 45 days.")
+            ),
+            AssistCard.reduce(AssistFixtures.clientCall)
+        )
+        compose.setContent {
+            EchoV2Theme(darkTheme = dark, language = language) {
+                Backdrop {
+                    V2AssistCard(AssistCard.reduce(AssistFixtures.clientCall).copy(meetingType = null), true, {}, {}, {})
+                    V2AssistCard(writing.copy(meetingType = null), true, {}, {}, {})
+                }
+            }
+        }
+        for (d in listOf(false, true)) {
+            for (l in EchoLanguage.entries) {
+                dark = d
+                language = l
+                compose.waitForIdle()
+                // The first card with its More rewrites open.
+                val more = if (l == EchoLanguage.Urdu) "مزید انداز" else "More rewrites"
+                compose.onAllNodesWithText(more)[0].performClick()
+                compose.waitForIdle()
+                val file = "assist-controls-${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}.png"
+                compose.onNodeWithTag("shot").captureRoboImage(File(outDir, file))
+                val fewer = if (l == EchoLanguage.Urdu) "کم انداز" else "Fewer rewrites"
+                compose.onNodeWithText(fewer).performClick()
+            }
+        }
+    }
 
     @Test
     fun screenshots() {

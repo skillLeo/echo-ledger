@@ -391,6 +391,20 @@ describe("the after-call stack", () => {
     expect(callsOf("pending_keep")).toEqual([]);
   });
 
+  it("the mouse over a confirmation or the grouped card holds its Undo time, and leaving lets it count on", async () => {
+    respond("call_undo_hover", null);
+    const { unmount } = render(<AfterCallStack state={{ ...STATE, ask: null, done: done("delete") }} onGone={() => undefined} />);
+    fireEvent.pointerEnter(screen.getByTestId("call-done"));
+    fireEvent.pointerLeave(screen.getByTestId("call-done"));
+    await act(flushAsync);
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
+    unmount();
+    render(<AfterCallStack state={{ ...STATE, ask: null, group: { count: 2, until: "2026-11-17T10:05:00Z", calls: [done("audio"), { ...done("delete"), id: "p2" }] } }} onGone={() => undefined} />);
+    fireEvent.pointerEnter(screen.getByTestId("call-group"));
+    await act(flushAsync);
+    expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: true });
+  });
+
   it("says why when an answer fails, and the card stays", async () => {
     fail("call_card_answer", "This recording is no longer waiting.");
     render(<AfterCallStack state={STATE} onGone={() => undefined} />);

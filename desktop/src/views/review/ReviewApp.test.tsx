@@ -39,7 +39,7 @@ function setup() {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   respondAll({
     overlay_set_hit_regions: undefined, pending_open: undefined, ask_answer: undefined, call_card_answer: undefined, call_undo: undefined,
-    call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined,
+    call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined, call_undo_hover: undefined,
   });
 }
 
@@ -111,6 +111,41 @@ describe("the card (Ask me, after the call)", () => {
     fireEvent.click(button("Transcribe"));
     await flushAsync();
     expect(callsOf("call_done_transcribe")).toEqual([{ id: "p1" }]);
+  });
+
+  it("the mouse over a confirmation or the grouped card holds its Undo time, and leaving lets it count on", async () => {
+    await renderWindow(makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "delete" }) }));
+    fireEvent.pointerEnter(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    fireEvent.pointerLeave(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
+    await emitEvent("aftercall:state", makeAfterCallState({ group: makeCallGroup([makeCallDone({ id: "g1" }), makeCallDone({ id: "g2" })]) }));
+    fireEvent.pointerEnter(screen.getByTestId("call-group"));
+    await flushAsync();
+    expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: true });
+  });
+
+  it("focus inside a confirmation holds its Undo time as the mouse does; moving focus within it keeps the hold", async () => {
+    await renderWindow(makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "audio" }) }));
+    const undo = button("Undo");
+    const transcribe = button("Transcribe");
+    fireEvent.focus(transcribe);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    // Tab to Undo: still inside, nothing changes.
+    fireEvent.blur(transcribe, { relatedTarget: undo });
+    fireEvent.focus(undo);
+    // The mouse comes and goes while it has focus: still held.
+    fireEvent.pointerEnter(done()!);
+    fireEvent.pointerLeave(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    // Focus leaves the card: it counts on.
+    fireEvent.blur(undo, { relatedTarget: null });
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
   });
 
   it("the first card ever says where to change it", async () => {

@@ -245,9 +245,9 @@ describe('starting a session', function () {
             'models' => ['claude-haiku-5-5', 'openai/gpt-oss-120b']]);
     })->with([['free', 'free'], ['pro', 'pro'], ['business', 'ultra']]);
 
-    it('refuses a live session on Free and a mode the plan leaves out, naming the lowest plan', function () {
-        $this->api(Fx::token(assistPerson('free')))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])
-            ->assertForbidden()->assertJsonPath('code', 'feature_not_in_plan')->assertJsonPath('feature', 'live_assist')->assertJsonPath('lowest_plan', 'pro');
+    it('refuses a mode the plan leaves out, naming the lowest plan (Free\'s live session is in AssistFreeLiveTest)', function () {
+        $this->api(Fx::token(assistPerson('free')))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'deep'])
+            ->assertForbidden()->assertJsonPath('code', 'feature_not_in_plan')->assertJsonPath('feature', 'assist_mode')->assertJsonPath('lowest_plan', 'business');
         $this->api(Fx::token(assistPerson('pro')))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'deep'])
             ->assertForbidden()->assertJsonPath('feature', 'assist_mode')->assertJsonPath('mode', 'deep')->assertJsonPath('lowest_plan', 'business');
         $ultra = $this->api(Fx::token(assistPerson('business')))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'max'])->assertCreated();

@@ -1,9 +1,9 @@
 // The call choice (docs/v2/copy/call-choice.md): the words, the setting and the card's small rules, shared by both
 // designs' after-call card, the pill's menu and Settings. The words are said in the window's language (getters through
 // t()); names and numbers stay isolated so a right-to-left window reads them right.
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";
+import { api, type AfterEachCall, type CallChoice, type CallDone, type PendingItem, type RuleOffer, type Settings, type SettingsPatch } from "./ipc";
 import { sourceAppLabel } from "./format";
 import { reviewDuration } from "./controls";
 import { inPerson } from "./pending";
@@ -208,6 +208,43 @@ export function useSwipeAway(onAway: () => void): { style: CSSProperties; handle
         start.current = null;
         setDx(0);
       },
+    },
+  };
+}
+
+/**
+ * The mouse over the Undo confirmation or the grouped card, or the keyboard's focus inside it, holds its time in the
+ * core (`call_undo_hover`), as the card asking holds its 8 s; once neither is there, or the card goes while one is, it
+ * counts on. Focus moving between the card's own buttons keeps the hold. The core also follows the pointer itself (a
+ * Mac's floating window never hears the mouse). Handlers for the card's frame.
+ */
+export function useUndoHover(): {
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+  onFocus: () => void;
+  onBlur: (e: FocusEvent<HTMLElement>) => void;
+} {
+  const pointer = useRef(false);
+  const focus = useRef(false);
+  const held = useRef(false);
+  const tell = () => {
+    const now = pointer.current || focus.current;
+    if (held.current === now) return;
+    held.current = now;
+    void api.callUndoHover(now).catch(() => undefined);
+  };
+  useEffect(() => () => {
+    if (held.current) void api.callUndoHover(false).catch(() => undefined);
+  }, []);
+  return {
+    onPointerEnter: () => { pointer.current = true; tell(); },
+    onPointerLeave: () => { pointer.current = false; tell(); },
+    onFocus: () => { focus.current = true; tell(); },
+    onBlur: (e) => {
+      // Still inside the card (Tab to its next button): the hold stays.
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+      focus.current = false;
+      tell();
     },
   };
 }

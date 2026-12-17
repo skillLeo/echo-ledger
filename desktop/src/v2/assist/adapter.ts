@@ -11,8 +11,9 @@
 //   assist_start { prepId, mode, practice, clientRef }    → AssistStarted   recording (or the offered call's) + session + relay
 //   assist_schedule { prepId, at }                        → Prep            PATCH scheduled_at/status, arming per L4
 //   assist_end                                            → void            POST /api/assist/sessions/{id}/end, stop recording
-//   assist_send { kind }                                  → void            help_now | regenerate | shorter | formal | translate | cancel
-//   assist_set { settings: { mode?, hint_level?, paused?, muted_seconds? } }  → AssistSnapshot   context_update.settings
+//   assist_send { kind }                                  → void            help_now | regenerate | shorter | formal | detailed | humanize | translate | cancel
+//   assist_set { settings: { mode?, hint_level?, thinking?, paused?, muted_seconds? } }  → AssistSnapshot   context_update.settings
+//                                                         (style and thinking level from the next answer, kept for the next call)
 //   assist_feedback { suggestionId, action }              → void            POST …/suggestions/{id}/action (used | dismissed)
 //   assist_card_hide                                      → void            hides the card window (the core keeps the session)
 //   assist_state                                          → AssistSnapshot | null   for a window opened mid-session
@@ -25,12 +26,18 @@
 //   assist_shown { suggestionId, renderMs }               → void            the first text of a suggestion was drawn
 //   A start refused because another session runs comes as an `assist:message` of type `session_active`, or as
 //   assist_start's rejection carrying the same fields with `code: "session_active"`.
-import { api, errorMessage } from "../../lib/ipc";
+import { api, errorMessage, type ResizeEdge } from "../../lib/ipc";
 import { listen } from "@tauri-apps/api/event";
 import { wordsIn, type Lang } from "../../i18n";
 
 export type MeetingType = "interview" | "boss" | "existing_client" | "new_client" | "general";
-export type HintLevel = "keywords" | "outline" | "full";
+export type HintLevel = "keywords" | "outline" | "full" | "natural";
+/** How long the model thinks (1.9.0-s): longer gives better answers later. */
+export type Thinking = "less" | "medium" | "more";
+export const THINKING_LEVELS: readonly Thinking[] = ["less", "medium", "more"];
+/** Milliseconds to the first words at each level: the relay's median once `measured`, else its estimates. */
+export type FirstWords = { less: number; medium: number; more: number; measured: boolean };
+export type ThinkingInfo = { level: Thinking; model: string; first_words_ms: FirstWords };
 export type AssistMode = "fast" | "balanced" | "deep" | "max";
 export type LanguageHelp = "off" | "urdu" | "roman_urdu" | "arabic";
 export type PrepStatus = "draft" | "scheduled" | "armed" | "done" | "cancelled";
@@ -58,13 +65,15 @@ export type Prep = PrepDraft & { id: string; status: PrepStatus; documents: Prep
 
 export type AssistStarted = { session_id: string; auto_saved: boolean; mode: AssistMode | "captions_only"; allowed_modes: AssistMode[]; seconds_left: number | null };
 
-export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "translate" | "upgrade";
-export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "translate" | "cancel";
+export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
+export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel";
 export type LiveMode = AssistMode | "captions_only";
 
 /** What the card receives: the relay's messages it needs (1.9.0-f) and three of the core's own. */
 export type AssistMessage =
-  | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType }
+  | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null }
+  /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
+  | ({ type: "thinking" } & ThinkingInfo)
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }
   | { type: "token"; suggestion_id: string; text: string }
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" }
@@ -86,7 +95,7 @@ export type AssistMessage =
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */
 export type SessionActive = { session_id: string | null; practice: boolean; text: string | null; action: string | null };
 
-export type AssistSnapshot = { messages: AssistMessage[]; hint_level: HintLevel; paused: boolean; muted_until: string | null; meeting_type?: MeetingType | null };
+export type AssistSnapshot = { messages: AssistMessage[]; hint_level: HintLevel; thinking?: Thinking; paused: boolean; muted_until: string | null; meeting_type?: MeetingType | null };
 
 /** The running session on this computer, from the core's snapshot: the last `ready`'s id. */
 export function activeSessionId(snapshot: { messages: { type: string; session_id?: string }[] } | null | undefined): string | null {
@@ -120,8 +129,8 @@ export const assist = {
   addDocuments: (id: string, fileIds: string[]) => api.assistPrepDocumentsAdd(id, fileIds) as unknown as Promise<Prep>,
   removeDocument: (id: string, fileId: string) => api.assistPrepDocumentRemove(id, fileId) as unknown as Promise<Prep>,
   /** `clientRef`: the recording an offer was for (the call already running), so the session joins it. */
-  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null) =>
-    api.assistStart(prepId, mode, false, clientRef) as unknown as Promise<AssistStarted>,
+  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null, practice = false) =>
+    api.assistStart(prepId, mode, practice, clientRef) as unknown as Promise<AssistStarted>,
   schedule: (prepId: string, at: string) => api.assistSchedule(prepId, at) as unknown as Promise<Prep>,
   end: () => api.assistEnd(),
   /**
@@ -136,13 +145,18 @@ export const assist = {
   /** The answer to 409 session_active that keeps the running session (also when the card is closed while it asks). */
   keepRunning: () => api.assistKeepRunning(),
   send: (kind: SendKind) => api.assistSend(kind),
-  set: (settings: { mode?: AssistMode; hint_level?: HintLevel; paused?: boolean; muted_seconds?: number }) =>
+  set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),
   /** When a suggestion's first text appeared, from its suggestion_start (1.9.0-n's "shown" report). */
   shown: (suggestionId: string, renderMs: number) => api.assistShown(suggestionId, renderMs),
   hideCard: () => api.assistCardHide(),
-  dragCard: () => api.assistCardDrag(),
+  /** A press on the card's bar: the core's drag while it is held; dropped, the card stays there and that place is kept. */
+  dragCard: () => api.overlayDrag(),
+  /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
+  resizeCard: (edge: ResizeEdge) => api.overlayResize(edge),
+  /** More › Reset position: the card back in its own place and size. */
+  resetPlace: () => api.resetOverlayPlace(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,
   listen: (cb: (m: AssistMessage) => void) => listen<AssistMessage>("assist:message", (e) => cb(e.payload)),
 };

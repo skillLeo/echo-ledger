@@ -90,8 +90,9 @@ describe('Live Assist plan limits', function () {
     it('starts with the owner\'s values on Free, Pro and Ultra, and Live Assist reads them', function () {
         $plans = Plan::query()->whereIn('key', ['free', 'pro', 'business'])->get()->keyBy('key');
 
-        expect($plans['free']->only(['assist_minutes', 'practice_minutes']))->toBe(['assist_minutes' => 0, 'practice_minutes' => 30])
-            ->and((float) $plans['free']->practice_usd)->toBe(1.0)
+        // Free since the owner's decision of 2026-12-16: one 15-minute live session ($0.25) beside Practice.
+        expect($plans['free']->only(['assist_minutes', 'practice_minutes']))->toBe(['assist_minutes' => 15, 'practice_minutes' => 30])
+            ->and((float) $plans['free']->assist_usd)->toBe(0.25)->and((float) $plans['free']->practice_usd)->toBe(1.0)
             ->and($plans['pro']->assist_minutes)->toBe(300)->and((float) $plans['pro']->assist_usd)->toBe(15.0)
             ->and($plans['business']->assist_minutes)->toBe(600)->and((float) $plans['business']->assist_usd)->toBe(60.0);
 

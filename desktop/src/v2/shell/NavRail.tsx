@@ -25,14 +25,18 @@ export const panelDefault = (flyouts: boolean) => (flyouts ? 240 : 260);
 export const SHOW_PANEL_EVENT = "echoledger:show-panel";
 
 /** The rail's places, in their order (⌘1…⌘6); Home is the logo's, Record the round button's. */
-export type Place = "library" | "projects" | "live" | "ask" | "activity" | "settings";
-export const RAIL_PLACES: readonly Place[] = ["library", "projects", "live", "ask", "activity", "settings"];
+export type Place = "library" | "projects" | "live" | "coach" | "ask" | "activity" | "settings";
+/** The rail's places in order: Coach (Live Assist, the interview and meeting coach) between Live and Ask. */
+export const RAIL_PLACES: readonly Place[] = ["library", "projects", "live", "coach", "ask", "activity", "settings"];
+/** The places ⌘1…⌘6 reach, as they always have: Coach has no number of its own. */
+export const KEYED_PLACES: readonly Place[] = ["library", "projects", "live", "ask", "activity", "settings"];
 /** A place's name in the window's language (the rail, its tooltips, More's menu, the panel's head). */
 export function placeName(place: Place): string {
   switch (place) {
     case "library": return t("Library");
     case "projects": return t("Projects");
     case "live": return t("Live");
+    case "coach": return t("Coach");
     case "ask": return t("Ask");
     case "activity": return t("Activity");
     case "settings": return t("Settings");
@@ -49,16 +53,21 @@ const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 /** ⌘\ (Ctrl+\ on Windows): the panel's own key, hiding or closing it. */
 const PANEL_KEYS = `${MAC ? "⌘" : "Ctrl+"}\\`;
 /** ⌘1 on a Mac, Ctrl+1 elsewhere. */
-export const placeKey = (place: Place) => `${MAC ? "⌘" : "Ctrl+"}${RAIL_PLACES.indexOf(place) + 1}`;
-const placeShortcut = (place: Place) => [`⌘${RAIL_PLACES.indexOf(place) + 1}`, `Ctrl+${RAIL_PLACES.indexOf(place) + 1}`].map(ariaKeys).join(" ");
+export const placeKey = (place: Place) => (KEYED_PLACES.includes(place) ? `${MAC ? "⌘" : "Ctrl+"}${KEYED_PLACES.indexOf(place) + 1}` : undefined);
+const placeShortcut = (place: Place) => (KEYED_PLACES.includes(place)
+  ? [`⌘${KEYED_PLACES.indexOf(place) + 1}`, `Ctrl+${KEYED_PLACES.indexOf(place) + 1}`].map(ariaKeys).join(" ") : undefined);
+/** What assistive tools hear for a place whose short name says less than it is: Coach is Live Assist. */
+export const placeSpokenName = (place: Place): string | undefined => (place === "coach" ? t("Live Assist, interview and meeting coach") : undefined);
 
 /**
  * One place in the rail: its icon (with the selected place's pill behind it), its short name under it, and a number
  * badge (Activity's, the only one) or a dot (Live's red while recording, Settings' when setup needs something). Its
  * tooltip, after 500 ms or on keyboard focus, gives the name and the shortcut ("Library ⌘1").
  */
-export function RailItem({ icon, label, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place }: {
-  icon: IconType; label: string; current: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; count?: number; dot?: boolean; dotLabel?: string;
+export function RailItem({ icon, label, name: spoken, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place }: {
+  icon: IconType; label: string;
+  /** What assistive tools hear in place of the short name (Coach: "Live Assist, interview and meeting coach"). */
+  name?: string; current: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; count?: number; dot?: boolean; dotLabel?: string;
   /** The number's colour: red only when something failed (UX-08); the accent otherwise. */
   countTone?: "accent" | "danger";
   /** Live's dot is red (a call is recorded); Settings' is amber when something needs setting up, as "Needs setup" is
@@ -72,7 +81,8 @@ export function RailItem({ icon, label, current, onClick, count, countTone, dot,
 }) {
   // Red says something failed: so do the name and the tooltip (UX-08), as colour alone can't.
   const failed = !!count && countTone === "danger";
-  const name = count ? spokenParts([label, String(count), failed && failedWords()]) : dot && dotLabel ? spokenParts([label, dotLabel]) : label;
+  const called = spoken ?? label;
+  const name = count ? spokenParts([called, String(count), failed && failedWords()]) : dot && dotLabel ? spokenParts([called, dotLabel]) : called;
   const [tipProps, tip] = useTip(spokenParts([shortcut ? `${label} ${keysIn(shortcut)}` : label, failed && failedWords()]));
   return (
     <>
@@ -91,7 +101,7 @@ export function RailItem({ icon, label, current, onClick, count, countTone, dot,
 }
 
 export function railItemProps(place: Place) {
-  return { label: placeName(place), shortcut: placeKey(place), keys: placeShortcut(place) };
+  return { label: placeName(place), name: placeSpokenName(place), shortcut: placeKey(place), keys: placeShortcut(place) };
 }
 
 /**

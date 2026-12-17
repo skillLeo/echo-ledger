@@ -41,6 +41,8 @@
   --el-breakpoint-wide: 1440px;
   --el-breakpoint-flyout: 1100px;
   --el-breakpoint-panel: 1280px;
+  /* The Live Assist card's window up to this height is short: its question takes one line (v2.css). */
+  --el-breakpoint-short: 400px;
   --el-layer-base: 0;
   --el-layer-sticky: 10;
   --el-layer-dock: 15;

@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support;
+
+use App\Filament\Support\UpgradeFlow;
+use App\Models\Plan;
+use App\Services\Assist\AssistPlans;
+use App\Services\Entitlements\Features;
+use Illuminate\Http\Request;
+
+/**
+ * The public Pricing page (since v2.1): which currency and period a visitor sees, and each plan on offer as a card and
+ * a column of the comparison. The limits are the plan's own (Admin › Plans, Live Assist's through AssistPlans), the
+ * rupee price a month the plan's own too; the yearly and the dollar prices are in config/echoledger.php `site.prices`
+ * (the plans table has no column for them). A currency without a price is "Contact us".
+ */
+final class SitePricing
+{
+    /** The visitor's own pick of currency, kept a year. Plain (not encrypted): the page's switch sets it in the browser. */
+    public const COOKIE = 'el_site_currency';
+
+    public const CURRENCIES = ['pkr', 'usd'];
+
+    public const PERIODS = ['month', 'year'];
+
+    /** Whether /pricing is public: the site switch, or the new design that has its own Pricing. */
+    public static function on(Request $request): bool
+    {
+        return (bool) config('echoledger.site.pricing', true) || WebsiteV2::on($request);
+    }
+
+    /**
+     * The currency to show: the visitor's pick (the switch, then the kept cookie), else rupees in Pakistan and dollars
+     * elsewhere by the proxy's country, else by the browser's languages (Urdu or a Pakistani English). `guessed` says
+     * nothing told us, so the page may look at the browser's time zone.
+     *
+     * @return array{currency: string, picked: string|null, guessed: bool}
+     */
+    public static function currency(Request $request): array
+    {
+        $picked = strtolower((string) $request->query('currency'));
+        if (in_array($picked, self::CURRENCIES, true)) {
+            return ['currency' => $picked, 'picked' => $picked, 'guessed' => false];
+        }
+        $kept = $request->cookie(self::COOKIE);
+        if (is_string($kept) && in_array($kept, self::CURRENCIES, true)) {
+            return ['currency' => $kept, 'picked' => null, 'guessed' => false];
+        }
+        $country = ClientCountry::of($request);
+        if ($country !== null) {
+            return ['currency' => $country === 'PK' ? 'pkr' : 'usd', 'picked' => null, 'guessed' => false];
+        }
+        foreach ($request->getLanguages() as $language) {
+            if (str_starts_with(strtolower($language), 'ur') || str_ends_with(strtoupper($language), '_PK')) {
+                return ['currency' => 'pkr', 'picked' => null, 'guessed' => false];
+            }
+        }
+
+        return ['currency' => 'usd', 'picked' => null, 'guessed' => true];
+    }
+
+    public static function period(Request $request): string
+    {
+        $period = (string) $request->query('period');
+
+        return in_array($period, self::PERIODS, true) ? $period : 'month';
+    }
+
+    /**
+     * The plans on offer as Pricing's cards, cheapest first.
+     *
+     * @param  list<Plan>  $plans
+     * @return list<array{key: string, name: string, description: string|null, everything: string|null, lines: list<string>, limits: list<string>, prices: array<string, array{amount: string, per: string|null, note: string|null, contact: bool, saving: int}>, free: bool}>
+     */
+    public static function cards(array $plans): array
+    {
+        $cards = [];
+        $below = null;
+        foreach ($plans as $plan) {
+            $description = SitePlans::description($plan);
+            // The minutes are said once, in the limits, with whether a team shares them.
+            $minutes = ['minutes' => number_format((int) $plan->limit('monthly_minutes'))];
+            $minuteLines = [__(':minutes transcription minutes a month, no key needed', $minutes), __(':minutes transcription minutes a month', $minutes)];
+            $lines = $below === null ? self::freeLines($plan) : array_values(array_filter(
+                UpgradeFlow::highlights($plan, $below),
+                fn (string $line): bool => ! in_array($line, $minuteLines, true),
+            ));
+            $cards[] = [
+                'key' => $plan->key,
+                'name' => $plan->name,
+                'description' => $description === null ? null : __($description),
+                'everything' => $below !== null && $below->key !== Plan::FREE && ! str_starts_with((string) $plan->description, 'Everything in') ? $below->name : null,
+                'lines' => $lines,
+                'limits' => self::limits($plan),
+                'prices' => self::prices($plan),
+                'free' => $plan->costsNothing(),
+            ];
+            $below = $plan;
+        }
+
+        return $cards;
+    }
+
+    /**
+     * The comparison table: one row a limit, then one a feature; each value a text, or true / false for a feature.
+     *
+     * @param  list<Plan>  $plans
+     * @return list<array{label: string, values: list<string|bool>}>
+     */
+    public static function comparison(array $plans): array
+    {
+        $none = '—';
+        $rows = [];
+        $row = function (string $label, callable $value) use ($plans, &$rows): void {
+            $rows[] = ['label' => $label, 'values' => array_map($value, $plans)];
+        };
+        $row(__('Transcription minutes a month'), function (Plan $plan) use ($none): string {
+            $minutes = $plan->limit('monthly_minutes');
+
+            return match (true) {
+                $minutes === null => __('No limit'),
+                $minutes <= 0 => $none,
+                self::shared($plan) => __(':minutes, shared', ['minutes' => number_format((int) $minutes)]),
+                default => number_format((int) $minutes),
+            };
+        });
+        $row(__('Live Assist during calls'), function (Plan $plan) use ($none): string {
+            $assist = self::assist($plan);
+            if ($assist['live'] <= 0) {
+                return $none;
+            }
+
+            return self::shared($plan) ? __(':time per person', ['time' => self::duration($assist['live'])]) : self::duration($assist['live']);
+        });
+        $row(__('Interview practice'), fn (Plan $plan): string => self::assist($plan)['practice'] > 0 ? self::duration(self::assist($plan)['practice']) : $none);
+        $row(__('People'), fn (Plan $plan): string => self::count($plan->limit('seats')));
+        $row(__('Devices'), fn (Plan $plan): string => self::count($plan->limit('devices')));
+        $row(__('Storage'), fn (Plan $plan): string => $plan->limit('storage_bytes') === null ? __('No limit') : Formats::size((int) $plan->limit('storage_bytes')));
+        $row(__('Recordings kept'), fn (Plan $plan): string => $plan->limit('retention_days') === null
+            ? __('For good') : __(':count days', ['count' => number_format((int) $plan->limit('retention_days'))]));
+        $row(__('Longest recording'), fn (Plan $plan): string => $plan->limit('max_file_minutes') === null ? __('No limit') : self::duration((int) $plan->limit('max_file_minutes')));
+        foreach (array_keys(Features::ALL) as $key) {
+            $row(self::featureName($key), fn (Plan $plan): bool => $plan->allows($key));
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The most a year saves on any plan, in whole percent (0 when no plan has a yearly price).
+     *
+     * @param  list<array{prices: array<string, array{saving: int}>}>  $cards
+     */
+    public static function bestYearSaving(array $cards): int
+    {
+        $best = 0;
+        foreach ($cards as $card) {
+            foreach (self::CURRENCIES as $currency) {
+                $best = max($best, $card['prices'][$currency.'-year']['saving'] ?? 0);
+            }
+        }
+
+        return $best;
+    }
+
+    /** Minutes as people say them: "30 minutes", "5 hours", "1 hour 30 minutes". */
+    public static function duration(int $minutes): string
+    {
+        $hours = intdiv($minutes, 60);
+        $rest = $minutes % 60;
+        $h = $hours > 0 ? trans_choice(':count hour|:count hours', $hours, ['count' => number_format($hours)]) : null;
+        $m = $rest > 0 || $hours === 0 ? trans_choice(':count minute|:count minutes', $rest, ['count' => $rest]) : null;
+
+        return implode(' ', array_filter([$h, $m]));
+    }
+
+    /**
+     * Each currency and period's price on the card: the amount, what it is for, a note under it, and whether it is
+     * "Contact us" (no price in that currency).
+     *
+     * @return array<string, array{amount: string, per: string|null, note: string|null, contact: bool, saving: int}>
+     */
+    private static function prices(Plan $plan): array
+    {
+        $prices = [];
+        $own = (array) (config('echoledger.site.prices.'.$plan->key) ?? []);
+        foreach (self::CURRENCIES as $currency) {
+            $set = $own[$currency] ?? null;
+            $month = $currency === 'pkr' && $plan->pricePkr() !== null ? $plan->pricePkr() : (is_array($set) && is_numeric($set['month'] ?? null) ? (int) $set['month'] : null);
+            $year = is_array($set) && is_numeric($set['year'] ?? null) ? (int) $set['year'] : null;
+            foreach (self::PERIODS as $period) {
+                $prices[$currency.'-'.$period] = match (true) {
+                    $plan->costsNothing() => ['amount' => self::money($currency, 0), 'per' => __('a month'), 'note' => __('No payment details needed'), 'contact' => false, 'saving' => 0],
+                    $month === null => ['amount' => __('Contact us'), 'per' => null, 'note' => self::shared($plan) ? __('Team prices in US dollars are on their way. Write to us and we will set your team up.') : __('Write to us for the price.'), 'contact' => true, 'saving' => 0],
+                    $period === 'year' && $year !== null => self::yearly($currency, $month, $year),
+                    default => ['amount' => self::money($currency, $month), 'per' => __('a month'), 'note' => $period === 'year' ? __('Paid monthly. For a yearly plan, contact us.') : self::teamNote($plan), 'contact' => false, 'saving' => 0],
+                };
+            }
+        }
+
+        return $prices;
+    }
+
+    /** @return array{amount: string, per: string, note: string, contact: bool, saving: int} */
+    private static function yearly(string $currency, int $month, int $year): array
+    {
+        $saving = $month > 0 ? (int) round(($month * 12 - $year) / ($month * 12) * 100) : 0;
+        // A year that doesn't split into whole months is "about" its rounded month ($108 is $9; Rs 29,990 about Rs 2,499).
+        $perMonth = self::money($currency, (int) round($year / 12));
+        $exact = $year % 12 === 0;
+        $note = match (true) {
+            $saving > 0 && $exact => __(':amount a month, paid once a year. Save :saving%.', ['amount' => $perMonth, 'saving' => $saving]),
+            $saving > 0 => __('About :amount a month, paid once a year. Save :saving%.', ['amount' => $perMonth, 'saving' => $saving]),
+            $exact => __(':amount a month, paid once a year.', ['amount' => $perMonth]),
+            default => __('About :amount a month, paid once a year.', ['amount' => $perMonth]),
+        };
+
+        return ['amount' => self::money($currency, $year), 'per' => __('a year'), 'note' => $note, 'contact' => false, 'saving' => max(0, $saving)];
+    }
+
+    private static function teamNote(Plan $plan): ?string
+    {
+        $seats = $plan->limit('seats');
+
+        return self::shared($plan) && $seats !== null ? __('For a team of up to :count people', ['count' => number_format((int) $seats)]) : null;
+    }
+
+    private static function money(string $currency, int $amount): string
+    {
+        return $currency === 'pkr' ? Plan::rupees($amount) : '$'.number_format($amount);
+    }
+
+    /** A plan for more than one person: its minutes are the team's. */
+    private static function shared(Plan $plan): bool
+    {
+        $seats = $plan->limit('seats');
+
+        return $seats === null || $seats > 1;
+    }
+
+    /** @return array{live: int, practice: int} Live Assist's minutes a month, live during calls and in practice */
+    private static function assist(Plan $plan): array
+    {
+        $config = AssistPlans::config($plan->key, $plan);
+
+        return [
+            'live' => $config['live_modes'] === [] ? 0 : intdiv($config['seconds'], 60),
+            'practice' => intdiv($config['practice']['seconds'], 60),
+        ];
+    }
+
+    private static function count(int|float|null $value): string
+    {
+        return $value === null ? __('No limit') : number_format((int) $value);
+    }
+
+    /**
+     * The first plan's own features, in the features registry's words.
+     *
+     * @return list<string>
+     */
+    private static function freeLines(Plan $plan): array
+    {
+        return array_values(array_map(fn (string $f): string => self::featureName($f),
+            array_filter(array_keys(Features::ALL), fn (string $f): bool => $plan->allows($f))));
+    }
+
+    /** A feature's name in the page's language, with the product's name where it has one. */
+    private static function featureName(string $feature): string
+    {
+        return Brand::fill(__(Features::ALL[$feature]['name']));
+    }
+
+    /** @return list<string> the plan's limits: minutes (and whether the team shares them), Live Assist, storage, devices, keeping */
+    private static function limits(Plan $plan): array
+    {
+        $minutes = $plan->limit('monthly_minutes');
+        $storage = $plan->limit('storage_bytes');
+        $devices = $plan->limit('devices');
+        $days = $plan->limit('retention_days');
+        $assist = self::assist($plan);
+        $perPerson = self::shared($plan);
+
+        return array_values(array_filter([
+            match (true) {
+                $minutes === null => __('Transcription minutes: no limit'),
+                $minutes <= 0 => null,
+                $perPerson => __(':minutes transcription minutes a month, shared by the team', ['minutes' => number_format((int) $minutes)]),
+                default => __(':minutes transcription minutes a month', ['minutes' => number_format((int) $minutes)]),
+            },
+            $assist['live'] > 0 ? ($perPerson
+                ? __('Live Assist during calls: :time a month per person', ['time' => self::duration($assist['live'])])
+                : __('Live Assist during calls: :time a month', ['time' => self::duration($assist['live'])])) : null,
+            $assist['practice'] > 0 ? __('Interview practice: :time a month', ['time' => self::duration($assist['practice'])]) : null,
+            $storage === null ? __('Storage: no limit') : __(':size of storage', ['size' => Formats::size((int) $storage)]),
+            $devices === null ? __('Devices: no limit') : trans_choice(':count device|:count devices', (int) $devices, ['count' => number_format((int) $devices)]),
+            $days === null ? __('Recordings kept for good') : __('Recordings kept :days days', ['days' => number_format((int) $days)]),
+        ]));
+    }
+}

@@ -147,10 +147,12 @@ describe("long text never breaks the layout (A6.DU8)", () => {
     expect(prop(".pill", "flex")).toMatch(/^(none|0 0 auto)$/);
   });
 
-  it("wraps unbroken URLs in titles, previews, transcripts, notices and the dictation box", () => {
-    for (const selector of [".item-preview", ".detail-title", ".seg-text", ".notice", ".toast", ".dictation-text"]) {
+  it("wraps unbroken URLs in titles, previews, transcripts and notices; the dictation capsule keeps one line", () => {
+    for (const selector of [".item-preview", ".detail-title", ".seg-text", ".notice", ".toast"]) {
       expect(prop(selector, "overflow-wrap"), selector).toBe("anywhere");
     }
+    expect(prop(".dictation-words", "justify-content")).toBe("flex-end");
+    expect(prop(".dictation-words", "white-space")).toBe("nowrap");
     // Speaker blocks: avatar, name and time on the first line; the words take the rest and may shrink to nothing.
     expect(prop(".segment", "grid-template-columns")).toBe("36px max-content minmax(0, 1fr)");
     expect(prop(".seg-text", "grid-area")).toMatch(/^text/);
@@ -491,5 +493,16 @@ describe("the classic sidebar's Activity count and the Settings profile card (D-
     expect(narrow).toMatch(/\.profile-card \{ flex-wrap: wrap; \}/);
     // flex: 1 sized the words from 0, so the card never wrapped and the email got its "…" beside Upgrade.
     expect(narrow).toMatch(/\.profile-body \{ flex: 1 1 auto; \}/);
+  });
+});
+
+describe("the floating windows' pages", () => {
+  it("paint nothing outside what they draw: the Live Assist card's window too, never an opaque box round the card", () => {
+    // Every floating window is transparent; one whose page paints the app's background stands on the screen as a box
+    // the size of its window, around a card that alone takes clicks.
+    for (const label of ["overlay", "dictation", "pill", "review", "translate", "assist"]) {
+      expect(prop(`html[data-window="${label}"]`, "background"), label).toBe("transparent");
+      expect(prop(`html[data-window="${label}"] body`, "background"), label).toBe("transparent");
+    }
   });
 });

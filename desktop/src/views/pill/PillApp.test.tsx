@@ -283,6 +283,20 @@ describe("recording pill", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
+  it("says it can't hear the computer's sound with Open System Settings, until the computer's sound is heard", async () => {
+    const noSound = [{ kind: "system_audio" as const, sentence: "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.", otherSide: "no_sound" as const }];
+    await renderPill(makeRecordingState({ missing: noSound }));
+    const warning = screen.getByTestId("missing-permission");
+    expect(warning).toHaveTextContent("Can't hear your computer's sound");
+    expect(warning).toHaveAttribute("role", "alert");
+    expect(within(warning).queryByRole("button", { name: "Dismiss warning" })).toBeNull();
+    fireEvent.click(within(warning).getByRole("button", { name: "Open System Settings" }));
+    expect(callsOf("open_privacy_settings")).toEqual([{ kind: "system_audio" }]);
+    await emitEvent("recording:state", makeRecordingState({ missing: [] }));
+    await flushAsync();
+    expect(screen.queryByTestId("missing-permission")).toBeNull();
+  });
+
   it("closed, the window grows to 132 only for not recorded; a one-row warning that can be dismissed stays at 84", async () => {
     const noSystemAudio = [{ kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." }];
     await renderPill(makeRecordingState({ missing: noSystemAudio }));

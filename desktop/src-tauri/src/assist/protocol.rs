@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// What asked for a suggestion (1.9.0-f): the other person's turn (`answer`), the app's requests (`help_now`,
-/// `regenerate`, `shorter`, `formal`, `translate`) or a Balanced draft's `upgrade`. A fallback after a provider failure
+/// `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `translate`) or a Balanced draft's `upgrade`. A fallback after a provider failure
 /// keeps the original kind and is recognised by `replaces`. A kind this app does not know yet is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +20,8 @@ pub enum SuggestionKind {
     Regenerate,
     Shorter,
     Formal,
+    Detailed,
+    Humanize,
     Translate,
     Upgrade,
     #[serde(other)]
@@ -86,7 +88,8 @@ pub struct Brief {
 }
 
 /// `context_update.settings`: `mode` `fast` | `balanced` | `deep` | `max`; `hint_level` `keywords` | `outline` |
-/// `full`; `language_help` `off` | `urdu` | `roman_urdu` | `arabic`; `assist` `on` | `paused`.
+/// `full` | `natural`; `language_help` `off` | `urdu` | `roman_urdu` | `arabic`; `assist` `on` | `paused`; `thinking`
+/// `less` | `medium` | `more` (1.9.0-s).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,6 +100,8 @@ pub struct Settings {
     pub language_help: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -193,6 +198,14 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
+    Detailed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion_id: Option<String>,
+    },
+    Humanize {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion_id: Option<String>,
+    },
     Translate {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
@@ -217,6 +230,8 @@ impl ClientMessage {
             Self::Regenerate { .. } => "regenerate",
             Self::Shorter { .. } => "shorter",
             Self::Formal { .. } => "formal",
+            Self::Detailed { .. } => "detailed",
+            Self::Humanize { .. } => "humanize",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
             Self::TokenRefresh { .. } => "token_refresh",
@@ -263,6 +278,34 @@ pub struct Ready {
     pub practice: bool,
     #[serde(default)]
     pub limits: Option<Limits>,
+    /// The thinking level and each level's wait (1.9.0-s); none from a relay before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<Box<Thinking>>,
+}
+
+/// `ready.thinking` and the `thinking` message (1.9.0-s): the level in use (`less` | `medium` | `more`), the model
+/// that answers, and each level's expected time to the first words on the card.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Thinking {
+    #[serde(default)]
+    pub level: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub first_words_ms: FirstWords,
+}
+
+/// Milliseconds to the first words at each level; `measured` once the relay has timed enough answers, else estimates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirstWords {
+    #[serde(default)]
+    pub less: u64,
+    #[serde(default)]
+    pub medium: u64,
+    #[serde(default)]
+    pub more: u64,
+    #[serde(default)]
+    pub measured: bool,
 }
 
 /// `ready.limits`: the most the relay takes; the app paces its messages to `messages_per_second`.
@@ -368,6 +411,7 @@ pub enum ServerMessage {
     Skip(Skip),
     Error(RelayError),
     ModeChanged(ModeChanged),
+    Thinking(Thinking),
     TokenRefreshed {
         expires_at: String,
     },
@@ -438,6 +482,27 @@ mod tests {
         assert_eq!(parse(r#"{"type":"something_new","seq":9,"x":1}"#).unwrap().1, ServerMessage::Unknown);
         assert!(parse("not json").is_none());
         assert!(parse(r#"{"no":"type"}"#).is_none());
+    }
+
+    #[test]
+    fn the_answer_controls_of_1_9_0_s_are_sent_and_read() {
+        assert_eq!(sent(&ClientMessage::Detailed { suggestion_id: None }, 3), json!({"type": "detailed", "seq": 3}));
+        assert_eq!(sent(&ClientMessage::Humanize { suggestion_id: Some("s1".into()) }, 4), json!({"type": "humanize", "seq": 4, "suggestion_id": "s1"}));
+        let settings = Settings { hint_level: Some("natural".into()), thinking: Some("more".into()), ..Settings::default() };
+        assert_eq!(serde_json::to_value(settings).unwrap(), json!({"hint_level": "natural", "thinking": "more"}));
+        for (kind, read) in [("detailed", SuggestionKind::Detailed), ("humanize", SuggestionKind::Humanize)] {
+            let (_, m) = parse(&format!(r#"{{"type":"suggestion_start","suggestion_id":"s","kind":"{kind}"}}"#)).unwrap();
+            assert!(matches!(m, ServerMessage::SuggestionStart(ref s) if s.kind == read), "{kind}");
+        }
+        let waits = r#"{"level":"less","model":"claude-haiku-5-5","first_words_ms":{"less":380,"medium":1500,"more":3000,"measured":false}}"#;
+        let (_, ready) = parse(&format!(r#"{{"type":"ready","seq":1,"mode":"balanced","thinking":{waits}}}"#)).unwrap();
+        let ServerMessage::Ready(ready) = ready else { panic!("{ready:?}") };
+        let thinking = ready.thinking.unwrap();
+        assert_eq!((thinking.level.as_str(), thinking.model.as_str(), thinking.first_words_ms.less, thinking.first_words_ms.measured), ("less", "claude-haiku-5-5", 380, false));
+        let (_, told) = parse(&format!(r#"{{"type":"thinking","seq":5,{}"#, &waits[1..])).unwrap();
+        assert!(matches!(told, ServerMessage::Thinking(ref t) if t.level == "less" && t.first_words_ms.more == 3000));
+        let (_, old) = parse(r#"{"type":"ready","seq":1,"mode":"balanced"}"#).unwrap();
+        assert!(matches!(old, ServerMessage::Ready(ref r) if r.thinking.is_none()), "a relay before 1.9.0-s");
     }
 
     #[test]

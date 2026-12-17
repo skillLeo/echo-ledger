@@ -2,8 +2,9 @@
 
 use desktop_lib::overlay::geometry::{
     Corner, PillPosition, RectPx, WorkArea, caption_overlay_size, clamp_into, contains,
-    cursor_in_regions, dock, nearest_corner, pill_origin, top_center,
+    cursor_in_regions, dock, pill_origin, top_center,
 };
+use desktop_lib::overlay::place::dropped_at;
 
 /// Work areas of a plausible desk: a primary screen with a bottom taskbar, a monitor to its left, one above it,
 /// a 4K monitor to its right at 150 %, and a portrait monitor further left.
@@ -221,106 +222,30 @@ fn a_zero_sized_window_docks_into_the_exact_corner() {
     assert_eq!(dock(area, (0, 0), Corner::BottomRight, 10), (890, 790));
 }
 
-// ---- nearest_corner --------------------------------------------------------------------------------------------
+// ---- a dropped caption box or card -----------------------------------------------------------------------------
 
 #[test]
-fn dragging_snaps_to_the_corner_nearest_the_window_centre_on_every_monitor() {
+fn a_dropped_window_stays_where_it_was_let_go_on_every_monitor() {
+    let areas: Vec<WorkArea> = desk().into_iter().map(|(_, a)| a).collect();
     for (name, area) in desk() {
         let size = (460u32, 150u32);
-        let (right, bottom) = (
-            area.x + area.w as i32 - size.0 as i32,
-            area.y + area.h as i32 - size.1 as i32,
-        );
-        assert_eq!(
-            nearest_corner(area, (area.x, area.y), size),
-            Corner::TopLeft,
-            "{name}"
-        );
-        assert_eq!(
-            nearest_corner(area, (right, area.y), size),
-            Corner::TopRight,
-            "{name}"
-        );
-        assert_eq!(
-            nearest_corner(area, (area.x, bottom), size),
-            Corner::BottomLeft,
-            "{name}"
-        );
-        assert_eq!(
-            nearest_corner(area, (right, bottom), size),
-            Corner::BottomRight,
-            "{name}"
-        );
+        // Anywhere wholly on a monitor: no corner, no snapping.
+        let middle = (area.x + area.w as i32 / 3, area.y + area.h as i32 / 3);
+        assert_eq!(dropped_at(&areas, middle, size), middle, "{name}");
     }
 }
 
 #[test]
-fn the_centre_of_the_window_decides_not_its_top_left_point() {
-    let area = WorkArea {
-        x: 0,
-        y: 0,
-        w: 1000,
-        h: 1000,
-    };
-    // Top-left point is in the left half, but the window straddles the middle with its centre on the right.
-    assert_eq!(
-        nearest_corner(area, (450, 100), (300, 100)),
-        Corner::TopRight
-    );
-    assert_eq!(nearest_corner(area, (450, 100), (80, 100)), Corner::TopLeft);
-}
-
-#[test]
-fn a_centre_exactly_on_the_midline_goes_right_and_down() {
-    let area = WorkArea {
-        x: -500,
-        y: -500,
-        w: 1000,
-        h: 1000,
-    };
-    assert_eq!(
-        nearest_corner(area, (-50, -50), (100, 100)),
-        Corner::BottomRight
-    );
-}
-
-#[test]
-fn a_window_dragged_partly_off_the_monitor_still_snaps_sensibly() {
+fn a_window_dropped_partly_off_its_monitor_comes_back_only_as_far_as_it_must() {
     let area = WorkArea {
         x: 0,
         y: 0,
         w: 1920,
         h: 1040,
     };
-    assert_eq!(
-        nearest_corner(area, (-300, -100), (460, 150)),
-        Corner::TopLeft
-    );
-    assert_eq!(
-        nearest_corner(area, (1800, 1000), (460, 150)),
-        Corner::BottomRight
-    );
-    assert_eq!(
-        nearest_corner(area, (-5_000, 5_000), (460, 150)),
-        Corner::BottomLeft
-    );
-}
-
-#[test]
-fn snapping_then_docking_is_stable() {
-    // Snap to a corner, dock there, snap again: the corner must not change (no jitter after a drag).
-    for (name, area) in desk() {
-        for corner in [
-            Corner::TopLeft,
-            Corner::TopRight,
-            Corner::BottomLeft,
-            Corner::BottomRight,
-        ] {
-            let size = (460, 150);
-            let pos = dock(area, size, corner, 18);
-            assert_eq!(nearest_corner(area, pos, size), corner, "{name} {corner:?}");
-        }
-    }
+    assert_eq!(dropped_at(&[area], (-300, 400), (460, 150)), (0, 400), "only sideways");
+    assert_eq!(dropped_at(&[area], (900, 1000), (460, 150)), (900, 890), "only upwards");
+    assert_eq!(dropped_at(&[area], (1800, 1000), (460, 150)), (1460, 890));
 }
 
 // ---- contains --------------------------------------------------------------------------------------------------

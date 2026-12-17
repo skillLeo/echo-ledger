@@ -76,6 +76,7 @@ import { libraryViewCounts, needsYouCount, prepare } from "../../v2/library/face
 import { ALL_SCOPE, scopeKey, type LibraryScope } from "../../v2/library/scope";
 import type { LibraryPlaceState } from "../../v2/library/LibraryV2";
 import type { Place as NavPlace } from "../../v2/shell/NavRail";
+import type { LivePart } from "../../v2/live/LiveV2";
 import { noteRecentProject } from "../../v2/shell/recentProjects";
 import { readKept, writeKept } from "../../v2/shell/kept";
 import type { ActivityShow } from "../../v2/shell/PlacePanels";
@@ -89,6 +90,8 @@ import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
 import { entryOf, groupOf } from "../../v2/settings/groups";
+import { oneSidedAfterStart, oneSidedShown, rememberOneSidedDismissed } from "./oneSided";
+import { liveAssistOffered } from "../../v2/live/offered";
 
 // The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on, once for all
 // of them: each screen below waits on the same load (one that failed is tried again by the next screen that needs it).
@@ -104,7 +107,7 @@ const v2 = loadV2;
 const ShellV2 = lazy(() => v2().then((m) => ({ default: m.Shell })));
 const LibraryV2 = lazy(() => v2().then((m) => ({ default: m.LibraryV2 })));
 const LibraryNavV2 = lazy(() => v2().then((m) => ({ default: m.LibraryNav })));
-const LivePanelV2 = lazy(() => v2().then((m) => ({ default: m.LivePanel })));
+const LivePanelV2 = lazy(() => v2().then((m) => ({ default: m.LivePanelFor })));
 const AskPanelV2 = lazy(() => v2().then((m) => ({ default: m.AskPanel })));
 const ActivityPanelV2 = lazy(() => v2().then((m) => ({ default: m.ActivityPanel })));
 const SettingsPanelV2 = lazy(() => v2().then((m) => ({ default: m.SettingsPanel })));
@@ -116,6 +119,7 @@ const HelpV2 = lazy(() => v2().then((m) => ({ default: m.HelpV2 })));
 const SettingsPagesV2 = lazy(() => v2().then((m) => ({ default: m.SettingsPagesV2 })));
 const HomeV2 = lazy(() => v2().then((m) => ({ default: m.HomeV2 })));
 const LiveV2 = lazy(() => v2().then((m) => ({ default: m.LiveV2 })));
+const CoachV2 = lazy(() => v2().then((m) => ({ default: m.CoachV2 })));
 const AskV2 = lazy(() => v2().then((m) => ({ default: m.AskV2 })));
 const ActivityV2 = lazy(() => v2().then((m) => ({ default: m.ActivityV2 })));
 const SharedV2 = lazy(() => v2().then((m) => ({ default: m.SharedV2 })));
@@ -346,6 +350,7 @@ export default function MainApp() {
   const [askProject, setAskProject] = useState<{ id: string | null; seq: number; question?: string }>({ id: null, seq: 0 });
   // The title row's search asks for a place (Ask about "…", UX-20).
   const [placeRequest, setPlaceRequest] = useState<{ place: NavPlace; seq: number } | null>(null);
+  const [livePart, setLivePart] = useState<LivePart>("overview");
   const [filtersRequest, setFiltersRequest] = useState<{ seq: number } | null>(null);
   const [libraryItems, setLibraryItems] = useState<{ items: readonly LibraryItem[]; read: ReadonlySet<string> } | null>(null);
   const libraryFacts = useMemo(() => (libraryItems ? prepare(libraryItems.items, { read: libraryItems.read }) : null), [libraryItems]);
@@ -417,6 +422,11 @@ export default function MainApp() {
   }, []);
   // After a call where one side was never heard (Phase 1C): why and how to fix it, until dismissed.
   const [oneSided, setOneSided] = useState<OneSided | null>(null);
+  // "Only your voice was recorded" is about the call before: the next recording ends it.
+  const recordingRef = status?.recording?.clientRef ?? null;
+  useEffect(() => {
+    if (recordingRef) setOneSided((said) => oneSidedAfterStart(said, recordingRef));
+  }, [recordingRef]);
   const [theme, setTheme] = useState<ThemeChoice>(getThemeChoice);
   // FIX-05: the window's one listener for every pick from a menu the system drew (menuState.ts), in the classic shell
   // too; the platform is read at each pick. The Mac menu bar itself is the <MenuBar /> leaf (with the new design's
@@ -639,7 +649,8 @@ export default function MainApp() {
       // The core's notices: words, or words with where they go (v1.6.1).
       listen<NoticePayload>("app:error", (e) => { const n = noticeOf(e.payload); showToast(n.text, true, n.target); }),
       listen<NoticePayload>("app:toast", (e) => { const n = noticeOf(e.payload); showToast(n.text, false, n.target); }),
-      listenTo("capture:one_sided", (said) => said && setOneSided(said)),
+      listenTo("capture:one_sided", (said) => said && oneSidedShown(said) && setOneSided(said)),
+      listenTo("capture:both_sides", () => setOneSided(null)),
       // Tray "Review recordings (N)" and the after-call chip's title, which opens its title field (contract 4.5).
       listenTo("main:navigate", (nav) => {
         // A share, project or request link (echoledger://open): opened once the app is paired and unlocked.
@@ -1041,6 +1052,8 @@ export default function MainApp() {
   const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere);
   const needsYou = activityBadge.count;
   const canRecord = !isViewer(status);
+  // Live's Live Assist card and the Coach place: the same check.
+  const assistOffered = liveAssistOffered({ liveAssist: ui.flags.live_assist, canRecord });
   /** Auto-record calls on or off: Record's menu's tick (Live's line says which, with Change; UX-10). */
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
@@ -1124,14 +1137,8 @@ export default function MainApp() {
    * A place chosen in the rail: back as it was left (the Library's view, filters, search and tab; the project; the
    * Settings page), or, pressed again while shown, started over (All recordings, All projects, Settings' list).
    */
-  /** Live's panel: the part of the Live page to show. */
-  const showLivePart = (part: "assist" | "translate" | "dictation" | "captions") => {
-    const words = { assist: /live assist/i, translate: /translate/i, dictation: /dictation/i, captions: /caption/i }[part];
-    window.requestAnimationFrame(() => {
-      const target = [...document.querySelectorAll<HTMLElement>(".page-live h2, .page-live h3, .page-live [aria-label]")].find((el) => words.test(el.getAttribute("aria-label") ?? el.textContent ?? ""));
-      target?.scrollIntoView({ block: "start" });
-    });
-  };
+  /** Live's panel: the page of Live shown (its overview, Live Translate, Dictation or Captions). */
+  const showLivePart = (part: LivePart) => setLivePart(part);
   const openNavPlace = (place: NavPlace, again: boolean) => {
     switch (place) {
       case "library": {
@@ -1158,7 +1165,10 @@ export default function MainApp() {
       case "ask":
         if (again) setAskProject((a) => ({ id: null, seq: a.seq + 1 }));
         return;
-      case "live": return;
+      case "live":
+        if (again) setLivePart("overview");
+        return;
+      case "coach": return;
     }
   };
   const helpInV2 = ui.flags["ui_v2.shell"] && ui.flags["ui_v2.settings"] && helpV2Reachable(ui.flags);
@@ -1308,7 +1318,7 @@ export default function MainApp() {
       {/* The account's storage (STO-C): almost full or full, with Free up space and Get more storage. */}
       <StorageBanner space={status.storage} onFreeUp={openFreeUp} onGetMore={() => openGetMore(entitlements, status.storage)} />
       {/* The last call's side that was never heard (Phase 1C): a click opens the Ready check with its fix. */}
-      <OneSidedBanner said={oneSided} onDismiss={() => setOneSided(null)} onReady={() => { setOneSided(null); goTo("record"); }} onOpen={() => goTo("record")} />
+      <OneSidedBanner said={oneSided} onDismiss={() => { rememberOneSidedDismissed(oneSided?.clientRef); setOneSided(null); }} onReady={() => { rememberOneSidedDismissed(oneSided?.clientRef); setOneSided(null); goTo("record"); }} onOpen={() => goTo("record")} />
       {/* The month's limit (a state): goes to Plan & usage; closed until it changes (warning, then reached). */}
       {status.budget !== "ok" && (status.budget === "reached" || status.budget === "warn") && (
         <StateBanner id="budget" slot="budget" state={budgetState(status.budget, entitlements?.limits.monthly_minutes?.resets_at)} remember={!!entitlements?.limits.monthly_minutes?.resets_at} tone={status.budget === "reached" ? "danger" : "warn"} testId="budget-banner" icon={<AlertIcon size={16} />}
@@ -1614,7 +1624,7 @@ export default function MainApp() {
                 },
               }) : undefined,
               panels: {
-                live: <Suspense fallback={null}><LivePanelV2 onPart={showLivePart} /></Suspense>,
+                live: <Suspense fallback={null}><LivePanelV2 status={status} onPart={showLivePart} current={livePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
                   onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
@@ -1650,9 +1660,16 @@ export default function MainApp() {
             ) : undefined}
             live={ui.flags["ui_v2.live"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
-                <LiveV2 status={status} assistOn={ui.flags.live_assist} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
+                <LiveV2 status={status} assistOn={assistOffered} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
                   onCaptions={() => void run(api.toggleCaptions)} onSettings={openAccount}
-                  onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")} canRecord={canRecord} run={run} />
+                  onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")} canRecord={canRecord} run={run}
+                  part={livePart} onPart={setLivePart} />
+              </div></Suspense>
+            ) : undefined}
+            coach={ui.flags["ui_v2.live"] && assistOffered ? (
+              <Suspense fallback={null}><div className="el-root el-embedded">
+                <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
+                  recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} />
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>

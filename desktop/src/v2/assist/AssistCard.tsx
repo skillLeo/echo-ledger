@@ -4,18 +4,21 @@
 // screen sharing like the other panels, with the privacy badge; [data-hit] marks what stays clickable. The app's words
 // are in the window's language (D-264); the suggestions, the captions and the consent line (said to the other side,
 // English in every language) are shown as they are.
-import { useState, type PointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { ResizeHandles } from "../../components/ResizeHandles";
+import { dragsFromHeader } from "../../lib/floatingDrag";
+import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
-import { Button, Icons, Progress } from "../components";
-import { CONSENT_LINE, type AssistMode, type HintLevel, type SendKind } from "./adapter";
-import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState, type ParsedSuggestion } from "./card";
+import { Button, Icons, Progress, Segmented } from "../components";
+import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
+import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
 
 /** The reminder for an interview (in place of the consent line), in `lang`: the window's when left out. */
 export function interviewNote(lang?: Lang): string {
   const { t: say } = wordsIn(lang);
-  return say("Check whether this interview allows AI help.");
+  return say("Some interviews don't allow AI help. Check the rules.");
 }
 export const INTERVIEW_NOTE = interviewNote("en");
 
@@ -25,9 +28,27 @@ export function hintWords(level: HintLevel): string {
     case "keywords": return t("Keywords");
     case "outline": return t("Outline");
     case "full": return t("Full answer");
+    case "natural": return t("Humanize answers");
   }
 }
-const NEXT_HINT: Record<HintLevel, HintLevel> = { keywords: "outline", outline: "full", full: "keywords" };
+const NEXT_HINT: Record<HintLevel, HintLevel> = { keywords: "outline", outline: "full", full: "natural", natural: "keywords" };
+/** A relay before 1.9.0-s has no natural style: the core sends it `full`, so the card shows and cycles without it. */
+const NEXT_HINT_BEFORE: Record<HintLevel, HintLevel> = { keywords: "outline", outline: "full", full: "keywords", natural: "keywords" };
+
+/**
+ * The rewrites of the suggestion on the card (1.9.0-s): the first ones in the row, the rest behind "More rewrites" in
+ * the same row (the bar's own More is its menu), so everything stays inside the card's clickable area. Professional is the relay's `formal`, Explain in Urdu its
+ * `translate`.
+ */
+const REWRITES: readonly { kind: SendKind; words: () => string; controls?: true }[] = [
+  { kind: "regenerate", words: () => t("Regenerate") },
+  { kind: "shorter", words: () => t("Shorter") },
+  { kind: "detailed", words: () => t("Detailed"), controls: true },
+  { kind: "formal", words: () => t("Professional") },
+  { kind: "humanize", words: () => t("Humanize"), controls: true },
+  { kind: "translate", words: () => t("Explain in Urdu") },
+];
+const IN_ROW = 3;
 
 /** The name of the language a suggestion's language line is in, in the window's language. */
 function languageName(label: NonNullable<ParsedSuggestion["language"]>["label"]): string {
@@ -42,10 +63,16 @@ export type AssistCardActions = {
   onSend: (kind: SendKind) => void;
   onMode: (mode: AssistMode) => void;
   onHint: (level: HintLevel) => void;
+  /** Less, Medium or More thinking, from the next answer on (1.9.0-s). */
+  onThinking: (level: Thinking) => void;
   onMute: () => void;
   onHide: () => void;
-  /** A press on the card's bar, where the window is dragged from: only the person's drag is saved (PILL-06). */
+  /** A press on the card's bar, where the window is dragged from (anywhere but its buttons): the core's drag. */
   onDragStart?: () => void;
+  /** A press on one of the card's edges or corners: the core resizes its window while it is held. */
+  onResize?: (edge: ResizeEdge) => void;
+  /** More › Reset position: the card goes back to its own place and size. */
+  onResetPlace?: () => void;
   onCopyConsent: () => void;
   /** The core's offer: Start (with the call's client_ref) or Not now. */
   onStartOffer: () => void;
@@ -55,9 +82,31 @@ export type AssistCardActions = {
   onKeepRunning: () => void;
 };
 
-/** A primary press on the bar itself (its buttons are not where the window drags from) tells the core a drag starts. */
+/**
+ * Lets the answer take the room the card gives it, and when it doesn't all fit there, ends the visible part at the
+ * bottom of the last line that fits whole (the rest scrolls). Returns whether more is below.
+ */
+export function fitWholeLines(el: HTMLElement): boolean {
+  el.style.maxBlockSize = "";
+  if (el.scrollHeight <= el.clientHeight + 1) return false;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  if (typeof range.getClientRects !== "function") return true;
+  const top = el.getBoundingClientRect().top;
+  // The gap kept above the hairline (data-below's padding), so no ink touches it.
+  const gap = Number.parseFloat(getComputedStyle(el).paddingBlockEnd) || 0;
+  const limit = top + el.clientHeight - gap;
+  let cut = 0;
+  for (const line of Array.from(range.getClientRects())) {
+    if (line.height > 0 && line.bottom <= limit + 0.5 && line.bottom > cut) cut = line.bottom;
+  }
+  if (cut > top) el.style.maxBlockSize = `${Math.ceil(cut - top + gap)}px`;
+  return true;
+}
+
+/** A primary press on the bar anywhere but its buttons tells the core a drag starts. */
 function dragStart(e: PointerEvent, actions: AssistCardActions) {
-  if (e.button === 0 && e.target === e.currentTarget) actions.onDragStart?.();
+  if (dragsFromHeader(e.target, e.button)) actions.onDragStart?.();
 }
 
 function Bold({ text }: { text: string }) {
@@ -75,7 +124,33 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
   const [noteSeen, setNoteSeen] = useState(false);
+  const [moreRewrites, setMoreRewrites] = useState(false);
+  // An answer taller than the card scrolls. It then ends at its last whole line (fitWholeLines), never through the
+  // middle of one, with a hairline under it as the sign that more is below.
+  const body = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const fit = () => setBelow(fitWholeLines(el));
+    fit();
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    resized?.observe(el);
+    return () => resized?.disconnect();
+  });
+  /** Minimised to its bar: the person keeps the call in view and opens the card again when they want it. */
+  const [minimised, setMinimised] = useState(false);
+  /** More: Reset position, under the bar. */
+  const [menuOpen, setMenuOpen] = useState(false);
   const s = shown(state);
+  // The relay takes the answer controls of 1.9.0-s once it has told the thinking waits (its `ready.thinking`); before
+  // that (an older relay) the card has no Thinking, Detailed, Humanize or natural style.
+  const controls = state.thinking.waits !== null;
+  const style: HintLevel = !controls && hint === "natural" ? "full" : hint;
+  const nextStyle = (controls ? NEXT_HINT : NEXT_HINT_BEFORE)[style];
+  const rewrites = REWRITES.filter((r) => controls || !r.controls);
+  // One rewrite at a time: none while the card's suggestion is still being written.
+  const writing = s?.status === "streaming";
   const parsed = s?.text ? parseSuggestion(s.text) : null;
   const question = s?.turnId ? state.turns[s.turnId] : null;
   const captionsOnly = state.mode === "captions_only";
@@ -107,7 +182,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
     if (!state.offer && !sessionActive && !state.error) return null;
     return (
       <section className="el-assist el-assist--offer" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-        <div className="el-assist__bar">
+        <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
           <span className="el-assist__budget" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
@@ -129,23 +204,39 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const mode = modeLabel(state.mode);
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : 0;
   return (
-    <section className="el-assist" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-      <div className="el-assist__bar" data-tauri-drag-region onPointerDown={(e) => dragStart(e, actions)}>
+    <section className={`el-assist${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
+      <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {badge}
         <Button size="sm" variant="quiet" disabled={!nextMode}
           aria-label={nextMode ? t("Mode: :mode. Change to :next", { mode, next: modeLabel(nextMode) }) : t("Mode: :mode", { mode })}
           onClick={() => nextMode && actions.onMode(nextMode)}>{mode}</Button>
-        <Button size="sm" variant="quiet" disabled={captionsOnly} aria-label={t("Hints: :level. Change to :next", { level: hintWords(hint), next: hintWords(NEXT_HINT[hint]) })}
-          onClick={() => actions.onHint(NEXT_HINT[hint])}>{hintWords(hint)}</Button>
+        <Button size="sm" variant="quiet" disabled={captionsOnly} aria-label={t("Hints: :level. Change to :next", { level: hintWords(style), next: hintWords(nextStyle) })}
+          onClick={() => actions.onHint(nextStyle)}>{hintWords(style)}</Button>
         <Button size="sm" variant="quiet" aria-pressed={muted} disabled={captionsOnly} onClick={actions.onMute}>{muted ? t("Muted for 60 s") : t("Mute 60 s")}</Button>
         {state.budget.left != null && state.budget.total ? (
           <span className="el-assist__budget">
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
+        {actions.onResetPlace && (
+          <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)} />
+        )}
+        <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
+          aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
+          onClick={() => setMinimised((m) => !m)} />
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
       </div>
-
+      {menuOpen && actions.onResetPlace && (
+        <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
+          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>
+        </div>
+      )}
+      {/* Minimised: its bar alone, and a question about a running session, which waits for an answer. */}
+      {minimised ? sessionActive : <>
+      {/* Below the bar it scrolls, the answer giving way first (to its question and one line), so a small card keeps its actions and
+          Thinking in reach; the bar and the edges stay where they are. */}
+      <div className="el-assist__scroll">
       {reminder && (
         <div className="el-assist__note" role="note">
           {reminder === "consent" ? <span {...english}>{CONSENT_LINE}</span> : <span>{interviewNote()}</span>}
@@ -156,8 +247,8 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
       {sessionActive}
 
-      <div className="el-assist__body" aria-live="polite" aria-busy={s?.status === "streaming"}>
-        {question && <p className="el-assist__question el-caption" dir="auto">{question}</p>}
+      <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined} aria-live="polite" aria-busy={s?.status === "streaming"}>
+        {question && <p className="el-assist__question el-caption" dir="auto" title={question}>{question}</p>}
         {captionsOnly ? null : parsed && parsed.first ? (
           <>
             <p className="el-assist__first" dir="auto"><Bold text={parsed.first} /></p>
@@ -187,10 +278,21 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       {!captionsOnly && (
         <div className="el-assist__actions">
           <Button size="sm" variant="primary" onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("regenerate")}>{t("Regenerate")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("shorter")}>{t("Shorter")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("formal")}>{t("More formal")}</Button>
-          <Button size="sm" disabled={!s} onClick={() => actions.onSend("translate")}>{t("Explain in Urdu")}</Button>
+          {(controls && !moreRewrites ? rewrites.slice(0, IN_ROW) : rewrites).map((r) => (
+            <Button key={r.kind} size="sm" disabled={!s || writing} onClick={() => actions.onSend(r.kind)}>{r.words()}</Button>
+          ))}
+          {controls && (
+            <Button size="sm" variant="quiet" aria-expanded={moreRewrites} onClick={() => setMoreRewrites(!moreRewrites)}>
+              {moreRewrites ? t("Fewer rewrites") : t("More rewrites")}
+            </Button>
+          )}
+        </div>
+      )}
+      {!captionsOnly && state.thinking.waits && (
+        <div className="el-assist__thinking">
+          <span className="el-caption" aria-hidden>{t("Thinking")}</span>
+          <Segmented label={t("Thinking")} value={state.thinking.level} onChange={actions.onThinking}
+            options={THINKING_LEVELS.map((level) => ({ value: level, label: `${thinkingWords(level)} ${waitWords(state.thinking.waits![level])}` }))} />
         </div>
       )}
 
@@ -203,6 +305,10 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
           ))}
         </ol>
       )}
+      </div>
+      {/* Its edges and corners resize the window (the core follows the pointer). */}
+      {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
+      </>}
     </section>
   );
 }

@@ -2,7 +2,7 @@
 export { Shell, shellStatus, moduleOf } from "./shell/Shell";
 export { LibraryV2 } from "./library/LibraryV2";
 export { LibraryNav, LibraryFoot } from "./library/LibraryNav";
-export { ActivityPanel, AskPanel, LivePanel, SettingsPanel } from "./shell/PlacePanels";
+export { ActivityPanel, AskPanel, LivePanel, LivePanelFor, SettingsPanel } from "./shell/PlacePanels";
 export { AccountCard, StorageCard, ClassicSwitch } from "./settings/AccountCard";
 export { SettingsV2 } from "./settings/SettingsV2";
 export { SetupHealth } from "./setup/SetupHealth";
@@ -10,6 +10,7 @@ export { HelpV2 } from "./help/HelpV2";
 export { SettingsPagesV2 } from "./settings/pages/SettingsPagesV2";
 export { HomeV2 } from "./home/HomeV2";
 export { LiveV2 } from "./live/LiveV2";
+export { CoachV2 } from "./live/CoachV2";
 export { LiveAssistClassic } from "./live/LiveAssistSection";
 export { AskV2 } from "./ask/AskV2";
 export { WorkspaceV2 } from "./workspace/WorkspaceV2";

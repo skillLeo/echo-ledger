@@ -12,9 +12,10 @@ import { MEETING_TYPES, PrepScreen } from "../assist/PrepScreen";
 
 /**
  * The section: its heading, New session, and the scheduled sessions (each opens its prep). In `lang`: the window's when
- * left out, "en" on classic's English page.
+ * left out, "en" on classic's English page. On Coach (`coach`) it is the upcoming sessions only: Coach's card prepares a
+ * call, so there is no New session here and nothing at all while none is scheduled.
  */
-export function LiveAssistSection({ onPrep, lang }: { onPrep: (prep: Prep | "new") => void; lang?: Lang }) {
+export function LiveAssistSection({ onPrep, lang, coach = false }: { onPrep: (prep: Prep | "new") => void; lang?: Lang; coach?: boolean }) {
   useLanguage();
   const { t } = wordsIn(lang);
   const [upcoming, setUpcoming] = useState<Prep[] | null>(null);
@@ -35,11 +36,12 @@ export function LiveAssistSection({ onPrep, lang }: { onPrep: (prep: Prep | "new
   };
   // Who it is with is their own name: in its own isolate inside an Urdu line.
   const named = (name: string) => (lang !== "en" && isRtl() ? isolate(name) : name);
+  if (coach && upcoming?.length === 0) return null;
   return (
-    <section className="el-group" aria-label={t("Live Assist")}>
+    <section className="el-group" aria-label={coach ? t("Upcoming sessions") : t("Live Assist")}>
       <div className="el-group__head">
-        <h2 className="el-caption el-body-strong el-group__title">{t("Live Assist")}</h2>
-        <Button size="sm" variant="primary" onClick={() => onPrep("new")}>{t("New session")}</Button>
+        <h2 className="el-caption el-body-strong el-group__title">{coach ? t("Upcoming sessions") : t("Live Assist")}</h2>
+        {!coach && <Button size="sm" variant="primary" onClick={() => onPrep("new")}>{t("New session")}</Button>}
       </div>
       <Card>
         {failed && !upcoming ? (

@@ -526,6 +526,33 @@ impl Surfaces {
         }
     }
 
+    /// The confirmation or the grouped card on screen, for holding its time while the mouse is over it: what names it
+    /// (its calls' ids), its calls, and the time it has left; none for anything else or once it is over.
+    pub fn undo_shown(&self, now: Instant) -> Option<(String, Vec<CallDone>, Duration)> {
+        let (calls, until) = match &self.shown {
+            Some(Shown::Done { done, until }) if *until > now => (std::slice::from_ref(done), *until),
+            Some(Shown::Group { calls, until }) if *until > now => (calls.as_slice(), *until),
+            _ => return None,
+        };
+        let key = calls.iter().map(|c| c.id.as_str()).collect::<Vec<_>>().join(",");
+        Some((key, calls.to_vec(), until.saturating_duration_since(now)))
+    }
+
+    /// The confirmation or the grouped card on screen stays until `until`, its calls' choices applied at `at` (said in
+    /// each call's `until`); false when neither is on screen.
+    pub fn hold_undo(&mut self, until: Instant, at: &str) -> bool {
+        let (calls, shown_until) = match &mut self.shown {
+            Some(Shown::Done { done, until }) => (std::slice::from_mut(done), until),
+            Some(Shown::Group { calls, until }) => (calls.as_mut_slice(), until),
+            _ => return false,
+        };
+        *shown_until = until;
+        for call in calls {
+            call.until = at.to_string();
+        }
+        true
+    }
+
     /// The grouped card goes (its ×, or Review with nothing left to keep on screen): its rows, for the caller to apply.
     pub fn take_group(&mut self, now: Instant) -> Vec<CallDone> {
         match self.shown.take() {
@@ -741,6 +768,32 @@ mod tests {
         assert_eq!(one.show_done(done("c", CallChoice::Transcribe), t0), Before::Nothing, "the same call: in place");
         assert_eq!(one.done(t0).map(|d| d.kind), Some(CallChoice::Transcribe));
         assert_eq!(one.done(t0 + Duration::from_secs(CONFIRM_SECONDS)), None, "gone after 8 s");
+    }
+
+    #[test]
+    fn the_undo_confirmation_and_the_grouped_card_hold_their_time_while_the_mouse_is_over_them() {
+        let mut s = Surfaces::default();
+        let t0 = Instant::now();
+        assert_eq!(s.undo_shown(t0), None, "nothing on screen");
+        assert!(!s.hold_undo(t0, "x"));
+        s.show_done(CallDone { offer_always: Some(AfterEachCall::AlwaysTranscribe), ..done("a", CallChoice::Delete) }, t0);
+        let (key, calls, left) = s.undo_shown(t0 + Duration::from_secs(3)).unwrap();
+        assert_eq!((key.as_str(), calls.len(), left), ("a", 1, Duration::from_secs(CONFIRM_SECONDS - 3)));
+        // Held: still there long past its 8 s, its offer kept, and its row says when its choice is applied now.
+        assert!(s.hold_undo(t0 + Duration::from_secs(63), "2026-12-17T10:01:03+00:00"));
+        let later = t0 + Duration::from_secs(30);
+        assert_eq!(s.done(later).map(|d| (d.until.as_str(), d.offer_always.is_some())), Some(("2026-12-17T10:01:03+00:00", true)));
+        assert_eq!(s.done(t0 + Duration::from_secs(63)), None, "over once that time is");
+        // The grouped card is held the same way, named by its calls.
+        s.group_with(vec![done("a", CallChoice::Audio), done("b", CallChoice::Delete)], t0);
+        assert_eq!(s.undo_shown(t0).map(|(key, calls, _)| (key, calls.len())), Some(("a,b".to_string(), 2)));
+        assert!(s.hold_undo(t0 + Duration::from_secs(60), "later"));
+        assert_eq!(s.group(t0 + Duration::from_secs(30)), Some(2));
+        assert!(s.group_calls(t0).unwrap().0.iter().all(|c| c.until == "later"));
+        // A card asking is not an Undo: it has its own hold (`after_call_card`).
+        s.arrive("c", false, t0 + Duration::from_secs(61));
+        assert_eq!(s.undo_shown(t0 + Duration::from_secs(61)), None);
+        assert!(!s.hold_undo(t0, "x"));
     }
 
     #[test]

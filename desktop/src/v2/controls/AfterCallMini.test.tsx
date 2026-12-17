@@ -35,7 +35,7 @@ function setup() {
   setWindowLabel("review");
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   respondAll({
-    overlay_set_hit_regions: undefined, pending_open: undefined, call_card_answer: undefined, call_undo: undefined, call_card_hover: undefined,
+    overlay_set_hit_regions: undefined, pending_open: undefined, call_card_answer: undefined, call_undo: undefined, call_card_hover: undefined, call_undo_hover: undefined,
     call_card_fit: undefined, call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined,
   });
 }
@@ -149,6 +149,39 @@ describe("the small after-call card", () => {
     await flushAsync();
     expect(callsOf("call_undo")).toEqual([{ id: "p1" }]);
     expect(card.querySelectorAll(".el-button--primary")).toHaveLength(0);
+  });
+
+  it("the mouse over Deleted · Undo or the grouped card holds its time, and leaving lets it count on", async () => {
+    const { unmount } = draw(small({ done: makeCallDone({ id: "p1", kind: "delete", callerName: "Ali" }) }));
+    const card = screen.getByTestId("after-call-mini-done");
+    fireEvent.pointerEnter(card);
+    fireEvent.pointerEnter(card);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    fireEvent.pointerLeave(card);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
+    // Gone while the mouse is over it: the core is told it left.
+    fireEvent.pointerEnter(card);
+    unmount();
+    await flushAsync();
+    expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: false });
+    expect(callsOf("call_card_hover")).toEqual([]);
+    draw(small({ group: makeCallGroup([makeCallDone({ id: "a", kind: "audio" }), makeCallDone({ id: "b", kind: "delete" })]) }));
+    fireEvent.pointerEnter(screen.getByTestId("call-group"));
+    await flushAsync();
+    expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: true });
+  });
+
+  it("focus inside Deleted · Undo holds its time too, and leaving it lets it count on", async () => {
+    draw(small({ done: makeCallDone({ id: "p1", kind: "delete", callerName: "Ali" }) }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    fireEvent.focus(undo);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    fireEvent.blur(undo, { relatedTarget: document.body });
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
   });
 
   it("Transcribing… and Saved as audio keep their Undo; an offer gets its own line", async () => {

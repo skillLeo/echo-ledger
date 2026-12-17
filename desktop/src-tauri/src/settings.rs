@@ -296,6 +296,9 @@ pub struct Settings {
     pub captions_on_record: bool,
     /// Detect WhatsApp / Zoom / Meet mic use and record automatically.
     pub auto_mode: bool,
+    /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that
+    /// recording, with no prep, while live_assist is on. Off unless turned on (it uses the plan's Live Assist minutes).
+    pub assist_every_call: bool,
     /// Per call app (`source_app` wire value): `false` keeps auto mode from recording it. Missing apps are on.
     pub auto_record_apps: HashMap<String, bool>,
     /// Which EchoLedger windows are left out of screen shares (WDA_EXCLUDEFROMCAPTURE / NSWindowSharingNone); replaces
@@ -368,8 +371,22 @@ pub struct Settings {
     /// Where the person left the Live Assist card relative to the pill's window (its top-left from the pill's, logical
     /// px; PILL-06, `overlay::stack`); none: in the pill's stack.
     pub assist_card_offset: Option<PillPosition>,
+    /// The Live Assist card's answer style (`keywords` | `outline` | `full` | `natural`) last chosen during a call; the next
+    /// call starts with it.
+    pub assist_hint_level: Option<String>,
+    /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
+    /// with it.
+    pub assist_thinking: Option<String>,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
+    /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
+    /// or in `overlay_corner` with no pill, at the size the caption settings give.
+    pub caption_place: Option<crate::overlay::place::WindowPlace>,
+    /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
+    pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
+    /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
+    /// the corner's side with no pill.
+    pub dictation_place: Option<crate::overlay::place::WindowPlace>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
@@ -434,6 +451,7 @@ impl Default for Settings {
             shortcuts_version: crate::shortcuts::SHORTCUTS_VERSION,
             captions_on_record: true,
             auto_mode: true, // recording calls is the core feature; the recording indicator and tray state stay visible
+            assist_every_call: false,
             auto_record_apps: HashMap::new(),
             hide_from_sharing: ShareHiding::All,
             main_share_hide: None,
@@ -468,7 +486,12 @@ impl Default for Settings {
             pill_displays: Vec::new(),
             assist_card_position: None,
             assist_card_offset: None,
+            assist_hint_level: None,
+            assist_thinking: None,
             caption_offset: None,
+            caption_place: None,
+            assist_card_place: None,
+            dictation_place: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
             input_device: None,

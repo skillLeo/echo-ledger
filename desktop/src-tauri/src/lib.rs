@@ -135,6 +135,8 @@ pub struct AppState {
     pub call_choice: Mutex<Option<(String, after_call::CallChoice)>>,
     /// "Recording this call · Don't record" beside the pill: the recording it is for and when it started.
     pub start_banner: Mutex<Option<(String, Instant)>>,
+    /// Coach's "Help on every call automatically": the month whose Live Assist minutes are used.
+    pub auto_help_budget: Mutex<actions::AutoHelpBudget>,
     /// The current recording's microphone is Bluetooth (v1.5): the pill says "Accuracy is lower with Bluetooth mics".
     pub bluetooth_mic: AtomicBool,
     /// The once-a-second `recording:state` task is running.
@@ -188,6 +190,9 @@ pub struct AppState {
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
     pub system_watch: Mutex<audio::health::SystemWatch>,
+    /// Whether the call's app runs its sound output, for the system-side check's "Can't hear your computer's sound": read
+    /// by the detection loop from the trees it reads anyway (only while the check needs it), never on the ticker.
+    pub system_playing: std::sync::atomic::AtomicBool,
     /// What went wrong with the last recording's capture, for Copy diagnostics.
     pub last_capture_notes: Mutex<Vec<String>>,
     /// The devices of the running recording: a channel without one, or news of a change (Phase 1B).
@@ -260,6 +265,7 @@ impl AppState {
             after_call: Mutex::new(after_call::Surfaces::default()),
             call_choice: Mutex::new(None),
             start_banner: Mutex::new(None),
+            auto_help_budget: Mutex::new(actions::AutoHelpBudget::default()),
             bluetooth_mic: AtomicBool::new(false),
             ticker_running: AtomicBool::new(false),
             recording_switch: AtomicBool::new(false),
@@ -283,6 +289,7 @@ impl AppState {
             recording_missing: Mutex::new(Vec::new()),
             permission_memory: Mutex::new(permission_memory),
             system_watch: Mutex::new(audio::health::SystemWatch::default()),
+            system_playing: std::sync::atomic::AtomicBool::new(false),
             last_capture_notes: Mutex::new(Vec::new()),
             device_status: Mutex::new(audio::devices::DeviceStatus::default()),
             mac_check: Mutex::new(None),
@@ -636,6 +643,9 @@ pub fn run() {
             privacy::spawn_recheck(handle.clone());
             #[cfg(target_os = "macos")]
             privacy::watch::spawn(handle.clone());
+            // Screen Recording's kept answer is asked again when EchoLedger comes to the front (back from System Settings).
+            #[cfg(target_os = "macos")]
+            permissions::macos::watch_activation();
             privacy::check::spawn_auto(handle.clone());
             // The main window shows in screen shares again by itself when its hide is over (v2.0).
             privacy::spawn_main_hide_timer(handle.clone());
@@ -772,7 +782,9 @@ pub fn run() {
             commands::shortcut_defaults,
             commands::subscribe_captions,
             commands::overlay_set_hit_regions,
-            commands::overlay_snap,
+            commands::overlay_drag,
+            commands::overlay_resize,
+            commands::overlay_reset_place,
             commands::toggle_captions,
             commands::start_recording,
             commands::stop_recording,
@@ -809,7 +821,6 @@ pub fn run() {
             commands::assist_shown,
             commands::assist_card_hide,
             commands::assist_card_show,
-            commands::assist_card_drag,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,
@@ -999,6 +1010,7 @@ pub fn run() {
             commands::call_card_answer,
             commands::call_undo,
             commands::call_card_hover,
+            commands::call_undo_hover,
             commands::call_card_fit,
             commands::call_done_transcribe,
             commands::call_always,
@@ -1084,8 +1096,6 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         #[cfg(not(windows))]
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
-        // The Live Assist card moved: a drag the person started on its bar is kept for the next session.
-        WindowEvent::Moved(_) if window.label() == assist::live::WINDOW => assist::live::card_moved(window.app_handle()),
         // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         WindowEvent::Destroyed => {

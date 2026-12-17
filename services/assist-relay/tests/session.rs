@@ -482,7 +482,7 @@ async fn going_back_to_an_earlier_token_never_restores_budget() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn practice_gets_fast_on_free_and_a_live_free_session_gets_captions_only() {
+async fn practice_gets_fast_on_free_and_a_live_free_session_gets_fast_only() {
     let h = harness(RelayConfig::built_in());
     let mut practice = claims("s-practice");
     practice.plan = assist_relay::domain::Plan::Free;
@@ -495,13 +495,25 @@ async fn practice_gets_fast_on_free_and_a_live_free_session_gets_captions_only()
     let seen = s.until("suggestion_end").await;
     assert_eq!((seen[0]["mode"].as_str(), seen.last().unwrap()["status"].as_str()), (Some("fast"), Some("done")));
 
+    // A live Free session (since 2026-12-16): Fast, and only Fast, whatever else the token names.
     let mut live = claims("s-free-live");
     live.plan = assist_relay::domain::Plan::Free;
     let mut s = h.connect(live);
     let first = ready(&mut s).await;
+    assert_eq!((first["mode"].as_str(), first["allowed_modes"].clone()), (Some("fast"), json!(["fast"])));
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let seen = s.until("suggestion_end").await;
+    assert_eq!((seen[0]["mode"].as_str(), seen.last().unwrap()["status"].as_str()), (Some("fast"), Some("done")));
+
+    // A live token naming no mode its plan has: captions only, and Help now says why.
+    let mut none = claims("s-free-none");
+    none.plan = assist_relay::domain::Plan::Free;
+    none.modes = vec![Mode::Balanced];
+    let mut s = h.connect(none);
+    let first = ready(&mut s).await;
     assert_eq!((first["mode"].as_str(), first["allowed_modes"].clone()), (Some("captions_only"), json!([])));
     s.send(final_turn("o-1", "other", QUESTION)).await;
-    assert!(s.drain(Duration::from_secs(2)).await.is_empty(), "no suggestion in a live Free session");
+    assert!(s.drain(Duration::from_secs(2)).await.is_empty(), "no suggestion without a live mode");
     s.send(json!({"type": "help_now"})).await;
     let refused = s.next().await;
     assert_eq!(refused["code"], "budget_exhausted");
@@ -601,6 +613,8 @@ async fn rewrites_replace_the_card_and_cancel_stops_a_suggestion() {
         (json!({"type": "translate", "language": "urdu"}), "translate", Purpose::Translate),
         (json!({"type": "regenerate"}), "regenerate", Purpose::Regenerate),
     ] {
+        // Rewrites go at least 1.5 s apart.
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
         s.send(message).await;
         let seen = s.until("suggestion_end").await;
         let id = seen[0]["suggestion_id"].as_str().unwrap();

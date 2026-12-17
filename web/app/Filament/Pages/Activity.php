@@ -239,8 +239,9 @@ class Activity extends Page
         return match ($kind) {
             'transcript_ready' => 'indigo',
             'transcript_failed', 'upload_failed', 'budget_reached' => 'red',
-            // Since v1.8: a call an app did not record; the fix is in that app.
-            'budget_warn', 'missed_recording', 'retention_warning' => 'amber',
+            // Since v1.8: a call an app did not record; the fix is in that app. Since PR-C02 a person past 80% of a Live
+            // Assist budget, for staff, reads as the other 80% warnings.
+            'budget_warn', 'missed_recording', 'retention_warning', 'assist_budget' => 'amber',
             default => 'slate',
         };
     }
@@ -253,7 +254,7 @@ class Activity extends Page
             'upload_failed' => 'heroicon-o-arrow-up-tray',
             // The row knows what signed in; one written before it did stays a phone.
             'device_paired' => $stored === 'heroicon-o-computer-desktop' ? $stored : 'heroicon-o-device-phone-mobile',
-            'budget_warn', 'budget_reached' => 'heroicon-o-chart-bar',
+            'budget_warn', 'budget_reached', 'assist_budget' => 'heroicon-o-chart-bar',
             'shared_with_you' => 'heroicon-o-users',
             'missed_recording' => 'heroicon-o-phone-x-mark',
             'retention_warning' => 'heroicon-o-clock',

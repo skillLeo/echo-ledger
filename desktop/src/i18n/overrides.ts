@@ -14,4 +14,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "STO-C: the storage words are the phone's on both apps (اسٹوریج بھر گئی, a title on its own, as the phone's full sheet and the tray's line), where the web says بھر چکی ہے.",
   "Storage almost full":
     "STO-C: the phone's words (اسٹوریج تقریباً بھر گئی) on the Record button and the pill, where the web says بھر چکی ہے.",
+  "About":
+    "The app's About page (its version and licences: معلومات), where the web's About is the site's page about the company (ہمارے بارے میں).",
+  "Recordings kept":
+    "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
 };

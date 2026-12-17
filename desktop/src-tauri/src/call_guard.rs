@@ -120,12 +120,25 @@ pub struct OneSidedWords {
     pub title: String,
     pub reason: String,
     pub fix: String,
+    /// The recording it is about: dismissed, it never shows again for it; a later call with both sides heard ends it.
+    pub client_ref: Option<String>,
+}
+
+impl OneSidedWords {
+    pub fn for_recording(self, client_ref: &str) -> Self {
+        Self { client_ref: Some(client_ref.to_string()), ..self }
+    }
+}
+
+/// A call long enough to be checked where both sides were heard.
+pub fn both_sides_heard(duration_ms: u64, heard: (bool, bool)) -> bool {
+    duration_ms >= CHECK_SIDES_FROM_MS && heard.0 && heard.1
 }
 
 impl OneSided {
     /// Its title, reason and fix in the window's language.
     pub fn in_words(&self) -> OneSidedWords {
-        OneSidedWords { title: crate::words::tr(self.title), reason: crate::words::tr(self.reason), fix: crate::words::tr(self.fix) }
+        OneSidedWords { title: crate::words::tr(self.title), reason: crate::words::tr(self.reason), fix: crate::words::tr(self.fix), client_ref: None }
     }
 }
 
@@ -309,6 +322,22 @@ mod tests {
         .map(|said| said.unwrap().fix);
         assert!(fixes.iter().all(|fix| !fix.contains("Record page")), "{fixes:?}");
         assert_eq!(fixes.iter().filter(|fix| fix.contains("run the Ready check on Home")).count(), 3, "{fixes:?}");
+    }
+
+    #[test]
+    fn only_your_voice_names_its_recording_and_a_later_call_heard_on_both_sides_ends_it() {
+        let said = one_sided(60_000, (true, false), &ALLOWED, false).expect("one-sided").in_words().for_recording("rec-1");
+        assert_eq!(said.client_ref.as_deref(), Some("rec-1"));
+        let json = serde_json::to_value(&said).unwrap();
+        assert_eq!(json["clientRef"], "rec-1", "the window keeps a dismissal per recording");
+        assert!(both_sides_heard(60_000, (true, true)));
+        assert!(!both_sides_heard(60_000, (true, false)), "one side only: the notice stays");
+        assert!(!both_sides_heard(5_000, (true, true)), "too short to tell: nothing ends");
+        let actions = include_str!("actions.rs");
+        let check = &actions[actions.find("fn check_sides(").unwrap()..];
+        let check = &check[..check.find("\n}\n").unwrap()];
+        assert!(check.contains("both_sides_heard(duration_ms, heard)") && check.contains("\"capture:both_sides\""));
+        assert!(check.contains(".for_recording(client_ref)"));
     }
 
     #[test]

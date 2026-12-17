@@ -431,6 +431,62 @@ fn hover_holding(id: &str) -> bool {
     lock(&HOVER).holding() == Some(id)
 }
 
+/// The mouse over the Undo confirmation or the grouped card (named by its calls' ids), as [`HOVER`] for the card asking.
+static UNDO_HOVER: Mutex<Hover> = Mutex::new(Hover { held: None });
+
+/// How long the confirmation or grouped card named `key`, with `left` to go, stays from now as the mouse comes over it
+/// (`over`: [`HOVER_HOLD`]) or leaves it (what the held card had left, at least [`RESUME_FLOOR`]; a grouped card that
+/// card joined meanwhile, the longer of that and its own `left`); none when nothing changes.
+pub fn undo_hover_wait(key: &str, over: bool, left: Duration) -> Option<Duration> {
+    let mut hover = lock(&UNDO_HOVER);
+    if over {
+        return hover.enter(key, left).then_some(HOVER_HOLD);
+    }
+    // Leaving the card shown now lets go of the one held, also when that one's calls were grouped into it meanwhile; then
+    // the grouped card keeps its own time when that is longer, so a call that joined it never loses any.
+    let held = hover.holding().filter(|held| ids_within(held, key)).map(str::to_string)?;
+    let held_left = hover.leave(&held)?;
+    Some(if held == key { held_left } else { held_left.max(left) })
+}
+
+/// Whether every call of the card named `held` is on the card named `shown` (pure; both name their calls' ids, joined
+/// by commas): a confirmation held under the mouse and then grouped with another call is still the card it leaves.
+pub fn ids_within(held: &str, shown: &str) -> bool {
+    let shown: Vec<&str> = shown.split(',').collect();
+    held.split(',').all(|id| shown.contains(&id))
+}
+
+/// Nothing to hold any more (the confirmation or grouped card went while the mouse was over it).
+pub fn undo_hover_forget() {
+    lock(&UNDO_HOVER).held = None;
+}
+
+fn undo_holding() -> bool {
+    lock(&UNDO_HOVER).holding().is_some()
+}
+
+/// While the Undo confirmation or grouped card is held, the cursor is checked a few times a second, as for the card
+/// asking ([`watch_hover`]): once it is off the window, it counts on.
+pub fn watch_undo_hover(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut away = 0;
+        while undo_holding() {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            match crate::overlay::cursor_over(&app, crate::overlay::REVIEW) {
+                Some(true) => away = 0,
+                Some(false) | None => away += 1,
+            }
+            if away >= 2 && undo_holding() {
+                if let Err(e) = crate::actions::undo_hover(&app, false) {
+                    eprintln!("[echoledger] the Undo card's hover: {e}");
+                }
+                return;
+            }
+        }
+    });
+}
+
 /// While the card of `id` is held, the cursor is checked a few times a second: once it is off the window (the page's
 /// own pointer-leave can be missed in a window that lets clicks through around the card), the card counts on.
 pub fn watch_hover(app: &AppHandle, id: &str) {
@@ -482,7 +538,13 @@ fn follow_pointer(app: &AppHandle) {
         Box::new(move |inside: bool| {
             let card = app.state::<crate::AppState>().after_call.lock().unwrap_or_else(|p| p.into_inner()).card().map(str::to_string);
             // Leaving a card answered or gone meanwhile still lets go of it.
-            let Some(id) = card.or_else(|| lock(&HOVER).holding().map(str::to_string)) else { return };
+            let Some(id) = card.or_else(|| lock(&HOVER).holding().map(str::to_string)) else {
+                // No card asking: the Undo confirmation or the grouped card holds its time the same way.
+                if let Err(e) = crate::actions::undo_hover(&app, inside) {
+                    eprintln!("[echoledger] the Undo card's hover: {e}");
+                }
+                return;
+            };
             if let Err(e) = crate::actions::card_hover(&app, &id, inside) {
                 eprintln!("[echoledger] the small card's hover: {e}");
             }
@@ -583,7 +645,8 @@ pub fn show(app: &AppHandle, state: AfterCallState) {
     let (kept, asked) = latch(app, &state);
     let surface = kept_private(kept, private_now(app, kept));
     let (window, notices) = drawn(surface, state.clone(), asked.as_deref());
-    if window.ask.is_some() {
+    // The card asking, and the Undo confirmation or grouped card after it, hold their time while the mouse is over them.
+    if !window.is_empty() {
         follow_pointer(app);
     }
     crate::overlay::show_after_call(app, &window);
@@ -1697,6 +1760,50 @@ mod tests {
         assert!(follow[..follow.find("\n}\n").unwrap()].contains("crate::actions::card_hover(&app, &id, inside)"));
         let show = &code[code.find("pub fn show(app: &AppHandle").unwrap()..];
         assert!(show[..show.find("\n}\n").unwrap()].contains("follow_pointer(app);"));
+    }
+
+    #[test]
+    fn the_undo_card_holds_its_time_under_the_mouse_as_the_card_asking_does() {
+        // Over it: held for HOVER_HOLD, what it had left kept; off it: that time again, at least RESUME_FLOOR.
+        let left = Duration::from_secs(5);
+        assert_eq!(undo_hover_wait("a", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a", true, left), None, "held already");
+        assert_eq!(undo_hover_wait("b", false, left), None, "another card was never held");
+        assert_eq!(undo_hover_wait("a", false, Duration::ZERO), Some(left), "counts on from where it stopped");
+        assert_eq!(undo_hover_wait("a", false, left), None, "let go already");
+        undo_hover_forget();
+        // Held as "a", then grouped with "b" under the mouse: leaving the grouped card lets "a" go too.
+        assert_eq!(undo_hover_wait("a", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a,b", false, Duration::ZERO), Some(left), "its calls are all on the card now shown");
+        // b joined with more time than a had left: nobody's time is cut short (a Delete's files never go sooner).
+        assert_eq!(undo_hover_wait("a", true, Duration::from_secs(2)), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a,b", false, Duration::from_secs(8)), Some(Duration::from_secs(8)));
+        // Leaving the same card it held: what it had left, not the hold the card shows now.
+        assert_eq!(undo_hover_wait("a", true, Duration::from_secs(3)), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a", false, HOVER_HOLD - Duration::from_secs(1)), Some(Duration::from_secs(3)));
+        assert!(!undo_holding());
+        assert_eq!(undo_hover_wait("a,c", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a", false, Duration::ZERO), None, "a call of it is no longer shown: not this card");
+        undo_hover_forget();
+        assert!(ids_within("a", "a,b") && ids_within("b,a", "a,b,c") && !ids_within("a,d", "a,b") && !ids_within("a", "ab"));
+        let code = include_str!("after_call_card.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap()..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        // The poll's news of the pointer goes to the Undo card when no card asks (a Mac's pages never hear the mouse).
+        assert!(body("fn follow_pointer(").contains("crate::actions::undo_hover(&app, inside)"));
+        assert!(body("pub fn show(app: &AppHandle").contains("if !window.is_empty() {\n        follow_pointer(app);"), "a confirmation shown without a card first");
+        let actions = include_str!("actions.rs");
+        let hover = &actions[actions.find("pub fn undo_hover(").unwrap()..];
+        let hover = &hover[..hover.find("\n}\n").unwrap()];
+        for step in ["surfaces(&state).undo_shown(now)", "files.discard_later(&call.id, at + discard_slack())", "files.choose(&call.id, call.kind, at)", "surfaces(&state).hold_undo(now + wait, &at.to_rfc3339());", "schedule_keep(app, at);", "schedule_discard(app, at + discard_slack());", "refresh_after(app, wait);", "crate::after_call_card::watch_undo_hover(app);"] {
+            assert!(hover.contains(step), "{step}");
+        }
+        assert!(!hover.contains("set_apply_time("), "its offers stay on it");
+        let offer = &actions[actions.find("fn wait_for_rule_offer(").unwrap()..];
+        assert!(offer[..offer.find("\n}\n").unwrap()].contains("while shown_done(&app.state::<crate::AppState>()).is_some_and(|d| d.id == id) {"), "an offer held on screen is not ignored");
+        assert!(include_str!("lib.rs").contains("commands::call_undo_hover,"));
     }
 
     #[test]

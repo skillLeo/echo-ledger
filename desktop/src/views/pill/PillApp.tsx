@@ -62,13 +62,14 @@ export function stoppedLine(elapsedMs: number): string {
 type Heard = { id: string | null | undefined; elapsedMs: number; at: number };
 const NOT_HEARD: Heard = { id: undefined, elapsedMs: -1, at: 0 };
 
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "slides" | "shares";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "slides" | "shares" | "assist";
 
 /** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
 const FAILED: Record<Action, string> = {
   pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
   screens: "Couldn't capture the screen", slides: "Couldn't change automatic slides", shares: "Couldn't hide from screen shares",
+  assist: "Live Assist didn't start",
 };
 /**
  * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says
@@ -632,7 +633,7 @@ export default function PillApp() {
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide, screensAuto: live.screensAuto,
-              assistHidden: !!live.assistCardHidden, storage: live.storage ?? null,
+              assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
@@ -645,6 +646,7 @@ export default function PillApp() {
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
               onShowAssist: () => void api.assistCardShow().catch(() => undefined),
+              onAssistNow: () => void run("assist", () => api.assistStart(null, null, false, live.recordingId ?? null)),
             }} />
         </Suspense>
       </div>

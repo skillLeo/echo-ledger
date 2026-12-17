@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -162,16 +163,28 @@ val TabsMoreKey = SemanticsPropertyKey<Set<TabsMore>>("TabsMore")
 /**
  * A segmented control: two to four options of one setting (System · Light · Dark), all visible at once. Each segment is
  * 48 dp high; the selected one is tinted and checked. A word is never broken: when the longest word of a label can't fit
- * its segment (the largest text sizes, long translations), the options stand one under the other, full width.
+ * its segment (the largest text sizes, long translations), the options stand one under the other, full width. Each option
+ * may have a [supporting] line under its label ("~0.4 s"), kept whole.
  */
 @Composable
-fun EchoSegmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun EchoSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: List<String>? = null,
+    /** The setting's name for screen readers, on the group ("Thinking"), when no visible label says it. */
+    label: String? = null
+) {
     val c = EchoV2.colors
     val style = EchoV2.type.label
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val widestWord = remember(options, style, density) {
-        options.flatMap { it.split(Regex("\\s+")) }.maxOfOrNull { measurer.measure(it, style, density = density).size.width } ?: 0
+    val supportingStyle = EchoV2.type.meta
+    val widestWord = remember(options, supporting, style, supportingStyle, density) {
+        val words = options.flatMap { it.split(Regex("\\s+")) }.map { measurer.measure(it, style, density = density).size.width }
+        val lines = supporting.orEmpty().map { measurer.measure(it, supportingStyle, density = density).size.width }
+        (words + lines).maxOrNull() ?: 0
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val segment = (maxWidth - EchoTokens.Border.hairline * (options.size - 1)) / options.size - EchoTokens.Space.s8 * 2
@@ -183,20 +196,30 @@ fun EchoSegmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> 
             border = BorderStroke(EchoTokens.Border.hairline, c.borderStrong)
         ) {
             if (stacked) {
-                Column(Modifier.selectableGroup()) {
+                Column(Modifier.selectableGroup().groupLabel(label)) {
                     options.forEachIndexed { index, label ->
                         if (index > 0) Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(c.borderStrong))
-                        SegmentOption(label, index == selectedIndex, check = true, Modifier.fillMaxWidth()) { onSelect(index) }
+                        SegmentOption(label, supporting?.getOrNull(index), index == selectedIndex, check = true, Modifier.fillMaxWidth()) {
+                            onSelect(index)
+                        }
                     }
                 }
             } else {
                 // At large text sizes a third of the width can't hold the check and a word, so the tint alone marks the
                 // choice there (screen readers still hear "selected").
                 val check = !largeText()
-                Row(Modifier.height(IntrinsicSize.Min).selectableGroup()) {
+                Row(Modifier.height(IntrinsicSize.Min).selectableGroup().groupLabel(label)) {
                     options.forEachIndexed { index, label ->
                         if (index > 0) Box(Modifier.width(EchoTokens.Border.hairline).fillMaxHeight().background(c.borderStrong))
-                        SegmentOption(label, index == selectedIndex, check, Modifier.weight(1f).fillMaxHeight()) { onSelect(index) }
+                        SegmentOption(
+                            label,
+                            supporting?.getOrNull(index),
+                            index == selectedIndex,
+                            check,
+                            Modifier.weight(1f).fillMaxHeight()
+                        ) {
+                            onSelect(index)
+                        }
                     }
                 }
             }
@@ -204,8 +227,10 @@ fun EchoSegmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> 
     }
 }
 
+private fun Modifier.groupLabel(label: String?): Modifier = if (label == null) this else semantics { contentDescription = label }
+
 @Composable
-private fun SegmentOption(label: String, selected: Boolean, check: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun SegmentOption(label: String, supporting: String?, selected: Boolean, check: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val c = EchoV2.colors
     Row(
         modifier
@@ -217,14 +242,26 @@ private fun SegmentOption(label: String, selected: Boolean, check: Boolean, modi
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected && check) Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
-        Text(
-            label,
-            style = EchoV2.type.label,
-            color = if (selected) c.accentText else c.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                label,
+                style = EchoV2.type.label,
+                color = if (selected) c.accentText else c.textPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            supporting?.let {
+                Text(
+                    it,
+                    style = EchoV2.type.meta,
+                    color = if (selected) c.accentText else c.textSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 

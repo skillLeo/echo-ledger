@@ -1,5 +1,15 @@
+{{--
+    The public site's frame: the name, Pricing, Downloads and Sign in, then the page, then the footer with every
+    company and legal page and the company's name. A page that reads in Urdu too says so (@section('languages')):
+    its footer offers English and Urdu, and in Urdu the frame turns right to left.
+--}}
+@php
+    $locale = str_replace('_', '-', app()->getLocale());
+    $rtl = $locale === 'ur';
+    $pricingOn = \App\Support\SitePricing::on(request());
+@endphp
 <!doctype html>
-<html lang="en">
+<html lang="{{ $locale }}"{!! $rtl ? ' dir="rtl"' : '' !!}>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,7 +33,7 @@
         .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; color: var(--text); text-decoration: none; }
         nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
         nav.site a { color: var(--muted); text-decoration: none; }
-        nav.site a:hover, nav.site a:focus-visible { color: var(--text); }
+        nav.site a:hover, nav.site a:focus-visible, nav.site a[aria-current='page'] { color: var(--text); }
         .button { display: inline-block; padding: 10px 18px; border-radius: 999px; background: var(--brand); color: var(--on-accent); font-weight: 600; text-decoration: none; }
         .button.secondary { background: var(--accent-soft); color: var(--accent); }
         .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
@@ -32,27 +42,60 @@
         h2 { font-size: 20px; margin: 0 0 8px; }
         .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
         code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
-        footer.site { padding-top: 32px; padding-bottom: 40px; font-size: 14px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
-        footer.site a { color: var(--muted); }
+        footer.site { margin-top: 48px; padding-bottom: 40px; font-size: 14px; color: var(--muted); }
+        footer.site a { color: var(--muted); text-decoration: none; }
+        footer.site a:hover, footer.site a:focus-visible { color: var(--text); text-decoration: underline; }
+        .footer-links { display: flex; gap: 8px 20px; flex-wrap: wrap; padding-top: 24px; border-top: 1px solid var(--line); }
+        .footer-end { display: flex; gap: 8px 20px; flex-wrap: wrap; justify-content: space-between; margin-top: 16px; }
+        .footer-end p { margin: 0; }
+        .footer-languages { display: flex; gap: 12px; }
+        .footer-languages a[aria-current='true'] { color: var(--text); font-weight: 600; text-decoration: none; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+        [hidden] { display: none !important; }
         @media (prefers-reduced-motion: no-preference) { .button { transition: transform 120ms ease; } .button:active { transform: scale(.96); } }
     </style>
+    @if ($rtl)
+        <style>
+            @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+            html[lang='ur'] body { font-family: "Noto Nastaliq Urdu", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.95; }
+            html[lang='ur'] h1, html[lang='ur'] h2, html[lang='ur'] h3 { line-height: 1.9; letter-spacing: 0; }
+        </style>
+    @endif
+    @stack('head')
 </head>
 <body>
 <header class="site">
     <a class="brand" href="{{ route('site.home') }}"><img src="{{ asset('mark.svg') }}" width="24" height="24" alt="">@brand</a>
-    <nav class="site" aria-label="Site">
-        <a href="{{ route('downloads') }}">Downloads</a>
-        <a href="{{ url('/app') }}">Sign in</a>
+    <nav class="site" aria-label="{{ __('Site') }}">
+        @if ($pricingOn)<a href="{{ route('site.pricing') }}" @if (request()->routeIs('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>@endif
+        <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
+        <a href="{{ url('/app') }}">{{ __('Sign in') }}</a>
     </nav>
 </header>
 <main>
     @yield('content')
 </main>
 <footer class="site">
-    <span>@brand</span>
-    @if (\Illuminate\Support\Facades\Route::has('legal.terms'))<a href="{{ route('legal.terms') }}">Terms</a>@endif
-    @if (\Illuminate\Support\Facades\Route::has('legal.privacy'))<a href="{{ route('legal.privacy') }}">Privacy</a>@endif
-    @if (\Illuminate\Support\Facades\Route::has('account.delete'))<a href="{{ route('account.delete') }}">Delete your account</a>@endif
+    <nav class="footer-links" aria-label="{{ __('More about :name', ['name' => \App\Support\Brand::name()]) }}">
+        @if ($pricingOn)<a href="{{ route('site.pricing') }}">{{ __('Pricing') }}</a>@endif
+        <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
+        <a href="{{ route('site.about') }}">{{ __('About') }}</a>
+        <a href="{{ route('site.contact') }}">{{ __('Contact') }}</a>
+        <a href="{{ route('site.refund') }}">{{ __('Refund policy') }}</a>
+        <a href="{{ route('legal.terms') }}">{{ __('Terms') }}</a>
+        <a href="{{ route('legal.privacy') }}">{{ __('Privacy') }}</a>
+        @if (\Illuminate\Support\Facades\Route::has('account.delete'))<a href="{{ route('account.delete') }}">{{ __('Delete your account') }}</a>@endif
+    </nav>
+    <div class="footer-end">
+        <p><bdi>© {{ now()->year }} {{ \App\Support\Company::legalName() }}</bdi></p>
+        @hasSection('languages')
+            <nav class="footer-languages" aria-label="{{ __('Language') }}">
+                @foreach (\App\Http\Middleware\VisitorLanguage::NAMES as $code => $name)
+                    <a href="{{ request()->fullUrlWithQuery(['lang' => $code]) }}" lang="{{ $code }}" @if ($code === app()->getLocale()) aria-current="true" @endif>{{ $name }}</a>
+                @endforeach
+            </nav>
+        @endif
+    </div>
 </footer>
 </body>
 </html>
