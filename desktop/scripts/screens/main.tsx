@@ -7,7 +7,8 @@
 // "-mac" is a Mac, "-windows10" a Windows without per-app capture, "onboarding-mac" the guided permissions,
 // "record-permission-mac" a permission off, "library-lost-mac" a permission macOS forgot, "settings-mac-check" the check's
 // results, "controls-permission", "controls-nothing" and "controls-device" what the pill says, "controls-dictation-refused"
-// the dictation box with the microphone off, "controls-dictation-running" one listening, with its ×).
+// the dictation capsule with the microphone off, "controls-dictation-listening" one just started, "controls-dictation-running"
+// one with words heard, each with its ×).
 import React from "react";
 import { LABEL_COLOURS } from "../../src/v2/components/Label";
 import ReactDOM from "react-dom/client";
@@ -854,7 +855,7 @@ async function render() {
     const { emit } = await import("@tauri-apps/api/event");
     // The window's platform, as main.tsx sets it from window_appearance: the settings button says it in its words.
     document.documentElement.dataset.platform = mac ? "macos" : "windows";
-    root.render(<div className="screens-canvas"><div className="screens-window" style={{ width: 420, height: 110 }}><DictationApp /></div></div>);
+    root.render(<div className="screens-canvas"><div className="screens-window" style={{ width: 320, height: 52 }}><DictationApp /></div></div>);
     // What the core sends when it refuses.
     window.setTimeout(() => {
       void emit("overlay:visibility", true);
@@ -863,19 +864,23 @@ async function render() {
     }, 300);
     return;
   }
-  if (screen === "controls-dictation-running") {
-    // The dictation box while it listens (PILL-06): its words, its meter and the × that cancels it, at its window's size.
-    // "&lang=ur": the main window keeps Urdu, so the box speaks it, right to left.
+  if (screen === "controls-dictation-running" || screen === "controls-dictation-listening") {
+    // The dictation capsule while it listens (PILL-06): its meter, its line (the shortcut that types, then the last words
+    // heard) and the × that cancels it, at its window's size. "&lang=ur": the main window keeps Urdu, so the capsule
+    // speaks it, right to left.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: DictationApp } = await import("../../src/views/dictation/DictationApp");
     const { emit } = await import("@tauri-apps/api/event");
-    root.render(<div className="screens-canvas"><div className="screens-window" style={{ width: 420, height: 110 }}><DictationApp /></div></div>);
+    document.documentElement.dataset.platform = mac ? "macos" : "windows";
+    root.render(<div className="screens-canvas"><div className="screens-window" style={{ width: 320, height: 52 }}><DictationApp /></div></div>);
     window.setTimeout(() => {
       void emit("overlay:visibility", true);
-      void emit("dictation:state", { active: true, sounds: false, mode: "toggle", permission: null });
-      void emit("dictation:level", 0.4);
-      captions?.onmessage({ kind: "final", text: "Please send the signed proforma by Thursday," });
-      captions?.onmessage({ kind: "partial", text: "and copy Bilal on it" });
+      void emit("dictation:state", { active: true, sounds: false, mode: "toggle", permission: null, shortcut: "CommandOrControl+Shift+D" });
+      void emit("dictation:level", 0.12);
+      if (screen === "controls-dictation-running") {
+        captions?.onmessage({ kind: "final", text: "Please send the signed proforma by Thursday," });
+        captions?.onmessage({ kind: "partial", text: "and copy Bilal on it" });
+      }
     }, 300);
     return;
   }

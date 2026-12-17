@@ -600,6 +600,8 @@ export interface Settings {
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   captionOffset: PillPosition | null; // the same for the captions
+  dictationPosition: PillPosition | null; // where the dictation capsule was dragged to; none: top-centre
+  dictationOffset: PillPosition | null; // where the person left the dictation capsule relative to the pill (logical px)
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -2164,7 +2166,7 @@ export interface EventPayloads {
   "mac_check:progress": CheckProgress;
   "capture:test_level": [number, number];
   /** `permission`: the one that kept dictation from starting (the box offers its settings), else null. */
-  "dictation:state": { active: boolean; sounds: boolean; mode: DictationMode; permission?: PermissionKind | null };
+  "dictation:state": { active: boolean; sounds: boolean; mode: DictationMode; permission?: PermissionKind | null; shortcut?: string | null };
   "dictation:level": number;
   "lock:changed": LockStatus;
   "activity:updated": number;
@@ -2560,6 +2562,7 @@ export const api = {
   /** A press on the pill's body moved 4 px: the core starts the system's drag while the press is held, and glides the
    * dropped pill onto a near edge and keeps its place for that display. */
   pillDrag: () => invoke<void>("pill_drag"),
+  dictationDrag: () => invoke<void>("dictation_drag"),
   recordingState: () => invoke<RecordingState>("recording_state"),
   /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
   pillCheck: () => invoke<RecordingState>("pill_check"),

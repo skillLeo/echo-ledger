@@ -13,10 +13,17 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-use super::PILL;
+use super::{DICTATION, PILL};
 
 /// A drag of the pill is under way (asked for and its button still held).
 static DRAGGING: AtomicBool = AtomicBool::new(false);
+/// The drag under way is the dictation capsule's, not the pill's (one drag at a time: [`DRAGGING`]).
+static DRAGGING_CAPSULE: AtomicBool = AtomicBool::new(false);
+
+/// The windows the person drags this way (pure): the pill, and the dictation capsule, which moves like it.
+pub fn draggable(label: &str) -> bool {
+    label == PILL || label == DICTATION
+}
 
 /// How often the end of a drag is looked for.
 const DROP_POLL: Duration = Duration::from_millis(30);
@@ -46,15 +53,22 @@ pub fn inset_of(window: (i32, u32), pill: (i32, u32), up: bool) -> i32 {
 
 /// Whether the click-through poll leaves `label` clickable whatever the pointer is over: the pill while it is dragged.
 pub fn holds(label: &str) -> bool {
-    label == PILL && DRAGGING.load(Ordering::SeqCst)
+    held_by_drag(label, DRAGGING.load(Ordering::SeqCst), DRAGGING_CAPSULE.load(Ordering::SeqCst))
+}
+
+/// [`holds`] (pure): only the window being dragged, the capsule's or the pill's.
+pub fn held_by_drag(label: &str, dragging: bool, capsule: bool) -> bool {
+    dragging && label == if capsule { DICTATION } else { PILL }
 }
 
 /// The page asks for the system's drag of its window (a press on the pill's body moved 4 px). Call from an async
 /// command: the drop is watched on a task of its own.
 pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
-    if window.label() != PILL || !begin(super::pointer::button_held()) {
+    if !draggable(window.label()) || !begin(super::pointer::button_held()) {
         return;
     }
+    let capsule = window.label() == DICTATION;
+    DRAGGING_CAPSULE.store(capsule, Ordering::SeqCst);
     #[cfg(target_os = "macos")]
     super::macos::arm_drag(window);
     #[cfg(not(target_os = "macos"))]
@@ -86,7 +100,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
         // The window server's last move lands first.
         tokio::time::sleep(DROP_POLL).await;
         DRAGGING.store(false, Ordering::SeqCst);
-        dropped(&app).await;
+        if capsule { dropped_capsule(&app) } else { dropped(&app).await }
     });
 }
 
@@ -128,6 +142,27 @@ async fn dropped<R: Runtime>(app: &AppHandle<R>) {
     super::restack_later(app);
 }
 
+/// The dictation capsule was let go: back wholly on the display it is over, and that place kept (beside the pill while
+/// the pill is on the screen, else on the screen), so nothing moves it again until the next drag.
+fn dropped_capsule<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(DICTATION) else { return };
+    let (Some((at, size)), Some(desk)) = (super::frame_of(&window), super::Desk::read(&window)) else { return };
+    let (area, _) = desk.holding(super::centre(at, size));
+    let on_screen = super::geometry::clamp_into(area, at, size);
+    if on_screen != at {
+        super::put(&window, on_screen);
+    }
+    if super::remember_beside_pill(app, DICTATION) {
+        return;
+    }
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let position = super::geometry::PillPosition { x: on_screen.0, y: on_screen.1 };
+    if let Ok(settings) = state.update_settings(|s| s.dictation_position = Some(position)) {
+        use tauri::Emitter;
+        let _ = app.emit("settings:changed", &settings);
+    }
+}
+
 /// Where the pill was left is kept: for the next start, and for this display.
 fn keep_place<R: Runtime>(app: &AppHandle<R>, area: super::geometry::WorkArea, position: super::geometry::PillPosition) {
     let Some(state) = app.try_state::<crate::AppState>() else { return };
@@ -162,6 +197,24 @@ mod tests {
         assert!(starts(true, false));
         assert!(!starts(false, false), "let go already: a drag now would stick to the pointer");
         assert!(!starts(true, true), "one drag at a time");
+    }
+
+    #[test]
+    fn the_dictation_capsule_is_dragged_like_the_pill_and_kept_where_it_was_left() {
+        assert!(draggable(PILL) && draggable(DICTATION));
+        assert!(!draggable(super::super::OVERLAY) && !draggable(super::super::REVIEW));
+        assert!(held_by_drag(DICTATION, true, true), "clickable until it is dropped");
+        assert!(!held_by_drag(PILL, true, true), "only the window being dragged");
+        assert!(held_by_drag(PILL, true, false) && !held_by_drag(DICTATION, true, false));
+        assert!(!held_by_drag(DICTATION, false, true), "no drag");
+        let code = include_str!("drag.rs");
+        let drop = &code[code.find("fn dropped_capsule<").unwrap()..];
+        let drop = &drop[..drop.find("\n}\n").unwrap()];
+        assert!(drop.contains("super::geometry::clamp_into(area, at, size)"), "wholly on its display");
+        assert!(drop.contains("if super::remember_beside_pill(app, DICTATION) {\n        return;"), "beside the pill: kept relative to it");
+        assert!(drop.contains("s.dictation_position = Some(position)"), "else kept on the screen");
+        let lib = include_str!("../lib.rs");
+        assert!(lib.contains("commands::dictation_drag,"), "the page can ask for it");
     }
 
     #[test]

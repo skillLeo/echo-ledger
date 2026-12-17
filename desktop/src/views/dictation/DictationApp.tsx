@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { announceReady, api, listenTo, subscribeCaptions, type PermissionKind } from "../../lib/ipc";
 import { SETTINGS_LABEL, meterLevel } from "../../lib/controls";
 import { useEscape } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
-import { fillWidth } from "../../lib/motion";
+import { prettyShortcut } from "../../lib/format";
 import { playTone } from "../../lib/sounds";
 import { useConcealed } from "../../lib/privacy";
 import { CloseIcon } from "../../components/Icons";
-import { t } from "../../i18n";
+import { t, withParts } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
 
 /**
@@ -25,8 +25,8 @@ function settingsLabel(): string {
 }
 
 /**
- * The refused box's settings button and close. The window takes no clicks but where it says (lib/hitRegions), so the
- * two buttons are its only regions while they show, and none once they are gone.
+ * The refused capsule's settings button and close. The window takes no clicks but where it says (lib/hitRegions): the
+ * capsule, held to drag it, and these two buttons.
  *
  * Keyboard: the dictation window is built unfocusable (`.focusable(false)`, overlay/mod.rs), so the person keeps typing
  * in their own app. The button's focus works only where the page has focus (a plain browser, the tests); Esc closes the
@@ -35,7 +35,6 @@ function settingsLabel(): string {
  */
 function RefusedActions({ permission, onClose }: { permission: PermissionKind; onClose: () => void }) {
   const open = useRef<HTMLButtonElement | null>(null);
-  useHitRegions([permission]);
   useEscape(true, onClose);
   useEffect(() => {
     open.current?.focus();
@@ -43,18 +42,16 @@ function RefusedActions({ permission, onClose }: { permission: PermissionKind; o
   }, []);
   return (
     <span className="overlay-tools dictation-actions">
-      <button ref={open} type="button" className="overlay-action" data-hit onClick={() => void api.openPrivacySettings(permission).catch(() => undefined)}>{t(settingsLabel())}</button>
+      <button ref={open} type="button" className="overlay-action" data-hit aria-label={t(settingsLabel())} title={t(settingsLabel())} onClick={() => void api.openPrivacySettings(permission).catch(() => undefined)}>{t("Settings")}</button>
       <button type="button" className="icon-btn" data-hit title={t("Close")} aria-label={t("Close")} onClick={onClose}><CloseIcon size={14} /></button>
     </span>
   );
 }
 
 /**
- * The × of a dictation that runs (PILL-06): it ends without typing anything, as Esc over the box does. Its only region,
- * so the rest of the box lets clicks through to the app being typed into.
+ * The × of a dictation that runs (PILL-06): it ends without typing anything, as Esc over the capsule does.
  */
 function CancelAction() {
-  useHitRegions([]);
   useEscape(true, cancel);
   useEffect(() => () => void api.setHitRegions([]).catch(() => undefined), []);
   return (
@@ -68,12 +65,38 @@ function cancel() {
   void api.dictationCancel().catch(() => undefined);
 }
 
+/** The longest stretch of heard words the capsule's one line shows: the newest, after an ellipsis. */
+export const LAST_WORDS_CHARS = 40;
+
+/** The last words heard, at most [LAST_WORDS_CHARS] long, starting on a whole word after "…". */
+export function lastWords(text: string, max = LAST_WORDS_CHARS): string {
+  const said = text.trim().replace(/\s+/g, " ");
+  if (said.length <= max) return said;
+  let tail = said.slice(-(max - 1));
+  const space = tail.indexOf(" ");
+  if (space >= 0 && space < tail.length - 1) tail = tail.slice(space + 1);
+  return `…${tail}`;
+}
+
+/** How far a press on the capsule's body moves before it is a drag (the pill's, PILL-02). */
+const DRAG_THRESHOLD_PX = 4;
+/** The meter's three bars, each a share of the level, so they move a little apart like a voice. */
+const BAR_WEIGHTS = [0.6, 1, 0.75];
+/** A bar at rest still shows (a fifth of its height), so the meter reads as one. */
+const BAR_REST = 0.2;
+
+function barScale(level: number, weight: number): string {
+  return `scaleY(${Number((BAR_REST + (1 - BAR_REST) * level * weight).toFixed(2))})`;
+}
+
 /**
- * Tiny unfocusable dictation box with a flow bar (B14): a level meter and what you say; the text is typed into your
- * app when you finish. Plays the start and stop sounds when they are on.
+ * The dictation capsule (B14, redone as the pill's sibling): a live level meter, one line ("Listening · ⇧⌘D to type",
+ * then the last words heard) and the ×. Never focused, so the app being typed into keeps the keyboard; dragged like the
+ * pill and kept where it was left (overlay/drag.rs). Shown only while a dictation runs, or for a start that failed.
+ * Plays the start and stop sounds when they are on.
  */
 export default function DictationApp() {
-  // The box speaks the main window's language (as the Live Assist card does): Urdu right to left.
+  // The capsule speaks the main window's language (as the Live Assist card does): Urdu right to left.
   useKeptLanguage();
   const [visible, setVisible] = useState(false);
   const [finals, setFinals] = useState<string[]>([]);
@@ -81,11 +104,12 @@ export default function DictationApp() {
   const [message, setMessage] = useState<string | null>(null);
   const [level, setLevel] = useState(0);
   const [holding, setHolding] = useState(false);
+  const [shortcut, setShortcut] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
-  /** The permission that kept this dictation from starting: the box then stays until it is closed. */
+  /** The permission that kept this dictation from starting: the capsule then stays until it is closed. */
   const [refused, setRefused] = useState<PermissionKind | null>(null);
   const concealed = useConcealed();
-  const textRef = useRef<HTMLDivElement | null>(null);
+  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -103,15 +127,18 @@ export default function DictationApp() {
     const subscriptions = [
       listen<boolean>("overlay:visibility", (e) => {
         setVisible(e.payload);
+        // Each showing starts afresh: a reason left from the last press never stands over this one (its own comes after).
         if (e.payload) {
           setEnded(false);
           setRefused(null);
+          setMessage(null);
         }
       }),
       listenTo("dictation:level", (l) => setLevel(typeof l === "number" ? l : 0)),
       listenTo("dictation:state", (s) => {
         if (!s) return;
         setHolding(s.mode === "push_to_talk");
+        setShortcut(s.shortcut ?? null);
         if (s.sounds) playTone(s.active ? "start" : "stop");
         setEnded(!s.active);
         setRefused(!s.active && s.permission ? s.permission : null);
@@ -125,39 +152,98 @@ export default function DictationApp() {
     };
   }, []);
 
-  // A finished dictation hides the box before it ends; one that could not start leaves it shown with the reason, for a
-  // few seconds, or until it is closed when a permission kept it from starting.
+  // A finished dictation hides the capsule before it ends; one that could not start leaves it shown with the reason,
+  // for a few seconds (then the core lets the window go too, so nothing stays on the screen), or until it is closed
+  // when a permission kept it from starting.
   useEffect(() => {
     if (!visible || !ended || refused) return;
-    const timer = window.setTimeout(() => setVisible(false), ENDED_MESSAGE_MS);
+    const timer = window.setTimeout(() => {
+      setVisible(false);
+      cancel();
+    }, ENDED_MESSAGE_MS);
     return () => window.clearTimeout(timer);
   }, [visible, ended, refused]);
 
-  // Long dictation wraps inside the small box and scrolls; the newest words stay in view (A6.DU8).
+  // A press on the capsule's body that moves 4 px asks the core for the system's drag (as the pill's does); the core
+  // keeps where it is let go. The window's position is never set from here.
+  const pressBody = (e: MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    e.preventDefault();
+    press.current = { x: e.screenX, y: e.screenY, dragging: false };
+  };
   useEffect(() => {
-    const el = textRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [finals, partial]);
+    const move = (e: globalThis.MouseEvent) => {
+      const held = press.current;
+      if (!held || held.dragging) return;
+      if (!(e.buttons & 1)) {
+        press.current = null;
+        return;
+      }
+      if (Math.hypot(e.screenX - held.x, e.screenY - held.y) < DRAG_THRESHOLD_PX) return;
+      held.dragging = true;
+      void api.dictationDrag().catch(() => undefined);
+    };
+    const release = () => {
+      press.current = null;
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", release);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", release);
+    };
+  }, []);
+
+  const shown = visible && !concealed;
+  const said = lastWords([...finals, partial].filter(Boolean).join(" "));
+  const platform = document.documentElement.dataset.platform ?? "windows";
+  // The keys as one compact chip ("Ctrl+Shift+D", "⇧⌘D"): the capsule's line has little room.
+  const keysText = shortcut ? prettyShortcut(shortcut, platform).replace(/ \+ /g, "+") : "";
+  const keys = keysText && !holding ? <kbd className="dictation-keys" dir="ltr">{keysText}</kbd> : null;
+  // Once words show, how to finish stays in the capsule's tooltip.
+  const plainHint = holding ? t("Listening · let go to type") : keysText ? t("Listening · :keys to type", { keys: keysText }) : t("Listening");
+  const hint = holding ? t("Listening · let go to type") : keys ? withParts(t("Listening · :keys to type"), { keys }) : t("Listening");
+  const meter = meterLevel(level);
+  const state = refused ? " refused" : ended ? " ended" : "";
+  // The window lets clicks through except on the capsule (held to drag it) and its buttons; nothing while hidden.
+  useHitRegions([shown, state, Boolean(said), message]);
 
   return (
-    <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}`} style={{ alignItems: "flex-start" }}>
-      <div className="overlay-card dictation-card">
-        <div className="overlay-head">
-          {/* No privacy badge (FIX-01, decision 8): the box is shown in screen shares, so a lock here would say the opposite. */}
-          {!ended && <span className="listening"><span /><span /><span /></span>}
-          <span>{ended ? t("Dictation did not start") : holding ? t("Dictating — let go of the shortcut to insert") : t("Dictating — press the shortcut again to insert")}</span>
-          {visible && refused && <RefusedActions permission={refused} onClose={() => { setVisible(false); void api.dictationCancel().catch(() => undefined); }} />}
-          {visible && !ended && <CancelAction />}
-        </div>
-        {!ended && (
-          <div className="flow-bar" role="meter" aria-label={t("Microphone level")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meterLevel(level) * 100)}>
-            <span style={fillWidth(meterLevel(level))} />
-          </div>
+    <div className={`overlay-root dictation-root ${shown ? "" : "overlay-hidden"}`}>
+      <div className={`dictation-capsule${state}`} data-hit={shown ? "" : undefined} onMouseDown={pressBody} title={ended ? undefined : plainHint}>
+        {ended ? (
+          <>
+            <span className="dictation-alert" aria-hidden="true" />
+            {/* A status, so a screen reader says why dictation did not start. The core's lines in the capsule's
+                language (i18n/runtimeKeys.test.ts lists them), each in its own direction. */}
+            {refused ? (
+              <span className="dictation-line" role="status" title={message ? t(message) : undefined}>
+                <span>{t("Microphone is off")}</span>
+                {message && <span className="sr-only" dir="auto">{t(message)}</span>}
+              </span>
+            ) : (
+              <span className="dictation-line" role="status" dir="auto" title={t(message ?? "Dictation did not start")}>{t(message ?? "Dictation did not start")}</span>
+            )}
+            {visible && refused && <RefusedActions permission={refused} onClose={() => { setVisible(false); cancel(); }} />}
+          </>
+        ) : (
+          <>
+            <span className="dictation-meter" role="meter" aria-label={t("Microphone level")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meter * 100)}>
+              {BAR_WEIGHTS.map((weight, i) => <span key={i} style={{ transform: barScale(meter, weight) }} />)}
+            </span>
+            <span className="dictation-line">
+              {message ? (
+                <span className="dictation-status" role="status" dir="auto">{t(message)}</span>
+              ) : said ? (
+                // The newest words stay in view: the line is drawn from its end, so only the oldest are cut.
+                <span key={finals.length} className="dictation-words" dir="auto"><span>{said}</span></span>
+              ) : (
+                <span className="dictation-hint">{hint}</span>
+              )}
+            </span>
+            {visible && <CancelAction />}
+          </>
         )}
-        {/* A status, so a screen reader says why dictation did not start (or what it says now). The core's lines in the
-            box's language (i18n/runtimeKeys.test.ts lists them), each in its own direction. */}
-        {message && <div className="caption-line small caption-message" role="status" dir="auto">{t(message)}</div>}
-        <div ref={textRef} className="caption-line dictation-text" dir="auto">{finals.join(" ")} <span className="partial" style={{ opacity: 0.7 }}>{partial}</span></div>
       </div>
     </div>
   );

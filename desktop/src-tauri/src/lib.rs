@@ -975,6 +975,7 @@ pub fn run() {
             commands::set_pill_hidden,
             commands::pill_check,
             commands::pill_drag,
+            commands::dictation_drag,
             commands::pill_hide_from_shares,
             commands::pill_moved,
             commands::recording_state,

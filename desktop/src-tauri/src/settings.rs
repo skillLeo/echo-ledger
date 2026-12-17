@@ -370,6 +370,11 @@ pub struct Settings {
     pub assist_card_offset: Option<PillPosition>,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
+    /// Where the dictation capsule was dragged to (its window's top-left corner, like the pill's); none: top-centre on
+    /// the corner's side. Used while no pill is on the screen; with the pill, [`Self::dictation_offset`].
+    pub dictation_position: Option<PillPosition>,
+    /// Where the person left the dictation capsule relative to the pill's window (logical px); none: in the pill's stack.
+    pub dictation_offset: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
@@ -469,6 +474,8 @@ impl Default for Settings {
             assist_card_position: None,
             assist_card_offset: None,
             caption_offset: None,
+            dictation_position: None,
+            dictation_offset: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
             input_device: None,

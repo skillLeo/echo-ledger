@@ -562,7 +562,6 @@ button.segment.active { background: var(--accent-soft); }
 .grid-2 > .card { display: flex; flex-direction: column; }
 .grid-2 > .card + .card { margin-top: 0; }
 .card-actions { margin-top: auto; padding-top: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.dictation-text { overflow-wrap: anywhere; max-height: calc(2 * 15px * 1.38 + 4px); overflow-y: auto; }
 
 /* ---------- decisions, uploads, explainer, call sites, budget ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -738,8 +737,29 @@ button.segment.active { background: var(--accent-soft); }
 .overlay-body .caption-line { margin: 0; padding: 2px 0; }
 .overlay-jump { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); border: 0; background: var(--accent-strong); color: var(--on-accent); font-size: 11px; font-weight: 600; height: 26px; padding: 0 var(--space-3); border-radius: var(--radius-full); cursor: pointer; box-shadow: var(--shadow-2); white-space: nowrap; }
 .overlay-jump:hover { background: var(--accent-pressed); }
-/* The dictation box shares the overlay look but keeps its top-anchored block layout. */
-html[data-window="dictation"] .overlay-root { justify-content: flex-start; }
+/* The dictation capsule: the recording pill's sibling (its glass, height and radius), centred in a window that is only
+   its size and its shadow's. A level meter, one line and the ×; held anywhere else to drag it. */
+html[data-window="dictation"] .overlay-root { justify-content: center; align-items: center; }
+.dictation-capsule { display: flex; align-items: center; gap: var(--space-2); width: auto; min-width: 260px; max-width: 100%; height: 40px; padding-block: 0; padding-inline: var(--space-3) var(--space-1); border-radius: var(--radius-full); background: rgba(var(--glass-rgb), 0.96); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.18); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); color: var(--glass-text); font-size: var(--text-xs); cursor: grab; user-select: none; -webkit-user-select: none; animation: capsule-in var(--motion-slow) var(--ease-out); }
+.dictation-capsule:active { cursor: grabbing; }
+.dictation-meter { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+.dictation-meter > span { width: 3px; height: 16px; border-radius: 2px; background: var(--accent-text); transform-origin: center; transition: transform 0.1s linear; }
+.dictation-line { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--glass-text); }
+.dictation-hint { display: flex; align-items: center; gap: 4px; }
+.dictation-hint, .dictation-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The last words heard, drawn from the line's end (the left in Urdu): a long phrase loses its oldest words, never the newest. */
+.dictation-words { display: flex; justify-content: flex-end; min-width: 0; overflow: hidden; white-space: nowrap; }
+.dictation-words > span { flex: none; }
+.dictation-hint { color: var(--glass-muted); }
+.dictation-status { color: var(--glass-muted); }
+.dictation-words { flex: 1 1 auto; animation: words-in var(--motion-slow) var(--ease-out); }
+.dictation-keys { flex: none; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--glass-border); background: var(--glass-hover); color: var(--glass-text); }
+.dictation-alert { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.dictation-capsule .dictation-actions { flex: none; margin: 0; }
+.dictation-capsule .overlay-tools { opacity: 0.7; }
+.dictation-capsule:hover .overlay-tools { opacity: 1; }
+@keyframes capsule-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes words-in { from { opacity: 0; } to { opacity: 1; } }
 .icon-btn { background: transparent; border: 0; width: 26px; height: 26px; border-radius: var(--radius-full); display: grid; place-items: center; cursor: pointer; color: var(--glass-muted); transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
 .icon-btn:hover { color: var(--glass-text); background: var(--glass-hover); }
 .grip { cursor: grab; }
@@ -761,10 +781,9 @@ html[data-window="dictation"] .overlay-root { justify-content: flex-start; }
 .caption-message.caption-calm { color: var(--glass-muted); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .caption-retry { border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
 .caption-retry:hover { text-decoration: underline; }
-.dictation-card { display: block; min-height: 64px; }
 /* A permission kept dictation from starting: the settings button (the pill's text button on the same glass) and the
-   close, at the end of the box's head and at full strength. */
-.dictation-actions { opacity: 1; align-items: center; margin-left: 0; margin-inline-start: auto; } /* the × at the end of the head, the left in Urdu */
+   close, at the end of the capsule and at full strength (the left in Urdu). */
+.dictation-actions { opacity: 1; align-items: center; margin-left: 0; margin-inline-start: auto; }
 .overlay-action { height: 24px; padding: 0 var(--space-3); border-radius: 12px; border: 1px solid var(--glass-border); background: var(--glass-hover); color: var(--glass-text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out); }
 .overlay-action:hover { background: var(--glass-press); }
 .listening { display: inline-flex; gap: 3px; align-items: flex-end; height: 12px; }

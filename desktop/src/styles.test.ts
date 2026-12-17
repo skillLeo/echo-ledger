@@ -147,10 +147,12 @@ describe("long text never breaks the layout (A6.DU8)", () => {
     expect(prop(".pill", "flex")).toMatch(/^(none|0 0 auto)$/);
   });
 
-  it("wraps unbroken URLs in titles, previews, transcripts, notices and the dictation box", () => {
-    for (const selector of [".item-preview", ".detail-title", ".seg-text", ".notice", ".toast", ".dictation-text"]) {
+  it("wraps unbroken URLs in titles, previews, transcripts and notices; the dictation capsule keeps one line", () => {
+    for (const selector of [".item-preview", ".detail-title", ".seg-text", ".notice", ".toast"]) {
       expect(prop(selector, "overflow-wrap"), selector).toBe("anywhere");
     }
+    expect(prop(".dictation-words", "justify-content")).toBe("flex-end");
+    expect(prop(".dictation-words", "white-space")).toBe("nowrap");
     // Speaker blocks: avatar, name and time on the first line; the words take the rest and may shrink to nothing.
     expect(prop(".segment", "grid-template-columns")).toBe("36px max-content minmax(0, 1fr)");
     expect(prop(".seg-text", "grid-area")).toMatch(/^text/);

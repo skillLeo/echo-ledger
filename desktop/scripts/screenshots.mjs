@@ -306,10 +306,13 @@ const SCREENS = [
   ["controls-permission", "controls-permission", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
   ["controls-nothing", "controls-nothing", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
   ["controls-device", "controls-device", async (page) => page.waitForSelector("[data-testid=device-notice]")],
-  ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Dictation did not start").waitFor()],
+  ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Microphone is off", { exact: true }).waitFor()],
   // PILL-06: a running dictation's box with the × that cancels it (Esc over the box does the same), in English and Urdu.
   ["controls-dictation-running", "controls-dictation-running", async (page) => page.getByRole("button", { name: "Cancel dictation" }).waitFor()],
   ["controls-dictation-running-urdu", "controls-dictation-running&lang=ur", async (page) => page.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" }).waitFor()],
+  // The capsule just started: its line names the shortcut that types.
+  ["controls-dictation-listening", "controls-dictation-listening", async (page) => page.locator(".dictation-hint kbd").waitFor()],
+  ["controls-dictation-listening-urdu", "controls-dictation-listening&lang=ur", async (page) => page.locator(".dictation-hint kbd").waitFor()],
   ["record-permission-mac", "record-permission-mac", async (page) => page.waitForSelector("[data-testid=permission-banner]")],
   ["record-windows10", "record-windows10", async (page) => page.waitForSelector("[data-testid=whole-system-note]")],
   ["library-lost-mac", "library-lost-mac", async (page) => {

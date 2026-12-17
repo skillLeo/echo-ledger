@@ -4142,6 +4142,12 @@ pub async fn pill_drag(app: AppHandle, window: WebviewWindow) {
     crate::overlay::drag::start(&app, &window);
 }
 
+/// A press on the dictation capsule's body moved 4 px: the same drag as the pill's, then the place kept (`overlay::drag`).
+#[tauri::command]
+pub async fn dictation_drag(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::drag::start(&app, &window);
+}
+
 #[tauri::command]
 pub fn pill_moved(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
     let Some(position) = crate::overlay::pill_position(&window) else { return Ok(()) };

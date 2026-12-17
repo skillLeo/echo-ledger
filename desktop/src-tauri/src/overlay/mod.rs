@@ -38,7 +38,9 @@ pub const RESCUED: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, crate:
 /// The Live Assist card (the privacy service's name for it).
 pub const ASSIST: &str = crate::privacy::ASSIST;
 
-const DICTATION_SIZE: (f64, f64) = (420.0, 110.0);
+/// The dictation capsule's window: the capsule (about 260 x 40, wider only for a refused start's settings button) and
+/// the room for its shadow. Its page draws nothing else, and the rest of the window lets clicks through.
+pub const DICTATION_SIZE: (f64, f64) = (320.0, 52.0);
 /// The pill window: the pill, and under it the bookmark tray or (the classic look) a one-row warning or the start
 /// banner's one line. It never takes more of the screen than that; only while its menu shows does it grow to
 /// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
@@ -392,6 +394,7 @@ pub struct OverlaySetup {
     pub caption_width: CaptionWidth,
     pub pill_position: Option<PillPosition>,
     pub assist_card_position: Option<PillPosition>,
+    pub dictation_position: Option<PillPosition>,
 }
 
 impl OverlaySetup {
@@ -405,6 +408,7 @@ impl OverlaySetup {
             caption_width: settings.caption_style.width,
             pill_position: settings.pill_position,
             assist_card_position: settings.assist_card_position,
+            dictation_position: settings.dictation_position,
         }
     }
 }
@@ -475,7 +479,7 @@ pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
 /// The page of the floating window `label` has drawn (`lifecycle::ready`): it shows (a Mac; [`create_overlay`] shows it
 /// after [`SHOW_FALLBACK`] at the latest).
 pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
-    if !comes_on_when_ready(label) {
+    if !seen_now(label, lifecycle::on_screen(app, label)) {
         return;
     }
     #[cfg(target_os = "macos")]
@@ -492,6 +496,13 @@ pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
 /// about 4 s, at its old size in the middle of the screen, before its card was placed or drawn).
 pub fn comes_on_when_ready(label: &str) -> bool {
     label != REVIEW
+}
+
+/// Whether the floating window `label`, its page drawn, is seen now (pure). `asked` is whether something asks for it on
+/// the screen ([`lifecycle::on_screen`]). The dictation capsule is kept built while a dictation shortcut is bound
+/// (`lifecycle::WARM`) but seen only while a dictation asks for it: never at launch, never once it ended.
+pub fn seen_now(label: &str, asked: bool) -> bool {
+    comes_on_when_ready(label) && (label != DICTATION || asked)
 }
 
 /// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
@@ -534,14 +545,20 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
             let built = window.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(SHOW_FALLBACK).await;
-                macos::show_drawn(&built, true);
+                if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {
+                    macos::show_drawn(&built, true);
+                }
             });
         }
     }
     let _ = window.set_ignore_cursor_events(true);
     match label {
         OVERLAY => redock(&window, setup.corner),
-        DICTATION => redock(&window, top_center_corner(setup.corner)),
+        // Where the person left it, kept on its display; else top-centre on the corner's side.
+        DICTATION => match setup.dictation_position {
+            Some(saved) => place_pill(&window, Some(saved)),
+            None => redock(&window, top_center_corner(setup.corner)),
+        },
         PILL => place_pill(&window, setup.pill_position),
         // Top-centre, under the webcam, until the person drags it elsewhere (L4).
         ASSIST => place_pill(&window, setup.assist_card_position),
@@ -885,6 +902,7 @@ fn offset_setting(settings: &Settings, label: &str) -> Option<PillPosition> {
     match label {
         OVERLAY => settings.caption_offset,
         ASSIST => settings.assist_card_offset,
+        DICTATION => settings.dictation_offset,
         _ => None,
     }
 }
@@ -940,6 +958,7 @@ pub fn remember_beside_pill<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool
     let saved = state.update_settings(|s| match label {
         OVERLAY => s.caption_offset = offset,
         ASSIST => s.assist_card_offset = offset,
+        DICTATION => s.dictation_offset = offset,
         _ => {}
     });
     if let Ok(settings) = saved {
@@ -1146,11 +1165,22 @@ pub fn escape_news(was_held: bool, held: bool, open: bool) -> bool {
 pub fn set_overlay_visible(app: &AppHandle, label: &'static str, visible: bool) {
     if visible {
         lifecycle::show(app, label, label);
+        // The capsule kept built while idle is see-through: a dictation brings it on once its page has drawn (`drawn`).
+        if label == DICTATION && lifecycle::phases(app, &[label]).first().is_some_and(|(_, phase)| *phase == lifecycle::Phase::Ready) {
+            drawn(app, label);
+        }
     }
     lifecycle::emit(app, label, "overlay:visibility", visible);
     if !visible {
         make_click_through(app, label);
         lifecycle::hide(app, label, label);
+        // Kept built for the next press, but never left on the screen (it stood there for hours after a launch).
+        #[cfg(target_os = "macos")]
+        if label == DICTATION
+            && let Some(window) = app.get_webview_window(label)
+        {
+            macos::see_through(&window);
+        }
     }
 }
 
@@ -1387,6 +1417,42 @@ mod tests {
     }
 
     #[test]
+    fn the_dictation_capsule_is_seen_only_while_a_dictation_asks_for_it() {
+        // After a fresh launch the dictation window (kept built while a shortcut is bound) stood on the screen for hours
+        // with dictation off: its page drawing brought it on.
+        assert!(!seen_now(DICTATION, false), "kept built while idle: see-through, never on the screen at launch");
+        assert!(seen_now(DICTATION, true), "a dictation asks for it");
+        for label in [OVERLAY, PILL, ASSIST] {
+            assert!(seen_now(label, false) && seen_now(label, true), "{label}: as before, once its page drew");
+        }
+        assert!(!seen_now(REVIEW, true), "the after-call window keeps its own way");
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        // The 10 s fallback asks the same.
+        assert!(body("pub fn create_overlay<").contains("if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {"));
+        // A dictation brings the built capsule on; its end makes it see-through again, still built for the next press.
+        let set = body("pub fn set_overlay_visible(");
+        assert!(set.contains("if label == DICTATION && lifecycle::phases(app, &[label]).first().is_some_and(|(_, phase)| *phase == lifecycle::Phase::Ready) {\n            drawn(app, label);"), "{set}");
+        assert!(set.contains("macos::see_through(&window);"), "{set}");
+        assert!(DICTATION_SIZE.0 <= 320.0 && DICTATION_SIZE.1 <= 56.0, "a capsule, not the old 420 x 110 box");
+    }
+
+    #[test]
+    fn a_dragged_dictation_capsule_keeps_its_place() {
+        let s = Settings { dictation_offset: Some(PillPosition { x: 0, y: 56 }), ..Settings::default() };
+        assert_eq!(offset_setting(&s, DICTATION), s.dictation_offset, "beside the pill: where the person left it");
+        let setup = OverlaySetup::from_settings(&Settings { dictation_position: Some(PillPosition { x: 600, y: 32 }), ..Settings::default() });
+        assert_eq!(setup.dictation_position, Some(PillPosition { x: 600, y: 32 }));
+        let code = include_str!("mod.rs");
+        let create = &code[code.find("pub fn create_overlay<").unwrap()..];
+        assert!(create.contains("DICTATION => match setup.dictation_position {\n            Some(saved) => place_pill(&window, Some(saved)),"), "kept on its display, like the pill");
+        assert!(code.contains("DICTATION => s.dictation_offset = offset,"));
+    }
+
+    #[test]
     fn the_after_call_window_comes_on_only_with_a_card_drawn_in_it() {
         // After "…" › Stop and delete the window stood on the screen for about 4 s at its old size, in the middle of the
         // screen, with nothing drawn in it: it came on when its page listened, before the card was placed or drawn.
@@ -1404,7 +1470,7 @@ mod tests {
             &from[..from.find("\n}\n").unwrap()]
         };
         // Neither the page listening nor the 10 s fallback brings it on.
-        assert!(body("pub fn drawn<").contains("if !comes_on_when_ready(label) {\n        return;\n    }"), "{}", body("pub fn drawn<"));
+        assert!(body("pub fn drawn<").contains("if !seen_now(label, lifecycle::on_screen(app, label)) {\n        return;\n    }"), "{}", body("pub fn drawn<"));
         assert!(body("pub fn create_overlay<").contains("if comes_on_when_ready(label) {\n            let built = window.clone();"), "{}", body("pub fn create_overlay<"));
         // What its page draws does, each time it reports it: on with a card, see-through without one.
         let drew = body("pub fn regions_drawn<");
@@ -1446,7 +1512,7 @@ mod tests {
         assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
         let create = &code[code.find("pub fn create_overlay<").unwrap()..];
         let create = &create[..create.find("\n}\n").unwrap()];
-        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n                macos::show_drawn(&built, true);"), "{create}");
+        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n                if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {\n                    macos::show_drawn(&built, true);"), "{create}");
         assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
         // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
         let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];

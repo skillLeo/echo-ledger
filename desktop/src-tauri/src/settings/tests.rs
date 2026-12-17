@@ -56,6 +56,8 @@ fn customised() -> Settings {
         assist_card_position: Some(PillPosition { x: 880, y: 40 }),
         assist_card_offset: Some(PillPosition { x: -104, y: 92 }),
         caption_offset: Some(PillPosition { x: 40, y: -160 }),
+        dictation_position: Some(PillPosition { x: 600, y: 32 }),
+        dictation_offset: Some(PillPosition { x: 0, y: 56 }),
         ask_unknown_apps: true,
         site_rules: vec![crate::detect::sites::SiteRule {
             id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f".into(),
@@ -217,7 +219,9 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "deviceName",
             "dictationCleanup",
             "dictationMode",
+            "dictationOffset",
             "dictationOutput",
+            "dictationPosition",
             "dictationReplacements",
             "dictationSnippets",
             "dictationSounds",
@@ -259,7 +263,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 67, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), and which recordings keep screens (SCR-01)");
+    assert_eq!(keys.len(), 69, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), and where the dictation capsule was left (on the screen and beside the pill)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
