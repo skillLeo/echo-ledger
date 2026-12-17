@@ -150,7 +150,9 @@ it('shows the classic pages\' last English in Urdu in the new frame, with Urdu m
     expect(leftoverWords($settings))->toContain('ترتیبات')->toContain('اپ گریڈ کریں')->toContain('اس مہینے')->toContain('ٹرانسکرپشن')
         ->toContain('1 دسمبر کو دوبارہ شروع ہوگا')->toContain('اسٹوریج')->toContain('ڈیوائسز')->toContain('پلان اور بلنگ')->toMatch('/\d+ منٹ/u')
         ->not->toMatch('/[٠-٩۰-۹]/u');
-    expect(substr_count($settings, '<span class="el-set-value" style="max-width:60%"><bdi>'))->toBe(3);
+    // Minutes, Live Assist (PR-C02: this person has Live Assist), storage and devices.
+    expect(substr_count($settings, '<span class="el-set-value" style="max-width:60%"><bdi>'))->toBe(4)
+        ->and(leftoverWords($settings))->toContain('لائیو اسسٹ')->toContain('مشق:');
     $create = leftoverWords(leftoverPage($this, true, 'ur', 'project-create'));
     expect($create)->toContain('پروجیکٹ بنائیں')->toContain('بنائیں اور ایک اور بنائیں')->toContain('منسوخ کریں')->toContain('اردو (انگریزی الفاظ کے ساتھ)')
         ->not->toContain('Create')->not->toContain('Cancel');
