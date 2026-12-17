@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.AiFeedback
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -51,7 +52,9 @@ fun EchoAnswerFeedback(
     modifier: Modifier = Modifier,
     onReporting: (Boolean) -> Unit = {},
     /** Pictures and tests: open with the report showing. */
-    startReporting: Boolean = false
+    startReporting: Boolean = false,
+    /** How far the open report sits in from the thumbs' edge, so it lines up with the text above. */
+    reportInset: Dp = EchoTokens.Space.s12
 ) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
@@ -115,6 +118,7 @@ fun EchoAnswerFeedback(
         }
         if (reporting && !reported) {
             ReportPanel(
+                inset = reportInset,
                 reason = reason,
                 onReason = { reason = it },
                 note = note,
@@ -167,6 +171,7 @@ private fun Thumb(which: AiFeedback.Rating, chosen: AiFeedback.Rating?, onRate: 
 
 @Composable
 private fun ReportPanel(
+    inset: Dp,
     reason: AiFeedback.Reason?,
     onReason: (AiFeedback.Reason) -> Unit,
     note: String,
@@ -180,6 +185,7 @@ private fun ReportPanel(
     Column(
         Modifier
             .padding(top = EchoTokens.Space.s4)
+            .padding(horizontal = inset)
             .fillMaxWidth()
             .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.cardRadius))
             .padding(EchoTokens.Space.s12)

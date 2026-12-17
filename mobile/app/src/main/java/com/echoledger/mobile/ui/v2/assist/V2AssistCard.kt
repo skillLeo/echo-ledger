@@ -444,6 +444,7 @@ private fun AssistExpanded(
                     rated.id,
                     onSend = { onFeedback(assistReport(state, rated, it)) },
                     modifier = Modifier.padding(horizontal = EchoTokens.Space.s8),
+                    reportInset = EchoTokens.Space.s8,
                     onReporting = { open ->
                         reportingOn = if (open) rated else null
                         onReporting(open)
