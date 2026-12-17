@@ -23,8 +23,9 @@ use Throwable;
  *   encrypted to go there, kept ECHOLEDGER_BACKUP_DAYS (30), and a copy of every stored file of the recordings disk
  *   (recordings, screens, project files, payment receipts), which are encrypted already: only the folders known to
  *   hold sealed files, never upload parts (plaintext until the file is whole), exports or temp files. Each run
- *   copies only what is new or changed; what was erased here moves in the copy to removed/<date>/ and goes after the backup days, so an erased recording leaves
- *   the backup within 30 days, and one erased by mistake can still be brought back until then.
+ *   copies only what is new or changed; what was erased here moves in the copy to removed/<date>/ and goes after
+ *   the backup days, so an erased recording leaves the backup within 30 days, and one erased by mistake can still be
+ *   brought back until then.
  *
  * No target set: only the local database copy. A run that fails says why, is logged, and alerts (ErrorAlerts).
  */
