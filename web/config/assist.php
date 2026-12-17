@@ -80,7 +80,7 @@ return [
     // The card's thinking levels (Less, Medium, More; services/assist-relay/config/relay.toml [thinking]): each model's
     // `thinking` above is what changes at Medium and More, on top of its `options`. The expected wait for the first
     // words before the relay has measured it; HTTP mode always tells these.
-    'thinking' => ['first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000]],
+    'thinking' => ['first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000], 'min_samples' => 5, 'window' => 50],
 
     // HTTP mode (since 1.9.0-q, docs/API_ASSIST.md): the relay's role inside Laravel, one POST per app message.
     // `reserve_suggestions`: a mode needs room for this many suggestions (one in Fast); `upgrade_share`: the share of

@@ -238,19 +238,31 @@ impl fmt::Debug for Brief {
     }
 }
 
+/// Each field is read on its own: a value this relay does not know (an app newer than it) is left out, as if not sent,
+/// so the rest of the `context_update` (the brief, the documents, the other settings) still applies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 pub struct SettingsUpdate {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub mode: Option<Mode>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub hint_level: Option<HintLevel>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub language_help: Option<LanguageHelp>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub assist: Option<AssistState>,
     /// From the next suggestion on; the relay answers with `thinking`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub thinking: Option<Thinking>,
+}
+
+/// A setting's value, or none when it is missing, null or one this relay does not know.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]

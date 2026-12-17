@@ -83,10 +83,10 @@ export function thinkingWords(level: Thinking, lang?: Lang): string {
   }
 }
 
-/** The expected time to the first words, as the card shows it: "~0.8 s" (tenths) under 10 s, whole seconds from there. */
+/** The expected time to the first words, as the card shows it: "~0.8 s" (tenths) under 10 s, "~10+ s" from there. */
 export function waitWords(ms: number, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  const seconds = String(ms < 10_000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000));
+  const seconds = ms < 10_000 ? String(Math.round(ms / 100) / 10) : "10+";
   return t("~:seconds s", { seconds });
 }
 

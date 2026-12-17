@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\AssistSuggestion;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistTransport;
+use App\Services\Assist\Http\FirstWordsBook;
 use App\Services\Assist\PromptPack;
 use App\Services\SettingsRepository;
 use Tests\Feature\Security\Support\ApiClient;
@@ -96,4 +97,35 @@ it('asks the model at the thinking level the card chose, from the next request o
         'first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000, 'measured' => false]]);
     expect($models->requests[0]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled'])
         ->and($models->requests[1]->options)->toBe(['effort' => 'high', 'thinking' => 'disabled']);
+});
+
+it('tells each level\'s live median of the first words once 5 answers were timed, the estimate before', function () {
+    $book = app(FirstWordsBook::class);
+    foreach ([900, 300, 500, 400] as $ms) {
+        $book->record('claude-haiku-5-5', 'medium', $ms);
+    }
+    expect($book->median('claude-haiku-5-5', 'medium'))->toBeNull('4 answers: not yet');
+    $book->record('claude-haiku-5-5', 'medium', 350);
+    expect($book->median('claude-haiku-5-5', 'medium'))->toBe(400)
+        ->and($book->median('claude-sonnet-5-5', 'medium'))->toBeNull('per model');
+    for ($i = 0; $i < 60; $i++) {
+        $book->record('claude-haiku-5-5', 'medium', 1000);
+    }
+    expect($book->median('claude-haiku-5-5', 'medium'))->toBe(1000, 'the latest 50 only');
+
+    // Answers on the card are timed: request to first words, at the level in use.
+    $models = fakeAssistModels();
+    for ($i = 0; $i < 5; $i++) {
+        $models->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
+    }
+    [$api, $id] = httpSession($this);
+    for ($i = 1; $i <= 5; $i++) {
+        assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => "o-{$i}", 'text' => "Question number {$i}, what is your notice period?"]);
+    }
+    $told = collect(assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'less']]))->firstWhere('event', 'thinking')['data'];
+
+    expect($told['first_words_ms']['less'])->toBeLessThan(800, 'the live median, not the estimate')
+        ->and($told['first_words_ms']['medium'])->toBe(1000)
+        ->and($told['first_words_ms']['more'])->toBe(3000, 'not timed yet: the estimate')
+        ->and($told['first_words_ms']['measured'])->toBeFalse();
 });

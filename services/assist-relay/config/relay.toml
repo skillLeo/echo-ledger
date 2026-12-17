@@ -81,6 +81,9 @@ max_output_tokens = 400
 first_words_ms = { less = 800, medium = 1500, more = 3000 }
 min_samples = 5
 window = 50
+# Thinking first means a later first word and more output (a reasoning model's thinking is output): at Medium and More
+# each model's first-token timeout and the mode's output tokens grow by this much, and so does the budget held back.
+room = { medium = { first_token_ms = 4000, output_tokens = 1024 }, more = { first_token_ms = 12000, output_tokens = 4096 } }
 
 # Mode -> model. Each plan's modes come from the assist token; Max is Ultra only.
 [modes.fast]

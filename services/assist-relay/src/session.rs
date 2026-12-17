@@ -63,6 +63,9 @@ const CACHE_TTL: Duration = Duration::from_secs(300);
 const STALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Suggestions kept for regenerate, shorter, formal and translate.
 const HISTORY: usize = 20;
+/// The card's rewrites (Regenerate, Shorter, Detailed…) one at a time and at least this far apart: pressed again sooner,
+/// or while one is still being written, the press is answered `rate_limited` with `retry`.
+const REWRITE_GAP: Duration = Duration::from_millis(1500);
 /// The question and task lines, for estimates before the request is built.
 const QUESTION_TOKENS: u32 = 80;
 
@@ -417,6 +420,8 @@ pub(crate) struct Engine {
     effective: EffectiveMode,
     /// The card's thinking level, from the next request on.
     thinking: Thinking,
+    /// When the last rewrite was asked for (`REWRITE_GAP`).
+    last_rewrite_at: Option<Instant>,
     paused: bool,
     spent: u64,
     spec: Option<Speculation>,
@@ -501,6 +506,7 @@ impl Engine {
             requested: Mode::Balanced,
             effective: EffectiveMode::CaptionsOnly,
             thinking: Thinking::default(),
+            last_rewrite_at: None,
             paused: false,
             spent: ledger.spent,
             spec: None,
@@ -954,6 +960,12 @@ impl Engine {
         if let RewriteKind::Translate(LanguageHelp::Off) = kind {
             return;
         }
+        let writing = self.active.values().any(|a| matches!(a.origin, Origin::Rewrite { .. }));
+        if writing || self.last_rewrite_at.is_some_and(|last| at.saturating_duration_since(last) < REWRITE_GAP) {
+            self.error(ErrorMessage::new("rate_limited", "One change at a time: try again in a moment.").retry());
+            return;
+        }
+        self.last_rewrite_at = Some(at);
         let origin = Origin::Rewrite { kind, turn_id: target.turn_id, question: target.question, previous: target.text };
         self.start(origin, at, Some(target.id));
     }
@@ -1049,9 +1061,9 @@ impl Engine {
                     && self.is_hard(origin.question())
             });
             let fallback = plan.fallback.clone().filter(|model| self.model_allowed(model));
-            let base = self.worst_case(&plan.primary, fallback.as_deref(), &context, plan.max_output_tokens);
-            let with_upgrade =
-                base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, plan.max_output_tokens)));
+            let output = self.output_room(plan.max_output_tokens);
+            let base = self.worst_case(&plan.primary, fallback.as_deref(), &context, output);
+            let with_upgrade = base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, output)));
             let free = self.remaining();
             if with_upgrade <= free {
                 chosen = Some((candidate, plan.clone(), context, upgrade, fallback));
@@ -1112,7 +1124,7 @@ impl Engine {
     ) {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
-        let max_output_tokens = config.modes.get(mode).max_output_tokens;
+        let max_output_tokens = self.output_room(config.modes.get(mode).max_output_tokens);
         // Held back from the budget until the suggestion is charged (charge() releases it).
         let worst = self.worst_case(&model, fallback.as_deref(), &context, max_output_tokens);
         self.reserved.insert(id.clone(), worst);
@@ -1158,7 +1170,7 @@ impl Engine {
         let config = self.config();
         let spec = config.model(model);
         let provider = self.deps.providers.get(spec.map_or(ProviderKind::Anthropic, |s| s.provider));
-        let first_token_timeout = spec.map_or(Duration::from_secs(5), |s| s.first_token_timeout());
+        let first_token_timeout = self.first_token_timeout(model, self.thinking);
         let request = CompletionRequest {
             model: model.to_owned(),
             context: context.clone(),
@@ -1262,6 +1274,16 @@ impl Engine {
         let Some(active) = self.active.get(id) else {
             return;
         };
+        // A model that never wrote its first word in time counts in its level's median at the time it was given, so
+        // the card's wait doesn't look better than it is.
+        if matches!(error, ProviderError::Timeout) && active.visibility == Visibility::Shown && !active.fallback_used && active.first_sent_at.is_none() {
+            let ms = u64::try_from(self.first_token_timeout(&active.model, active.thinking).as_millis()).unwrap_or(u64::MAX);
+            let (model, level) = (active.model.clone(), active.thinking);
+            self.deps.latency.record(&model, level, ms, self.config().thinking.window);
+        }
+        let Some(active) = self.active.get(id) else {
+            return;
+        };
         if active.visibility == Visibility::Upgrade {
             self.finish_upgrade(id, Some(error));
             return;
@@ -1281,7 +1303,7 @@ impl Engine {
                 }
             };
             let attempt = active.attempt + 1;
-            let max_output_tokens = config.modes.get(active.mode).max_output_tokens;
+            let max_output_tokens = self.output_room(config.modes.get(active.mode).max_output_tokens);
             let task = self.spawn_attempt(id, attempt, &fallback, &active.context, max_output_tokens, &active.origin);
             let provider = config.model(&fallback).map_or(active.provider, |spec| spec.provider);
             if let Some(active) = self.active.get_mut(id) {
@@ -1386,6 +1408,18 @@ impl Engine {
                 self.finish_shown(id, Finish::Done);
             }
         }
+    }
+
+    /// A mode's output tokens with the thinking level's extra room.
+    fn output_room(&self, max_output_tokens: u32) -> u32 {
+        max_output_tokens.saturating_add(self.config().thinking.room(self.thinking).output_tokens)
+    }
+
+    /// How long `model` may take to its first token at the thinking level in use.
+    fn first_token_timeout(&self, model: &str, level: Thinking) -> Duration {
+        let config = self.config();
+        let base = config.model(model).map_or(Duration::from_secs(5), |s| s.first_token_timeout());
+        base + Duration::from_millis(config.thinking.room(level).first_token_ms)
     }
 
     /// The thinking level in use, and each level's expected wait for the first words with the mode's model.
@@ -1570,7 +1604,7 @@ impl Engine {
             model: active.model.clone(),
             provider: active.provider,
             mode: active.mode,
-            kind,
+            kind: self.config().usage_kind(kind),
             trigger: trigger.as_str(),
             outcome: outcome.as_str(),
             fallback: active.fallback_used,

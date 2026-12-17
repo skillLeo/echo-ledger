@@ -92,7 +92,11 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   `thinking`). The relay answers a `thinking` setting with `thinking` (below). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
 - Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
-  running keeps its settings. The app remembers the choice for the next call (the server's assist defaults).
+  running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
+  wins).
+- Each setting is read on its own: a value this relay doesn't know is left out as if not sent, and the rest of the
+  `context_update` applies. An app sends `natural`, `thinking`, `detailed` and `humanize` only to a relay whose `ready`
+  has `thinking` (before that, `natural` as `full`).
 - Limits: 20 documents of at most 400,000 characters each and about 60,000 tokens together (more gets
   `error documents_too_large` and the old documents stay); 200 facts of at most 1,000 characters; other fields
   20,000 characters.
@@ -134,7 +138,9 @@ in Urdu (`translate` with `urdu`).
 A new suggestion based on a finished one (the latest when `suggestion_id` is absent), with `replaces` set to it. It is
 a rewrite, never `SKIP`. `translate.language` is `urdu`, `roman_urdu` or `arabic`: the answer is one or two lines in
 that language starting with its prefix (`Urdu:`, `Roman Urdu:`, `Arabic:`), then a `Say:` line in English. With
-nothing finished to rewrite: `error nothing_to_rewrite`.
+nothing finished to rewrite: `error nothing_to_rewrite`. One rewrite at a time, at least 1.5 s after the last: pressed
+while one is still being written, or sooner, the answer is `error rate_limited` with `retry: true` and nothing is asked
+of a model.
 
 ### `cancel`
 
@@ -241,7 +247,8 @@ back while they could still be `SKIP`), and a draft's upgrade is dropped.
 The thinking level in use and each level's expected wait for the first words with the mode's model, for the card's
 "~0.8 s": the median of the relay's latest 50 answers of that model at that level (from the request to the first
 words on the card, every session counted), once there are 5; the settings' estimate before that (`measured: false`
-while any level is an estimate). Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another
+while any level is an estimate; a first word that never came counts at its timeout). Medium and More give each model
+more time to its first token and the mode more output tokens (relay.toml `[thinking] room`). Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another
 model); once when both change together.
 
 ### `mode_changed`

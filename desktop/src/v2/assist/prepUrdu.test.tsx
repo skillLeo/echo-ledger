@@ -358,11 +358,11 @@ describe("the Live Assist card in Urdu", () => {
     expect(languageLabel).toHaveAttribute("dir", "rtl");
     expect(languageLabel.closest("p")).toHaveAttribute("dir", "ltr");
 
-    fireEvent.click(within(card).getByRole("button", { name: "دوبارہ لکھنے کے مزید طریقے" }));
+    fireEvent.click(within(card).getByRole("button", { name: "مزید انداز" }));
     for (const name of ["ابھی مدد کریں", "دوبارہ لکھیں", "مختصر", "تفصیلی", "پیشہ ورانہ", "قدرتی انداز", "اردو میں سمجھائیں"]) fireEvent.click(within(card).getByRole("button", { name }));
     expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "detailed", "formal", "humanize", "translate"]);
     const thinking = within(card).getByRole("radiogroup", { name: "سوچ" });
-    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual([`کم ~${iso("0.8")} سیکنڈ`, `درمیانہ ~${iso("1.5")} سیکنڈ`, `مزید ~${iso("3")} سیکنڈ`]);
+    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual([`کم تقریباً ${iso("0.8")} سیکنڈ`, `درمیانہ تقریباً ${iso("1.5")} سیکنڈ`, `مزید تقریباً ${iso("3")} سیکنڈ`]);
     expect(within(screen.getByRole("list", { name: "کیپشنز" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "وہ Tell me about a time you handled a difficult client.", "میں Sure, it was with a textile exporter in Faisalabad.",
     ]);

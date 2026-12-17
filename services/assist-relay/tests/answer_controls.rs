@@ -9,7 +9,8 @@ use assist_relay::context::{CallContext, ContextBuilder, RewriteKind, SegmentKin
 use assist_relay::domain::{HintLevel, MeetingType, ProviderKind};
 use assist_relay::pack::Pack;
 use assist_relay::provider::Purpose;
-use assist_relay::provider::mock::mock_reply;
+use assist_relay::provider::mock::{MockBehavior, mock_reply};
+use assist_relay::internal::Report;
 use common::*;
 use serde_json::json;
 
@@ -75,6 +76,7 @@ async fn detailed_and_humanize_replace_the_card() {
         (json!({"type": "detailed", "suggestion_id": first_id}), "detailed", Purpose::Detailed),
         (json!({"type": "humanize"}), "humanize", Purpose::Humanize),
     ] {
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
         s.send(message).await;
         let seen = s.until("suggestion_end").await;
         let id = seen[0]["suggestion_id"].as_str().unwrap();
@@ -158,4 +160,113 @@ async fn a_new_mode_tells_its_models_waits() {
     let thinking = of_type(&seen, "thinking");
     assert_eq!(thinking.len(), 1, "one thinking message for the two changes: {seen:?}");
     assert_eq!((thinking[0]["level"].as_str(), thinking[0]["model"].as_str()), (Some("more"), Some("claude-sonnet-5-5")));
+}
+
+#[test]
+fn a_setting_this_relay_does_not_know_is_left_out_and_the_rest_of_the_update_applies() {
+    let message: assist_relay::protocol::ClientMessage = serde_json::from_value(json!({
+        "type": "context_update", "seq": 1,
+        "brief": {"meeting_type": "interview", "title": "Backend role"},
+        "settings": {"thinking": "max", "hint_level": "poetic", "mode": "fast"},
+    }))
+    .expect("the frame is taken");
+    let assist_relay::protocol::ClientMessage::ContextUpdate(update) = message else { panic!("a context_update") };
+    assert!(update.brief.is_some(), "the brief still applies");
+    let settings = update.settings.unwrap();
+    assert_eq!((settings.thinking, settings.hint_level), (None, None), "unknown values are left out");
+    assert_eq!(settings.mode, Some(assist_relay::domain::Mode::Fast), "the known ones are kept");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_update_with_an_unknown_setting_is_not_refused() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-lenient"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "brief": {"meeting_type": "boss", "title": "Weekly"}, "settings": {"thinking": "max", "hint_level": "poetic"}})).await;
+    let seen = s.drain(std::time::Duration::from_millis(200)).await;
+    assert!(of_type(&seen, "error").is_empty(), "{seen:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn rewrites_go_one_at_a_time_and_at_least_1_5_s_apart() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-rewrite-gap"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "regenerate"})).await;
+    s.send(json!({"type": "regenerate"})).await;
+    let refused = s.until("error").await;
+    let error = refused.last().unwrap();
+    assert_eq!((error["code"].as_str(), error["retry"].as_bool()), (Some("rate_limited"), Some(true)), "one in flight: {refused:?}");
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "shorter"})).await;
+    let soon = s.next().await;
+    assert_eq!(soon["code"], "rate_limited", "too soon after the last: {soon}");
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    s.send(json!({"type": "shorter"})).await;
+    let later = s.until("suggestion_end").await;
+    assert!(of_type(&later, "error").is_empty() && later[0]["kind"] == "shorter", "{later:?}");
+    let rewrites = h.mock(ProviderKind::Anthropic).requests().iter().filter(|(_, p)| matches!(p, Purpose::Regenerate | Purpose::Shorter)).count();
+    assert_eq!(rewrites, 2, "the refused presses never reached a model");
+}
+
+#[tokio::test(start_paused = true)]
+async fn more_thinking_gets_more_output_room_and_time_to_its_first_word() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-thinking-room"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
+    s.next().await;
+    // At More, a first word after 4 s is still in time (Haiku's own timeout is 2.5 s).
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Late(std::time::Duration::from_millis(4000)));
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    let seen = s.until("suggestion_end").await;
+    assert_eq!(seen[0]["model"], "claude-haiku-5-5", "no fallback: {seen:?}");
+    let mock = h.mock(ProviderKind::Anthropic);
+    let outputs: Vec<u32> =
+        mock.requests().iter().zip(mock.outputs()).filter(|((_, p), _)| *p != Purpose::Warm).map(|(_, o)| o).collect();
+    assert_eq!(outputs, [400, 400 + 4096], "Balanced's 400, and More's room on top");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_word_that_never_came_counts_at_its_timeout() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-timeouts-count"));
+    assert_eq!(s.next().await["type"], "ready");
+    for i in 0..5 {
+        h.mock(ProviderKind::Anthropic).push(MockBehavior::Stall);
+        s.send(final_turn(&format!("o-{i}"), "other", QUESTION)).await;
+        s.until("suggestion_end").await;
+        s.send(final_turn(&format!("m-{i}"), "me", "Sure.")).await;
+    }
+    let mut next = h.connect(claims("s-timeouts-count-2"));
+    let waits = next.next().await["thinking"]["first_words_ms"].clone();
+    assert_eq!(waits["less"], 2500, "Haiku's 2.5 s timeout, never a better-looking median: {waits}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn detailed_and_humanize_are_billed_as_regenerate_until_the_server_takes_them() {
+    for (kinds, billed) in [(None, "regenerate"), (Some(vec!["regenerate".to_owned(), "detailed".to_owned()]), "detailed")] {
+        let mut config = RelayConfig::built_in();
+        config.usage_kinds = kinds;
+        let h = harness(config);
+        let mut s = h.connect(claims("s-usage-kind"));
+        assert_eq!(s.next().await["type"], "ready");
+        s.send(final_turn("o-1", "other", QUESTION)).await;
+        s.until("suggestion_end").await;
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+        s.send(json!({"type": "detailed"})).await;
+        let seen = s.until("suggestion_end").await;
+        assert_eq!(seen[0]["kind"], "detailed", "the card still sees what it asked for");
+        let id = seen[0]["suggestion_id"].as_str().unwrap().to_owned();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let kind = h.reports.reports().iter().find_map(|r| match r {
+            Report::Usage(u) if u.suggestion_id == id => Some(u.kind.as_str()),
+            _ => None,
+        });
+        assert_eq!(kind, Some(billed));
+    }
 }

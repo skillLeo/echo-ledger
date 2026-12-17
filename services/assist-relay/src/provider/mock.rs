@@ -67,6 +67,8 @@ pub struct MockProvider {
     requests: Mutex<Vec<(String, Purpose)>>,
     /// Each request's options, in the same order as `requests`.
     options: Mutex<Vec<toml::Table>>,
+    /// Each request's output limit, in the same order as `requests`.
+    outputs: Mutex<Vec<u32>>,
     stats: Arc<MockStats>,
 }
 
@@ -83,6 +85,7 @@ impl MockProvider {
             warm_script: Mutex::new(VecDeque::new()),
             requests: Mutex::new(Vec::new()),
             options: Mutex::new(Vec::new()),
+            outputs: Mutex::new(Vec::new()),
             stats,
         }
     }
@@ -104,6 +107,11 @@ impl MockProvider {
     /// Every request so far: the model and what it was for.
     pub fn requests(&self) -> Vec<(String, Purpose)> {
         self.requests.lock().map(|r| r.clone()).unwrap_or_default()
+    }
+
+    /// Every request's output limit so far, in order.
+    pub fn outputs(&self) -> Vec<u32> {
+        self.outputs.lock().map(|o| o.clone()).unwrap_or_default()
     }
 
     /// Every request's options so far (effort, thinking), in order.
@@ -220,6 +228,9 @@ impl Provider for MockProvider {
         }
         if let Ok(mut options) = self.options.lock() {
             options.push(request.options.clone());
+        }
+        if let Ok(mut outputs) = self.outputs.lock() {
+            outputs.push(request.max_output_tokens);
         }
         let latency = self.latency_for(&request.model);
         let behavior = self.script.lock().ok().and_then(|mut script| script.pop_front());

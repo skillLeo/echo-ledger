@@ -670,7 +670,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         card: Card::new(Some("interview".into()), None),
         batch: TurnBatch::new(std::time::Instant::now()),
         budget: Budget { left_at_start: None, total: None, started: std::time::Instant::now() },
-        translate_to: "roman_urdu".into(),
+        controls: true,
         started_recording: None,
         captions_were_on: true,
         settings: Default::default(),

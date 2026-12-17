@@ -7,7 +7,8 @@ import type { AssistMessage } from "./adapter";
  * streamed answer refused after its first words and replaced by the fallback (1.9.0-f).
  */
 export const FIXTURE_SESSION: readonly AssistMessage[] = [
-  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "interview" },
+  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "interview",
+    thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } } },
   { type: "turn", turn_id: "t1", channel: "other", text: "Tell me about a time you handled a difficult client.", final: true },
   { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "haiku", draft: true },
   { type: "token", suggestion_id: "s1", text: "Use the Qureshi Textiles payment dispute" },

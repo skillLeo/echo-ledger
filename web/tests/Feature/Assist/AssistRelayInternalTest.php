@@ -330,3 +330,13 @@ it('gives the relay each model\'s options per thinking level, as relay.toml has 
     expect($toml)->toContain('thinking = { medium = { effort = "medium" }, more = { effort = "high" } }')
         ->toContain('first_words_ms = { less = 800, medium = 1500, more = 3000 }');
 });
+
+it('tells the relay the usage kinds it takes, so a relay bills a rewrite this server knows under its own kind', function () {
+    $answer = relayCall($this, 'GET', '/api/internal/assist/providers')->assertOk()->json();
+
+    expect($answer['usage_kinds'])->toBe(array_values((array) config('assist.usage_kinds')))
+        ->toContain('detailed')->toContain('humanize')->toContain('regenerate');
+    $record = ['suggestion_id' => 'sg-detailed-1', 'session_id' => 'x', 'model' => 'claude-haiku-5-5', 'provider' => 'anthropic', 'mode' => 'fast',
+        'kind' => 'detailed', 'tokens' => ['input' => 1, 'cached' => 0, 'written' => 0, 'output' => 1], 'cost_usd' => 0.0001];
+    expect(relayCall($this, 'POST', '/api/internal/assist/usage', $record)->status())->not->toBe(422);
+});

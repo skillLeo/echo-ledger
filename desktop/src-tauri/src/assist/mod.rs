@@ -54,14 +54,15 @@ pub struct Running {
     pub card: card::Card,
     pub batch: card::TurnBatch,
     pub budget: card::Budget,
-    /// What `translate` asks for (`urdu` | `roman_urdu` | `arabic`): the prep's language help, else from the app's
-    /// language ([`live::translate_language`]).
-    pub translate_to: String,
+    /// The relay takes the answer controls of 1.9.0-s (`natural`, `thinking`, `detailed`, `humanize`): its `ready`
+    /// carried `thinking`. Until then they are never sent (an older relay refuses the whole frame).
+    pub controls: bool,
     /// The recording this session started (its `client_ref`); none when the person's own recording was running.
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.
     pub captions_were_on: bool,
-    /// The settings the relay holds, whole: every change sends all of them (`context_update` replaces).
+    /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
+    /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
 }
 

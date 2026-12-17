@@ -54,6 +54,7 @@ class SuggestionEngine
         private readonly AssistPlans $plans,
         private readonly PromptBuilder $builder,
         private readonly CallTranscript $transcripts,
+        private readonly FirstWordsBook $firstWords,
     ) {}
 
     /**
@@ -113,7 +114,8 @@ class SuggestionEngine
 
     /**
      * The thinking level in use and each level's expected wait for the first words with the mode's model (the relay's
-     * `thinking` message). HTTP mode tells the settings' estimates; the relay measures its own.
+     * `thinking` message): the live median of the latest answers (FirstWordsBook), the settings' estimate for a level
+     * not timed enough yet; `measured` once every level is.
      *
      * @return array{level: string, model: string, first_words_ms: array{less: int, medium: int, more: int, measured: bool}}
      */
@@ -123,11 +125,14 @@ class SuggestionEngine
         $model = (string) config("assist.modes.{$mode}.primary", config('assist.modes.balanced.primary', ''));
         $estimate = (array) config('assist.thinking.first_words_ms', []);
         $waits = [];
+        $measured = true;
         foreach (self::THINKING as $level) {
-            $waits[$level] = (int) ($estimate[$level] ?? 0);
+            $median = $this->firstWords->median($model, $level);
+            $measured = $measured && $median !== null;
+            $waits[$level] = $median ?? (int) ($estimate[$level] ?? 0);
         }
 
-        return ['level' => $this->level($session), 'model' => $model, 'first_words_ms' => [...$waits, 'measured' => false]];
+        return ['level' => $this->level($session), 'model' => $model, 'first_words_ms' => [...$waits, 'measured' => $measured]];
     }
 
     /** Ends the suggestion being written ([$suggestionId], or whichever is on the card) as cancelled. */
@@ -371,6 +376,11 @@ class SuggestionEngine
         $stream->send('suggestion_end', [
             'suggestion_id' => $run->id, 'status' => 'done', 'model' => $run->model, 'latency' => $this->latency($run), 'usage' => $this->usageReport($run),
         ]);
+        // The live median of each level's wait (as the relay keeps it): request to the first words on the card, for an
+        // answer its own model wrote.
+        if (! $run->fallbackUsed && $run->firstSentAt !== null) {
+            $this->firstWords->record($run->model, $this->level($session), (int) round(($run->firstSentAt - $run->requestedAt) * 1000));
+        }
         $this->settle($session, $run, 'done');
         $this->remember($session, $run, $run->replaces, $run->origin->kind);
         $this->upgrade($session, $run, $stream);

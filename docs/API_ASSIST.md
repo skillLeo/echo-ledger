@@ -5,7 +5,13 @@ messages `detailed` and `humanize` rewrite the card like `shorter` (actions `det
 `settings.thinking` (`less` | `medium` | `more`, default `less`) sets how long the model thinks, from the next answer;
 `ready.thinking` and the `thinking` message tell the level, the model and each level's expected time to the first words
 (`first_words_ms`, the relay's median once measured). Every style is short: at most 35 words, the first line at most 20.
-The apps keep the last style and thinking level and send them at the next call. Pack 1.1.0.
+The apps keep the last style and thinking level and send them at the next call (a prep's own style wins). Pack 1.1.0.
+Compatibility: an app sends `natural`, `thinking`, `detailed` and `humanize` only once `ready.thinking` shows the relay
+takes them (before, `natural` goes as `full`); the relay reads each setting on its own and leaves out a value it doesn't
+know, so the rest of a `context_update` applies. Rewrites go one at a time, at least 1.5 s apart, else `rate_limited`
+with `retry`. Medium and More get more time to the first token and more output tokens (`[thinking] room`), and a
+first-token timeout counts in the median at its timeout. `GET /api/internal/assist/providers` lists `usage_kinds`; until
+a server lists `detailed` and `humanize`, the relay reports them as `regenerate`, so any deploy order bills them.
 
 1.9.0-r: Free has live Live Assist too: one 15-minute session a month in `fast`, $0.25 of AI budget. A live start that
 asks for `balanced` (also the default) runs the plan's best mode below it, so on Free it runs `fast`. The `plan` block
