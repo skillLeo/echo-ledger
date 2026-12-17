@@ -1695,6 +1695,8 @@ export interface RectPx {
   y: number;
   w: number;
   h: number;
+  /** A resize handle's edge (components/ResizeHandles.tsx); none for anything else. */
+  edge?: ResizeEdge;
 }
 
 /** A call-site rule. Settings store only user rules (built-ins live in the core); `app: "never"` = never record. */

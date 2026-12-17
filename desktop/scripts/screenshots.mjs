@@ -16,6 +16,9 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const out = join(desktop, "..", "docs", "design", "screens", "desktop");
 
+/** The resize handles, tinted so a picture shows where each edge and corner is taken from. */
+const SHOW_EDGES = ".resize-handle { background: rgba(255, 138, 0, 0.6) !important; }";
+
 /** Screen name, fixture screen, and what to do before the picture. */
 const SCREENS = [
   ["library", "library", async (page) => page.waitForSelector(".segments .segment")],
@@ -678,6 +681,16 @@ const SCREENS = [
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.waitForSelector(".el-assist__menu");
   }, { width: 560, height: 360 }],
+  // Every edge and corner resizes the captions and the card (their handles tinted here; the pointer turns into the
+  // resize arrows over them), on the screen's sides in Urdu too.
+  ...[["controls-captions-edges", "controls"], ["controls-captions-edges-urdu", "controls&lang=ur"]].map(([name, screen]) => [name, screen, async (page) => {
+    await page.waitForSelector(".overlay-card .caption-line");
+    await page.addStyleTag({ content: SHOW_EDGES });
+  }]),
+  ...[["controls-assist-edges", "controls-assist&assistfixture=1"], ["controls-assist-edges-urdu", "controls-assist&assistfixture=1&lang=ur"]].map(([name, screen]) => [name, screen, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.addStyleTag({ content: SHOW_EDGES });
+  }, { width: 560, height: 360 }]),
   // The captions' More menu: Reset position, in the lines' place.
   ["controls-captions-menu", "controls", async (page) => {
     await page.waitForSelector(".overlay-card .caption-line");

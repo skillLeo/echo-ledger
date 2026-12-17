@@ -308,7 +308,7 @@ fn every_point_of_the_desk_belongs_to_at_most_one_monitor() {
 // ---- cursor_in_regions -----------------------------------------------------------------------------------------
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> RectPx {
-    RectPx { x, y, w, h }
+    RectPx { x, y, w, h, edge: None }
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn the_review_card_docks_bottom_right_of_the_primary_work_area() {
 fn hit_regions_follow_the_window_onto_a_monitor_with_another_scale() {
     use desktop_lib::overlay::geometry::{RectPx, cursor_in_regions_scaled, scale_regions};
     // The pill's Stop button, measured on the 100 % monitor: CSS px 300..340 × 20..60 (the core keeps CSS px).
-    let css = [RectPx { x: 300.0, y: 20.0, w: 40.0, h: 40.0 }];
+    let css = [RectPx { x: 300.0, y: 20.0, w: 40.0, h: 40.0, edge: None }];
     // Dragged onto the 150 % monitor to its right: its client area starts at physical (2000, 100).
     let origin = (2000, 100);
     // The cursor on the button's right part, as Windows reports it there (physical).

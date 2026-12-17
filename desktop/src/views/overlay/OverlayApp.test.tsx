@@ -573,8 +573,9 @@ describe("overlay hit regions", () => {
   let bodyRect = rect(12, 44, 436, 74);
   let jumpRect = rect(190, 96, 80, 22);
   const edgeRect = rect(6, 6, 448, 6);
-  // The header drags the window, so it takes clicks too; shown, the captions' eight edges resize it.
-  const edges = () => Array.from({ length: 8 }, () => region(edgeRect));
+  // The header drags the window, so it takes clicks too; shown, the captions' eight edges resize it. They are sent as
+  // they are, unpadded and named, so the core shows a Mac's resize arrows exactly over them.
+  const edges = () => ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => ({ x: 12, y: 12, w: 896, h: 12, edge }));
 
   beforeEach(() => {
     resetTauriMock();

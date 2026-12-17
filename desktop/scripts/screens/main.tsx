@@ -844,6 +844,8 @@ async function render() {
     return;
   }
   if (screen === "controls-assist") {
+    // "&lang=ur": the main window keeps Urdu, so the card speaks it.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     // The card's window itself (the screenshot's viewport is its size, 560 x 440), over a call's picture.
     document.documentElement.dataset.window = "assist";

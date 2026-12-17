@@ -8,12 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::settings::{CaptionSize, CaptionWidth};
 
 /// Interactive region reported by React in physical px relative to the window's client area.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RectPx {
     pub x: f64,
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// The edge or corner of the captions or the Live Assist card this region resizes from (one of its handles, as the
+    /// page measured it, unpadded); none for anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<super::place::Edge>,
 }
 
 /// True when the cursor (desktop px) is over any interactive region of a window whose client area starts at `origin`.
@@ -33,12 +37,23 @@ pub fn cursor_in_regions_scaled(cursor: (f64, f64), cursor_scale: f64, origin: (
     })
 }
 
+/// The edge or corner whose handle is under the cursor (pure, scaled as [`cursor_in_regions_scaled`]); none over
+/// anything else of the window.
+pub fn edge_at(cursor: (f64, f64), cursor_scale: f64, origin: (i32, i32), window_scale: f64, regions: &[RectPx]) -> Option<super::place::Edge> {
+    let (cx, cy) = (cursor.0 / cursor_scale, cursor.1 / cursor_scale);
+    let (lx, ly) = (cx - origin.0 as f64 / window_scale, cy - origin.1 as f64 / window_scale);
+    regions.iter().filter(|r| r.edge.is_some()).find_map(|r| {
+        let (x, y, w, h) = (r.x / window_scale, r.y / window_scale, r.w / window_scale, r.h / window_scale);
+        (w > 0.0 && h > 0.0 && lx >= x && lx < x + w && ly >= y && ly < y + h).then_some(r.edge).flatten()
+    })
+}
+
 /// Regions multiplied by `by` (pure): a window's regions are kept in CSS px and made physical at the scale the window
 /// has now, so a move to a monitor with another scale (per-monitor DPI on Windows) never leaves them stale. A scale
 /// that is not a positive number counts as 1.
 pub fn scale_regions(regions: &[RectPx], by: f64) -> Vec<RectPx> {
     let by = if by.is_finite() && by > 0.0 { by } else { 1.0 };
-    regions.iter().map(|r| RectPx { x: r.x * by, y: r.y * by, w: r.w * by, h: r.h * by }).collect()
+    regions.iter().map(|r| RectPx { x: r.x * by, y: r.y * by, w: r.w * by, h: r.h * by, edge: r.edge }).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
