@@ -107,7 +107,8 @@ it('shows what people wrote as text, never as markup, in the table and the Read 
 
     $modal = $this->modalHtml(Livewire::test(ReportedAnswers::class)->mountTableAction('open', $bad));
     expect($modal)->not->toContain('<script>alert(')->not->toContain('<img src=x')
-        ->toContain('&lt;script&gt;alert(&quot;note&quot;)&lt;/script&gt;')->toContain('&lt;script&gt;alert(&quot;answer&quot;)&lt;/script&gt;');
+        ->toContain('&lt;script&gt;alert(&quot;note&quot;)&lt;/script&gt;')->toContain('&lt;script&gt;alert(&quot;answer&quot;)&lt;/script&gt;')
+        ->toContain('&lt;img src=x onerror=alert(1)&gt;');
 });
 
 it('keeps an Urdu note and answer in their own direction inside the English row', function () {

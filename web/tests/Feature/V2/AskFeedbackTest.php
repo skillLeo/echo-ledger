@@ -11,6 +11,7 @@ use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -92,7 +93,7 @@ it('never touches another person\'s row', function () {
     $theirs = AiFeedback::query()->create(['user_id' => $other->id, 'surface' => 'ask', 'client' => 'android', 'rating' => 'up']);
 
     // The id is locked against the browser; and even set on the server, only the person's own rows are found.
-    expect(fn () => answered()->set('feedbackId', $theirs->id))->toThrow(Exception::class);
+    expect(fn () => answered()->set('feedbackId', $theirs->id))->toThrow(CannotUpdateLockedPropertyException::class);
     $page = answered();
     $page->instance()->feedbackId = $theirs->id;
     $page->instance()->rating = 'up';
@@ -102,6 +103,8 @@ it('never touches another person\'s row', function () {
 });
 
 it('counts in the API\'s per-person limit of 30 a minute, both ways', function () {
+    // The wait is said in whole seconds: a frozen clock keeps it at 60 on a slow machine.
+    $this->freezeTime();
     $key = md5('ai-feedback'.'ai-feedback:u'.$this->person->id);
     $page = answered()->call('rate', 'up');
     expect(RateLimiter::attempts($key))->toBe(1);
@@ -133,7 +136,7 @@ it('reads in Urdu', function () {
 it('keeps the answer on the server: the browser cannot change what a report sends', function () {
     $page = answered();
 
-    expect(fn () => $page->set('answer', ['answer' => 'Something the model never said.', 'citations' => []]))->toThrow(Exception::class);
+    expect(fn () => $page->set('answer', ['answer' => 'Something the model never said.', 'citations' => []]))->toThrow(CannotUpdateLockedPropertyException::class);
     $page->callAction('reportAnswer', ['reason' => 'wrong']);
     expect(AiFeedback::query()->sole()->answer_excerpt)->toBe('Launch is on November 15.');
 });
