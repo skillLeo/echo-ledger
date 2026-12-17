@@ -2,11 +2,15 @@ package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.EndStatus
+import com.echoledger.mobile.ui.v2.assist.FirstWords
+import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.ModeReason
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
+import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
+import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,10 +20,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * The Live Assist relay's messages (docs/API_ASSIST.md 1.9.0-q, "WebSocket (relay)" and "HTTP mode"): what the phone
+ * The Live Assist relay's messages (docs/API_ASSIST.md 1.9.0-s, "WebSocket (relay)" and "HTTP mode"): what the phone
  * sends, framed with its `seq` on the relay, and what it reads back (the same messages on both transports). Words stay out of logs ([toString] of a message never shows them).
  */
 sealed class ClientMessage(val type: String) {
@@ -101,7 +106,9 @@ sealed interface RelayEvent {
         val practice: Boolean,
         val expiresAt: String?,
         val messagesPerSecond: Int,
-        val maxMessageBytes: Int
+        val maxMessageBytes: Int,
+        /** The thinking level and its waits (1.9.0-s): the relay takes the answer controls; null from an older one. */
+        val thinking: ThinkingInfo? = null
     ) : RelayEvent
 
     data class TokenRefreshed(val expiresAt: String?) : RelayEvent
@@ -132,8 +139,11 @@ object RelayDecoder {
                 practice = o.bool("practice") ?: false,
                 expiresAt = o.str("expires_at"),
                 messagesPerSecond = o.obj("limits")?.int("messages_per_second")?.takeIf { it > 0 } ?: AssistOutbox.DEFAULT_RATE,
-                maxMessageBytes = o.obj("limits")?.int("max_message_bytes")?.takeIf { it > 0 } ?: MAX_MESSAGE_BYTES
+                maxMessageBytes = o.obj("limits")?.int("max_message_bytes")?.takeIf { it > 0 } ?: MAX_MESSAGE_BYTES,
+                thinking = o.obj("thinking")?.let(::thinking)
             )
+
+            "thinking" -> RelayEvent.Card(AssistMessage.Thinking(thinking(o)))
 
             "token_refreshed" -> RelayEvent.TokenRefreshed(o.str("expires_at"))
 
@@ -190,9 +200,26 @@ object RelayDecoder {
         "regenerate" -> SuggestionKind.Regenerate
         "shorter" -> SuggestionKind.Shorter
         "formal" -> SuggestionKind.Formal
+        "detailed" -> SuggestionKind.Detailed
+        "humanize" -> SuggestionKind.Humanize
         "translate" -> SuggestionKind.Translate
         "upgrade" -> SuggestionKind.Upgrade
         else -> SuggestionKind.Answer
+    }
+
+    /** `ready.thinking` or a `thinking` message: the level, the model and each level's time to the first words. */
+    private fun thinking(o: JsonObject): ThinkingInfo {
+        val waits = o.obj("first_words_ms")
+        return ThinkingInfo(
+            level = ThinkingLevel.from(o.str("level")),
+            model = o.str("model").orEmpty(),
+            firstWordsMs = FirstWords(
+                less = waits?.long("less") ?: 0,
+                medium = waits?.long("medium") ?: 0,
+                more = waits?.long("more") ?: 0,
+                measured = waits?.bool("measured") ?: false
+            )
+        )
     }
 
     private fun status(wire: String?): EndStatus = when (wire) {
@@ -212,10 +239,57 @@ object RelayDecoder {
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
     private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull?.coerceAtLeast(0)
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
     private fun JsonObject.list(key: String): List<String> =
         runCatching { this[key]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } }.getOrNull().orEmpty()
 
     /** The relay's message limit when its `ready` names none (2 MiB). */
     const val MAX_MESSAGE_BYTES = 2 * 1024 * 1024
+}
+
+/**
+ * The answer style and thinking level last chosen on the card, kept in the phone's settings for the next call (values
+ * this app doesn't know are dropped).
+ */
+data class AssistChoice(val hintLevel: HintLevel? = null, val thinking: ThinkingLevel? = null) {
+    companion object {
+        fun of(hintLevel: String?, thinking: String?) = AssistChoice(HintLevel.from(hintLevel), ThinkingLevel.from(thinking))
+    }
+}
+
+/**
+ * The phone's side of `context_update.settings` (docs/API_ASSIST.md 1.9.0-s), as the person chose it: the style, the
+ * thinking level and whether automatic suggestions are paused. The phone never picks a mode on the card, so `mode` and
+ * `language_help` stay as the session started.
+ */
+data class AssistSettings(val hintLevel: HintLevel, val thinking: ThinkingLevel, val paused: Boolean) {
+    /**
+     * The message for a relay: to one without the answer controls ([controls] false: its `ready` had no `thinking`),
+     * `natural` goes as `full` and the thinking level not at all (an older relay refuses the whole frame).
+     */
+    fun forRelay(controls: Boolean): ClientMessage.ContextUpdate = ClientMessage.ContextUpdate(
+        buildJsonObject {
+            put(
+                "settings",
+                buildJsonObject {
+                    put("hint_level", hintLevel.forRelay(controls).wire)
+                    put("assist", if (paused) "paused" else "on")
+                    if (controls) put("thinking", thinking.wire)
+                }
+            )
+        }
+    )
+
+    companion object {
+        /**
+         * A session's first settings: the prep's own style, else (Start now, or a prep without one) the one last chosen
+         * on the card, else outline; the thinking level last chosen, else less.
+         */
+        fun first(prepHintLevel: String?, remembered: AssistChoice, paused: Boolean) = AssistSettings(
+            hintLevel = HintLevel.from(prepHintLevel) ?: remembered.hintLevel ?: HintLevel.Outline,
+            thinking = remembered.thinking ?: ThinkingLevel.Less,
+            paused = paused
+        )
+    }
 }

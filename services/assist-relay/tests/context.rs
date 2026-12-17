@@ -286,3 +286,20 @@ fn a_cache_write_dearer_than_input_stays_within_the_reservation() {
     let as_input = estimate_micros(spec, context.upper_tokens(), 0, false, max_output);
     assert!(as_input < billed, "plain input {as_input} already covered {billed}");
 }
+
+#[test]
+fn snapshot_the_natural_style_for_every_mode() {
+    // Fast reads the recent transcript; Balanced, Deep and Max the whole of it: one snapshot for each prompt a mode sends.
+    let config = RelayConfig::built_in();
+    let mut natural = interview();
+    natural.hint_level = Some(HintLevel::Natural);
+    for mode in assist_relay::domain::Mode::LADDER {
+        let scope = config.modes.get(mode).transcript;
+        let name = if scope == TranscriptScope::Recent { "natural_recent_interview" } else { "natural_full_interview" };
+        let context = build(&natural, &transcript(60), Task::Answer { turn_id: Some("t-60"), text: ASKED, partial: false }, scope);
+        assert!(context.plain, "{mode:?}: the card's text is made plain");
+        let text = context.render();
+        assert!(text.contains("Hint level: natural (one spoken paragraph of plain sentences"), "{mode:?}");
+        check_snapshot(name, &text);
+    }
+}

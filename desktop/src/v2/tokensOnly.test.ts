@@ -86,7 +86,7 @@ describe("v2 uses tokens only", () => {
   });
 
   it("lets a media query name a breakpoint from tokens.css, and no other width", () => {
-    expect([...BREAKPOINTS].sort()).toEqual(["1024px", "1100px", "1280px", "1440px", "720px", "780px"]);
+    expect([...BREAKPOINTS].sort()).toEqual(["1024px", "1100px", "1280px", "1440px", "400px", "720px", "780px"]);
     expect(violations("@media (width < 720px) {")).toEqual([]);
     expect(violations("@media (width >= 1024px) and (width < 1440px) {")).toEqual([]);
     expect(violations("@media (width < 700px) {")).not.toEqual([]);
@@ -94,6 +94,8 @@ describe("v2 uses tokens only", () => {
     // A container query cannot read a variable either: the same breakpoints, and no other width.
     expect(violations("@container (max-width: 720px) {")).toEqual([]);
     expect(violations("@container (max-width: 640px) {")).not.toEqual([]);
+    // The Live Assist card's short window (--el-breakpoint-short), a height.
+    expect(violations("@container assist-card (max-height: 400px) {")).toEqual([]);
     const media = sources.flatMap(([, text]) => [...text.matchAll(/@media[^{]*/g)].flatMap((m) => m[0].match(/\d+px/g) ?? []));
     expect(media.length).toBeGreaterThan(0);
     for (const px of media) expect(BREAKPOINTS).toContain(px);
@@ -121,7 +123,12 @@ describe("scaled fills", () => {
   it("text that finds its own direction lines up with its column, in the form Chromium and WebKit read too", () => {
     const css = readFileSync(join(here, "styles", "v2.css"), "utf8");
     expect(css).toMatch(/\.el-row__title, [^{]*\{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);
-    expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label \{\s*text-align: match-parent;/);
+    // A panel row's line under its name too (Storage's "774.4 MB" under "اسٹوریج", left to right on its own): under the
+    // name at the window's start edge, never at the row's far end.
+    expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label, \.el-nav-item__sub \{\s*text-align: match-parent;/);
+    // Change plan's rows (Settings › Account & plan): a row's name and the line under it, in their own directions.
+    expect(readFileSync(join(here, "plan", "plan.css"), "utf8"))
+      .toMatch(/\.el-change-row__title, \.el-change-row__sub \{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);
     // The Library sidebar's names ("All recordings", a label's own name) sit beside their icon right to left too.
     expect(readFileSync(join(here, "library", "LibraryNav.tsx"), "utf8")).toMatch(/className="el-nav-item__label" dir="auto"/);
   });

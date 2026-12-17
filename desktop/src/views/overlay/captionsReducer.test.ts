@@ -33,6 +33,22 @@ describe("captionsReducer", () => {
     expect(state.partial[1]).toBe("next");
   });
 
+  it("takes back a line that was the echo of the other side's sentence, and only that line", () => {
+    // The microphone re-heard the speakers: "Me" came first, then the other person's own line takes it back.
+    let state = captionsReducer(initialCaptions, final("Can you send the report?", 2));
+    state = captionsReducer(state, final("can you send me the report before Friday", 1));
+    state = captionsReducer(state, final("Earlier line on my side", 1));
+    state = captionsReducer(state, { kind: "retract", channel: 1, text: "can you send me the report before Friday" });
+    state = captionsReducer(state, final("Can you send me the report before Friday?", 2));
+    expect(state.lines.map((l) => `${l.speaker}: ${l.text}`)).toEqual([
+      "Client: Can you send the report?",
+      "Me: Earlier line on my side",
+      "Client: Can you send me the report before Friday?",
+    ]);
+    // Nothing matches (already gone, another channel): nothing changes.
+    expect(captionsReducer(state, { kind: "retract", channel: 2, text: "Earlier line on my side" })).toBe(state);
+  });
+
   it("clears a channel's interim line when a turn has no words yet, instead of drawing an empty one", () => {
     let state = captionsReducer(initialCaptions, { kind: "partial", channel: 2, text: "hello", speaker: "Client" });
     state = captionsReducer(state, { kind: "partial", channel: 2, text: "  ", speaker: "Client" });

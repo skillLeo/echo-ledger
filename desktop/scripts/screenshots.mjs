@@ -306,10 +306,24 @@ const SCREENS = [
   ["controls-permission", "controls-permission", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
   ["controls-nothing", "controls-nothing", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
   ["controls-device", "controls-device", async (page) => page.waitForSelector("[data-testid=device-notice]")],
-  ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Dictation did not start").waitFor()],
+  ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Microphone is off", { exact: true }).waitFor()],
   // PILL-06: a running dictation's box with the × that cancels it (Esc over the box does the same), in English and Urdu.
   ["controls-dictation-running", "controls-dictation-running", async (page) => page.getByRole("button", { name: "Cancel dictation" }).waitFor()],
   ["controls-dictation-running-urdu", "controls-dictation-running&lang=ur", async (page) => page.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" }).waitFor()],
+  // The capsule just started: its line names the shortcut that types.
+  ["controls-dictation-listening", "controls-dictation-listening", async (page) => page.locator(".dictation-hint kbd").waitFor()],
+  ["controls-dictation-listening-urdu", "controls-dictation-listening&lang=ur", async (page) => page.locator(".dictation-hint kbd").waitFor()],
+  // A right-click on the capsule: its one item, Reset position (back beside the pill), in the line's place.
+  ["controls-dictation-menu", "controls-dictation-listening", async (page) => {
+    await page.locator(".dictation-hint kbd").waitFor();
+    await page.locator(".dictation-capsule").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Reset position" }).waitFor();
+  }],
+  ["controls-dictation-menu-urdu", "controls-dictation-listening&lang=ur", async (page) => {
+    await page.locator(".dictation-hint kbd").waitFor();
+    await page.locator(".dictation-capsule").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "جگہ ری سیٹ کریں" }).waitFor();
+  }],
   ["record-permission-mac", "record-permission-mac", async (page) => page.waitForSelector("[data-testid=permission-banner]")],
   ["record-windows10", "record-windows10", async (page) => page.waitForSelector("[data-testid=whole-system-note]")],
   ["library-lost-mac", "library-lost-mac", async (page) => {
@@ -648,6 +662,28 @@ const SCREENS = [
   ["controls-translate-box", "controls-translate-box", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 480, height: 120 }],
   ["controls-translate-subtitles", "controls-translate-subtitles", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 720, height: 90 }],
   ["controls-check-card", "controls-check-card", async (page) => { await page.waitForSelector("[data-testid=check-card]"); }, { width: 640, height: 360 }],
+  // The Live Assist card's window at its first size: the card fills it (resized from its edges), and minimised to its bar.
+  ["controls-assist-card", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.hover(".el-assist__body");
+    return { keepPointer: true };
+  }, { width: 560, height: 360 }],
+  ["controls-assist-minimised", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.getByRole("button", { name: "Minimize the card" }).click();
+    await page.waitForSelector(".el-assist--minimised");
+  }, { width: 560, height: 360 }],
+  ["controls-assist-menu", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.waitForSelector(".el-assist__menu");
+  }, { width: 560, height: 360 }],
+  // The captions' More menu: Reset position, in the lines' place.
+  ["controls-captions-menu", "controls", async (page) => {
+    await page.waitForSelector(".overlay-card .caption-line");
+    await page.locator(".overlay-card").getByRole("button", { name: "More" }).click();
+    await page.waitForSelector(".overlay-menu");
+  }],
   ["settings-mac-check", "settings-mac-check", async (page) => {
     await settingsReady(page);
     await nav(page, "Help");

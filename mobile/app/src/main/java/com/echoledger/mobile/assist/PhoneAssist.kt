@@ -2,8 +2,10 @@ package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.ui.v2.assist.AssistAdapter
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.SendKind
+import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -135,6 +137,10 @@ class TurnBatch {
  * transport the server chose ([RelayGrant]: the relay's WebSocket; [HttpGrant]: HTTP mode, contract 1.9.0-q), the
  * captions as turns, the turns for the server, and what the card reads ([AssistAdapter]). Both transports carry the same
  * messages to the same card.
+ *
+ * The answer controls (1.9.0-s): the session's settings go first, as any relay takes them (`natural` as `full`, no
+ * thinking level); once the relay's `ready` has `thinking` it takes them all, and the person's choice goes again whole.
+ * Detailed and Humanize are never sent to a relay without them (it would refuse the frame).
  */
 class PhoneAssist(
     val sessionId: String,
@@ -142,8 +148,6 @@ class PhoneAssist(
     override val meetingType: MeetingType?,
     private val server: AssistServer,
     private val scope: CoroutineScope,
-    /** What `translate` asks for (`urdu` | `roman_urdu` | `arabic`), from the prep or the phone's language. */
-    private val translateTo: String? = null,
     secondsLeft: Long? = null,
     private val elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
     relayPolicy: RelayPolicy = RelayPolicy(),
@@ -153,8 +157,22 @@ class PhoneAssist(
      * Both sides recorded apart. A mono recording has one mixed channel, so the person's own words would ask for
      * suggestions (the contract forbids that): the session starts with `settings.assist = paused`; Help me now works.
      */
-    private val autoSuggestions: Boolean = true
+    private val autoSuggestions: Boolean = true,
+    /** The prep's own answer style (`hint_level`); it wins over [remembered]. */
+    prepHintLevel: String? = null,
+    /** The style and thinking level last chosen on the card, for a session without a style of its own. */
+    remembered: AssistChoice = AssistChoice(),
+    /** The person picked another style or thinking level on the card: kept for the next call. */
+    private val onChosen: (AssistChoice) -> Unit = {}
 ) : AssistAdapter {
+    private val lock = Any()
+
+    /** The settings as the person chose them; the relay hears them as it takes them ([AssistSettings.forRelay]). */
+    private var settings = AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)
+
+    /** The relay takes the answer controls: its `ready` had `thinking` (HTTP mode: the grant's `ready`). */
+    private var controls = grant is HttpGrant && grant.ready.thinking != null
+
     private val history = ArrayDeque<AssistMessage>()
     private val flow = MutableSharedFlow<AssistMessage>(extraBufferCapacity = 512)
     override val messages: SharedFlow<AssistMessage> = flow.asSharedFlow()
@@ -208,10 +226,9 @@ class PhoneAssist(
 
     /** Connects and, on the relay, starts sending the turns in batches. */
     fun start() {
-        if (!autoSuggestions) {
-            relay.send(ClientMessage.ContextUpdate(PAUSED))
-            emit(AssistMessage.AutoPaused)
-        }
+        // The settings first (paused for a mono recording, so nothing is suggested from the mixed channel).
+        relay.send(synchronized(lock) { settings.forRelay(controls) })
+        if (!autoSuggestions) emit(AssistMessage.AutoPaused)
         relay.start()
         if (http) return
         batcher = scope.launch {
@@ -245,8 +262,29 @@ class PhoneAssist(
 
     override suspend fun snapshot(): List<AssistMessage> = synchronized(history) { history.toList() }
 
+    /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
     override fun send(kind: SendKind) {
-        relay.send(ClientMessage.Command(kind, language = translateTo.takeIf { kind == SendKind.Translate }))
+        if (kind.needsControls && !synchronized(lock) { controls }) return
+        relay.send(ClientMessage.Command(kind, language = "urdu".takeIf { kind == SendKind.Translate }))
+    }
+
+    override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
+
+    override fun setThinking(level: ThinkingLevel) = choose { it.copy(thinking = level) }
+
+    /** The style or thinking level picked on the card: from the next answer on, shown at once, kept for the next call. */
+    private fun choose(change: (AssistSettings) -> AssistSettings) {
+        if (ended) return
+        val (chosen, message) = synchronized(lock) {
+            val next = change(settings)
+            // The one in use already: nothing to tell the relay, the card or the next call.
+            if (next == settings) return
+            settings = next
+            settings to settings.forRelay(controls)
+        }
+        relay.send(message)
+        emit(AssistMessage.Choice(chosen.hintLevel, chosen.thinking))
+        onChosen(AssistChoice(chosen.hintLevel, chosen.thinking))
     }
 
     override fun feedback(suggestionId: String, used: Boolean) {
@@ -265,17 +303,28 @@ class PhoneAssist(
 
     private fun onRelay(event: RelayEvent) {
         when (event) {
-            is RelayEvent.Ready -> emit(
-                AssistMessage.Ready(
-                    event.sessionId.ifEmpty {
-                        sessionId
-                    },
-                    event.mode,
-                    event.allowedModes,
-                    event.resumed,
-                    meetingType
+            is RelayEvent.Ready -> {
+                // A relay that takes the answer controls hears the person's whole choice now; one that stopped taking
+                // them (an older relay after a restart) gets what it takes.
+                val (now, resend) = synchronized(lock) {
+                    val changed = controls != (event.thinking != null)
+                    controls = event.thinking != null
+                    settings to settings.forRelay(controls).takeIf { changed }
+                }
+                resend?.let(relay::send)
+                emit(
+                    AssistMessage.Ready(
+                        event.sessionId.ifEmpty { sessionId },
+                        event.mode,
+                        event.allowedModes,
+                        event.resumed,
+                        meetingType,
+                        // The level just sent is the one the next answer uses.
+                        thinking = event.thinking?.let { if (resend != null) it.copy(level = now.thinking) else it },
+                        hintLevel = now.hintLevel
+                    )
                 )
-            )
+            }
 
             is RelayEvent.Card -> emit(event.message)
 
@@ -319,15 +368,5 @@ class PhoneAssist(
     companion object {
         /** The messages a card opened late replays (a session's suggestions and lines, the oldest go first). */
         const val HISTORY = 2_000
-
-        /** `context_update.settings` with automatic suggestions paused. */
-        val PAUSED = kotlinx.serialization.json.buildJsonObject {
-            put(
-                "settings",
-                kotlinx.serialization.json.buildJsonObject {
-                    put("assist", kotlinx.serialization.json.JsonPrimitive("paused"))
-                }
-            )
-        }
     }
 }

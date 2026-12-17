@@ -132,6 +132,10 @@ class PrivateWindowsTest : AppTest() {
 
             override fun send(kind: com.echoledger.mobile.ui.v2.assist.SendKind) = Unit
 
+            override fun setHintLevel(level: com.echoledger.mobile.ui.v2.assist.HintLevel) = Unit
+
+            override fun setThinking(level: com.echoledger.mobile.ui.v2.assist.ThinkingLevel) = Unit
+
             override fun feedback(suggestionId: String, used: Boolean) = Unit
 
             override fun reportShown(suggestionId: String, renderMs: Long) = Unit

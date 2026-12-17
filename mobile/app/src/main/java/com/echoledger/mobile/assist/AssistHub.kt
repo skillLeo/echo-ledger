@@ -77,10 +77,26 @@ object AssistHub {
         prepId: String? = null,
         mode: String? = null,
         meetingType: MeetingType? = null,
-        translateTo: String? = null,
         endOther: Boolean = false,
+        /** The prep's own answer style; it wins over [remembered]. */
+        prepHintLevel: String? = null,
+        /** The style and thinking level last chosen on the card. */
+        remembered: AssistChoice = AssistChoice(),
+        /** Keeps a style or thinking level picked on the card for the next call. */
+        onChosen: (AssistChoice) -> Unit = {},
         build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist = { server, grant, id, seconds ->
-            PhoneAssist(id, grant, meetingType, server, scope, translateTo, seconds, autoSuggestions = stereo)
+            PhoneAssist(
+                id,
+                grant,
+                meetingType,
+                server,
+                scope,
+                seconds,
+                autoSuggestions = stereo,
+                prepHintLevel = prepHintLevel,
+                remembered = remembered,
+                onChosen = onChosen
+            )
         }
     ): Start {
         current.value?.let { return Start.Started(it) }
@@ -93,7 +109,7 @@ object AssistHub {
                 e.status == 409 && endOther && e.sessionId != null -> {
                     // The person chose to end the running session (its id comes with the 409), then start again.
                     runCatching { api.endAssist(e.sessionId) }
-                    return start(api, relayPins, scope, prepId, mode, meetingType, translateTo, endOther = false, build = build)
+                    return start(api, relayPins, scope, prepId, mode, meetingType, endOther = false, build = build)
                 }
 
                 e.status == 409 -> return Start.Busy

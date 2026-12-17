@@ -20,3 +20,11 @@ async fn practice_questions_invent_no_names_or_numbers() {
     let problems = assist_relay::eval::practice::ci_check(&cases).await;
     assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn natural_answers_reach_the_card_without_markdown_in_every_mode() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval/transcripts");
+    let cases = load_dir(&dir).expect("transcripts load");
+    let problems = assist_relay::eval::run::natural_markdown_check(&cases).await;
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}

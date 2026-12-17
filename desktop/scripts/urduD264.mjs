@@ -19,11 +19,17 @@
 //   node scripts/urduD264.mjs [--only=macos-light,windows-dark] ["--scenes=live-*,translate-*"] [--lang=ur|en]
 import { createServer } from "vite";
 import { chromium } from "playwright";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
 import { cutTexts, onScreen, sceneTexts } from "./textOnScreen.mjs";
+
+/** The card window at its smallest (overlay/place.rs CARD_MIN), in logical px. */
+const placeRs = await readFile(join(dirname(fileURLToPath(import.meta.url)), "../src-tauri/src/overlay/place.rs"), "utf8");
+const cardMinMatch = /pub const CARD_MIN: \(f64, f64\) = \(([\d.]+), ([\d.]+)\);/.exec(placeRs);
+if (!cardMinMatch) throw new Error("CARD_MIN not found in overlay/place.rs");
+const CARD_MIN = { width: Number(cardMinMatch[1]), height: Number(cardMinMatch[2]) };
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "urdu-d264");
@@ -265,6 +271,49 @@ try {
         // The session's eleven messages, one every 400 ms.
         await page.waitForTimeout(6000);
         await shot(page, "assist-card", ".el-assist-root");
+        await page.close();
+      }
+
+      // The card at its smallest, its note answered: the bar, one line of the answer, the actions and Thinking in view
+      // (the rest scrolls). It also says what that needs at this width, for CARD_MIN.
+      if (wanted("assist-card-min")) {
+        const page = await openWindow("controls-assist", CARD_MIN, "&assistfixture=1");
+        await page.locator(".el-assist-root .el-assist").first().waitFor().catch(() => undefined);
+        await page.waitForTimeout(6000);
+        await page.locator(".el-assist__note button").last().click().catch(() => undefined);
+        await page.waitForTimeout(400);
+        const fit = await page.evaluate(() => {
+          const q = (sel) => document.querySelector(sel);
+          const px = (el, prop) => Number.parseFloat(getComputedStyle(el)[prop]) || 0;
+          const root = q(".el-assist-root"), card = q(".el-assist"), bar = q(".el-assist__bar"), scroll = q(".el-assist__scroll");
+          const body = q(".el-assist__body"), actions = q(".el-assist__actions"), thinking = q(".el-assist__thinking"), first = q(".el-assist__first");
+          if (!root || !card || !bar || !scroll || !body || !actions || !thinking) return null;
+          // The answer's least: its question's line and the first line of the answer.
+          const question = q(".el-assist__question");
+          const line = (question ? px(question, "lineHeight") + px(body, "rowGap") : 0) + (first ? px(first, "lineHeight") : 0)
+            + px(body, "paddingBottom") + px(body, "borderBottomWidth");
+          const shown = body.getBoundingClientRect();
+          const inside = shown.bottom - px(body, "paddingBottom") - px(body, "borderBottomWidth");
+          const firstLine = first && first.getBoundingClientRect().top >= shown.top - 0.5 && first.getBoundingClientRect().top + px(first, "lineHeight") <= inside + 0.5;
+          const questionShown = !question || question.getBoundingClientRect().height + 0.5 >= px(question, "lineHeight");
+          const cardGap = px(card, "rowGap"), gap = px(scroll, "rowGap");
+          const needs = px(root, "paddingTop") + px(root, "paddingBottom") + px(card, "borderTopWidth") + px(card, "borderBottomWidth")
+            + px(card, "paddingTop") + px(card, "paddingBottom") + bar.getBoundingClientRect().height + cardGap
+            + line + gap + actions.getBoundingClientRect().height + gap + thinking.getBoundingClientRect().height;
+          const view = scroll.getBoundingClientRect();
+          const inView = (el) => { const r = el.getBoundingClientRect(); return r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5; };
+          return { needs: Math.ceil(needs), body: Math.round(body.getBoundingClientRect().height), line, firstLine: Boolean(firstLine), questionShown, actions: inView(actions), thinking: inView(thinking) };
+        });
+        const say = await shot(page, "assist-card-min", ".el-assist-root");
+        if (!fit) say?.("the card's parts are not on the page");
+        else {
+          console.log(`  ${CARD_MIN.width}x${CARD_MIN.height}: needs ${fit.needs} px tall; the answer shows ${fit.body} px (its question and a line: ${fit.line})`);
+          if (fit.needs > CARD_MIN.height) say?.(`needs ${fit.needs} px, CARD_MIN is ${CARD_MIN.height}`);
+          if (!fit.actions || !fit.thinking) say?.(`not in view: ${[!fit.actions && "the actions", !fit.thinking && "Thinking"].filter(Boolean).join(", ")}`);
+          if (fit.body + 0.5 < fit.line) say?.(`the answer shows ${fit.body} px, less than its question and a line (${fit.line})`);
+          if (!fit.firstLine) say?.("the answer's first line is not in view");
+          if (!fit.questionShown) say?.("the question is not shown");
+        }
         await page.close();
       }
     }

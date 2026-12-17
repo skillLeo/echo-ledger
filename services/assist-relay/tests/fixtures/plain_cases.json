@@ -1,0 +1,94 @@
+{
+ "note": "The natural style's plain filter: services/assist-relay/src/plain.rs and web/app/Services/Assist/Http/PlainText.php both pass every case, whole and in every split.",
+ "unchanged": [
+  "Hmm, yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day.",
+  "Right, I'd say one month. I could start on the first of March.",
+  "SKIP",
+  "So the short answer is 2024, when we moved to queues - it halved the wait.",
+  "Um, 3 things really: speed, cost and the team.",
+  "Sure, I can do that.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کب شروع کر سکتے ہیں۔",
+  "Roughly 12 weeks, I'd say.\nRoman Urdu: Woh pooch rahi hain ke kitna waqt lagega.",
+  "-based pricing works for us.",
+  "2025 was the year we shipped it.",
+  "12.5 percent, as I said.",
+  "Says next week is fine.",
+  "The grid is 2*3, so six screens.",
+  "It's 5 * 3 in the old plan.",
+  "Yes, on iOS and Android. Both.",
+  "Ji haan, main ne Laravel pe kaam kiya hai۔ Teen saal۔"
+ ],
+ "changed": [
+  [
+   "Yes, I've built payments.\n- **Stripe** and local wallets\n- cut failures by **30%**\nSay next: what does your stack look like?",
+   "Yes, I've built payments. Stripe and local wallets. Cut failures by 30%. What does your stack look like?"
+  ],
+  [
+   "## My answer\n1. Four years of Laravel\n2) the payments service at Bazaar",
+   "My answer. Four years of Laravel. The payments service at Bazaar"
+  ],
+  [
+   "* one month\n* negotiable",
+   "One month. Negotiable"
+  ],
+  [
+   "I'd say:\n\n• speed\n• cost",
+   "I'd say: speed. Cost"
+  ],
+  [
+   "Four years.\n\nMostly `Rust`.",
+   "Four years. Mostly Rust."
+  ],
+  [
+   "- **One month** notice\n- can start in March\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔",
+   "One month notice. Can start in March\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"
+  ],
+  [
+   "One month, as I said.\n- Urdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔",
+   "One month, as I said.\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"
+  ],
+  [
+   "One month, as I said.\n**Urdu:** وہ نوٹس پیریڈ پوچھ رہی ہیں۔",
+   "One month, as I said.\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"
+  ],
+  [
+   "- **One month**, as I said.\n- **Roman Urdu: Woh notice period pooch rahi hain.**",
+   "One month, as I said.\nRoman Urdu: Woh notice period pooch rahi hain."
+  ],
+  [
+   "- *Arabic:* `يسأل` عن فترة الإشعار",
+   "Arabic: يسأل عن فترة الإشعار"
+  ],
+  [
+   "Main ne teen saal kaam kiya۔\n- *phir* payments",
+   "Main ne teen saal kaam kiya۔ Phir payments"
+  ],
+  [
+   "Haan، bilkul،\n- teen saal",
+   "Haan، bilkul، teen saal"
+  ],
+  [
+   "One month.\n- iOS and Android\n- **the** web",
+   "One month. iOS and Android. The web"
+  ],
+  [
+   "- one month\n　- negotiable",
+   "One month. Negotiable"
+  ],
+  [
+   "The grid is **2*3**.",
+   "The grid is 2*3."
+  ],
+  [
+   "One month.\n**Say next:** when can I start?",
+   "One month. When can I start?"
+  ],
+  [
+   "One month.\n- *Say next:* when can I start?",
+   "One month. When can I start?"
+  ],
+  [
+   "One month.\n__Say next:__ when can I start?",
+   "One month. When can I start?"
+  ]
+ ]
+}

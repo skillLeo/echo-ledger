@@ -3,7 +3,7 @@ import { announceReady, api, errorMessage, listenTo, type AfterCallState, type A
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { alwaysIgnoreLabel, askSeconds, askSubject } from "../../lib/controls";
-import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, useUndoHover, visibleRows } from "../../lib/callChoice";
 import { t } from "../../i18n";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { CloseIcon, MicIcon, SourceAppIcon } from "../../components/Icons";
@@ -84,8 +84,10 @@ export default function ReviewApp() {
   const concealed = useConcealed();
   useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, state.refused?.until ?? null, concealed]);
 
-  if (concealed || flagsFor !== showKey || lang !== keptWindowLanguage()) return <div className="review-root">{region}</div>;
+  // The small card's look is the core's (`compact`), not the flags': it draws at once, never held for the flags read again
+  // for this show (one more round trip to a busy core left the window empty for seconds after Stop and delete).
   const mini = !ask && state.compact === true;
+  if (concealed || (!mini && flagsFor !== showKey) || lang !== keptWindowLanguage()) return <div className="review-root">{region}</div>;
   // A call not recorded (STO-C) shows only when nothing of a recording is on the card.
   const refused = !ask && !state.ask && !state.done && !state.group ? state.refused : null;
   return (
@@ -144,7 +146,7 @@ function CallChoiceStack({ state, onGone }: { state: AfterCallState; onGone: (pa
       onTranscribe={() => void act(() => api.callDoneTranscribe(done.id))} onAlways={(value) => void act(() => api.callAlways(done.id, value))}
       onRuleOffer={(yes) => void act(() => api.callRuleOffer(done.id, yes))} />;
   }
-  return error ? <p className="call-error" role="alert">{error}</p> : null;
+  return error ? <p className="call-error" role="alert" data-hit>{error}</p> : null;
 }
 
 /** The app's own logo, as in the Library (the neutral glyph for an app without one). */
@@ -240,8 +242,9 @@ function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways, onRul
 }) {
   const offer = done.offerAlways;
   const rule = offer ? null : done.offerRule;
+  const hover = useUndoHover();
   return (
-    <section className="call-card call-done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
+    <section className="call-card call-done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done" {...hover}>
       <DoneRow done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {offer && (
         <div className="call-done-row" data-testid="call-always">
@@ -273,8 +276,9 @@ function CallGroupLine({ group, busy, error, onReview, onClose, onUndo, onTransc
 }) {
   const calls = group.calls ?? [];
   const headline = groupHeadline(calls);
+  const hover = useUndoHover();
   return (
-    <section className="call-card call-done" data-hit role="status" aria-label={headline} data-testid="call-group">
+    <section className="call-card call-done" data-hit role="status" aria-label={headline} data-testid="call-group" {...hover}>
       <div className="call-done-row">
         <b className="call-done-text call-group-headline" dir="auto">{headline}</b>
         <button type="button" className="call-text-btn" disabled={busy} onClick={onReview}>{CALL_WORDS.grouped_review}</button>

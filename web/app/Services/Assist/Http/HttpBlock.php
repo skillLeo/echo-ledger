@@ -9,7 +9,7 @@ use App\Services\Assist\AssistPlans;
 
 /**
  * The `http` block of a session in HTTP mode (docs/API_ASSIST.md 1.9.0-q): where the app posts its live messages, and
- * the `ready` the relay would have sent first (protocol, mode, allowed modes, practice, limits).
+ * the `ready` the relay would have sent first (protocol, mode, allowed modes, practice, limits, thinking).
  */
 final class HttpBlock
 {
@@ -18,7 +18,11 @@ final class HttpBlock
     /** The same limits as the relay's, but fewer messages a second: each is a request. */
     public const LIMITS = ['max_message_bytes' => 2097152, 'max_turn_chars' => 4000, 'messages_per_second' => 10];
 
-    public function __construct(private readonly AssistPlans $plans, private readonly ModeChoice $modes) {}
+    public function __construct(
+        private readonly AssistPlans $plans,
+        private readonly ModeChoice $modes,
+        private readonly SuggestionEngine $engine,
+    ) {}
 
     /**
      * @return array{live_url: string, ready: array<string, mixed>}
@@ -45,6 +49,7 @@ final class HttpBlock
             'resumed' => false,
             'practice' => $session->practice,
             'limits' => self::LIMITS,
+            'thinking' => $this->engine->thinking($session, $mode),
         ];
     }
 

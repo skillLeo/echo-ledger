@@ -14,7 +14,7 @@ use crate::net::sync::{LibraryCache, paths};
 pub use crate::net::models::BudgetState;
 use crate::net::uploader::{UploadItem, UploadQueue};
 use crate::overlay::geometry::RectPx;
-use crate::overlay::{HitRegions, redock};
+use crate::overlay::HitRegions;
 use crate::pending::{DecisionFiles, PendingItem};
 use crate::tray::TrayState;
 use crate::settings::Settings;
@@ -984,6 +984,7 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 pub struct SettingsPatch {
     captions_on_record: Option<bool>,
     auto_mode: Option<bool>,
+    assist_every_call: Option<bool>,
     /// Switches to merge: app wire value → on/off; unknown apps are refused.
     auto_record_apps: Option<HashMap<String, bool>>,
     /// "Hide EchoLedger from screen sharing": `all` | `floating` | `off`.
@@ -1062,6 +1063,7 @@ impl SettingsPatch {
     fn apply(&self, s: &mut Settings) {
         if let Some(v) = self.captions_on_record { s.captions_on_record = v; }
         if let Some(v) = self.auto_mode { s.auto_mode = v; }
+        if let Some(v) = self.assist_every_call { s.assist_every_call = v; }
         if let Some(v) = &self.auto_record_apps { s.auto_record_apps.extend(v.iter().map(|(k, on)| (k.clone(), *on))); }
         if let Some(v) = self.hide_from_sharing { s.hide_from_sharing = v; }
         if let Some(v) = self.old_windows_sharing { s.old_windows_sharing = v; }
@@ -1075,8 +1077,9 @@ impl SettingsPatch {
         if let Some(v) = &self.dictation_output && (v == "type" || v == "clipboard") { s.dictation_output = v.clone(); }
         if let Some(v) = &self.client_id { s.client_id = v.clone(); }
         if let Some(v) = self.consent_acknowledged { s.consent_acknowledged = v; }
-        // A corner picked in Settings is where the captions go: a place kept beside the pill is forgotten (PILL-06).
-        if let Some(v) = self.overlay_corner { s.overlay_corner = v; s.caption_offset = None; }
+        // A corner picked in Settings is where the captions go: a place kept beside the pill or where the person left
+        // them is forgotten (PILL-06).
+        if let Some(v) = self.overlay_corner { s.overlay_corner = v; s.caption_offset = None; s.caption_place = None; }
         if let Some(v) = self.ask_unknown_apps { s.ask_unknown_apps = v; }
         if let Some(v) = &self.site_rules { s.site_rules = v.clone(); }
         if let Some(v) = self.browser_automation { s.browser_automation = v; }
@@ -1165,7 +1168,8 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         return Err(AppError::msg(problem));
     }
     let state = app.state::<AppState>();
-    let hiding_before = state.settings().hide_from_sharing;
+    let before = state.settings();
+    let hiding_before = before.hide_from_sharing;
     let lock_before = state.settings().app_lock;
     let updated = state.update_settings(|s| patch.apply(s))?;
     // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
@@ -1194,17 +1198,14 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         crate::audio::platform::set_preferred_mic(updated.input_device.clone());
     }
     if patch.caption_lines.is_some() || patch.caption_style.is_some() {
-        // Resizes and re-docks in the setting's corner (never `show()`).
-        crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, updated.overlay_corner);
-    } else if let Some(corner) = patch.overlay_corner
-        && let Some(w) = app.get_webview_window(crate::overlay::OVERLAY)
-    {
-        // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it.
-        if crate::lifecycle::on_screen(&app, crate::overlay::PILL) {
-            crate::overlay::restack_later(&app);
-        } else {
-            redock(&w, corner);
-        }
+        // Resizes and re-docks in the setting's corner (never `show()`); captions the person placed only change size,
+        // and only for their lines, text size or width.
+        let shape = |s: &crate::settings::Settings| (s.caption_lines, s.caption_style.size, s.caption_style.width);
+        crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, updated.overlay_corner, shape(&before) != shape(&updated));
+    } else if let Some(corner) = patch.overlay_corner {
+        // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it. Placed
+        // by the person before, they take their own size again there.
+        crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, corner, false);
     }
     crate::actions::emit_status(&app);
     Ok(updated)
@@ -1267,22 +1268,28 @@ pub fn overlay_set_hit_regions(window: WebviewWindow, regions: Vec<RectPx>, scal
     let css = crate::overlay::geometry::scale_regions(&regions, 1.0 / scale);
     state.0.lock().unwrap().insert(window.label().to_string(), css);
     state.1.notify_one(); // wake the idle click-through poll at once (C9)
+    // The after-call window is on the screen only while a card is drawn in it.
+    crate::overlay::regions_drawn(&window, &regions);
 }
 
-/// After the user drags the overlay: snap to the nearest corner of its monitor's work area and remember it.
+/// A press on the captions' header, the Live Assist card's bar or the dictation capsule's body (moved 4 px): the system's
+/// drag while the press is held; dropped, the window stays there and that place is kept (`overlay::place`).
 #[tauri::command]
-pub fn overlay_snap(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
-    // Dragged with the pill on the screen: the captions keep that place relative to the pill (PILL-06), not a corner.
-    if window.label() == crate::overlay::OVERLAY && crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY) {
-        return Ok(());
-    }
-    let Some(corner) = crate::overlay::nearest_corner_of(&window) else { return Ok(()) };
-    redock(&window, corner);
-    if window.label() == crate::overlay::OVERLAY {
-        let settings = app.state::<AppState>().update_settings(|s| s.overlay_corner = corner)?;
-        let _ = app.emit("settings:changed", &settings);
-    }
-    Ok(())
+pub async fn overlay_drag(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::drag::start(&app, &window);
+}
+
+/// A press on an edge or a corner of the captions or the Live Assist card: the window is resized while the press is
+/// held, and its size and place are kept (`overlay::place`).
+#[tauri::command]
+pub async fn overlay_resize(app: AppHandle, window: WebviewWindow, edge: crate::overlay::place::Edge) {
+    crate::overlay::place::start_resize(&app, &window, edge);
+}
+
+/// "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill.
+#[tauri::command]
+pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::place::reset(&app, window.label());
 }
 
 #[tauri::command]
@@ -1634,6 +1641,9 @@ pub struct RecordingState {
     pub switching: bool,
     /// A Live Assist session runs and its card is hidden: the pill's More menu offers "Show Live Assist card" (PILL-06).
     pub assist_card_hidden: bool,
+    /// A call records, Live Assist is on for this person and no session runs: More offers "Get help on this call",
+    /// which starts Live Assist on this recording with no prep.
+    pub assist_help: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1684,6 +1694,9 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
         assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
         storage: info.as_ref().and_then(|_| crate::storage::recording_level(crate::storage::current(app).as_ref())),
+        assist_help: info.as_ref().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call)
+            && state.assist.session_id().is_none()
+            && crate::ui_flags::cached(&state).is_on("live_assist"),
     }
 }
 
@@ -3877,12 +3890,6 @@ pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
 }
 
-/// The pointer went down on the card's bar: the drag that follows is the person's, and is saved (PILL-06).
-#[tauri::command]
-pub fn assist_card_drag(app: AppHandle) {
-    crate::assist::live::card_drag(&app);
-}
-
 /// The pill's More › Show Live Assist card: the running session's card comes back (PILL-06).
 #[tauri::command]
 pub fn assist_card_show(app: AppHandle) {
@@ -4210,6 +4217,12 @@ pub fn pending_delete_undo(app: AppHandle, ids: Vec<String>) -> AppResult<usize>
 #[tauri::command]
 pub fn call_undo(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::call_undo(&app, &id)
+}
+
+/// The mouse over the Undo confirmation or the grouped card, or off it: its time held, then counting on (`actions`).
+#[tauri::command]
+pub fn call_undo_hover(app: AppHandle, over: bool) -> AppResult<()> {
+    crate::actions::undo_hover(&app, over)
 }
 
 /// The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it.

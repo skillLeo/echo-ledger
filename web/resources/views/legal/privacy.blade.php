@@ -2,13 +2,22 @@
 
 @section('title', 'Privacy Policy · '.\App\Support\Brand::name())
 
+@php
+    $company = \App\Support\Company::legalName();
+    $email = \App\Support\Company::supportEmail();
+    $host = config('echoledger.site.hosting_provider');
+@endphp
+
 @section('content')
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-11-09')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-16')->format('F j, Y') }}</p>
 
-        <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. @brand is provided by SkillLeo SMC Private Limited, Pakistan.</p>
+        <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
+
+        <h2>Who we are</h2>
+        <p>@brand is provided by {{ $company }}, a private limited company registered in Pakistan (SECP CUIN {{ \App\Support\Company::cuin() }}), {{ \App\Support\Company::addressLine() }}. We decide how the data described here is used and are responsible for it. You can reach us at <a href="mailto:{{ $email }}">{{ $email }}</a>.</p>
 
         <h2>Our promises</h2>
         <ul>
@@ -34,7 +43,8 @@
             <li><strong>Your recordings:</strong> the audio, encrypted on the server with a key that is not the server's own login key; transcripts, views, notes, screens and project files, stored with them.</li>
             <li><strong>Devices and sign-ins:</strong> the phones and computers signed in to your account, the browsers you sign in from, their addresses, and an audit log of sign-ins, shares, deletions and settings changes, kept for a year.</li>
             <li><strong>Usage:</strong> how many minutes each engine transcribed and what it cost, per workspace.</li>
-            <li><strong>Payment receipts:</strong> the receipts you send with an upgrade request are encrypted, seen only by our payments team, and deleted 90 days after we decide on the request.</li>
+            <li><strong>Payment receipts:</strong> the receipts you send with an upgrade request are encrypted, seen only by our payments team, and deleted 90 days after we decide on the request. For a refund we keep the payment's reference and amount, and the account the money went back to.</li>
+            <li><strong>Live Assist:</strong> the text of the call while Live Assist runs, the preparation notes and files you give it, and the suggestions it made, kept with the session in your account until you delete them.</li>
         </ul>
 
         <h2>Transcription and translation</h2>
@@ -46,14 +56,16 @@
             <table>
                 <thead><tr><th scope="col">Processor</th><th scope="col">What it receives</th><th scope="col">What for</th></tr></thead>
                 <tbody>
-                    <tr><td>AssemblyAI (US or EU, as set)</td><td>The audio of a recording, or the live audio while captions or dictation run; the vocabulary you added.</td><td>Transcripts, live captions, dictation.</td></tr>
-                    <tr><td>Groq</td><td>The audio of a recording, in parts of up to ten minutes.</td><td>Transcripts (Whisper large-v3), mostly for Urdu.</td></tr>
+                    <tr><td>AssemblyAI (US or EU, as set)</td><td>The audio of a recording, or the live audio while captions, dictation or Live Assist run; the vocabulary you added.</td><td>Transcripts, live captions, dictation, and the live text Live Assist reads.</td></tr>
+                    <tr><td>Groq</td><td>The audio of a recording, in parts of up to ten minutes; for Live Assist, when Anthropic does not answer in time, the text of the call so far and your preparation notes and files.</td><td>Transcripts (Whisper large-v3), mostly for Urdu; Live Assist suggestions as the second choice.</td></tr>
                     <tr><td>Google Gemini (Google Cloud, paid tier)</td><td>The audio of a recording, uploaded for one request and deleted right after.</td><td>Transcripts, when the operator chose it for a language.</td></tr>
                     <tr><td>ElevenLabs</td><td>The audio of a recording, or the live audio while captions run.</td><td>Transcripts and live captions, when chosen.</td></tr>
                     <tr><td>Soniox</td><td>The audio of a recording; for Live Translate, the sound your phone plays, sent by the phone itself with a key valid for minutes.</td><td>Transcripts and Live Translate.</td></tr>
                     <tr><td>Microsoft Azure Speech</td><td>The audio of a recording, or the live audio while captions or dictation run.</td><td>Transcripts, live captions and dictation, when the operator chose it.</td></tr>
-                    <tr><td>Anthropic (Claude)</td><td>The text of a transcript; for projects, the text of the project's files and notes and your questions; for screen moments, the pictures of the screen.</td><td>The Roman Urdu, Urdu and English views, suggested fixes, call notes, briefs and Ask, and reading the text on shared screens.</td></tr>
-                    <tr><td>The hosting provider of this server</td><td>Everything the server stores, encrypted where described above, on its machines.</td><td>Running the server and its backups.</td></tr>
+                    <tr><td>Anthropic (Claude)</td><td>The text of a transcript; for projects, the text of the project's files and notes and your questions; for screen moments, the pictures of the screen; for Live Assist, the text of the call so far and your preparation notes and files.</td><td>The Roman Urdu, Urdu and English views, suggested fixes, call notes, briefs and Ask, reading the text on shared screens, and Live Assist's suggestions, practice interviews and reports.</td></tr>
+                    <tr><td>{{ filled($host) ? $host.', the hosting provider of this server' : 'The hosting provider of this server' }}</td><td>Everything the server stores, encrypted where described above, on its machines; the emails the server sends, where it sends them through the same provider.</td><td>Running the server and its backups.</td></tr>
+                    <tr><td>Our Live Assist server (a rented virtual server)</td><td>The connection your app keeps open while Live Assist runs: the call's text on its way to the engines above and their suggestions on the way back. It keeps none of it.</td><td>Live Assist during calls and practice.</td></tr>
+                    <tr><td>Cloudflare Turnstile</td><td>On the sign-in and sign-up pages, when the check is on: details of your browser and its internet address.</td><td>Telling people from automated sign-up attempts.</td></tr>
                     @if (config('filesystems.disks.recordings.driver') === 's3-compatible')
                         <tr><td>The storage company this server uses</td><td>The encrypted files of recordings, screens, projects, exports and uploads under way, with their sizes and dates; never a key that opens them.</td><td>Keeping the files and their backups.</td></tr>
                     @endif
@@ -71,6 +83,7 @@
             <li>Recordings: until you delete them or the server's retention period ends; deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in the undo bin, then they and the engines' copies are erased.</li>
             <li>Your account: until you delete it; 7 days later it is erased with everything only it owns.</li>
             <li>An export of your data: 24 hours.</li>
+            <li>Backups: the server's backups hold copies of what is stored, encrypted where described above, and are replaced as they age; a deleted recording leaves the last backup within {{ (int) config('echoledger.site.backup_days', 30) }} days.</li>
         </ul>
 
         <h2>Your choices</h2>
@@ -82,9 +95,30 @@
 
         <h2>Recording other people</h2>
         <p>{{ \App\Support\RecordingConsent::TEXT }} {{ \App\Support\RecordingConsent::apps() }}</p>
+        <p>In some places everyone on a call must agree to be recorded, and in the European Union and the United Kingdom people must be told when they are. Tell the other people on a call before you record it, for example: "I'm recording this call to take notes. Tell me if you'd rather I didn't." The voices and words of the people you record are kept in your account like the rest of the recording; if one of them asks you to delete a recording, you can delete it at any time.</p>
+
+        <h2>Why we may use your data</h2>
+        <ul>
+            <li><strong>To provide the service you asked for</strong> (our contract with you): your account, your recordings and everything made from them, Live Assist, sharing and support.</li>
+            <li><strong>To keep it safe and working</strong> (our legitimate interest): sign-in records, the audit log, abuse and fraud checks, and backups.</li>
+            <li><strong>Because the law requires it</strong>: payment records and answering lawful requests from the authorities of Pakistan.</li>
+            <li><strong>With your consent</strong>: support looking at a recording when you allow it, for the time you choose; you can take consent back at any time.</li>
+        </ul>
+
+        <h2>Your rights</h2>
+        <p>You can ask to see the data we hold about you, to correct it, to get a copy of it, to have it deleted, or to stop a use of it you object to. Most of this you can do yourself in the app (export, delete, devices); for the rest write to <a href="mailto:{{ $email }}">{{ $email }}</a>, and we answer within 30 days. If you live in the European Union or the United Kingdom, you may also complain to your data-protection authority.</p>
+
+        <h2>Data sent outside Pakistan</h2>
+        <p>The server and the processors listed above may be outside Pakistan, most of them in the United States or the European Union. They receive only what is listed, only for the task, under their own terms, which protect the data in transit and at rest.</p>
+
+        <h2>Cookies</h2>
+        <p>The website and the console use only the cookies they need: one that keeps you signed in, one against forged requests, and ones that remember the language and the currency you chose on the website. There are no advertising or tracking cookies.</p>
+
+        <h2>Children</h2>
+        <p>@brand is not for children. You must be at least 13 years old to use it, or older where the law of your country requires it; if you are under 18, use it only with a parent's or guardian's agreement.</p>
 
         <h2>Questions</h2>
-        <p>Write to <a href="mailto:hassam.dev.571@gmail.com">hassam.dev.571@gmail.com</a> about anything in this policy or about your data. When this policy changes, the date above changes and signed-in people are told in the app.</p>
+        <p>Write to <a href="mailto:{{ $email }}">{{ $email }}</a> about anything in this policy or about your data, or by post to {{ $company }}, {{ \App\Support\Company::addressLine() }}. When this policy changes, the date above changes and signed-in people are told in the app.</p>
 
         <p class="muted">See also the <a href="{{ route('legal.terms') }}">Terms of Service</a>.</p>
     </div>

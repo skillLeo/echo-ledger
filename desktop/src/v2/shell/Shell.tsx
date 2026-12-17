@@ -71,6 +71,8 @@ export type ShellProps = {
   live?: ReactNode;
   /** The Ask module's page (ui_v2.ask); without it Ask says where to ask meanwhile. */
   ask?: ReactNode;
+  /** Coach's page: Live Assist, the interview and meeting coach (live_assist with the new Live); none, no Coach. */
+  coach?: ReactNode;
   /** The new shell's own notices above every page (the After a call notice). */
   notices?: ReactNode;
   /** The banners above every page (one at a time). */
@@ -367,9 +369,9 @@ export function Shell(props: ShellProps) {
 }
 
 /** The three levels: Live and Ask are the shell's own pages, as in the sidebar; the rest are MainApp's tabs. */
-function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity, activityTone, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onSearch,
+function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, activity, activityTone, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onSearch,
   searchKeys, onHelp, projectTree, projectId = null, onProject, library, footStart, nav, children }: ShellProps) {
-  const [own, setOwn] = useState<"live" | "ask" | null>(null);
+  const [own, setOwn] = useState<"live" | "coach" | "ask" | null>(null);
   const [lastTab, setLastTab] = useState(tab);
   if (tab !== lastTab) {
     setLastTab(tab);
@@ -377,7 +379,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
   }
   const place: Place | null = own ?? (tab === "record" ? null : moduleOf(tab) as Place);
   const onPlace = (p: Place, again: boolean) => {
-    if (p === "live" || p === "ask") {
+    if (p === "live" || p === "ask" || p === "coach") {
       setOwn(p);
       nav?.onPlace?.(p, again);
       return;
@@ -395,6 +397,11 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
     onPlaceRef.current(nav.placeRequest.place, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placeAsked]);
+  // Coach gone while open (Live Assist turned off, a viewer now): back to Live, where it came from.
+  const coachGone = own === "coach" && !coach;
+  useEffect(() => {
+    if (coachGone) onPlaceRef.current("live", false);
+  }, [coachGone]);
   // While recordings are dragged (lib/dragMove.ts), the Library's panel lists where they can go: No project (out of
   // their project) and every project. Hidden otherwise; Move to project… is the way for the keyboard.
   const drops = (
@@ -414,7 +421,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
       tree={(list, current, open, how) => <ProjectTreeNav projects={list} current={current} onOpen={open} label={how.label} order={how.order} />} />
   );
   return (
-    <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} panelFlyout={nav?.panelFlyout} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd}
+    <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} coach={!!coach} panelFlyout={nav?.panelFlyout} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd}
       panels={{ library: library && <>{library}{drops}</>, projects: projectsPanel || undefined, ...nav?.panels }} feet={{ library: footStart, ...nav?.feet }}
       libraryCount={nav?.libraryCount} activityCount={activity} activityTone={activityTone} liveDot={nav?.liveDot ?? !!recording} liveDotWords={nav?.liveDotWords ?? (recording ? t("shell_context.live_recording") : undefined)}
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}
@@ -422,6 +429,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
       paused={nav?.recordingControls?.paused} onPause={nav?.recordingControls?.onPause} screensOn={nav?.recordingControls?.screensOn} onCapture={nav?.recordingControls?.onCapture} captureKeys={nav?.recordingControls?.captureKeys} onDiscard={nav?.recordingControls?.onDiscard}
       onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} upkeep={nav?.upkeep} notices={notices} banners={banners}>
       {own === "live" && live ? <section className="content page-live">{live}</section>
+        : own === "coach" ? (coach ? <section className="content page-coach">{coach}</section> : live ? <section className="content page-live">{live}</section> : children)
         : own === "ask" && ask ? <section className="content page-ask">{ask}</section>
           : own ? <EmptyState icon={own === "live" ? Icons.RecordIcon : Icons.AskIcon} title={own === "live" ? t("Live is on its way") : t("Ask is on its way")}
             body={t("Its place is here soon.")} /> : children}

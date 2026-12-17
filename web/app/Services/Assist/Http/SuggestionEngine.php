@@ -15,6 +15,7 @@ use App\Services\Assist\Http\Ai\ModelRequest;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
 use App\Services\Assist\Http\Prompt\Transcript;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -39,6 +40,12 @@ class SuggestionEngine
     /** Suggestions kept for the rewrites (the relay's history). */
     private const HISTORY = 20;
 
+    /** The card's thinking levels (the relay's `Thinking`). */
+    public const THINKING = ['less', 'medium', 'more'];
+
+    /** The least time between two rewrites, in seconds (as the relay's). */
+    private const REWRITE_GAP = 1.5;
+
     private const NO_TOKENS = ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0];
 
     public function __construct(
@@ -51,6 +58,7 @@ class SuggestionEngine
         private readonly AssistPlans $plans,
         private readonly PromptBuilder $builder,
         private readonly CallTranscript $transcripts,
+        private readonly FirstWordsBook $firstWords,
     ) {}
 
     /**
@@ -96,8 +104,61 @@ class SuggestionEngine
         if ($kind === 'translate' && ($language === null || $language === 'off')) {
             return;
         }
-        $turn = $target->turn_id !== null ? $this->transcripts->of($session)->find($target->turn_id) : null;
-        $this->start($session, Origin::rewrite($kind, $target->turn_id, $turn['text'] ?? '', (string) $target->text, $language), $stream, microtime(true), 0, $target->suggestion_id);
+        // One rewrite at a time, at least REWRITE_GAP after the last (as the relay): sooner, or while one is still being
+        // written, the press is answered rate_limited and nothing is asked of a model.
+        $key = 'assist:rewrite:'.$session->id;
+        $writing = Cache::lock($key.':writing', 120);
+        $last = Cache::get($key.':at');
+        $now = (float) now()->format('U.u');
+        if (! $writing->get()) {
+            $stream->error('rate_limited', 'One change at a time: try again in a moment.', retry: true);
+
+            return;
+        }
+        if (is_float($last) && $now - $last < self::REWRITE_GAP) {
+            $writing->release();
+            $stream->error('rate_limited', 'One change at a time: try again in a moment.', retry: true);
+
+            return;
+        }
+        Cache::put($key.':at', $now, 60);
+        try {
+            $turn = $target->turn_id !== null ? $this->transcripts->of($session)->find($target->turn_id) : null;
+            $this->start($session, Origin::rewrite($kind, $target->turn_id, $turn['text'] ?? '', (string) $target->text, $language), $stream, microtime(true), 0, $target->suggestion_id);
+        } finally {
+            $writing->release();
+        }
+    }
+
+    /** The card's thinking level for [$session]'s next request: less (default), medium or more. */
+    public function level(AssistSession $session): string
+    {
+        $level = $this->context->get($session)['settings']['thinking'] ?? null;
+
+        return in_array($level, self::THINKING, true) ? $level : 'less';
+    }
+
+    /**
+     * The thinking level in use and each level's expected wait for the first words with the mode's model (the relay's
+     * `thinking` message): the live median of the latest answers (FirstWordsBook), the settings' estimate for a level
+     * not timed enough yet; `measured` once every level is.
+     *
+     * @return array{level: string, model: string, first_words_ms: array{less: int, medium: int, more: int, measured: bool}}
+     */
+    public function thinking(AssistSession $session, ?string $mode = null): array
+    {
+        $mode ??= $this->modes->effective($session);
+        $model = (string) config("assist.modes.{$mode}.primary", config('assist.modes.balanced.primary', ''));
+        $estimate = (array) config('assist.thinking.first_words_ms', []);
+        $waits = [];
+        $measured = true;
+        foreach (self::THINKING as $level) {
+            $median = $this->firstWords->median($model, $level);
+            $measured = $measured && $median !== null;
+            $waits[$level] = $median ?? (int) ($estimate[$level] ?? 0);
+        }
+
+        return ['level' => $this->level($session), 'model' => $model, 'first_words_ms' => [...$waits, 'measured' => $measured]];
     }
 
     /** Ends the suggestion being written ([$suggestionId], or whichever is on the card) as cancelled. */
@@ -123,7 +184,9 @@ class SuggestionEngine
 
             return;
         }
-        $plans = $this->candidates($session, $origin, $this->context->get($session), $this->transcripts->of($session), $mode);
+        // Read once: the hold is sized for this level and the answer runs at it, whatever the card switches to meanwhile.
+        $thinking = $this->level($session);
+        $plans = $this->candidates($session, $origin, $this->context->get($session), $this->transcripts->of($session), $mode, $thinking);
         $run = $this->reserve($session, $origin, $plans, $t0, $replaces);
         if ($run === null) {
             if ($origin->explicit()) {
@@ -152,9 +215,9 @@ class SuggestionEngine
      * What the gate may start, the mode first and then each cheaper mode the plan allows.
      *
      * @param  array<string, mixed>  $call
-     * @return list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, prompt: Prompt, cents: int, upgrade_cents: int}>
+     * @return list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int}>
      */
-    private function candidates(AssistSession $session, Origin $origin, array $call, Transcript $transcript, string $mode): array
+    private function candidates(AssistSession $session, Origin $origin, array $call, Transcript $transcript, string $mode, string $thinking): array
     {
         $order = array_values((array) config('assist.modes_order', ['max', 'deep', 'balanced', 'fast']));
         $allowed = $this->plans->modes($session->workspace_id, $session->practice);
@@ -176,10 +239,12 @@ class SuggestionEngine
             $upgrade = isset($config['upgrade']) && $this->enabled((string) $config['upgrade']) && in_array($origin->kind, [Origin::ANSWER, Origin::HELP_NOW], true) && $this->hard($origin->question) ? (string) $config['upgrade'] : null;
             $prompt = $this->builder->build($call, $transcript, $origin, (string) ($config['transcript'] ?? 'full'));
             $max = (int) ($config['max_output_tokens'] ?? 400);
-            // Both models can bill (the primary failing after its request was taken), upper-bound tokens throughout.
-            $worst = fn (string $model): int => Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max);
+            // Both models can bill (the primary failing after its request was taken), upper-bound tokens throughout,
+            // with the thinking level's extra output (ModelRequest::for adds it to the request).
+            $output = $max + ModelRequest::room($thinking)['output_tokens'];
+            $worst = fn (string $model): int => Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $output);
             $candidates[] = [
-                'mode' => $candidate, 'primary' => $primary, 'fallback' => $fallback, 'upgrade' => $upgrade, 'max' => $max, 'prompt' => $prompt,
+                'mode' => $candidate, 'primary' => $primary, 'fallback' => $fallback, 'upgrade' => $upgrade, 'max' => $max, 'thinking' => $thinking, 'prompt' => $prompt,
                 'cents' => self::cents($worst($primary) + ($fallback !== null ? $worst($fallback) : 0)),
                 'upgrade_cents' => $upgrade !== null ? self::cents($worst($upgrade)) : 0,
             ];
@@ -191,7 +256,7 @@ class SuggestionEngine
     /**
      * Reserves the first candidate that fits what is free (AssistBudget), with its upgrade when that fits beside it.
      *
-     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
+     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
      */
     private function reserve(AssistSession $session, Origin $origin, array $candidates, float $t0, ?string $replaces): ?Run
     {
@@ -210,7 +275,10 @@ class SuggestionEngine
                 $upgrade = $upgrade['reservation'] === null ? null : $upgrade;
             }
 
-            return new Run($id, $origin, $plan['mode'], $plan['primary'], $plan['fallback'], $plan['prompt'], $plan['max'], $reservation, $t0, $replaces, $upgrade);
+            $run = new Run($id, $origin, $plan['mode'], $plan['primary'], $plan['fallback'], $plan['prompt'], $plan['max'], $reservation, $t0, $replaces, $upgrade);
+            $run->thinking = $plan['thinking'];
+
+            return $run;
         }
 
         return null;
@@ -221,7 +289,7 @@ class SuggestionEngine
      * reservations, and is dropped when Me speaks, the other side sends another final, `hold_max_ms` pass, or the
      * stream's time or the app is gone.
      *
-     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
+     * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int}>  $candidates
      */
     private function hold(AssistSession $session, Origin $origin, array $candidates, EventStream $stream, float $t0, int $finals, ?string $replaces): ?Run
     {
@@ -273,7 +341,7 @@ class SuggestionEngine
     private function attempt(AssistSession $session, Run $run, EventStream $stream): void
     {
         $run->hold = (bool) config("assist.models.{$run->model}.hold_until_complete", false);
-        foreach ($this->models->stream(ModelRequest::for($run->model, $run->prompt, $run->max)) as $event) {
+        foreach ($this->models->stream(ModelRequest::for($run->model, $run->prompt, $run->max, $run->thinking)) as $event) {
             if ($stream->aborted()) {
                 $this->gone($session, $run);
 
@@ -290,7 +358,8 @@ class SuggestionEngine
             $now = microtime(true);
             $run->firstTokenAt ??= $now;
             $run->lastTokenAt = $now;
-            $run->text .= (string) $event->text;
+            $piece = $run->plain !== null ? $run->plain->feed((string) $event->text) : (string) $event->text;
+            $run->text .= $piece;
             // Somebody else may have ended this suggestion: looked at most every tenth of a second (a token sent
             // after its end changes nothing on the card).
             if ($now - $run->checkedAt >= (int) config('assist.http.card_check_ms', 100) / 1000) {
@@ -304,7 +373,16 @@ class SuggestionEngine
             if ($run->hold) {
                 continue;
             }
-            $release = $run->gate->feed((string) $event->text);
+            $release = $run->gate->feed($piece);
+            if ($release !== null) {
+                $this->sendText($session, $run, $stream, $release);
+            }
+        }
+        // The words the plain filter still held (the start of a last line).
+        $held = $run->plain?->finish() ?? '';
+        if ($held !== '') {
+            $run->text .= $held;
+            $release = $run->hold ? null : $run->gate->feed($held);
             if ($release !== null) {
                 $this->sendText($session, $run, $stream, $release);
             }
@@ -338,9 +416,15 @@ class SuggestionEngine
 
             return;
         }
+        $this->checkLanguageLine($session, $run);
         $stream->send('suggestion_end', [
             'suggestion_id' => $run->id, 'status' => 'done', 'model' => $run->model, 'latency' => $this->latency($run), 'usage' => $this->usageReport($run),
         ]);
+        // The live median of each level's wait (as the relay keeps it): request to the first words on the card, for an
+        // answer its own model wrote.
+        if (! $run->fallbackUsed && $run->firstSentAt !== null) {
+            $this->firstWords->record($run->model, $run->thinking, (int) round(($run->firstSentAt - $run->requestedAt) * 1000));
+        }
         $this->settle($session, $run, 'done');
         $this->remember($session, $run, $run->replaces, $run->origin->kind);
         $this->upgrade($session, $run, $stream);
@@ -373,6 +457,10 @@ class SuggestionEngine
     /** A model failed: the fallback answers when there is one, otherwise the suggestion ends with an error. */
     private function failover(AssistSession $session, Run $run, EventStream $stream, ModelFailure $e): ?Run
     {
+        // A first word that never came counts in its level's median at its timeout, as on the relay.
+        if ($e->reason === ModelFailure::TIMEOUT && ! $run->fallbackUsed && $run->firstTokenAt === null) {
+            $this->firstWords->record($run->model, $run->thinking, ModelRequest::firstTokenMs($run->model, $run->thinking));
+        }
         $out = $stream->expired() || $stream->aborted();
         if ($run->fallback !== null && ! $out) {
             if (! $run->gate->isOpen()) {
@@ -461,8 +549,9 @@ class SuggestionEngine
         }
         $shell = new Run($upgrade['id'], $run->origin, $run->mode, $upgrade['model'], null, $upgrade['prompt'], $upgrade['max'], $reservation, $run->t0, $run->id);
         $shell->hold = true;
+        $shell->thinking = $run->thinking;
         try {
-            foreach ($this->models->stream(ModelRequest::for($shell->model, $shell->prompt, $shell->max)) as $event) {
+            foreach ($this->models->stream(ModelRequest::for($shell->model, $shell->prompt, $shell->max, $shell->thinking)) as $event) {
                 if ($stream->aborted() || $stream->expired()) {
                     $this->settle($session, $shell, 'cancelled');
 
@@ -483,6 +572,9 @@ class SuggestionEngine
 
             return;
         }
+        if ($shell->plain !== null) {
+            $shell->text = $shell->plain->feed($shell->text).$shell->plain->finish();
+        }
         $text = trim($shell->text);
         if ($text === '' || SkipGate::isSkip($text) || $this->spoke($session, $run) || ! $this->card->claim($session, $this->record($shell, 'done'), $run->id)['claimed']) {
             $this->settle($session, $shell, 'discarded');
@@ -498,6 +590,7 @@ class SuggestionEngine
         $stream->send('suggestion_end', [
             'suggestion_id' => $shell->id, 'status' => 'done', 'model' => $shell->model, 'latency' => $this->latency($shell), 'usage' => $this->usageReport($shell),
         ]);
+        $this->checkLanguageLine($session, $shell);
         $this->settle($session, $shell, 'done');
         $this->remember($session, $shell, $run->id, 'upgrade');
     }
@@ -505,6 +598,15 @@ class SuggestionEngine
     // ---------------------------------------------------------------------------------------------------------------
     // Messages
     // ---------------------------------------------------------------------------------------------------------------
+
+    /** An answer shown whole with its language line in the wrong letters: counted (a metric), never its words. */
+    private function checkLanguageLine(AssistSession $session, Run $run): void
+    {
+        $metric = Text::languageLineProblem($run->text);
+        if ($metric !== null) {
+            Log::warning('Live Assist language line', ['metric' => $metric, 'session' => $session->id, 'suggestion' => $run->id, 'model' => $run->model]);
+        }
+    }
 
     private function emitStart(EventStream $stream, Run $run): void
     {

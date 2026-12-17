@@ -70,6 +70,7 @@ class AssistStartScreenTest {
     fun withoutARecordingItOffersToRecord() {
         show { Screen(AssistStartUi.NeedsRecording) }
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_needs_recording)).assertIsDisplayed()
+        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertIsDisplayed()
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_record)).performClick()
         assertEquals(listOf("record"), taps)
     }
@@ -79,6 +80,8 @@ class AssistStartScreenTest {
         var ui by mutableStateOf<AssistStartUi>(AssistStartUi.CanStart())
         show { Screen(ui) }
         compose.onNodeWithText(res.getString(R.string.v2_assist_consent)).assertIsDisplayed()
+        // The same line as the card's interview reminder, under the intro.
+        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertIsDisplayed()
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_now)).performClick()
         ui = AssistStartUi.CanStart(busy = true)
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_busy)).assertIsDisplayed()

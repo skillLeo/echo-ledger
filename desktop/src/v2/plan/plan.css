@@ -43,6 +43,12 @@
 .el-change-row + .el-change-row { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-change-row__main { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 .el-change-row__title { font-weight: var(--el-text-body-strong-weight); }
+/* Each line finds its own direction (an English plan name in Urdu); both line up at the window's start edge, as the
+   rest of the app's such text does (v2.css). Chromium (WebView2) and WebKit read only the prefixed value. */
+.el-change-row__title, .el-change-row__sub {
+  text-align: match-parent;
+  text-align: -webkit-match-parent;
+}
 .el-change-row__value { flex: none; color: var(--el-role-text-secondary); white-space: nowrap; }
 .el-change-row--warning .el-change-row__value { color: var(--el-role-warning-default); }
 

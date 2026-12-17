@@ -401,6 +401,8 @@ export interface OneSided {
   title: string;
   reason: string;
   fix: string;
+  /** The recording it is about (absent from an older core): dismissed, it never shows again for it. */
+  clientRef?: string | null;
 }
 
 /** Notification categories (Phase 1C), the phone's channels; `call_capture` is Critical (never held by quiet hours). */
@@ -567,6 +569,7 @@ export interface Settings {
   shortcuts: Partial<Record<ShortcutAction, string>>;
   shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
+  assistEveryCall: boolean;
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
   mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
@@ -599,7 +602,12 @@ export interface Settings {
   pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
+  assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
+  assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   captionOffset: PillPosition | null; // the same for the captions
+  captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
+  assistCardPlace: WindowPlace | null; // the same for the Live Assist card
+  dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -776,6 +784,7 @@ export interface CaptionStyle {
  */
 export interface SettingsPatch {
   captionsOnRecord?: boolean;
+  assistEveryCall?: boolean;
   autoMode?: boolean;
   hideFromSharing?: ShareHiding;
   oldWindowsSharing?: OldWindowsSharing;
@@ -859,8 +868,10 @@ export interface MissingPermission {
   kind: PermissionKind;
   sentence: string;
   /** A call's other side found not recorded by the recording itself (2.0.6): a tap held back (System Audio
-   * Recording). A long silence is the 30-second "not hearing the other side" warning (`capture:far_side`) instead. */
-  otherSide?: "permission";
+   * Recording), or `no_sound`: only silence for the call's first 10 s while it played sound ("Can't hear your
+   * computer's sound"). A long silence later is the 30-second "not hearing the other side" warning
+   * (`capture:far_side`) instead. */
+  otherSide?: "permission" | "no_sound";
 }
 
 export interface PermissionsStatus {
@@ -942,7 +953,9 @@ export interface MicUser {
 
 /** Live Assist (docs/API_ASSIST.md 1.9.0-g): the core's side of the card's commands (desktop/src/v2/assist/adapter.ts). */
 export type AssistMeetingType = "interview" | "boss" | "existing_client" | "new_client" | "general";
-export type AssistHintLevel = "keywords" | "outline" | "full";
+export type AssistHintLevel = "keywords" | "outline" | "full" | "natural";
+export type AssistThinking = "less" | "medium" | "more";
+export type AssistThinkingInfo = { level: AssistThinking; model: string; first_words_ms: { less: number; medium: number; more: number; measured: boolean } };
 export type AssistMode = "fast" | "balanced" | "deep" | "max";
 export type AssistLanguageHelp = "off" | "urdu" | "roman_urdu" | "arabic";
 export type AssistPrepStatus = "draft" | "scheduled" | "armed" | "done" | "cancelled";
@@ -978,17 +991,19 @@ export interface AssistStarted {
   seconds_left: number | null;
   practice: boolean;
 }
-export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "translate" | "cancel";
+export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;
+  thinking?: AssistThinking;
   paused?: boolean;
   muted_seconds?: number;
 }
 /** `assist:message`: the relay's messages as it sends them (without `seq`) and the core's `turn`, `budget` and `ended`. */
 export type AssistMessage =
-  | { type: "ready"; session_id: string; mode: AssistMode | "captions_only"; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: AssistMeetingType }
-  | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "translate" | "upgrade" | "other"; speculative: boolean; replaces: string | null; mode: string; model: string; draft: boolean }
+  | { type: "ready"; session_id: string; mode: AssistMode | "captions_only"; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: AssistMeetingType; hint_level?: AssistHintLevel; thinking?: AssistThinkingInfo | null }
+  | ({ type: "thinking" } & AssistThinkingInfo)
+  | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade" | "other"; speculative: boolean; replaces: string | null; mode: string; model: string; draft: boolean }
   | { type: "token"; suggestion_id: string; text: string }
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" | "other" }
   | { type: "skip"; suggestion_id: string; turn_id?: string | null }
@@ -1003,6 +1018,7 @@ export type AssistMessage =
 export interface AssistSnapshot {
   messages: AssistMessage[];
   hint_level: AssistHintLevel;
+  thinking?: AssistThinking;
   paused: boolean;
   muted_until: string | null;
   meeting_type: AssistMeetingType | null;
@@ -1661,7 +1677,10 @@ export type CaptionEvent =
   | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
-  | { kind: "probe"; id: number };
+  | { kind: "probe"; id: number }
+  /** Takes back the newest final line of `channel` with exactly `text`: it was the echo of a sentence the other
+   * channel heard where it was said (the microphone re-hearing the speakers). */
+  | { kind: "retract"; channel: number; text: string };
 
 export interface RectPx {
   x: number;
@@ -1687,6 +1706,18 @@ export interface PillPosition {
   x: number;
   y: number;
 }
+
+/** Where the person left a floating window and its size: its top-left as windows are placed (points on a Mac,
+ * physical pixels on Windows), its size in logical px. */
+export interface WindowPlace {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The edge or corner a floating window is resized from, on the screen's sides whatever the language. */
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 /**
  * A finished recording that is not kept yet. Times are RFC 3339 UTC; `deadlineAt` is when the after-call chip keeps it
@@ -1795,6 +1826,8 @@ export interface RecordingState {
   switching?: boolean;
   /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
   assistCardHidden?: boolean;
+  /** A call records, Live Assist is on and no session runs: More offers "Get help on this call". */
+  assistHelp?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }
@@ -2164,7 +2197,7 @@ export interface EventPayloads {
   "mac_check:progress": CheckProgress;
   "capture:test_level": [number, number];
   /** `permission`: the one that kept dictation from starting (the box offers its settings), else null. */
-  "dictation:state": { active: boolean; sounds: boolean; mode: DictationMode; permission?: PermissionKind | null };
+  "dictation:state": { active: boolean; sounds: boolean; mode: DictationMode; permission?: PermissionKind | null; shortcut?: string | null };
   "dictation:level": number;
   "lock:changed": LockStatus;
   "activity:updated": number;
@@ -2179,6 +2212,8 @@ export interface EventPayloads {
   "menu:action": string;
   "ready:changed": ReadyReport;
   "capture:one_sided": OneSided;
+  /** A call long enough to tell where both sides were heard (its recording): an earlier "Only your voice" is over. */
+  "capture:both_sides": string;
   /** Something about screen-share privacy changed: read `privacy_status` again (since v1.8.1). */
   "privacy:changed": null;
   /** EchoLedger's windows are off the screen (the shortcut or the Mac safety net): draw nothing. */
@@ -2551,7 +2586,13 @@ export const api = {
   /** The window's interactive parts in physical pixels, and the device pixel ratio they were measured at (the core
    * keeps them at the window's current scale, so a move to a monitor with another scale never leaves them stale). */
   setHitRegions: (regions: RectPx[], scale = 1) => invoke<void>("overlay_set_hit_regions", { regions, scale }),
-  snapOverlay: () => invoke<void>("overlay_snap"),
+  /** A press on the captions' header or the Live Assist card's bar: the core starts the system's drag while the press
+   * is held; dropped, the window stays there and that place is kept. */
+  overlayDrag: () => invoke<void>("overlay_drag"),
+  /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
+  overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
+  /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
+  resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
@@ -2601,6 +2642,8 @@ export const api = {
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
   /** The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it (UX-12). */
   callCardHover: (id: string, over: boolean) => invoke<void>("call_card_hover", { id, over }),
+  /** The mouse over the Undo confirmation or the grouped card (`over`) or off it: its time held, then counting on. */
+  callUndoHover: (over: boolean) => invoke<void>("call_undo_hover", { over }),
   /** The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows
    * to hold it (UX-12). */
   callCardFit: (needed: number, view: number) => invoke<void>("call_card_fit", { needed, view }),
@@ -2703,8 +2746,6 @@ export const api = {
   assistCardHide: () => invoke<void>("assist_card_hide"),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
-  /** The pointer went down on the card's bar: the drag that follows is the person's, its place saved (PILL-06). */
-  assistCardDrag: () => invoke<void>("assist_card_drag"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */

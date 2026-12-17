@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type TranscriptionLanguage } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
 import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
+import { MoreIcon } from "../../components/ControlIcons";
+import { ResizeHandles } from "../../components/ResizeHandles";
+import { dragsFromHeader } from "../../lib/floatingDrag";
 import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
 import { useT } from "../../i18n";
@@ -58,6 +60,14 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       delete partial[event.channel];
       return { ...state, lines, partial, nextId: state.nextId + 1 };
     }
+    case "retract": {
+      // An echo shown before the sentence where it was said arrived: its line goes, every other stays.
+      const text = devanagariToUrdu(event.text);
+      let at = state.lines.length - 1;
+      while (at >= 0 && !(state.lines[at].channel === event.channel && state.lines[at].text === text)) at--;
+      if (at < 0) return state;
+      return { ...state, lines: [...state.lines.slice(0, at), ...state.lines.slice(at + 1)] };
+    }
     case "status":
       return { ...state, live: event.live, message: event.message, retry: !!event.retry };
     case "clear":
@@ -106,9 +116,14 @@ export function isAtEnd(el: Pick<HTMLElement, "scrollTop" | "scrollHeight" | "cl
 }
 
 /**
- * Translucent caption overlay: never focused. The header (drag, copy, close) never scrolls away; the caption body
- * shows 2, 3 or 5 lines and scrolls. Click-through except the toolbar, the scroll area and "Jump to live".
+ * Translucent caption overlay: never focused. The header (drag, language, copy, close, More) never scrolls away; the
+ * caption body shows 2, 3 or 5 lines and scrolls, or as many as fit once the person resized the window from its edges.
+ * Click-through except the header, the scroll area, the edges and "Jump to live". Dragged or resized, the core keeps
+ * the window where it was left (overlay/place.rs); More › Reset position gives it back its own place and size.
  */
+/** How long after a resize is let go the card stops filling the window unless the core kept the size. */
+export const RESIZE_SETTLE_MS = 300;
+
 /** How long "the language could not be set" stays in the captions window. */
 export const LANGUAGE_ERROR_MS = 6000;
 
@@ -131,6 +146,11 @@ export default function OverlayApp() {
   /** "Captions language ›" opened: its choices in place of the lines. */
   const [choosing, setChoosing] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
+  /** The More menu (Reset position) is open, in the lines' place as the language choices are. */
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** The person sized the window (kept by the core), or is resizing it now: the card fills it. */
+  const [placed, setPlaced] = useState(false);
+  const [resizing, setResizing] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
   const choosingRef = useRef(false);
@@ -161,6 +181,7 @@ export default function OverlayApp() {
         if (alive && !changedMeanwhile) {
           setLines(visibleLines(s.captionLines));
           setStyle(s.captionStyle ?? null);
+          setPlaced(!!s.captionPlace);
         }
       })
       .catch(() => undefined);
@@ -168,6 +189,8 @@ export default function OverlayApp() {
       changedMeanwhile = true;
       setLines(visibleLines(s.captionLines));
       setStyle(s.captionStyle ?? null);
+      setPlaced(!!s.captionPlace);
+      setResizing(false);
     });
     return () => {
       alive = false;
@@ -259,7 +282,7 @@ export default function OverlayApp() {
   };
 
   const concealed = useConcealed();
-  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined]);
+  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined, menuOpen, placed, resizing]);
   // Esc over the captions hides them, as their × does (PILL-06).
   useEscape(visible, () => void api.hideCaptions().catch(() => undefined));
 
@@ -272,40 +295,76 @@ export default function OverlayApp() {
     }).catch((e) => setLanguageError(errorMessage(e)));
   };
 
-  const startDrag = async () => {
-    await getCurrentWebviewWindow().startDragging().catch(() => undefined);
-    window.setTimeout(() => api.snapOverlay().catch(() => undefined), 400);
+  /** A press on the grip or the header: the core starts the system's drag while it is held (as the pill's). */
+  const drag = () => void api.overlayDrag().catch(() => undefined);
+  const resize = (edge: ResizeEdge) => {
+    setResizing(true);
+    api.overlayResize(edge).catch(() => undefined);
+  };
+  // Let go (or the press cancelled): no longer resizing. A moment later, so the size the core keeps (settings:changed,
+  // `placed`) is in first and the card never jumps back to its lines for a frame; a press that moved nothing keeps none.
+  useEffect(() => {
+    if (!resizing) return;
+    let timer = 0;
+    const done = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
+    };
+    window.addEventListener("pointerup", done);
+    window.addEventListener("pointercancel", done);
+    return () => {
+      window.removeEventListener("pointerup", done);
+      window.removeEventListener("pointercancel", done);
+      window.clearTimeout(timer);
+    };
+  }, [resizing]);
+  const resetPlace = () => {
+    setMenuOpen(false);
+    setResizing(false);
+    api.resetOverlayPlace().catch(() => undefined);
   };
 
   const partials = Object.entries(state.partial);
   const picking = choosing && language !== undefined;
   const compact = !!style?.compact;
   const shown = visible && !idle && !concealed;
+  const sized = placed || resizing;
+  const menu = menuOpen && shown;
+  const hit = (!idle && !concealed) || undefined;
   return (
-    <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}`} style={captionStyleVars(style)}>
+    <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
       <div className="overlay-card" data-testid="caption-card">
-        <div className="overlay-head" data-testid="caption-header">
+        {/* The header drags the window from anywhere but its buttons. */}
+        <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
           <span className={`status-dot ${state.live ? "live" : ""}`} />
           <span>{state.live ? "Live" : "Captions"}</span>
           {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
               reads it back, with the captions' own switch. */}
           <WindowShareBadge />
           {language !== undefined && (
-            <button type="button" className="overlay-lang" data-hit={(!idle && !concealed) || undefined} aria-label={`Captions language: ${languageLabel(language, "en")}`}
-              aria-haspopup="menu" aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}>
+            <button type="button" className="overlay-lang" data-hit={hit} aria-label={`Captions language: ${languageLabel(language, "en")}`}
+              aria-haspopup="menu" aria-expanded={choosing} onClick={() => { setMenuOpen(false); setChoosing((open) => !open); }}>
               Captions language: {languageLabel(language, "en")}<span aria-hidden="true"> ›</span>
             </button>
           )}
-          <div className="overlay-tools" data-hit={(!idle && !concealed) || undefined}>
-            <button className="icon-btn grip" title="Drag" onMouseDown={startDrag}><GripIcon size={14} /></button>
+          <div className="overlay-tools" data-hit={hit}>
+            <button className="icon-btn grip" title="Drag" onPointerDown={(e) => { if (e.button === 0) drag(); }}><GripIcon size={14} /></button>
             <button className="icon-btn" title="Copy last 2 minutes" onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
+            <button className="icon-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={menu}
+              onClick={() => { setChoosing(false); setMenuOpen((open) => !open); }}><MoreIcon size={14} /></button>
             <button className="icon-btn" title="Hide captions" aria-label="Hide captions" onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
           </div>
         </div>
+        {/* More: in the captions' place, as the language choices (never over the lines, which would scroll it away). */}
+        {menu && (
+          <div className="overlay-languages overlay-menu" role="menu" aria-label="Captions" data-hit>
+            <button type="button" role="menuitem" className="overlay-language" onClick={resetPlace}>Reset position</button>
+          </div>
+        )}
         {/* The language choices take the captions' place (never inside them, where new lines would scroll them away);
             the captions wait meanwhile. As tall as the lines at most, so they fit a 2-line window; past that they scroll. */}
-        {picking && (
-          <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={(!idle && !concealed) || undefined}
+        {picking && !menu && (
+          <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={hit}
             style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}>
             {LANGUAGE_OPTIONS.map((o) => (
               <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
@@ -317,11 +376,11 @@ export default function OverlayApp() {
         <div
           className="overlay-body"
           data-testid="caption-body"
-          data-hit={(shown && !picking) || undefined}
-          hidden={picking}
+          data-hit={(shown && !picking && !menu) || undefined}
+          hidden={picking || menu}
           ref={bodyRef}
           onScroll={onScroll}
-          style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}
+          style={sized ? undefined : { maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
@@ -340,9 +399,11 @@ export default function OverlayApp() {
             </div>
           )}
         </div>
-        {shown && !following && !picking && (
+        {shown && !following && !picking && !menu && (
           <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>
         )}
+        {/* Its edges and corners resize the window (the core follows the pointer), from tiny to the whole display. */}
+        {shown && <ResizeHandles onResize={resize} />}
       </div>
     </div>
   );

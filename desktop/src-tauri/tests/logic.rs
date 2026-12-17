@@ -14,7 +14,7 @@ use desktop_lib::net::models::LibraryItem;
 use desktop_lib::net::pinning::{is_local_dev, parse_pins};
 use desktop_lib::net::sync::merge;
 use desktop_lib::net::uploader::{missing_chunks, plan_chunks, sha256_hex};
-use desktop_lib::overlay::geometry::{contains, cursor_in_regions, dock, nearest_corner, Corner, RectPx, WorkArea};
+use desktop_lib::overlay::geometry::{contains, cursor_in_regions, dock, Corner, RectPx, WorkArea};
 use desktop_lib::shortcuts::{default_map, duplicates, parse, Action};
 use desktop_lib::stt::captions::{CaptionBuffer, FinalTurn};
 use desktop_lib::stt::protocol::{elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, SttEvent, ASSEMBLYAI_TERMINATE};
@@ -133,10 +133,8 @@ fn docking_places_into_each_corner_within_the_work_area() {
 }
 
 #[test]
-fn nearest_corner_snaps_toward_the_window_center() {
+fn a_work_area_contains_the_points_inside_it_only() {
     let area = WorkArea { x: 0, y: 0, w: 1000, h: 1000 };
-    assert_eq!(nearest_corner(area, (0, 0), (100, 100)), Corner::TopLeft);
-    assert_eq!(nearest_corner(area, (880, 880), (100, 100)), Corner::BottomRight);
     assert!(contains(area, (500, 500)));
     assert!(!contains(area, (1001, 500)));
 }

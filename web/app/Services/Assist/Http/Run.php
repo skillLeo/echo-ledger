@@ -21,10 +21,16 @@ final class Run
 
     public SkipGate $gate;
 
+    /** The natural style: the model's words made one plain paragraph before anything else sees them. */
+    public ?PlainText $plain;
+
     /** This answer is held until complete (`hold_until_complete`): a refusal after words is never shown. */
     public bool $hold = false;
 
     public bool $fallbackUsed = false;
+
+    /** The card's thinking level when this answer was asked for: its attempts, fallback and timing keep it. */
+    public string $thinking = 'less';
 
     public float $requestedAt;
 
@@ -59,6 +65,7 @@ final class Run
         public ?array $upgrade = null,
     ) {
         $this->gate = new SkipGate;
+        $this->plain = $prompt->plain ? new PlainText : null;
         $this->requestedAt = microtime(true);
     }
 
@@ -71,6 +78,7 @@ final class Run
         $this->text = '';
         $this->usage = null;
         $this->gate = new SkipGate;
+        $this->plain = $this->prompt->plain ? new PlainText : null;
         $this->hold = false;
         $this->firstTokenAt = $this->lastTokenAt = null;
     }

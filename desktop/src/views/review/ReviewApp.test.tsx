@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ReviewApp from "./ReviewApp";
-import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeAfterCallState, makeAskPayload, makeCallDone, makeCallGroup, makeChipItem } from "../../test/fixtures";
 import type { AfterCallState } from "../../lib/ipc";
 import { readFileSync } from "node:fs";
@@ -39,7 +39,7 @@ function setup() {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   respondAll({
     overlay_set_hit_regions: undefined, pending_open: undefined, ask_answer: undefined, call_card_answer: undefined, call_undo: undefined,
-    call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined,
+    call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined, call_undo_hover: undefined,
   });
 }
 
@@ -111,6 +111,41 @@ describe("the card (Ask me, after the call)", () => {
     fireEvent.click(button("Transcribe"));
     await flushAsync();
     expect(callsOf("call_done_transcribe")).toEqual([{ id: "p1" }]);
+  });
+
+  it("the mouse over a confirmation or the grouped card holds its Undo time, and leaving lets it count on", async () => {
+    await renderWindow(makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "delete" }) }));
+    fireEvent.pointerEnter(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    fireEvent.pointerLeave(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
+    await emitEvent("aftercall:state", makeAfterCallState({ group: makeCallGroup([makeCallDone({ id: "g1" }), makeCallDone({ id: "g2" })]) }));
+    fireEvent.pointerEnter(screen.getByTestId("call-group"));
+    await flushAsync();
+    expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: true });
+  });
+
+  it("focus inside a confirmation holds its Undo time as the mouse does; moving focus within it keeps the hold", async () => {
+    await renderWindow(makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "audio" }) }));
+    const undo = button("Undo");
+    const transcribe = button("Transcribe");
+    fireEvent.focus(transcribe);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    // Tab to Undo: still inside, nothing changes.
+    fireEvent.blur(transcribe, { relatedTarget: undo });
+    fireEvent.focus(undo);
+    // The mouse comes and goes while it has focus: still held.
+    fireEvent.pointerEnter(done()!);
+    fireEvent.pointerLeave(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    // Focus leaves the card: it counts on.
+    fireEvent.blur(undo, { relatedTarget: null });
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
   });
 
   it("the first card ever says where to change it", async () => {
@@ -396,6 +431,27 @@ describe("after-call hit regions", () => {
     await renderWindow();
     await waitFor(() => expect(lastRegions()).toEqual([]));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("draws the small card's Deleted · Undo at once after Stop and delete, never waiting for the flags read again", async () => {
+    // A busy core answers the flags late (or never): the window stood on the screen with nothing in it for seconds.
+    // The small card's look is the core's (`compact`), so it draws at once and reports its region, which is what
+    // brings the window on (overlay::regions_drawn).
+    respondWith("ui_flags", () => new Promise(() => undefined));
+    await renderWindow();
+    await emitEvent("aftercall:state", makeAfterCallState({ compact: true, done: makeCallDone({ kind: "delete", id: "c1" }) }));
+    const card = await screen.findByTestId("after-call-mini-done");
+    expect(card).toHaveTextContent("Deleted");
+    expect(within(card).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await waitFor(() => expect(lastRegions()).toEqual(pillRegion));
+  });
+
+  it("gives every error line drawn alone a region too, so the window comes on with it", async () => {
+    // Nothing in the window is drawn without a region: the core shows the window only while one is reported.
+    const source = readFileSync(join(__dirname, "ReviewApp.tsx"), "utf8");
+    expect(source).toContain(`return error ? <p className="call-error" role="alert" data-hit>{error}</p> : null;`);
+    const stack = readFileSync(join(__dirname, "../../v2/controls/AfterCallStack.tsx"), "utf8");
+    expect(stack).toContain(`: error ? <p className="el-field__error" role="alert" data-hit>{error}</p> : null}`);
   });
 
   it("reports the confirmation while it is shown and nothing after it is gone", async () => {

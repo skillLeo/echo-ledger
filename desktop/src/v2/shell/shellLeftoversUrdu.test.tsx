@@ -292,7 +292,8 @@ describe("the rail's name, the other places' panels and the zoom, in Urdu", () =
     </>);
     // Auto-record is the Live page's one line (UX-10), not a second row here.
     expect(screen.queryByRole("button", { name: /کال ریکارڈنگ|خودکار ریکارڈنگ/ })).toBeNull();
-    expect(screen.getByRole("region", { name: "کال کے دوران" })).toHaveTextContent("لائیو اسسٹ");
+    expect(screen.getByRole("button", { name: "جائزہ" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "کال کے دوران" })).toHaveTextContent("لائیو ترجمہ");
     expect(screen.getByRole("button", { name: "نیا سوال" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "کسی پروجیکٹ کے بارے میں" })).toHaveTextContent("Client 0");
     expect(screen.getByRole("searchbox", { name: "پروجیکٹس میں تلاش کریں" })).toBeInTheDocument();

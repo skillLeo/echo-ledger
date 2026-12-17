@@ -48,7 +48,8 @@ final class InternalAssistController extends Controller
             $modes[(string) $mode] = array_filter((array) $plan, fn (mixed $v): bool => $v !== null);
         }
 
-        return response()->json(['keys' => (object) $keys, 'models' => $models, 'modes' => $modes])->header('Cache-Control', 'no-store');
+        // The usage kinds this server takes (1.9.0-s): a relay bills a kind it would refuse as `regenerate`.
+        return response()->json(['keys' => (object) $keys, 'models' => $models, 'modes' => $modes, 'usage_kinds' => array_values((array) config('assist.usage_kinds'))])->header('Cache-Control', 'no-store');
     }
 
     /**

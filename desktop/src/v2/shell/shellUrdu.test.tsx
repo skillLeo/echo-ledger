@@ -235,12 +235,12 @@ describe("the shell in Urdu", () => {
   it("the places as a phrase and the avatar's tooltip, in Urdu; English as before", async () => {
     expect([placeList(["library", "projects", "activity"]), accountTip(["live", "ask"], true), accountTip([])])
       .toEqual(["Library, Projects and Activity", "Live and Ask; account, theme and settings, something failed", "Account, theme and settings"]);
-    expect(RAIL_PLACES.map(placeName)).toEqual(["Library", "Projects", "Live", "Ask", "Activity", "Settings"]);
+    expect(RAIL_PLACES.map(placeName)).toEqual(["Library", "Projects", "Live", "Coach", "Ask", "Activity", "Settings"]);
     await urdu();
     expect(stripIsolates(placeList(["library", "projects", "activity"]))).toBe("لائبریری، پروجیکٹس اور سرگرمی");
     expect(stripIsolates(accountTip(["live", "ask"], true))).toBe("لائیو اور پوچھیں؛ اکاؤنٹ، تھیم اور ترتیبات، کچھ ناکام ہوا");
     expect(accountTip([])).toBe("اکاؤنٹ، تھیم اور ترتیبات");
-    expect((["library", "live", "ask", "settings"] as Place[]).map(placeName)).toEqual(["لائبریری", "لائیو", "پوچھیں", "ترتیبات"]);
+    expect((["library", "live", "coach", "ask", "settings"] as Place[]).map(placeName)).toEqual(["لائبریری", "لائیو", "کوچ", "پوچھیں", "ترتیبات"]);
     // The same words as Settings' and the Library's own.
     expect([placeName("library"), placeName("live"), placeName("ask")]).toEqual([t("Library"), t("Live"), t("Ask")]);
   });

@@ -1,6 +1,7 @@
 // The app's frame in three levels (PLAN_NAV_3_LEVELS): the rail (● Record, Library, Projects, Live, Ask, Activity; at
 // its foot Help, Settings and the avatar, labelled Account; Setup & health is in Settings), the selected place's panel (hidden by ⊟ or
-// ⌘\ and remembered per place; in a small window a flyout from the rail that closes once something is chosen), and the
+// ⌘\ and remembered per place; in a small window hidden until opened, then beside the page when there is room for both,
+// else a flyout from the rail that closes once something is chosen), and the
 // page under the one title row (UX-20: ← →, the page's title and count, the search, the status items). The rail and the
 // panel run to the top: on a Mac the window's buttons sit in the rail's top cell. Clicking the selected place again
 // starts that place over; ⌘1…⌘6 go to the places.
@@ -12,7 +13,7 @@ import { initials } from "../settings/initials";
 import { FirstRunTips, tipDone } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
-import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
+import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, KEYED_PLACES, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
 import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
@@ -33,6 +34,11 @@ import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences
 export const FLYOUT_BELOW = 1100;
 /** With v21_panel_flyout (UX-02): docked from this window width, a flyout below it (760–1199 px), unless pinned. */
 export const DOCK_FROM = 1200;
+/**
+ * With v21_panel_flyout: from this window width there is room for the panel and the page side by side, so the panel,
+ * hidden at first under DOCK_FROM, opens beside the page and pushes it, as a pinned one does; below it, over the page.
+ */
+export const PUSH_FROM = 900;
 const PANEL_KEY = "echoledger-nav-panels";
 /** Whether the panel is pinned beside the page in a small window (UX-02). */
 const PIN_KEY = "echoledger-nav-pinned-small";
@@ -100,6 +106,8 @@ export type NavShellProps = {
   status: ShellStatus;
   /** Each place's panel and, for some, its foot (the Library's Trash and sync line). */
   panels: Partial<Record<Place, ReactNode>>;
+  /** Coach is in the rail (Live Assist is on for this person). */
+  coach?: boolean;
   feet?: Partial<Record<Place, ReactNode>>;
   /** The Library's Needs you: no longer a badge in the rail (DES-01: only Activity has a number), kept for the callers. */
   libraryCount?: number;
@@ -155,7 +163,7 @@ export type NavShellProps = {
   children: ReactNode;
 };
 
-export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
+export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
   onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
@@ -169,8 +177,10 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   }, []);
   const [pinned, setPinned] = useState(() => loadPinned(layoutFor));
   const small = width < (panelFlyout ? DOCK_FROM : FLYOUT_BELOW);
-  // A small window's panel is a flyout, unless pinned there (v21_panel_flyout).
-  const narrow = small && !(panelFlyout && pinned);
+  // A small window's panel is hidden until opened, unless pinned there (v21_panel_flyout); opened, it is over the page
+  // (a flyout) only when the window has no room for both, else beside it. Without the flag, a flyout in a small window.
+  const opens = small && !(panelFlyout && pinned);
+  const narrow = opens && !(panelFlyout && width >= PUSH_FROM);
   // Windows' own title row (v21_win_titlebar, wintitle.rs): the mark in the rail's top cell, the window's buttons at the
   // title row's end.
   const winRow = useWinTitlebar();
@@ -206,7 +216,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   };
   const [flyout, setFlyout] = useState(false);
   const hasPanel = !!place && !!panels[place];
-  const shown = hasPanel && (narrow ? flyout : !hidden.has(place!));
+  const shown = hasPanel && (opens ? flyout : !hidden.has(place!));
   // The flyout's opener (its rail item), to take focus back when it closes without a choice.
   const opener = useRef<HTMLElement | null>(null);
   const main = useRef<HTMLElement>(null);
@@ -231,6 +241,12 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   }, []);
   const togglePanel = useCallback(() => {
     if (!place || !panels[place]) return;
+    if (opens && !narrow) {
+      // Beside the page (room for both): shown and hidden as a docked panel is, for this session.
+      focusNext.current = flyout ? "toggle" : "panel";
+      setFlyout(!flyout);
+      return;
+    }
     if (narrow) {
       // ⌘\ opens the flyout from where focus is (the place's rail item when it has it), and closes it back there.
       if (flyout) return closeFlyout("hide");
@@ -247,20 +263,20 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
       saveHidden(layoutFor, next);
       return next;
     });
-  }, [place, panels, narrow, flyout, closeFlyout, hidden, layoutFor]);
+  }, [place, panels, opens, narrow, flyout, closeFlyout, hidden, layoutFor]);
   // Another place: the flyout closes (it opens again from the rail).
   // Wide again: a flyout left open there is closed (it would open by itself when the window narrows).
-  if (flyout && !narrow) setFlyout(false);
+  if (flyout && !opens) setFlyout(false);
   const [lastPlace, setLastPlace] = useState(place);
   if (place !== lastPlace) {
     setLastPlace(place);
-    if (flyout && !narrow) setFlyout(false);
+    if (flyout && !opens) setFlyout(false);
   }
   // A place pressed (or its ⌘ key): there, as it was left, or started over when it was the place shown already; in a
-  // narrow window its flyout opens too (and stays open when it was).
+  // small window its panel opens too (and stays open when it was), over the page or beside it.
   const press = (p: Place) => {
     const again = p === place;
-    if (narrow) {
+    if (opens) {
       // Its rail item, or ⋯ More (or the avatar) when it is in there (a high zoom).
       opener.current = document.querySelector<HTMLElement>(`.el-rail [data-place="${p}"]`) ?? document.querySelector<HTMLElement>(".el-rail__more .el-rail__item")
         ?? document.querySelector<HTMLElement>(".el-rail__me .el-rail__item");
@@ -351,7 +367,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
     const at = /^[1-6]$/.test(key) ? Number(key) - 1 : -1;
     if (at < 0) return;
     e.preventDefault();
-    press(RAIL_PLACES[at]);
+    press(KEYED_PLACES[at]);
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
@@ -392,7 +408,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const showPanel = useRef<() => void>(() => undefined);
   showPanel.current = () => {
     if (!place || !panels[place]) return;
-    if (narrow) {
+    if (opens) {
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setFlyout(true);
       return;
@@ -517,7 +533,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // Only Activity shows a number (DES-01, UX-08); the Library has no badge.
   const counts: Partial<Record<Place, number | undefined>> = { activity: activityCount || undefined };
   const icons: Record<Place, Parameters<typeof RailItem>[0]["icon"]> = {
-    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: Icons.WaveIcon, ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
+    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: Icons.WaveIcon, coach: Icons.SparkleIcon, ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
   };
   // A high zoom (UX-07): the places that don't fit whole above Settings and Account go into "⋯ More" (a menu of them),
   // or, when not even More fits whole, into the avatar's menu; none is ever cut. Their room is measured (the places' box
@@ -538,7 +554,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
     watch.observe(el);
     return () => watch.disconnect();
   }, [compactRail, short]);
-  const places: Place[] = RAIL_PLACES.filter((p) => p !== "settings");
+  const places: Place[] = RAIL_PLACES.filter((p) => p !== "settings" && (p !== "coach" || coach));
   const fit = space ? railFit(places.length, space.room, space.each) : { keep: places.length, more: false };
   const moved = places.slice(fit.keep);
   // Not even More fits whole: the places go into the avatar's menu; before the account is read (no avatar yet) they wait
@@ -553,7 +569,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const railPlace = (p: Place) => (
     <RailItem key={p} place={p} icon={icons[p]} {...railItemProps(p)} current={place === p} count={counts[p]} countTone={p === "activity" ? activityTone : undefined}
       onClick={() => press(p)}
-      expanded={narrow && panels[p] ? flyout && place === p : undefined}
+      expanded={opens && panels[p] ? flyout && place === p : undefined}
       dot={p === "live" ? liveDot : p === "settings" && setupDot ? true : undefined}
       dotLabel={p === "live" ? liveDotWords : p === "settings" && setupDot ? t("needs setup") : undefined} dotKind={p === "live" ? "live" : p === "settings" && setupDot ? "attention" : undefined} />
   );

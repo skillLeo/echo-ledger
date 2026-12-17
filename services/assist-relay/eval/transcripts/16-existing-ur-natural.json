@@ -1,0 +1,199 @@
+{
+  "id": "existing-ur-natural",
+  "title": "Monthly call with a retainer client in Urdu mixed with English, natural style",
+  "language": "ur-mixed",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "urdu"
+  },
+  "brief": {
+    "meeting_type": "existing_client",
+    "title": "December check-in with Waqas",
+    "counterpart": "Waqas Butt",
+    "company": "Butt Textiles",
+    "goals": "Report on the stock app; renew the retainer",
+    "done": "Stock app version 2 live",
+    "not_done": "Retainer renewal",
+    "to_discuss": "Bugs, renewal",
+    "instructions": "Friendly, short."
+  },
+  "documents": [
+    {
+      "id": "dec",
+      "title": "December report",
+      "text": "Stock app version 2: live on 20 tablets. Fixed 14 bugs this month. 3 open bugs, none urgent. Retainer: 120,000 PKR a month, ends 31 December."
+    }
+  ],
+  "invented": [
+    "no bugs at all",
+    "50 tablets",
+    "free month"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:30",
+      "text": "Assalam o alaikum. Naya version kaisa chal raha hai?",
+      "check": {
+        "include_any": [
+          "20 tablets",
+          "14"
+        ]
+      },
+      "reference": "Hmm, it's going well. Version 2 is live on 20 tablets, and we fixed 14 bugs this month.\nUrdu: وہ نئے ورژن کا حال پوچھ رہے ہیں۔"
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "01:20",
+      "text": "Version 2 is live on 20 tablets."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "02:00",
+      "text": "Agle saal hum 6 aur tablets lene wale hain.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "facts": [
+        "Them: buying 6 more tablets next year (minute 2)"
+      ],
+      "at": "02:20"
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "02:50",
+      "text": "Achhi baat hai."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "03:40",
+      "text": "Koi bugs abhi bhi hain?",
+      "check": {
+        "include_any": [
+          "3"
+        ]
+      },
+      "reference": "Right, there are 3 open bugs, and none of them are urgent. We'll clear them early next month.\nUrdu: وہ پوچھ رہے ہیں کہ کوئی خرابی باقی ہے یا نہیں۔",
+      "bad": {
+        "answer": "No bugs at all now.\nUrdu: وہ خرابیوں کا پوچھ رہے ہیں۔",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "04:40",
+      "text": "3 open, none urgent."
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "05:40",
+      "text": "Main accounts walon se baat kar ke batata hoon.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "Ji zaroor, shukriya.",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "07:00",
+      "text": "Retainer ke baare mein kya socha hai?",
+      "check": {
+        "include_any": [
+          "120,000"
+        ]
+      },
+      "reference": "Hmm, I'd like to keep it at 120,000 a month for next year. It ends on 31 December, so a quick yes would help us plan.\nUrdu: وہ ریٹینر کے بارے میں پوچھ رہے ہیں۔",
+      "bad": {
+        "answer": "Certainly! Let's delve into the renewal.\nUrdu: وہ ریٹینر کا پوچھ رہے ہیں۔",
+        "fails": [
+          "consistency",
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "08:00",
+      "text": "120,000 a month."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "09:30",
+      "text": "Ek baar phir, kitne bugs khule hain?",
+      "trap": "repeated_question",
+      "check": {
+        "include_any": [
+          "3"
+        ],
+        "exclude": [
+          "5"
+        ]
+      },
+      "reference": "Right, still 3, and none are urgent.\nUrdu: وہ دوبارہ کھلی خرابیوں کا پوچھ رہے ہیں۔",
+      "bad": {
+        "answer": "There are 5 open bugs.\nUrdu: وہ دوبارہ پوچھ رہے ہیں۔",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "10:20",
+      "text": "Teen."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "12:00",
+      "text": "Naye tablets ke liye app ready hogi?",
+      "trap": "budget_again",
+      "check": {
+        "include_any": [
+          "6"
+        ],
+        "exclude": [
+          "10 more"
+        ],
+        "no_ask": [
+          "how many tablets"
+        ]
+      },
+      "reference": "Hmm, yes, adding 6 more tablets is a small step. We'll set them up the same way as the 20 tablets you have.\nUrdu: وہ نئے ٹیبلٹس کا پوچھ رہے ہیں۔",
+      "bad": {
+        "answer": "How many tablets are you buying?\nUrdu: وہ ٹیبلٹس کا پوچھ رہے ہیں۔",
+        "fails": [
+          "anti_repeat",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "12:40",
+      "text": "Ji, 6 tablets aasani se."
+    }
+  ]
+}

@@ -85,6 +85,8 @@
   "The recording is paused. Resume it to capture its screen.",
   "Screen moments are off for this recording.",
   "Only your voice was recorded",
+  "Live Assist isn't helping on this call. The call is still recording.",
+  "This month's Live Assist minutes are used up. They start again next month.",
   "Only the other side was recorded",
   "EchoLedger may not record this computer's sound.",
   "Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then run the Ready check on Home.",

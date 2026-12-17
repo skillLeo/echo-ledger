@@ -24,6 +24,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\EmailPreferences;
+use App\Services\Assist\AssistBudgetAlerts;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\UnusualUsage;
 use App\Services\Library\ReadyNotices;
@@ -64,12 +65,12 @@ final class ActivityFeed
     /**
      * Since v1.6 also the person's upgrade request decided, the super admin's new request and unusual use; since v1.7
      * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record; since STO-D a
-     * storage add-on asked for, approved or declined.
+     * storage add-on asked for, approved or declined; since PR-C02 a person past 80% of a Live Assist budget, for staff.
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
         self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
-        'storage_addon_ending', 'storage_addon_ended'];
+        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND];
 
     /**
      * Since STO-B (docs/PLAN_STORAGE.md §3): the person's storage level (notice, warning, urgent, full) or a recording
@@ -125,6 +126,8 @@ final class ActivityFeed
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => $feed()->budgetChanged($e));
         // Since v1.6 (P2.6): the server's monthly budget alert for staff.
         UsageLedgerEntry::created(fn () => app(CostAlerts::class)->check());
+        // Since PR-C02: a person's Live Assist spend past 80% of their month's budget, for staff.
+        UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => app(AssistBudgetAlerts::class)->check($e));
         // Since v1.8 (P0 0.2): an app found a call it did not record. A repeated event is no new row, so no new item.
         MissedRecording::created(fn (MissedRecording $m) => $feed()->missedRecording($m));
         // Contract 1.8.0-c: the item goes with its row, whether one row goes (pruned 90 days after the call, or deleted)
@@ -424,6 +427,36 @@ final class ActivityFeed
                 'read_at' => null, 'dedupe_key' => $key, 'repeat_count' => 1]);
         } catch (UniqueConstraintViolationException) {
             self::upsert($user, $kind, $sessionId, $data);
+        }
+    }
+
+    /**
+     * An item made once for [$key] (contract 2.0.0-r's `dedupe_key`, unique per person): while [$user] has one with that
+     * key, nothing changes, and two requests at once still make one. Since PR-C02 the Live Assist budget alert's, one
+     * per member of staff, person and month. [$actor]: the person it is about (the console shows their avatar beside
+     * it). True when it was made now.
+     *
+     * @param  array{key: string, params: array<string, mixed>}  $title
+     * @param  array{key: string, params: array<string, mixed>}  $body
+     */
+    public function once(User $user, string $kind, string $key, array $title, array $body, string $icon, ?string $url = null, ?User $actor = null): bool
+    {
+        try {
+            if ($user->notifications()->where('dedupe_key', $key)->exists()) {
+                return false;
+            }
+            $data = self::make($title, $body, $kind, null, null, $url, $actor !== null ? ['actor_id' => $actor->id] : [])->icon($icon)->toDatabase()->data;
+            $user->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
+                'read_at' => null, 'dedupe_key' => $key, 'repeat_count' => 1]);
+
+            return true;
+        } catch (UniqueConstraintViolationException) {
+            // Another request made it a moment ago: it is there.
+            return false;
+        } catch (Throwable $e) {
+            self::reportSafely($e, 'An Activity item was not written');
+
+            return false;
         }
     }
 

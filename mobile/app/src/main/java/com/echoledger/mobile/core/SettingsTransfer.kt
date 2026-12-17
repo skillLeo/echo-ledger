@@ -89,6 +89,10 @@ object SettingsTransfer {
         "recordedOnce",
         "recordTileAnswered",
         "whatsNewSeen",
+        // The Live Assist card's last answer style and thinking level (1.9.0-s), as on the computer: kept where they
+        // were chosen.
+        "assistHintLevel",
+        "assistThinking",
         // Where the control pill sits belongs to this phone's screen.
         "pillEdge",
         "pillY",

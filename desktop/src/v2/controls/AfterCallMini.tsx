@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage, type AfterCallState, type AfterEachCall, type CallChoice, type CallDone, type PendingItem } from "../../lib/ipc";
-import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, groupHeadline, progressStyle, ruleOfferText, useEscape, useSwipeAway } from "../../lib/callChoice";
+import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, groupHeadline, progressStyle, ruleOfferText, useEscape, useSwipeAway, useUndoHover } from "../../lib/callChoice";
 import { reviewDuration } from "../../lib/controls";
 import { t, withParts } from "../../i18n";
 import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
@@ -44,7 +44,7 @@ function SavedLine({ item, onOpen, busy }: { item: PendingItem; onOpen: () => vo
 
 /** The small card's frame: its two lines, the swipe, Esc and the mouse over it. A region named by its whole line ("Ali ·
  * 2:38 saved"); the window's one status region says it when it comes (miniStatus). */
-function Frame({ label, testId, className = "", children, line, swipe, onHover }: {
+function Frame({ label, testId, className = "", children, line, swipe, onHover, hold }: {
   label: string;
   testId: string;
   className?: string;
@@ -52,11 +52,13 @@ function Frame({ label, testId, className = "", children, line, swipe, onHover }
   line?: ReactNode;
   swipe?: ReturnType<typeof useSwipeAway>;
   onHover?: (over: boolean) => void;
+  /** The Undo card's hold (`useUndoHover`): the mouse over it or the focus inside it. */
+  hold?: ReturnType<typeof useUndoHover>;
 }) {
   return (
     <section className={`el-mini ${className}`.trim()} data-hit data-testid={testId} aria-label={label}
       style={swipe?.style} {...swipe?.handlers}
-      onPointerEnter={onHover ? () => onHover(true) : undefined} onPointerLeave={onHover ? () => onHover(false) : undefined}>
+      onPointerEnter={onHover ? () => onHover(true) : undefined} onPointerLeave={onHover ? () => onHover(false) : undefined} {...hold}>
       {children}
       {line}
     </section>
@@ -130,8 +132,9 @@ function DoneMini({ done, busy, error, onUndo, onTranscribe, onAlways, onRuleOff
   const name = cardName(done);
   const offer = done.offerAlways;
   const rule = offer ? null : done.offerRule;
+  const hover = useUndoHover();
   return (
-    <Frame label={`${doneText(done)} · ${name}`} testId="after-call-mini-done" className="el-mini--done">
+    <Frame label={`${doneText(done)} · ${name}`} testId="after-call-mini-done" className="el-mini--done" hold={hover}>
       <div className="el-mini__row">
         <Logo app={done.sourceApp} />
         {/* In the window's direction (the name in its own, isolated), so Urdu reads "Ali · 2:38" from the right. */}

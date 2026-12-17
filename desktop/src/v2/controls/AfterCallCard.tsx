@@ -6,7 +6,7 @@
 // project.
 import { useMemo } from "react";
 import type { AfterEachCall, CallDone, CallGroup, PendingItem } from "../../lib/ipc";
-import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, useUndoHover, visibleRows } from "../../lib/callChoice";
 import { t, tc } from "../../i18n";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { Button, Icons } from "../components";
@@ -120,8 +120,9 @@ export function CallDoneCard({ done, busy = false, error = null, onUndo, onTrans
 }) {
   const offer = done.offerAlways;
   const rule = !offer && onRuleOffer ? done.offerRule : null;
+  const hover = useUndoHover();
   return (
-    <section className="el-aftercall el-aftercall--done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
+    <section className="el-aftercall el-aftercall--done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done" {...hover}>
       <DoneLine done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {offer && (
         <div className="el-aftercall__done" data-testid="call-always">
@@ -158,8 +159,9 @@ export function CallGroupCard({ group, busy = false, error = null, lang, announc
 }) {
   const calls = group.calls ?? [];
   const headline = groupHeadline(calls);
+  const hover = useUndoHover();
   return (
-    <section className="el-aftercall el-aftercall--done" lang={lang} data-hit role={announce ? "status" : undefined} aria-label={headline} data-testid="call-group">
+    <section className="el-aftercall el-aftercall--done" lang={lang} data-hit role={announce ? "status" : undefined} aria-label={headline} data-testid="call-group" {...hover}>
       <div className="el-aftercall__done">
         <span className="el-aftercall__done-text el-body-strong el-aftercall__headline" dir="auto">{headline}</span>
         <Button variant="quiet" size="sm" disabled={busy} onClick={onReview}>{CALL_WORDS.grouped_review}</Button>

@@ -16,7 +16,7 @@ require_once __DIR__.'/../../Support/vendor_names.php';
 /*
  * The v2.0 website (ui_v2.website): Home, Pricing from the live plans and Download in the new design, for everyone once
  * the flag says so, and before that for staff only (signed in with the flag on for them, or ?preview=v2). Off, the
- * classic site (SiteClassicGoldenTest) and no /pricing.
+ * classic site (SiteClassicGoldenTest), with its own Pricing since v2.1 (Site/PricingPageTest).
  */
 
 function websiteForEveryone(): void
@@ -49,7 +49,7 @@ it('lists the plans on offer, cheapest first, in the console\'s words, and never
 
     $html = (string) $this->get('/pricing')->assertOk()->getContent();
 
-    expect($html)->toContain('Free')->toContain('Pro')->toContain('Rs 2,999 a month')->toContain('600 transcription minutes a month')
+    expect($html)->toContain('Free')->toContain('Pro')->toContain('<p class="pr-amount">Rs 2,999</p>')->toContain('600 transcription minutes a month')
         ->toContain('Record and upload')->not->toContain('Staff only')->not->toContain('Old plan')
         ->and(strpos($html, '>Free<'))->toBeLessThan(strpos($html, '>Pro<'));
 });
@@ -60,7 +60,8 @@ it('lets staff preview it before everyone, and nobody else', function () {
 
     $this->get('/?preview=v2')->assertOk()->assertDontSee('s-body', false);
     $this->actingAs($person, 'web')->get('/?preview=v2')->assertOk()->assertDontSee('s-body', false);
-    $this->actingAs($person, 'web')->get('/pricing?preview=v2')->assertNotFound();
+    // Since v2.1 Pricing is public in the classic design; the preview query gives nobody else the new one.
+    $this->actingAs($person, 'web')->get('/pricing?preview=v2')->assertOk()->assertDontSee('s-body', false);
 
     $this->actingAs($staff, 'web')->get('/')->assertOk()->assertDontSee('s-body', false);
     $preview = (string) $this->actingAs($staff, 'web')->get('/?preview=v2')->assertOk()->getContent();

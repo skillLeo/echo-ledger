@@ -53,8 +53,8 @@ Authorization: Bearer <assist token>
 A compact JWS, HS256 only (`alg: none`, other algorithms and `crit` headers are refused), signed with the
 `assist_relay` secret (during a rotation the previous secret is accepted too: DEPLOY.md). Claims: `iss`
 `"echoledger"`, `aud` `"assist-relay"`, `sub` (user), `ws` (workspace), `sid` (session), `plan` (`free` | `pro` |
-`ultra`; the relay checks it again for live sessions: Pro allows `fast` and `balanced`, Ultra every mode, Free no live
-suggestions; a Practice session, `practice: true`, gets `fast` on every plan, Free included, within its allowance),
+`ultra`; the relay checks it again for live sessions: Free allows `fast` (since 2026-12-16), Pro `fast` and `balanced`,
+Ultra every mode; a Practice session, `practice: true`, gets `fast` on every plan, Free included, within its allowance),
 `modes` (allowed), `models` (allowed ids: primary, fallback and upgrade models alike), `budget.seconds_left` and
 `budget.cents_left` (what is left when the server mints the token; the relay counts down from the token's first
 arrival), `practice`, `iat`, `exp` (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
@@ -74,7 +74,7 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 {"type": "context_update", "seq": 2,
  "brief": {"meeting_type": "interview", "title": "Backend role", "counterpart": "Sara", "company": "Acme",
            "goals": "…", "done": "…", "not_done": "…", "to_discuss": "…", "instructions": "…"},
- "settings": {"mode": "balanced", "hint_level": "outline", "language_help": "urdu", "assist": "on"},
+ "settings": {"mode": "balanced", "hint_level": "outline", "language_help": "urdu", "assist": "on", "thinking": "less"},
  "documents": [{"id": "01JD…", "title": "CV", "text": "…"}],
  "memory": "…",
  "facts": [{"id": "f1", "text": "Budget: 5,000 USD (minute 2)"}],
@@ -84,9 +84,20 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 - `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general` (default). `prep` is accepted
   for `brief`.
 - `settings.mode`: `fast` | `balanced` | `deep` | `max` (default `balanced`). The relay runs the most capable allowed
-  mode at or below it and sends `mode_changed` when that changes. `hint_level`: `keywords` | `outline` | `full`
-  (default: the meeting type's). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
+  mode at or below it and sends `mode_changed` when that changes. `hint_level`: `keywords` | `outline` | `full` |
+  `natural` (default: the meeting type's). `natural` is the card's "Humanize answers": one short spoken paragraph, at
+  most 45 words, first person, no bullets or bold. Since pack 1.1.1 that is a promise: a list, bold, a heading or
+  "Say next:" the model still wrote is made plain sentences before any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
+  language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default, the
+  models' plain options, the fastest) | `medium` | `more`; each model maps a level to its own request options (relay.toml
+  `thinking`). The relay answers a `thinking` setting with `thinking` (below). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
+- Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
+  running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
+  wins).
+- Each setting is read on its own: a value this relay doesn't know is left out as if not sent, and the rest of the
+  `context_update` applies. An app sends `natural`, `thinking`, `detailed` and `humanize` only to a relay whose `ready`
+  has `thinking` (before that, `natural` as `full`).
 - Limits: 20 documents of at most 400,000 characters each and about 60,000 tokens together (more gets
   `error documents_too_large` and the old documents stay); 200 facts of at most 1,000 characters; other fields
   20,000 characters.
@@ -114,7 +125,11 @@ The speech engine's text for one turn. The partials and the final of one turn sh
 
 `{"type": "help_now", "seq": 9}` or with `"turn_id": "o-12"`: a suggestion now, for the latest turns (or that one).
 
-### `regenerate`, `shorter`, `formal`, `translate`
+### `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `translate`
+
+The card's Regenerate row: Shorter (`shorter`), Detailed (`detailed`, the first line and at most 4 bullets with the
+reason or an example, at most 70 words), Professional (`formal`), Humanize (`humanize`, the natural style) and Explain
+in Urdu (`translate` with `urdu`).
 
 ```json
 {"type": "shorter", "seq": 10, "suggestion_id": "1f3a-7"}
@@ -124,7 +139,9 @@ The speech engine's text for one turn. The partials and the final of one turn sh
 A new suggestion based on a finished one (the latest when `suggestion_id` is absent), with `replaces` set to it. It is
 a rewrite, never `SKIP`. `translate.language` is `urdu`, `roman_urdu` or `arabic`: the answer is one or two lines in
 that language starting with its prefix (`Urdu:`, `Roman Urdu:`, `Arabic:`), then a `Say:` line in English. With
-nothing finished to rewrite: `error nothing_to_rewrite`.
+nothing finished to rewrite: `error nothing_to_rewrite`. One rewrite at a time, at least 1.5 s after the last: pressed
+while one is still being written, or sooner, the answer is `error rate_limited` with `retry: true` and nothing is asked
+of a model.
 
 ### `cancel`
 
@@ -158,7 +175,9 @@ The first message on every connection.
 ```json
 {"type": "ready", "seq": 1, "protocol": 1, "session_id": "01JS…", "mode": "balanced", "requested_mode": "balanced",
  "allowed_modes": ["balanced", "fast"], "expires_at": "2026-11-16T09:15:00+00:00", "resumed": false,
- "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 40}}
+ "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 40},
+ "thinking": {"level": "less", "model": "claude-haiku-5-5",
+              "first_words_ms": {"less": 800, "medium": 1500, "more": 3000, "measured": false}}}
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
@@ -175,7 +194,8 @@ The first message on every connection.
  "mode": "balanced", "model": "claude-haiku-5-5", "speculative": true, "draft": true, "replaces": null}
 ```
 
-- `kind`: `answer` (the other person's words) | `help_now` | `regenerate` | `shorter` | `formal` | `translate` |
+- `kind`: `answer` (the other person's words) | `help_now` | `regenerate` | `shorter` | `formal` | `detailed` |
+  `humanize` | `translate` |
   `upgrade`.
 - `speculative`: started on a partial, before the end of the turn.
 - `draft`: Balanced also sent this hard question to the upgrade model; an `upgrade` may replace it.
@@ -217,6 +237,20 @@ the key words in `**bold**`, an optional `Say next:` line, and the language line
 
 The model answered exactly `SKIP`: no reply is needed. No `token` was sent for it (the relay holds the first tokens
 back while they could still be `SKIP`), and a draft's upgrade is dropped.
+
+### `thinking`
+
+```json
+{"type": "thinking", "seq": 27, "level": "more", "model": "claude-haiku-5-5",
+ "first_words_ms": {"less": 640, "medium": 1500, "more": 3000, "measured": false}}
+```
+
+The thinking level in use and each level's expected wait for the first words with the mode's model, for the card's
+"~0.8 s": the median of the relay's latest 50 answers of that model at that level (from the request to the first
+words on the card, every session counted), once there are 5; the settings' estimate before that (`measured: false`
+while any level is an estimate; a first word that never came counts at its timeout). Medium and More give each model
+more time to its first token and the mode more output tokens (relay.toml `[thinking] room`). Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another
+model); once when both change together.
 
 ### `mode_changed`
 
