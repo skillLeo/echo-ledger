@@ -859,8 +859,10 @@ export interface MissingPermission {
   kind: PermissionKind;
   sentence: string;
   /** A call's other side found not recorded by the recording itself (2.0.6): a tap held back (System Audio
-   * Recording). A long silence is the 30-second "not hearing the other side" warning (`capture:far_side`) instead. */
-  otherSide?: "permission";
+   * Recording), or `no_sound`: only silence for the call's first 10 s while it played sound ("Can't hear your
+   * computer's sound"). A long silence later is the 30-second "not hearing the other side" warning
+   * (`capture:far_side`) instead. */
+  otherSide?: "permission" | "no_sound";
 }
 
 export interface PermissionsStatus {

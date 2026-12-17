@@ -2391,7 +2391,11 @@ fn check_system_side(app: &AppHandle) {
         return;
     }
     let state = app.state::<crate::AppState>();
-    let Some(side) = state.capture.system_side() else { return };
+    let Some(mut side) = state.capture.system_side() else { return };
+    // Only silence so far: whether the call plays sound tells a quiet call from a computer whose sound isn't heard.
+    if crate::audio::health::wants_playing(&side) {
+        side.playing = state.system_playing.lock().unwrap_or_else(|p| p.into_inner()).get(Instant::now(), crate::audio::platform::others_playing);
+    }
     let verdict = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).look(&side);
     if verdict == crate::audio::health::SystemVerdict::Same {
         return;
@@ -2420,8 +2424,11 @@ fn system_side_changed(app: &AppHandle, verdict: crate::audio::health::SystemVer
             let reason = problem.reason();
             eprintln!("[echoledger] capture: the other side isn't being recorded: {reason}; the microphone records on");
             state.capture.note(&format!("Other side not recorded: {reason}"));
-            // Setup, the Mac check and the next recording say System Audio Recording is missing.
-            state.system_audio_checked(Some(Err(reason)));
+            // Setup, the Mac check and the next recording say System Audio Recording is missing; not for silence, which
+            // only says the computer's sound was not heard.
+            if problem.names_permission() {
+                state.system_audio_checked(Some(Err(reason)));
+            }
         }
         SystemVerdict::Recording => {
             if state.permission_memory_now().system_audio_failing.is_some() {

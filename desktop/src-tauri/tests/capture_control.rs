@@ -363,12 +363,12 @@ fn microphone_consent_any_deny_blocks() {
 mod system_side {
     use desktop_lib::audio::RecordingMode;
     use desktop_lib::audio::health::{
-        DIGITAL_SILENCE, FAR_SIDE_SILENT_MS, FarSideMonitor, PLAYING_EVERY, PlayingCache, SYSTEM_CHECK_AFTER_MS, SystemProblem, SystemSide, SystemVerdict, SystemWatch,
+        DIGITAL_SILENCE, FAR_SIDE_SILENT_MS, FarSideMonitor, NO_SOUND_AFTER_MS, PLAYING_EVERY, PlayingCache, SYSTEM_CHECK_AFTER_MS, SystemProblem, SystemSide, SystemVerdict, SystemWatch,
         far_side_enabled, has_signal, system_side_problem,
     };
     use std::time::{Duration, Instant};
     use desktop_lib::audio::platform::{Streams, open_keeping_mic};
-    use desktop_lib::permissions::{Access, Kind, OtherSide, Permissions, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN, missing_with};
+    use desktop_lib::permissions::{Access, Kind, OtherSide, Permissions, SYSTEM_NO_SOUND, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN, missing_with};
 
     const CALL: Streams = Streams { mic: true, system: true };
     const ON: Permissions = Permissions { microphone: Access::Allowed, system_audio: Access::Allowed, screen: Access::Allowed };
@@ -471,6 +471,43 @@ mod system_side {
         assert!(matches!(again, SystemVerdict::Missing(SystemProblem::Failed(_))));
         assert!(!watch.still(&heard_now));
         assert!(watch.still(&SystemVerdict::Same));
+    }
+
+    /// The tap is let through but hears nothing at all for the first 10 s of a call while the call's app plays sound:
+    /// "Can't hear your computer's sound", with System Audio Recording's settings. Taken away once it hears sound.
+    #[test]
+    fn ten_silent_seconds_while_sound_plays_is_can_t_hear_your_computer_s_sound() {
+        let playing = |ms: u64| SystemSide { playing: true, ..zeros(ms, true) };
+        assert_eq!(NO_SOUND_AFTER_MS, 10_000);
+        assert_eq!(system_side_problem(&playing(9_999)), None, "not before 10 s");
+        let problem = system_side_problem(&playing(10_000)).expect("said at 10 s");
+        assert_eq!(problem, SystemProblem::NoSound);
+        assert_eq!(problem.reason(), "the system audio tap heard only silence for 10 s while another app played sound");
+        // Nothing plays (you speak first, the other person is not there yet): a quiet call, never this.
+        assert_eq!(system_side_problem(&zeros(60_000, true)), None);
+        // It heard sound once: never this, however quiet the call is afterwards.
+        assert_eq!(system_side_problem(&SystemSide { signal: true, ..playing(60_000) }), None);
+        // Buffers with no data are still the permission's own warning, from 3 s.
+        assert_eq!(system_side_problem(&SystemSide { playing: true, ..empty(3_000) }), Some(SystemProblem::NoData));
+
+        let mut watch = SystemWatch::default();
+        assert_eq!(watch.look(&playing(5_000)), SystemVerdict::Same);
+        assert_eq!(watch.look(&playing(10_000)), SystemVerdict::Missing(SystemProblem::NoSound));
+        assert_eq!(watch.warning(), Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        assert_eq!(SYSTEM_NO_SOUND, "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.");
+        assert!(!problem.names_permission(), "a guess, never kept as System Audio Recording being off");
+        assert!(SystemProblem::NoData.names_permission());
+        // Try again: the same words after it, never "quit and reopen" (nothing says the permission is the cause).
+        watch.retry();
+        assert_eq!(watch.look(&playing(10_000)), SystemVerdict::Missing(SystemProblem::NoSound));
+        assert_eq!(watch.warning(), Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        // The other side is heard: the warning goes.
+        assert_eq!(watch.look(&heard(12_000)), SystemVerdict::Recording);
+        assert_eq!(watch.warning(), None);
+
+        let missing = missing_with(RecordingMode::Call, &ON, Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        assert_eq!((missing[0].kind, missing[0].other_side), (Kind::SystemAudio, Some(OtherSide::NoSound)));
+        assert_eq!(serde_json::to_value(OtherSide::NoSound).unwrap(), "no_sound");
     }
 
     #[test]

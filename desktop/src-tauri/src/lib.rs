@@ -188,6 +188,8 @@ pub struct AppState {
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
     pub system_watch: Mutex<audio::health::SystemWatch>,
+    /// Whether another app plays sound, for the system-side check's "Can't hear your computer's sound".
+    pub system_playing: Mutex<audio::health::PlayingCache>,
     /// What went wrong with the last recording's capture, for Copy diagnostics.
     pub last_capture_notes: Mutex<Vec<String>>,
     /// The devices of the running recording: a channel without one, or news of a change (Phase 1B).
@@ -283,6 +285,7 @@ impl AppState {
             recording_missing: Mutex::new(Vec::new()),
             permission_memory: Mutex::new(permission_memory),
             system_watch: Mutex::new(audio::health::SystemWatch::default()),
+            system_playing: Mutex::new(audio::health::PlayingCache::default()),
             last_capture_notes: Mutex::new(Vec::new()),
             device_status: Mutex::new(audio::devices::DeviceStatus::default()),
             mac_check: Mutex::new(None),
