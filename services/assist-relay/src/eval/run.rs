@@ -41,11 +41,18 @@ pub enum Script {
     Markdown,
 }
 
-/// `reference` as markdown: a heading, then each sentence a bullet with its words in bold.
+/// `reference` as markdown: a heading, then each sentence a bullet with its words in bold; the language line one bullet
+/// in bold too (`- **Urdu: …**`).
 pub fn as_markdown(reference: &str) -> String {
-    let sentences: Vec<String> =
-        reference.split_inclusive(['.', '?', '!']).map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("- **{s}**")).collect();
-    format!("## Answer\n{}", sentences.join("\n"))
+    let mut bullets = Vec::new();
+    for line in reference.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if is_language_line(line) {
+            bullets.push(format!("- **{line}**"));
+            continue;
+        }
+        bullets.extend(line.split_inclusive(['.', '?', '!']).map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("- **{s}**")));
+    }
+    format!("## Answer\n{}", bullets.join("\n"))
 }
 
 /// How a run talks to the models.
@@ -400,11 +407,23 @@ pub async fn natural_markdown_check(cases: &[Case]) -> Vec<String> {
     for mode in Mode::LADDER {
         let (scores, _, harness) = run_all(&Runner::scripted_in(Script::Markdown, mode), &natural).await;
         problems.extend(harness.into_iter().map(|p| format!("{}: {p}", mode.as_str())));
-        let mut answers = 0;
-        for score in &scores {
+        let (mut answers, mut language_lines) = (0, 0);
+        for (score, case) in scores.iter().zip(&natural) {
             for (turn, output, results) in &score.turns {
                 let Output::Answer(text) = output else { continue };
                 answers += 1;
+                // The language line, which the markdown answer put in a bullet in bold, stays the card's own last line.
+                let reference = case.events.iter().find_map(|e| match e {
+                    Event::Turn(t) if &t.id == turn => t.reference.as_deref(),
+                    _ => None,
+                });
+                if let Some(line) = reference.and_then(|r| r.lines().find(|l| is_language_line(l))) {
+                    language_lines += 1;
+                    let lines: Vec<&str> = text.lines().collect();
+                    if lines.len() != 2 || lines[1] != line.trim() || is_language_line(lines[0]) {
+                        problems.push(format!("{}: {}/{turn}: the language line is not its own last line: {text:?}", mode.as_str(), score.id));
+                    }
+                }
                 let markdown = super::score::markdown_in(text);
                 if !markdown.is_empty() {
                     problems.push(format!("{}: {}/{turn}: the card shows {markdown:?}", mode.as_str(), score.id));
@@ -414,11 +433,15 @@ pub async fn natural_markdown_check(cases: &[Case]) -> Vec<String> {
                 }
             }
         }
-        if answers == 0 {
-            problems.push(format!("{}: no natural answer reached the card", mode.as_str()));
+        if answers == 0 || language_lines == 0 {
+            problems.push(format!("{}: {answers} natural answers reached the card, {language_lines} with a language line", mode.as_str()));
         }
     }
     problems
+}
+
+fn is_language_line(line: &str) -> bool {
+    ["Urdu:", "Roman Urdu:", "Arabic:"].iter().any(|label| line.trim_start().starts_with(label))
 }
 
 /// "Nothing invented" with the model judge: an answer passes when the rules don't fail it and the judge passes it

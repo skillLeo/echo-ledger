@@ -39,7 +39,10 @@ it('knows the natural style as a hint level with its own short rules, and every 
     expect($pack->systemRules())->toContain('- natural: one short spoken paragraph')
         ->toContain('at most 45 words')
         ->toContain('At most 35 words in all')
-        ->toContain('Never write "Great question", "Certainly", "As an AI", "In conclusion", "delve",');
+        ->toContain('Never write "Great question",')
+        ->toContain('"Certainly", "As an AI", "In conclusion", "delve", "leverage" or "Furthermore".')
+        ->toContain('Plain sentences')
+        ->toContain('only, in one paragraph; the language line, when it is on, goes on its own last line.');
     expect($pack->render('interview', ['hint_level' => 'natural', 'language_help' => 'off', 'question' => 'Why this role?']))
         ->toContain('Hint level: natural');
 });

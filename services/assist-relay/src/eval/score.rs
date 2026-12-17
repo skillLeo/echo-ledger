@@ -471,9 +471,10 @@ pub fn markdown_in(text: &str) -> Vec<&'static str> {
     if lines.iter().any(|l| bullet(l) || numbered(l)) {
         found.push("a list");
     }
-    if text.contains("**") || text.contains("__") {
+    let stars = marking_stars(text);
+    if text.contains("__") || stars.iter().any(|&run| run > 1) {
         found.push("bold");
-    } else if text.contains('*') {
+    } else if !stars.is_empty() {
         found.push("an asterisk");
     }
     if lines.iter().any(|l| l.starts_with('#')) {
@@ -486,6 +487,28 @@ pub fn markdown_in(text: &str) -> Vec<&'static str> {
         found.push("a \"Say next:\" line");
     }
     found
+}
+
+/// The runs of `*` that mark words (their lengths): not one between two digits (2*3) or with spaces on both sides.
+fn marking_stars(text: &str) -> Vec<usize> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '*' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len() && chars[i] == '*' {
+            i += 1;
+        }
+        let before = start.checked_sub(1).map(|j| chars[j]);
+        if !crate::plain::keeps_star(before, chars.get(i).copied()) {
+            runs.push(i - start);
+        }
+    }
+    runs
 }
 
 fn numbered(line: &str) -> bool {
@@ -802,7 +825,7 @@ mod tests {
             assert!(markdown_in(text).contains(&kind), "{text:?}: {:?}", markdown_in(text));
             assert!(natural_problems(text).iter().any(|p| p == kind), "{text:?}");
         }
-        for plain in ["Right, it's one month - 2025 was busy.\nUrdu: نوٹس پیریڈ ایک مہینہ ہے۔", "Hmm, so 3 things: speed, cost and the team."] {
+        for plain in ["Right, it's one month - 2025 was busy.\nUrdu: نوٹس پیریڈ ایک مہینہ ہے۔", "Hmm, so 3 things: speed, cost and the team.", "A 2*3 grid.", "It's 5 * 3."] {
             assert!(markdown_in(plain).is_empty(), "{plain:?}");
         }
     }

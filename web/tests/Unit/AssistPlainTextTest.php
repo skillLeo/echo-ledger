@@ -6,8 +6,15 @@ use App\Services\Assist\Http\PlainText;
 
 /*
  * The natural style's promise in HTTP mode (services/assist-relay/src/plain.rs): a model's list, bold or heading made
- * one plain paragraph as the words stream, and an answer that followed the instruction left as it is.
+ * one plain paragraph as the words stream, and an answer that followed the instruction left as it is. The cases are the
+ * relay's own (services/assist-relay/tests/fixtures/plain_cases.json), so both transports show the same.
  */
+
+/** @return array{unchanged: list<string>, changed: list<array{0: string, 1: string}>} */
+function plainCases(): array
+{
+    return json_decode((string) file_get_contents(dirname(__DIR__, 3).'/services/assist-relay/tests/fixtures/plain_cases.json'), true, flags: JSON_THROW_ON_ERROR);
+}
 
 /** $text in every split into two chunks, and word by word, gives the same as all at once. */
 function plainOf(string $text): string
@@ -21,7 +28,7 @@ function plainOf(string $text): string
     }
     $filter = new PlainText;
     $out = '';
-    foreach (preg_split('/(?<=\s)/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $chunk) {
+    foreach (preg_split('/(?<=[\s\p{Zs}])/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $chunk) {
         $out .= $filter->feed($chunk);
     }
     expect($out.$filter->finish())->toBe($whole, "word by word: {$text}");
@@ -29,41 +36,35 @@ function plainOf(string $text): string
     return $whole;
 }
 
-it('leaves a paragraph that followed the instruction as it is', function (string $text) {
-    $filter = new PlainText;
-    expect($filter->feed($text).$filter->finish())->toBe($text)
-        ->and($filter->changed())->toBeFalse()
-        ->and(plainOf($text))->toBe($text);
-})->with([
-    "Hmm, yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day.",
-    "Right, I'd say one month. I could start on the first of March.",
-    'SKIP',
-    'So the short answer is 2024, when we moved to queues - it halved the wait.',
-    'Um, 3 things really: speed, cost and the team.',
-    "Sure, I can do that.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کب شروع کر سکتے ہیں۔",
-    "Roughly 12 weeks, I'd say.\nRoman Urdu: Woh pooch rahi hain ke kitna waqt lagega.",
-    '-based pricing works for us.',
-    '2025 was the year we shipped it.',
-    '12.5 percent, as I said.',
-    'Says next week is fine.',
-]);
+it('leaves every paragraph that followed the instruction as it is, as the relay does', function () {
+    foreach (plainCases()['unchanged'] as $text) {
+        $filter = new PlainText;
+        expect($filter->feed($text).$filter->finish())->toBe($text)
+            ->and($filter->changed())->toBeFalse()
+            ->and(plainOf($text))->toBe($text);
+    }
+});
 
-it('turns bullets, bold, headings and the Say next label into sentences of one paragraph, as the relay does', function (string $text, string $plain) {
-    expect(plainOf($text))->toBe($plain);
-    $filter = new PlainText;
-    $filter->feed($text);
-    $filter->finish();
-    expect($filter->changed())->toBeTrue();
-    // The relay's own cases, so both transports show the same.
-    $relay = (string) file_get_contents(dirname(__DIR__, 3).'/services/assist-relay/src/plain.rs');
-    expect($relay)->toContain(json_encode($plain, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+it('turns every case of bullets, bold, headings, labels and marked language lines into what the relay shows', function () {
+    foreach (plainCases()['changed'] as [$text, $plain]) {
+        expect(plainOf($text))->toBe($plain);
+        $filter = new PlainText;
+        $filter->feed($text);
+        $filter->finish();
+        expect($filter->changed())->toBeTrue();
+    }
+});
+
+it('keeps a language label behind a list mark or in bold as its own last line', function (string $text, string $label) {
+    $lines = explode("\n", plainOf($text));
+
+    expect($lines)->toHaveCount(2)
+        ->and($lines[0])->toBe('One month.')
+        ->and($lines[1])->toStartWith("{$label} ")->not->toContain('*')->not->toContain('-');
 })->with([
-    ["Yes, I've built payments.\n- **Stripe** and local wallets\n- cut failures by **30%**\nSay next: what does your stack look like?", "Yes, I've built payments. Stripe and local wallets. Cut failures by 30%. What does your stack look like?"],
-    ["## My answer\n1. Four years of Laravel\n2) the payments service at Bazaar", 'My answer. Four years of Laravel. The payments service at Bazaar'],
-    ["* one month\n* negotiable", 'One month. Negotiable'],
-    ["I'd say:\n\n• speed\n• cost", "I'd say: speed. Cost"],
-    ["Four years.\n\nMostly `Rust`.", 'Four years. Mostly Rust.'],
-    ["- **One month** notice\n- can start in March\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔", "One month notice. Can start in March\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"],
+    ["One month.\n- Urdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔", 'Urdu:'],
+    ["One month.\n**Urdu:** وہ نوٹس پیریڈ پوچھ رہی ہیں۔", 'Urdu:'],
+    ["One month.\n- **Roman Urdu:** Woh notice period pooch rahi hain.", 'Roman Urdu:'],
 ]);
 
 it('applies to the natural style and the Humanize rewrite only', function () {

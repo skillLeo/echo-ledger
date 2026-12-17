@@ -11,8 +11,12 @@ namespace App\Services\Assist\Http;
  * through as it is.
  *
  * What is changed: list marks at the start of a line ("- ", "* ", "• ", "1. ", "2) "), heading marks ("## "), the
- * "Say next:" label, every `*` and backtick, and line breaks, which join the lines into one paragraph (a line that ends
- * without a full stop gets one). The language-help line ("Urdu: …") stays last, on its own line, as it is.
+ * "Say next:" label, `*` that mark words as bold or italic (not one between two digits, as in 2*3, nor one with spaces
+ * on both sides), backticks, and line breaks, which join the lines into one paragraph (a line that ends without a full
+ * stop gets one, and a new sentence starts with a capital when its first word is all lower case). The language-help
+ * line ("Urdu: …", also written "- **Urdu:** …") stays last, on its own line, without its marks.
+ *
+ * services/assist-relay/tests/fixtures/plain_cases.json holds cases both copies must pass.
  */
 final class PlainText
 {
@@ -22,10 +26,14 @@ final class PlainText
 
     private const BULLETS = ['-', '*', '•', '+', '–', '—'];
 
-    /** A sentence already ends here: no full stop is added when the next line joins. */
-    private const ENDS = ['.', '!', '?', '…', ':', ';', ',', '؟'];
+    /** A sentence or clause already ends here: no full stop is added when the next line joins. */
+    private const ENDS = ['.', '!', '?', '…', ':', ';', ',', '؟', '۔', '،', '؛'];
 
-    private const TERMINAL = ['.', '!', '?', '…', '؟'];
+    /** A sentence ends here: the next one starts with a capital. */
+    private const TERMINAL = ['.', '!', '?', '…', '؟', '۔'];
+
+    /** Unicode white space, as Rust's char::is_whitespace. */
+    private const SPACE = '[\s\p{Zs}\p{Zl}\p{Zp}\x{85}]';
 
     /** The start of the line, held until it is known whether it is a mark, a label or the language line. */
     private string $head = '';
@@ -42,7 +50,18 @@ final class PlainText
 
     private ?string $last = null;
 
+    /** The character before the next one, spaces included (null at the start of a line). */
+    private ?string $before = null;
+
+    /** `*` held until the next character shows whether they mark words or stand between digits. */
+    private string $stars = '';
+
+    private ?string $starBefore = null;
+
     private bool $capital = false;
+
+    /** The first word of a sentence this filter made, held until it is whole. */
+    private string $word = '';
 
     private bool $marked = false;
 
@@ -88,9 +107,30 @@ final class PlainText
     {
         $out = '';
         $this->closeHead($out);
+        $this->settleStars(null, $out);
+        $this->flushWord($out);
         $this->spaces = '';
 
         return $out;
+    }
+
+    /** Whether `*` between $before and $next is kept: between two digits, or with spaces (or the line's ends) on both sides. */
+    public static function keepsStar(?string $before, ?string $next): bool
+    {
+        $digit = fn (?string $c): bool => $c !== null && ctype_digit($c);
+        $space = fn (?string $c): bool => $c === null || self::isSpace($c);
+
+        return ($digit($before) && $digit($next)) || ($space($before) && $space($next));
+    }
+
+    private static function isSpace(string $c): bool
+    {
+        return preg_match('/^'.self::SPACE.'$/u', $c) === 1;
+    }
+
+    private static function trimStart(string $text): string
+    {
+        return (string) preg_replace('/^'.self::SPACE.'+/u', '', $text);
     }
 
     private function push(string $c, string &$out): void
@@ -98,19 +138,13 @@ final class PlainText
         if ($c === "\r") {
             return;
         }
-        if ($this->language) {
-            if ($c === '*' || $c === '`') {
-                $this->changed = true;
-            } else {
-                $out .= $c;
-            }
-
-            return;
-        }
         if ($c === "\n") {
-            if (! $this->inLine) {
+            if (! $this->inLine && ! $this->language) {
                 $this->closeHead($out);
             }
+            $this->settleStars(null, $out);
+            $this->flushWord($out);
+            $this->before = null;
             if ($this->language) {
                 $out .= "\n";
 
@@ -120,8 +154,8 @@ final class PlainText
 
             return;
         }
-        if ($this->inLine) {
-            $this->word($c, $out);
+        if ($this->inLine || $this->language) {
+            $this->markOrChar($c, $out);
 
             return;
         }
@@ -134,23 +168,28 @@ final class PlainText
 
     private function closeHead(string &$out): void
     {
-        if ($this->inLine || $this->head === '') {
+        if ($this->inLine || $this->language || $this->head === '') {
             return;
         }
         $this->begin(self::classify($this->head, true) ?? ['words', 0, false], $out);
     }
 
-    /** @param  array{0: string, 1: int, 2: bool}  $start */
+    /** @param  array{0: string, 1: int|string, 2: bool}  $start */
     private function begin(array $start, string &$out): void
     {
         $head = $this->head;
         $this->head = '';
         if ($start[0] === 'language') {
+            $label = (string) $start[1];
             $this->language = true;
+            if (self::trimStart($head) !== $label) {
+                $this->changed = true;
+            }
             if ($this->last !== null) {
                 $out .= "\n";
             }
-            $out .= ltrim($head);
+            $out .= $label;
+            $this->last = $this->before = mb_substr($label, -1);
 
             return;
         }
@@ -160,8 +199,8 @@ final class PlainText
             $this->changed = true;
             $this->marked = true;
         }
-        foreach (mb_str_split(substr($head, $start[1])) as $c) {
-            $this->word($c, $out);
+        foreach (mb_str_split(substr($head, (int) $start[1])) as $c) {
+            $this->markOrChar($c, $out);
         }
     }
 
@@ -175,14 +214,55 @@ final class PlainText
         $this->spaces = '';
     }
 
-    private function word(string $c, string &$out): void
+    private function markOrChar(string $c, string &$out): void
     {
-        if ($c === '*' || $c === '`') {
+        if ($c === '`') {
             $this->changed = true;
 
             return;
         }
-        if (preg_match('/^\s$/u', $c) === 1) {
+        if ($c === '*') {
+            if ($this->stars === '') {
+                $this->starBefore = $this->before;
+            }
+            $this->stars .= $c;
+
+            return;
+        }
+        $this->settleStars($c, $out);
+        $this->before = $c;
+        $this->put($c, $out);
+    }
+
+    private function settleStars(?string $next, string &$out): void
+    {
+        if ($this->stars === '') {
+            return;
+        }
+        $stars = $this->stars;
+        $this->stars = '';
+        if (self::keepsStar($this->starBefore, $next)) {
+            foreach (mb_str_split($stars) as $star) {
+                $this->put($star, $out);
+            }
+            $this->before = '*';
+        } else {
+            $this->changed = true;
+        }
+    }
+
+    private function put(string $c, string &$out): void
+    {
+        if ($this->language) {
+            $out .= $c;
+            if (! self::isSpace($c)) {
+                $this->last = $c;
+            }
+
+            return;
+        }
+        if (self::isSpace($c)) {
+            $this->flushWord($out);
             if ($this->worded) {
                 $this->spaces .= $c;
             }
@@ -207,40 +287,86 @@ final class PlainText
         }
         $out .= $this->spaces;
         $this->spaces = '';
-        if ($this->capital && preg_match('/^[\p{L}\p{N}]$/u', $c) === 1) {
-            $this->capital = false;
-            $upper = mb_strtoupper($c);
-            if ($upper !== $c) {
-                $this->changed = true;
-            }
-            $out .= $upper;
-        } else {
-            $out .= $c;
-        }
         $this->last = $c;
+        if ($this->capital && preg_match('/^[\p{L}\p{N}]$/u', $c) === 1) {
+            $this->word .= $c;
+
+            return;
+        }
+        $this->flushWord($out);
+        $out .= $c;
+    }
+
+    /** The held first word of a sentence: with a capital when it is all lower case (iOS stays iOS). */
+    private function flushWord(string &$out): void
+    {
+        if ($this->word === '') {
+            return;
+        }
+        $this->capital = false;
+        $word = $this->word;
+        $this->word = '';
+        $first = mb_substr($word, 0, 1);
+        if (preg_match('/^\p{Ll}$/u', $first) === 1 && preg_match('/\p{Lu}/u', $word) !== 1) {
+            $this->changed = true;
+            $out .= mb_strtoupper($first).mb_substr($word, 1);
+        } else {
+            $out .= $word;
+        }
+    }
+
+    /** The start of a line with its marks taken off: the spaces, a list mark, and every `*`, `_` and backtick. */
+    private static function bare(string $text): string
+    {
+        $rest = $text;
+        $chars = mb_str_split($rest);
+        $first = $chars[0] ?? '';
+        if (in_array($first, self::BULLETS, true)) {
+            $after = substr($rest, strlen($first));
+            if (preg_match('/^'.self::SPACE.'/u', $after) === 1) {
+                $rest = self::trimStart($after);
+            }
+        } else {
+            $digits = strspn($rest, '0123456789');
+            if ($digits >= 1 && $digits <= 2 && in_array($rest[$digits] ?? '', ['.', ')'], true) && preg_match('/^'.self::SPACE.'/u', substr($rest, $digits + 1)) === 1) {
+                $rest = self::trimStart(substr($rest, $digits + 1));
+            }
+        }
+
+        return str_replace(['*', '_', '`'], '', $rest);
     }
 
     /**
-     * What the start of a line is: ['words', bytes to leave out, marked] or ['language', 0, false]; null while it
-     * could still be a mark, the label or the language line. At the end of the line ($end), a start that is still open
-     * is words (a mark alone is left out).
+     * What the start of a line is: ['words', bytes to leave out, marked] or ['language', its label, false]; null while
+     * it could still be a mark, the label or the language line. At the end of the line ($end), a start that is still
+     * open is words (a mark alone is left out).
      *
-     * @return array{0: string, 1: int, 2: bool}|null
+     * @return array{0: string, 1: int|string, 2: bool}|null
      */
     private static function classify(string $head, bool $end): ?array
     {
-        $text = ltrim($head);
+        $text = self::trimStart($head);
         $lead = strlen($head) - strlen($text);
         if ($text === '') {
             return $end ? ['words', strlen($head), false] : null;
         }
-        $words = ['words', $lead, false];
-        $marked = fn (int $len): array => ['words', $lead + $len, true];
-        foreach (self::LANGUAGE_LINES as $prefix) {
-            if (str_starts_with($text, $prefix)) {
-                return ['language', 0, false];
+        // The language line, also behind a list mark or in bold.
+        $plain = self::bare($text);
+        foreach (self::LANGUAGE_LINES as $label) {
+            if (str_starts_with($plain, $label)) {
+                return ['language', $label, false];
             }
         }
+        $trimmed = self::trimStart($plain);
+        $maybeLanguage = $trimmed === '';
+        foreach (self::LANGUAGE_LINES as $label) {
+            $maybeLanguage = $maybeLanguage || str_starts_with($label, $trimmed);
+        }
+        if ($maybeLanguage && ! $end && preg_match('/^[\p{L}\p{N}]+$/u', $text) !== 1) {
+            return null;
+        }
+        $words = ['words', $lead, false];
+        $marked = fn (int $len): array => ['words', $lead + $len, true];
         $lower = mb_strtolower($text);
         if (str_starts_with($lower, self::SAY_NEXT)) {
             return $marked(strlen(self::SAY_NEXT));
@@ -256,7 +382,7 @@ final class PlainText
                 return $end ? $marked($len) : null;
             }
 
-            return preg_match('/^\s$/u', $next) === 1 ? $marked($len + strlen($next)) : $words;
+            return self::isSpace($next) ? $marked($len + strlen($next)) : $words;
         };
         if (in_array($first, self::BULLETS, true)) {
             return $open($chars[1] ?? null, strlen($first));
@@ -283,7 +409,7 @@ final class PlainText
                 return $end ? $words : null;
             }
 
-            return preg_match('/^\s$/u', $space) === 1 ? $marked($digits + 1 + strlen($space)) : $words;
+            return self::isSpace($space) ? $marked($digits + 1 + strlen($space)) : $words;
         }
         if ($couldBeLabel && ! $end) {
             return null;

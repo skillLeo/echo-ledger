@@ -3,8 +3,12 @@
 //! anything reaches the card. An answer that followed the instruction goes through as it is.
 //!
 //! What is changed: list marks at the start of a line ("- ", "* ", "• ", "1. ", "2) "), heading marks ("## "), the
-//! "Say next:" label, every `*` and backtick, and line breaks, which join the lines into one paragraph (a line that
-//! ends without a full stop gets one). The language-help line ("Urdu: …") stays last, on its own line, as it is.
+//! "Say next:" label, `*` that mark words as bold or italic (not one between two digits, as in 2*3, nor one with spaces
+//! on both sides), backticks, and line breaks, which join the lines into one paragraph (a line that ends without a full
+//! stop gets one, and a new sentence starts with a capital when its first word is all lower case). The language-help
+//! line ("Urdu: …", also written "- **Urdu:** …") stays last, on its own line, without its marks.
+//!
+//! `tests/fixtures/plain_cases.json` holds cases the server's copy (web `PlainText`) must pass too.
 
 use crate::context::{RewriteKind, Task};
 use crate::domain::HintLevel;
@@ -12,8 +16,10 @@ use crate::domain::HintLevel;
 const LANGUAGE_LINES: [&str; 3] = ["Urdu:", "Roman Urdu:", "Arabic:"];
 const SAY_NEXT: &str = "say next:";
 const BULLETS: [char; 6] = ['-', '*', '•', '+', '–', '—'];
-/// A sentence already ends here: no full stop is added when the next line joins.
-const ENDS: [char; 8] = ['.', '!', '?', '…', ':', ';', ',', '؟'];
+/// A sentence or clause already ends here: no full stop is added when the next line joins.
+const ENDS: [char; 11] = ['.', '!', '?', '…', ':', ';', ',', '؟', '۔', '،', '؛'];
+/// A sentence ends here: the next one starts with a capital.
+const TERMINAL: [char; 6] = ['.', '!', '?', '…', '؟', '۔'];
 
 /// Whether a suggestion's words must be one plain paragraph: the natural style, and the Humanize rewrite. Detailed
 /// (bullets asked for) and Translate (lines in two languages) keep their own shape.
@@ -26,21 +32,21 @@ pub fn applies(task: &Task<'_>, hint: HintLevel) -> bool {
 }
 
 /// What the start of a line turned out to be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Start {
     /// Words; the first `skip` bytes (spaces, a list mark, a heading mark or the "Say next:" label) are left out.
     Words { skip: usize, marked: bool },
-    /// The language-help line: kept as it is.
-    Language,
+    /// The language-help line, its label without marks.
+    Language(&'static str),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Plain {
     /// The start of the line, held until it is known whether it is a mark, a label or the language line.
     head: String,
     /// The start of the line is known; its words are being sent.
     in_line: bool,
-    /// The language line began: the rest goes as it is.
+    /// The language line began: the rest goes as it is, but for its marks.
     language: bool,
     /// This line has sent a word.
     worded: bool,
@@ -50,33 +56,24 @@ pub struct Plain {
     broken: bool,
     /// The last character sent that is not a space.
     last: Option<char>,
-    /// The next letter starts a sentence this filter made.
+    /// The character before the next one, spaces included (`None` at the start of a line).
+    before: Option<char>,
+    /// `*` held until the next character shows whether they mark words or stand between digits.
+    stars: String,
+    /// The character before the held `*`.
+    star_before: Option<char>,
+    /// The next word starts a sentence this filter made: a capital, when the word is all lower case.
     capital: bool,
+    /// The first word of such a sentence, held until it is whole.
+    word: String,
     /// A line had a list mark, a heading mark or the label taken off.
     marked: bool,
     changed: bool,
 }
 
-impl Default for Plain {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Plain {
     pub fn new() -> Self {
-        Plain {
-            head: String::new(),
-            in_line: false,
-            language: false,
-            worded: false,
-            spaces: String::new(),
-            broken: false,
-            last: None,
-            capital: false,
-            marked: false,
-            changed: false,
-        }
+        Self::default()
     }
 
     /// The whole of `text` made plain.
@@ -105,9 +102,9 @@ impl Plain {
     pub fn finish(&mut self) -> String {
         let mut out = String::new();
         self.close_head(&mut out);
-        if !self.spaces.is_empty() {
-            self.spaces.clear();
-        }
+        self.settle_stars(None, &mut out);
+        self.flush_word(&mut out);
+        self.spaces.clear();
         out
     }
 
@@ -115,18 +112,13 @@ impl Plain {
         if c == '\r' {
             return;
         }
-        if self.language {
-            if c == '*' || c == '`' {
-                self.changed = true;
-            } else {
-                out.push(c);
-            }
-            return;
-        }
         if c == '\n' {
-            if !self.in_line {
+            if !self.in_line && !self.language {
                 self.close_head(out);
             }
+            self.settle_stars(None, out);
+            self.flush_word(out);
+            self.before = None;
             if self.language {
                 out.push('\n');
                 return;
@@ -134,8 +126,8 @@ impl Plain {
             self.end_line();
             return;
         }
-        if self.in_line {
-            self.word(c, out);
+        if self.in_line || self.language {
+            self.mark_or_char(c, out);
             return;
         }
         self.head.push(c);
@@ -146,7 +138,7 @@ impl Plain {
 
     /// A line ended with the start still held (or at the very end): whatever it holds is words.
     fn close_head(&mut self, out: &mut String) {
-        if self.in_line || self.head.is_empty() {
+        if self.in_line || self.language || self.head.is_empty() {
             return;
         }
         let start = classify(&self.head, true).unwrap_or(Start::Words { skip: 0, marked: false });
@@ -156,12 +148,17 @@ impl Plain {
     fn begin(&mut self, start: Start, out: &mut String) {
         let head = std::mem::take(&mut self.head);
         match start {
-            Start::Language => {
+            Start::Language(label) => {
                 self.language = true;
+                if head.trim_start() != label {
+                    self.changed = true;
+                }
                 if self.last.is_some() {
                     out.push('\n');
                 }
-                out.push_str(head.trim_start());
+                out.push_str(label);
+                self.last = label.chars().last();
+                self.before = self.last;
             }
             Start::Words { skip, marked } => {
                 self.in_line = true;
@@ -171,7 +168,7 @@ impl Plain {
                     self.marked = true;
                 }
                 for c in head[skip..].chars() {
-                    self.word(c, out);
+                    self.mark_or_char(c, out);
                 }
             }
         }
@@ -186,12 +183,51 @@ impl Plain {
         self.spaces.clear();
     }
 
-    fn word(&mut self, c: char, out: &mut String) {
-        if c == '*' || c == '`' {
+    /// Backticks go; `*` wait for the next character; the rest is the line's.
+    fn mark_or_char(&mut self, c: char, out: &mut String) {
+        if c == '`' {
             self.changed = true;
             return;
         }
+        if c == '*' {
+            if self.stars.is_empty() {
+                self.star_before = self.before;
+            }
+            self.stars.push(c);
+            return;
+        }
+        self.settle_stars(Some(c), out);
+        self.before = Some(c);
+        self.put(c, out);
+    }
+
+    /// Held `*` stay between two digits (2*3) or with spaces on both sides (5 * 3); next to a word they are bold or
+    /// italic marks and go.
+    fn settle_stars(&mut self, next: Option<char>, out: &mut String) {
+        if self.stars.is_empty() {
+            return;
+        }
+        let stars = std::mem::take(&mut self.stars);
+        if keeps_star(self.star_before, next) {
+            for star in stars.chars() {
+                self.put(star, out);
+            }
+            self.before = Some('*');
+        } else {
+            self.changed = true;
+        }
+    }
+
+    fn put(&mut self, c: char, out: &mut String) {
+        if self.language {
+            out.push(c);
+            if !c.is_whitespace() {
+                self.last = Some(c);
+            }
+            return;
+        }
         if c.is_whitespace() {
+            self.flush_word(out);
             if self.worded {
                 self.spaces.push(c);
             }
@@ -208,24 +244,66 @@ impl Plain {
                     self.last = Some('.');
                 }
                 out.push(' ');
-                self.capital = self.last.is_some_and(|last| matches!(last, '.' | '!' | '?' | '…' | '؟'));
+                self.capital = self.last.is_some_and(|last| TERMINAL.contains(&last));
             } else if self.last.is_none() && self.marked {
                 self.capital = true;
             }
         }
         out.push_str(&std::mem::take(&mut self.spaces));
-        if self.capital && c.is_alphanumeric() {
-            self.capital = false;
-            let upper: String = c.to_uppercase().collect();
-            if upper != c.to_string() {
-                self.changed = true;
-            }
-            out.push_str(&upper);
-        } else {
-            out.push(c);
-        }
         self.last = Some(c);
+        if self.capital && c.is_alphanumeric() {
+            self.word.push(c);
+            return;
+        }
+        self.flush_word(out);
+        out.push(c);
     }
+
+    /// The held first word of a sentence: with a capital when it is all lower case (iOS stays iOS).
+    fn flush_word(&mut self, out: &mut String) {
+        if self.word.is_empty() {
+            return;
+        }
+        self.capital = false;
+        let word = std::mem::take(&mut self.word);
+        let mut chars = word.chars();
+        let first = chars.next().unwrap_or_default();
+        if first.is_lowercase() && !word.chars().any(char::is_uppercase) {
+            self.changed = true;
+            out.extend(first.to_uppercase());
+            out.push_str(chars.as_str());
+        } else {
+            out.push_str(&word);
+        }
+    }
+}
+
+/// Whether `*` between `before` and `next` is kept: between two digits, or with spaces (or the line's ends) on both
+/// sides. Anywhere else it marks words.
+pub fn keeps_star(before: Option<char>, next: Option<char>) -> bool {
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    (digit(before) && digit(next)) || (space(before) && space(next))
+}
+
+/// The start of a line with its marks taken off: the spaces, a list mark, and every `*`, `_` and backtick. `None`
+/// while only marks were seen.
+fn bare(text: &str) -> String {
+    let mut rest = text;
+    if let Some(first) = rest.chars().next()
+        && BULLETS.contains(&first)
+    {
+        let after = &rest[first.len_utf8()..];
+        if after.starts_with(char::is_whitespace) {
+            rest = after.trim_start();
+        }
+    } else {
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        if (1..=2).contains(&digits) && matches!(rest[digits..].chars().next(), Some('.' | ')')) && rest[digits + 1..].starts_with(char::is_whitespace) {
+            rest = rest[digits + 1..].trim_start();
+        }
+    }
+    rest.chars().filter(|c| !matches!(c, '*' | '_' | '`')).collect()
 }
 
 /// What the start of a line is, or `None` while it could still be a mark, the label or the language line. At the end
@@ -236,11 +314,17 @@ fn classify(head: &str, end: bool) -> Option<Start> {
     if text.is_empty() {
         return end.then_some(Start::Words { skip: head.len(), marked: false });
     }
+    // The language line, also behind a list mark or in bold.
+    let plain = bare(text);
+    if let Some(label) = LANGUAGE_LINES.iter().find(|label| plain.starts_with(*label)) {
+        return Some(Start::Language(label));
+    }
+    let maybe_language = plain.trim_start().is_empty() || LANGUAGE_LINES.iter().any(|label| label.starts_with(plain.trim_start()));
+    if maybe_language && !end && !text.chars().all(char::is_alphanumeric) {
+        return None;
+    }
     let words = Start::Words { skip: lead, marked: false };
     let marked = |len: usize| Start::Words { skip: lead + len, marked: true };
-    if LANGUAGE_LINES.iter().any(|prefix| text.starts_with(prefix)) {
-        return Some(Start::Language);
-    }
     let lower = text.to_lowercase();
     if lower.starts_with(SAY_NEXT) {
         return Some(marked(SAY_NEXT.len()));
@@ -252,7 +336,7 @@ fn classify(head: &str, end: bool) -> Option<Start> {
         None if end => Some(marked(len)),
         None => None,
         Some((_, c)) if c.is_whitespace() => Some(marked(len + c.len_utf8())),
-        Some(_) => Some(words),
+        Some(_) => Some(words.clone()),
     };
     if BULLETS.contains(&first) {
         return open(chars.next(), first.len_utf8());
@@ -288,6 +372,16 @@ fn classify(head: &str, end: bool) -> Option<Start> {
 mod tests {
     use super::*;
 
+    #[derive(serde::Deserialize)]
+    struct Cases {
+        unchanged: Vec<String>,
+        changed: Vec<(String, String)>,
+    }
+
+    fn cases() -> Cases {
+        serde_json::from_str(include_str!("../tests/fixtures/plain_cases.json")).expect("the shared cases")
+    }
+
     /// `text` in every split into two chunks, and word by word, gives the same as all at once.
     fn plain(text: &str) -> String {
         let whole = Plain::text(text);
@@ -307,51 +401,39 @@ mod tests {
 
     #[test]
     fn a_paragraph_that_followed_the_instruction_goes_through_as_it_is() {
-        for text in [
-            "Hmm, yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day.",
-            "Right, I'd say one month. I could start on the first of March.",
-            "SKIP",
-            "So the short answer is 2024, when we moved to queues - it halved the wait.",
-            "Um, 3 things really: speed, cost and the team.",
-            "Sure, I can do that.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کب شروع کر سکتے ہیں۔",
-            "Roughly 12 weeks, I'd say.\nRoman Urdu: Woh pooch rahi hain ke kitna waqt lagega.",
-        ] {
+        for text in cases().unchanged {
             let mut filter = Plain::new();
-            let mut out = filter.feed(text);
+            let mut out = filter.feed(&text);
             out.push_str(&filter.finish());
             assert_eq!(out, text);
             assert!(!filter.changed(), "{text:?}");
-            assert_eq!(plain(text), text);
+            assert_eq!(plain(&text), text);
         }
     }
 
     #[test]
-    fn bullets_and_bold_become_sentences_of_one_paragraph() {
-        assert_eq!(
-            plain("Yes, I've built payments.\n- **Stripe** and local wallets\n- cut failures by **30%**\nSay next: what does your stack look like?"),
-            "Yes, I've built payments. Stripe and local wallets. Cut failures by 30%. What does your stack look like?"
-        );
-        assert_eq!(
-            plain("## My answer\n1. Four years of Laravel\n2) the payments service at Bazaar"),
-            "My answer. Four years of Laravel. The payments service at Bazaar"
-        );
-        assert_eq!(plain("* one month\n* negotiable"), "One month. Negotiable");
-        assert_eq!(plain("I'd say:\n\n• speed\n• cost"), "I'd say: speed. Cost");
-        assert_eq!(plain("Four years.\n\nMostly `Rust`."), "Four years. Mostly Rust.");
+    fn bullets_bold_headings_and_marked_language_labels_become_one_paragraph_and_its_language_line() {
+        for (text, expected) in cases().changed {
+            assert_eq!(plain(&text), expected, "{text:?}");
+            let mut filter = Plain::new();
+            filter.feed(&text);
+            filter.finish();
+            assert!(filter.changed(), "{text:?}");
+        }
     }
 
     #[test]
-    fn the_language_line_stays_last_on_its_own_line() {
-        assert_eq!(
-            plain("- **One month** notice\n- can start in March\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"),
-            "One month notice. Can start in March\nUrdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔"
-        );
-    }
-
-    #[test]
-    fn a_dash_or_a_number_inside_a_sentence_is_not_a_mark() {
-        for text in ["-based pricing works for us.", "2025 was the year we shipped it.", "12.5 percent, as I said.", "Says next week is fine."] {
-            assert_eq!(plain(text), text);
+    fn a_language_label_behind_a_list_mark_or_in_bold_stays_its_own_last_line() {
+        for (text, label) in [
+            ("One month.\n- Urdu: وہ نوٹس پیریڈ پوچھ رہی ہیں۔", "Urdu:"),
+            ("One month.\n**Urdu:** وہ نوٹس پیریڈ پوچھ رہی ہیں۔", "Urdu:"),
+            ("One month.\n- **Roman Urdu:** Woh notice period pooch rahi hain.", "Roman Urdu:"),
+        ] {
+            let out = plain(text);
+            let lines: Vec<&str> = out.lines().collect();
+            assert_eq!(lines.len(), 2, "{out:?}");
+            assert_eq!(lines[0], "One month.");
+            assert!(lines[1].starts_with(&format!("{label} ")) && !lines[1].contains(['*', '-']), "{out:?}");
         }
     }
 
