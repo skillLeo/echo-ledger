@@ -292,6 +292,23 @@ class PhoneAssistTest {
     }
 
     @Test
+    fun `picking the style or level already in use sends nothing and keeps nothing`() = runBlocking {
+        acceptWith(readyWithControls)
+        val kept = CopyOnWriteArrayList<AssistChoice>()
+        val assist = session(remembered = AssistChoice(HintLevel.Natural, ThinkingLevel.More), onChosen = { kept += it })
+        assist.start()
+        firstSettings()
+        firstSettings()
+        val before = assist.snapshot().size
+        assist.setHintLevel(HintLevel.Natural)
+        assist.setThinking(ThinkingLevel.More)
+        assertNull(frames.poll(300, TimeUnit.MILLISECONDS))
+        assertTrue(kept.isEmpty())
+        assertEquals(before, assist.snapshot().size)
+        assist.end()
+    }
+
+    @Test
     fun `a relay without the answer controls never gets them`() = runBlocking {
         accept()
         val assist = session(remembered = AssistChoice(HintLevel.Natural, ThinkingLevel.More))
@@ -304,7 +321,8 @@ class PhoneAssistTest {
         assist.send(SendKind.Humanize)
         assist.send(SendKind.Shorter)
         assertEquals("shorter", next().s("type"))
-        assist.setHintLevel(HintLevel.Natural)
+        // A new thinking level: the relay hears the rest of the settings, as it takes them.
+        assist.setThinking(ThinkingLevel.Less)
         val chosen = firstSettings()
         assertEquals("full", chosen.s("hint_level"))
         assertNull(chosen["thinking"])

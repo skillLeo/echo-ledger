@@ -259,7 +259,9 @@ data class CardState(
     /** The thinking level: the one the relay answers at, or the one just chosen here until it says so. */
     val thinking: ThinkingLevel = ThinkingLevel.Less,
     /** Each thinking level's time to the first words; null until a relay of 1.9.0-s tells them. */
-    val waits: FirstWords? = null
+    val waits: FirstWords? = null,
+    /** How many suggestion starts and errors came: a rewrite tapped at one count waits for the next ([rewriteOpen]). */
+    val replies: Int = 0
 ) {
     val shown: Suggestion? get() = suggestions.firstOrNull { it.id == shownId }
     val captionsOnly: Boolean get() = mode == LiveMode.CaptionsOnly
@@ -270,8 +272,21 @@ data class CardState(
     /** The style as the card shows it: without the answer controls the natural style is sent, and shown, as Full answer. */
     val style: HintLevel get() = hintLevel.forRelay(controls)
 
-    /** A rewrite of the suggestion on the card can be asked for: there is one, and it isn't still being written. */
-    val canRewrite: Boolean get() = shown != null && shown?.status != SuggestionStatus.Streaming
+    /**
+     * A rewrite of the suggestion on the card can be asked for: there is one, it isn't still being written, and nothing
+     * replacing it is (a rewrite waits off the card until its first words).
+     */
+    val canRewrite: Boolean get() = shown?.let { on ->
+        on.status != SuggestionStatus.Streaming &&
+            suggestions.none { it.replaces == on.id && it.status == SuggestionStatus.Streaming }
+    } == true
+
+    /**
+     * The rewrite buttons are open: [canRewrite], and no rewrite tapped at [pendingAt] (the [replies] count then) still
+     * waits for the relay's answer, its `suggestion_start` or an `error`. The card also opens them after 1.5 s. The
+     * relay bills each rewrite it starts, so a double tap must not send two.
+     */
+    fun rewriteOpen(pendingAt: Int?): Boolean = canRewrite && pendingAt != replies
 
     /** Collapsed, the card is a dot that lights when a suggestion has words. */
     val ready: Boolean get() = shown?.let {
@@ -395,7 +410,8 @@ object AssistCard {
                 shownId = if (waits) state.shownId else m.suggestionId,
                 skipped = false,
                 problem = null,
-                problemText = null
+                problemText = null,
+                replies = state.replies + 1
             )
         }
 
@@ -448,7 +464,11 @@ object AssistCard {
         is AssistMessage.Error -> {
             val next = m.suggestionId?.let { id -> state.patch(id) { it.copy(text = "", status = SuggestionStatus.Failed) } } ?: state
             val problem = problemOf(m.code, m.retry, m.fatal)
-            next.copy(problem = problem, problemText = m.message.takeIf { problem == AssistProblem.NotSetUp })
+            next.copy(
+                problem = problem,
+                problemText = m.message.takeIf { problem == AssistProblem.NotSetUp },
+                replies = state.replies + 1
+            )
         }
 
         is AssistMessage.Turn -> if (m.other) state.copy(turns = state.turns + (m.turnId to m.text)) else state

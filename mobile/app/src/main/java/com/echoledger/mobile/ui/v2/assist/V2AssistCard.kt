@@ -34,9 +34,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -57,6 +61,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.LocalEchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.delay
 
 @Composable
 private fun modeWord(mode: LiveMode): String = stringResource(
@@ -243,6 +248,16 @@ private fun AssistExpanded(
     val c = EchoV2.colors
     var noteSeen by remember(state.sessionId) { mutableStateOf(false) }
     var moreRewrites by remember(state.sessionId) { mutableStateOf(false) }
+    // A rewrite tapped waits for the relay's answer (its start or an error), at most 1.5 s, so a double tap sends one:
+    // the relay bills each rewrite it starts. The [CardState.replies] count at the tap.
+    var pendingAt by remember(state.sessionId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(pendingAt) {
+        if (pendingAt != null) {
+            delay(REWRITE_WAIT_MS)
+            pendingAt = null
+        }
+    }
+    val rewriteOpen = state.rewriteOpen(pendingAt)
     val controlsOn = !state.captionsOnly && !state.ended
     val s = state.shown
     val parsed = s?.text?.takeIf { it.isNotBlank() }?.let(SuggestionText::parse)
@@ -263,7 +278,7 @@ private fun AssistExpanded(
                     color = c.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).testTag(TITLE_TAG)
                 )
                 if (controlsOn) {
                     // The answer style, in turn on each tap (from the next answer on).
@@ -408,12 +423,42 @@ private fun AssistExpanded(
                 ) {
                     EchoButton(stringResource(R.string.v2_assist_help_now), { onSend(SendKind.HelpNow) })
                     (if (state.controls && !moreRewrites) rewrites.take(IN_ROW) else rewrites).forEach { kind ->
-                        EchoButton(rewriteWords(kind), { onSend(kind) }, kind = EchoButtonKind.Plain, enabled = state.canRewrite)
+                        EchoButton(
+                            rewriteWords(kind),
+                            {
+                                // Read now, not at the last frame: a second tap before it is drawn sends nothing.
+                                if (state.rewriteOpen(pendingAt)) {
+                                    pendingAt = state.replies
+                                    onSend(kind)
+                                }
+                            },
+                            kind = EchoButtonKind.Plain,
+                            enabled = rewriteOpen
+                        )
                     }
                     if (state.controls) {
                         val toggle =
                             stringResource(if (moreRewrites) R.string.v2_assist_fewer_rewrites else R.string.v2_assist_more_rewrites)
-                        EchoButton(toggle, { moreRewrites = !moreRewrites }, kind = EchoButtonKind.Quiet)
+                        val open = stringResource(if (moreRewrites) R.string.v2_expanded else R.string.v2_collapsed)
+                        EchoButton(
+                            toggle,
+                            { moreRewrites = !moreRewrites },
+                            kind = EchoButtonKind.Quiet,
+                            modifier = Modifier.semantics {
+                                stateDescription = open
+                                if (moreRewrites) {
+                                    collapse {
+                                        moreRewrites = false
+                                        true
+                                    }
+                                } else {
+                                    expand {
+                                        moreRewrites = true
+                                        true
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
                 state.waits?.let { waits -> ThinkingRow(state.thinking, waits, onThinking) }
@@ -430,14 +475,17 @@ private fun ThinkingRow(level: ThinkingLevel, waits: FirstWords, onThinking: (Th
         Modifier.fillMaxWidth().padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s16, top = EchoTokens.Space.s8),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
     ) {
-        Text(stringResource(R.string.v2_assist_thinking), style = EchoV2.type.caption, color = c.textSecondary)
+        val name = stringResource(R.string.v2_assist_thinking)
+        // Screen readers hear the name once, on the choice itself.
+        Text(name, style = EchoV2.type.caption, color = c.textSecondary, modifier = Modifier.clearAndSetSemantics { })
         // Each level's name over its wait.
         EchoSegmented(
             options = ThinkingLevel.entries.map { thinkingWords(it) },
             selectedIndex = level.ordinal,
             onSelect = { onThinking(ThinkingLevel.entries[it]) },
             modifier = Modifier.testTag(THINKING_TAG),
-            supporting = ThinkingLevel.entries.map { waitWords(it, waits) }
+            supporting = ThinkingLevel.entries.map { waitWords(it, waits) },
+            label = name
         )
     }
 }
@@ -488,11 +536,17 @@ private fun Reminder(meeting: MeetingType, onCopyConsent: () -> Unit, onOk: () -
 /** The card's text area, for tests. */
 const val TEXT_TAG = "assist-text"
 
+/** How long a tapped rewrite waits for the relay's answer before the buttons open again (the relay's own gap). */
+private const val REWRITE_WAIT_MS = 1_500L
+
 /** Lines of suggestion shown at large text before the text area scrolls. */
 private const val MAX_LINES_LARGE = 6
 
 /** The consent sentence, for tests. */
 const val CONSENT_TAG = "assist-consent"
+
+/** The card's title, for tests. */
+const val TITLE_TAG = "assist-title"
 
 /** The answer style's button, for tests. */
 const val STYLE_TAG = "assist-style"

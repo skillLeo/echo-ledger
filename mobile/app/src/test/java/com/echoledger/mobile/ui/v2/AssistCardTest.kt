@@ -388,6 +388,21 @@ class AssistCardTest {
     }
 
     @Test
+    fun aRewriteTapWaitsForTheRelaysAnswerSoADoubleTapIsNotBilledTwice() {
+        val done = play(ready, start("s-1"), Token("s-1", "Yes"), SuggestionEnd("s-1", EndStatus.Done))
+        assertTrue(done.rewriteOpen(pendingAt = null))
+        // Tapped: closed until the relay starts the rewrite or answers with an error (the card's 1.5 s also opens it).
+        val tapped = done.replies
+        assertFalse(done.rewriteOpen(tapped))
+        val refused = play(Error("rate_limited", "One change at a time: try again in a moment.", true, null, false), from = done)
+        assertTrue("an error is the relay's answer", refused.rewriteOpen(tapped))
+        val started = play(start("s-2", SuggestionKind.Shorter, replaces = "s-1"), from = done)
+        assertFalse("its start opens the gate, but the rewrite is still being written", started.rewriteOpen(tapped))
+        val written = play(Token("s-2", "Yes."), SuggestionEnd("s-2", EndStatus.Done), from = started)
+        assertTrue(written.rewriteOpen(tapped))
+    }
+
+    @Test
     fun rewritesWaitWhileAnAnswerIsWrittenAndRateLimitedKeepsTheAnswer() {
         assertFalse("nothing on the card", CardState().canRewrite)
         val writing = play(ready, start("s-1"), Token("s-1", "Yes"))

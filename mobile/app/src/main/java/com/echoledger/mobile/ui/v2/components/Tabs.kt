@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -171,7 +172,9 @@ fun EchoSegmented(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    supporting: List<String>? = null
+    supporting: List<String>? = null,
+    /** The setting's name for screen readers, on the group ("Thinking"), when no visible label says it. */
+    label: String? = null
 ) {
     val c = EchoV2.colors
     val style = EchoV2.type.label
@@ -193,7 +196,7 @@ fun EchoSegmented(
             border = BorderStroke(EchoTokens.Border.hairline, c.borderStrong)
         ) {
             if (stacked) {
-                Column(Modifier.selectableGroup()) {
+                Column(Modifier.selectableGroup().groupLabel(label)) {
                     options.forEachIndexed { index, label ->
                         if (index > 0) Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(c.borderStrong))
                         SegmentOption(label, supporting?.getOrNull(index), index == selectedIndex, check = true, Modifier.fillMaxWidth()) {
@@ -205,7 +208,7 @@ fun EchoSegmented(
                 // At large text sizes a third of the width can't hold the check and a word, so the tint alone marks the
                 // choice there (screen readers still hear "selected").
                 val check = !largeText()
-                Row(Modifier.height(IntrinsicSize.Min).selectableGroup()) {
+                Row(Modifier.height(IntrinsicSize.Min).selectableGroup().groupLabel(label)) {
                     options.forEachIndexed { index, label ->
                         if (index > 0) Box(Modifier.width(EchoTokens.Border.hairline).fillMaxHeight().background(c.borderStrong))
                         SegmentOption(
@@ -223,6 +226,8 @@ fun EchoSegmented(
         }
     }
 }
+
+private fun Modifier.groupLabel(label: String?): Modifier = if (label == null) this else semantics { contentDescription = label }
 
 @Composable
 private fun SegmentOption(label: String, supporting: String?, selected: Boolean, check: Boolean, modifier: Modifier, onClick: () -> Unit) {

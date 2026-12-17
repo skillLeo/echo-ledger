@@ -276,7 +276,10 @@ class PhoneAssist(
     private fun choose(change: (AssistSettings) -> AssistSettings) {
         if (ended) return
         val (chosen, message) = synchronized(lock) {
-            settings = change(settings)
+            val next = change(settings)
+            // The one in use already: nothing to tell the relay, the card or the next call.
+            if (next == settings) return
+            settings = next
             settings to settings.forRelay(controls)
         }
         relay.send(message)
