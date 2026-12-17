@@ -114,15 +114,29 @@ object StartBanner {
         return true
     }
 
-    /** Shows the banner; [onDontRecord] runs on Don't record. False without the overlay permission. */
-    fun show(context: Context, themeMode: String, onDontRecord: () -> Unit): Boolean = present(context, themeMode) {
-        StartBannerContent(
-            onDontRecord = {
-                hide()
-                onDontRecord()
-            },
-            modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
-        )
+    /**
+     * Shows the banner; [onDontRecord] runs on Don't record; [remind] adds "Tell them you're recording" (the recording
+     * notice). False without the overlay permission.
+     */
+    fun show(context: Context, themeMode: String, remind: Boolean = false, onDontRecord: () -> Unit): Boolean =
+        present(context, themeMode) {
+            StartBannerContent(
+                onDontRecord = {
+                    hide()
+                    onDontRecord()
+                },
+                modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8),
+                remind = remind
+            )
+        }
+
+    /**
+     * "Recording this call · Tell them you're recording" in the same place for 5 s when a call recording connects with
+     * the recording notice on and no start banner to carry it ([com.echoledger.mobile.core.RecordingNotice]). Nothing to
+     * press. False without the overlay permission.
+     */
+    fun showReminder(context: Context, themeMode: String): Boolean = present(context, themeMode) {
+        ReminderBannerContent(Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8))
     }
 
     /**
@@ -161,9 +175,12 @@ object StartBanner {
     }
 }
 
-/** The banner itself: a red dot, "Recording this call", and Don't record; a solid surface with radius 16. */
+/**
+ * The banner itself: a red dot, "Recording this call", and Don't record; with [remind], "Tell them you're recording"
+ * under the words. A solid surface with radius 16.
+ */
 @Composable
-internal fun StartBannerContent(onDontRecord: () -> Unit, modifier: Modifier = Modifier) {
+internal fun StartBannerContent(onDontRecord: () -> Unit, modifier: Modifier = Modifier, remind: Boolean = false) {
     val c = EchoV2.colors
     Surface(
         shape = RoundedCornerShape(EchoTokens.Radius.sheet),
@@ -184,8 +201,37 @@ internal fun StartBannerContent(onDontRecord: () -> Unit, modifier: Modifier = M
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
         ) {
             Box(Modifier.size(EchoTokens.Space.s8).background(c.record, CircleShape))
-            Text(stringResource(R.string.cc_start_banner), style = EchoV2.type.bodyStrong, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.cc_start_banner), style = EchoV2.type.bodyStrong)
+                if (remind) Text(stringResource(R.string.v2_rn_banner), style = EchoV2.type.meta, color = c.textSecondary)
+            }
             EchoButton(stringResource(R.string.cc_dont_record), onDontRecord, kind = EchoButtonKind.Quiet)
+        }
+    }
+}
+
+/** The recording notice's own banner: the start banner's surface and red dot, "Recording this call", the reminder under it. */
+@Composable
+internal fun ReminderBannerContent(modifier: Modifier = Modifier) {
+    val c = EchoV2.colors
+    Surface(
+        shape = RoundedCornerShape(EchoTokens.Radius.sheet),
+        color = c.bgOverlay.copy(alpha = 1f),
+        contentColor = c.textPrimary,
+        border = androidx.compose.foundation.BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+        shadowElevation = EchoTokens.Space.s4,
+        modifier = modifier.widthIn(max = EchoTokens.Space.s64 * 7).fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Row(
+            Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s12),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            Box(Modifier.size(EchoTokens.Space.s8).background(c.record, CircleShape))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.cc_start_banner), style = EchoV2.type.bodyStrong)
+                Text(stringResource(R.string.v2_rn_banner), style = EchoV2.type.meta, color = c.textSecondary)
+            }
         }
     }
 }

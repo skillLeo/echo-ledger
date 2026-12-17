@@ -249,6 +249,7 @@ tasks.withType<Test>().configureEach {
     if (name.startsWith("testPlay")) {
         filter {
             includeTestsMatching("com.echoledger.mobile.update.PlayBuildTest")
+            includeTestsMatching("com.echoledger.mobile.update.PlayPaymentsTest")
             includeTestsMatching("com.echoledger.mobile.update.AppUpdatesTest")
         }
     }

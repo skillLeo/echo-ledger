@@ -42,6 +42,8 @@ class ApiSamplesTest {
         "transcription_key" to TranscriptionKeyDto.serializer(),
         "upgrade_request" to UpgradeRequestDto.serializer(),
         "upgrade_request_latest" to UpgradeRequestDto.serializer(),
+        // What moving to another plan would do (contract 2.0.0-ap), read before a lower plan is asked for.
+        "plan_change" to PlanChangeResponse.serializer(),
         "promo_check" to PromoCheckDto.serializer(),
         "auth_password" to RegisterResponse.serializer(),
         "bin" to BinResponse.serializer(),

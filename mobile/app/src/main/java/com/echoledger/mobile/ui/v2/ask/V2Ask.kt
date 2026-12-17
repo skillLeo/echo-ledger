@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.AiFeedback
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.AskAnswerDto
 import com.echoledger.mobile.data.CitationDto
@@ -32,6 +33,8 @@ import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.ui.AskOutcome
 import com.echoledger.mobile.ui.AskScope
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.v2.components.AnswerVerdict
+import com.echoledger.mobile.ui.v2.components.EchoAnswerFeedback
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -83,6 +86,18 @@ private fun failure(res: android.content.res.Resources, outcome: AskOutcome.Fail
         outcome.words in GENERIC -> null
         else -> VmMessages.localize(res, outcome.words)
     }
+)
+
+/**
+ * A thumb or a report on Ask's [answer] (`surface: ask`): a report carries the answer's text (never the question or a
+ * transcript), a thumb none.
+ */
+internal fun askReport(answer: AskAnswerDto, verdict: AnswerVerdict) = AiFeedback.Report(
+    surface = AiFeedback.Surface.Ask,
+    rating = verdict.rating,
+    reason = verdict.reason,
+    note = verdict.note,
+    excerpt = answer.answer.takeIf { verdict.reason != null }
 )
 
 /** The scope "All my recordings" in the picker (`POST /api/ask`, since 2.0.0-o). */
@@ -140,7 +155,8 @@ fun V2AskScreen(
         answerIn = answerIn,
         onAnswerIn = { answerIn = it },
         modifier = modifier,
-        inProject = fixedProject != null
+        inProject = fixedProject != null,
+        onFeedback = { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) }
     )
 }
 
@@ -161,7 +177,9 @@ fun V2AskContent(
     /** Inside a project's page: no title, no scope picker (the project is the scope), and what answers use. */
     inProject: Boolean = false,
     /** "All my recordings" is the picker's first choice ([EVERYWHERE]; since 2.0.0-o). */
-    everywhere: Boolean = false
+    everywhere: Boolean = false,
+    /** Thumbs and Report under the answer; none without it. True when it arrived. */
+    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> Boolean)? = null
 ) {
     val c = EchoV2.colors
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
@@ -247,22 +265,35 @@ fun V2AskContent(
                     onAction = { onAsk(selectedId ?: if (everywhere) EVERYWHERE else projects.first().id) }
                 )
 
-                is AskState.Answer -> AnswerPart(state.answer, onOpenAt)
+                is AskState.Answer -> AnswerPart(state.answer, onOpenAt, onFeedback)
             }
         }
     }
 }
 
 @Composable
-private fun AnswerPart(answer: AskAnswerDto, onOpenAt: (String, Long) -> Unit) {
+private fun AnswerPart(
+    answer: AskAnswerDto,
+    onOpenAt: (String, Long) -> Unit,
+    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> Boolean)? = null
+) {
     val c = EchoV2.colors
     Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         Text(
             answer.answer,
             style = EchoV2.type.content(answer.answer, EchoV2.type.body),
             color = c.textPrimary,
-            modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s16)
+            modifier = Modifier
+                .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
+                .padding(top = EchoTokens.Space.s16, bottom = if (onFeedback == null) EchoTokens.Space.s16 else EchoTokens.Space.s4)
         )
+        onFeedback?.let { send ->
+            EchoAnswerFeedback(
+                answer,
+                onSend = { send(answer, it) },
+                modifier = Modifier.padding(horizontal = EchoTokens.Space.s4).padding(bottom = EchoTokens.Space.s8)
+            )
+        }
         if (answer.citations.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ask_sources))
             answer.citations.forEach { CitationRow(it, onOpenAt) }
@@ -363,7 +394,11 @@ fun V2AskRecording(
             )
 
             // A source in this recording plays from its moment.
-            is AskState.Answer -> AnswerPart(st.answer) { _, at -> onPlayFrom(at) }
+            is AskState.Answer -> AnswerPart(
+                st.answer,
+                { _, at -> onPlayFrom(at) },
+                { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) }
+            )
         }
     }
 }

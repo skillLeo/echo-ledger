@@ -16,11 +16,17 @@ import com.echoledger.mobile.R
 
 /**
  * The card on an [AssistAdapter]: replays the session so far, then follows the messages through [AssistCard.reduce],
- * and sends the card's requests, the "shown" reports and the consent line's copy. This is what the call pill's window
+ * and sends the card's requests, the "shown" reports, the thumbs and reports, and the consent line's copy. This is what the call pill's window
  * hosts once the phone core wires it.
  */
 @Composable
-fun V2AssistHost(adapter: AssistAdapter, modifier: Modifier = Modifier, startExpanded: Boolean = false) {
+fun V2AssistHost(
+    adapter: AssistAdapter,
+    modifier: Modifier = Modifier,
+    startExpanded: Boolean = false,
+    /** A report on a suggestion opened or closed: its note needs the keyboard. */
+    onReporting: (Boolean) -> Unit = {}
+) {
     var state by remember(adapter) { mutableStateOf(CardState(meetingType = adapter.meetingType)) }
     var expanded by remember(adapter) { mutableStateOf(startExpanded) }
     LaunchedEffect(adapter) {
@@ -41,6 +47,8 @@ fun V2AssistHost(adapter: AssistAdapter, modifier: Modifier = Modifier, startExp
         onShown = adapter::reportShown,
         modifier = modifier,
         onHint = adapter::setHintLevel,
-        onThinking = adapter::setThinking
+        onThinking = adapter::setThinking,
+        onFeedback = { adapter.answerFeedback(it) },
+        onReporting = onReporting
     )
 }

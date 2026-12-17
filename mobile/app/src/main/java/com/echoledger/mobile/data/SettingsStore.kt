@@ -93,6 +93,13 @@ data class AppSettings(
     val afterEachCall: String = "ask",
     /** Since 2.0.5, When to ask (with Ask me): "after" the call (recommended, the default) or at the "start" of it. */
     val whenToAsk: String = "after",
+    /**
+     * Settings › Privacy & data › Recording notice ([com.echoledger.mobile.core.RecordingNotice]): "remind" (the default:
+     * "Tell them you're recording" as each call recording starts) or "off".
+     */
+    val recordingNotice: String = "remind",
+    /** The one-time question (Remind me to tell them, or I'll handle it myself) was answered on this phone. */
+    val recordingNoticeAsked: Boolean = false,
     /** The after-call card has shown its first-time hint ("You can change this in Settings › After each call."). */
     val callChoiceHintShown: Boolean = false,
     /** The card's last choice ("transcribe", "audio" or "delete") and how many times in a row it was made. */

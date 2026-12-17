@@ -72,14 +72,17 @@ Screenshots for the design docs come from the website build: `recordRoborazziFul
 
 Each needs a short screen recording of the feature in use.
 
-**App content → Data safety (draft for review)**
+**App content → Data safety (draft for review; docs/LAUNCH.md 2.9 has the full form, row by row)**
 
 | Data type | Collected | Why | Notes |
 |---|---|---|---|
 | Audio (voice or sound recordings) | Yes | App functionality | Recordings the person makes or imports, uploaded to their EchoLedger server for transcription. |
-| Other user-generated content | Yes | App functionality | Transcripts, notes, project files. |
+| Other user-generated content | Yes | App functionality | Transcripts, notes, project files, Live Assist's caption lines and suggestions. A report of an AI answer ("Report this answer" in Ask and on the Live Assist card): the reason, an optional note and the reported answer's text, kept 90 days. |
+| Photos | Yes (optional) | App functionality, Account management | A profile picture, and screenshots the person adds to a recording (photo picker). Not shared. |
 | Name, email address | Yes | Account management | The account the app signs in to. |
-| App interactions, crash logs, device IDs | No | | No analytics or crash SDK in the app. |
+| App interactions | Yes | App functionality | Opened marks, minutes used, and a thumbs up or down on an AI answer (no text). |
+| Crash logs | No | | No analytics or crash SDK in the app. |
+| Device or other IDs | Yes | App functionality, Account management, Security | A random install id, the device name and versions sent at sign-in. |
 
 - Contacts, call logs and other apps' notifications: not read by the Play build (only the website build uses them,
   for call recording).

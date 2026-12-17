@@ -271,7 +271,9 @@ class PrivacyPagesParityTest : ScreenTest() {
             "button: Export or delete my data" to "button: Export or delete my data"
         )
         val first = { m: Map<String, List<PrivacyStep>> -> m.mapValues { it.value.first() } }
-        assertEquals(emptyList<String>(), ParityKit.problems(first(today), first(v2), where, search))
+        // The recording notice came after the classic screens were frozen: the new design has it alone.
+        val v2Only = mapOf("switch: Recording notice" to "the call recording reminder (launch), only in the new design")
+        assertEquals(emptyList<String>(), ParityKit.problems(first(today), first(v2), where, search, v2Only))
         assertEquals(emptyList<String>(), ParityKit.presenceProblems(today, v2, where))
         // Export or delete my data opens Sign-in & security, as today's button does.
         press("Export or delete my data")

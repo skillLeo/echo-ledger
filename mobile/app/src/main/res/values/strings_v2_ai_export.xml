@@ -8,5 +8,5 @@
     <string name="v2_rec_export_ai_queued">This recording is long, so the export is being made on the server. It can take a few minutes.</string>
     <string name="v2_rec_export_ai_failed">The export for AI could not be made. Try again.</string>
     <string name="v2_rec_export_ai_slow">The export for AI is taking too long. Try again in a few minutes.</string>
-    <string name="v2_rec_export_ai_off_server">The export\'s link is not on your server, so it was not downloaded.</string>
+    <string name="v2_rec_export_ai_off_server">The export\'s link isn\'t from EchoLedger, so it wasn\'t downloaded.</string>
 </resources>

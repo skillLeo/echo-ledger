@@ -32,6 +32,7 @@ internal object AssistCardWindow {
     private var view: ComposeView? = null
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
+    private var params: WindowManager.LayoutParams? = null
 
     /** The adapter on screen (tests). */
     var showing: AssistAdapter? = null
@@ -73,11 +74,15 @@ internal object AssistCardWindow {
                     return@setContent
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app)) {
-                    V2AssistHost(adapter, Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp))
+                    V2AssistHost(
+                        adapter,
+                        Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp),
+                        onReporting = ::keyboard
+                    )
                 }
             }
         }
-        val params = WindowManager.LayoutParams(
+        val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -88,15 +93,37 @@ internal object AssistCardWindow {
             y = (TOP_MARGIN_DP * app.resources.displayMetrics.density).toInt()
             title = FloatingWindow.ASSIST_CARD.title
         }
-        if (!PrivateWindows.add(wm, compose, params)) {
+        if (!PrivateWindows.add(wm, compose, layout)) {
             lifecycleOwner.stop()
             return false
         }
         view = compose
         owner = lifecycleOwner
         windowManager = wm
+        params = layout
         showing = adapter
         return true
+    }
+
+    /**
+     * Only while a report on a suggestion is open does the card take the keyboard (for its note); otherwise it never
+     * does, so typing in the call app underneath is never taken away.
+     */
+    internal fun keyboard(on: Boolean) {
+        val v = view ?: return
+        val wm = windowManager ?: return
+        val p = params ?: return
+        val flags = keyboardFlags(p.flags, on)
+        if (flags == p.flags) return
+        p.flags = flags
+        PrivateWindows.update(wm, v, p)
+    }
+
+    /** [flags] with the keyboard allowed ([on]) or not. */
+    internal fun keyboardFlags(flags: Int, on: Boolean): Int = if (on) {
+        flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+    } else {
+        flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
     }
 
     /** Removes the card; the session itself goes on until it is ended. */
@@ -106,6 +133,7 @@ internal object AssistCardWindow {
         view = null
         owner = null
         windowManager = null
+        params = null
         showing = null
     }
 

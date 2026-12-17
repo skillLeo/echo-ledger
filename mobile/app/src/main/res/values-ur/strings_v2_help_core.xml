@@ -14,6 +14,6 @@
     <string name="v2_help_core_offline">سرور تک رسائی نہیں ہو سکی۔ کنکشن دیکھیں اور دوبارہ کوشش کریں۔</string>
     <string name="v2_help_core_sign_in">پہلے اس فون پر سائن اِن کریں۔</string>
     <string name="v2_help_core_certificate">سرور کا سرٹیفکیٹ وہ نہیں جس کی اس فون کو توقع ہے۔ سرور کا پتہ چیک کریں۔</string>
-    <string name="v2_help_core_empty_answer">آپ کے سرور نے خالی جواب بھیجا۔ ایک منٹ بعد دوبارہ کوشش کریں۔</string>
-    <string name="v2_help_core_unreadable_answer">آپ کے سرور نے ایسا جواب بھیجا جو یہ ایپ پڑھ نہیں سکتی۔ اگر اس وائی فائی کا سائن اِن صفحہ ہے تو پہلے اسے کھولیں؛ ورنہ EchoLedger اپ ڈیٹ کریں۔</string>
+    <string name="v2_help_core_empty_answer">سرور نے خالی جواب بھیجا۔ ایک منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="v2_help_core_unreadable_answer">سرور نے ایسا جواب بھیجا جو یہ ایپ پڑھ نہیں سکتی۔ اگر اس وائی فائی کا سائن اِن صفحہ ہے تو پہلے اسے کھولیں؛ ورنہ EchoLedger اپ ڈیٹ کریں۔</string>
 </resources>

@@ -1636,10 +1636,29 @@ class RecordingService : LifecycleService() {
             ) {
                 session.bannerTried = true
                 // Only a banner that was really shown counts as asked; otherwise the card asks after the call.
-                session.bannerShown = com.echoledger.mobile.overlay.StartBanner.show(this@RecordingService, settings.themeMode) {
+                // With the recording notice on, the banner also says "Tell them you're recording".
+                session.reminded = true
+                session.bannerShown = com.echoledger.mobile.overlay.StartBanner.show(
+                    this@RecordingService,
+                    settings.themeMode,
+                    remind = com.echoledger.mobile.core.RecordingNotice.reminds(settings)
+                ) {
                     CaptureLog.add(this@RecordingService, "call choice", "Don't record (the banner)")
                     onPillEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
                 }
+            }
+            // The recording notice (default on): "Tell them you're recording" once the call has connected, when no start
+            // banner carries it.
+            if (com.echoledger.mobile.core.RecordingNotice.due(
+                    settings,
+                    session.fromCall,
+                    session.gate?.answered == true,
+                    session.reminded,
+                    startBannerDue = com.echoledger.mobile.calls.CallChoice.asksAtStart(settings)
+                )
+            ) {
+                session.reminded = true
+                com.echoledger.mobile.overlay.StartBanner.showReminder(this@RecordingService, settings.themeMode)
             }
             if (!session.soundLogged && !session.silenceLogged && session.ageMs() >= 5_000) {
                 session.silenceLogged = true
@@ -2053,6 +2072,9 @@ class RecordingService : LifecycleService() {
         /** "Recording this call" was tried once for this call, and was shown (At the start of the call). */
         var bannerTried = false
         var bannerShown = false
+
+        /** "Tell them you're recording" was tried once for this call (the recording notice). */
+        var reminded = false
 
         /** The call app's package (null for a SIM call or a recording by hand), to match its call notifications. */
         var callPackage: String? = null

@@ -18,6 +18,11 @@ class ApiAssistServer(
         }
     }.getOrNull()
 
+    override suspend fun aiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): Boolean = runCatching {
+        (api() ?: return false).sendAiFeedback(report)
+        true
+    }.getOrDefault(false)
+
     override suspend fun liveCall(url: String, json: String): okhttp3.Call? = runCatching { api()?.assistLive(url, json) }.getOrNull()
 
     override suspend fun turns(sessionId: String, rows: List<TurnRow>): Boolean = runCatching {

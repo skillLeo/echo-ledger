@@ -822,7 +822,17 @@ private fun ShellBody(
                                     liveAssist = flags.isOn(UiFlags.LIVE_ASSIST),
                                     liveTranslate = true,
                                     onOpen = ::choose,
-                                    status = liveStatus(setup.ready.capabilities, settings.autoRecordArmed, translating, ::arm)
+                                    status = liveStatus(setup.ready.capabilities, settings.autoRecordArmed, translating, ::arm),
+                                    // The recording notice, asked once on a phone whose build records calls.
+                                    notice = if (
+                                        com.echoledger.mobile.core.RecordingNotice.asks(settings, setup.ready.capabilities.helperInBuild)
+                                    ) {
+                                        com.echoledger.mobile.ui.v2.live.RecordingNoticeAsk { remind ->
+                                            vm.updateSettings { com.echoledger.mobile.core.RecordingNotice.answer(it, remind) }
+                                        }
+                                    } else {
+                                        null
+                                    }
                                 )
                             } else {
                                 classic.live()

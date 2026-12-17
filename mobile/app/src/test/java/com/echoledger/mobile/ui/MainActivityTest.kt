@@ -113,7 +113,7 @@ class MainActivityTest : AppTest() {
     fun `an unpaired phone opens on the pairing screen without any tabs`() {
         launch(paired = false)
 
-        awaitText("Sign in or create an account")
+        awaitText("Sign in or create your account")
 
         compose.onAllNodesWithContentDescription("Record").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Settings").assertCountEquals(0)
@@ -219,7 +219,7 @@ class MainActivityTest : AppTest() {
 
         compose.onNodeWithText("Skip setup").performClick()
 
-        awaitText("Sign in or create an account")
+        awaitText("Sign in or create your account")
         assertTrue(runBlocking { app.graph.settings.current().onboardingDone })
         assertTrue(!present("Welcome to EchoLedger"))
     }
@@ -276,7 +276,7 @@ class MainActivityTest : AppTest() {
     @Test
     fun `tapping Scan QR code asks for the camera permission without crashing`() {
         val controller = launch(paired = false)
-        awaitText("Sign in or create an account")
+        awaitText("Sign in or create your account")
 
         compose.onNodeWithText("Other ways to sign in (QR code, one-time code)").performScrollTo().performClick()
         compose.onNodeWithText("Scan QR code").performClick()
@@ -296,7 +296,7 @@ class MainActivityTest : AppTest() {
         compose.onNodeWithText("Sign out").performScrollTo().performClick()
         compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
 
-        awaitText("Sign in or create an account")
+        awaitText("Sign in or create your account")
         compose.onAllNodesWithContentDescription("Record").assertCountEquals(0)
     }
 
@@ -342,7 +342,7 @@ class MainActivityTest : AppTest() {
     @Test
     fun `an unpaired phone only asks its own server what sign-in offers, once, when it is opened or resumed`() {
         val controller = launch(paired = false)
-        awaitText("Sign in or create an account")
+        awaitText("Sign in or create your account")
 
         controller.pause().resume()
         compose.waitForIdle()
@@ -418,7 +418,7 @@ class MainActivityTest : AppTest() {
         launchBeforeSettingsLoad()
         compose.waitForIdle()
 
-        assertTrue("the pairing form must not be shown to an already paired phone", !present("Sign in or create an account"))
+        assertTrue("the pairing form must not be shown to an already paired phone", !present("Sign in or create your account"))
     }
 
     @Test
@@ -444,7 +444,7 @@ class MainActivityTest : AppTest() {
 
         pumpUntil("the pairing screen", timeoutMs = 10_000) {
             compose.waitForIdle()
-            present("Sign in or create an account")
+            present("Sign in or create your account")
         }
         compose.onAllNodesWithTag("startup-splash").assertCountEquals(0)
     }

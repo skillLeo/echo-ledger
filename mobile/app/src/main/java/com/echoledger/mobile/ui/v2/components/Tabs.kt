@@ -197,9 +197,9 @@ fun EchoSegmented(
         ) {
             if (stacked) {
                 Column(Modifier.selectableGroup().groupLabel(label)) {
-                    options.forEachIndexed { index, label ->
+                    options.forEachIndexed { index, option ->
                         if (index > 0) Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(c.borderStrong))
-                        SegmentOption(label, supporting?.getOrNull(index), index == selectedIndex, check = true, Modifier.fillMaxWidth()) {
+                        SegmentOption(option, supporting?.getOrNull(index), index == selectedIndex, check = true, Modifier.fillMaxWidth()) {
                             onSelect(index)
                         }
                     }
@@ -209,10 +209,10 @@ fun EchoSegmented(
                 // choice there (screen readers still hear "selected").
                 val check = !largeText()
                 Row(Modifier.height(IntrinsicSize.Min).selectableGroup().groupLabel(label)) {
-                    options.forEachIndexed { index, label ->
+                    options.forEachIndexed { index, option ->
                         if (index > 0) Box(Modifier.width(EchoTokens.Border.hairline).fillMaxHeight().background(c.borderStrong))
                         SegmentOption(
-                            label,
+                            option,
                             supporting?.getOrNull(index),
                             index == selectedIndex,
                             check,

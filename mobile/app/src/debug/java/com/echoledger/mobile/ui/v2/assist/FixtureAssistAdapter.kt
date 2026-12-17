@@ -53,7 +53,7 @@ class FixtureAssistAdapter(
 object AssistFixtures {
     /** A relay of 1.9.0-s: it tells the thinking level and each level's measured wait. */
     val thinking =
-        ThinkingInfo(ThinkingLevel.Less, "claude-haiku-5-5", FirstWords(less = 420, medium = 1_600, more = 12_400, measured = true))
+        ThinkingInfo(ThinkingLevel.Less, "fixture-fast", FirstWords(less = 420, medium = 1_600, more = 12_400, measured = true))
 
     private fun ready(meeting: MeetingType? = MeetingType.ExistingClient, resumed: Boolean = false) = AssistMessage.Ready(
         "01JSESSION0000000000000001",
