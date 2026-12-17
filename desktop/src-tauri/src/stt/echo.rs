@@ -6,7 +6,7 @@
 //! Two lines are one sentence heard twice only when all of these hold, else both are kept:
 //! - they are on different channels and heard at the same moment ([`same_moment`]: with engine times their spans
 //!   overlap, as the server's own check has it; without, they arrived within [`ECHO_ARRIVAL_MS`]), and with engine
-//!   times the line dropped starts within [`ECHO_START_MS`] of the line kept. When each channel's level over both
+//!   times the line dropped starts within [`ECHO_START_MS`] of the line kept and before the line kept ends. When each channel's level over both
 //!   lines is known, it may instead be the end of the line kept ([`at_the_end`]): the microphone can catch only the end
 //!   of a long sentence, which started well before it. A phrase from the middle of a line is never dropped: your own
 //!   read-back of it looks the same;

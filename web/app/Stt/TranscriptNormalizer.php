@@ -147,7 +147,7 @@ final class TranscriptNormalizer
      *
      * A line goes only when all of these hold, else both are kept:
      * - it is on the other channel from a line heard at the same moment: their spans overlap (half a second of slack),
-     *   and it starts at most a second and a half from the line kept. Only when `$levels` knows every level over both
+     *   and it starts at most a second and a half from the line kept and before the line kept ends. Only when `$levels` knows every level over both
      *   lines may it be the end of the line kept ([heardTogether]), or with each word's time, start and end within
      *   [ECHO_WORD_MS] of the words it shares: the microphone can catch only the end of a long sentence. Without levels
      *   your own read-back of a phrase looks the same, and is kept;
@@ -293,8 +293,10 @@ final class TranscriptNormalizer
      */
     private static function heardTogether(Segment $drop, Segment $keep, array $runs, int $total, bool $known): bool
     {
-        // An echo starts before the line it echoes ends; a confirmation ("five thousand dollars") starts after.
-        if ($drop->startMs >= $keep->endMs) {
+        // An echo starts before the line it echoes ends; a confirmation ("five thousand dollars") starts after. Only
+        // with a length on both (as the desktop's timed()): an engine can give a line no end (Gemini without end_s).
+        $timed = $drop->endMs > $drop->startMs && $keep->endMs > $keep->startMs;
+        if ($timed && $drop->startMs >= $keep->endMs) {
             return false;
         }
         if (! $known) {

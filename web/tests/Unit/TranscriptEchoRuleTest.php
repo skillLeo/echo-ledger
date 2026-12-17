@@ -239,6 +239,14 @@ describe('your confirmation after their line', function () {
             ->and(echoKept($whole, $loud))->toHaveCount(2);
     })->with(['levels pointing to system audio' => [ECHO_LOUD_SYSTEM], 'no levels' => [null]]);
 
+    it('judges a line with no length (an engine gave no end) by its start alone', function () {
+        $said = 'please send me the quarterly report';
+
+        expect(echoKept([new Segment(2, 'Client', 10_000, 10_000, $said), new Segment(1, 'Me', 10_200, 12_000, $said)]))->toHaveCount(1)
+            ->and(echoKept([new Segment(2, 'Client', 10_000, 12_000, $said), new Segment(1, 'Me', 10_200, 10_200, $said)]))->toHaveCount(1)
+            ->and(echoKept([new Segment(2, 'Client', 10_000, 10_000, $said), new Segment(1, 'Me', 11_600, 12_000, $said)]))->toHaveCount(2);
+    });
+
     it('goes when heard while the line was still said', function () {
         expect(echoKept([new Segment(2, 'Client', 10_000, 11_000, 'five thousand dollars'), new Segment(1, 'Me', 10_900, 11_200, 'five thousand dollars')]))->toHaveCount(1);
     });
