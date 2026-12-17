@@ -11,6 +11,7 @@ use App\Filament\Pages\Upgrade\RequestStatus;
 use App\Filament\Pages\Upgrade\SendReceipt;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
+use App\Services\Assist\AssistPlans;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PromoCodes;
@@ -18,6 +19,7 @@ use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAddons;
 use App\Support\Formats;
+use App\Support\SitePricing;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 
@@ -429,6 +431,11 @@ final class UpgradeFlow
                 'label' => __('Transcription, :value used, resets :date', ['value' => $value, 'date' => ConsoleDates::format($resets, 'j F', 'j F')])];
         }
 
+        $assist = self::assistMeter($context, $buyer, $upgradeUrl);
+        if ($assist !== null) {
+            $out[] = $assist;
+        }
+
         $storage = (array) ($limits['storage_bytes'] ?? []);
         $meter = self::meter((int) ($storage['used'] ?? 0), isset($storage['limit']) ? (int) $storage['limit'] : null);
         $value = self::ofLimit(Formats::size((int) ($storage['used'] ?? 0)), isset($storage['limit']) ? Formats::size((int) $storage['limit']) : null);
@@ -459,6 +466,51 @@ final class UpgradeFlow
         }
 
         return $out;
+    }
+
+    /**
+     * Live Assist's time this month (PR-C02), for a person who has Live Assist: what is left of the live minutes, the
+     * bar filling as they are used, and Practice's own time left under it; a plan without live minutes shows Practice's.
+     * Time left is 0 once the month's AI budget is spent too, as Live Assist itself then stops (AssistPlans::assertLeft).
+     *
+     * @return array{id: string, title: string, value: string, percent: int|null, tone: string, line: string|null, link: array{label: string, url: string}|null, after: string|null, label: string}|null
+     */
+    private static function assistMeter(SettingsContext $context, bool $buyer, string $upgradeUrl): ?array
+    {
+        $workspace = $context->workspaceId();
+        if ($workspace <= 0 || ! $context->flag('live_assist')) {
+            return null;
+        }
+        $plans = app(AssistPlans::class);
+        $plan = $plans->for($workspace);
+        $left = function (bool $practice) use ($plans, $workspace, $context): int {
+            $left = $plans->left($workspace, (int) $context->user->id, $practice);
+
+            return $left['cents_left'] > 0 ? intdiv($left['seconds_left'], 60) : 0;
+        };
+        $time = fn (int $minutes): string => SitePricing::duration($minutes);
+        $practiceTotal = intdiv($plan['practice']['seconds'], 60);
+        $practice = $practiceTotal > 0 ? __('Practice: :time left', ['time' => $time($left(true))]) : null;
+        $liveTotal = $plan['live_modes'] === [] ? 0 : intdiv($plan['seconds'], 60);
+        if ($liveTotal <= 0) {
+            if ($practice === null) {
+                return null;
+            }
+
+            return ['id' => 'plan.usage.live_assist', 'title' => 'Live Assist', 'value' => $practice, 'percent' => null, 'tone' => 'neutral',
+                'line' => __('Live Assist in calls is not in your plan'), 'link' => $buyer ? ['label' => __('Upgrade'), 'url' => $upgradeUrl] : null, 'after' => null,
+                'label' => __('Live Assist, :value', ['value' => $practice])];
+        }
+        $liveLeft = min($liveTotal, $left(false));
+        $meter = self::meter($liveTotal - $liveLeft, $liveTotal);
+        $value = __(':left of :total left', ['left' => $time($liveLeft), 'total' => $time($liveTotal)]);
+        $day = ConsoleDates::format(self::resetsAt(null), 'j M', 'j F');
+        $line = $liveLeft <= 0 ? __('Used up until :date. Captions keep working.', ['date' => $day]) : __('Resets :date', ['date' => $day]);
+        $near = $meter['percent'] !== null && $meter['percent'] >= 80;
+
+        return ['id' => 'plan.usage.live_assist', 'title' => 'Live Assist', 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
+            'line' => $line.($practice !== null ? ' · '.$practice : ''), 'link' => $near && $buyer ? ['label' => __('Upgrade'), 'url' => $upgradeUrl] : null, 'after' => null,
+            'label' => __('Live Assist in calls, :value', ['value' => $value])];
     }
 
     /** "4 MB of 1 GB" · "1 GB میں سے 4 MB", or the amount alone when there is no limit. */

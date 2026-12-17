@@ -13,9 +13,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="{{ config('echoledger.site_indexable') ? 'index, follow' : 'noindex, nofollow' }}">
+    <meta name="robots" content="{{ \App\Support\SitePages::indexable(request()) ? 'index, follow' : 'noindex, nofollow' }}">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta name="description" content="@brand records calls and meetings on your phone and computer and turns them into accurate transcripts, including Urdu and Roman Urdu.">
+    @include('site.partials.meta')
     <title>@yield('title', \App\Support\Brand::name())</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" href="{{ asset('favicon.ico') }}">
@@ -80,6 +80,7 @@
         @if ($pricingOn)<a href="{{ route('site.pricing') }}">{{ __('Pricing') }}</a>@endif
         <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
         <a href="{{ route('site.about') }}">{{ __('About') }}</a>
+        <a href="{{ route('site.security') }}">{{ __('Security') }}</a>
         <a href="{{ route('site.contact') }}">{{ __('Contact') }}</a>
         <a href="{{ route('site.refund') }}">{{ __('Refund policy') }}</a>
         <a href="{{ route('legal.terms') }}">{{ __('Terms') }}</a>

@@ -60,13 +60,14 @@ class PlanLimitWidget extends Widget
 
         return [
             'limit' => $limit,
+            // In the console's language (QA-M13); English as before.
             'label' => match ($limit) {
-                'storage' => 'Your plan\'s storage is full',
-                'key' => 'Transcripts use your own Groq key.',
-                default => 'This month\'s minutes are used up',
+                'storage' => __('Your plan\'s storage is full'),
+                'key' => __('Transcripts use your own Groq key.'),
+                default => __('This month\'s minutes are used up'),
             },
             // UX-18: the page's name in the new console is the account menu's (classic keeps its words).
-            'action' => $limit === 'key' ? 'Add key' : (ConsoleV2::any() ? 'Plan & billing' : 'Plan & usage'),
+            'action' => __($limit === 'key' ? 'Add key' : (ConsoleV2::any() ? 'Plan & billing' : 'Plan & usage')),
             'url' => $limit === 'key' ? EditProfile::settingsUrl('transcription-key') : EditProfile::settingsUrl('plan'),
             'state' => $limit.':'.now()->format('Y-m'),
         ];

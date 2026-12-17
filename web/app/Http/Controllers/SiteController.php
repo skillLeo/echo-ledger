@@ -8,6 +8,8 @@ use App\Models\AppRelease;
 use App\Models\Plan;
 use App\Services\Accounts\SignUp;
 use App\Services\Entitlements\Entitlements;
+use App\Support\Company;
+use App\Support\SitePages;
 use App\Support\SitePricing;
 use App\Support\WebsiteV2;
 use Illuminate\Contracts\View\View;
@@ -18,6 +20,9 @@ use Illuminate\Http\Response;
 /** The public landing page (since v1.5): what EchoLedger is, the apps, sign in. It shows nobody's data. */
 final class SiteController
 {
+    /** What robots.txt keeps crawlers out of: the console, the staff panel, the API, app sign-in and the connector. */
+    public const ROBOTS_DISALLOW = ['/app/', '/admin/', '/api/', '/oauth/', '/mcp'];
+
     public function home(Request $request): View
     {
         // Since v2.0 (ui_v2.website): the new design, with the same words.
@@ -73,6 +78,54 @@ final class SiteController
     public function about(): View
     {
         return view('site.about');
+    }
+
+    /** `/security` (since v2.1, PR-H05): how recordings are protected and how to report a security problem. */
+    public function security(): View
+    {
+        return view('site.security');
+    }
+
+    /**
+     * `/sitemap.xml` (since v2.1, QA-H06): the site's public pages, for search engines; Pricing while it is public.
+     */
+    public function sitemap(Request $request): Response
+    {
+        $routes = array_values(array_filter(SitePages::ROUTES, fn (string $route): bool => $route !== 'site.pricing' || SitePricing::on($request)));
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'."\n";
+        foreach ($routes as $route) {
+            $xml .= '  <url><loc>'.e(route($route)).'</loc></url>'."\n";
+        }
+
+        return response($xml.'</urlset>'."\n", 200, ['Content-Type' => 'application/xml; charset=UTF-8']);
+    }
+
+    /**
+     * `/robots.txt` (since v2.1, QA-H06): crawlers welcome on the public pages and on shared links (/s/), kept out of the
+     * console, the staff panel, the API, sign-in for apps and the connector; and where the sitemap is.
+     */
+    public function robots(): Response
+    {
+        $lines = ['User-agent: *', ...array_map(fn (string $path): string => 'Disallow: '.$path, self::ROBOTS_DISALLOW), '', 'Sitemap: '.route('site.sitemap')];
+
+        return response(implode("\n", $lines)."\n", 200, ['Content-Type' => 'text/plain; charset=UTF-8']);
+    }
+
+    /**
+     * `/.well-known/security.txt` (since v2.1, RFC 9116): where to report a security problem. It expires within the
+     * year the RFC allows and is written fresh on each request, so it never goes stale.
+     */
+    public function securityTxt(): Response
+    {
+        $lines = [
+            'Contact: mailto:'.Company::supportEmail(),
+            'Expires: '.now()->utc()->addMonths(6)->startOfDay()->format('Y-m-d\TH:i:s\Z'),
+            'Preferred-Languages: en, ur',
+            'Canonical: '.route('site.security-txt'),
+            'Policy: '.route('site.security'),
+        ];
+
+        return response(implode("\n", $lines)."\n", 200, ['Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     /** `/sign-up` (since v1.6): the console's sign-up page while sign-up is open, else its sign-in page. */
