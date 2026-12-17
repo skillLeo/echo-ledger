@@ -389,6 +389,28 @@ describe("dictation capsule", () => {
     }
   });
 
+  it("keeps the menu while the pointer is over it, then gives it the full few seconds again once it leaves", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    vi.useFakeTimers();
+    try {
+      fireEvent.contextMenu(capsule(container));
+      const menu = screen.getByRole("menu");
+      act(() => vi.advanceTimersByTime(MENU_MS - 500));
+      fireEvent.pointerEnter(menu);
+      act(() => vi.advanceTimersByTime(MENU_MS * 3));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      fireEvent.pointerLeave(menu);
+      act(() => vi.advanceTimersByTime(MENU_MS - 100));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes that menu on Escape without ending the dictation, and a press on it never drags", async () => {
     respond("overlay_drag", null);
     const { container } = await renderDictation();

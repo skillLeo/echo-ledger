@@ -206,11 +206,14 @@ export default function DictationApp() {
     if (!visible) setMenuOpen(false);
   }, [visible]);
   useEffect(() => setMenuOpen(false), [finals.length]);
+  // The pointer over the menu holds it; leaving gives it MENU_MS again.
+  const [menuHeld, setMenuHeld] = useState(false);
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen) setMenuHeld(false);
+    if (!menuOpen || menuHeld) return;
     const timer = window.setTimeout(() => setMenuOpen(false), MENU_MS);
     return () => window.clearTimeout(timer);
-  }, [menuOpen]);
+  }, [menuOpen, menuHeld]);
   const openMenu = (e: MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (!ended) setMenuOpen(true);
@@ -259,7 +262,7 @@ export default function DictationApp() {
             </span>
             <span className="dictation-line">
               {menuOpen ? (
-                <span className="dictation-menu" role="menu" aria-label={t("Dictation")}>
+                <span className="dictation-menu" role="menu" aria-label={t("Dictation")} onPointerEnter={() => setMenuHeld(true)} onPointerLeave={() => setMenuHeld(false)}>
                   <button type="button" role="menuitem" className="dictation-menu-item" autoFocus onClick={resetPlace}>{t("Reset position")}</button>
                 </span>
               ) : message ? (

@@ -438,7 +438,19 @@ static UNDO_HOVER: Mutex<Hover> = Mutex::new(Hover { held: None });
 /// (`over`: [`HOVER_HOLD`]) or leaves it (what it had left, at least [`RESUME_FLOOR`]); none when nothing changes.
 pub fn undo_hover_wait(key: &str, over: bool, left: Duration) -> Option<Duration> {
     let mut hover = lock(&UNDO_HOVER);
-    if over { hover.enter(key, left).then_some(HOVER_HOLD) } else { hover.leave(key) }
+    if over {
+        return hover.enter(key, left).then_some(HOVER_HOLD);
+    }
+    // Leaving the card shown now lets go of the one held, also when that one's calls were grouped into it meanwhile.
+    let held = hover.holding().filter(|held| ids_within(held, key)).map(str::to_string)?;
+    hover.leave(&held)
+}
+
+/// Whether every call of the card named `held` is on the card named `shown` (pure; both name their calls' ids, joined
+/// by commas): a confirmation held under the mouse and then grouped with another call is still the card it leaves.
+pub fn ids_within(held: &str, shown: &str) -> bool {
+    let shown: Vec<&str> = shown.split(',').collect();
+    held.split(',').all(|id| shown.contains(&id))
 }
 
 /// Nothing to hold any more (the confirmation or grouped card went while the mouse was over it).
@@ -1757,6 +1769,14 @@ mod tests {
         assert_eq!(undo_hover_wait("a", false, Duration::ZERO), Some(left), "counts on from where it stopped");
         assert_eq!(undo_hover_wait("a", false, left), None, "let go already");
         undo_hover_forget();
+        // Held as "a", then grouped with "b" under the mouse: leaving the grouped card lets "a" go too.
+        assert_eq!(undo_hover_wait("a", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a,b", false, Duration::ZERO), Some(left), "its calls are all on the card now shown");
+        assert!(!undo_holding());
+        assert_eq!(undo_hover_wait("a,c", true, left), Some(HOVER_HOLD));
+        assert_eq!(undo_hover_wait("a", false, Duration::ZERO), None, "a call of it is no longer shown: not this card");
+        undo_hover_forget();
+        assert!(ids_within("a", "a,b") && ids_within("b,a", "a,b,c") && !ids_within("a,d", "a,b") && !ids_within("a", "ab"));
         let code = include_str!("after_call_card.rs");
         let body = |at: &str| {
             let from = &code[code.find(at).unwrap()..];
