@@ -313,6 +313,17 @@ const SCREENS = [
   // The capsule just started: its line names the shortcut that types.
   ["controls-dictation-listening", "controls-dictation-listening", async (page) => page.locator(".dictation-hint kbd").waitFor()],
   ["controls-dictation-listening-urdu", "controls-dictation-listening&lang=ur", async (page) => page.locator(".dictation-hint kbd").waitFor()],
+  // A right-click on the capsule: its one item, Reset position (back beside the pill), in the line's place.
+  ["controls-dictation-menu", "controls-dictation-listening", async (page) => {
+    await page.locator(".dictation-hint kbd").waitFor();
+    await page.locator(".dictation-capsule").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Reset position" }).waitFor();
+  }],
+  ["controls-dictation-menu-urdu", "controls-dictation-listening&lang=ur", async (page) => {
+    await page.locator(".dictation-hint kbd").waitFor();
+    await page.locator(".dictation-capsule").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "جگہ ری سیٹ کریں" }).waitFor();
+  }],
   ["record-permission-mac", "record-permission-mac", async (page) => page.waitForSelector("[data-testid=permission-banner]")],
   ["record-windows10", "record-windows10", async (page) => page.waitForSelector("[data-testid=whole-system-note]")],
   ["library-lost-mac", "library-lost-mac", async (page) => {

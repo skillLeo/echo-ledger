@@ -237,9 +237,18 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     });
 }
 
+/// Whether "Reset position" applies to `label` (pure): the captions, the card and the dictation capsule.
+pub fn resets(label: &str) -> bool {
+    is_free(label) || label == DICTATION
+}
+
 /// "Reset position": `label` forgets where the person left it and its size, and goes back to its own place and size
-/// (in the pill's stack while the pill is on the screen; else the captions to their corner, the card top-centre).
+/// (in the pill's stack while the pill is on the screen; else the captions to their corner, the card top-centre). The
+/// dictation capsule only forgets its place (it has one size). Any other window is left as it is.
 pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if !resets(label) {
+        return;
+    }
     let Some(state) = app.try_state::<crate::AppState>() else { return };
     let saved = state.update_settings(|s| match label {
         OVERLAY => {
@@ -251,11 +260,20 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
             s.assist_card_offset = None;
             s.assist_card_position = None;
         }
+        DICTATION => s.dictation_place = None,
         _ => {}
     });
     let Ok(settings) = saved else { return };
     let _ = app.emit("settings:changed", &settings);
     let Some(window) = app.get_webview_window(label) else { return };
+    if label == DICTATION {
+        if crate::lifecycle::on_screen(app, super::PILL) {
+            super::restack_later(app);
+        } else {
+            super::place_dictation_at(&window, None, settings.overlay_corner);
+        }
+        return;
+    }
     let size = if label == OVERLAY { super::geometry::caption_overlay_size_for(settings.caption_lines, settings.caption_style.size, settings.caption_style.width) } else { super::ASSIST_SIZE };
     // `set_size` and the frame read back for placing go through the same event-loop queue, in order.
     let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
@@ -383,5 +401,22 @@ mod tests {
         let code = include_str!("place.rs");
         let keep = &code[code.find("pub fn keep<").unwrap()..];
         assert!(keep[..keep.find("\n}\n").unwrap()].contains("DICTATION => s.dictation_place = Some(place),"));
+    }
+
+    #[test]
+    fn reset_position_touches_only_the_captions_the_card_and_the_dictation_capsule() {
+        use super::super::{DICTATION, PILL, REVIEW};
+        assert!(resets(OVERLAY) && resets(ASSIST) && resets(DICTATION));
+        assert!(!resets(PILL) && !resets(REVIEW), "any other window is left as it is (it was sized as the card)");
+        let code = include_str!("place.rs");
+        let reset = &code[code.find("pub fn reset<").unwrap()..];
+        let reset = &reset[..reset.find("\n}\n").unwrap()];
+        assert!(reset.contains("if !resets(label) {\n        return;"), "{reset}");
+        assert!(reset.contains("DICTATION => s.dictation_place = None,"), "{reset}");
+        // The capsule is never resized: back beside the pill (its stack), or top-centre with no pill.
+        let capsule = &reset[reset.find("if label == DICTATION {").expect("the capsule's own way")..];
+        let capsule = &capsule[..capsule.find("return;").unwrap()];
+        assert!(!capsule.contains("set_size") && capsule.contains("super::restack_later(app);") && capsule.contains("super::place_dictation_at(&window, None, settings.overlay_corner);"), "{capsule}");
+        assert!(reset.find("if label == DICTATION {").unwrap() < reset.find("set_size").unwrap(), "{reset}");
     }
 }

@@ -52,8 +52,9 @@ function RefusedActions({ permission, onClose }: { permission: PermissionKind; o
 /**
  * The × of a dictation that runs (PILL-06): it ends without typing anything, as Esc over the capsule does.
  */
-function CancelAction() {
-  useEscape(true, cancel);
+/** The ×; Escape ends the dictation too, unless the capsule's menu is open (`escape` false: Escape closes that first). */
+function CancelAction({ escape }: { escape: boolean }) {
+  useEscape(escape, cancel);
   useEffect(() => () => void api.setHitRegions([]).catch(() => undefined), []);
   return (
     <span className="overlay-tools dictation-actions">
@@ -195,6 +196,22 @@ export default function DictationApp() {
     };
   }, []);
 
+  // Right-click: the capsule's one item, Reset position (back beside the pill), in the line's place. Escape, a pick or
+  // the capsule going away closes it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEscape(menuOpen, () => setMenuOpen(false));
+  useEffect(() => {
+    if (!visible) setMenuOpen(false);
+  }, [visible]);
+  const openMenu = (e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!ended) setMenuOpen(true);
+  };
+  const resetPlace = () => {
+    setMenuOpen(false);
+    void api.resetOverlayPlace().catch(() => undefined);
+  };
+
   const shown = visible && !concealed;
   const said = lastWords([...finals, partial].filter(Boolean).join(" "));
   const platform = document.documentElement.dataset.platform ?? "windows";
@@ -207,11 +224,11 @@ export default function DictationApp() {
   const meter = meterLevel(level);
   const state = refused ? " refused" : ended ? " ended" : "";
   // The window lets clicks through except on the capsule (held to drag it) and its buttons; nothing while hidden.
-  useHitRegions([shown, state, Boolean(said), message]);
+  useHitRegions([shown, state, Boolean(said), message, menuOpen]);
 
   return (
     <div className={`overlay-root dictation-root ${shown ? "" : "overlay-hidden"}`}>
-      <div className={`dictation-capsule${state}`} data-hit={shown ? "" : undefined} onMouseDown={pressBody} title={ended ? undefined : plainHint}>
+      <div className={`dictation-capsule${state}`} data-hit={shown ? "" : undefined} onMouseDown={pressBody} onContextMenu={openMenu} title={ended ? undefined : plainHint}>
         {ended ? (
           <>
             <span className="dictation-alert" aria-hidden="true" />
@@ -233,7 +250,11 @@ export default function DictationApp() {
               {BAR_WEIGHTS.map((weight, i) => <span key={i} style={{ transform: barScale(meter, weight) }} />)}
             </span>
             <span className="dictation-line">
-              {message ? (
+              {menuOpen ? (
+                <span className="dictation-menu" role="menu" aria-label={t("Dictation")}>
+                  <button type="button" role="menuitem" className="dictation-menu-item" autoFocus onClick={resetPlace}>{t("Reset position")}</button>
+                </span>
+              ) : message ? (
                 <span className="dictation-status" role="status" dir="auto">{t(message)}</span>
               ) : said ? (
                 // The newest words stay in view: the line is drawn from its end, so only the oldest are cut.
@@ -242,7 +263,7 @@ export default function DictationApp() {
                 <span className="dictation-hint">{hint}</span>
               )}
             </span>
-            {visible && <CancelAction />}
+            {visible && <CancelAction escape={!menuOpen} />}
           </>
         )}
       </div>

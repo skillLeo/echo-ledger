@@ -2576,7 +2576,7 @@ export const api = {
   overlayDrag: () => invoke<void>("overlay_drag"),
   /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
   overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
-  /** "Reset position": the captions or the card go back to their own place and size. */
+  /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),

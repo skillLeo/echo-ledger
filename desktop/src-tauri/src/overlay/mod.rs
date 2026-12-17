@@ -595,7 +595,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
 
 /// The dictation capsule where the person dropped it, at its own size and kept on a connected display ([`place_pill`]
 /// clamps it), else top-centre on the captions corner's side (the pill's stack takes it while the pill is on the screen).
-fn place_dictation_at<R: Runtime>(window: &WebviewWindow<R>, kept: Option<place::WindowPlace>, corner: Corner) {
+pub(super) fn place_dictation_at<R: Runtime>(window: &WebviewWindow<R>, kept: Option<place::WindowPlace>, corner: Corner) {
     match kept {
         Some(kept) => place_pill(window, Some(PillPosition { x: kept.x, y: kept.y })),
         None => redock(window, top_center_corner(corner)),
@@ -1468,7 +1468,8 @@ mod tests {
         for (page, call) in [
             ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
             ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
-            ("src/views/dictation/DictationApp.tsx", "useEscape(true, cancel);"),
+            // Its right-click menu, when open, takes the Esc first.
+            ("src/views/dictation/DictationApp.tsx", "useEscape(escape, cancel);"),
         ] {
             let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(page)).unwrap();
             assert!(text.contains(call), "{page}");

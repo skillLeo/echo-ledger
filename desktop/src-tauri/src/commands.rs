@@ -1284,7 +1284,7 @@ pub async fn overlay_resize(app: AppHandle, window: WebviewWindow, edge: crate::
     crate::overlay::place::start_resize(&app, &window, edge);
 }
 
-/// "Reset position": the captions or the card go back to their own place and size.
+/// "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill.
 #[tauri::command]
 pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
     crate::overlay::place::reset(&app, window.label());

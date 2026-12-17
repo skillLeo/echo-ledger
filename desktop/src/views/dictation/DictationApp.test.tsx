@@ -347,4 +347,55 @@ describe("dictation capsule", () => {
       expect([...container.querySelectorAll("[data-hit]")].map((e) => e.getAttribute("aria-label") ?? e.className.split(" ")[0])).toEqual(["dictation-capsule", "Cancel dictation"]);
     });
   });
+  it("offers Reset position on a right-click, which puts the capsule back beside the pill", async () => {
+    respond("overlay_reset_place", null);
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(capsule(container));
+    const menu = screen.getByRole("menu", { name: "Dictation" });
+    // In the line's place, inside the capsule, so the window takes the click.
+    expect(capsule(container)).toContainElement(menu);
+    expect(capsule(container).querySelector(".dictation-hint")).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
+    await waitFor(() => expect(callsOf("overlay_reset_place")).toHaveLength(1));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(capsule(container)).toHaveTextContent(LISTENING);
+    expect(callsOf("dictation_cancel")).toHaveLength(0);
+  });
+
+  it("closes that menu on Escape without ending the dictation, and a press on it never drags", async () => {
+    respond("overlay_drag", null);
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    fireEvent.contextMenu(capsule(container));
+    const item = screen.getByRole("menuitem", { name: "Reset position" });
+    fireEvent.mouseDown(item, { button: 0, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 30, screenY: 10 });
+    expect(callsOf("overlay_drag")).toHaveLength(0);
+    fireEvent.mouseUp(window);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(callsOf("dictation_cancel")).toHaveLength(0);
+    // The next Escape ends the dictation, as before.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(callsOf("dictation_cancel")).toHaveLength(1);
+  });
+
+  it("names Reset position in Urdu", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      const { container } = await renderDictation();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("dictation:state", running);
+      fireEvent.contextMenu(capsule(container));
+      expect(screen.getByRole("menuitem", { name: "جگہ ری سیٹ کریں" })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      await act(() => setLanguage("en"));
+    }
+  });
 });
