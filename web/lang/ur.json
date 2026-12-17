@@ -2482,5 +2482,8 @@
     "Anything to add? (optional)": "کچھ اور بتانا ہے؟ (اختیاری)",
     "Send report": "شکایت بھیجیں",
     "Thanks. We'll review this answer.": "شکریہ۔ ہم اس جواب کو دیکھیں گے۔",
-    "Too many for now. Try again in :seconds seconds.": "ابھی بہت زیادہ ہو گئے۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔"
+    "Too many for now. Try again in :seconds seconds.": "ابھی بہت زیادہ ہو گئے۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔",
+    "Confirmed. Tap Add to make the passkey.": "تصدیق ہو گئی۔ پاس کی بنانے کے لیے شامل کریں پر ٹیپ کریں۔",
+    "To turn on two-step sign-in, enter your password.": "دو مرحلوں والا سائن اِن آن کرنے کے لیے اپنا پاس ورڈ لکھیں۔",
+    "To turn on two-step sign-in, enter the code we just emailed you.": "دو مرحلوں والا سائن اِن آن کرنے کے لیے وہ کوڈ لکھیں جو ہم نے ابھی آپ کو ای میل کیا ہے۔"
 }

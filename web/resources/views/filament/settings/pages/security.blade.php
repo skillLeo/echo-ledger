@@ -5,7 +5,7 @@
 <x-el.section>
     <x-el.row setting="security.password" :title="__('Password')" click="mountAction('changePassword')" :value="$hasPassword ? null : __('settings_context.password_not_set')" />
     <x-el.row setting="security.two_step" :title="__('Two-step sign-in')" :value="$twoStep ? __('On') : __('Off')"
-        :click="$twoStep ? 'mountAction(\'disableAppAuthentication\')' : 'mountAction(\'setUpAppAuthentication\')'" />
+        :click="$twoStep ? 'mountAction(\'disableAppAuthentication\')' : 'setUpTwoStep'" />
     @if ($twoStep)
         <x-el.row setting="security.recovery" :title="__('Recovery codes')" click="mountAction('regenerateAppAuthenticationRecoveryCodes')" />
     @endif
@@ -34,11 +34,13 @@
         @endforeach
         @if (count($passkeys) < $maxPasskeys)
             {{-- Since QA-H03 the server gives the options only after "Confirm it's you" (10 minutes): without them the
-                 dialog opens, and once confirmed the passkey is asked for straight away (el-proof-confirmed). --}}
-            <div class="el-set-group" x-on:el-proof-confirmed.window="add()" x-data="{ name: '', busy: false, error: null, supported: window.elPasskeys?.supported?.() ?? false,
+                 dialog opens. A browser makes a passkey only right after a tap, so once confirmed the page asks for a
+                 second tap on Add instead of starting by itself (el-proof-confirmed). --}}
+            <div class="el-set-group" x-on:el-proof-confirmed.window="confirmed = true; error = null" x-data="{ name: '', busy: false, error: null, confirmed: false, supported: window.elPasskeys?.supported?.() ?? false,
                     async add() { this.busy = true; this.error = null;
                         try { const options = await $wire.passkeyOptions();
-                            if (! options) { $wire.mountAction('confirmIdentity'); return; }
+                            if (! options) { this.confirmed = false; $wire.mountAction('confirmIdentity'); return; }
+                            this.confirmed = false;
                             const credential = await window.elPasskeys.create(options); await $wire.savePasskey(credential, this.name); this.name = ''; }
                         catch (e) { this.error = e && e.name === 'NotAllowedError' ? @js(__('Adding the passkey was cancelled.')) : @js(__('That passkey could not be added. Try again.')); }
                         finally { this.busy = false; } } }">
@@ -48,6 +50,7 @@
                         <input id="el-passkey-name" type="text" maxlength="80" placeholder="{{ __('Name, for example Work laptop') }}" x-model="name">
                         <button type="submit" class="el-btn el-btn-outline" x-bind:disabled="busy">{{ __('Add') }}</button>
                     </div>
+                    <p class="el-prose is-muted" x-show="confirmed" x-cloak role="status">{{ __('Confirmed. Tap Add to make the passkey.') }}</p>
                     <p class="el-error" x-show="error" x-text="error" role="alert"></p>
                 </form>
                 <p class="el-prose is-muted" x-show="! supported" style="padding-bottom:16px">{!! htmlspecialchars(__("This browser can't make passkeys."), ENT_NOQUOTES) !!}</p>

@@ -74,7 +74,10 @@ trait ManagesSecurityPages
             ->label(__('Password'))
             ->modalHeading(fn (): string => $this->account()->has_password !== false ? __('Change password') : __('Choose a password'))
             ->modalWidth('md')
-            ->schema([
+            // Since QA-H03 an account with no password (made with Google or a code) proves itself first, as the apps
+            // ask (AccountProfileController::password): a code by email, or from the authenticator app.
+            ->beforeFormFilled(fn () => $this->account()->has_password !== false ? null : $this->sendProofCodeWhenNeeded())
+            ->schema(fn (): array => [
                 TextInput::make('currentPassword')->label(__('Current password'))
                     ->password()->revealable(filament()->arePasswordsRevealable())->autocomplete('current-password')
                     ->currentPassword(guard: Filament::getAuthGuard())->required()
@@ -84,6 +87,7 @@ trait ManagesSecurityPages
                     ->rule(PasswordRule::default())->required()->same('passwordConfirmation'),
                 TextInput::make('passwordConfirmation')->label(__('Confirm the new password'))
                     ->password()->revealable(filament()->arePasswordsRevealable())->autocomplete('new-password')->required(),
+                ...($this->account()->has_password !== false ? [] : [$this->proofField()]),
             ])
             ->modalSubmitActionLabel(fn (): string => $this->account()->has_password !== false ? __('Change password') : __('Set password'))
             ->action(function (#[SensitiveParameter] array $data): void {
@@ -107,10 +111,21 @@ trait ManagesSecurityPages
         return AppAuthentication::make()->recoverable()->brandName(Brand::name());
     }
 
-    /** Two-step sign-in, set up with an authenticator app. */
+    /**
+     * Two-step sign-in, set up with an authenticator app. Since QA-H03 only after "Confirm it's you" in the last 10
+     * minutes (setUpTwoStep): without it the set-up does not open, so a signed-in browser alone cannot tie the
+     * account to its own authenticator.
+     */
     public function setUpAppAuthenticationAction(): Action
     {
-        return SetUpAppAuthenticationAction::make($this->appAuthentication())->after(fn () => SettingsContext::forget());
+        return SetUpAppAuthenticationAction::make($this->appAuthentication())->after(fn () => SettingsContext::forget())
+            ->disabled(fn (): bool => ! WebProof::fresh());
+    }
+
+    /** Two-step sign-in › Off: "Confirm it's you" first (unless done in the last 10 minutes), then the set-up. */
+    public function setUpTwoStep(): void
+    {
+        WebProof::fresh() ? $this->mountAction('setUpAppAuthentication') : $this->mountAction('confirmIdentity', ['then' => 'two_step']);
     }
 
     public function regenerateAppAuthenticationRecoveryCodesAction(): Action
@@ -141,25 +156,28 @@ trait ManagesSecurityPages
     }
 
     /**
-     * "Confirm it's you" before a passkey is added or a Google account is linked (QA-H03): the proof counts for 10
-     * minutes in this browser (WebProof). Then the page carries on with the passkey by itself (el-proof-confirmed), or
-     * goes to Google (arguments: then = google).
+     * "Confirm it's you" before a passkey is added, a Google account is linked or two-step sign-in is set up (QA-H03):
+     * the proof counts for 10 minutes in this browser (WebProof). Then the page asks for a tap on Add for the passkey
+     * (el-proof-confirmed), goes to Google (then = google), or opens the two-step set-up (then = two_step).
      */
     public function confirmIdentityAction(): Action
     {
         return Action::make('confirmIdentity')->label(__('Confirm it’s you'))
             ->modalIcon(null)->modalHeading(__('Confirm it’s you'))->modalWidth('md')
-            ->modalDescription(fn (array $arguments): string => ($arguments['then'] ?? null) === 'google'
-                ? match ($this->proofKind()) {
+            ->modalDescription(fn (array $arguments): string => match ($arguments['then'] ?? null) {
+                'google' => match ($this->proofKind()) {
                     'otp' => __('To link Google, enter a code from your authenticator app.'),
                     'email_code' => __('To link Google, enter the code we just emailed you.'),
                     default => __('To link Google, enter your password.'),
-                }
-                : match ($this->proofKind()) {
+                },
+                'two_step' => $this->proofKind() === 'email_code' ? __('To turn on two-step sign-in, enter the code we just emailed you.')
+                    : __('To turn on two-step sign-in, enter your password.'),
+                default => match ($this->proofKind()) {
                     'otp' => __('To add a passkey, enter a code from your authenticator app.'),
                     'email_code' => __('To add a passkey, enter the code we just emailed you.'),
                     default => __('To add a passkey, enter your password.'),
-                })
+                },
+            })
             ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
             ->schema(fn (): array => [$this->proofField()])
             ->modalSubmitActionLabel(__('Continue'))
@@ -170,6 +188,12 @@ trait ManagesSecurityPages
 
                     return;
                 }
+                if (($arguments['then'] ?? null) === 'two_step') {
+                    $this->replaceMountedAction('setUpAppAuthentication');
+
+                    return;
+                }
+                // The passkey waits for a tap on Add: a browser makes one only right after a tap (Safari refuses otherwise).
                 $this->dispatch('el-proof-confirmed');
             });
     }
@@ -202,7 +226,8 @@ trait ManagesSecurityPages
     /** @param array<string, mixed> $credential */
     public function savePasskey(array $credential, string $name = ''): void
     {
-        $passkey = app(Passkeys::class)->register($this->account(), (string) json_encode($credential), $name);
+        // The proof is checked again here: options asked for in time do not carry a passkey past its 10 minutes.
+        $passkey = WebProof::fresh() ? app(Passkeys::class)->register($this->account(), (string) json_encode($credential), $name) : null;
         if ($passkey === null) {
             Notification::make()->title(__("Couldn't add that passkey"))->body(__('Try again, or use another device.'))->danger()->send();
 

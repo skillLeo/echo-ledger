@@ -149,7 +149,7 @@ it('links and unlinks from the profile, never a Google account another account u
     $other->forceFill(['google_id' => 'google-sub-taken'])->save();
     $this->actingAs($user, 'web');
     // Since QA-H03 a link needs "Confirm it's you" first (Accounts/WebAccountProofTest).
-    session()->put(WebProof::SESSION, now()->getTimestamp());
+    WebProof::remember();
 
     fakeGoogle(id: 'google-sub-taken');
     $this->get('/auth/google/redirect?intent=link')->assertRedirect();

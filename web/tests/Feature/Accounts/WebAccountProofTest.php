@@ -8,6 +8,7 @@ use App\Mail\SecurityChangeMail;
 use App\Models\AuditEvent;
 use App\Models\Passkey;
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -117,6 +118,74 @@ describe('adding a passkey', function () {
 
         $page->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasActionErrors(['proof' => 'Too many failed sign-ins. Try again later.']);
         expect($page->instance()->passkeyOptions())->toBe('');
+    });
+});
+
+describe('the proof itself', function () {
+    it('saves no passkey without a fresh proof, even with options asked for earlier', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('confirmIdentity')->setActionData(['proof' => 'a-long-password-1'])->callMountedAction();
+        $options = json_decode((string) $page->instance()->passkeyOptions(), true);
+
+        $this->travel(11)->minutes();
+        $page->call('savePasskey', (new SoftAuthenticator)->create($options), 'Late key')->assertNotified("Couldn't add that passkey");
+        expect(Passkey::query()->count())->toBe(0);
+    });
+
+    it('counts only for the account that gave it, never for another signed in later in the same session', function () {
+        $first = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($first->fresh(), 'web');
+        securityPage()->mountAction('confirmIdentity')->setActionData(['proof' => 'a-long-password-1'])->callMountedAction();
+        expect(WebProof::fresh())->toBeTrue();
+
+        $this->actingAs(User::factory()->create()->fresh(), 'web');
+        expect(WebProof::fresh())->toBeFalse()
+            ->and(securityPage()->instance()->passkeyOptions())->toBe('');
+    });
+
+    it('leaves the passkey to a second tap on Add after the proof (a browser asks for a passkey only on a tap)', function () {
+        $this->actingAs(User::factory()->create(['password' => 'a-long-password-1'])->fresh(), 'web');
+        $html = securityPage()->html();
+
+        expect($html)->toContain('Confirmed. Tap Add to make the passkey.')
+            ->not->toMatch('/el-proof-confirmed[^"]*="[^"]*add\(\)/');
+    });
+
+    it('is asked before two-step sign-in is set up', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+
+        securityPage()->call('setUpTwoStep')->assertActionMounted('confirmIdentity')
+            ->setActionData(['proof' => 'wrong-password'])->callMountedAction()->assertHasActionErrors(['proof']);
+        // The set-up itself refuses to open without it.
+        securityPage()->mountAction('setUpAppAuthentication')->assertActionNotMounted('setUpAppAuthentication');
+
+        securityPage()->call('setUpTwoStep')->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()
+            ->assertHasNoActionErrors()->assertActionMounted('setUpAppAuthentication');
+    });
+});
+
+describe('choosing a first password', function () {
+    it('asks an account with no password for a code by email first', function () {
+        $user = User::factory()->create(['google_id' => 'google-sub-9']);
+        $user->forceFill(['has_password' => false])->save();
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('changePassword');
+        $code = null;
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $page->setActionData(['password' => 'a-brand-new-pass-1', 'passwordConfirmation' => 'a-brand-new-pass-1', 'proof' => '000000'])
+            ->callMountedAction()->assertHasActionErrors(['proof']);
+        expect($user->fresh()->has_password)->toBeFalse();
+
+        $page->setActionData(['password' => 'a-brand-new-pass-1', 'passwordConfirmation' => 'a-brand-new-pass-1', 'proof' => $code])
+            ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Password saved');
+        expect($user->fresh()->has_password)->toBeTrue();
     });
 });
 

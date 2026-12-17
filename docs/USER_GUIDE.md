@@ -864,7 +864,8 @@ on **Zero Data Retention** at Groq. Your administrator has the details per provi
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
   phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
-  passkey, linking Google or unlinking it first asks **Confirm it's you**: your password, or a code from your authenticator app when
+  passkey, linking or unlinking Google, turning on two-step sign-in or choosing a first password first asks
+  **Confirm it's you**: your password, or a code from your authenticator app when
   two-step sign-in is on, or a code we email you when you have neither. You get an email about each change.
 - **Forgot password?** signs you out everywhere, removes your passkeys and unlinks Google, so nobody who added one
   keeps a way in. The email after the reset names them; add the ones you use again under **Security**.

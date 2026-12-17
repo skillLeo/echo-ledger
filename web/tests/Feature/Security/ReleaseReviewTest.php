@@ -392,7 +392,7 @@ it('M6 still links Google to a confirmed account', function () {
     fakeGoogle('own-google-sub', 'own@gmail.test', 'Own');
     $this->actingAs($user, 'web');
     // Since QA-H03 after "Confirm it's you" (Accounts/WebAccountProofTest).
-    session()->put(WebProof::SESSION, now()->getTimestamp());
+    WebProof::remember();
 
     $this->get('/auth/google/redirect?intent=link')->assertRedirect();
     $this->get('/auth/google/callback?code=a&state=b')->assertRedirect();

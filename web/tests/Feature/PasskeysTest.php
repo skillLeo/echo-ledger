@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Models\AuditEvent;
 use App\Models\Passkey;
+use App\Services\Accounts\WebProof;
 use App\Services\Passkeys;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -20,7 +21,7 @@ uses(AdminTestHelpers::class);
  */
 function confirmedSecurityPage(object $test): object
 {
-    session()->put('account_proof_at', now()->getTimestamp());
+    WebProof::remember();
 
     return $test->panelComponent(EditProfile::class, ['subpage' => 'security']);
 }
