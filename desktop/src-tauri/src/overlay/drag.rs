@@ -4,7 +4,7 @@
 //! and macOS' drag needs the press's own event, which a request that went through the page no longer has (it silently
 //! did nothing). On Windows the drag is Tauri's `start_dragging`; on a Mac the panel starts it itself at the press's next
 //! move (`macos::arm_drag`). While it is held the click-through poll leaves the window clickable. Once the button is up,
-//! the captions and the card stay where they were dropped (`place::dropped`), and a pill dropped near an edge or corner
+//! the captions, the card and the dictation capsule stay where they were dropped (`place::dropped`), and a pill dropped near an edge or corner
 //! glides onto it, anything off its display comes back, it is drawn against the
 //! side it is near (so it opens towards the middle) with its window wholly on the display, and that place is kept, for
 //! that display too. The window's position is never set while the pointer moves.
@@ -14,10 +14,11 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-use super::{ASSIST, OVERLAY, PILL};
+use super::{ASSIST, DICTATION, OVERLAY, PILL};
 
-/// The windows the person moves with the system's drag (the captions and the card are resized too, `place`).
-pub const MOVED: [&str; 3] = [PILL, OVERLAY, ASSIST];
+/// The windows the person moves with the system's drag (the captions and the card are resized too, `place`; the
+/// dictation capsule is only moved).
+pub const MOVED: [&str; 4] = [PILL, OVERLAY, ASSIST, DICTATION];
 
 /// The window being dragged or resized (its place in [`MOVED`] plus one; 0: none), asked for with its button still held.
 static DRAGGING: AtomicUsize = AtomicUsize::new(0);
@@ -202,7 +203,10 @@ mod tests {
         assert!(begin(OVERLAY, true) && holds(OVERLAY));
         end();
         assert!(!begin(super::super::REVIEW, true) && !holds(super::super::REVIEW));
-        assert_eq!(MOVED, [PILL, OVERLAY, ASSIST]);
+        // The dictation capsule is dragged the same way (moved only: `place::start_resize` takes only the free windows).
+        assert!(begin(DICTATION, true) && holds(DICTATION) && !holds(PILL));
+        end();
+        assert_eq!(MOVED, [PILL, OVERLAY, ASSIST, DICTATION]);
     }
 
     #[test]

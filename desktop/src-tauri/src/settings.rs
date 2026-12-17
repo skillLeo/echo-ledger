@@ -381,6 +381,9 @@ pub struct Settings {
     pub caption_place: Option<crate::overlay::place::WindowPlace>,
     /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
     pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
+    /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
+    /// the corner's side with no pill.
+    pub dictation_place: Option<crate::overlay::place::WindowPlace>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
@@ -484,6 +487,7 @@ impl Default for Settings {
             caption_offset: None,
             caption_place: None,
             assist_card_place: None,
+            dictation_place: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
             input_device: None,

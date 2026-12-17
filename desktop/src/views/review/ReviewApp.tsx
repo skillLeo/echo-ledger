@@ -3,7 +3,7 @@ import { announceReady, api, errorMessage, listenTo, type AfterCallState, type A
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { alwaysIgnoreLabel, askSeconds, askSubject } from "../../lib/controls";
-import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, useUndoHover, visibleRows } from "../../lib/callChoice";
 import { t } from "../../i18n";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { CloseIcon, MicIcon, SourceAppIcon } from "../../components/Icons";
@@ -242,8 +242,9 @@ function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways, onRul
 }) {
   const offer = done.offerAlways;
   const rule = offer ? null : done.offerRule;
+  const hover = useUndoHover();
   return (
-    <section className="call-card call-done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
+    <section className="call-card call-done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done" {...hover}>
       <DoneRow done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {offer && (
         <div className="call-done-row" data-testid="call-always">
@@ -275,8 +276,9 @@ function CallGroupLine({ group, busy, error, onReview, onClose, onUndo, onTransc
 }) {
   const calls = group.calls ?? [];
   const headline = groupHeadline(calls);
+  const hover = useUndoHover();
   return (
-    <section className="call-card call-done" data-hit role="status" aria-label={headline} data-testid="call-group">
+    <section className="call-card call-done" data-hit role="status" aria-label={headline} data-testid="call-group" {...hover}>
       <div className="call-done-row">
         <b className="call-done-text call-group-headline" dir="auto">{headline}</b>
         <button type="button" className="call-text-btn" disabled={busy} onClick={onReview}>{CALL_WORDS.grouped_review}</button>

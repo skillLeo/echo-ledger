@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage, type AfterCallState, type AfterEachCall, type CallChoice, type CallDone, type PendingItem } from "../../lib/ipc";
-import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, groupHeadline, progressStyle, ruleOfferText, useEscape, useSwipeAway } from "../../lib/callChoice";
+import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, groupHeadline, progressStyle, ruleOfferText, useEscape, useSwipeAway, useUndoHover } from "../../lib/callChoice";
 import { reviewDuration } from "../../lib/controls";
 import { t, withParts } from "../../i18n";
 import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
@@ -130,8 +130,9 @@ function DoneMini({ done, busy, error, onUndo, onTranscribe, onAlways, onRuleOff
   const name = cardName(done);
   const offer = done.offerAlways;
   const rule = offer ? null : done.offerRule;
+  const hover = useUndoHover();
   return (
-    <Frame label={`${doneText(done)} · ${name}`} testId="after-call-mini-done" className="el-mini--done">
+    <Frame label={`${doneText(done)} · ${name}`} testId="after-call-mini-done" className="el-mini--done" onHover={(over) => (over ? hover.onPointerEnter() : hover.onPointerLeave())}>
       <div className="el-mini__row">
         <Logo app={done.sourceApp} />
         {/* In the window's direction (the name in its own, isolated), so Urdu reads "Ali · 2:38" from the right. */}
