@@ -813,13 +813,37 @@ fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
-    let Ok(api) = state.api() else { return };
+    let (app, id) = (app.clone(), taken.id);
     tauri::async_runtime::spawn(async move {
-        match api.assist_end(&taken.id).await {
-            Err(e) if e.code() != Some("session_ended") => eprintln!("[echoledger] ending Live Assist without its last turns: {e}"),
-            _ => {}
+        let end = || {
+            let (app, id) = (app.clone(), id.clone());
+            async move { app.state::<crate::AppState>().api()?.assist_end(&id).await }
+        };
+        if let Err(e) = end_on_server(end, END_AGAIN_AFTER).await {
+            eprintln!("[echoledger] ending Live Assist without its last turns (the server ends it by its own time): {e}");
         }
     });
+}
+
+/// How long before the server is told a session ended once more, when it could not be at first.
+pub const END_AGAIN_AFTER: Duration = Duration::from_secs(5);
+
+/// Tells the server a session ended (`end`): once more after `wait` when it could not be told (no connection, or no
+/// sign-in for a moment), then the failure is the caller's to say. Already ended there is what was wanted.
+pub async fn end_on_server<F, Fut>(mut end: F, wait: Duration) -> AppResult<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = AppResult<()>>,
+{
+    let done = |result: AppResult<()>| match result {
+        Err(e) if e.code() != Some("session_ended") => Err(e),
+        _ => Ok(()),
+    };
+    if done(end().await).is_ok() {
+        return Ok(());
+    }
+    tokio::time::sleep(wait).await;
+    done(end().await)
 }
 
 /// A button on the card.
@@ -1465,6 +1489,32 @@ mod tests {
         assert_eq!(crate::words::tr_in(&ur, USED_UP), "اس مہینے کا لائیو اسسٹ کا وقت ختم ہو گیا ہے۔");
         let live = include_str!("live.rs");
         assert!(live.contains("return AppError::msg(crate::words::tr(USED_UP));"));
+    }
+
+    #[tokio::test]
+    async fn the_server_is_told_a_session_ended_once_more_when_it_could_not_be_at_first() {
+        use std::sync::atomic::AtomicU32;
+        let calls = Arc::new(AtomicU32::new(0));
+        let answers = |fail: u32| {
+            let calls = calls.clone();
+            move || {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                async move { if n < fail { Err(AppError::NotPaired) } else { Ok(()) } }
+            }
+        };
+        let wait = Duration::from_millis(1);
+        assert!(end_on_server(answers(1), wait).await.is_ok());
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 2, "once more after a failure");
+        assert!(end_on_server(answers(0), wait).await.is_ok());
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 1);
+        assert!(end_on_server(answers(5), wait).await.is_err(), "then it is said, not tried for ever");
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 2);
+        let ended = || async { Err(AppError::Server { status: 409, message: "Ended".into(), code: Some("session_ended".into()), retry_after_secs: None }) };
+        assert!(end_on_server(ended, wait).await.is_ok(), "already ended: what was wanted");
+        let live = include_str!("live.rs");
+        let quiet = &live[live.find("fn end_taken_without_last_turns(").unwrap()..];
+        let quiet = &quiet[..quiet.find("\n}\n").unwrap()];
+        assert!(quiet.contains("end_on_server(") && !quiet.contains("let Ok(api) = state.api() else { return };"), "{quiet}");
     }
 
     #[tokio::test]

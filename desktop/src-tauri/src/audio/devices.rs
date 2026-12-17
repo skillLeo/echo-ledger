@@ -36,6 +36,10 @@ pub const NO_SOUND_AFTER: Duration = Duration::from_secs(5);
 pub const NO_SOUND_MIC: &str = "No sound is coming in. Check the microphone.";
 /// What is said then of a voice note of this computer's sound (no microphone in it).
 pub const NO_SOUND_COMPUTER: &str = "No sound is coming in from this computer.";
+/// What is said while both devices are lost, the microphone, or this computer's sound.
+pub const NO_DEVICES: &str = "No sound devices: nothing is recorded until one returns.";
+pub const NO_MICROPHONE: &str = "No microphone: recording the other side only.";
+pub const NO_COMPUTER_SOUND: &str = "No computer sound: recording your voice only.";
 /// The few words the closed pill has room for (its name's place); the whole line on hover and for screen readers.
 pub const NO_SOUND_SHORT: &str = "No sound coming in";
 
@@ -461,9 +465,9 @@ impl DeviceStatus {
             .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false });
         let (mic, system) = (self.lost[Channel::Mic.index()], self.lost[Channel::System.index()]);
         let warning = match (mic, system) {
-            (true, true) => Some("No sound devices: nothing is recorded until one returns."),
-            (true, false) => Some("No microphone: recording the other side only."),
-            (false, true) => Some("No computer sound: recording your voice only."),
+            (true, true) => Some(NO_DEVICES),
+            (true, false) => Some(NO_MICROPHONE),
+            (false, true) => Some(NO_COMPUTER_SOUND),
             (false, false) => None,
         };
         // "No sound" only where it is the truer line: a note of one source; in a call, or with both lost, what is lost is.
@@ -472,7 +476,7 @@ impl DeviceStatus {
         {
             return news.or_else(|| Some(DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }));
         }
-        warning.map(|text| DeviceNote { text: text.to_string(), short: None, warning: true }).or(news)
+        warning.map(|text| DeviceNote { text: crate::words::tr(text), short: None, warning: true }).or(news)
     }
 }
 
@@ -549,6 +553,19 @@ mod tests {
         assert_eq!(crate::words::tr_in(&ur, NO_SOUND_SHORT), "کوئی آواز نہیں آ رہی");
         let code = include_str!("devices.rs");
         assert!(code.contains("DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }"));
+    }
+
+    #[test]
+    fn what_is_lost_is_said_in_the_window_s_language() {
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        let lines = [NO_DEVICES, NO_MICROPHONE, NO_COMPUTER_SOUND];
+        let ur = crate::words::accept("ur", lines.iter().map(|k| (k.to_string(), catalogue[*k].clone())).collect());
+        for line in lines {
+            assert!(crate::words::KNOWN.contains(&format!("{line:?}")), "{line} in src/i18n/coreWords.json");
+        }
+        assert_eq!(crate::words::tr_in(&ur, NO_MICROPHONE), "مائیکروفون نہیں: صرف دوسری طرف ریکارڈ ہو رہی ہے۔");
+        let code = include_str!("devices.rs");
+        assert!(code.contains("warning.map(|text| DeviceNote { text: crate::words::tr(text), short: None, warning: true })"));
     }
 
     #[test]

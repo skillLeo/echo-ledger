@@ -133,5 +133,8 @@
   "A Live Assist practice is already running for you on another device.",
   "Live Assist is already running for you on this computer.",
   "Live Assist is already running for you on another device.",
-  "End it and start this one"
+  "End it and start this one",
+  "No sound devices: nothing is recorded until one returns.",
+  "No microphone: recording the other side only.",
+  "No computer sound: recording your voice only."
 ]
