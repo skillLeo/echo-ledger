@@ -4211,6 +4211,12 @@ pub fn call_undo(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::call_undo(&app, &id)
 }
 
+/// The mouse over the Undo confirmation or the grouped card, or off it: its time held, then counting on (`actions`).
+#[tauri::command]
+pub fn call_undo_hover(app: AppHandle, over: bool) -> AppResult<()> {
+    crate::actions::undo_hover(&app, over)
+}
+
 /// The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it.
 #[tauri::command]
 pub fn call_card_hover(app: AppHandle, id: String, over: bool) -> AppResult<()> {

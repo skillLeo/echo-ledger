@@ -1007,6 +1007,7 @@ pub fn run() {
             commands::call_card_answer,
             commands::call_undo,
             commands::call_card_hover,
+            commands::call_undo_hover,
             commands::call_card_fit,
             commands::call_done_transcribe,
             commands::call_always,

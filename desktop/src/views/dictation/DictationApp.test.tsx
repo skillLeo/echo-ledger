@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import DictationApp, { ENDED_MESSAGE_MS } from "./DictationApp";
+import DictationApp, { ENDED_MESSAGE_MS, MENU_MS } from "./DictationApp";
 import { language, setLanguage } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 import { callsOf, emitEvent, listenerCount, pushChannelMessage, resetTauriMock, respond } from "../../test/tauri";
@@ -363,6 +363,30 @@ describe("dictation capsule", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(capsule(container)).toHaveTextContent(LISTENING);
     expect(callsOf("dictation_cancel")).toHaveLength(0);
+  });
+
+  it("gives the live words back: the menu closes by itself after a few seconds, or when a new phrase is heard", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    vi.useFakeTimers();
+    try {
+      fireEvent.contextMenu(capsule(container));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(MENU_MS - 100));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("menu")).toBeNull();
+      // Open again: a new phrase closes it at once, and the words show.
+      fireEvent.contextMenu(capsule(container));
+      await act(async () => pushChannelMessage({ kind: "partial", text: "still talking" }));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      await act(async () => pushChannelMessage({ kind: "final", text: "Send it today." }));
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(textLine(container)).toHaveTextContent("Send it today.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("closes that menu on Escape without ending the dictation, and a press on it never drags", async () => {
