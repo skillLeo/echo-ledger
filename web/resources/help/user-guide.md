@@ -749,6 +749,10 @@ folders are listed above the tabs.
   encrypted on your server.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
+- **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it
+  again to take it back). If an answer is wrong, harmful or offensive, tap **Report this answer**, pick what is wrong
+  and add a note if you like. Our staff review reports; the answer's text goes with a thumbs down or a report, is kept
+  for 90 days and is never used to train an AI model.
 - **Copy for AI** copies the brief, memory and latest call notes, ready to paste into your own ChatGPT or Claude
   project.
 - **Screens** shows what was on the shared screen in the project's meetings (see section 15b, Screen moments).
