@@ -189,6 +189,84 @@ describe('choosing a first password', function () {
     });
 });
 
+describe('the follow-up review', function () {
+    it('sets up two-step sign-in on an account with no password, with no password field after the proof', function () {
+        $user = User::factory()->create(['google_id' => 'google-sub-5']);
+        $user->forceFill(['has_password' => false])->save();
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->call('setUpTwoStep')->assertActionMounted('confirmIdentity');
+        $code = '';
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+        $page->setActionData(['proof' => $code])->callMountedAction()->assertActionMounted('setUpAppAuthentication');
+        $secret = decrypt($page->instance()->mountedActions[0]['arguments']['encrypted'])['secret'];
+
+        $page->setActionData(['code' => accountsTotp($user->fresh(), $secret)])->callMountedAction()->assertHasNoActionErrors();
+        expect($user->fresh()->hasTwoFactor())->toBeTrue();
+    });
+
+    it('keeps the emailed code when only the new password is wrong, so it can be used again', function () {
+        $user = User::factory()->create(['google_id' => 'google-sub-6']);
+        $user->forceFill(['has_password' => false])->save();
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('changePassword');
+        $code = '';
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $page->setActionData(['password' => 'a-brand-new-pass-1', 'passwordConfirmation' => 'not-the-same-pass-1', 'proof' => $code])
+            ->callMountedAction()->assertHasActionErrors(['password'])->assertHasNoActionErrors(['proof']);
+        $page->setActionData(['password' => 'a-brand-new-pass-1', 'passwordConfirmation' => 'a-brand-new-pass-1', 'proof' => $code])
+            ->callMountedAction()->assertHasNoActionErrors();
+        expect($user->fresh()->has_password)->toBeTrue();
+    });
+
+    it('emails the account holder when the password is set or changed on the website', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+
+        securityPage()->callAction('changePassword', ['currentPassword' => 'a-long-password-1', 'password' => 'another-long-pass-2', 'passwordConfirmation' => 'another-long-pass-2'])
+            ->assertHasNoActionErrors();
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::PASSWORD_CHANGED && $m->web);
+    });
+
+    it('will not unlink Google when it is the only way to sign in', function () {
+        $user = User::factory()->create(['google_id' => 'google-sub-7']);
+        $user->forceFill(['has_password' => false])->save();
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('unlinkGoogle');
+        $code = '';
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $page->setActionData(['proof' => $code])->callMountedAction()->assertNotified('Google is your only way to sign in');
+        expect($user->fresh()->google_id)->toBe('google-sub-7');
+    });
+
+    it('will not remove the last passkey when it is the only way to sign in', function () {
+        $user = User::factory()->create();
+        $user->forceFill(['has_password' => false])->save();
+        $only = passkeyRow($user, 'Only key');
+        $this->actingAs($user->fresh(), 'web');
+
+        securityPage()->call('removePasskey', $only->id)->assertNotified('This passkey is your only way to sign in');
+        expect(Passkey::query()->whereKey($only->id)->exists())->toBeTrue();
+
+        $second = passkeyRow($user, 'Second key');
+        securityPage()->call('removePasskey', $second->id)->assertNotified('Passkey removed');
+    });
+});
+
 describe('unlinking Google', function () {
     it('needs the password, then unlinks and emails the owner', function () {
         $user = User::factory()->create(['password' => 'a-long-password-1', 'google_id' => 'google-sub-2']);

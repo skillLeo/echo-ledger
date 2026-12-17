@@ -23,6 +23,7 @@ use App\Services\Entitlements\Features;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\InterfaceFlags;
 use App\Services\WebSessions;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -90,6 +91,8 @@ final class SettingsContext
             // Their own recordings to change (Free up space): what the API's ownContent allows (no workspace: their own).
             'own_content' => $workspace === 0 || $role?->records() === true,
             // BE-06: the initials' colours need the new design's colours; the console's language, the new frame.
+            // PR-C02: Live Assist's time left shows under Plan & usage for a person who has Live Assist.
+            'live_assist' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::LIVE_ASSIST, $user, $workspace),
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
         ];

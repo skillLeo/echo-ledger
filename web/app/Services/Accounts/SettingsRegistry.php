@@ -144,6 +144,9 @@ final class SettingsRegistry
             $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
                 'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
             $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'limit', 'usage', 'quota'], 'ru' => ['minute', 'had'], 'ur' => ['منٹ']]),
+            // PR-C02: Live Assist's minutes left this month, for a person who has Live Assist.
+            $e('plan.usage.live_assist', 'Live Assist', 'plan', 'info', ['requires' => ['live_assist' => true],
+                'keywords' => ['live assist minutes', 'assist time', 'practice time', 'coach', 'interview'], 'ru' => ['live assist', 'practice'], 'ur' => ['لائیو اسسٹ', 'مشق']]),
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),
             $e('plan.usage.members', 'Team members', 'plan', 'info', ['keywords' => ['seats', 'people'], 'ru' => ['log'], 'requires' => ['seats' => true]]),

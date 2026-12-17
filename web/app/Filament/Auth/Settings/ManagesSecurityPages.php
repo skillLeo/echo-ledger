@@ -23,17 +23,20 @@ use App\Services\WebSessions;
 use App\Support\Brand;
 use App\Support\ClientCountry;
 use App\Support\Formats;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\Actions\DisableAppAuthenticationAction;
 use Filament\Auth\MultiFactor\App\Actions\RegenerateAppAuthenticationRecoveryCodesAction;
 use Filament\Auth\MultiFactor\App\Actions\SetUpAppAuthenticationAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Wizard;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password as PasswordRule;
+use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
 /**
@@ -90,12 +93,17 @@ trait ManagesSecurityPages
                 ...($this->account()->has_password !== false ? [] : [$this->proofField()]),
             ])
             ->modalSubmitActionLabel(fn (): string => $this->account()->has_password !== false ? __('Change password') : __('Set password'))
-            ->action(function (#[SensitiveParameter] array $data): void {
+            ->action(function (#[SensitiveParameter] array $data, Schema $schema): void {
+                if ($this->account()->has_password === false) {
+                    $this->checkProof($data, $schema);
+                }
                 $hash = Hash::make((string) $data['password']);
                 $this->account()->forceFill(['password' => $hash])->save();
                 if (request()->hasSession()) {
                     request()->session()->put(['password_hash_'.Filament::getAuthGuard() => $hash]);
                 }
+                // As the apps do (AccountProfileController::password): the account holder hears of it.
+                $this->tellAccountHolder(SecurityChangeMail::PASSWORD_CHANGED);
                 Notification::make()->title(__('Password saved'))->success()->send();
             });
     }
@@ -119,7 +127,24 @@ trait ManagesSecurityPages
     public function setUpAppAuthenticationAction(): Action
     {
         return SetUpAppAuthenticationAction::make($this->appAuthentication())->after(fn () => SettingsContext::forget())
-            ->disabled(fn (): bool => ! WebProof::fresh());
+            ->disabled(fn (): bool => ! WebProof::fresh())
+            // Filament's set-up asks for the current password too, which an account made with Google or a code does
+            // not have: the proof just given stands in for it. The field stays (Filament looks it up for its rate
+            // limit) but is out of sight and no longer required; anything typed into it is still checked.
+            ->modifyWizardUsing(function (Wizard $wizard): Wizard {
+                $steps = $wizard->getDefaultChildComponents();
+                foreach (is_array($steps) ? $steps : [] as $step) {
+                    $components = $step instanceof Component ? $step->getDefaultChildComponents() : [];
+                    foreach (is_array($components) ? $components : [] as $component) {
+                        if ($component instanceof TextInput && $component->getName() === 'password') {
+                            $component->required(fn (): bool => ! WebProof::fresh())
+                                ->extraFieldWrapperAttributes(fn (): array => WebProof::fresh() ? ['style' => 'display: none'] : []);
+                        }
+                    }
+                }
+
+                return $wizard->hiddenHeader();
+            });
     }
 
     /** Two-step sign-in › Off: "Confirm it's you" first (unless done in the last 10 minutes), then the set-up. */
@@ -147,7 +172,15 @@ trait ManagesSecurityPages
             ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
             ->schema(fn (): array => [$this->proofField()])
             ->modalSubmitActionLabel(__('Unlink'))
-            ->action(function (): void {
+            ->action(function (array $data, Schema $schema, Action $action): void {
+                $this->checkProof($data, $schema);
+                $user = $this->account();
+                // As the apps (AccountSecurityController::unlinkGoogle, 409 last_sign_in_method).
+                if (! AccountProof::hasPassword($user) && ! Passkey::query()->where('user_id', $user->id)->exists()) {
+                    Notification::make()->title(__('Google is your only way to sign in'))
+                        ->body(__('Choose a password or add a passkey first.'))->warning()->send();
+                    $action->cancel();
+                }
                 $this->account()->forceFill(['google_id' => null])->save();
                 app(AuditLog::class)->record('google_unlinked', $this->account()->id, $this->account());
                 $this->tellAccountHolder(SecurityChangeMail::GOOGLE_UNLINKED);
@@ -181,7 +214,8 @@ trait ManagesSecurityPages
             ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
             ->schema(fn (): array => [$this->proofField()])
             ->modalSubmitActionLabel(__('Continue'))
-            ->action(function (array $arguments): void {
+            ->action(function (array $arguments, array $data, Schema $schema): void {
+                $this->checkProof($data, $schema);
                 WebProof::remember();
                 if (($arguments['then'] ?? null) === 'google') {
                     $this->redirect(route('auth.google.redirect', ['intent' => 'link']));
@@ -243,30 +277,37 @@ trait ManagesSecurityPages
         return AccountProof::accepts($this->account())[0] ?? 'password';
     }
 
-    /**
-     * The proof's field, checked by AccountProof as the apps' are: wrong tries count like failed sign-ins (5 in 15
-     * minutes lock the address for a while).
-     */
+    /** The proof's field: only required here, checked by checkProof() once the other fields of its dialog are right. */
     private function proofField(): TextInput
     {
-        $kind = $this->proofKind();
-        $field = TextInput::make('proof')->required()->maxLength(255)
-            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($kind): void {
-                $value = is_string($value) ? $value : '';
-                try {
-                    app(AccountProof::class)->check($this->account(), [$kind => $kind === 'password' ? $value : trim($value)]);
-                } catch (ApiError $e) {
-                    $fail(__($e->getMessage()));
-                }
-            });
+        $field = TextInput::make('proof')->required()->maxLength(255);
 
-        return match ($kind) {
+        return match ($this->proofKind()) {
             'otp' => $field->label(__('Code from your authenticator app'))->helperText(__('Or one of your recovery codes.'))
                 ->autocomplete('one-time-code')->extraInputAttributes(['dir' => 'ltr']),
             'email_code' => $field->label(__('Code from your email'))->helperText(__('Sent to :email. It works for 10 minutes.', ['email' => $this->account()->email]))
                 ->autocomplete('one-time-code')->extraInputAttributes(['inputmode' => 'numeric', 'dir' => 'ltr']),
             default => $field->label(__('Your password'))->password()->revealable(filament()->arePasswordsRevealable())->autocomplete('current-password'),
         };
+    }
+
+    /**
+     * Checks the proof with AccountProof, as the apps' are (wrong tries count like failed sign-ins: 5 in 15 minutes lock
+     * the address for a while). Called first in an action, so after every other field passed: a new password that does
+     * not match never uses up an emailed code. A wrong proof is the field's error.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function checkProof(#[SensitiveParameter] array $data, Schema $schema): void
+    {
+        $kind = $this->proofKind();
+        $value = is_string($data['proof'] ?? null) ? $data['proof'] : '';
+        try {
+            app(AccountProof::class)->check($this->account(), [$kind => $kind === 'password' ? $value : trim($value)]);
+        } catch (ApiError $e) {
+            $field = $schema->getComponent('proof');
+            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => __($e->getMessage())]);
+        }
     }
 
     /** An account with no password and no two-step proves itself with a code by email, sent as the dialog opens (5 an hour). */
@@ -301,7 +342,16 @@ trait ManagesSecurityPages
 
     public function removePasskey(string $id): void
     {
-        if (app(Passkeys::class)->remove($this->account(), $id)) {
+        $user = $this->account();
+        // As the apps (AccountSecurityController::removePasskey, 409 last_sign_in_method).
+        $others = Passkey::query()->where('user_id', $user->id)->whereKeyNot($id)->exists();
+        if (! AccountProof::hasPassword($user) && $user->google_id === null && ! $others
+            && Passkey::query()->where('user_id', $user->id)->whereKey($id)->exists()) {
+            Notification::make()->title(__('This passkey is your only way to sign in'))->body(__('Choose a password first.'))->warning()->send();
+
+            return;
+        }
+        if (app(Passkeys::class)->remove($user, $id)) {
             Notification::make()->title(__('Passkey removed'))->success()->send();
         }
     }

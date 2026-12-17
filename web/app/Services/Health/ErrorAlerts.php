@@ -233,8 +233,9 @@ final class ErrorAlerts
         $message = (string) preg_replace('#https?://\S+#i', '[link]', $message);
         $message = (string) preg_replace('/\d{5,}/', '[number]', $message);
         // Every quoted string, however short: a client or a project is often named in quotes ('Ali Khan'). A quote
-        // inside a word (can't) opens nothing. A quoted value may run over several lines (s).
-        $message = (string) preg_replace('/(?<![\p{L}\p{N}])(["\'])(?:(?!\1).)*\1(?![\p{L}\p{N}])/su', '$1…$1', $message);
+        // inside a word (can't) opens nothing, and one inside the quoted name ('Ali Khan's project') does not close it:
+        // the quote that closes is the first one not followed by a letter. It may run over several lines (s).
+        $message = (string) preg_replace('/(?<![\p{L}\p{N}])(["\'])(?:.)*?\1(?![\p{L}\p{N}])/su', '$1…$1', $message);
         $message = (string) preg_replace('/“[^”]*”/u', '“…”', $message);
         $message = trim((string) preg_replace('/\s+/u', ' ', $message));
 

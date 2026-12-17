@@ -3912,7 +3912,7 @@ pub async fn assist_shown(app: AppHandle, suggestion_id: String, render_ms: u64)
     crate::assist::live::shown(&app, &suggestion_id, render_ms).await
 }
 
-/// The card hides; the session goes on.
+/// The card hides: a call's session goes on; a practice's ends.
 #[tauri::command]
 pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);

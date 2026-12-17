@@ -855,10 +855,10 @@ function Ask({ ws, clientId, onOpenRecording }: { ws: Workspace; clientId: strin
         </div>
       )}
       {/* PR-H08: Helpful, Not helpful and Report this answer, as on the new look's Ask (its own parts, outside the
-          answer's live region); a new answer starts afresh. */}
+          answer's live region); a new answer starts afresh. In English, as the rest of this page. */}
       {answer && !asking && (
-        <div className="el-root el-embedded ask-feedback">
-          <AnswerFeedback key={answer.data.answer} surface="ask" answer={answer.data.answer} />
+        <div className="el-root el-embedded ask-feedback" lang="en" dir="ltr">
+          <AnswerFeedback key={answer.data.answer} surface="ask" answer={answer.data.answer} lang="en" />
         </div>
       )}
     </>

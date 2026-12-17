@@ -210,10 +210,12 @@ fun V2AssistCard(
     elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     onHint: (HintLevel) -> Unit = {},
     onThinking: (ThinkingLevel) -> Unit = {},
-    /** A thumb or a report on the suggestion; true when it arrived. None: no thumbs. */
-    onFeedback: (suspend (AiFeedback.Report) -> Boolean)? = null,
+    /** A thumb or a report on the suggestion, and how it went. None: no thumbs. */
+    onFeedback: (suspend (AiFeedback.Report) -> AiFeedback.Outcome)? = null,
     /** The report opened or closed (its note needs the keyboard). */
-    onReporting: (Boolean) -> Unit = {}
+    onReporting: (Boolean) -> Unit = {},
+    /** Each new count closes an open report (Back, or the card's window losing focus). */
+    closeReport: Int = 0
 ) {
     // "shown" once per suggestion, when its first text is drawn (expanded or not: the dot lights then).
     val reported = remember(state.sessionId) { mutableSetOf<String>() }
@@ -228,7 +230,7 @@ fun V2AssistCard(
         if (!expanded) {
             AssistDot(state, onExpand, modifier)
         } else {
-            AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier, onHint, onThinking, onFeedback, onReporting)
+            AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier, onHint, onThinking, onFeedback, onReporting, closeReport)
         }
     }
 }
@@ -264,8 +266,9 @@ private fun AssistExpanded(
     modifier: Modifier,
     onHint: (HintLevel) -> Unit,
     onThinking: (ThinkingLevel) -> Unit,
-    onFeedback: (suspend (AiFeedback.Report) -> Boolean)?,
-    onReporting: (Boolean) -> Unit
+    onFeedback: (suspend (AiFeedback.Report) -> AiFeedback.Outcome)?,
+    onReporting: (Boolean) -> Unit,
+    closeReport: Int
 ) {
     val c = EchoV2.colors
     var noteSeen by remember(state.sessionId) { mutableStateOf(false) }
@@ -445,6 +448,7 @@ private fun AssistExpanded(
                     onSend = { onFeedback(assistReport(state, rated, it)) },
                     modifier = Modifier.padding(horizontal = EchoTokens.Space.s8),
                     reportInset = EchoTokens.Space.s8,
+                    closeRequests = closeReport,
                     onReporting = { open ->
                         reportingOn = if (open) rated else null
                         onReporting(open)

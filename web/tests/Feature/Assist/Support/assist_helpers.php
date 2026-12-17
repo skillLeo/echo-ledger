@@ -35,6 +35,10 @@ const ASSIST_SECRET = 'relay-secret-for-the-tests-0123456789-abcdef';
  */
 function assistRelaySetUp(bool $healthy = true): void
 {
+    // The budget arithmetic here is checked against the v2.0 round allowances (Pro $15 live and $5 Practice, Business
+    // $60 and $10), not the launch values of 16 Dec (OwnerLimitsTest checks those): a plan's own values win over config.
+    Plan::query()->where('key', 'pro')->update(['assist_minutes' => 300, 'assist_usd' => 15, 'practice_minutes' => 300, 'practice_usd' => 5]);
+    Plan::query()->where('key', 'business')->update(['assist_minutes' => 600, 'assist_usd' => 60, 'practice_minutes' => 600, 'practice_usd' => 10]);
     app(SettingsRepository::class)->set('relay.url', 'relay.example.com');
     app(RelaySecret::class)->rotate(ASSIST_SECRET);
     app(CredentialVault::class)->put('soniox', 'api_key', 'snx-test-key-0123456789');

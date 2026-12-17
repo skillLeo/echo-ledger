@@ -32,6 +32,8 @@ final class SecurityChangeMail extends AccountMail
 
     public const GOOGLE_LINKED = 'google_linked';
 
+    public const APP_CONNECTED = 'app_connected';
+
     private const SUBJECTS = [
         self::TWO_FACTOR_ON => 'Two-step sign-in is on for your account',
         self::PASSKEY_ADDED => 'A passkey was added to your account',
@@ -42,6 +44,7 @@ final class SecurityChangeMail extends AccountMail
         self::PASSKEY_REMOVED => 'A passkey was removed from your account',
         self::PASSWORD_RESET => 'The password of your account was reset',
         self::GOOGLE_LINKED => 'A Google account was linked to your account',
+        self::APP_CONNECTED => 'An app was connected to your account',
     ];
 
     private const HEADINGS = [
@@ -54,6 +57,7 @@ final class SecurityChangeMail extends AccountMail
         self::PASSKEY_REMOVED => 'A passkey was removed',
         self::PASSWORD_RESET => 'Your password was reset',
         self::GOOGLE_LINKED => 'Google was linked',
+        self::APP_CONNECTED => 'An app can read your recordings',
     ];
 
     public function __construct(

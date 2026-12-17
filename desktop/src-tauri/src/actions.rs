@@ -953,7 +953,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_with_deleted_recording(app);
+    crate::assist::live::end_without_last_turns(app);
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -2433,6 +2433,11 @@ fn start_ticker(app: &AppHandle) {
             }
             take_device_notices(&app);
             check_system_side(&app);
+            // No audio at all for 5 s (a device that opens and delivers nothing): said on the pill until sound comes in.
+            let quiet = state.capture.no_sound_for(Instant::now()).and_then(|(ms, streams)| {
+                crate::audio::devices::no_sound_line(ms, streams.mic).map(|line| (line, streams.mic && streams.system))
+            });
+            state.device_status.lock().unwrap_or_else(|p| p.into_inner()).set_no_sound(quiet);
             // The Record page hears of a device note when it comes and when it goes (news lasts a few seconds).
             let note = state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(Instant::now());
             if note != shown_note {

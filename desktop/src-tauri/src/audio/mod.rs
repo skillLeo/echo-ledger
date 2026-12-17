@@ -96,6 +96,20 @@ pub struct RecorderLink {
     /// being recorded at all ([`health::system_side_problem`]).
     pub system_frames: Arc<AtomicU64>,
     pub system_signal: Arc<Mutex<Option<Instant>>>,
+    /// When the recorder last got any audio, silence included: none at all means the device delivers nothing.
+    pub last_audio: Arc<Mutex<Option<Instant>>>,
+}
+
+/// How long a running stretch (from `running_since`, the start or the last resume) has had no audio at all.
+pub fn silent_ms(last_audio: Option<Instant>, running_since: Instant, now: Instant) -> u64 {
+    let since = last_audio.map_or(running_since, |at| at.max(running_since));
+    now.saturating_duration_since(since).as_millis() as u64
+}
+
+/// Whether "no audio at all" means the capture is broken. A microphone, and on macOS the process tap, deliver
+/// packets in silence; Windows loopback delivers none while nothing plays, so a system-only note there is not watched.
+pub fn no_sound_watched(streams: Streams) -> bool {
+    streams.mic || cfg!(target_os = "macos")
 }
 
 /// Sent through the keep-alive sender once a paused backend has stopped: every packet captured before the pause
@@ -140,6 +154,9 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             if health::has_signal(&chunk.samples) {
                 *link.system_signal.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
             }
+        }
+        if !chunk.samples.is_empty() {
+            *link.last_audio.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
         }
         let channel = chunk.channel;
         recorder.push(chunk)?;
@@ -264,6 +281,15 @@ impl CaptureController {
         Some(Instant::now().saturating_duration_since(since).as_millis() as u64)
     }
 
+    /// How long a running recording has had no audio at all, and the streams it records; none when idle,
+    /// paused or not watched ([`no_sound_watched`]).
+    pub fn no_sound_for(&self, now: Instant) -> Option<(u64, Streams)> {
+        let guard = self.lock();
+        let active = guard.as_ref().filter(|a| a.backend.is_some() && no_sound_watched(a.streams))?;
+        let last = *active.link.last_audio.lock().unwrap_or_else(|p| p.into_inner());
+        Some((silent_ms(last, active.running_since, now), active.streams))
+    }
+
     /// What the other side of a running call recording has done since it was last (re)started; none when no call
     /// records or it is paused. The facts [`health::system_side_problem`] decides from.
     pub fn system_side(&self) -> Option<health::SystemSide> {
@@ -328,6 +354,18 @@ impl CaptureController {
     }
 
     pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>) -> AppResult<RecordingInfo> {
+        self.start_on(root, mode, source_app, client_id, platform::start)
+    }
+
+    /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own.
+    fn start_on(
+        &self,
+        root: &Path,
+        mode: RecordingMode,
+        source_app: &str,
+        client_id: Option<String>,
+        open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
+    ) -> AppResult<RecordingInfo> {
         let mut guard = self.lock();
         if let Some(active) = guard.as_ref() {
             return Ok(active.info.clone());
@@ -336,7 +374,7 @@ impl CaptureController {
         let dir = root.join(&client_ref);
         let (tx, rx) = channel::<AudioChunk>();
         let streams = streams_for(mode);
-        let backend = platform::start(streams, tx.clone()).map_err(|e| AppError::Audio(e.to_string()))?;
+        let backend = open(streams, tx.clone()).map_err(|e| AppError::Audio(e.to_string()))?;
         let info = RecordingInfo {
             client_ref,
             mode,
@@ -541,5 +579,132 @@ impl MicStream {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod no_sound_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_microphone_is_always_watched_system_only_where_silence_still_delivers() {
+        assert!(no_sound_watched(Streams { mic: true, system: false }));
+        assert!(no_sound_watched(Streams { mic: true, system: true }));
+        assert_eq!(no_sound_watched(Streams { mic: false, system: true }), cfg!(target_os = "macos"));
+    }
+
+    /// What the pill's "No sound is coming in" reads: when the recorder last got audio (silence counts: the device
+    /// delivers), never set by a pause marker alone.
+    #[test]
+    fn the_recorder_notes_when_audio_last_arrived() {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create_mono(dir.path(), Channel::Mic).unwrap();
+        let (tx, rx) = channel::<AudioChunk>();
+        let link = RecorderLink::default();
+        let seen = link.clone();
+        let thread = std::thread::spawn(move || recorder_loop(recorder, rx, &link));
+        tx.send(pause_marker()).unwrap();
+        tx.send(AudioChunk { channel: Channel::Mic, samples: vec![0.0; 160], ts_ns: Some(1), discontinuity: false }).unwrap();
+        drop(tx);
+        thread.join().unwrap().unwrap();
+        assert!(seen.last_audio.lock().unwrap().is_none(), "paused: what came after the marker was never recorded");
+
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create_mono(dir.path(), Channel::Mic).unwrap();
+        let (tx, rx) = channel::<AudioChunk>();
+        let link = RecorderLink::default();
+        let seen = link.clone();
+        let thread = std::thread::spawn(move || recorder_loop(recorder, rx, &link));
+        tx.send(AudioChunk { channel: Channel::Mic, samples: vec![0.0; 160], ts_ns: Some(1), discontinuity: false }).unwrap();
+        drop(tx);
+        thread.join().unwrap().unwrap();
+        assert!(seen.last_audio.lock().unwrap().is_some(), "silence is sound coming in");
+    }
+
+    #[test]
+    fn no_sound_counts_from_the_start_the_last_resume_or_the_last_audio() {
+        let start = Instant::now();
+        let now = start + Duration::from_secs(7);
+        assert_eq!(silent_ms(None, start, now), 7_000, "nothing since the start");
+        assert_eq!(silent_ms(Some(start + Duration::from_secs(6)), start, now), 1_000);
+        assert_eq!(silent_ms(Some(start), start + Duration::from_secs(5), now), 2_000, "a resume starts it again");
+    }
+
+    /// A backend that captures nothing by itself: the test sends its packets.
+    struct Silent {
+        _tx: Sender<AudioChunk>,
+    }
+
+    impl CaptureBackend for Silent {
+        fn kind(&self) -> BackendKind {
+            BackendKind::CoreAudioTap
+        }
+        fn stop(&mut self) {}
+    }
+
+    fn start(controller: &CaptureController, root: &Path, mode: RecordingMode) -> Sender<AudioChunk> {
+        let sender = Arc::new(Mutex::new(None));
+        let keep = sender.clone();
+        controller
+            .start_on(root, mode, "test", None, move |_, tx| {
+                *keep.lock().unwrap() = Some(tx.clone());
+                Ok(Box::new(Silent { _tx: tx }) as Box<dyn CaptureBackend>)
+            })
+            .unwrap();
+        sender.lock().unwrap().take().unwrap()
+    }
+
+    #[test]
+    fn a_running_recording_with_no_audio_is_counted_and_a_packet_resets_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let controller = CaptureController::default();
+        let tx = start(&controller, dir.path(), RecordingMode::MicNote);
+        let later = Instant::now() + Duration::from_secs(6);
+        let (ms, streams) = controller.no_sound_for(later).expect("watched");
+        assert!(ms >= 6_000 && streams == Streams { mic: true, system: false }, "{ms}");
+        // An empty packet is no sound; a packet of silence is (the device delivers).
+        tx.send(AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: Some(1), discontinuity: false }).unwrap();
+        tx.send(AudioChunk { channel: Channel::Mic, samples: vec![0.0; 160], ts_ns: Some(2), discontinuity: false }).unwrap();
+        let waited = Instant::now();
+        while controller.no_sound_for(Instant::now()).is_some_and(|(ms, _)| ms >= 1_000) || waited.elapsed() < Duration::from_millis(50) {
+            assert!(waited.elapsed() < Duration::from_secs(5), "the recorder took the packet");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(controller.no_sound_for(Instant::now()).unwrap().0 < 1_000);
+        // Paused: nothing is expected.
+        controller.pause().unwrap();
+        assert_eq!(controller.no_sound_for(later), None, "paused");
+        drop(tx);
+        controller.stop().unwrap();
+        // A voice note of this computer's sound: watched where silence still delivers (a Mac), never on Windows.
+        let tx = start(&controller, dir.path(), RecordingMode::VoiceNote);
+        let note = controller.no_sound_for(Instant::now() + Duration::from_secs(6));
+        assert_eq!(note.map(|(_, streams)| streams.mic), if cfg!(target_os = "macos") { Some(false) } else { None });
+        drop(tx);
+        controller.stop().unwrap();
+        assert_eq!(controller.no_sound_for(later), None, "nothing records");
+    }
+
+    #[test]
+    fn the_recording_ticker_says_no_sound_on_the_pill() {
+        let actions = include_str!("../actions.rs");
+        let ticker = &actions[actions.find("take_device_notices(&app);").expect("the ticker")..];
+        let ticker = &ticker[..ticker.find("emit_recording_state(&app);").unwrap()];
+        assert!(ticker.contains("state.capture.no_sound_for(Instant::now())") && ticker.contains(".set_no_sound(quiet);"), "{ticker}");
+    }
+
+    #[test]
+    fn an_empty_packet_leaves_no_trace_of_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create_mono(dir.path(), Channel::Mic).unwrap();
+        let (tx, rx) = channel::<AudioChunk>();
+        let link = RecorderLink::default();
+        let seen = link.clone();
+        let thread = std::thread::spawn(move || recorder_loop(recorder, rx, &link));
+        tx.send(AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: Some(1), discontinuity: false }).unwrap();
+        drop(tx);
+        let _ = thread.join().unwrap();
+        assert!(seen.last_audio.lock().unwrap().is_none());
     }
 }

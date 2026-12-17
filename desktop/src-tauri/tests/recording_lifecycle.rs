@@ -1376,9 +1376,11 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     assert!(quiet.contains("assist_end(") && !quiet.contains("send_last_turns") && !quiet.contains("stop_recording"), "{quiet}");
     // Taken at once, the card closed before anything can fail (no server), and only the end sent, in the background.
     let at = |step: &str| quiet.find(step).unwrap_or_else(|| panic!("{step}"));
-    assert!(at(".assist.take()") < at("lifecycle::hide(app, WINDOW, \"assist\")"));
-    assert!(at("lifecycle::hide(app, WINDOW, \"assist\")") < at("state.api()"));
-    assert!(at("state.api()") < at("tauri::async_runtime::spawn(") && at("tauri::async_runtime::spawn(") < at("assist_end("));
+    // Only a call's session: a practice open beside the call goes on.
+    assert!(at(".assist.take_call()") < at("lifecycle::hide(app, WINDOW, \"assist\")"));
+    // The server is told in the background (once more if it could not be at first: live::end_on_server).
+    assert!(at("lifecycle::hide(app, WINDOW, \"assist\")") < at("tauri::async_runtime::spawn("));
+    assert!(at("tauri::async_runtime::spawn(") < at("assist_end(") && at("assist_end(") < at("end_on_server("));
     let drop = body("fn drop_for_rule(");
     assert_eq!(drop.matches("refusal::say(").count(), 1);
     assert!(drop.contains("call_rules::drop_recording(") && drop.contains("STOPPED_TEXT"));

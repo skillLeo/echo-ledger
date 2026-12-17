@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -50,7 +51,9 @@ function connectorAuthorizeUrl(string $clientId, string $challenge, array $overr
 /** The person opens the consent page and presses Allow: the one-time code the app gets back. */
 function connectorAllow(object $test, User $person, string $clientId, string $challenge): string
 {
-    $page = $test->actingAs($person, 'web')->get(connectorAuthorizeUrl($clientId, $challenge))->assertOk();
+    // Since the QA-H03 follow-up "Confirm it's you" comes first (ConnectorProofTest): given here.
+    $test->actingAs($person, 'web')->withSession([WebProof::SESSION => ['user' => $person->id, 'at' => now()->getTimestamp()]]);
+    $page = $test->get(connectorAuthorizeUrl($clientId, $challenge))->assertOk();
     preg_match('/name="auth_token" value="([^"]+)"/', (string) $page->getContent(), $token);
     expect($token)->not->toBe([]);
     $location = (string) $test->post('/oauth/authorize', ['auth_token' => $token[1]])->assertRedirect()->headers->get('Location');

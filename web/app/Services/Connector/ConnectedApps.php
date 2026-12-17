@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Connector;
 
+use App\Filament\Auth\EditProfile;
+use App\Mail\SecurityChangeMail;
 use App\Models\ConnectedApp;
 use App\Models\User;
 use App\Services\AuditLog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Passport\Client as OAuthClient;
 use Laravel\Passport\Events\AccessTokenCreated;
 use Laravel\Passport\Passport;
@@ -46,6 +49,11 @@ final class ConnectedApps
         }
         $name = self::name($event->clientId);
         $this->audit->record('connector_connected', (int) $event->userId, null, "{$name} connected to read your recordings", ['client' => $name, 'client_id' => $event->clientId]);
+        // Since the QA-H03 follow-up the account holder hears of it, as of any new way into the account.
+        $user = User::query()->find((int) $event->userId);
+        if ($user instanceof User) {
+            Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::APP_CONNECTED, $name, EditProfile::settingsUrl('devices')));
+        }
     }
 
     /** @return Collection<int, ConnectedApp> newest first */

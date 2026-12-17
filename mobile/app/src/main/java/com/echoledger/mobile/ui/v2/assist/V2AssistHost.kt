@@ -25,7 +25,9 @@ fun V2AssistHost(
     modifier: Modifier = Modifier,
     startExpanded: Boolean = false,
     /** A report on a suggestion opened or closed: its note needs the keyboard. */
-    onReporting: (Boolean) -> Unit = {}
+    onReporting: (Boolean) -> Unit = {},
+    /** Each new count closes an open report (Back, or the window losing focus). */
+    closeReport: Int = 0
 ) {
     var state by remember(adapter) { mutableStateOf(CardState(meetingType = adapter.meetingType)) }
     var expanded by remember(adapter) { mutableStateOf(startExpanded) }
@@ -49,6 +51,7 @@ fun V2AssistHost(
         onHint = adapter::setHintLevel,
         onThinking = adapter::setThinking,
         onFeedback = { adapter.answerFeedback(it) },
-        onReporting = onReporting
+        onReporting = onReporting,
+        closeReport = closeReport
     )
 }

@@ -1333,6 +1333,18 @@ describe("one layout for every recording (the new look)", () => {
     expect(summary).toHaveTextContent("WhatsApp");
   });
 
+  it("no sound coming in at all is said on the pill in a few words, the whole sentence on hover and for screen readers", async () => {
+    // A Mac that recorded 0 bytes for 40 s; the line must fit the closed pill (its name's room).
+    const note = { text: "No sound is coming in. Check the microphone.", short: "No sound coming in", warning: true };
+    await renderPill(makeRecordingState({ mode: "mic_note", deviceNote: note }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /No sound is coming in\. Check the microphone\./ });
+    expect(summary).toHaveTextContent("No sound coming in");
+    expect(summary.querySelector(".el-pill__name--problem")).toHaveAttribute("title", "No sound is coming in. Check the microphone.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
   it("not hearing the other side is one calm line on the pill until it is heard again", async () => {
     await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
     await emitEvent("pill:visibility", true);

@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Models\Plan;
+use App\Models\User;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
@@ -27,7 +28,25 @@ final class AssistPlans
     /** Spending this soon after a claim may predate it (clocks and posts lag): it does not count against the claim. */
     public const CLAIM_SKEW_SECONDS = 5;
 
+    /**
+     * The assist time a super admin has left, whatever the month used: ten years. Finite, so the relay token and the
+     * relay's clock carry it as any other budget.
+     */
+    public const NO_LIMIT_SECONDS = 10 * 365 * 24 * 3600;
+
+    /** @var array<int, bool> whether each person asked about is the server's super admin (one query per person). */
+    private array $noLimit = [];
+
     public function __construct(private readonly PlanLimits $limits, private readonly SettingsRepository $settings) {}
+
+    /**
+     * Whether [$userId] has no Live Assist or Practice limit: the server's super admin. Their usage and its cost are
+     * still recorded; staff who are not super admin, and every customer, keep their plan's limits.
+     */
+    public function hasNoLimit(int $userId): bool
+    {
+        return $this->noLimit[$userId] ??= (bool) User::query()->whereKey($userId)->value('is_super_admin');
+    }
 
     /**
      * The workspace's plan for Live Assist.
@@ -89,7 +108,7 @@ final class AssistPlans
 
     /**
      * What is left this month of the live allowance, or of Practice's: assist seconds and model budget in US cents
-     * (never below 0). Each counts only its own kind of session, and the usage of those sessions (pending reservations
+     * (never below 0); a super admin's never runs out (hasNoLimit()). Each counts only its own kind of session, and the usage of those sessions (pending reservations
      * too, unless [$withPending] is false), less what the relay tokens of the sessions still on granted and they have not
      * spent yet (held()).
      *
@@ -97,6 +116,9 @@ final class AssistPlans
      */
     public function left(int $workspaceId, int $userId, bool $practice, ?string $exceptClaimOf = null, bool $withPending = true): array
     {
+        if ($this->hasNoLimit($userId)) {
+            return ['seconds_left' => self::NO_LIMIT_SECONDS, 'cents_left' => max(1, (int) config('assist.super_admin_cents', 100_000_000))];
+        }
         $allowance = $this->allowance($workspaceId, $practice);
         $seconds = 0;
         $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->each(function (AssistSession $session) use (&$seconds): void {

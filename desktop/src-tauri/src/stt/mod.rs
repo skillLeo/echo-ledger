@@ -548,6 +548,10 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     if record_turns && let SttEvent::Partial { text } | SttEvent::Final { text, .. } = &event {
         state.screens.heard(text);
     }
+    // A recording's last turns once another records (a call that took over from a voice note) are kept with it, never
+    // shown under the other's captions; nor do they reach the in-progress filter, which is about what is shown.
+    let running = state.capture.info().map(|i| i.client_ref);
+    let shows = caption.is_some() && shows_turn(recording, running.as_deref(), state.recording_switch.load(Ordering::SeqCst));
     let mut heard = Heard::Kept;
     let mut partial = None;
     match (&event, &caption) {
@@ -556,7 +560,9 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
             if record_turns {
                 let line = state.assist.heard_partial(channel, text);
                 crate::assist::live::emit_line(app, line);
-                partial = Some(state.captions.lock().unwrap().gate.partial(channel, text));
+                if shows {
+                    partial = Some(state.captions.lock().unwrap().gate.partial(channel, text));
+                }
             }
         }
         (SttEvent::Final { text, .. }, Some(CaptionEvent::Final { start_ms: start, end_ms: end, .. })) => {
@@ -571,13 +577,15 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
                 };
                 let mut captions = state.captions.lock().unwrap();
                 heard = captions.push_heard(recording.unwrap_or_default(), turn, levels);
-                partial = Some(match &heard {
-                    Heard::Echo { .. } => captions.gate.echo(channel, &text),
-                    _ => {
-                        captions.gate.kept(channel);
-                        echo::PartialShow::Nothing
-                    }
-                });
+                if shows {
+                    partial = Some(match &heard {
+                        Heard::Echo { .. } => captions.gate.echo(channel, &text),
+                        _ => {
+                            captions.gate.kept(channel);
+                            echo::PartialShow::Nothing
+                        }
+                    });
+                }
                 drop(captions);
                 // Live Assist: every finished turn, the microphone's as context; never an echo, and one sent before it
                 // was found to be one no longer goes with the session's turns.
@@ -594,11 +602,8 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
         }
         _ => {}
     }
-    // A recording's last turns once another records (a call that took over from a voice note) are kept with it, never
-    // shown under the other's captions.
-    let running = state.capture.info().map(|i| i.client_ref);
     if let Some(caption) = caption
-        && shows_turn(recording, running.as_deref(), state.recording_switch.load(Ordering::SeqCst))
+        && shows
     {
         for event in shown_events(caption, &heard, partial.as_ref()) {
             hub.send(targets, event);
@@ -652,6 +657,21 @@ mod tests {
         assert!(!shows_turn(Some("note"), None, true));
         let on_caption = &include_str!("mod.rs")[include_str!("mod.rs").find("fn on_caption(").unwrap()..];
         assert!(on_caption.contains("state.recording_switch.load(Ordering::SeqCst)"), "the gap is read in on_caption");
+    }
+
+    #[test]
+    fn the_in_progress_filter_hears_only_the_words_shown() {
+        // Another recording's late words never show here: the gate is left as it was, or it would hold back, or clear,
+        // the words of the recording now.
+        let src = include_str!("mod.rs");
+        let on_caption = &src[src.find("fn on_caption(").unwrap()..src.find("pub fn shown_events(").unwrap()];
+        let shows = on_caption.find("let shows = ").expect("whether the turn shows is known first");
+        for call in ["gate.partial(", "gate.echo(", "gate.kept("] {
+            let at = on_caption.find(call).unwrap_or_else(|| panic!("{call}"));
+            assert!(shows < at, "{call} after the turn is known to show");
+            let guard = on_caption[..at].rfind("if shows {").unwrap_or_else(|| panic!("{call} only when it shows"));
+            assert!(guard > shows && !on_caption[guard..at].contains("\n    }\n"), "{call} inside that guard");
+        }
     }
 
     #[tokio::test]

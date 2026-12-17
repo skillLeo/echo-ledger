@@ -95,3 +95,12 @@ it('reads in Urdu, right to left', function () {
         ->not->toContain('Your interview and meeting coach')
         ->not->toContain('Some interviews don&#039;t allow AI help');
 });
+
+it('is one of the public pages: in sitemap.xml, with a canonical address and a link preview', function () {
+    expect((string) $this->get('/sitemap.xml')->getContent())->toContain('<loc>'.route('site.interview-coach').'</loc>');
+
+    config(['echoledger.site_indexable' => true]);
+    $html = (string) $this->get('/interview-coach')->getContent();
+    expect($html)->toContain('<link rel="canonical" href="'.route('site.interview-coach').'"')->toContain('property="og:title"')
+        ->toContain('index, follow');
+});

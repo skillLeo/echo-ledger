@@ -352,7 +352,7 @@ Security practices and deletion (draft — Hassam confirms):
 - **Users can ask for their data to be deleted: Yes.** In the app (You → Account → Delete my account) and on the web at
   `https://<server>/account/delete` (later `https://<final-domain>/account/delete`). The account is
   erased 7 days later, with time to change one's mind (`AccountDeletion::GRACE_DAYS = 7`). Single recordings and
-  projects can be deleted without deleting the account (48-hour undo bin).
+  projects can be deleted without deleting the account (they stay in Trash for 7 days by default, with Restore; `trash.keep_hours` on the server changes it).
 - Google's rules for the deletion link: an in-app path and "a web link resource where users can request app account
   deletion"; the page must work, make the request path easy to find, "reference the app or developer name (that is, as
   it appears on your store listing in Google Play)", and explain what is kept; the link goes in the Data safety form

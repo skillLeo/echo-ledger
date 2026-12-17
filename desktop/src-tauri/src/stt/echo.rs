@@ -5,8 +5,11 @@
 //!
 //! Two lines are one sentence heard twice only when all of these hold, else both are kept:
 //! - they are on different channels and heard at the same moment ([`same_moment`]: with engine times their spans
-//!   overlap, as the server's own check has it, and they start within [`ECHO_START_MS`]; without, they arrived within
-//!   [`ECHO_ARRIVAL_MS`]);
+//!   overlap, as the server's own check has it; without, they arrived within [`ECHO_ARRIVAL_MS`]), and with engine
+//!   times the line dropped starts within [`ECHO_START_MS`] of the line kept. When each channel's level over both
+//!   lines is known, it may instead be the end of the line kept ([`at_the_end`]): the microphone can catch only the end
+//!   of a long sentence, which started well before it. A phrase from the middle of a line is never dropped: your own
+//!   read-back of it looks the same;
 //! - each channel's level over each line points to the same side ([`kept_side`]): when each line was louder on its own
 //!   side, two people spoke;
 //! - the line kept covers the line dropped ([`coverage`]): an unbroken run of its words, with at most a fifth of the
@@ -15,7 +18,7 @@
 use crate::audio::types::Channel;
 use crate::stt::captions::FinalTurn;
 
-/// Lines with engine times must start at most this far apart.
+/// With engine times, the line dropped must start at most this far from when its words were said in the line kept.
 pub const ECHO_START_MS: u64 = 1_500;
 /// Lines without engine times must have arrived this close: each channel's engine ends a turn on its own pause, so
 /// one sentence's two commits can be further apart than its two starts.
@@ -77,23 +80,41 @@ fn edit_distance(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
-/// The best score of an unbroken run of words shared by `a` and `b` (local alignment): every word heard on both adds,
-/// a word heard differently or missed on one side takes away, and a run that falls to nothing starts again. Scattered
-/// words never add up: each gap between them costs as much as a word gives.
-fn best_run(a: &[&str], b: &[&str]) -> i32 {
-    let mut best = 0;
+/// The best score of an unbroken run of words shared by `a` and `b` (local alignment), and where in `b` each run with
+/// that score starts and ends (first and last word): every word heard on both adds, a word heard differently or missed
+/// on one side takes away, and a run that falls to nothing starts again. Scattered words never add up: each gap between
+/// them costs as much as a word gives.
+fn best_run(a: &[&str], b: &[&str]) -> (i32, Vec<(usize, usize)>) {
+    let mut best = (0, Vec::new());
     let mut row = vec![0_i32; b.len() + 1];
+    // Where in `b` the run ending at each cell started.
+    let mut from = vec![0_usize; b.len() + 1];
     for wa in a {
-        let mut diagonal = 0;
+        let (mut diagonal, mut diagonal_from) = (0, 0);
         for (j, wb) in b.iter().enumerate() {
-            let above = row[j + 1];
+            let (above, above_from) = (row[j + 1], from[j + 1]);
             let step = if same_word(wa, wb) { SAME } else { DIFFERENT };
-            row[j + 1] = 0.max(diagonal + step).max(above + MISSED).max(row[j] + MISSED);
-            best = best.max(row[j + 1]);
-            diagonal = above;
+            let mut cell = (0, j);
+            for candidate in [(diagonal + step, if diagonal == 0 { j } else { diagonal_from }), (above + MISSED, above_from), (row[j] + MISSED, from[j])] {
+                if candidate.0 > cell.0 {
+                    cell = candidate;
+                }
+            }
+            (row[j + 1], from[j + 1]) = cell;
+            if cell.0 > best.0 {
+                best = (cell.0, vec![(cell.1, j)]);
+            } else if cell.0 == best.0 && cell.0 > 0 && !best.1.iter().any(|&(start, _)| start == cell.1) {
+                best.1.push((cell.1, j));
+            }
+            (diagonal, diagonal_from) = (above, above_from);
         }
     }
     best
+}
+
+/// Words of a line as [`normalise`] gives them.
+fn words(text: &str) -> Vec<String> {
+    normalise(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 /// How much of `dropped` the line `kept` covers (0-1): the best unbroken run of shared words over what all of
@@ -101,15 +122,30 @@ fn best_run(a: &[&str], b: &[&str]) -> i32 {
 /// run, heard differently or missed. 0 for a line too short to judge ([`MIN_ECHO_WORDS`], [`MIN_ECHO_CHARS`]) or too
 /// long ([`MAX_WORDS`]: its words past the cap could be your own reply).
 pub fn coverage(dropped: &str, kept: &str) -> f32 {
-    let (dropped, kept) = (normalise(dropped), normalise(kept));
-    let words = |s: &str| s.split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
-    let (d, mut k) = (words(&dropped), words(&kept));
-    if d.len() < MIN_ECHO_WORDS || d.len() > MAX_WORDS || dropped.chars().count() < MIN_ECHO_CHARS {
-        return 0.0;
+    matched(dropped, kept).0
+}
+
+/// [`coverage`], the words of `kept` (counted from 0: first, last) where each best run it shares with `dropped` lies,
+/// and how many words `kept` has.
+pub fn matched(dropped: &str, kept: &str) -> (f32, Vec<(usize, usize)>, usize) {
+    let (d, mut k) = (words(dropped), words(kept));
+    let total = k.len();
+    if d.len() < MIN_ECHO_WORDS || d.len() > MAX_WORDS || d.join(" ").chars().count() < MIN_ECHO_CHARS {
+        return (0.0, Vec::new(), total);
     }
     k.truncate(MAX_WORDS);
     let (d, k): (Vec<&str>, Vec<&str>) = (d.iter().map(String::as_str).collect(), k.iter().map(String::as_str).collect());
-    best_run(&d, &k) as f32 / (SAME as f32 * d.len() as f32)
+    let (score, runs) = best_run(&d, &k);
+    (score as f32 / (SAME as f32 * d.len() as f32), runs, total)
+}
+
+/// When (ms, the recording's time) the word `at` of `total` was said in `turn`, its words spread evenly over its span:
+/// the engine gives a line's times, not its words'.
+pub fn said_at(turn: &FinalTurn, at: usize, total: usize) -> u64 {
+    if total == 0 {
+        return turn.start_ms;
+    }
+    turn.start_ms + (turn.end_ms.saturating_sub(turn.start_ms) as u128 * at as u128 / total as u128) as u64
 }
 
 /// Whether a line has engine times (a length); ElevenLabs' commits carry none and are placed where they arrived.
@@ -118,12 +154,11 @@ pub fn timed(turn: &FinalTurn) -> bool {
 }
 
 /// Whether two lines were heard at the same moment: with engine times on both, their spans overlap (with the server's
-/// [`SPAN_SLACK_MS`]) and they start at most [`ECHO_START_MS`] apart; otherwise they arrived at most
-/// [`ECHO_ARRIVAL_MS`] apart.
+/// [`SPAN_SLACK_MS`]); otherwise they arrived at most [`ECHO_ARRIVAL_MS`] apart. Where their words meet is
+/// [`echo_of`]'s to judge.
 pub fn same_moment(a: &FinalTurn, b: &FinalTurn) -> bool {
     if timed(a) && timed(b) {
-        let overlap = a.start_ms <= b.end_ms + SPAN_SLACK_MS && b.start_ms <= a.end_ms + SPAN_SLACK_MS;
-        return overlap && a.start_ms.abs_diff(b.start_ms) <= ECHO_START_MS;
+        return a.start_ms <= b.end_ms + SPAN_SLACK_MS && b.start_ms <= a.end_ms + SPAN_SLACK_MS;
     }
     a.wall_ms.abs_diff(b.wall_ms) <= ECHO_ARRIVAL_MS
 }
@@ -154,15 +189,40 @@ pub fn heard_span(turn: &FinalTurn) -> (u64, u64) {
 }
 
 /// Which of two lines on different channels goes as the echo of the other (pure): none unless they were heard at the
-/// same moment, the levels over each (`levels`) point to one side, and the line kept covers the line dropped.
+/// same moment, the levels over each (`levels`) point to one side, the line kept covers the line dropped, and (with
+/// engine times) the line dropped starts before the line kept ends and within [`ECHO_START_MS`] of its start. Only when every level over both
+/// lines is known may it instead be the end of the line kept ([`at_the_end`]): without levels, or from the middle of
+/// a line, your own read-back of a phrase looks the same, and is kept.
 pub fn echo_of<'a>(a: &'a FinalTurn, b: &'a FinalTurn, levels: impl Fn(&FinalTurn) -> [Option<f32>; 2]) -> Option<(&'a FinalTurn, f32)> {
     if a.channel == b.channel || !same_moment(a, b) {
         return None;
     }
-    let side = kept_side(levels(a), levels(b))?;
+    let (over_a, over_b) = (levels(a), levels(b));
+    let side = kept_side(over_a, over_b)?;
     let (kept, dropped) = if a.channel == side { (a, b) } else { (b, a) };
-    let cover = coverage(&dropped.text, &kept.text);
-    (cover >= MIN_COVER).then_some((dropped, cover))
+    let (cover, runs, total) = matched(&dropped.text, &kept.text);
+    let known = over_a.iter().chain(over_b.iter()).all(Option::is_some);
+    let together = if !(timed(a) && timed(b)) {
+        true
+    } else if dropped.start_ms >= kept.end_ms {
+        // An echo starts before the line it echoes ends; a confirmation ("five thousand dollars") starts after.
+        false
+    } else if known {
+        runs.iter().any(|&(at, last)| at == 0 && dropped.start_ms.abs_diff(kept.start_ms) <= ECHO_START_MS || at_the_end(dropped, kept, at, last, total))
+    } else {
+        dropped.start_ms.abs_diff(kept.start_ms) <= ECHO_START_MS
+    };
+    (cover >= MIN_COVER && together).then_some((dropped, cover))
+}
+
+/// Whether `dropped` is the end of `kept`, heard with it: the run they share (words `at` to `last` of `kept`'s `total`)
+/// takes `kept`'s last word (or the one before), `dropped` starts within [`ECHO_START_MS`] of when the run was said
+/// ([`said_at`]) and ends within that of `kept`'s end. A phrase from the middle of a line is never dropped this way:
+/// your own read-back of it, said just after, looks the same in time and can be as quiet as the speakers.
+pub fn at_the_end(dropped: &FinalTurn, kept: &FinalTurn, at: usize, last: usize, total: usize) -> bool {
+    last + 2 >= total
+        && dropped.start_ms.abs_diff(said_at(kept, at, total)) <= ECHO_START_MS
+        && dropped.end_ms.abs_diff(kept.end_ms) <= ECHO_START_MS
 }
 
 /// The in-progress lines shown now, per channel (index [`Channel::index`]): the microphone's is held back while it is
@@ -238,6 +298,7 @@ mod tests {
 
     const LOUD_SYSTEM: [Option<f32>; 2] = [Some(0.02), Some(0.09)];
     const LOUD_MIC: [Option<f32>; 2] = [Some(0.15), Some(0.01)];
+    const NO_LEVELS: [Option<f32>; 2] = [None, None];
 
     #[test]
     fn one_sentence_written_two_ways_is_covered() {
@@ -289,12 +350,12 @@ mod tests {
     }
 
     #[test]
-    fn heard_at_the_same_moment_means_overlapping_spans_that_start_together() {
+    fn heard_at_the_same_moment_means_overlapping_spans() {
         let said = turn(Channel::System, "x", 10_000, 12_500, 50_000);
         assert!(same_moment(&said, &turn(Channel::Mic, "x", 10_080, 12_600, 50_300)));
-        assert!(same_moment(&said, &turn(Channel::Mic, "x", 11_500, 12_600, 50_300)), "1.5 s later: the echo's start was missed");
-        assert!(!same_moment(&said, &turn(Channel::Mic, "x", 11_600, 13_000, 50_300)), "more than 1.5 s later");
-        assert!(!same_moment(&said, &turn(Channel::Mic, "x", 13_000, 15_500, 50_200)), "said back after it: arrival does not count");
+        assert!(same_moment(&said, &turn(Channel::Mic, "x", 11_600, 13_000, 50_300)), "where the words meet is echo_of's");
+        assert!(same_moment(&said, &turn(Channel::Mic, "x", 13_000, 15_500, 50_200)), "within the slack");
+        assert!(!same_moment(&said, &turn(Channel::Mic, "x", 13_100, 15_500, 50_200)), "said back after it: arrival does not count");
         // Without engine times on either, when they arrived.
         let untimed = turn(Channel::System, "x", 30_000, 30_000, 50_000);
         assert!(same_moment(&untimed, &turn(Channel::Mic, "x", 30_500, 30_500, 52_500)), "arrived 2.5 s apart");
@@ -329,6 +390,100 @@ mod tests {
         assert_eq!(echo_of(&echo, &said, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }), None);
         // Same channel: someone saying it again.
         assert_eq!(echo_of(&turn(Channel::System, &said.text, 10_000, 12_500, 50_100), &said, |_| LOUD_SYSTEM), None);
+    }
+
+    #[test]
+    fn the_echo_starts_where_its_words_were_said_in_the_line_kept() {
+        let said = "Can you send me the report before Friday?";
+        let kept = turn(Channel::System, said, 10_000, 12_500, 50_000);
+        for levels in [LOUD_SYSTEM, NO_LEVELS] {
+            assert!(echo_of(&turn(Channel::Mic, said, 11_500, 12_600, 50_300), &kept, |_| levels).is_some(), "1.5 s later: its start was missed");
+            assert!(echo_of(&turn(Channel::Mic, said, 11_600, 13_000, 50_300), &kept, |_| levels).is_none(), "more than 1.5 s later");
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_long_line_heard_by_the_microphone_is_its_echo() {
+        // 29 words over 12 s; the microphone caught its last 9 only, which started 8.3 s into it.
+        let long = "so what I wanted to go over today is the plan for the next quarter and then we can talk about the budget for the new office in March";
+        let kept = turn(Channel::System, long, 10_000, 22_000, 60_000);
+        let tail = turn(Channel::Mic, "about the budget for the new office in March", 18_300, 22_100, 60_200);
+        assert_eq!(echo_of(&tail, &kept, |_| LOUD_SYSTEM).map(|(t, _)| t), Some(&tail));
+        assert_eq!(echo_of(&kept, &tail, |_| LOUD_SYSTEM).map(|(t, _)| t), Some(&tail), "either order");
+        // Your sentence played back, its end heard on system audio: the same.
+        let mine = turn(Channel::Mic, long, 10_000, 22_000, 60_000);
+        let back = turn(Channel::System, "about the budget for the new office in March", 18_400, 22_200, 60_300);
+        assert_eq!(echo_of(&back, &mine, |_| LOUD_MIC).map(|(t, _)| t), Some(&back));
+        // The same words said again after the line ended are kept, and so are its first words said 4 s on.
+        assert!(echo_of(&turn(Channel::Mic, "about the budget for the new office in March", 22_400, 25_000, 63_000), &kept, |_| LOUD_SYSTEM).is_none());
+        assert!(echo_of(&turn(Channel::Mic, "so what I wanted to go over today", 14_000, 16_000, 60_100), &kept, |_| LOUD_SYSTEM).is_none());
+        // Without every level known, only the old rule: the tail is kept rather than risk your own words.
+        assert!(echo_of(&tail, &kept, |_| NO_LEVELS).is_none());
+        assert!(echo_of(&tail, &kept, |t| if t.channel == Channel::Mic { [Some(0.02), None] } else { LOUD_SYSTEM }).is_none());
+    }
+
+    #[test]
+    fn your_read_back_of_a_phrase_in_their_line_is_kept_even_when_the_speakers_are_as_loud() {
+        // "forty two Baker Street" is words 6-9 of 15 over 8 s (about 13.2 s in); you say it back 1.2 s after.
+        let long = turn(Channel::System, "okay so the delivery address is forty two Baker Street and please ring the bell", 10_000, 18_000, 60_000);
+        let back = turn(Channel::Mic, "forty two Baker Street", 14_400, 16_200, 60_100);
+        assert!(echo_of(&back, &long, |_| NO_LEVELS).is_none(), "no levels");
+        assert!(echo_of(&back, &long, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }).is_none(), "louder in the microphone");
+        // You talk over them on a laptop microphone: both lines count as system audio's, and it is still kept.
+        assert!(echo_of(&back, &long, |_| LOUD_SYSTEM).is_none(), "a phrase from the middle");
+        assert!(echo_of(&back, &long, |_| [Some(0.09), Some(0.08)]).is_none());
+        // Urdu, the same.
+        let long = turn(Channel::System, "ٹھیک ہے تو ڈلیوری کا پتہ بیالیس بیکر اسٹریٹ ہے اور براہ کرم گھنٹی بجائیں", 10_000, 18_000, 60_000);
+        let back = turn(Channel::Mic, "بیالیس بیکر اسٹریٹ", 14_400, 16_200, 60_100);
+        assert!(coverage(&back.text, &long.text) >= MIN_COVER);
+        assert!(echo_of(&back, &long, |_| NO_LEVELS).is_none(), "no levels");
+        assert!(echo_of(&back, &long, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }).is_none(), "louder in the microphone");
+        assert!(echo_of(&back, &long, |_| LOUD_SYSTEM).is_none(), "a phrase from the middle");
+    }
+
+    #[test]
+    fn your_confirmation_after_their_line_is_kept() {
+        // "The total is five thousand dollars", and you say its end back as it finishes.
+        let said = turn(Channel::System, "the total is five thousand dollars", 10_000, 12_400, 60_000);
+        let back = turn(Channel::Mic, "five thousand dollars", 12_600, 13_600, 60_100);
+        // A short line said back whole, 1.2 s after its start but after its end.
+        let short = turn(Channel::System, "five thousand dollars", 10_000, 11_000, 61_000);
+        let whole = turn(Channel::Mic, "five thousand dollars", 11_200, 12_000, 61_100);
+        for levels in [LOUD_SYSTEM, NO_LEVELS] {
+            assert!(echo_of(&back, &said, |_| levels).is_none(), "{levels:?}");
+            assert!(echo_of(&whole, &short, |_| levels).is_none(), "{levels:?}");
+        }
+        // Heard while it was still said: the echo.
+        assert!(echo_of(&turn(Channel::Mic, "five thousand dollars", 10_900, 11_200, 61_100), &short, |_| LOUD_SYSTEM).is_some());
+    }
+
+    #[test]
+    fn only_the_end_of_a_line_goes_by_where_its_words_were_said() {
+        let long = turn(Channel::System, "so what I wanted to go over today is the plan for the next quarter and then we can talk about the budget for the new office in March", 10_000, 22_000, 60_000);
+        let tail = |start, end| turn(Channel::Mic, "about the budget for the new office in March", start, end, 60_200);
+        assert!(at_the_end(&tail(18_300, 22_100), &long, 20, 28, 29));
+        assert!(at_the_end(&tail(18_300, 22_100), &long, 20, 27, 29), "all but its last word");
+        assert!(!at_the_end(&tail(18_300, 22_100), &long, 20, 26, 29), "two words short of the end");
+        assert!(!at_the_end(&tail(18_300, 20_400), &long, 20, 28, 29), "ends 1.6 s before it");
+        assert!(echo_of(&tail(18_300, 20_400), &long, |_| LOUD_SYSTEM).is_none());
+    }
+
+    #[test]
+    fn on_a_tie_the_run_said_closest_counts() {
+        // The phrase twice in their line: the echo of its second time is dropped, judged by that one.
+        let long = turn(Channel::System, "send the blue report today and then send the blue report today again", 10_000, 22_000, 60_000);
+        assert_eq!(matched("send the blue report today", &long.text).1, vec![(0, 4), (7, 11)]);
+        assert!(echo_of(&turn(Channel::Mic, "send the blue report today", 17_200, 20_800, 60_100), &long, |_| LOUD_SYSTEM).is_some());
+    }
+
+    #[test]
+    fn a_line_s_words_are_placed_evenly_over_its_span() {
+        assert_eq!(matched("budget for the new office", "talk about the budget for the new office"), (1.0, vec![(3, 7)], 8));
+        assert!(matched("x", "a b c").1.is_empty(), "too short");
+        let line = turn(Channel::System, "x", 10_000, 22_000, 0);
+        assert_eq!(said_at(&line, 0, 30), 10_000);
+        assert_eq!(said_at(&line, 21, 30), 18_400);
+        assert_eq!(said_at(&line, 0, 0), 10_000);
     }
 
     #[test]
