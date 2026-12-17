@@ -296,9 +296,15 @@ pack's prices are at least 1.
 **Admin panel → Upgrade requests** lists the waiting requests first: who asked, the plan they are **On now**, the plan
 they ask for and their message (the badge counts the waiting ones; the bell tells you too; **Status** shows the
 approved and declined ones). **Customer** opens their page. Once the payment is confirmed press **Approve**: choose the
-plan (archived plans are not offered), if you like until when (then it goes back to the default plan), and an optional
-word to them. **Decline** needs a reply. Either way the person gets an email and a notification in the apps, with your
-words. One request waits at a time per person.
+plan (archived plans are not offered), until when (then it goes back to the default plan), and an optional word to
+them. **Decline** needs a reply. Either way the person gets an email and a notification in the apps, with your words.
+One request waits at a time per person.
+
+**The end date.** A plan with a price always gets one: **Until** is filled in at one month from when the plan starts
+(or the promo code's months) and cannot be left empty. Change it if they paid for longer. Only staff who may change
+customers' plans (the Admin role and the super admin) see **No end date**, for a plan you give on purpose; the plan
+then stays on until someone changes it, and the activity log records who chose it ("Paid plan given with no end
+date"). A free plan needs no end date.
 
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
