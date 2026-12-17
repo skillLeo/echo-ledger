@@ -659,6 +659,11 @@ const SCREENS = [
     await page.getByRole("button", { name: "Minimize the card" }).click();
     await page.waitForSelector(".el-assist--minimised");
   }, { width: 560, height: 360 }],
+  ["controls-assist-menu", "controls-assist&assistfixture=1", async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.waitForSelector(".el-assist__menu");
+  }, { width: 560, height: 360 }],
   // The captions' More menu: Reset position, in the lines' place.
   ["controls-captions-menu", "controls", async (page) => {
     await page.waitForSelector(".overlay-card .caption-line");

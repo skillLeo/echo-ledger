@@ -146,6 +146,8 @@ export const assist = {
   dragCard: () => api.overlayDrag(),
   /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
   resizeCard: (edge: ResizeEdge) => api.overlayResize(edge),
+  /** More › Reset position: the card back in its own place and size. */
+  resetPlace: () => api.resetOverlayPlace(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,
   listen: (cb: (m: AssistMessage) => void) => listen<AssistMessage>("assist:message", (e) => cb(e.payload)),
 };

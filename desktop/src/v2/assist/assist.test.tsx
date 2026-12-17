@@ -237,6 +237,28 @@ describe("the assist window", () => {
     expect(screen.queryByTestId("assist-card"), "the core hid it").toBeNull();
   });
 
+  it("Reset position in its menu puts the card back in its own place and size, as the captions' does", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
+    respond("overlay_reset_place", null);
+    respond("overlay_drag", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await screen.findByText("Ask for the LC copy.");
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.pointerDown(more, { button: 0 });
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu", { name: "Live Assist" });
+    expect(menu.closest("[data-hit]"), "inside what takes clicks").not.toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
+    await act(flushAsync);
+    expect(callsOf("overlay_reset_place")).toHaveLength(1);
+    expect(screen.queryByRole("menu", { name: "Live Assist" }), "the menu closes").toBeNull();
+    expect(callsOf("overlay_drag"), "a press on More is not a drag").toHaveLength(0);
+  });
+
   it("minimises to its bar and back, and resizes from its edges while whole", async () => {
     respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
     respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });

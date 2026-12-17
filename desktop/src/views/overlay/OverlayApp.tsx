@@ -113,6 +113,9 @@ export function isAtEnd(el: Pick<HTMLElement, "scrollTop" | "scrollHeight" | "cl
  * Click-through except the header, the scroll area, the edges and "Jump to live". Dragged or resized, the core keeps
  * the window where it was left (overlay/place.rs); More › Reset position gives it back its own place and size.
  */
+/** How long after a resize is let go the card stops filling the window unless the core kept the size. */
+export const RESIZE_SETTLE_MS = 300;
+
 /** How long "the language could not be set" stays in the captions window. */
 export const LANGUAGE_ERROR_MS = 6000;
 
@@ -290,6 +293,23 @@ export default function OverlayApp() {
     setResizing(true);
     api.overlayResize(edge).catch(() => undefined);
   };
+  // Let go (or the press cancelled): no longer resizing. A moment later, so the size the core keeps (settings:changed,
+  // `placed`) is in first and the card never jumps back to its lines for a frame; a press that moved nothing keeps none.
+  useEffect(() => {
+    if (!resizing) return;
+    let timer = 0;
+    const done = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
+    };
+    window.addEventListener("pointerup", done);
+    window.addEventListener("pointercancel", done);
+    return () => {
+      window.removeEventListener("pointerup", done);
+      window.removeEventListener("pointercancel", done);
+      window.clearTimeout(timer);
+    };
+  }, [resizing]);
   const resetPlace = () => {
     setMenuOpen(false);
     setResizing(false);

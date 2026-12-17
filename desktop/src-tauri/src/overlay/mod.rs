@@ -290,27 +290,37 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
         let x = x - ((wanted.0 - current.0) / 2.0 * unit).round() as i32;
         let up = label == PILL && latched_anchor().is_some_and(|a| a.up);
         let at = geometry::grown_origin((x, y), height, (wanted.1 * unit).round() as u32, up);
-        set_frame(&window, at, wanted);
+        set_frame(&window, at, wanted, None);
     } else {
         let _ = window.set_size(LogicalSize::new(wanted.0, wanted.1));
     }
 }
 
-/// Puts a window at `at` (in [`Desk`]'s units) with the inner `size` (logical px) in one step.
-fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64)) {
+/// A logical size in physical pixels at `scale` (pure): what a window's inner size takes on a Windows display.
+pub fn frame_px(size: (f64, f64), scale: f64) -> (i32, i32) {
+    ((size.0 * scale).round() as i32, (size.1 * scale).round() as i32)
+}
+
+/// Puts a window at `at` (in [`Desk`]'s units) with the inner `size` (logical px) in one step. `scale`: the scale of the
+/// display it goes to (Windows: its size in physical pixels is taken at that scale); none, the one it is on now.
+pub(crate) fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64), scale: Option<f64>) {
     #[cfg(target_os = "macos")]
-    macos::set_frame(window, at, size);
+    {
+        let _ = scale;
+        macos::set_frame(window, at, size);
+    }
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
-        let scale = scale_of(window);
+        let scale = scale.unwrap_or_else(|| scale_of(window));
         // The window's own edges, if any, on top of the inner size asked for.
         let edges = match (window.outer_size(), window.inner_size()) {
             (Ok(outer), Ok(inner)) => (outer.width.saturating_sub(inner.width) as i32, outer.height.saturating_sub(inner.height) as i32),
             _ => (0, 0),
         };
-        let (w, h) = ((size.0 * scale).round() as i32 + edges.0, (size.1 * scale).round() as i32 + edges.1);
+        let inner = frame_px(size, scale);
+        let (w, h) = (inner.0 + edges.0, inner.1 + edges.1);
         if let Ok(hwnd) = window.hwnd() {
             let hwnd = hwnd.0 as isize;
             let _ = window.run_on_main_thread(move || {
@@ -321,6 +331,7 @@ fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, 
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
+        let _ = scale;
         let _ = window.set_size(LogicalSize::new(size.0, size.1));
         put(window, at);
     }
@@ -912,8 +923,11 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
     // Where the person put a window it stays: the stack goes around it, as around the after-call card.
     let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
+    // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
+    // the stack in order then).
     let others: Vec<stack::Frame> = [REVIEW, OVERLAY, ASSIST]
         .iter()
+        .filter(|l| !drag::holds(l))
         .filter(|l| **l == REVIEW || placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l))
@@ -922,6 +936,7 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
         .collect();
     let windows: Vec<Attached<R>> = ATTACHED
         .iter()
+        .filter(|l| !drag::holds(l))
         .filter(|l| !placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
@@ -963,6 +978,7 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
             settled(seen.get_or_insert_with(HashMap::new).insert(label.to_string(), position), position)
         };
         if still
+            && !drag::holds(label)
             && let Some(at) = rescue_scaled(&desk.areas, position, size, frame_scale(&window))
         {
             eprintln!("[echoledger] the {label} window was off screen at {position:?}: moved back to {at:?}");
@@ -985,7 +1001,7 @@ pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style:
     let placed = app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some());
     if placed {
         if shape_changed && let Some((at, _)) = frame_of(&window) {
-            set_frame(&window, at, (w, h));
+            set_frame(&window, at, (w, h), None);
             place::keep(app, OVERLAY);
         }
         return;
@@ -1360,6 +1376,11 @@ mod tests {
         assert!(!include_str!("../assist/live.rs").contains("fn rest_later("));
         let restack = body("fn restack<");
         assert!(restack.contains(".filter(|l| !placed_by_person(l))") && restack.contains(".filter(|l| **l == REVIEW || placed_by_person(l))"), "{restack}");
+        // A window being dragged or resized is the person's until they let go: a restack meanwhile (a rescale on the way
+        // to another display, a show or hide elsewhere) never puts it back, and it is not an obstacle at its old place.
+        assert!(restack.contains(".filter(|l| !drag::holds(l))"), "{restack}");
+        let lib = include_str!("../lib.rs");
+        assert!(lib.contains("overlay::restack_later(window.app_handle())"), "a rescale restacks; the filter keeps a held window out of it");
         // Only what is on the screen counts (the dictation box kept built while idle does not), and only with the pill.
         let restack = body("fn restack<");
         assert!(restack.contains("let Some((hub, area, scale)) = hub_now(app) else { return };"));
@@ -1615,7 +1636,7 @@ mod tests {
         let fit = &fit[..fit.find("\n}\n").unwrap()];
         let pill = &fit[fit.find("} else if let Some(((x, y), (_, height))) = before {").expect("the pill's own branch")..];
         let pill = &pill[..pill.find("\n    } else {").unwrap()];
-        assert!(pill.contains("set_frame(&window, at, wanted);"), "size and position together: {pill}");
+        assert!(pill.contains("set_frame(&window, at, wanted, None);"), "size and position together: {pill}");
         assert!(!pill.contains("set_size(") && !pill.contains("put("), "never a size and then a position: {pill}");
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
         let poll = &poll[..poll.find("\n}\n").unwrap()];

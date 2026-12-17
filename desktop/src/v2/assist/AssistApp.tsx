@@ -159,6 +159,7 @@ export default function AssistApp() {
           onHide,
           onDragStart: () => void assist.dragCard().catch(() => undefined),
           onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
+          onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),

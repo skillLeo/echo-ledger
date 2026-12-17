@@ -51,6 +51,8 @@ export type AssistCardActions = {
   onDragStart?: () => void;
   /** A press on one of the card's edges or corners: the core resizes its window while it is held. */
   onResize?: (edge: ResizeEdge) => void;
+  /** More › Reset position: the card goes back to its own place and size. */
+  onResetPlace?: () => void;
   onCopyConsent: () => void;
   /** The core's offer: Start (with the call's client_ref) or Not now. */
   onStartOffer: () => void;
@@ -82,6 +84,8 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const [noteSeen, setNoteSeen] = useState(false);
   /** Minimised to its bar: the person keeps the call in view and opens the card again when they want it. */
   const [minimised, setMinimised] = useState(false);
+  /** More: Reset position, under the bar. */
+  const [menuOpen, setMenuOpen] = useState(false);
   const s = shown(state);
   const parsed = s?.text ? parseSuggestion(s.text) : null;
   const question = s?.turnId ? state.turns[s.turnId] : null;
@@ -150,11 +154,20 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
+        {actions.onResetPlace && (
+          <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)} />
+        )}
         <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
       </div>
+      {menuOpen && actions.onResetPlace && (
+        <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
+          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>
+        </div>
+      )}
       {/* Minimised: its bar alone, and a question about a running session, which waits for an answer. */}
       {minimised ? sessionActive : <>
 

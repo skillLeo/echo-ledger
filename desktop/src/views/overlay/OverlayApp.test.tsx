@@ -283,6 +283,23 @@ describe("caption overlay", () => {
     expect(callsOf("overlay_drag"), "an edge never starts a drag").toHaveLength(0);
     expect(root(container), "filled at once, before the size is kept").toHaveClass("sized");
     expect(body().style.maxHeight, "as many lines as fit").toBe("");
+    // Let go: no longer resizing (a press on an edge that moved nothing keeps no size, so nothing else would clear it).
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    await act(async () => {
+      fireEvent.pointerUp(window);
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(root(container)).not.toHaveClass("sized");
+    await act(async () => {
+      fireEvent.pointerDown(container.querySelector(".resize-handle[data-edge='e']")!, { button: 0 });
+    });
+    expect(root(container)).toHaveClass("sized");
+    await act(async () => {
+      fireEvent.pointerCancel(window);
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(root(container), "a cancelled press too").not.toHaveClass("sized");
+    vi.useRealTimers();
     // Kept by the core: the next window opens at that size and fills it as well.
     await act(async () => emitEvent("settings:changed", makeSettings({ captionPlace: { x: 40, y: 600, w: 300, h: 80 } })));
     expect(root(container)).toHaveClass("sized");

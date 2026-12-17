@@ -117,10 +117,14 @@ fn side(at: i32, len: u32, which: i8, by: i32, min: u32, bounds: (i32, i32)) -> 
     }
 }
 
+/// Where a kept window opens: its top-left, its inner size (logical px) and the scale of the display it opens on.
+pub type Restored = ((i32, i32), (f64, f64), f64);
+
 /// Where a window kept at `place` opens (pure): there, at its size, when its top-left is on a display connected now,
 /// kept wholly on that display and no smaller than `min`; none when that display is gone (it opens by its own rule).
 /// `points`: sizes on the screen are logical (a Mac); else they are the display's scale times the logical size.
-pub fn restored(place: WindowPlace, areas: &[(WorkArea, f64)], points: bool, min: (f64, f64)) -> Option<((i32, i32), (f64, f64))> {
+/// Also the scale of that display, which the window's size there is taken at.
+pub fn restored(place: WindowPlace, areas: &[(WorkArea, f64)], points: bool, min: (f64, f64)) -> Option<Restored> {
     let (area, scale) = *areas.iter().find(|(a, _)| contains(*a, (place.x, place.y)))?;
     let unit = if points { 1.0 } else { scale };
     let fit = |want: f64, least: f64, room: u32| {
@@ -129,7 +133,7 @@ pub fn restored(place: WindowPlace, areas: &[(WorkArea, f64)], points: bool, min
     };
     let size = (fit(place.w, min.0, area.w), fit(place.h, min.1, area.h));
     let on_screen = ((size.0 * unit).round() as u32, (size.1 * unit).round() as u32);
-    Some((clamp_into(area, (place.x, place.y), on_screen), size))
+    Some((clamp_into(area, (place.x, place.y), on_screen), size, scale))
 }
 
 /// Where a window the person let go of stays (pure): where it was dropped, moved only as far as it takes to be wholly
@@ -154,8 +158,8 @@ fn pointer_now<R: Runtime>(app: &AppHandle<R>) -> Option<(i32, i32)> {
 pub fn restore<R: Runtime>(window: &WebviewWindow<R>, place: Option<WindowPlace>) -> bool {
     let Some(place) = place else { return false };
     let Some(desk) = super::Desk::read(window) else { return false };
-    let Some((at, size)) = restored(place, &desk.areas, cfg!(target_os = "macos"), min_size(window.label())) else { return false };
-    super::set_frame(window, at, size);
+    let Some((at, size, scale)) = restored(place, &desk.areas, cfg!(target_os = "macos"), min_size(window.label())) else { return false };
+    super::set_frame(window, at, size, Some(scale));
     true
 }
 
@@ -206,7 +210,7 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
         return;
     };
     let start = Frame { x, y, w, h };
-    let (area, _) = desk.holding((x + w as i32 / 2, y + h as i32 / 2));
+    let (area, scale) = desk.holding((x + w as i32 / 2, y + h as i32 / 2));
     let unit = super::frame_scale(window);
     let least = min_size(label);
     let min = ((least.0 * unit).round() as u32, (least.1 * unit).round() as u32);
@@ -219,7 +223,7 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
             let Some(now) = pointer_now(&app) else { continue };
             let frame = resized(start, edge, (now.0 - pressed.0, now.1 - pressed.1), min, area);
             if frame != last {
-                super::set_frame(&window, (frame.x, frame.y), (f64::from(frame.w) / unit, f64::from(frame.h) / unit));
+                super::set_frame(&window, (frame.x, frame.y), (f64::from(frame.w) / unit, f64::from(frame.h) / unit), Some(scale));
                 last = frame;
             }
         }
@@ -308,19 +312,38 @@ mod tests {
     fn a_kept_place_opens_there_at_its_size_wholly_on_its_display() {
         let areas = [(AREA, 2.0), (WorkArea { x: 1440, y: 0, w: 1920, h: 1080 }, 1.0)];
         let place = WindowPlace { x: 900, y: 600, w: 420.0, h: 240.0 };
-        assert_eq!(restored(place, &areas, true, CARD_MIN), Some(((900, 600), (420.0, 240.0))), "points: as it was left");
+        assert_eq!(restored(place, &areas, true, CARD_MIN), Some(((900, 600), (420.0, 240.0), 2.0)), "points: as it was left");
         let low = WindowPlace { x: 1200, y: 800, w: 420.0, h: 240.0 };
-        assert_eq!(restored(low, &areas, true, CARD_MIN), Some(((1020, 660), (420.0, 240.0))), "kept wholly on its display");
+        assert_eq!(restored(low, &areas, true, CARD_MIN), Some(((1020, 660), (420.0, 240.0), 2.0)), "kept wholly on its display");
         let tiny = WindowPlace { x: 100, y: 100, w: 10.0, h: 10.0 };
         assert_eq!(restored(tiny, &areas, true, CAPTIONS_MIN).map(|r| r.1), Some(CAPTIONS_MIN), "never smaller than its least size");
         let huge = WindowPlace { x: 100, y: 100, w: 9_000.0, h: 9_000.0 };
-        assert_eq!(restored(huge, &areas, true, CARD_MIN), Some(((0, 25), (1440.0, 875.0))), "never larger than its display");
+        assert_eq!(restored(huge, &areas, true, CARD_MIN), Some(((0, 25), (1440.0, 875.0), 2.0)), "never larger than its display");
         // Physical pixels (Windows): the size on the screen is the display's scale times the logical size.
         let on_hidpi = WindowPlace { x: 100, y: 100, w: 600.0, h: 400.0 };
-        assert_eq!(restored(on_hidpi, &[(WorkArea { x: 0, y: 0, w: 2880, h: 1700 }, 2.0)], false, CARD_MIN), Some(((100, 100), (600.0, 400.0))));
-        assert_eq!(restored(on_hidpi, &[(WorkArea { x: 0, y: 0, w: 1000, h: 1000 }, 2.0)], false, CARD_MIN), Some(((0, 100), (500.0, 400.0))), "no wider than the display's room in logical px");
+        assert_eq!(restored(on_hidpi, &[(WorkArea { x: 0, y: 0, w: 2880, h: 1700 }, 2.0)], false, CARD_MIN), Some(((100, 100), (600.0, 400.0), 2.0)));
+        assert_eq!(restored(on_hidpi, &[(WorkArea { x: 0, y: 0, w: 1000, h: 1000 }, 2.0)], false, CARD_MIN), Some(((0, 100), (500.0, 400.0), 2.0)), "no wider than the display's room in logical px");
         // Its display unplugged: it opens by its own rule.
         assert_eq!(restored(WindowPlace { x: -1_800, y: 100, w: 420.0, h: 240.0 }, &areas, true, CARD_MIN), None);
+    }
+
+    #[test]
+    fn a_kept_place_on_another_display_is_sized_at_that_display_s_scale() {
+        // Built on the main display (1x), it opens on the 2x one where it was left: its size there is that display's
+        // scale times its logical size, never the scale of the display it was built on.
+        let areas = [(WorkArea { x: 0, y: 0, w: 1920, h: 1040 }, 1.0), (WorkArea { x: 1920, y: 0, w: 2880, h: 1760 }, 2.0)];
+        let place = WindowPlace { x: 2_200, y: 300, w: 600.0, h: 400.0 };
+        assert_eq!(restored(place, &areas, false, CARD_MIN).map(|r| r.2), Some(2.0));
+        assert_eq!(super::super::frame_px((600.0, 400.0), 2.0), (1200, 800), "Windows: physical pixels at the target's scale");
+        assert_eq!(super::super::frame_px((600.0, 400.0), 1.0), (600, 400));
+        let code = include_str!("place.rs");
+        let restore = &code[code.find("pub fn restore<").unwrap()..];
+        let restore = &restore[..restore.find("\n}\n").unwrap()];
+        assert!(restore.contains("super::set_frame(window, at, size, Some(scale));"), "{restore}");
+        let mod_rs = include_str!("mod.rs");
+        let set_frame = &mod_rs[mod_rs.find("fn set_frame<").unwrap()..];
+        let set_frame = &set_frame[..set_frame.find("\n}\n").unwrap()];
+        assert!(set_frame.contains("let scale = scale.unwrap_or_else(|| scale_of(window));"), "{set_frame}");
     }
 
     #[test]

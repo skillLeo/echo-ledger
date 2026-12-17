@@ -493,3 +493,14 @@ describe("the classic sidebar's Activity count and the Settings profile card (D-
     expect(narrow).toMatch(/\.profile-body \{ flex: 1 1 auto; \}/);
   });
 });
+
+describe("the floating windows' pages", () => {
+  it("paint nothing outside what they draw: the Live Assist card's window too, never an opaque box round the card", () => {
+    // Every floating window is transparent; one whose page paints the app's background stands on the screen as a box
+    // the size of its window, around a card that alone takes clicks.
+    for (const label of ["overlay", "dictation", "pill", "review", "translate", "assist"]) {
+      expect(prop(`html[data-window="${label}"]`, "background"), label).toBe("transparent");
+      expect(prop(`html[data-window="${label}"] body`, "background"), label).toBe("transparent");
+    }
+  });
+});

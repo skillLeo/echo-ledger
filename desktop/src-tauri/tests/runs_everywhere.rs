@@ -13,7 +13,7 @@ use desktop_lib::mac_check::{CheckItem, CheckReport, CheckState};
 use desktop_lib::net::models::DeviceReport;
 use desktop_lib::overlay::geometry::{
     Corner, MAC_FLOATING_LEVEL, MAC_NONACTIVATING, MAC_OVERLAY_BEHAVIOUR, MAC_OVERLAY_LEVEL, MacRect, MacScreen, PillPosition, RectPx, WorkArea, area_for, cursor_in_regions, cursor_in_regions_scaled, dock,
-    mac_area, mac_follows_spaces, mac_on_screen, mac_overlay_style, nearest_corner, pill_origin, rescue, top_center,
+    mac_area, mac_follows_spaces, mac_on_screen, mac_overlay_style, pill_origin, rescue, top_center,
 };
 use desktop_lib::settings::Settings;
 use desktop_lib::shortcuts::{self, Action};
@@ -123,10 +123,10 @@ fn the_nearest_display_is_chosen_when_none_holds_the_point() {
 }
 
 #[test]
-fn a_dragged_overlay_snaps_on_the_display_it_was_dropped_on() {
+fn a_dragged_overlay_stays_on_the_display_it_was_dropped_on() {
     let big = mac_area(&monitor(), 982.0);
-    assert_eq!(nearest_corner(big, (3800, 900), (460, 146)), Corner::BottomRight);
-    assert_eq!(nearest_corner(big, (1600, -300), (460, 146)), Corner::TopLeft);
+    let at = (big.x + 200, big.y + 300);
+    assert_eq!(desktop_lib::overlay::place::dropped_at(&[big], at, (460, 146)), at, "where it was let go, on the other display");
 }
 
 // ---- several displays at different scales --------------------------------------------------------------------------
