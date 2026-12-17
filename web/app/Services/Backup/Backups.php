@@ -21,17 +21,21 @@ use Throwable;
  * - off the server, when a target is set (BACKUP_S3_* for any S3-compatible bucket: Cloudflare R2, Backblaze B2,
  *   Wasabi, Amazon S3; or BACKUP_DISK, a disk of config/filesystems.php): the same database file, which must be
  *   encrypted to go there, kept ECHOLEDGER_BACKUP_DAYS (30), and a copy of every stored file of the recordings disk
- *   (recordings, screens, project files, payment receipts), which are encrypted already. Upload parts still arriving
- *   and account exports (gone within a day) are left out. Each run copies only what is new or changed; what was
- *   erased here moves in the copy to removed/<date>/ and goes after the backup days, so an erased recording leaves
+ *   (recordings, screens, project files, payment receipts), which are encrypted already: only the folders known to
+ *   hold sealed files, never upload parts (plaintext until the file is whole), exports or temp files. Each run
+ *   copies only what is new or changed; what was erased here moves in the copy to removed/<date>/ and goes after the backup days, so an erased recording leaves
  *   the backup within 30 days, and one erased by mistake can still be brought back until then.
  *
  * No target set: only the local database copy. A run that fails says why, is logged, and alerts (ErrorAlerts).
  */
 final class Backups
 {
-    /** Never copied: upload parts (plaintext until the file is whole) and account exports (gone within a day). */
-    private const SKIPPED = ['parts/', 'exports/', 'tmp/'];
+    /**
+     * Only these folders are copied, and in them only sealed files (.elr, RecordingCipher): recordings, screens,
+     * project files and payment receipts. Anything else on the disk (upload parts of the apps and of request links,
+     * plaintext until the whole file is in; account exports; temp files; a folder a later version adds) stays here.
+     */
+    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/'];
 
     /** A run removes no more than this share of the copy (and at least this many files) at once: a listing that came back short never empties the backup. */
     private const MAX_REMOVE_SHARE = 0.2;
@@ -236,13 +240,16 @@ final class Backups
 
     private static function skipped(string $path): bool
     {
-        foreach (self::SKIPPED as $prefix) {
-            if (str_starts_with($path, $prefix)) {
-                return true;
+        if (! str_ends_with($path, '.elr')) {
+            return true;
+        }
+        foreach (self::ENCRYPTED_FOLDERS as $folder) {
+            if (str_starts_with($path, $folder)) {
+                return false;
             }
         }
 
-        return false;
+        return true;
     }
 
     private static function upload(Filesystem $disk, string $file, string $path): void

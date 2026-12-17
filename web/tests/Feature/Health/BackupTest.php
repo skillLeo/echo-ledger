@@ -176,6 +176,26 @@ describe('the recordings, off the server', function () {
         expect($target->allFiles('removed'))->toBe([])->and($target->allFiles('recordings'))->toHaveCount(2);
     });
 
+    it('copies only the encrypted folders, never a plaintext work folder or a temp file', function () {
+        backupOffsite();
+        $source = Storage::disk('recordings');
+        $source->put('files/2026/12/a.elr', 'sealed-audio');
+        $source->put('client-files/7/f.elr', 'sealed-file');
+        $source->put('payment-proofs/2026/12/p.elr', 'sealed-receipt');
+        // Plaintext on its way in, or anything the app may write there one day: never off the server.
+        $source->put('request-parts/01J/0.part', 'plaintext-audio-from-a-request-link');
+        $source->put('parts/01K/0.part', 'plaintext-part');
+        $source->put('files/2026/12/a.elr.tmp', 'half-written');
+        $source->put('files/2026/12/notes.txt', 'plaintext');
+        $source->put('new-feature/x.elr', 'unknown folder');
+
+        $this->artisan('echoledger:backup')->assertSuccessful();
+
+        expect(Storage::disk('backup-target')->allFiles('recordings'))->toEqualCanonicalizing([
+            'recordings/files/2026/12/a.elr', 'recordings/client-files/7/f.elr', 'recordings/payment-proofs/2026/12/p.elr',
+        ]);
+    });
+
     it('never empties the copy when the recordings look gone all at once', function () {
         backupOffsite();
         foreach (range(1, 60) as $i) {
