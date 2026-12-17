@@ -273,14 +273,12 @@ impl TurnBatch {
         self.waiting.len() >= BATCH_SIZE
     }
 
-    /// A final line taken back as the echo of the other side's (`stt::echo`): it goes from the queue if it still waits
-    /// there; true when it did. One already sent stays sent.
-    pub fn withdraw(&mut self, channel: &str, text: &str, start_ms: u64) -> bool {
-        let before = self.waiting.len();
-        if let Some(at) = self.waiting.iter().position(|r| r.channel == channel && r.text == text.trim() && r.start_ms == start_ms) {
-            self.waiting.remove(at);
-        }
-        self.waiting.len() < before
+    /// A final line taken back as the echo of the other side's (`stt::echo`): the newest waiting row of `channel` with
+    /// its words goes from the queue; true when one did. One already sent stays sent.
+    pub fn withdraw(&mut self, channel: &str, text: &str) -> bool {
+        let Some(at) = self.waiting.iter().rposition(|r| r.channel == channel && r.text == text.trim()) else { return false };
+        self.waiting.remove(at);
+        true
     }
 
     /// Turns wait and the last batch went [`BATCH_EVERY`] ago (or they are [`BATCH_SIZE`]).
@@ -388,12 +386,14 @@ mod tests {
         let mut batch = TurnBatch::new(now);
         let echo = TurnRow::of("as-1", &turn("m-4", Channel::Me, "can you send me the report", true)).unwrap();
         let other = TurnRow::of("as-1", &turn("o-5", Channel::Other, "Can you send me the report?", true)).unwrap();
+        let older = TurnRow::of("as-1", &turn("m-2", Channel::Me, "can you send me the report", true)).unwrap();
+        batch.push(older.clone());
         batch.push(echo.clone());
         batch.push(other.clone());
-        assert!(batch.withdraw("me", "can you send me the report", 1_000));
-        assert!(!batch.withdraw("me", "can you send me the report", 1_000), "once");
-        assert!(!batch.withdraw("other", "something else", 1_000));
-        assert_eq!(batch.take(now), vec![other]);
+        // Matched by channel and words, newest first: the start time on the card's clock is not compared.
+        assert!(batch.withdraw("me", " can you send me the report "));
+        assert!(!batch.withdraw("other", "something else"));
+        assert_eq!(batch.take(now), vec![older, other], "the newest of the two went");
     }
 
     #[test]

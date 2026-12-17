@@ -5,8 +5,8 @@
 //!
 //! Two lines are one sentence heard twice only when all of these hold, else both are kept:
 //! - they are on different channels and heard at the same moment ([`same_moment`]: with engine times their spans
-//!   overlap, as the server's own check has it, and they start within [`ECHO_START_MS`]; without, they arrived that
-//!   close);
+//!   overlap, as the server's own check has it, and they start within [`ECHO_START_MS`]; without, they arrived within
+//!   [`ECHO_ARRIVAL_MS`]);
 //! - each channel's level over each line points to the same side ([`kept_side`]): when each line was louder on its own
 //!   side, two people spoke;
 //! - the line kept covers the line dropped ([`coverage`]): an unbroken run of its words, with at most a fifth of the
@@ -15,8 +15,11 @@
 use crate::audio::types::Channel;
 use crate::stt::captions::FinalTurn;
 
-/// Lines with engine times must start at most this far apart; lines without must have arrived this close.
+/// Lines with engine times must start at most this far apart.
 pub const ECHO_START_MS: u64 = 1_500;
+/// Lines without engine times must have arrived this close: each channel's engine ends a turn on its own pause, so
+/// one sentence's two commits can be further apart than its two starts.
+pub const ECHO_ARRIVAL_MS: u64 = 2_500;
 /// Slack on the spans' overlap, the server's (`TranscriptNormalizer::dedupeBleed`).
 pub const SPAN_SLACK_MS: u64 = 500;
 /// How much of the dropped line the kept one must cover (0-1): at most a fifth of its words besides.
@@ -29,8 +32,9 @@ pub const MIN_ECHO_CHARS: usize = 8;
 /// over the same moment: an echo of the speakers in the microphone is the usual case, and a sensitive microphone can
 /// make it about as loud as the sound itself.
 pub const MIC_LOUDER_BY: f32 = 2.0;
-/// Words compared at most per line (the comparison grows with the product of the lengths).
-const MAX_WORDS: usize = 80;
+/// Words compared at most per line (the comparison grows with the product of the lengths). A line to drop with more
+/// is never judged: it is kept.
+pub const MAX_WORDS: usize = 80;
 
 /// Alignment scores: a word heard on both, one heard differently (it adds nothing), one missed on either side.
 const SAME: i32 = 2;
@@ -94,14 +98,16 @@ fn best_run(a: &[&str], b: &[&str]) -> i32 {
 
 /// How much of `dropped` the line `kept` covers (0-1): the best unbroken run of shared words over what all of
 /// `dropped`'s words would give. 1 when `dropped` is `kept` or a part of it; less for each word of `dropped` not in that
-/// run, heard differently or missed. 0 for a line too short to judge ([`MIN_ECHO_WORDS`], [`MIN_ECHO_CHARS`]).
+/// run, heard differently or missed. 0 for a line too short to judge ([`MIN_ECHO_WORDS`], [`MIN_ECHO_CHARS`]) or too
+/// long ([`MAX_WORDS`]: its words past the cap could be your own reply).
 pub fn coverage(dropped: &str, kept: &str) -> f32 {
     let (dropped, kept) = (normalise(dropped), normalise(kept));
-    let words = |s: &str| s.split(' ').filter(|w| !w.is_empty()).take(MAX_WORDS).map(str::to_string).collect::<Vec<_>>();
-    let (d, k) = (words(&dropped), words(&kept));
-    if d.len() < MIN_ECHO_WORDS || dropped.chars().count() < MIN_ECHO_CHARS {
+    let words = |s: &str| s.split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let (d, mut k) = (words(&dropped), words(&kept));
+    if d.len() < MIN_ECHO_WORDS || d.len() > MAX_WORDS || dropped.chars().count() < MIN_ECHO_CHARS {
         return 0.0;
     }
+    k.truncate(MAX_WORDS);
     let (d, k): (Vec<&str>, Vec<&str>) = (d.iter().map(String::as_str).collect(), k.iter().map(String::as_str).collect());
     best_run(&d, &k) as f32 / (SAME as f32 * d.len() as f32)
 }
@@ -112,13 +118,14 @@ pub fn timed(turn: &FinalTurn) -> bool {
 }
 
 /// Whether two lines were heard at the same moment: with engine times on both, their spans overlap (with the server's
-/// [`SPAN_SLACK_MS`]) and they start at most [`ECHO_START_MS`] apart; otherwise they arrived that close.
+/// [`SPAN_SLACK_MS`]) and they start at most [`ECHO_START_MS`] apart; otherwise they arrived at most
+/// [`ECHO_ARRIVAL_MS`] apart.
 pub fn same_moment(a: &FinalTurn, b: &FinalTurn) -> bool {
     if timed(a) && timed(b) {
         let overlap = a.start_ms <= b.end_ms + SPAN_SLACK_MS && b.start_ms <= a.end_ms + SPAN_SLACK_MS;
         return overlap && a.start_ms.abs_diff(b.start_ms) <= ECHO_START_MS;
     }
-    a.wall_ms.abs_diff(b.wall_ms) <= ECHO_START_MS
+    a.wall_ms.abs_diff(b.wall_ms) <= ECHO_ARRIVAL_MS
 }
 
 /// The channel a sound was made on, from each channel's level over it (index [`Channel::index`]; RMS 0-1, none when
@@ -258,6 +265,18 @@ mod tests {
     }
 
     #[test]
+    fn a_long_echo_with_your_reply_after_it_is_never_covered() {
+        // 85 words of the other person's sentence, then your answer: the words past the cap still count.
+        let echo: Vec<String> = (0..85).map(|i| format!("word{i}")).collect();
+        let said = echo.join(" ");
+        let line = format!("{said} yes sure I will do it");
+        assert_eq!(coverage(&line, &said), 0.0, "over {MAX_WORDS} words: not judged, kept");
+        assert_eq!(coverage(&said, &said), 0.0, "a line over the cap is never dropped");
+        let short: Vec<String> = (0..MAX_WORDS).map(|i| format!("word{i}")).collect();
+        assert_eq!(coverage(&short.join(" "), &said), 1.0, "at the cap: judged as before");
+    }
+
+    #[test]
     fn scattered_words_never_add_up() {
         let long = "well I think we will need to do a lot more work on that";
         assert!(coverage("yes I will do that", long) < 0.5, "{}", coverage("yes I will do that", long));
@@ -278,8 +297,8 @@ mod tests {
         assert!(!same_moment(&said, &turn(Channel::Mic, "x", 13_000, 15_500, 50_200)), "said back after it: arrival does not count");
         // Without engine times on either, when they arrived.
         let untimed = turn(Channel::System, "x", 30_000, 30_000, 50_000);
-        assert!(same_moment(&untimed, &turn(Channel::Mic, "x", 30_500, 30_500, 51_500)));
-        assert!(!same_moment(&untimed, &turn(Channel::Mic, "x", 30_100, 30_100, 51_600)));
+        assert!(same_moment(&untimed, &turn(Channel::Mic, "x", 30_500, 30_500, 52_500)), "arrived 2.5 s apart");
+        assert!(!same_moment(&untimed, &turn(Channel::Mic, "x", 30_100, 30_100, 52_600)));
         assert!(same_moment(&untimed, &turn(Channel::Mic, "x", 10_000, 12_000, 49_000)), "one untimed: arrival");
     }
 

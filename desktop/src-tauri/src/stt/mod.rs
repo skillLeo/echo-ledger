@@ -582,7 +582,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
                 // Live Assist: every finished turn, the microphone's as context; never an echo, and one sent before it
                 // was found to be one no longer goes with the session's turns.
                 if let Heard::Replaced { echo } = &heard {
-                    state.assist.unheard_final(echo.channel, &echo.text, echo.start_ms);
+                    state.assist.unheard_final(echo.channel, &echo.text);
                 }
                 if !matches!(heard, Heard::Echo { .. }) {
                     let line = state.assist.heard_final(channel, &text, start, end);

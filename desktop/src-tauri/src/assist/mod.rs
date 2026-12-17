@@ -168,11 +168,11 @@ impl Registry {
 
     /// A final turn sent before was the echo of the other side's (`stt::echo`): it no longer goes to the server with the
     /// session's turns if it still waits. What the relay and the card were sent stays.
-    pub fn unheard_final(&self, channel: crate::audio::types::Channel, text: &str, start_ms: u64) {
+    pub fn unheard_final(&self, channel: crate::audio::types::Channel, text: &str) {
         let mut running = self.lock();
         let Some(running) = running.as_mut() else { return };
         let word = if channel == crate::audio::types::Channel::Mic { "me" } else { "other" };
-        running.batch.withdraw(word, text, start_ms);
+        running.batch.withdraw(word, text);
     }
 
     /// Stops the session and forgets it; true when one ran.

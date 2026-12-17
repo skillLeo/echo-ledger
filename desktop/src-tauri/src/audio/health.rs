@@ -209,7 +209,8 @@ impl SystemWatch {
         if now == SystemProblem::NoSound && self.heard {
             return SystemVerdict::Same;
         }
-        let reopen_turn = self.retried && !self.after_retry;
+        // Silence has no "quit and reopen" words: after a try, the same guess is nothing new (no second log line or note).
+        let reopen_turn = self.retried && !self.after_retry && now != SystemProblem::NoSound;
         if reopen_turn {
             self.after_retry = true;
         }

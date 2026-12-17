@@ -500,10 +500,17 @@ mod system_side {
         assert_eq!(SYSTEM_NO_SOUND, "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.");
         assert!(!problem.names_permission(), "a guess, never kept as System Audio Recording being off");
         assert!(SystemProblem::NoData.names_permission());
-        // Try again: the same words after it, never "quit and reopen" (nothing says the permission is the cause).
+        // Try again: the same words after it, never "quit and reopen" (nothing says the permission is the cause), and
+        // nothing said again: no second log line or note.
         watch.retry();
-        assert_eq!(watch.look(&playing(20_000)), SystemVerdict::Missing(SystemProblem::NoSound));
+        assert_eq!(watch.look(&playing(20_000)), SystemVerdict::Same);
         assert_eq!(watch.warning(), Some((OtherSide::NoSound, SYSTEM_NO_SOUND)));
+        // The permission's own warning after a try still turns to "quit and reopen".
+        let mut held = SystemWatch::default();
+        held.look(&empty(3_000));
+        held.retry();
+        assert_eq!(held.look(&empty(3_000)), SystemVerdict::Missing(SystemProblem::NoData));
+        assert_eq!(held.warning(), Some((OtherSide::Permission, SYSTEM_NOT_RECORDED_REOPEN)));
         // The other side is heard: the warning goes.
         assert_eq!(watch.look(&heard(22_000)), SystemVerdict::Recording);
         assert_eq!(watch.warning(), None);
