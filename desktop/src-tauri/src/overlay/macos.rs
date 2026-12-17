@@ -145,25 +145,26 @@ pub fn frame_resize_position(edge: super::place::Edge) -> usize {
 }
 
 /// The arrows a Mac before macOS 15 shows for an edge (pure): up-down on the top and the bottom, left-right on the sides;
-/// none for a corner (it has no diagonal ones: the cursor is left as it is).
+/// a corner has no diagonal ones there, so it shows its nearer side's (`rows`: nearer the top or bottom).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OlderArrows {
     UpDown,
     LeftRight,
 }
 
-pub fn older_arrows(edge: super::place::Edge) -> Option<OlderArrows> {
+pub fn older_arrows(edge: super::place::Edge, rows: bool) -> OlderArrows {
     match edge.sides() {
-        (0, _) => Some(OlderArrows::UpDown),
-        (_, 0) => Some(OlderArrows::LeftRight),
-        _ => None,
+        (0, _) => OlderArrows::UpDown,
+        (_, 0) => OlderArrows::LeftRight,
+        _ if rows => OlderArrows::UpDown,
+        _ => OlderArrows::LeftRight,
     }
 }
 
 /// Shows the system's resize arrows for `edge` (none: the usual arrow). The captions and the card are panels that are
 /// never key, so their page's own cursors never show: the click-through poll sets these while the pointer is over one
 /// of their edges or corners, or one is pulled.
-pub fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<super::place::Edge>) {
+pub fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<super::place::Edge>, rows: bool) {
     let _ = app.run_on_main_thread(move || {
         let Some(class) = AnyClass::get(c"NSCursor") else { return };
         // SAFETY: NSCursor's class methods, on the main thread; each answer is checked before it is used.
@@ -176,10 +177,9 @@ pub fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<super::pl
                         // Both ways (NSCursorFrameResizeDirectionsAll): the window grows and shrinks from there.
                         msg_send![class, frameResizeCursorFromPosition: frame_resize_position(edge), inDirections: 3usize]
                     } else {
-                        match older_arrows(edge) {
-                            Some(OlderArrows::UpDown) => msg_send![class, resizeUpDownCursor],
-                            Some(OlderArrows::LeftRight) => msg_send![class, resizeLeftRightCursor],
-                            None => return,
+                        match older_arrows(edge, rows) {
+                            OlderArrows::UpDown => msg_send![class, resizeUpDownCursor],
+                            OlderArrows::LeftRight => msg_send![class, resizeLeftRightCursor],
                         }
                     }
                 }
@@ -602,12 +602,15 @@ mod tests {
             assert_eq!(frame_resize_position(edge), position, "{edge:?}");
         }
         use OlderArrows::{LeftRight, UpDown};
-        let older = [(Edge::N, Some(UpDown)), (Edge::S, Some(UpDown)), (Edge::E, Some(LeftRight)), (Edge::W, Some(LeftRight))];
-        for (edge, arrows) in older {
-            assert_eq!(older_arrows(edge), arrows, "{edge:?}");
+        for rows in [true, false] {
+            let older = [(Edge::N, UpDown), (Edge::S, UpDown), (Edge::E, LeftRight), (Edge::W, LeftRight)];
+            for (edge, arrows) in older {
+                assert_eq!(older_arrows(edge, rows), arrows, "{edge:?}: an edge's own arrows wherever on it");
+            }
         }
         for corner in [Edge::Ne, Edge::Nw, Edge::Se, Edge::Sw] {
-            assert_eq!(older_arrows(corner), None, "{corner:?}: no diagonal arrows before macOS 15, the cursor left as it is");
+            assert_eq!(older_arrows(corner, true), UpDown, "{corner:?}: nearer the top or bottom, before macOS 15");
+            assert_eq!(older_arrows(corner, false), LeftRight, "{corner:?}: nearer the side");
         }
     }
 
