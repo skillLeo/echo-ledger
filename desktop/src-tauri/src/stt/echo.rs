@@ -1,27 +1,41 @@
 //! Cross-channel echoes (pure; unit-tested). On a call through the computer's speakers the microphone hears the other
 //! person too, so the same sentence can come back twice: once as "Client" (system audio, where it was said) and once
 //! as "Me" (the microphone re-hearing the speakers). The other way round happens as well, when the other person's
-//! speaker plays your voice back into their call. A turn that closely matches a turn of the other channel within
-//! [`ECHO_WINDOW_MS`] is one sentence heard twice: only the side it was said on is kept, in the live captions and in
-//! the transcript the recording keeps. Turns with different words are never touched, however much they overlap.
+//! speaker plays your voice back into their call.
+//!
+//! Two lines are one sentence heard twice only when all of these hold, else both are kept:
+//! - they are on different channels and heard at the same moment ([`same_moment`]: with engine times their spans
+//!   overlap, as the server's own check has it, and they start within [`ECHO_START_MS`]; without, they arrived that
+//!   close);
+//! - each channel's level over each line points to the same side ([`kept_side`]): when each line was louder on its own
+//!   side, two people spoke;
+//! - the line kept covers the line dropped ([`coverage`]): an unbroken run of its words, with at most a fifth of the
+//!   dropped line's words besides. A line that also holds your own reply, or that matches only scattered words, is kept.
 
 use crate::audio::types::Channel;
 use crate::stt::captions::FinalTurn;
 
-/// Two turns this close (recording timeline, or arrival) can be one sentence heard on both channels.
-pub const ECHO_WINDOW_MS: u64 = 4_000;
-/// How alike two turns' words must be (0-1) to be one sentence.
-pub const ECHO_SIMILARITY: f32 = 0.8;
-/// Shorter lines ("yes", "okay") are said by both people too often to be judged: they are always kept.
+/// Lines with engine times must start at most this far apart; lines without must have arrived this close.
+pub const ECHO_START_MS: u64 = 1_500;
+/// Slack on the spans' overlap, the server's (`TranscriptNormalizer::dedupeBleed`).
+pub const SPAN_SLACK_MS: u64 = 500;
+/// How much of the dropped line the kept one must cover (0-1): at most a fifth of its words besides.
+pub const MIN_COVER: f32 = 0.8;
+/// Lines with fewer words ("yes", "thank you") are said by both people too often to be judged: they are always kept.
+pub const MIN_ECHO_WORDS: usize = 3;
+/// Nor are lines shorter than this many characters.
 pub const MIN_ECHO_CHARS: usize = 8;
-/// A part of the other line counts as its echo (the microphone caught only some of the sentence) from this many words.
-pub const MIN_FRAGMENT_WORDS: usize = 4;
 /// The microphone is taken for where the sentence was said only when it was this many times louder than system audio
 /// over the same moment: an echo of the speakers in the microphone is the usual case, and a sensitive microphone can
 /// make it about as loud as the sound itself.
 pub const MIC_LOUDER_BY: f32 = 2.0;
-/// Words compared at most per line (the comparison grows with the square of the length).
-const MAX_CHARS: usize = 400;
+/// Words compared at most per line (the comparison grows with the product of the lengths).
+const MAX_WORDS: usize = 80;
+
+/// Alignment scores: a word heard on both, one heard differently (it adds nothing), one missed on either side.
+const SAME: i32 = 2;
+const DIFFERENT: i32 = 0;
+const MISSED: i32 = -2;
 
 /// Lowercase letters and digits, one space between words: what two transcriptions of one sentence share.
 pub fn normalise(text: &str) -> String {
@@ -35,21 +49,13 @@ pub fn normalise(text: &str) -> String {
     out
 }
 
-/// How alike two lines are (0-1), after [`normalise`]: the closer of their spelling (edit distance over the longer
-/// line) and, when the shorter has at least [`MIN_FRAGMENT_WORDS`] words, how much of it appears in order in the
-/// longer one (an echo the microphone caught only part of). Lines shorter than [`MIN_ECHO_CHARS`] score 0.
-pub fn similarity(a: &str, b: &str) -> f32 {
-    let (a, b) = (normalise(a), normalise(b));
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().take(MAX_CHARS).collect(), b.chars().take(MAX_CHARS).collect());
-    if a.len().min(b.len()) < MIN_ECHO_CHARS {
-        return 0.0;
+/// One word written the same, or (four letters or more) one letter apart: an engine's spelling on the quieter side.
+fn same_word(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
     }
-    let spelling = 1.0 - edit_distance(&a, &b) as f32 / a.len().max(b.len()) as f32;
-    let (a, b) = (String::from_iter(&a), String::from_iter(&b));
-    let (wa, wb): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
-    let (short, long) = if wa.len() <= wb.len() { (&wa, &wb) } else { (&wb, &wa) };
-    let part = if short.len() >= MIN_FRAGMENT_WORDS { common_words(short, long) as f32 / short.len() as f32 } else { 0.0 };
-    spelling.max(part)
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    a.len().min(b.len()) >= 4 && a.len().abs_diff(b.len()) <= 1 && edit_distance(&a, &b) <= 1
 }
 
 /// Levenshtein distance over characters.
@@ -67,41 +73,56 @@ fn edit_distance(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
-/// Words of `a` found in `b` in the same order (longest common subsequence of words).
-fn common_words(a: &[&str], b: &[&str]) -> usize {
-    let mut row = vec![0_usize; b.len() + 1];
+/// The best score of an unbroken run of words shared by `a` and `b` (local alignment): every word heard on both adds,
+/// a word heard differently or missed on one side takes away, and a run that falls to nothing starts again. Scattered
+/// words never add up: each gap between them costs as much as a word gives.
+fn best_run(a: &[&str], b: &[&str]) -> i32 {
+    let mut best = 0;
+    let mut row = vec![0_i32; b.len() + 1];
     for wa in a {
         let mut diagonal = 0;
         for (j, wb) in b.iter().enumerate() {
             let above = row[j + 1];
-            row[j + 1] = if wa == wb { diagonal + 1 } else { above.max(row[j]) };
+            let step = if same_word(wa, wb) { SAME } else { DIFFERENT };
+            row[j + 1] = 0.max(diagonal + step).max(above + MISSED).max(row[j] + MISSED);
+            best = best.max(row[j + 1]);
             diagonal = above;
         }
     }
-    row[b.len()]
+    best
 }
 
-/// Whether two turns are close enough in time to be one sentence heard twice: their spans on the recording timeline
-/// are at most [`ECHO_WINDOW_MS`] apart, or they arrived that close.
-pub fn close_in_time(a: &FinalTurn, b: &FinalTurn) -> bool {
-    let (a_end, b_end) = (a.end_ms.max(a.start_ms), b.end_ms.max(b.start_ms));
-    let timeline = a.start_ms <= b_end + ECHO_WINDOW_MS && b.start_ms <= a_end + ECHO_WINDOW_MS;
-    timeline || a.wall_ms.abs_diff(b.wall_ms) <= ECHO_WINDOW_MS
-}
-
-/// How alike `turn` and `other` are when they could be one sentence heard on both channels: other channels, close in
-/// time and at least [`ECHO_SIMILARITY`] alike. None otherwise.
-pub fn echo_score(turn: &FinalTurn, other: &FinalTurn) -> Option<f32> {
-    if turn.channel == other.channel || !close_in_time(turn, other) {
-        return None;
+/// How much of `dropped` the line `kept` covers (0-1): the best unbroken run of shared words over what all of
+/// `dropped`'s words would give. 1 when `dropped` is `kept` or a part of it; less for each word of `dropped` not in that
+/// run, heard differently or missed. 0 for a line too short to judge ([`MIN_ECHO_WORDS`], [`MIN_ECHO_CHARS`]).
+pub fn coverage(dropped: &str, kept: &str) -> f32 {
+    let (dropped, kept) = (normalise(dropped), normalise(kept));
+    let words = |s: &str| s.split(' ').filter(|w| !w.is_empty()).take(MAX_WORDS).map(str::to_string).collect::<Vec<_>>();
+    let (d, k) = (words(&dropped), words(&kept));
+    if d.len() < MIN_ECHO_WORDS || dropped.chars().count() < MIN_ECHO_CHARS {
+        return 0.0;
     }
-    let score = similarity(&turn.text, &other.text);
-    (score >= ECHO_SIMILARITY).then_some(score)
+    let (d, k): (Vec<&str>, Vec<&str>) = (d.iter().map(String::as_str).collect(), k.iter().map(String::as_str).collect());
+    best_run(&d, &k) as f32 / (SAME as f32 * d.len() as f32)
 }
 
-/// The channel a sentence heard on both was said on, from each channel's level over that moment (index
-/// [`Channel::index`]; RMS 0-1, none when not known): the microphone when it was [`MIC_LOUDER_BY`] times louder than
-/// system audio, else system audio.
+/// Whether a line has engine times (a length); ElevenLabs' commits carry none and are placed where they arrived.
+pub fn timed(turn: &FinalTurn) -> bool {
+    turn.end_ms > turn.start_ms
+}
+
+/// Whether two lines were heard at the same moment: with engine times on both, their spans overlap (with the server's
+/// [`SPAN_SLACK_MS`]) and they start at most [`ECHO_START_MS`] apart; otherwise they arrived that close.
+pub fn same_moment(a: &FinalTurn, b: &FinalTurn) -> bool {
+    if timed(a) && timed(b) {
+        let overlap = a.start_ms <= b.end_ms + SPAN_SLACK_MS && b.start_ms <= a.end_ms + SPAN_SLACK_MS;
+        return overlap && a.start_ms.abs_diff(b.start_ms) <= ECHO_START_MS;
+    }
+    a.wall_ms.abs_diff(b.wall_ms) <= ECHO_START_MS
+}
+
+/// The channel a sound was made on, from each channel's level over it (index [`Channel::index`]; RMS 0-1, none when
+/// not known): the microphone when it was [`MIC_LOUDER_BY`] times louder than system audio, else system audio.
 pub fn said_on(levels: [Option<f32>; 2]) -> Channel {
     match levels {
         [Some(mic), Some(system)] if mic > 0.0 && mic >= system * MIC_LOUDER_BY => Channel::Mic,
@@ -110,12 +131,94 @@ pub fn said_on(levels: [Option<f32>; 2]) -> Channel {
     }
 }
 
-/// The span (wall-clock ms) whose levels say where a turn was said: its length (3 s when the engine gave none, at most
+/// The side to keep of two lines heard on both channels, from the levels over each (pure): the side both point to.
+/// None when they point to their own sides (each was louder where it was heard: two people spoke) or to each other's.
+pub fn kept_side(first: [Option<f32>; 2], second: [Option<f32>; 2]) -> Option<Channel> {
+    let side = said_on(first);
+    (side == said_on(second)).then_some(side)
+}
+
+/// The span (wall-clock ms) whose levels say where a line was said: its length (3 s when the engine gave none, at most
 /// 15 s) and a moment for the engine's delay, up to when it arrived.
 pub fn heard_span(turn: &FinalTurn) -> (u64, u64) {
     let length = turn.end_ms.saturating_sub(turn.start_ms);
     let length = if length == 0 { 3_000 } else { length.min(15_000) };
     (turn.wall_ms.saturating_sub(length + 1_500), turn.wall_ms)
+}
+
+/// Which of two lines on different channels goes as the echo of the other (pure): none unless they were heard at the
+/// same moment, the levels over each (`levels`) point to one side, and the line kept covers the line dropped.
+pub fn echo_of<'a>(a: &'a FinalTurn, b: &'a FinalTurn, levels: impl Fn(&FinalTurn) -> [Option<f32>; 2]) -> Option<(&'a FinalTurn, f32)> {
+    if a.channel == b.channel || !same_moment(a, b) {
+        return None;
+    }
+    let side = kept_side(levels(a), levels(b))?;
+    let (kept, dropped) = if a.channel == side { (a, b) } else { (b, a) };
+    let cover = coverage(&dropped.text, &kept.text);
+    (cover >= MIN_COVER).then_some((dropped, cover))
+}
+
+/// The in-progress lines shown now, per channel (index [`Channel::index`]): the microphone's is held back while it is
+/// the echo of system audio's, and an echo only ever clears a line of its own words, never your own.
+#[derive(Clone, Debug, Default)]
+pub struct PartialGate {
+    /// The newest in-progress words heard per channel.
+    heard: [String; 2],
+    /// What the caption windows show per channel.
+    shown: [String; 2],
+}
+
+/// What the windows are sent for an in-progress line or an echo held back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PartialShow {
+    /// The words, as heard.
+    Show(String),
+    /// The channel's line is cleared (what it showed was this echo's beginning).
+    Clear,
+    /// Nothing changes.
+    Nothing,
+}
+
+impl PartialGate {
+    /// An in-progress line of `channel`: the microphone's that system audio's current line covers is held back.
+    pub fn partial(&mut self, channel: Channel, text: &str) -> PartialShow {
+        let i = channel.index();
+        self.heard[i] = text.to_string();
+        let echo = channel == Channel::Mic && coverage(text, &self.heard[Channel::System.index()]) >= MIN_COVER;
+        if !echo {
+            self.shown[i] = text.to_string();
+            return PartialShow::Show(text.to_string());
+        }
+        self.hold_back(channel, text)
+    }
+
+    /// A final line of `channel` was kept: it replaces the channel's in-progress line.
+    pub fn kept(&mut self, channel: Channel) {
+        self.heard[channel.index()].clear();
+        self.shown[channel.index()].clear();
+    }
+
+    /// A final line of `channel` went as an echo: its in-progress line is cleared only when it showed this echo's words.
+    pub fn echo(&mut self, channel: Channel, text: &str) -> PartialShow {
+        self.heard[channel.index()].clear();
+        self.hold_back(channel, text)
+    }
+
+    /// What is shown of `channel` goes only when it is the start of `text` (the echo's own words, shown before they
+    /// matched); your own words shown there stay.
+    fn hold_back(&mut self, channel: Channel, text: &str) -> PartialShow {
+        let shown = &mut self.shown[channel.index()];
+        let (start, words) = (normalise(shown), normalise(text));
+        if shown.trim().is_empty() || !words.starts_with(&start) {
+            return PartialShow::Nothing;
+        }
+        shown.clear();
+        PartialShow::Clear
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[cfg(test)]
@@ -126,57 +229,87 @@ mod tests {
         FinalTurn { wall_ms, channel, text: text.into(), start_ms, end_ms }
     }
 
+    const LOUD_SYSTEM: [Option<f32>; 2] = [Some(0.02), Some(0.09)];
+    const LOUD_MIC: [Option<f32>; 2] = [Some(0.15), Some(0.01)];
+
     #[test]
-    fn one_sentence_written_two_ways_is_alike() {
+    fn one_sentence_written_two_ways_is_covered() {
         assert_eq!(normalise("  Okay, I'll send the INVOICE tomorrow!  "), "okay i ll send the invoice tomorrow");
-        assert!(similarity("Okay, I'll send the invoice tomorrow.", "okay I'll send the invoice tomorrow") > 0.99);
-        // An engine hears a word or two differently on the quieter side.
-        assert!(similarity("I will send you the invoice tomorrow morning.", "I'll send you the invoice tomorrow morning") >= ECHO_SIMILARITY);
+        assert_eq!(coverage("okay I'll send the invoice tomorrow", "Okay, I'll send the invoice tomorrow."), 1.0);
+        // An engine hears a word differently on the quieter side, or misses one.
+        assert!(coverage("I will send you the invoice tomorrow morning", "I'll send you the invoice tomorrow morning.") >= MIN_COVER);
+        assert!(coverage("can you send the report before Friday", "Can you send me the report before Friday?") >= MIN_COVER);
+        assert!(coverage("can you send me the reports before Friday", "Can you send me the report before Friday?") >= MIN_COVER);
         // The microphone caught only part of the sentence.
-        assert!(similarity("Can you send me the report before Friday please?", "send me the report before Friday") >= ECHO_SIMILARITY);
+        assert_eq!(coverage("send me the report before Friday", "Can you send me the report before Friday please?"), 1.0);
         // Urdu, right to left: the same.
-        assert!(similarity("میں کل آپ کو رپورٹ بھیج دوں گا", "میں کل آپ کو رپورٹ بھیج دوں گا۔") > 0.99);
+        assert_eq!(coverage("میں کل آپ کو رپورٹ بھیج دوں گا", "میں کل آپ کو رپورٹ بھیج دوں گا۔"), 1.0);
     }
 
     #[test]
-    fn different_words_are_never_alike() {
-        assert!(similarity("Can you send me the report before Friday?", "Sure, I'll have it ready by Thursday.") < ECHO_SIMILARITY);
-        assert!(similarity("What time works for you tomorrow?", "Tomorrow at ten works for me.") < ECHO_SIMILARITY);
+    fn a_line_with_more_than_a_fifth_of_other_words_is_not_covered() {
+        // The echo and your own reply in one line.
+        let both = "can you send me the report before Friday yes sure I'll do it";
+        assert!(coverage(both, "Can you send me the report before Friday?") < MIN_COVER, "{}", coverage(both, "Can you send me the report before Friday?"));
+        // The other way round, the kept line may be longer: the dropped one is all in it.
+        assert_eq!(coverage("Can you send me the report before Friday?", both), 1.0);
+        // One extra word in ten is still the echo.
+        assert!(coverage("so can you send me the report before Friday", "Can you send me the report before Friday?") >= MIN_COVER);
+    }
+
+    #[test]
+    fn scattered_words_never_add_up() {
+        let long = "well I think we will need to do a lot more work on that";
+        assert!(coverage("yes I will do that", long) < 0.5, "{}", coverage("yes I will do that", long));
+        assert!(coverage("I need more work", long) < MIN_COVER);
+        assert!(coverage("Sure, I'll have it ready by Thursday.", "Can you send me the report before Friday?") < 0.3);
         // Too short to judge: both people say it.
-        assert_eq!(similarity("Yes.", "yes"), 0.0);
-        assert_eq!(similarity("Okay", "Okay."), 0.0);
-        // Three words of a longer line are not taken for its echo.
-        assert!(similarity("the report please", "Can you send me the report please, before Friday?") < ECHO_SIMILARITY);
+        assert_eq!(coverage("Yes.", "yes"), 0.0);
+        assert_eq!(coverage("thank you", "Thank you."), 0.0);
+        assert_eq!(coverage("a b c d", "a b c d"), 0.0, "fewer than 8 letters");
     }
 
     #[test]
-    fn an_echo_is_on_the_other_channel_within_4_s() {
-        let client = turn(Channel::System, "Can you send me the report before Friday?", 10_000, 12_500, 50_000);
-        let echo = turn(Channel::Mic, "can you send me the report before friday", 10_050, 12_600, 50_300);
-        assert!(echo_score(&echo, &client).is_some());
-        // The same words on the same channel are someone saying it again.
-        assert_eq!(echo_score(&turn(Channel::System, &client.text, 13_000, 15_000, 53_000), &client), None);
-        // Said again a minute later by the other person: not an echo.
-        assert_eq!(echo_score(&turn(Channel::Mic, &client.text, 70_000, 72_000, 110_000), &client), None);
-        // 4 s apart on the timeline is still one; 4.1 s is not (and it arrived later too).
-        assert!(echo_score(&turn(Channel::Mic, &client.text, 16_500, 18_000, 55_000), &client).is_some());
-        assert_eq!(echo_score(&turn(Channel::Mic, &client.text, 16_600, 18_000, 54_600), &client), None);
-        // Engines without word times: placed where they arrived, which is what counts.
-        let untimed = turn(Channel::Mic, &client.text, 30_000, 30_000, 50_900);
-        assert!(echo_score(&untimed, &client).is_some());
+    fn heard_at_the_same_moment_means_overlapping_spans_that_start_together() {
+        let said = turn(Channel::System, "x", 10_000, 12_500, 50_000);
+        assert!(same_moment(&said, &turn(Channel::Mic, "x", 10_080, 12_600, 50_300)));
+        assert!(same_moment(&said, &turn(Channel::Mic, "x", 11_500, 12_600, 50_300)), "1.5 s later: the echo's start was missed");
+        assert!(!same_moment(&said, &turn(Channel::Mic, "x", 11_600, 13_000, 50_300)), "more than 1.5 s later");
+        assert!(!same_moment(&said, &turn(Channel::Mic, "x", 13_000, 15_500, 50_200)), "said back after it: arrival does not count");
+        // Without engine times on either, when they arrived.
+        let untimed = turn(Channel::System, "x", 30_000, 30_000, 50_000);
+        assert!(same_moment(&untimed, &turn(Channel::Mic, "x", 30_500, 30_500, 51_500)));
+        assert!(!same_moment(&untimed, &turn(Channel::Mic, "x", 30_100, 30_100, 51_600)));
+        assert!(same_moment(&untimed, &turn(Channel::Mic, "x", 10_000, 12_000, 49_000)), "one untimed: arrival");
     }
 
     #[test]
-    fn the_louder_side_is_where_it_was_said() {
-        // Speakers into the microphone: system audio is louder (or the microphone not clearly louder).
+    fn the_side_kept_is_the_one_both_lines_were_louder_on() {
         assert_eq!(said_on([Some(0.02), Some(0.08)]), Channel::System);
         assert_eq!(said_on([Some(0.09), Some(0.08)]), Channel::System, "about as loud: the usual echo");
-        // You spoke and the other person's speaker played it back into their call: the microphone is far louder.
         assert_eq!(said_on([Some(0.12), Some(0.01)]), Channel::Mic);
         assert_eq!(said_on([Some(0.12), None]), Channel::Mic);
-        // Nothing known: system audio, the usual case.
         assert_eq!(said_on([None, None]), Channel::System);
         assert_eq!(said_on([Some(0.0), Some(0.0)]), Channel::System);
+        assert_eq!(kept_side(LOUD_SYSTEM, LOUD_SYSTEM), Some(Channel::System));
+        assert_eq!(kept_side(LOUD_MIC, LOUD_MIC), Some(Channel::Mic));
+        // Each louder on its own side, or on each other's: keep both.
+        assert_eq!(kept_side(LOUD_MIC, LOUD_SYSTEM), None);
+        assert_eq!(kept_side(LOUD_SYSTEM, LOUD_MIC), None);
+    }
+
+    #[test]
+    fn the_echo_is_the_line_the_other_covers_on_the_quieter_side() {
+        let said = turn(Channel::System, "Can you send me the report before Friday?", 10_000, 12_500, 50_000);
+        let echo = turn(Channel::Mic, "can you send me the report before friday", 10_050, 12_600, 50_300);
+        assert_eq!(echo_of(&echo, &said, |_| LOUD_SYSTEM).map(|(t, _)| t), Some(&echo));
+        assert_eq!(echo_of(&said, &echo, |_| LOUD_SYSTEM).map(|(t, _)| t), Some(&echo), "either order");
+        // The microphone louder over both: your sentence, played back by the other side.
+        assert_eq!(echo_of(&echo, &said, |_| LOUD_MIC).map(|(t, _)| t), Some(&said));
+        // Each louder on its own side: two people said it.
+        assert_eq!(echo_of(&echo, &said, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }), None);
+        // Same channel: someone saying it again.
+        assert_eq!(echo_of(&turn(Channel::System, &said.text, 10_000, 12_500, 50_100), &said, |_| LOUD_SYSTEM), None);
     }
 
     #[test]
@@ -185,5 +318,33 @@ mod tests {
         assert_eq!(heard_span(&turn(Channel::Mic, "x", 1_000, 1_000, 20_000)), (15_500, 20_000), "no length: 3 s");
         assert_eq!(heard_span(&turn(Channel::Mic, "x", 0, 60_000, 90_000)), (73_500, 90_000), "at most 15 s");
         assert_eq!(heard_span(&turn(Channel::Mic, "x", 0, 2_000, 1_000)), (0, 1_000));
+    }
+
+    #[test]
+    fn the_microphone_s_echo_in_progress_is_held_back_and_never_clears_your_own_words() {
+        let mut gate = PartialGate::default();
+        assert_eq!(gate.partial(Channel::System, "can you send me the"), PartialShow::Show("can you send me the".into()));
+        // The microphone's first words are too few to judge: shown.
+        assert_eq!(gate.partial(Channel::Mic, "can you"), PartialShow::Show("can you".into()));
+        // Once they match system audio's line: held back, and the echo's own start is cleared.
+        assert_eq!(gate.partial(Channel::Mic, "can you send me"), PartialShow::Clear);
+        assert_eq!(gate.partial(Channel::Mic, "can you send me the"), PartialShow::Nothing);
+        // Its final goes as an echo: nothing more to clear.
+        assert_eq!(gate.echo(Channel::Mic, "can you send me the report"), PartialShow::Nothing);
+
+        // Your own words in progress: an echo's final never clears them.
+        assert_eq!(gate.partial(Channel::Mic, "sure I will"), PartialShow::Show("sure I will".into()));
+        assert_eq!(gate.echo(Channel::Mic, "can you send me the report"), PartialShow::Nothing);
+        // Nor does an echo in progress (system audio's next line).
+        gate.partial(Channel::System, "the numbers for March are");
+        assert_eq!(gate.partial(Channel::Mic, "the numbers for March"), PartialShow::Nothing, "held back, yours stays shown");
+        // An echo's final whose start was shown clears it.
+        gate.kept(Channel::Mic);
+        gate.partial(Channel::System, "");
+        assert_eq!(gate.partial(Channel::Mic, "please send"), PartialShow::Show("please send".into()));
+        assert_eq!(gate.echo(Channel::Mic, "Please send the report."), PartialShow::Clear);
+        // System audio's own lines are never held back.
+        gate.partial(Channel::Mic, "the numbers for March are in");
+        assert_eq!(gate.partial(Channel::System, "the numbers for March are in"), PartialShow::Show("the numbers for March are in".into()));
     }
 }

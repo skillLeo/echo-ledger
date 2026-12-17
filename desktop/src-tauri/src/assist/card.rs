@@ -273,6 +273,16 @@ impl TurnBatch {
         self.waiting.len() >= BATCH_SIZE
     }
 
+    /// A final line taken back as the echo of the other side's (`stt::echo`): it goes from the queue if it still waits
+    /// there; true when it did. One already sent stays sent.
+    pub fn withdraw(&mut self, channel: &str, text: &str, start_ms: u64) -> bool {
+        let before = self.waiting.len();
+        if let Some(at) = self.waiting.iter().position(|r| r.channel == channel && r.text == text.trim() && r.start_ms == start_ms) {
+            self.waiting.remove(at);
+        }
+        self.waiting.len() < before
+    }
+
     /// Turns wait and the last batch went [`BATCH_EVERY`] ago (or they are [`BATCH_SIZE`]).
     pub fn due(&self, now: Instant) -> bool {
         !self.waiting.is_empty() && (self.waiting.len() >= BATCH_SIZE || now.duration_since(self.last_sent) >= BATCH_EVERY)
@@ -370,6 +380,20 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+    }
+
+    #[test]
+    fn a_turn_taken_back_as_an_echo_never_goes_to_the_server_if_it_still_waits() {
+        let now = Instant::now();
+        let mut batch = TurnBatch::new(now);
+        let echo = TurnRow::of("as-1", &turn("m-4", Channel::Me, "can you send me the report", true)).unwrap();
+        let other = TurnRow::of("as-1", &turn("o-5", Channel::Other, "Can you send me the report?", true)).unwrap();
+        batch.push(echo.clone());
+        batch.push(other.clone());
+        assert!(batch.withdraw("me", "can you send me the report", 1_000));
+        assert!(!batch.withdraw("me", "can you send me the report", 1_000), "once");
+        assert!(!batch.withdraw("other", "something else", 1_000));
+        assert_eq!(batch.take(now), vec![other]);
     }
 
     #[test]

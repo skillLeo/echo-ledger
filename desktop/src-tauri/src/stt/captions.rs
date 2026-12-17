@@ -145,6 +145,8 @@ pub struct CaptionBuffer {
     turns: VecDeque<(String, FinalTurn)>,
     /// Start time given to the last turn that arrived without provider timing.
     last_untimed_start: Option<u64>,
+    /// The in-progress lines shown, with the microphone's echoes held back.
+    pub gate: crate::stt::echo::PartialGate,
 }
 
 impl CaptionBuffer {
@@ -176,31 +178,32 @@ impl CaptionBuffer {
     }
 
     /// A turn heard in the recording `recording`, where one sentence heard on both channels is kept once (`stt::echo`):
-    /// when the other channel kept a turn of the same words within 4 s, only the side the sentence was said on stays,
-    /// the louder one by `levels` (each channel's level while it was said, index [`Channel::index`]). Turns with
-    /// different words are always kept.
-    pub fn push_heard(&mut self, recording: &str, turn: FinalTurn, levels: [Option<f32>; 2]) -> Heard {
-        // The most alike of the other channel's recent turns of this recording.
-        let horizon = turn.wall_ms.saturating_sub(crate::audio::levels::KEPT_MS);
+    /// when the other channel kept a line of this recording heard at the same moment, each channel's level over both
+    /// lines (`levels`, index [`Channel::index`]) points to one side, and that side's line covers the other's, only that
+    /// side's stays. Anything else is kept.
+    pub fn push_heard(&mut self, recording: &str, turn: FinalTurn, levels: impl Fn(&FinalTurn) -> [Option<f32>; 2]) -> Heard {
+        let horizon = turn.wall_ms.saturating_sub(30_000);
         let found = self
             .turns
             .iter()
             .enumerate()
             .rev()
             .take_while(|(_, (_, t))| t.wall_ms >= horizon)
-            .filter(|(_, (r, _))| r == recording)
-            .filter_map(|(at, (_, t))| crate::stt::echo::echo_score(&turn, t).map(|score| (at, score)))
-            .max_by(|a, b| a.1.total_cmp(&b.1));
-        let Some((at, _)) = found else {
-            self.push_for(recording, turn);
-            return Heard::Kept;
-        };
-        if crate::stt::echo::said_on(levels) != turn.channel {
-            return Heard::Echo { of: self.turns[at].1.clone() };
+            .filter(|(_, (r, t))| r == recording && t.channel != turn.channel)
+            .filter_map(|(at, (_, t))| crate::stt::echo::echo_of(&turn, t, &levels).map(|(dropped, cover)| (at, dropped.channel == turn.channel, cover)))
+            .max_by(|a, b| a.2.total_cmp(&b.2));
+        match found {
+            None => {
+                self.push_for(recording, turn);
+                Heard::Kept
+            }
+            Some((at, true, _)) => Heard::Echo { of: self.turns[at].1.clone() },
+            Some((at, false, _)) => {
+                let (_, echo) = self.turns.remove(at).expect("found above");
+                self.push_for(recording, turn);
+                Heard::Replaced { echo }
+            }
         }
-        let (_, echo) = self.turns.remove(at).expect("found above");
-        self.push_for(recording, turn);
-        Heard::Replaced { echo }
     }
 
     /// Plain-text transcript of turns finalized in the last `window_ms`, oldest first ("Me: …" / "Client: …").
@@ -236,6 +239,7 @@ impl CaptionBuffer {
     pub fn keep_only(&mut self, recordings: &[String]) {
         self.turns.retain(|(r, _)| recordings.iter().any(|kept| kept == r));
         self.last_untimed_start = None;
+        self.gate.clear();
     }
 
     fn segments_from<'a>(turns: impl Iterator<Item = &'a FinalTurn>) -> Vec<SegmentDto> {
@@ -258,6 +262,7 @@ impl CaptionBuffer {
     pub fn clear(&mut self) {
         self.turns.clear();
         self.last_untimed_start = None;
+        self.gate.clear();
     }
 
     pub fn len(&self) -> usize {
