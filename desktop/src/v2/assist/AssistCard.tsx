@@ -234,7 +234,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       )}
       {/* Minimised: its bar alone, and a question about a running session, which waits for an answer. */}
       {minimised ? sessionActive : <>
-
+      {/* Below the bar it scrolls, the answer giving way first (to its question and one line), so a small card keeps its actions and
+          Thinking in reach; the bar and the edges stay where they are. */}
+      <div className="el-assist__scroll">
       {reminder && (
         <div className="el-assist__note" role="note">
           {reminder === "consent" ? <span {...english}>{CONSENT_LINE}</span> : <span>{interviewNote()}</span>}
@@ -246,7 +248,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
       {sessionActive}
 
       <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined} aria-live="polite" aria-busy={s?.status === "streaming"}>
-        {question && <p className="el-assist__question el-caption" dir="auto">{question}</p>}
+        {question && <p className="el-assist__question el-caption" dir="auto" title={question}>{question}</p>}
         {captionsOnly ? null : parsed && parsed.first ? (
           <>
             <p className="el-assist__first" dir="auto"><Bold text={parsed.first} /></p>
@@ -303,6 +305,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
           ))}
         </ol>
       )}
+      </div>
       {/* Its edges and corners resize the window (the core follows the pointer). */}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}

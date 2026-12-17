@@ -60,8 +60,9 @@ pub const FREE: [&str; 2] = [OVERLAY, ASSIST];
 
 /// The captions at their smallest: the header and about one line.
 pub const CAPTIONS_MIN: (f64, f64) = (200.0, 64.0);
-/// The card at its smallest: its bar (two rows of buttons in a narrow window) and a line or two of a suggestion.
-pub const CARD_MIN: (f64, f64) = (320.0, 160.0);
+/// The card at its smallest: its bar, the question's line and the answer's first, the actions and the Thinking row, at
+/// 320 px in Urdu (the widest words; the rest of the card scrolls under its bar). Measured by scripts/urduD264.mjs --scenes=assist-card-min.
+pub const CARD_MIN: (f64, f64) = (320.0, 344.0);
 
 /// How often a resize follows the pointer (about 60 Hz).
 const RESIZE_POLL: Duration = Duration::from_millis(16);
@@ -311,10 +312,10 @@ mod tests {
     #[test]
     fn a_kept_place_opens_there_at_its_size_wholly_on_its_display() {
         let areas = [(AREA, 2.0), (WorkArea { x: 1440, y: 0, w: 1920, h: 1080 }, 1.0)];
-        let place = WindowPlace { x: 900, y: 600, w: 420.0, h: 240.0 };
-        assert_eq!(restored(place, &areas, true, CARD_MIN), Some(((900, 600), (420.0, 240.0), 2.0)), "points: as it was left");
-        let low = WindowPlace { x: 1200, y: 800, w: 420.0, h: 240.0 };
-        assert_eq!(restored(low, &areas, true, CARD_MIN), Some(((1020, 660), (420.0, 240.0), 2.0)), "kept wholly on its display");
+        let place = WindowPlace { x: 900, y: 500, w: 420.0, h: 360.0 };
+        assert_eq!(restored(place, &areas, true, CARD_MIN), Some(((900, 500), (420.0, 360.0), 2.0)), "points: as it was left");
+        let low = WindowPlace { x: 1200, y: 800, w: 420.0, h: 360.0 };
+        assert_eq!(restored(low, &areas, true, CARD_MIN), Some(((1020, 540), (420.0, 360.0), 2.0)), "kept wholly on its display");
         let tiny = WindowPlace { x: 100, y: 100, w: 10.0, h: 10.0 };
         assert_eq!(restored(tiny, &areas, true, CAPTIONS_MIN).map(|r| r.1), Some(CAPTIONS_MIN), "never smaller than its least size");
         let huge = WindowPlace { x: 100, y: 100, w: 9_000.0, h: 9_000.0 };
@@ -360,6 +361,19 @@ mod tests {
         }
         let page = include_str!("../../../src/components/ResizeHandles.tsx");
         assert!(page.contains(r#"export const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const"#), "the page's handles");
+    }
+
+    #[test]
+    fn the_card_at_its_smallest_keeps_its_bar_a_line_of_answer_its_actions_and_thinking() {
+        // Measured at 320 px in Urdu, the widest words (scripts/urduD264.mjs --scenes=assist-card-min): 339 px for the
+        // bar, the question's line and the answer's first, the actions and the Thinking row; the rest scrolls.
+        const URDU_AT_320: f64 = 339.0;
+        assert_eq!(CARD_MIN.0, 320.0);
+        assert!(CARD_MIN.1 >= URDU_AT_320, "CARD_MIN {CARD_MIN:?} is shorter than the {URDU_AT_320} px the card needs");
+        assert!(super::super::ASSIST_SIZE.0 >= CARD_MIN.0 && super::super::ASSIST_SIZE.1 >= CARD_MIN.1, "it opens at least that big");
+        let areas = [(AREA, 2.0)];
+        let short = WindowPlace { x: 100, y: 100, w: 320.0, h: 160.0 };
+        assert_eq!(restored(short, &areas, true, CARD_MIN).map(|r| r.1), Some(CARD_MIN), "a card kept smaller opens at its least size");
     }
 
     #[test]

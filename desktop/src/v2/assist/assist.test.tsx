@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -118,6 +121,25 @@ describe("the card", () => {
     expect(a.onDragStart).not.toHaveBeenCalled();
     fireEvent.pointerDown(bar, { button: 0 });
     expect(a.onDragStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls under its bar when small: the answer gives way to its question and one line first, the actions and Thinking stay in reach", () => {
+    const { container } = render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={{ ...actions(), onResetPlace: vi.fn(), onResize: vi.fn() }} />);
+    const scroll = container.querySelector(".el-assist__scroll");
+    expect(scroll, "one scrolling part under the bar").not.toBeNull();
+    expect(scroll!.contains(container.querySelector(".el-assist__bar")), "the bar stays put").toBe(false);
+    expect(scroll!.contains(container.querySelector(".resize-handle")), "so do the edges").toBe(false);
+    for (const part of [".el-assist__body", ".el-assist__actions", ".el-assist__thinking", ".el-assist__captions"]) {
+      expect(scroll!.contains(container.querySelector(part)), part).toBe(true);
+    }
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8");
+    const rule = (selector: string) => new RegExp(`^${selector.replace(/[.>*():]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css)?.[1] ?? "";
+    expect(rule(".el-assist__scroll")).toMatch(/overflow-y: auto/);
+    expect(rule(".el-assist__scroll"), "it may shrink below its content").toMatch(/min-block-size: 0/);
+    expect(rule(".el-assist__scroll > *"), "its other parts keep their size").toMatch(/flex-shrink: 0/);
+    expect(rule(".el-assist__scroll > .el-assist__body"), "the answer gives way, down to its question and one line").toMatch(/flex: 1 1 auto; min-block-size: calc\(var\(--el-text-caption-line\) \+ var\(--el-space-8\) \+ var\(--el-text-title-s-line\) \+ var\(--el-space-4\) \+ var\(--el-border-hairline\)\)/);
+    expect(rule(":lang(ur) .el-assist__scroll > .el-assist__body"), "the Urdu question's taller line").toMatch(/min-block-size: calc\(var\(--el-text-urdu-caption-line\) \+ var\(--el-space-8\) \+ var\(--el-text-title-s-line\) \+ var\(--el-space-4\) \+ var\(--el-border-hairline\)\)/);
+    expect(rule(".el-assist__body > *"), "the question never shrinks away").toMatch(/flex-shrink: 0/);
   });
 
   it("tells the bar's More menu and the rewrites' More rewrites apart, each doing only its own thing", () => {

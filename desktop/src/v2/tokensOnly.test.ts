@@ -86,7 +86,7 @@ describe("v2 uses tokens only", () => {
   });
 
   it("lets a media query name a breakpoint from tokens.css, and no other width", () => {
-    expect([...BREAKPOINTS].sort()).toEqual(["1024px", "1100px", "1280px", "1440px", "720px", "780px"]);
+    expect([...BREAKPOINTS].sort()).toEqual(["1024px", "1100px", "1280px", "1440px", "400px", "720px", "780px"]);
     expect(violations("@media (width < 720px) {")).toEqual([]);
     expect(violations("@media (width >= 1024px) and (width < 1440px) {")).toEqual([]);
     expect(violations("@media (width < 700px) {")).not.toEqual([]);
@@ -94,6 +94,8 @@ describe("v2 uses tokens only", () => {
     // A container query cannot read a variable either: the same breakpoints, and no other width.
     expect(violations("@container (max-width: 720px) {")).toEqual([]);
     expect(violations("@container (max-width: 640px) {")).not.toEqual([]);
+    // The Live Assist card's short window (--el-breakpoint-short), a height.
+    expect(violations("@container assist-card (max-height: 400px) {")).toEqual([]);
     const media = sources.flatMap(([, text]) => [...text.matchAll(/@media[^{]*/g)].flatMap((m) => m[0].match(/\d+px/g) ?? []));
     expect(media.length).toBeGreaterThan(0);
     for (const px of media) expect(BREAKPOINTS).toContain(px);
