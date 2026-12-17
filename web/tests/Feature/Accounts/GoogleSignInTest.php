@@ -159,7 +159,8 @@ it('links and unlinks from the profile, never a Google account another account u
     expect($user->fresh()->google_id)->toBe('google-sub-mine');
 
     $this->actingAs($user->fresh(), 'web');
-    Livewire::test(EditProfile::class, ['subpage' => 'security'])->assertSee('Google sign-in')->assertSee('Connected')->callAction('unlinkGoogle')->assertNotified('Google unlinked');
+    Livewire::test(EditProfile::class, ['subpage' => 'security'])->assertSee('Google sign-in')->assertSee('Connected')
+        ->callAction('unlinkGoogle', ['proof' => 'password'])->assertNotified('Google unlinked');
     expect($user->fresh()->google_id)->toBeNull()
         ->and(AuditEvent::query()->where('event', 'google_unlinked')->exists())->toBeTrue();
 });

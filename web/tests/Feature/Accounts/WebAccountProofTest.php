@@ -1,0 +1,175 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Auth\EditProfile;
+use App\Mail\EmailCodeMail;
+use App\Mail\SecurityChangeMail;
+use App\Models\AuditEvent;
+use App\Models\Passkey;
+use App\Models\User;
+use Filament\Auth\Pages\PasswordReset\ResetPassword;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
+use Tests\Feature\Support\SoftAuthenticator;
+
+require_once __DIR__.'/Support/account_helpers.php';
+
+uses(AdminTestHelpers::class);
+
+/*
+| QA-H03: in the console, anyone at a signed-in browser could add their own passkey or unlink Google with no proof, and
+| "Forgot password?" kept every passkey, so an intruder stayed in after the owner took the account back. Now both ask
+| for the password (or a two-step code, or an email code for an account with neither), as the apps do, and a password
+| reset removes the passkeys, staff's too, and says so by email.
+*/
+
+beforeEach(fn () => Mail::fake());
+
+function securityPage(): Testable
+{
+    return Livewire::test(EditProfile::class, ['subpage' => 'security']);
+}
+
+function passkeyRow(User $user, string $name): Passkey
+{
+    return Passkey::query()->create(['user_id' => $user->id, 'name' => $name, 'credential_id' => SoftAuthenticator::b64(random_bytes(16)), 'credential' => '{}']);
+}
+
+describe('adding a passkey', function () {
+    it('gives no passkey options before the person confirms it is them', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+
+        expect(securityPage()->instance()->passkeyOptions())->toBe('')
+            ->and(session()->has('passkeys.register'))->toBeFalse();
+    });
+
+    it('asks for the password, refuses a wrong one, then adds the passkey and emails the owner', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage();
+
+        $page->callAction('confirmIdentity', ['proof' => 'not-my-password'])->assertHasActionErrors(['proof']);
+        expect($page->instance()->passkeyOptions())->toBe('');
+
+        $page->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors()->assertDispatched('el-proof-confirmed');
+        $options = json_decode((string) $page->instance()->passkeyOptions(), true);
+        $page->call('savePasskey', (new SoftAuthenticator)->create($options), 'Work laptop')->assertNotified('Passkey added');
+
+        expect(Passkey::query()->where('user_id', $user->id)->count())->toBe(1);
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::PASSKEY_ADDED && $m->passkey === 'Work laptop' && $m->web);
+    });
+
+    it('with two-step on, takes only an authenticator or recovery code', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        [, $recovery] = accountsEnrolTotp($user);
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage();
+
+        $page->callAction('confirmIdentity', ['proof' => 'a-long-password-1'])->assertHasActionErrors(['proof']);
+        $page->setActionData(['proof' => $recovery[0]])->callMountedAction()->assertHasNoActionErrors();
+
+        expect($page->instance()->passkeyOptions())->not->toBe('');
+    });
+
+    it('asks again after 10 minutes', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->callAction('confirmIdentity', ['proof' => 'a-long-password-1']);
+
+        $this->travel(11)->minutes();
+        expect($page->instance()->passkeyOptions())->toBe('');
+    });
+
+    it('sends a code by email to an account with no password and no two-step, and takes it', function () {
+        $user = User::factory()->create(['google_id' => 'google-sub-1']);
+        $user->forceFill(['has_password' => false])->save();
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage();
+
+        // Opening "Confirm it's you" sends the code.
+        $page->mountAction('confirmIdentity');
+        $code = null;
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code, $user): bool {
+            $code = $mail->code;
+
+            return $mail->hasTo($user->email);
+        });
+        $page->setActionData(['proof' => '000000'])->callMountedAction()->assertHasActionErrors(['proof']);
+        $page->setActionData(['proof' => $code])->callMountedAction()->assertHasNoActionErrors();
+
+        expect($page->instance()->passkeyOptions())->not->toBe('');
+    });
+
+    it('locks after 5 wrong tries, as sign-in does', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('confirmIdentity');
+        foreach (range(1, 5) as $_) {
+            $page->setActionData(['proof' => 'wrong-password'])->callMountedAction()->assertHasActionErrors(['proof']);
+        }
+
+        $page->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasActionErrors(['proof' => 'Too many failed sign-ins. Try again later.']);
+        expect($page->instance()->passkeyOptions())->toBe('');
+    });
+});
+
+describe('unlinking Google', function () {
+    it('needs the password, then unlinks and emails the owner', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1', 'google_id' => 'google-sub-2']);
+        $this->actingAs($user->fresh(), 'web');
+
+        securityPage()->callAction('unlinkGoogle', ['proof' => ''])->assertHasActionErrors(['proof' => 'required']);
+        securityPage()->callAction('unlinkGoogle', ['proof' => 'wrong-password'])->assertHasActionErrors(['proof' => 'That password is wrong.']);
+        expect($user->fresh()->google_id)->toBe('google-sub-2');
+
+        securityPage()->callAction('unlinkGoogle', ['proof' => 'a-long-password-1'])->assertHasNoActionErrors()->assertNotified('Google unlinked');
+        expect($user->fresh()->google_id)->toBeNull();
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->change === SecurityChangeMail::GOOGLE_UNLINKED && $m->web);
+    });
+});
+
+describe('Forgot password?', function () {
+    it('removes every passkey of the account, staff too, and lists them in an email', function () {
+        $admin = $this->makeAdmin(['email' => 'staff@example.test', 'password' => 'old-password-1234']);
+        passkeyRow($admin, 'Old laptop');
+        passkeyRow($admin, 'Intruder key');
+        $other = User::factory()->create();
+        passkeyRow($other, 'Someone else');
+
+        $token = Password::broker(Filament::getAuthPasswordBroker())->createToken($admin);
+        Livewire::test(ResetPassword::class, ['email' => $admin->email, 'token' => $token])
+            ->fillForm(['password' => 'taken-back-password-1', 'passwordConfirmation' => 'taken-back-password-1'])
+            ->call('resetPassword');
+
+        expect(Passkey::query()->where('user_id', $admin->id)->count())->toBe(0)
+            // Another account's passkeys stay.
+            ->and(Passkey::query()->where('user_id', $other->id)->count())->toBe(1)
+            ->and(AuditEvent::query()->where('user_id', $admin->id)->where('event', 'passkey_removed')->count())->toBe(2);
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo('staff@example.test')
+            && $m->change === SecurityChangeMail::PASSWORD_RESET && $m->removedPasskeys === ['Intruder key', 'Old laptop']);
+    });
+
+    it('still tells the owner when there was no passkey', function () {
+        $user = User::factory()->create(['password' => 'old-password-1234']);
+        $token = Password::broker(Filament::getAuthPasswordBroker())->createToken($user);
+        Livewire::test(ResetPassword::class, ['email' => $user->email, 'token' => $token])
+            ->fillForm(['password' => 'taken-back-password-1', 'passwordConfirmation' => 'taken-back-password-1'])
+            ->call('resetPassword');
+
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->change === SecurityChangeMail::PASSWORD_RESET && $m->removedPasskeys === []);
+    });
+
+    it('writes the email in plain words with each passkey named', function () {
+        $html = (new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '', 'https://echoledger.test/app/settings/security', null, false, ['Old laptop', '<b>Intruder</b>']))->render();
+
+        expect($html)->toContain('Your password was reset')->toContain('Old laptop')->toContain('removed')
+            ->not->toContain('<b>Intruder</b>');
+    });
+});

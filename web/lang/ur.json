@@ -2450,5 +2450,18 @@
     "Recordings kept :days days": "ریکارڈنگز :days دن رہتی ہیں",
     "About :amount a month, paid once a year. Save :saving%.": "تقریباً :amount ماہانہ، سال میں ایک بار ادائیگی۔ :saving% بچت۔",
     "About :amount a month, paid once a year.": "تقریباً :amount ماہانہ، سال میں ایک بار ادائیگی۔",
-    "Card payments coming soon": "کارڈ سے ادائیگی جلد آ رہی ہے"
+    "Card payments coming soon": "کارڈ سے ادائیگی جلد آ رہی ہے",
+    "Confirm it’s you": "تصدیق کریں کہ یہ آپ ہیں",
+    "To add a passkey, enter a code from your authenticator app.": "پاس کی شامل کرنے کے لیے اپنی آتھنٹیکیٹر ایپ کا کوڈ لکھیں۔",
+    "To add a passkey, enter the code we just emailed you.": "پاس کی شامل کرنے کے لیے وہ کوڈ لکھیں جو ہم نے ابھی آپ کو ای میل کیا ہے۔",
+    "To add a passkey, enter your password.": "پاس کی شامل کرنے کے لیے اپنا پاس ورڈ لکھیں۔",
+    "Code from your email": "آپ کی ای میل میں آیا کوڈ",
+    "Sent to :email. It works for 10 minutes.": ":email پر بھیجا گیا۔ یہ 10 منٹ تک چلے گا۔",
+    "Your password": "آپ کا پاس ورڈ",
+    "Too many codes": "بہت زیادہ کوڈ",
+    "Use the last code we sent, or try again in an hour.": "ہمارا بھیجا ہوا آخری کوڈ استعمال کریں، یا ایک گھنٹے بعد دوبارہ کوشش کریں۔",
+    "That password is wrong.": "یہ پاس ورڈ غلط ہے۔",
+    "That code is wrong or has expired. Ask for a new one.": "یہ کوڈ غلط ہے یا اس کا وقت ختم ہو گیا ہے۔ نیا کوڈ منگوائیں۔",
+    "Enter a code from your authenticator app, or a recovery code.": "اپنی آتھنٹیکیٹر ایپ کا کوڈ یا کوئی ریکوری کوڈ لکھیں۔",
+    "Confirm it is you: your password, a code from your authenticator app, or a code sent to your email.": "تصدیق کریں کہ یہ آپ ہیں: اپنا پاس ورڈ، آتھنٹیکیٹر ایپ کا کوڈ، یا ای میل پر بھیجا گیا کوڈ۔"
 }

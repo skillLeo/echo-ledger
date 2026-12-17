@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice;
 use App\Http\Requests\BlockEmailChangeRequest;
 use App\Http\Requests\ConfirmEmailChangeRequest;
+use App\Mail\SecurityChangeMail;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientKeyterm;
@@ -42,6 +44,7 @@ use App\Services\Health\ServerHealth;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\MailSettings;
+use App\Services\Passkeys;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ClaudeScreenDescriber;
 use App\Services\Screens\ScreenDescriber;
@@ -82,6 +85,7 @@ use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -226,9 +230,14 @@ class AppServiceProvider extends ServiceProvider
         // it is out, on browsers, devices and connected apps. Changing the password on the profile keeps the rest.
         Event::listen(PasswordReset::class, function (PasswordReset $event): void {
             if ($event->user instanceof User) {
+                // Since QA-H03 its passkeys go too, staff's as well (a passkey is both steps of a sign-in), and the
+                // account holder gets an email that names them.
+                $removed = app(Passkeys::class)->removeAll($event->user);
                 app(AccountSessions::class)->signOutEverywhere($event->user);
                 // Since the security review of 2.0.0-l: the reset after "Put my address back" ends its lock (at 24 hours).
                 EmailChange::resetCompleted($event->user);
+                Mail::to($event->user->email)->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
+                    EditProfile::settingsUrl('security'), removedPasskeys: $removed));
             }
         });
         // The account emails carry text people typed (a note, a title, a workspace or device name): with secured

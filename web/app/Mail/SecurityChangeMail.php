@@ -9,7 +9,8 @@ use App\Support\Brand;
 /**
  * A way to sign in changed from an app (since 2.0.0-l): two-step sign-in turned on or off, new recovery codes, a
  * passkey added or removed, the password changed or Google unlinked. The account holder hears of it, so a stolen device cannot change one quietly. Names the change and
- * the device, never a secret or a code.
+ * the device, never a secret or a code. Since QA-H03 also from the website ([$web]: the browser instead of the device),
+ * and after "Forgot password?", which removes every passkey of the account and names them here.
  */
 final class SecurityChangeMail extends AccountMail
 {
@@ -27,6 +28,8 @@ final class SecurityChangeMail extends AccountMail
 
     public const PASSKEY_REMOVED = 'passkey_removed';
 
+    public const PASSWORD_RESET = 'password_reset';
+
     private const SUBJECTS = [
         self::TWO_FACTOR_ON => 'Two-step sign-in is on for your account',
         self::PASSKEY_ADDED => 'A passkey was added to your account',
@@ -35,6 +38,7 @@ final class SecurityChangeMail extends AccountMail
         self::PASSWORD_CHANGED => 'The password of your account was changed',
         self::GOOGLE_UNLINKED => 'Google was unlinked from your account',
         self::PASSKEY_REMOVED => 'A passkey was removed from your account',
+        self::PASSWORD_RESET => 'The password of your account was reset',
     ];
 
     private const HEADINGS = [
@@ -45,6 +49,7 @@ final class SecurityChangeMail extends AccountMail
         self::PASSWORD_CHANGED => 'Your password was changed',
         self::GOOGLE_UNLINKED => 'Google was unlinked',
         self::PASSKEY_REMOVED => 'A passkey was removed',
+        self::PASSWORD_RESET => 'Your password was reset',
     ];
 
     public function __construct(
@@ -52,6 +57,9 @@ final class SecurityChangeMail extends AccountMail
         public readonly string $device,
         public readonly string $securityUrl,
         public readonly ?string $passkey = null,
+        public readonly bool $web = false,
+        /** @var list<string> the passkeys a password reset removed */
+        public readonly array $removedPasskeys = [],
     ) {}
 
     protected function subjectLine(): string
@@ -73,6 +81,10 @@ final class SecurityChangeMail extends AccountMail
             // Other keys than the public properties, which the view would otherwise get as they are.
             'deviceText' => self::plain($this->device),
             'passkeyText' => $this->passkey !== null ? self::plain($this->passkey) : null,
+            // Where the change was made: the app on a device, or since QA-H03 the website in a browser.
+            'whereText' => $this->web ? 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**'
+                : 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+            'removedText' => array_map(fn (string $name): string => '“'.self::plain($name).'”', $this->removedPasskeys),
             'securityUrl' => $this->securityUrl,
         ];
     }

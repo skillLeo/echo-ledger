@@ -32,9 +32,13 @@
             </div>
         @endforeach
         @if (count($passkeys) < $maxPasskeys)
-            <div class="el-set-group" x-data="{ name: '', busy: false, error: null, supported: window.elPasskeys?.supported?.() ?? false,
+            {{-- Since QA-H03 the server gives the options only after "Confirm it's you" (10 minutes): without them the
+                 dialog opens, and once confirmed the passkey is asked for straight away (el-proof-confirmed). --}}
+            <div class="el-set-group" x-on:el-proof-confirmed.window="add()" x-data="{ name: '', busy: false, error: null, supported: window.elPasskeys?.supported?.() ?? false,
                     async add() { this.busy = true; this.error = null;
-                        try { const options = await $wire.passkeyOptions(); const credential = await window.elPasskeys.create(options); await $wire.savePasskey(credential, this.name); this.name = ''; }
+                        try { const options = await $wire.passkeyOptions();
+                            if (! options) { $wire.mountAction('confirmIdentity'); return; }
+                            const credential = await window.elPasskeys.create(options); await $wire.savePasskey(credential, this.name); this.name = ''; }
                         catch (e) { this.error = e && e.name === 'NotAllowedError' ? @js(__('Adding the passkey was cancelled.')) : @js(__('That passkey could not be added. Try again.')); }
                         finally { this.busy = false; } } }">
                 <form class="el-form-field" x-show="supported" x-on:submit.prevent="add()">

@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Auth\Settings;
 
+use App\Exceptions\ApiError;
 use App\Filament\Auth\AppAuthentication;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Security;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\SettingsContext;
+use App\Mail\SecurityChangeMail;
 use App\Models\KnownBrowser;
 use App\Models\Passkey;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\AuditLog;
@@ -18,6 +22,7 @@ use App\Services\WebSessions;
 use App\Support\Brand;
 use App\Support\ClientCountry;
 use App\Support\Formats;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\Actions\DisableAppAuthenticationAction;
 use Filament\Auth\MultiFactor\App\Actions\RegenerateAppAuthenticationRecoveryCodesAction;
@@ -25,15 +30,23 @@ use Filament\Auth\MultiFactor\App\Actions\SetUpAppAuthenticationAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use SensitiveParameter;
 
 /**
  * Settings › Sign-in & security: the password, two-step sign-in, recovery codes, passkeys, Google, the browsers
- * signed in, the sign-in activity and Sign out everywhere.
+ * signed in, the sign-in activity and Sign out everywhere. Since QA-H03 adding a passkey and unlinking Google ask the
+ * person to confirm it is them first, as the apps do (AccountProof), and the account holder is emailed about both.
  */
 trait ManagesSecurityPages
 {
+    /** How long "Confirm it's you" counts for adding a passkey. */
+    private const PROOF_MINUTES = 10;
+
+    private const PROOF_SESSION = 'account_proof_at';
+
     /** @return array<string, mixed> */
     public function securityData(): array
     {
@@ -114,23 +127,57 @@ trait ManagesSecurityPages
         return DisableAppAuthenticationAction::make($this->appAuthentication())->after(fn () => SettingsContext::forget());
     }
 
-    /** Google sign-in › Unlink, confirmed. */
+    /** Google sign-in › Unlink, with the proof the account can give (QA-H03). */
     public function unlinkGoogleAction(): Action
     {
         return Action::make('unlinkGoogle')->label(__('Unlink'))->color('danger')
-            ->requiresConfirmation()->modalIcon(null)->modalHeading(__('Unlink Google?'))
+            ->modalIcon(null)->modalHeading(__('Unlink Google?'))->modalWidth('md')
             ->modalDescription(__('You then sign in with your email and password. Never set one? Use "Forgot password?" on the sign-in page.'))
+            ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
+            ->schema(fn (): array => [$this->proofField()])
             ->modalSubmitActionLabel(__('Unlink'))
             ->action(function (): void {
                 $this->account()->forceFill(['google_id' => null])->save();
                 app(AuditLog::class)->record('google_unlinked', $this->account()->id, $this->account());
+                $this->tellAccountHolder(SecurityChangeMail::GOOGLE_UNLINKED);
                 Notification::make()->title(__('Google unlinked'))->success()->send();
             });
     }
 
-    /** Options for `navigator.credentials.create()`, kept in the session until the answer comes back. */
+    /**
+     * "Confirm it's you" before a passkey is added (QA-H03): the proof counts for 10 minutes in this browser. The page
+     * then carries on with the passkey by itself (el-proof-confirmed).
+     */
+    public function confirmIdentityAction(): Action
+    {
+        return Action::make('confirmIdentity')->label(__('Confirm it’s you'))
+            ->modalIcon(null)->modalHeading(__('Confirm it’s you'))->modalWidth('md')
+            ->modalDescription(fn (): string => match ($this->proofKind()) {
+                'otp' => __('To add a passkey, enter a code from your authenticator app.'),
+                'email_code' => __('To add a passkey, enter the code we just emailed you.'),
+                default => __('To add a passkey, enter your password.'),
+            })
+            ->beforeFormFilled(fn () => $this->sendProofCodeWhenNeeded())
+            ->schema(fn (): array => [$this->proofField()])
+            ->modalSubmitActionLabel(__('Continue'))
+            ->action(function (): void {
+                session()->put(self::PROOF_SESSION, now()->getTimestamp());
+                $this->dispatch('el-proof-confirmed');
+            });
+    }
+
+    /**
+     * Options for `navigator.credentials.create()`, kept in the session until the answer comes back. Empty until the
+     * person confirmed it is them in the last 10 minutes: the page then opens "Confirm it's you" (QA-H03), so a
+     * signed-in browser alone cannot add a way into the account.
+     */
     public function passkeyOptions(): string
     {
+        $at = session()->get(self::PROOF_SESSION);
+        if (! is_int($at) || now()->getTimestamp() - $at > self::PROOF_MINUTES * 60) {
+            return '';
+        }
+
         return app(Passkeys::class)->registrationOptions($this->account());
     }
 
@@ -138,9 +185,66 @@ trait ManagesSecurityPages
     public function savePasskey(array $credential, string $name = ''): void
     {
         $passkey = app(Passkeys::class)->register($this->account(), (string) json_encode($credential), $name);
-        $passkey === null
-            ? Notification::make()->title(__("Couldn't add that passkey"))->body(__('Try again, or use another device.'))->danger()->send()
-            : Notification::make()->title(__('Passkey added'))->body(__('“:name” can now sign you in.', ['name' => $passkey->name]))->success()->send();
+        if ($passkey === null) {
+            Notification::make()->title(__("Couldn't add that passkey"))->body(__('Try again, or use another device.'))->danger()->send();
+
+            return;
+        }
+        $this->tellAccountHolder(SecurityChangeMail::PASSKEY_ADDED, $passkey->name);
+        Notification::make()->title(__('Passkey added'))->body(__('“:name” can now sign you in.', ['name' => $passkey->name]))->success()->send();
+    }
+
+    /** The one proof this account can give (AccountProof::accepts): otp with two-step on, else password, else email_code. */
+    private function proofKind(): string
+    {
+        return AccountProof::accepts($this->account())[0] ?? 'password';
+    }
+
+    /**
+     * The proof's field, checked by AccountProof as the apps' are: wrong tries count like failed sign-ins (5 in 15
+     * minutes lock the address for a while).
+     */
+    private function proofField(): TextInput
+    {
+        $kind = $this->proofKind();
+        $field = TextInput::make('proof')->required()->maxLength(255)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($kind): void {
+                $value = is_string($value) ? $value : '';
+                try {
+                    app(AccountProof::class)->check($this->account(), [$kind => $kind === 'password' ? $value : trim($value)]);
+                } catch (ApiError $e) {
+                    $fail(__($e->getMessage()));
+                }
+            });
+
+        return match ($kind) {
+            'otp' => $field->label(__('Code from your authenticator app'))->helperText(__('Or one of your recovery codes.'))
+                ->autocomplete('one-time-code')->extraInputAttributes(['dir' => 'ltr']),
+            'email_code' => $field->label(__('Code from your email'))->helperText(__('Sent to :email. It works for 10 minutes.', ['email' => $this->account()->email]))
+                ->autocomplete('one-time-code')->extraInputAttributes(['inputmode' => 'numeric', 'dir' => 'ltr']),
+            default => $field->label(__('Your password'))->password()->revealable(filament()->arePasswordsRevealable())->autocomplete('current-password'),
+        };
+    }
+
+    /** An account with no password and no two-step proves itself with a code by email, sent as the dialog opens (5 an hour). */
+    private function sendProofCodeWhenNeeded(): void
+    {
+        if ($this->proofKind() !== 'email_code') {
+            return;
+        }
+        $user = $this->account();
+        $sent = RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
+        if ($sent === false) {
+            Notification::make()->title(__('Too many codes'))->body(__('Use the last code we sent, or try again in an hour.'))->warning()->send();
+        }
+    }
+
+    /** The account holder hears of a way to sign in added or changed on the website (SecurityChangeMail). */
+    private function tellAccountHolder(string $change, ?string $passkey = null): void
+    {
+        $user = $this->account();
+        Mail::to($user->email)->queue(new SecurityChangeMail($change, WebSessions::describe((string) request()->userAgent()),
+            EditProfile::settingsUrl('security'), $passkey, web: true));
     }
 
     /** Passkeys › Remove, confirmed. */
