@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Models\Plan;
+use App\Services\Entitlements\Trials;
 use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
 use App\Support\SitePricing;
 
 require_once __DIR__.'/../../Support/vendor_names.php';
@@ -122,14 +124,18 @@ it('says Contact us for Business outside Pakistan', function () {
     expect(shownPrice((string) $this->get('/pricing?currency=pkr')->getContent(), 'business', 'pkr-month'))->toBe('Rs 12,499');
 });
 
-it('lists the student offer and the 7-day trial, marked Coming soon until they exist', function () {
+it('lists the student offer and the 7-day trial, each marked Coming soon while it is off', function () {
+    config(['echoledger.site.trial.live' => false]);
     $html = (string) $this->get('/pricing')->getContent();
 
     expect($html)->toContain('30% off Pro')->toContain('university email')->toContain('7 days')
         ->and(substr_count($html, 'Coming soon'))->toBe(2);
 
+    // The trial is on by default (PR-H06), and Admin › Sign-up's switch wins over the config.
     config(['echoledger.site.trial.live' => true]);
     expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(1);
+    app(SettingsRepository::class)->set(Trials::SETTING, false);
+    expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(2);
 });
 
 it('compares the plans in a table and answers the common questions', function () {

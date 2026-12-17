@@ -153,6 +153,10 @@ class CustomerResource extends Resource
                 TextColumn::make('plan')->label('Plan')->badge()
                     ->state(fn (User $record): string => $customers->plan($record)->badgeText())
                     ->color(fn (User $record): array => Color::hex($customers->plan($record)->colorOrDefault())),
+                // Since PR-H06: on the free trial (its days left) or past it.
+                TextColumn::make('offer')->label('Trial')->badge()->placeholder('—')
+                    ->state(fn (User $record): ?string => $customers->trialLine($record))
+                    ->color(fn (?string $state): string => str_starts_with((string) $state, 'Trial ended') ? 'gray' : 'success'),
                 TextColumn::make('status')->badge()
                     ->state(fn (User $record): string => Customers::status($record))
                     ->color(fn (string $state): string => match ($state) {
@@ -177,6 +181,14 @@ class CustomerResource extends Resource
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->whereIn('users.id', DB::table('workspace_user')
                         ->join('workspaces', 'workspaces.id', '=', 'workspace_user.workspace_id')
                         ->where('workspace_user.role', 'owner')->where('workspaces.plan_id', (int) $data['value'])->select('workspace_user.user_id'))),
+                // Since PR-H06: who is on the free trial now, and whose trial has ended.
+                SelectFilter::make('trial')->label('Trial')
+                    ->options(['on' => 'On a free trial', 'ended' => 'Trial ended'])
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->whereIn('users.id', DB::table('workspace_user')
+                        ->join('workspaces', 'workspaces.id', '=', 'workspace_user.workspace_id')->where('workspace_user.role', 'owner')
+                        ->when($data['value'] === 'on', fn ($q) => $q->whereNull('workspaces.trial_ended_at')->where('workspaces.trial_ends_at', '>', now()))
+                        ->when($data['value'] !== 'on', fn ($q) => $q->where(fn ($q) => $q->whereNotNull('workspaces.trial_ended_at')->orWhere('workspaces.trial_ends_at', '<=', now())))
+                        ->select('workspace_user.user_id'))),
                 SelectFilter::make('status')->label('Status')
                     ->options(['active' => 'Active', 'suspended' => 'Suspended', 'unconfirmed' => 'Not confirmed', 'deleting' => 'Being deleted'])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {

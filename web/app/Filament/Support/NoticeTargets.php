@@ -53,7 +53,7 @@ final class NoticeTargets
             'budget_warn', 'budget_reached' => Usage::canAccess() ? Usage::getUrl(panel: 'app') : $plan,
             // Since STO-B: Settings › Storage, where space is freed or more is bought.
             'storage_alert' => EditProfile::settingsUrl('storage'),
-            'upgrade_approved', 'upgrade_declined', 'upgrade_receipt_requested' => $plan,
+            'upgrade_approved', 'upgrade_declined', 'upgrade_receipt_requested', 'plan_trial' => $plan,
             'upgrade_requested' => $staff('upgrades.manage') ? UpgradeRequestsPage::getUrl(panel: 'admin') : null,
             'unusual_usage' => $staff('customers.view') ? ($stored ?? CustomerResource::getUrl('index', panel: 'admin')) : null,
             'cost_alert' => $staff('usage.view') ? ServerUsage::getUrl(panel: 'admin') : null,

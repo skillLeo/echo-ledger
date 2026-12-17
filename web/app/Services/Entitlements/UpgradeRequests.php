@@ -139,7 +139,8 @@ final class UpgradeRequests
         if (! $plan instanceof Plan) {
             throw ValidationException::withMessages(['plan' => 'Choose one of the plans on offer.']);
         }
-        $current = app(Entitlements::class)->plan($workspaceId);
+        // Since PR-H06 from the plan paid for: during the free trial, Pro is a move up from Free.
+        $current = app(Entitlements::class)->paidPlan($workspaceId);
         $change = Plan::changeBetween($current, $plan);
         if ($change === Plan::SAME) {
             // The plan in use, or one at the same place and price (Plan::changeBetween()).
@@ -305,7 +306,7 @@ final class UpgradeRequests
      */
     public static function startsFor(int $workspaceId, Plan $plan): ?Carbon
     {
-        $current = app(Entitlements::class)->plan($workspaceId);
+        $current = app(Entitlements::class)->paidPlan($workspaceId);
 
         return Plan::changeBetween($current, $plan) === Plan::LOWER ? self::paidEnd($workspaceId) : null;
     }

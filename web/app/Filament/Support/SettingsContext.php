@@ -29,6 +29,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
+use Illuminate\Support\Carbon;
 
 /**
  * Settings for one person (since v1.7): which registry entries they have (the plan, the role, two-step sign-in, a
@@ -40,6 +41,8 @@ final class SettingsContext
     private array $flags;
 
     private ?Plan $plan = null;
+
+    private ?Plan $paidPlan = null;
 
     private ?UpgradeRequest $request = null;
 
@@ -125,10 +128,22 @@ final class SettingsContext
         return $this->plan ??= app(Entitlements::class)->plan($this->workspaceId());
     }
 
-    /** @return list<Plan> the plans on offer ranked above the current one, cheapest first */
+    /** Since PR-H06: the plan without the free trial, which plan changes start from (Entitlements::paidPlan()). */
+    public function paidPlan(): Plan
+    {
+        return $this->paidPlan ??= app(Entitlements::class)->paidPlan($this->workspaceId());
+    }
+
+    /** Since PR-H06: when the free trial ends while the workspace is on it, else null. */
+    public function trialEndsAt(): ?Carbon
+    {
+        return app(Entitlements::class)->trialEndsAt($this->workspaceId());
+    }
+
+    /** @return list<Plan> the plans on offer ranked above the current one (the one paid for), cheapest first */
     public function higherPlans(): array
     {
-        $current = $this->plan();
+        $current = $this->paidPlan();
 
         return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => Plan::changeBetween($current, $p) === Plan::HIGHER));
     }
@@ -136,7 +151,7 @@ final class SettingsContext
     /** @return list<Plan> since 2.0.0-ap: the plans on offer ranked below the current one, cheapest first */
     public function lowerPlans(): array
     {
-        $current = $this->plan();
+        $current = $this->paidPlan();
 
         return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => Plan::changeBetween($current, $p) === Plan::LOWER));
     }

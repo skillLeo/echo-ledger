@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
 use App\Services\AuditLog;
+use App\Services\Entitlements\Trials;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
@@ -133,7 +134,9 @@ final class SignUp
                 'email_verified_at' => $emailVerified || ($invitation !== null && $this->invitations->matches($invitation, $email)) ? now() : null,
             ])->save();
             // Since v1.5 a new account's own workspace is on the Free plan; since v1.6 on the default plan (Free).
-            $this->workspaces->createFor($user, 'Personal', Plan::defaultPlan());
+            $personal = $this->workspaces->createFor($user, 'Personal', Plan::defaultPlan());
+            // Since PR-H06: with the free Pro trial, once per person (Trials).
+            app(Trials::class)->startFor($user, $personal);
             if ($invitation !== null && $this->invitations->matches($invitation, $email)) {
                 try {
                     $this->invitations->accept($invitation, $user);

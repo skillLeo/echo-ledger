@@ -8,6 +8,8 @@
     $variant = $currency.'-'.$period;
     $student = (array) config('echoledger.site.student_offer');
     $trial = (array) config('echoledger.site.trial');
+    // The trial is on as Admin › Sign-up says (since PR-H06), else as the config says.
+    $trialOn = app(\App\Services\Entitlements\Trials::class)->on();
     $contact = route('site.contact');
     $signUp = route('sign-up');
     $email = \App\Support\Company::supportEmail();
@@ -86,7 +88,7 @@
             <p class="pr-offer">
                 <strong>{{ __('Free trial') }}</strong>
                 <span>{{ __('Try Pro free for :days days. No payment needed.', ['days' => (int) ($trial['days'] ?? 7)]) }}</span>
-                @unless ($trial['live'] ?? false)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
+                @unless ($trialOn)<span class="pr-soon">{{ __('Coming soon') }}</span>@endunless
             </p>
         </section>
 

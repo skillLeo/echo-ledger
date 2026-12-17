@@ -14,7 +14,7 @@
 {{-- The current plan --}}
 <section class="el-set-section">
     <div class="el-set-box el-plan-card-current" id="setting-plan.current" tabindex="-1" data-setting="plan.current">
-        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}</h{{ $level }}>
+        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}@if ($trialEnd) <span class="el-tag is-success" data-plan-trial>{{ __('Free trial') }}</span>@endif</h{{ $level }}>
         @if ($managed)
             <p class="el-plan-line">{{ $managed }}</p>
         @else

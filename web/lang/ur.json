@@ -2450,5 +2450,13 @@
     "Recordings kept :days days": "ریکارڈنگز :days دن رہتی ہیں",
     "About :amount a month, paid once a year. Save :saving%.": "تقریباً :amount ماہانہ، سال میں ایک بار ادائیگی۔ :saving% بچت۔",
     "About :amount a month, paid once a year.": "تقریباً :amount ماہانہ، سال میں ایک بار ادائیگی۔",
-    "Card payments coming soon": "کارڈ سے ادائیگی جلد آ رہی ہے"
+    "Card payments coming soon": "کارڈ سے ادائیگی جلد آ رہی ہے",
+    "Your :days-day :plan trial has started": "آپ کی :days دن کی :plan آزمائش شروع ہو گئی",
+    "Everything in :plan is on until :date. No payment needed.": ":plan کی ہر چیز :date تک چالو ہے۔ کوئی ادائیگی نہیں۔",
+    "Your :plan trial has ended": "آپ کی :plan آزمائش ختم ہو گئی",
+    "You are on :plan now. Your recordings stay. Upgrade any time to get :trial back.": "اب آپ :plan پر ہیں۔ آپ کی ریکارڈنگز محفوظ ہیں۔ :trial دوبارہ لینے کے لیے کبھی بھی اپ گریڈ کریں۔",
+    ":plan trial": ":plan آزمائش",
+    "Free for :count days. No payment needed.": ":count دن مفت۔ کوئی ادائیگی نہیں۔",
+    ":count day left, until :date|:count days left, until :date": ":count دن باقی، :date تک|:count دن باقی، :date تک",
+    "After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.": "آزمائش کے بعد آپ دوبارہ :plan پر ہوں گے۔ آپ کی ریکارڈنگز محفوظ رہیں گی۔ منسوخ کرنے کو کچھ نہیں۔"
 }

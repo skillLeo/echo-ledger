@@ -16,6 +16,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Support\Brand;
 use App\Support\Formats;
@@ -45,8 +46,11 @@ trait ManagesPlanPage
         $expires = $workspace?->plan_expires_at;
         $offered = app(Entitlements::class)->offered();
 
+        // Since PR-H06: the free trial, while it runs (the plan is then the trial's, the cards start from the plan paid for).
+        $trialEnd = $context->trialEndsAt();
+        $paid = $context->paidPlan();
         $cards = [];
-        $below = $plan;
+        $below = $trialEnd !== null ? $paid : $plan;
         foreach ($higher as $p) {
             $cards[] = ['key' => $p->key, 'name' => $p->name, 'price' => UpgradeFlow::priceText($p), 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name,
                 'lines' => UpgradeFlow::highlights($p, $below), 'url' => UpgradeFlow::chooseUrl($p->key)];
@@ -65,9 +69,23 @@ trait ManagesPlanPage
         return [
             'plan' => $plan,
             'free' => $free,
-            'priceLine' => $free ? __('Transcripts use your own free Groq key.') : UpgradeFlow::priceText($plan),
-            'untilLine' => $free ? null : ($expires !== null ? __('Paid until :date', ['date' => UpgradeFlow::day($expires, year: true)]) : __('No end date')),
-            'footer' => ! $free && $expires !== null ? __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]) : null,
+            'trialEnd' => $trialEnd,
+            'priceLine' => match (true) {
+                $trialEnd !== null => __('Free for :count days. No payment needed.', ['count' => Trials::days()]),
+                $free => __('Transcripts use your own free Groq key.'),
+                default => UpgradeFlow::priceText($plan),
+            },
+            'untilLine' => match (true) {
+                $trialEnd !== null => trans_choice(':count day left, until :date|:count days left, until :date', Trials::daysLeft($trialEnd),
+                    ['count' => Trials::daysLeft($trialEnd), 'date' => UpgradeFlow::day($trialEnd)]),
+                $free => null,
+                default => $expires !== null ? __('Paid until :date', ['date' => UpgradeFlow::day($expires, year: true)]) : __('No end date'),
+            },
+            'footer' => match (true) {
+                $trialEnd !== null => __('After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.', ['plan' => $paid->name]),
+                ! $free && $expires !== null => __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]),
+                default => null,
+            },
             'trial' => $trial > 0 ? __(':minutes trial minutes left', ['minutes' => number_format($trial)]) : null,
             'managed' => $owner !== null ? __(':workspace is on :plan. Managed by :owner.', ['workspace' => $workspace->name, 'plan' => $plan->name, 'owner' => $owner->name]) : null,
             'buyer' => $buyer && ! $context->flag('member'),

@@ -129,7 +129,7 @@ class ChoosePlan extends Page
     {
         $plan = $this->selected();
 
-        return $plan !== null && Plan::changeBetween($this->context()->plan(), $plan) === Plan::LOWER;
+        return $plan !== null && Plan::changeBetween($this->context()->paidPlan(), $plan) === Plan::LOWER;
     }
 
     public function selected(): ?Plan
@@ -348,7 +348,7 @@ class ChoosePlan extends Page
         $selected = $this->selected();
         $percent = $this->promoApplied !== null && $this->promoApplied['plan'] === $this->plan ? $this->promoApplied['percent'] : 0;
         $cards = [];
-        $below = $context->plan();
+        $below = $context->paidPlan();
         foreach ($context->higherPlans() as $plan) {
             $cards[] = ['key' => $plan->key, 'name' => $plan->name, 'price' => UpgradeFlow::priceText($plan),
                 'everything' => $below->key === Plan::FREE || ! $below->allows('platform_transcription') ? null : $below->name, 'lines' => UpgradeFlow::highlights($plan, $below)];
@@ -363,7 +363,8 @@ class ChoosePlan extends Page
         $noPayment = $lower && ! $change['payment'];
         $waiting = Entitlements::nextPayload($context->workspaceId());
         $months = $this->promoApplied['months'] ?? 1;
-        $current = $context->plan()->name;
+        // Since PR-H06 during the free trial "a Pro trial", what the person has now.
+        $current = $context->trialEndsAt() !== null ? __(':plan trial', ['plan' => $context->plan()->name]) : $context->plan()->name;
         $lowest = $this->feature !== null ? (app(Entitlements::class)->lowestPlan($this->feature)->name ?? null) : null;
         $workspace = $context->workspace()->name ?? null;
 
