@@ -3,9 +3,11 @@
 // explore and, while the account is on its free Pro trial, the days left.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeStatus } from "../../test/fixtures";
 import { LibraryTop } from "./LibraryTop";
+import { LibraryV2 } from "./LibraryV2";
+import { resetSyncClock } from "./syncClock";
 import { checklist } from "../home/HomeV2";
 import { FIRST_DAY_PREFIX, activateFirstDay, firstDay, firstDayAccount, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
@@ -55,6 +57,7 @@ describe("the checklist follows what EchoLedger is for", () => {
 describe("the top of the Library on the first day", () => {
   const show = async (over: Partial<Parameters<typeof LibraryTop>[0]> = {}) => {
     const props = {
+      synced: true,
       status: makeStatus({ platform: "macos", autoMode: false }), items: [] as ReturnType<typeof makeItem>[],
       onSetup: vi.fn(), onReadyCheck: vi.fn(), onRecord: vi.fn(), onAutoRecord: vi.fn(), onCoach: vi.fn(), onPlan: vi.fn(), account: ACCOUNT as string | null, ...over,
     };
@@ -189,6 +192,54 @@ describe("the top of the Library on the first day", () => {
     const list = screen.getByRole("list", { name: "شروع کریں" });
     expect(list).toHaveTextContent("کالز اور میٹنگز خود بخود ریکارڈ کریں");
     expect(list).toHaveTextContent("نمونے کی ریکارڈنگ دیکھیں");
+  });
+});
+
+describe("the first day waits for the server's list", () => {
+  const top = () => ({ status: makeStatus({ platform: "macos", autoMode: false }), onSetup: vi.fn(), onReadyCheck: vi.fn(), onActivity: vi.fn(), account: ACCOUNT });
+  const QUESTION = { name: "What will you use EchoLedger for?" };
+  beforeEach(() => {
+    resetSyncClock();
+    respond("skipped_list", []);
+    respond("library_folder", []);
+    respond("clients_list", { data: [] });
+  });
+
+  it("a new computer whose local list is empty, then the server's recordings come: not a first day, never the question", async () => {
+    respond("library_list", []);
+    let answer: (items: unknown) => void = () => undefined;
+    respondWith("library_refresh", () => new Promise((resolve) => { answer = resolve; }));
+    render(<LibraryV2 top={top()} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    // Empty here, and the server not heard yet: nothing decided, nothing asked.
+    expect(screen.queryByRole("group", QUESTION)).toBeNull();
+    expect(screen.queryByText("Explore a sample recording")).toBeNull();
+    expect(firstDay(ACCOUNT).eligible).toBeNull();
+    await act(async () => answer([makeItem("server-1")]));
+    await act(flushAsync);
+    expect(firstDay(ACCOUNT).eligible).toBe(false);
+    expect(screen.queryByRole("group", QUESTION)).toBeNull();
+  });
+
+  it("a sync that fails decides nothing", async () => {
+    respond("library_list", []);
+    fail("library_refresh", "The server can't be reached.");
+    render(<LibraryV2 top={top()} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    expect(firstDay(ACCOUNT).eligible).toBeNull();
+    expect(screen.queryByRole("group", QUESTION)).toBeNull();
+  });
+
+  it("an empty server list on a new account: its first day", async () => {
+    respond("library_list", []);
+    respond("library_refresh", []);
+    render(<LibraryV2 top={top()} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    expect(firstDay(ACCOUNT).eligible).toBe(true);
+    expect(screen.getByRole("group", QUESTION)).toBeInTheDocument();
   });
 });
 

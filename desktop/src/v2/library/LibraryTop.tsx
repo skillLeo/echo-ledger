@@ -57,6 +57,8 @@ export type LibraryTopProps = {
   onCoach?: () => void;
   /** Plan & usage, from the trial's line. */
   onPlan?: () => void;
+  /** The server's list has come at least once (LibraryV2): until then an empty list may only be this computer's. */
+  synced?: boolean;
   /** The signed-in account (firstDayAccount: server and email), whose first day this is; null until known. */
   account?: string | null;
 };
@@ -75,7 +77,7 @@ export function trialLine(trial: { days_left: number } | null | undefined): stri
   return days === 0 ? t("Your free Pro trial ends today") : tc(":count day left in your free Pro trial|:count days left in your free Pro trial", days);
 }
 
-export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onAutoRecord, onCoach, onPlan, account = null }: LibraryTopProps) {
+export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onAutoRecord, onCoach, onPlan, account = null, synced = false }: LibraryTopProps) {
   useLanguage();
   // An old needs-action dismissal is cleared once (the banner it hid is gone).
   useEffect(() => forgetDismissed(), []);
@@ -91,13 +93,15 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   const permissionsOk = permissions ? kinds.every((k) => accessOf(permissions, k) === "allowed") : null;
   const known = permissions !== null && (report !== null || status.callsReady != null) && items !== null;
   const ready = report?.ready ?? status.callsReady ?? null;
-  // A first day is one where nothing is set up and nothing recorded, the first time this is known for the account: an
-  // account already using the app (the update came) keeps Get started as it was, with no question and no sample.
+  // A first day is one where nothing is set up and nothing recorded, the first time this is known for the account (after
+  // the server's list has come: a new computer's own list is empty until then): an account already using the app keeps
+  // Get started as it was, with no question and no sample.
   const fresh = permissionsOk !== true && ready !== true && live.length === 0;
   useEffect(() => {
-    if (known) decideFirstDay(account, fresh);
-  }, [known, account, fresh]);
-  const firstDayOn = day.eligible ?? (known && !!account && fresh);
+    if (known && synced) decideFirstDay(account, fresh);
+  }, [known, synced, account, fresh]);
+  // Nothing of the first day until it is decided: no question flashes before the server's list.
+  const firstDayOn = day.eligible === true;
   const steps = known && !hidden ? checklist({
     permissionsOk, ready, recordings: live.length,
     ...(firstDayOn ? { useCase: day.useCase, autoRecord: status.autoMode, sample: day.sample, practice: day.practice, coach: !!onCoach } : {}),
