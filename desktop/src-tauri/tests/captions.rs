@@ -566,3 +566,101 @@ fn turn_times_use_provider_timing_or_the_arrival_time() {
         "no provider timing: placed where it arrived"
     );
 }
+
+// ---- One sentence heard on both channels (the microphone re-hearing the speakers) --------------------------------
+
+mod echoes {
+    use super::*;
+    use desktop_lib::stt::captions::{Heard, ShownCaptions};
+    use desktop_lib::stt::shown_events;
+
+    /// System audio clearly louder: the sentence was said by the other person.
+    const CLIENT_LOUDER: [Option<f32>; 2] = [Some(0.02), Some(0.09)];
+    /// The microphone far louder: you said it, and the other person's speaker played it back.
+    const MIC_LOUDER: [Option<f32>; 2] = [Some(0.15), Some(0.01)];
+
+    fn texts(buf: &CaptionBuffer, recording: &str) -> Vec<(String, String)> {
+        buf.segments_of(recording).into_iter().map(|s| (s.speaker, s.text)).collect()
+    }
+
+    #[test]
+    fn the_client_s_sentence_echoed_by_the_microphone_is_kept_once_as_client() {
+        // The owner's WhatsApp call on a Mac: the same sentence as "Me" and as "Client".
+        let mut buf = CaptionBuffer::default();
+        let said = turn(50_000, Channel::System, "Can you send me the report before Friday?", 10_000, 12_500);
+        assert_eq!(buf.push_heard("call", said.clone(), CLIENT_LOUDER), Heard::Kept);
+        let echo = turn(50_400, Channel::Mic, "can you send me the report before Friday", 10_080, 12_600);
+        assert_eq!(buf.push_heard("call", echo, CLIENT_LOUDER), Heard::Echo { of: said });
+        assert_eq!(texts(&buf, "call"), [("Client".to_string(), "Can you send me the report before Friday?".to_string())]);
+        assert_eq!(buf.text_since(60_000, 120_000), "Client: Can you send me the report before Friday?");
+    }
+
+    #[test]
+    fn an_echo_that_arrives_first_is_replaced_by_the_sentence_where_it_was_said() {
+        let mut buf = CaptionBuffer::default();
+        let echo = turn(50_200, Channel::Mic, "can you send me the report before Friday", 10_080, 12_600);
+        assert_eq!(buf.push_heard("call", echo.clone(), CLIENT_LOUDER), Heard::Kept, "nothing to match yet");
+        let said = turn(50_500, Channel::System, "Can you send me the report before Friday?", 10_000, 12_500);
+        assert_eq!(buf.push_heard("call", said, CLIENT_LOUDER), Heard::Replaced { echo });
+        assert_eq!(texts(&buf, "call"), [("Client".to_string(), "Can you send me the report before Friday?".to_string())]);
+    }
+
+    #[test]
+    fn your_sentence_played_back_by_the_other_side_is_kept_once_as_me() {
+        let mut buf = CaptionBuffer::default();
+        buf.push_heard("call", turn(30_000, Channel::Mic, "I'll send the invoice tomorrow morning.", 5_000, 7_000), MIC_LOUDER);
+        let back = buf.push_heard("call", turn(30_600, Channel::System, "I will send the invoice tomorrow morning", 5_400, 7_500), MIC_LOUDER);
+        assert!(matches!(back, Heard::Echo { .. }));
+        assert_eq!(texts(&buf, "call"), [("Me".to_string(), "I'll send the invoice tomorrow morning.".to_string())]);
+    }
+
+    #[test]
+    fn real_overlapping_speech_with_different_words_is_always_kept() {
+        let mut buf = CaptionBuffer::default();
+        assert_eq!(buf.push_heard("call", turn(20_000, Channel::System, "Can you send me the report before Friday?", 3_000, 5_000), CLIENT_LOUDER), Heard::Kept);
+        assert_eq!(buf.push_heard("call", turn(20_100, Channel::Mic, "Sure, I'll have it ready by Thursday.", 3_500, 5_200), CLIENT_LOUDER), Heard::Kept);
+        // Short answers both people give are never judged.
+        assert_eq!(buf.push_heard("call", turn(21_000, Channel::System, "Okay.", 5_300, 5_600), CLIENT_LOUDER), Heard::Kept);
+        assert_eq!(buf.push_heard("call", turn(21_100, Channel::Mic, "Okay.", 5_400, 5_700), CLIENT_LOUDER), Heard::Kept);
+        // The same words much later are someone saying them again.
+        assert_eq!(buf.push_heard("call", turn(60_000, Channel::Mic, "Can you send me the report before Friday?", 40_000, 42_000), CLIENT_LOUDER), Heard::Kept);
+        assert_eq!(buf.len(), 5);
+    }
+
+    #[test]
+    fn another_recording_s_turns_are_never_taken_for_an_echo() {
+        let mut buf = CaptionBuffer::default();
+        buf.push_heard("note", turn(10_000, Channel::System, "Can you send me the report before Friday?", 1_000, 3_000), CLIENT_LOUDER);
+        assert_eq!(buf.push_heard("call", turn(10_200, Channel::Mic, "Can you send me the report before Friday?", 1_000, 3_000), CLIENT_LOUDER), Heard::Kept);
+        assert_eq!(buf.len(), 2);
+    }
+
+    #[test]
+    fn the_caption_windows_never_show_an_echo() {
+        let caption = final_line(1, "can you send me the report before Friday");
+        let of = turn(50_000, Channel::System, "Can you send me the report before Friday?", 10_000, 12_500);
+        // Held back: its channel's partial line is cleared instead.
+        let sent: Vec<Value> = shown_events(caption.clone(), &Heard::Echo { of }).iter().map(json_of).collect();
+        assert_eq!(sent, [json!({"kind": "partial", "speaker": "Me", "channel": 1, "text": ""})]);
+        // The sentence where it was said takes back the echo shown before it.
+        let echo = turn(50_200, Channel::Mic, "can you send me the report before Friday", 10_080, 12_600);
+        let said = final_line(2, "Can you send me the report before Friday?");
+        let sent: Vec<Value> = shown_events(said.clone(), &Heard::Replaced { echo }).iter().map(json_of).collect();
+        assert_eq!(sent[0], json!({"kind": "retract", "channel": 1, "text": "can you send me the report before Friday"}));
+        assert_eq!(sent[1], json_of(&said));
+        assert_eq!(shown_events(said.clone(), &Heard::Kept).len(), 1);
+
+        // A window rebuilt later gets the lines without the echo.
+        let mut shown = ShownCaptions::default();
+        shown.push(&final_line(2, "Hello there, how are you today?"));
+        shown.push(&final_line(1, "can you send me the report before Friday"));
+        for event in shown_events(said, &Heard::Replaced { echo: turn(0, Channel::Mic, "can you send me the report before Friday", 0, 0) }) {
+            shown.push(&event);
+        }
+        shown.push(&CaptionEvent::Partial { speaker: "Me".into(), channel: 1, text: "sure".into() });
+        shown.push(&CaptionEvent::Partial { speaker: "Me".into(), channel: 1, text: String::new() });
+        let replay: Vec<Value> = shown.replay().iter().map(json_of).collect();
+        let lines: Vec<&str> = replay.iter().map(|e| e["text"].as_str().unwrap()).collect();
+        assert_eq!(lines, ["Hello there, how are you today?", "Can you send me the report before Friday?"], "no echo, no empty partial");
+    }
+}

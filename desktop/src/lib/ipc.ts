@@ -1661,7 +1661,10 @@ export type CaptionEvent =
   | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
-  | { kind: "probe"; id: number };
+  | { kind: "probe"; id: number }
+  /** Takes back the newest final line of `channel` with exactly `text`: it was the echo of a sentence the other
+   * channel heard where it was said (the microphone re-hearing the speakers). */
+  | { kind: "retract"; channel: number; text: string };
 
 export interface RectPx {
   x: number;

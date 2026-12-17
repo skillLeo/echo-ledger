@@ -12,6 +12,8 @@ use crate::net::models::SegmentDto;
 /// A `Status` with `retry` has the window offer Retry: captions are reconnecting or unavailable (PILL-05).
 /// `Probe` is the latency probe's note (development only: `stt::latency`). The caption just sent carried word `id`
 /// and the window says when it has painted it. Timings only.
+/// `Retract` takes back a final line already shown: it was the echo of a sentence the other channel heard where it was
+/// said (`stt::echo`). The window removes its newest line of `channel` with exactly `text`.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
 pub enum CaptionEvent {
@@ -20,6 +22,7 @@ pub enum CaptionEvent {
     Status { live: bool, recording: bool, provider: Option<String>, message: Option<String>, retry: bool },
     Clear,
     Probe { id: u64 },
+    Retract { channel: u8, text: String },
 }
 
 /// Fan-out to every subscribed webview (overlay, dictation box, main window).
@@ -76,6 +79,16 @@ impl ShownCaptions {
             CaptionEvent::Clear => *self = Self::default(),
             CaptionEvent::Probe { .. } => {}
             CaptionEvent::Status { .. } => self.status = Some(event.clone()),
+            CaptionEvent::Retract { channel, text } => {
+                let newest = self.lines.iter().rposition(|e| matches!(e, CaptionEvent::Final { channel: c, text: t, .. } if c == channel && t == text));
+                if let Some(at) = newest {
+                    self.lines.remove(at);
+                }
+            }
+            // An empty partial (an echo held back, a turn with no words yet) clears the channel's partial line.
+            CaptionEvent::Partial { channel, text, .. } if text.trim().is_empty() => {
+                self.lines.retain(|e| !matches!(e, CaptionEvent::Partial { channel: c, .. } if c == channel));
+            }
             CaptionEvent::Partial { channel, .. } | CaptionEvent::Final { channel, .. } => {
                 // A channel has one partial line, and its final turn replaces it.
                 self.lines.retain(|e| !matches!(e, CaptionEvent::Partial { channel: c, .. } if c == channel));
@@ -114,6 +127,17 @@ pub fn turn_times(base_offset: u64, start_ms: Option<u64>, end_ms: Option<u64>, 
     }
 }
 
+/// What became of a turn of a recording ([`CaptionBuffer::push_heard`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Heard {
+    /// Kept: a turn of its own.
+    Kept,
+    /// Not kept: the echo of `of`, a turn of the other channel where the sentence was said.
+    Echo { of: FinalTurn },
+    /// Kept, and `echo`, the other channel's turn of the same sentence kept before it, went: that was the echo.
+    Replaced { echo: FinalTurn },
+}
+
 /// Rolling buffer of final turns (pure; unit-tested), each with the recording it was heard in: a voice note's last
 /// turns may still arrive while the call that took over from it has its own captions.
 #[derive(Default)]
@@ -149,6 +173,34 @@ impl CaptionBuffer {
             self.turns.pop_front();
         }
         self.turns.push_back((recording.to_string(), turn));
+    }
+
+    /// A turn heard in the recording `recording`, where one sentence heard on both channels is kept once (`stt::echo`):
+    /// when the other channel kept a turn of the same words within 4 s, only the side the sentence was said on stays,
+    /// the louder one by `levels` (each channel's level while it was said, index [`Channel::index`]). Turns with
+    /// different words are always kept.
+    pub fn push_heard(&mut self, recording: &str, turn: FinalTurn, levels: [Option<f32>; 2]) -> Heard {
+        // The most alike of the other channel's recent turns of this recording.
+        let horizon = turn.wall_ms.saturating_sub(crate::audio::levels::KEPT_MS);
+        let found = self
+            .turns
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, (_, t))| t.wall_ms >= horizon)
+            .filter(|(_, (r, _))| r == recording)
+            .filter_map(|(at, (_, t))| crate::stt::echo::echo_score(&turn, t).map(|score| (at, score)))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((at, _)) = found else {
+            self.push_for(recording, turn);
+            return Heard::Kept;
+        };
+        if crate::stt::echo::said_on(levels) != turn.channel {
+            return Heard::Echo { of: self.turns[at].1.clone() };
+        }
+        let (_, echo) = self.turns.remove(at).expect("found above");
+        self.push_for(recording, turn);
+        Heard::Replaced { echo }
     }
 
     /// Plain-text transcript of turns finalized in the last `window_ms`, oldest first ("Me: …" / "Client: …").

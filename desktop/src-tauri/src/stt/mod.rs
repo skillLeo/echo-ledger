@@ -3,6 +3,7 @@
 //! together, closed by stop, pause or the end of the recording) is reported once to `usage.json` (A5.4).
 
 pub mod captions;
+pub mod echo;
 pub mod latency;
 pub mod one_stream;
 pub mod protocol;
@@ -21,7 +22,7 @@ use tokio::sync::watch;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
-use captions::{CaptionEvent, CaptionHub, FinalTurn};
+use captions::{CaptionEvent, CaptionHub, FinalTurn, Heard};
 use protocol::SttEvent;
 use stream::SessionUsage;
 
@@ -546,6 +547,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     if record_turns && let SttEvent::Partial { text } | SttEvent::Final { text, .. } = &event {
         app.state::<crate::AppState>().screens.heard(text);
     }
+    let mut heard = Heard::Kept;
     match (&event, &caption) {
         (SttEvent::Partial { text }, _) => {
             // Live Assist (1.9.0-e): the other person's words as they come; never the microphone's.
@@ -556,14 +558,20 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
         }
         (SttEvent::Final { text, .. }, Some(CaptionEvent::Final { start_ms: start, end_ms: end, .. })) => {
             let (start, end, text) = (*start, *end, text.clone());
+            let state = app.state::<crate::AppState>();
             if record_turns {
-                // Live Assist: every finished turn, the microphone's as context.
-                let line = app.state::<crate::AppState>().assist.heard_final(channel, &text, start, end);
-                crate::assist::live::emit_line(app, line);
-                let state = app.state::<crate::AppState>();
-                state.captions.lock().unwrap().push_for(recording.unwrap_or_default(), FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end });
+                // One sentence heard on both channels (the microphone re-hearing the speakers) is kept once, on the
+                // side it was said on.
+                let turn = FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end };
+                let (from, to) = echo::heard_span(&turn);
+                let levels = state.capture.levels_between(from, to);
+                heard = state.captions.lock().unwrap().push_heard(recording.unwrap_or_default(), turn, levels);
+                // Live Assist: every finished turn, the microphone's as context; never an echo.
+                if !matches!(heard, Heard::Echo { .. }) {
+                    let line = state.assist.heard_final(channel, &text, start, end);
+                    crate::assist::live::emit_line(app, line);
+                }
             } else {
-                let state = app.state::<crate::AppState>();
                 state.dictation_text.lock().unwrap().push(text);
             }
         }
@@ -576,7 +584,21 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     if let Some(caption) = caption
         && shows_turn(recording, running.as_deref(), state.recording_switch.load(Ordering::SeqCst))
     {
-        hub.send(targets, caption);
+        for event in shown_events(caption, &heard) {
+            hub.send(targets, event);
+        }
+    }
+}
+
+/// What the caption windows are sent for a caption (pure): a final the echo of the other channel's line is held back
+/// and only clears its channel's partial line; one that replaces an echo shown before takes that line back first.
+pub fn shown_events(caption: CaptionEvent, heard: &Heard) -> Vec<CaptionEvent> {
+    match (caption, heard) {
+        (CaptionEvent::Final { speaker, channel, .. }, Heard::Echo { .. }) => vec![CaptionEvent::Partial { speaker, channel, text: String::new() }],
+        (caption, Heard::Replaced { echo }) => {
+            vec![CaptionEvent::Retract { channel: (echo.channel.index() + 1) as u8, text: echo.text.clone() }, caption]
+        }
+        (caption, _) => vec![caption],
     }
 }
 

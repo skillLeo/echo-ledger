@@ -9,6 +9,7 @@ pub mod clock;
 pub mod devices;
 pub mod dsp;
 pub mod health;
+pub mod levels;
 pub mod mock;
 pub mod notes;
 pub mod opus;
@@ -83,6 +84,8 @@ pub struct RecorderLink {
     pub live_version: Arc<AtomicU64>,
     /// RMS level of the last packet per channel, for the meters.
     pub levels: Arc<Mutex<[f32; 2]>>,
+    /// Each channel's levels over the last half minute: where a sentence heard on both channels was said.
+    pub level_history: Arc<Mutex<levels::LevelHistory>>,
     /// Bumped by every resume: packets that arrive after a pause marker are dropped until it changes.
     pub resume_epoch: Arc<AtomicU64>,
     /// When system audio (the other side) was last above [`health::HEARD_LEVEL`].
@@ -138,9 +141,11 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
                 *link.system_signal.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
             }
         }
+        let channel = chunk.channel;
         recorder.push(chunk)?;
         let levels = recorder.levels();
         *link.levels.lock().unwrap_or_else(|p| p.into_inner()) = levels;
+        link.level_history.lock().unwrap_or_else(|p| p.into_inner()).push(channel, crate::stt::now_ms(), levels[channel.index()]);
         if system && levels[Channel::System.index()] >= health::HEARD_LEVEL {
             *link.system_heard.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
         }
@@ -230,6 +235,15 @@ impl CaptureController {
             .filter(|a| a.backend.is_some())
             .map(|a| *a.link.levels.lock().unwrap_or_else(|p| p.into_inner()))
             .unwrap_or([0.0, 0.0])
+    }
+
+    /// Each channel's level (RMS 0-1) from `from_ms` to `to_ms` (wall clock) in the running recording, index
+    /// [`Channel::index`]; none for a channel that captured nothing then.
+    pub fn levels_between(&self, from_ms: u64, to_ms: u64) -> [Option<f32>; 2] {
+        self.lock()
+            .as_ref()
+            .map(|a| a.link.level_history.lock().unwrap_or_else(|p| p.into_inner()).levels(from_ms, to_ms))
+            .unwrap_or([None, None])
     }
 
     /// Whether a call recording has heard (this side, the other side) at any time; none for a note or when idle.
