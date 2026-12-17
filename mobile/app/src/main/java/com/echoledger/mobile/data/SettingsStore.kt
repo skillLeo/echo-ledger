@@ -244,7 +244,9 @@ data class AppSettings(
     val assistHintLevel: String? = null,
     val assistThinking: String? = null,
     /** How long a deleted recording can be restored, in hours, from the server (since 2.0.0-b; 48 on an older one). */
-    val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
+    val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
+    /** How to reach support outside the app (`support` in `GET /api/config`, since 2.1); null: none offered. */
+    val support: com.echoledger.mobile.data.SupportDto? = null
 ) {
     /** What happens to an undecided recording: "keep", "discard" or "wait" (the default; nothing is uploaded or paid for). */
     val afterCallTimeout: String get() = if (decisionTimeoutChosen) decisionTimeout else "wait"

@@ -32,6 +32,9 @@ sealed interface HelpResult<out T> {
  * - [lastReportAt]: when this phone last sent its device report (`POST /api/devices/report`, the phone check's Send
  *   to my admin), as an ISO time, or null when it never has: Contact support says exactly which report goes with the
  *   message, and offers none when there isn't one. The core keeps that time when the report is sent.
+ * - [feedback]: `POST /api/v1/feedback` `{"message" 1..2000, "kind" idea|problem|other, "app_version"}` → 201; `429`
+ *   (too much at once) as Failed with plain words.
+ * - [whatsApp]: `GET /api/config` `support`, kept from the last config; only with a web link to open, else null (no row).
  * - Failures as [HelpResult.Failed]: `offline` when the server can't be reached; else the server's plain words.
  */
 interface HelpSource {
@@ -44,4 +47,8 @@ interface HelpSource {
     suspend fun send(subject: String, message: String, includeReport: Boolean): HelpResult<Unit>
 
     fun lastReportAt(): String?
+
+    suspend fun feedback(kind: com.echoledger.mobile.core.AppFeedback.Kind, message: String): HelpResult<Unit>
+
+    fun whatsApp(): com.echoledger.mobile.data.SupportDto?
 }

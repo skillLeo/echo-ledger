@@ -1,8 +1,16 @@
 package com.echoledger.mobile.ui.v2.help
 
 /** Help as a server would answer it (debug builds and tests): three guides, two releases, sends that are kept. */
-class FixtureHelpSource(private val lastReport: String? = null, private val failing: HelpResult.Failed? = null) : HelpSource {
+class FixtureHelpSource(
+    private val lastReport: String? = null,
+    private val failing: HelpResult.Failed? = null,
+    /** The server's WhatsApp support, or null (no row). */
+    private val whatsApp: com.echoledger.mobile.data.SupportDto? = null,
+    /** What sending feedback answers. */
+    private val feedbackAnswer: HelpResult<Unit> = HelpResult.Ok(Unit)
+) : HelpSource {
     val sent = mutableListOf<Triple<String, String, Boolean>>()
+    val feedbacks = mutableListOf<Pair<com.echoledger.mobile.core.AppFeedback.Kind, String>>()
     val searched = mutableListOf<String>()
 
     private val all = listOf(
@@ -67,4 +75,11 @@ class FixtureHelpSource(private val lastReport: String? = null, private val fail
     }
 
     override fun lastReportAt(): String? = lastReport
+
+    override suspend fun feedback(kind: com.echoledger.mobile.core.AppFeedback.Kind, message: String): HelpResult<Unit> {
+        feedbacks += kind to message
+        return feedbackAnswer
+    }
+
+    override fun whatsApp(): com.echoledger.mobile.data.SupportDto? = whatsApp
 }
