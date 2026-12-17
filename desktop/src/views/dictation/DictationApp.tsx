@@ -18,6 +18,8 @@ import { useKeptLanguage } from "../../i18n/language";
  * permission kept it from starting, the box stays until it is closed, with the button that fixes it (D-108).
  */
 export const ENDED_MESSAGE_MS = 4000;
+/** How long the right-click menu stands in the line's place before the live words come back. */
+export const MENU_MS = 4000;
 
 /** The settings button in this computer's words (the window's platform, set at start in main.tsx). */
 function settingsLabel(): string {
@@ -196,13 +198,19 @@ export default function DictationApp() {
     };
   }, []);
 
-  // Right-click: the capsule's one item, Reset position (back beside the pill), in the line's place. Escape, a pick or
-  // the capsule going away closes it.
+  // Right-click: the capsule's one item, Reset position (back beside the pill), in the line's place. Escape, a pick, the
+  // capsule going away, a new phrase heard or MENU_MS closes it, so the live words are never hidden for long.
   const [menuOpen, setMenuOpen] = useState(false);
   useEscape(menuOpen, () => setMenuOpen(false));
   useEffect(() => {
     if (!visible) setMenuOpen(false);
   }, [visible]);
+  useEffect(() => setMenuOpen(false), [finals.length]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const timer = window.setTimeout(() => setMenuOpen(false), MENU_MS);
+    return () => window.clearTimeout(timer);
+  }, [menuOpen]);
   const openMenu = (e: MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (!ended) setMenuOpen(true);

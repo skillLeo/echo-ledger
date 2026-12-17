@@ -3,7 +3,7 @@
 // t()); names and numbers stay isolated so a right-to-left window reads them right.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";
+import { api, type AfterEachCall, type CallChoice, type CallDone, type PendingItem, type RuleOffer, type Settings, type SettingsPatch } from "./ipc";
 import { sourceAppLabel } from "./format";
 import { reviewDuration } from "./controls";
 import { inPerson } from "./pending";
@@ -210,4 +210,22 @@ export function useSwipeAway(onAway: () => void): { style: CSSProperties; handle
       },
     },
   };
+}
+
+/**
+ * The mouse over the Undo confirmation or the grouped card holds its time in the core (`call_undo_hover`), as the card
+ * asking holds its 8 s; leaving it, or the card going while the mouse is over it, lets it count on. The core also follows
+ * the pointer itself (a Mac's floating window never hears the mouse). Handlers for the card's frame.
+ */
+export function useUndoHover(): { onPointerEnter: () => void; onPointerLeave: () => void } {
+  const over = useRef(false);
+  const tell = (isOver: boolean) => {
+    if (over.current === isOver) return;
+    over.current = isOver;
+    void api.callUndoHover(isOver).catch(() => undefined);
+  };
+  useEffect(() => () => {
+    if (over.current) void api.callUndoHover(false).catch(() => undefined);
+  }, []);
+  return { onPointerEnter: () => tell(true), onPointerLeave: () => tell(false) };
 }

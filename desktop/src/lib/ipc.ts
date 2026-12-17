@@ -2627,6 +2627,8 @@ export const api = {
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
   /** The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it (UX-12). */
   callCardHover: (id: string, over: boolean) => invoke<void>("call_card_hover", { id, over }),
+  /** The mouse over the Undo confirmation or the grouped card (`over`) or off it: its time held, then counting on. */
+  callUndoHover: (over: boolean) => invoke<void>("call_undo_hover", { over }),
   /** The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows
    * to hold it (UX-12). */
   callCardFit: (needed: number, view: number) => invoke<void>("call_card_fit", { needed, view }),
