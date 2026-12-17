@@ -170,16 +170,18 @@ describe('other records', function () {
         expect(WebhookEvent::query()->pluck('idempotency_key')->all())->toBe(['new']);
     });
 
-    it('leaves a young session\'s rows alone while pruning an old standalone recording', function () {
+    it('never prunes a library recording by its own age, nor its transcript or stored file', function () {
         $session = agedSession($this, 2);
-        Recording::query()->where('capture_session_id', $session->id)->update(['created_at' => now()->subDays(50)]);
+        Recording::query()->where('capture_session_id', $session->id)->update(['created_at' => now()->subDays(400)]);
+        Transcript::query()->where('capture_session_id', $session->id)->update(['created_at' => now()->subDays(400)]);
         $path = Recording::query()->where('capture_session_id', $session->id)->value('stored_path');
 
         prune();
 
         expect(CaptureSession::query()->find($session->id))->not->toBeNull()
-            ->and(Recording::query()->where('capture_session_id', $session->id)->count())->toBe(0)
-            ->and(Storage::disk('recordings')->exists($path))->toBeFalse();
+            ->and(Recording::query()->where('capture_session_id', $session->id)->count())->toBe(1)
+            ->and(Transcript::query()->where('capture_session_id', $session->id)->count())->toBe(1)
+            ->and(Storage::disk('recordings')->exists($path))->toBeTrue();
     });
 
     it('cleans up the upload parts of an abandoned session', function () {

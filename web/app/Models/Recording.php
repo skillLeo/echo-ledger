@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\RecordingRole;
+use App\Enums\SessionStatus;
 use App\Enums\UploadStatus;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -74,12 +76,25 @@ class Recording extends Model
         return $this->upload_status === UploadStatus::Ready && $this->stored_path !== null;
     }
 
-    /** @return Builder<static> */
+    /**
+     * Never a recording in the library, however old: only what is left of a recording the person deleted and whose
+     * media was erased, once the retention period is over, and an upload abandoned before it finished (its session
+     * never finished either) older than the retention period.
+     *
+     * @return Builder<static>
+     */
     public function prunable(): Builder
     {
-        $days = app(SettingsRepository::class)->retentionDays();
+        $cutoff = now()->subDays(app(SettingsRepository::class)->retentionDays());
+        $unfinished = DB::table('capture_sessions')->select('id')
+            ->whereIn('status', [SessionStatus::Recording->value, SessionStatus::Uploading->value]);
 
-        return static::query()->where('created_at', '<', now()->subDays($days));
+        return static::query()->where(fn (Builder $query) => $query
+            ->whereIn('capture_session_id', CaptureSession::erasedPastRetentionIds())
+            ->orWhere(fn (Builder $abandoned) => $abandoned
+                ->whereIn('upload_status', [UploadStatus::Pending->value, UploadStatus::Uploading->value])
+                ->where('created_at', '<', $cutoff)
+                ->whereIn('capture_session_id', $unfinished)));
     }
 
     /**

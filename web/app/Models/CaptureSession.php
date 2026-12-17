@@ -29,7 +29,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * One call, meeting or voice note. Table `capture_sessions` (Laravel owns `sessions`, PLAN.md D1).
@@ -362,6 +364,19 @@ class CaptureSession extends Model
         $cutoff = now()->subDays(app(SettingsRepository::class)->retentionDays());
 
         return static::onlyTrashed()->whereNotNull('media_erased_at')->where('deleted_at', '<', $cutoff);
+    }
+
+    /**
+     * Ids of the sessions the person deleted whose media is erased, once the retention period counted from the deletion
+     * is over: the only sessions whose recordings and transcripts model:prune may remove (Recording, Transcript). A
+     * recording in the library is never removed by age; retention moves it to Trash first (RetentionPolicy).
+     */
+    public static function erasedPastRetentionIds(): QueryBuilder
+    {
+        $cutoff = now()->subDays(app(SettingsRepository::class)->retentionDays());
+
+        return DB::table('capture_sessions')->select('id')
+            ->whereNotNull('deleted_at')->whereNotNull('media_erased_at')->where('deleted_at', '<', $cutoff);
     }
 
     protected function pruning(): void
