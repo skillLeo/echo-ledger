@@ -24,6 +24,12 @@ function echoKept(array $segments, ?callable $levels = null): array
     return array_map(fn (Segment $s): string => $s->channel.': '.$s->text, $kept);
 }
 
+/** $count words no two of which are alike, even one letter apart (eight hex digits each). */
+function echoDistinctWords(int $count): string
+{
+    return implode(' ', array_map(fn (int $i): string => substr(md5('echo'.$i), 0, 8), range(1, $count)));
+}
+
 describe('lines that are kept', function () {
     it('keeps a microphone line holding the echo and your own reply', function () {
         $segments = [
@@ -140,7 +146,7 @@ describe('coverage, as the desktop app measures it', function () {
 
 describe('long lines and long calls', function () {
     it('keeps a long microphone line that is an echo of more than 80 words followed by your reply', function () {
-        $said = implode(' ', array_map(fn (int $i): string => 'word'.$i, range(1, 85)));
+        $said = echoDistinctWords(85);
         $segments = [
             new Segment(2, 'Client', 10_000, 40_000, $said),
             new Segment(1, 'Me', 10_100, 44_000, $said." yes sure I'll do it"),
@@ -150,7 +156,7 @@ describe('long lines and long calls', function () {
     });
 
     it('never drops a line of more than 80 words, even an 85-word echo with a 5-word reply that would score 0.89', function () {
-        $said = implode(' ', array_map(fn (int $i): string => 'word'.$i, range(1, 85)));
+        $said = echoDistinctWords(85);
         $mine = $said.' yes I will send it';
         $segments = [
             new Segment(2, 'Client', 10_000, 40_000, $said),
@@ -161,16 +167,65 @@ describe('long lines and long calls', function () {
             ->and(echoKept($segments))->toHaveCount(2);
     });
 
-    it('compares a line only with the lines that start near it, so a long call finishes quickly', function () {
+    it('still aligns lines of up to 80 distinct words', function () {
+        $said = echoDistinctWords(85);
+        $first80 = implode(' ', array_slice(explode(' ', $said), 0, 80));
+        $reversed = implode(' ', array_reverse(explode(' ', $first80)));
+
+        expect(TranscriptNormalizer::coverage($first80, $said))->toBe(1.0)
+            ->and(TranscriptNormalizer::coverage($reversed, $said))->toBeLessThan(0.1)
+            ->and(echoKept([new Segment(2, 'Client', 10_000, 40_000, $said), new Segment(1, 'Me', 10_100, 38_000, $first80)]))->toHaveCount(1);
+    });
+
+    it('compares a line only with the lines that start near it, so a long call stays far from n squared', function () {
         $segments = [];
         for ($i = 0; $i < 3000; $i++) {
-            $segments[] = new Segment($i % 2 + 1, $i % 2 === 0 ? 'Me' : 'Client', $i * 1000, $i * 1000 + 900, implode(' ', str_split(md5((string) $i), 4)));
+            $segments[] = new Segment($i % 2 + 1, $i % 2 === 0 ? 'Me' : 'Client', $i * 1000, $i * 1000 + 900, implode(' ', str_split(md5('line'.$i), 8)));
         }
 
-        $started = hrtime(true);
-        $kept = TranscriptNormalizer::dedupeBleed($segments);
-        $seconds = (hrtime(true) - $started) / 1e9;
+        $pairs = TranscriptNormalizer::nearbyPairs($segments);
 
-        expect($kept)->toHaveCount(3000)->and($seconds)->toBeLessThan(0.5);
+        expect(count($pairs))->toBeLessThan(20 * 3000)->toBeGreaterThan(0)
+            ->and(TranscriptNormalizer::dedupeBleed($segments))->toHaveCount(3000);
+        foreach ($pairs as [$mine, $theirs]) {
+            expect($segments[$mine]->channel)->toBe(1)->and($segments[$theirs]->channel)->toBe(2)
+                ->and(abs($segments[$mine]->startMs - $segments[$theirs]->startMs))->toBeLessThanOrEqual(TranscriptNormalizer::ECHO_START_MS);
+        }
+    });
+
+    it('finds every pair that starts close together, whatever the order of the lines', function () {
+        $segments = [];
+        mt_srand(7);
+        for ($i = 0; $i < 300; $i++) {
+            $segments[] = new Segment(mt_rand(1, 2), 'x', $start = mt_rand(0, 120_000), $start + 1000, 'line '.$i);
+        }
+        $expected = [];
+        foreach ($segments as $i => $a) {
+            foreach ($segments as $j => $b) {
+                if ($a->channel === 1 && $b->channel === 2 && abs($a->startMs - $b->startMs) <= TranscriptNormalizer::ECHO_START_MS) {
+                    $expected[] = [$i, $j];
+                }
+            }
+        }
+
+        $found = TranscriptNormalizer::nearbyPairs($segments);
+        sort($found);
+
+        expect($found)->toBe($expected);
+    });
+
+    it('drops a real echo when the lines come unsorted, and keeps the rest in the order given', function () {
+        $segments = [
+            new Segment(1, 'Me', 30_000, 32_000, 'Sure, I will have it ready by Thursday.'),
+            new Segment(1, 'Me', 10_050, 12_600, 'can you send me the report before friday'),
+            new Segment(2, 'Client', 33_000, 35_000, 'Great, thank you so much for that.'),
+            new Segment(2, 'Client', 10_000, 12_500, ECHO_SAID),
+        ];
+
+        expect(echoKept($segments))->toBe([
+            '1: Sure, I will have it ready by Thursday.',
+            '2: Great, thank you so much for that.',
+            '2: '.ECHO_SAID,
+        ]);
     });
 });
