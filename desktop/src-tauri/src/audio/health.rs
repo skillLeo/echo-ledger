@@ -55,6 +55,13 @@ impl FarSideMonitor {
 
 /// How soon after a call recording starts (or resumes, or tries the other side again) its system side must deliver.
 pub const SYSTEM_CHECK_AFTER_MS: u64 = 3_000;
+/// A call recording whose system side has heard nothing at all for this long since it (re)started, while the microphone
+/// hears the call and the call's app runs its sound output, says "Can't hear your computer's sound"
+/// ([`SystemProblem::NoSound`]). Long enough for the other person's first words: a call app keeps its output running
+/// while nobody speaks.
+pub const NO_SOUND_AFTER_MS: u64 = 20_000;
+/// The start of the recording's note for [`SystemProblem::NoSound`]: a guess, taken out once the sound is heard.
+pub const NO_SOUND_NOTE: &str = "Computer's sound possibly not heard";
 /// A sample this small or smaller is digital silence: below half of a 16-bit step.
 pub const DIGITAL_SILENCE: f32 = 1.0 / 65_536.0;
 
@@ -67,8 +74,14 @@ pub const DIGITAL_SILENCE: f32 = 1.0 / 65_536.0;
 ///   permission, and is said as one.
 /// - A tap that is let through but has nothing to hear (nothing playing, the other person muted or not there yet, you
 ///   speaking first) delivers frames of exact zeros: `frames` counting, no `signal`. That is a quiet call, never the
-///   permission, and never said here: a long one is the 30-second "not hearing the other side" warning's
+///   permission: a long one later in the call is the 30-second "not hearing the other side" warning's
 ///   ([`FarSideMonitor`], under the person's setting and only while another app plays sound, [`far_side_enabled`]).
+///
+/// One case of zeros is said, as a guess and never as the permission: nothing but zeros for the first
+/// [`NO_SOUND_AFTER_MS`] while the microphone hears the call (you, or the speakers) and the call's app runs its sound
+/// output (`playing`; a call app keeps it running while silent, so neither alone is enough). That is "Can't hear your
+/// computer's sound" ([`SystemProblem::NoSound`]): most likely System Audio Recording, or the call playing on another
+/// device. Once the computer's sound was heard in the recording (`heard_before`), it is never said again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemSide {
     /// Since the call recording started, resumed or tried the other side again.
@@ -83,6 +96,11 @@ pub struct SystemSide {
     pub signal: bool,
     /// The microphone heard sound since then.
     pub mic_heard: bool,
+    /// The call's app runs its sound output now (the recorded app, or one holding the microphone when none is known;
+    /// `detect::decide::call_plays`). Read only once the side has been silent for [`NO_SOUND_AFTER_MS`]: false until then.
+    pub playing: bool,
+    /// The computer's sound was heard at any time in this recording, also before a resume or a try again.
+    pub heard_before: bool,
 }
 
 /// Why the other side is not being recorded: System Audio Recording (or the device) holds it back.
@@ -92,6 +110,11 @@ pub enum SystemProblem {
     Failed(String),
     /// It opened but its buffers carry no data at all: what macOS does when System Audio Recording is not allowed.
     NoData,
+    /// It delivers frames, but only exact silence for the first [`NO_SOUND_AFTER_MS`] while the microphone hears the
+    /// call and the call's app runs its output: it cannot hear the computer's sound. Most likely System Audio
+    /// Recording, or the call playing on another device; never proof of either, so never kept as the permission being
+    /// off.
+    NoSound,
 }
 
 impl SystemProblem {
@@ -100,13 +123,29 @@ impl SystemProblem {
         match self {
             SystemProblem::Failed(why) => format!("the system audio tap did not open: {why}"),
             SystemProblem::NoData => format!("the system audio tap delivered buffers with no audio data for {} s", SYSTEM_CHECK_AFTER_MS / 1_000),
+            SystemProblem::NoSound => format!("the system audio tap heard only silence for {} s while the call's app played sound", NO_SOUND_AFTER_MS / 1_000),
         }
+    }
+
+    /// The line for the recording's notes: silence as a guess ([`NO_SOUND_NOTE`]), the rest as found.
+    pub fn note(&self) -> String {
+        match self {
+            SystemProblem::NoSound => format!("{NO_SOUND_NOTE}: {}", self.reason()),
+            _ => format!("Other side not recorded: {}", self.reason()),
+        }
+    }
+
+    /// Whether this shows System Audio Recording holding the other side back (kept for Setup and the next recording),
+    /// not only that the computer's sound was not heard.
+    pub fn names_permission(&self) -> bool {
+        !matches!(self, SystemProblem::NoSound)
     }
 }
 
 /// Whether the other side of a call recording is not being recorded (pure): a tap that failed, at once; buffers with
-/// no data and no frames, from [`SYSTEM_CHECK_AFTER_MS`] on. Zero-valued frames, however long, are a quiet call, never
-/// this.
+/// no data and no frames, from [`SYSTEM_CHECK_AFTER_MS`] on; only exact silence for the first [`NO_SOUND_AFTER_MS`]
+/// while the microphone hears the call and its app plays, unless the sound was heard before in this recording.
+/// Zero-valued frames otherwise, however long, are a quiet call, never this.
 pub fn system_side_problem(side: &SystemSide) -> Option<SystemProblem> {
     if let Some(why) = &side.failure {
         return Some(SystemProblem::Failed(why.clone()));
@@ -115,7 +154,16 @@ pub fn system_side_problem(side: &SystemSide) -> Option<SystemProblem> {
         return None;
     }
     // No IOProc call at all is the device's matter (the supervisor reopens it and says so), not the permission's.
-    (side.frames == 0 && side.empty_buffers > 0).then_some(SystemProblem::NoData)
+    if side.frames == 0 {
+        return (side.empty_buffers > 0).then_some(SystemProblem::NoData);
+    }
+    (wants_playing(side) && side.playing).then_some(SystemProblem::NoSound)
+}
+
+/// Whether the check needs to know if another app plays sound now (pure): only once the side has delivered nothing but
+/// silence for [`NO_SOUND_AFTER_MS`], so the process list is not read on every look.
+pub fn wants_playing(side: &SystemSide) -> bool {
+    side.failure.is_none() && !side.signal && !side.heard_before && side.mic_heard && side.frames > 0 && side.running_ms >= NO_SOUND_AFTER_MS
 }
 
 /// What the running call recording's check said last (`actions::check_system_side`): the problem shown, whether the
@@ -128,6 +176,8 @@ pub struct SystemWatch {
     /// The check after that try found it still missing: the warning says to quit and reopen.
     pub after_retry: bool,
     pub confirmed: bool,
+    /// The computer's sound was heard in this recording: "Can't hear your computer's sound" never comes again.
+    pub heard: bool,
 }
 
 /// What the check makes of one look (pure): what to keep and what to do.
@@ -146,6 +196,7 @@ impl SystemWatch {
     /// again starts the counts afresh, and those first seconds (no problem known yet) never take it away.
     pub fn look(&mut self, side: &SystemSide) -> SystemVerdict {
         if side.signal {
+            self.heard = true;
             let had = self.problem.take().is_some();
             (self.retried, self.after_retry) = (false, false);
             if had || !self.confirmed {
@@ -155,7 +206,11 @@ impl SystemWatch {
             return SystemVerdict::Same;
         }
         let Some(now) = system_side_problem(side) else { return SystemVerdict::Same };
-        let reopen_turn = self.retried && !self.after_retry;
+        if now == SystemProblem::NoSound && self.heard {
+            return SystemVerdict::Same;
+        }
+        // Silence has no "quit and reopen" words: after a try, the same guess is nothing new (no second log line or note).
+        let reopen_turn = self.retried && !self.after_retry && now != SystemProblem::NoSound;
         if reopen_turn {
             self.after_retry = true;
         }
@@ -175,8 +230,11 @@ impl SystemWatch {
 
     /// The warning for the running recording: what kind and its words; none while the other side records.
     pub fn warning(&self) -> Option<(crate::permissions::OtherSide, &'static str)> {
-        use crate::permissions::{OtherSide, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN};
-        self.problem.as_ref().map(|_| (OtherSide::Permission, if self.after_retry { SYSTEM_NOT_RECORDED_REOPEN } else { SYSTEM_NOT_RECORDED }))
+        use crate::permissions::{OtherSide, SYSTEM_NO_SOUND, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN};
+        self.problem.as_ref().map(|problem| match problem {
+            SystemProblem::NoSound => (OtherSide::NoSound, SYSTEM_NO_SOUND),
+            _ => (OtherSide::Permission, if self.after_retry { SYSTEM_NOT_RECORDED_REOPEN } else { SYSTEM_NOT_RECORDED }),
+        })
     }
 
     /// Whether a verdict is still what the watch says (pure). What a verdict does runs beside the ticker, so a later look

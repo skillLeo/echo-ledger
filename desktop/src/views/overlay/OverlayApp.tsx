@@ -58,6 +58,14 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       delete partial[event.channel];
       return { ...state, lines, partial, nextId: state.nextId + 1 };
     }
+    case "retract": {
+      // An echo shown before the sentence where it was said arrived: its line goes, every other stays.
+      const text = devanagariToUrdu(event.text);
+      let at = state.lines.length - 1;
+      while (at >= 0 && !(state.lines[at].channel === event.channel && state.lines[at].text === text)) at--;
+      if (at < 0) return state;
+      return { ...state, lines: [...state.lines.slice(0, at), ...state.lines.slice(at + 1)] };
+    }
     case "status":
       return { ...state, live: event.live, message: event.message, retry: !!event.retry };
     case "clear":

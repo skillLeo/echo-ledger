@@ -395,6 +395,19 @@ describe("the main window while a call's other side isn't being recorded (2.0.6)
     expect(screen.queryByTestId("other-side-not-recorded")).toBeNull();
   });
 
+  it("says it can't hear the computer's sound, with Open System Settings, when only silence came while the call played", async () => {
+    render(<OtherSideBanner />);
+    await flushAsync();
+    const noSound = "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.";
+    await emitEvent("recording:state", makeRecordingState({ active: true, missing: [{ kind: "system_audio", sentence: noSound, otherSide: "no_sound" }] }));
+    const banner = screen.getByTestId("other-side-not-recorded");
+    expect(banner).toHaveTextContent("Can't hear your computer's sound");
+    fireEvent.click(within(banner).getByRole("button", { name: "Open System Settings" }));
+    expect(callsOf("open_privacy_settings")).toEqual([{ kind: "system_audio" }]);
+    await emitEvent("recording:state", makeRecordingState({ active: true, missing: [] }));
+    expect(screen.queryByTestId("other-side-not-recorded")).toBeNull();
+  });
+
   it("is not about a permission the person turned off (Record page says that) or a recording that ended", async () => {
     render(<OtherSideBanner />);
     await flushAsync();

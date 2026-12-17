@@ -121,7 +121,8 @@ export function askSeconds(ask: AskPayload): number {
 
 /**
  * A call's other side the recording itself found not recorded (2.0.6): a tap that failed or gives buffers with no
- * data (System Audio Recording). None otherwise.
+ * data (System Audio Recording), or one that heard only silence for the call's first 10 s while it played sound. None
+ * otherwise.
  */
 export function otherSideNotRecorded(missing: MissingPermission[] | undefined): MissingPermission | null {
   return (missing ?? []).find((m) => !!m.otherSide) ?? null;
@@ -131,7 +132,7 @@ export function otherSideNotRecorded(missing: MissingPermission[] | undefined): 
 export function missingShort(missing: MissingPermission[] | undefined, mode?: RecordingState["mode"]): string | null {
   const kinds = (missing ?? []).map((m) => m.kind);
   const found = otherSideNotRecorded(missing);
-  if (found && !kinds.includes("microphone")) return "The other side isn't being recorded";
+  if (found && !kinds.includes("microphone")) return found.otherSide === "no_sound" ? "Can't hear your computer's sound" : "The other side isn't being recorded";
   if (kinds.includes("microphone") && kinds.includes("system_audio")) return "Nothing is being recorded: no permission";
   // A note has one side, so without it nothing is being recorded.
   if ((mode === "mic_note" && kinds.includes("microphone")) || (mode === "voice_note" && kinds.includes("system_audio"))) return "Nothing is being recorded: no permission";

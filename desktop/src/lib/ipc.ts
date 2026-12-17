@@ -859,8 +859,10 @@ export interface MissingPermission {
   kind: PermissionKind;
   sentence: string;
   /** A call's other side found not recorded by the recording itself (2.0.6): a tap held back (System Audio
-   * Recording). A long silence is the 30-second "not hearing the other side" warning (`capture:far_side`) instead. */
-  otherSide?: "permission";
+   * Recording), or `no_sound`: only silence for the call's first 10 s while it played sound ("Can't hear your
+   * computer's sound"). A long silence later is the 30-second "not hearing the other side" warning
+   * (`capture:far_side`) instead. */
+  otherSide?: "permission" | "no_sound";
 }
 
 export interface PermissionsStatus {
@@ -1661,7 +1663,10 @@ export type CaptionEvent =
   | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
-  | { kind: "probe"; id: number };
+  | { kind: "probe"; id: number }
+  /** Takes back the newest final line of `channel` with exactly `text`: it was the echo of a sentence the other
+   * channel heard where it was said (the microphone re-hearing the speakers). */
+  | { kind: "retract"; channel: number; text: string };
 
 export interface RectPx {
   x: number;
