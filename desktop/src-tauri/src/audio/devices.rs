@@ -29,6 +29,20 @@ pub const STALL_AFTER: Duration = Duration::from_secs(4);
 pub const FIRST_PACKET_WITHIN: Duration = Duration::from_secs(10);
 /// How long "Microphone changed to …" stays.
 pub const MOVED_NOTE_FOR: Duration = Duration::from_secs(8);
+/// A recording counts as getting no sound after this long without a single packet of audio (since its start, its last
+/// resume or its last packet): a device that opens and delivers nothing records nothing, and is said at once.
+pub const NO_SOUND_AFTER: Duration = Duration::from_secs(5);
+/// What is said then of a recording with the microphone in it.
+pub const NO_SOUND_MIC: &str = "No sound is coming in. Check the microphone.";
+/// What is said then of a voice note of this computer's sound (no microphone in it).
+pub const NO_SOUND_COMPUTER: &str = "No sound is coming in from this computer.";
+/// The few words the closed pill has room for (its name's place); the whole line on hover and for screen readers.
+pub const NO_SOUND_SHORT: &str = "No sound coming in";
+
+/// The line for a recording that has had no audio at all for `silent_ms` (pure): none before [`NO_SOUND_AFTER`].
+pub fn no_sound_line(silent_ms: u64, mic: bool) -> Option<&'static str> {
+    (silent_ms >= NO_SOUND_AFTER.as_millis() as u64).then_some(if mic { NO_SOUND_MIC } else { NO_SOUND_COMPUTER })
+}
 
 /// Something the person should know about the devices of the running recording.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -390,6 +404,9 @@ impl<S> Supervisor<S> {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceNote {
     pub text: String,
+    /// The same in the few words the closed pill has room for, when the line is longer than that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short: Option<String>,
     /// Something is missing from the recording right now (not just news).
     pub warning: bool,
 }
@@ -400,9 +417,16 @@ pub struct DeviceNote {
 pub struct DeviceStatus {
     lost: [bool; 2],
     news: Option<(String, Instant)>,
+    /// No audio at all is coming in ([`no_sound_line`]): said before anything else, until sound comes in.
+    no_sound: Option<&'static str>,
 }
 
 impl DeviceStatus {
+    /// The recording ticker's look at the audio coming in, once a second.
+    pub fn set_no_sound(&mut self, line: Option<&'static str>) {
+        self.no_sound = line;
+    }
+
     pub fn apply(&mut self, notice: &DeviceNotice, now: Instant) {
         match notice {
             DeviceNotice::Moved { channel, name } => self.tell(*channel, name.as_deref(), now),
@@ -427,6 +451,9 @@ impl DeviceStatus {
     }
 
     pub fn note(&self, now: Instant) -> Option<DeviceNote> {
+        if let Some(text) = self.no_sound {
+            return Some(DeviceNote { text: text.to_string(), short: Some(NO_SOUND_SHORT.to_string()), warning: true });
+        }
         let (mic, system) = (self.lost[Channel::Mic.index()], self.lost[Channel::System.index()]);
         let warning = match (mic, system) {
             (true, true) => Some("No sound devices: nothing is recorded until one returns."),
@@ -435,12 +462,12 @@ impl DeviceStatus {
             (false, false) => None,
         };
         if let Some(text) = warning {
-            return Some(DeviceNote { text: text.to_string(), warning: true });
+            return Some(DeviceNote { text: text.to_string(), short: None, warning: true });
         }
         self.news
             .as_ref()
             .filter(|(_, at)| now.saturating_duration_since(*at) < MOVED_NOTE_FOR)
-            .map(|(text, _)| DeviceNote { text: text.clone(), warning: false })
+            .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false })
     }
 }
 
@@ -456,6 +483,28 @@ fn moved_sentence(channel: Channel, name: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The owner's Mac recorded 0 bytes for 40 s (the device opened and never delivered) and the pill said only "No
+    /// microphone: recording the other side only." after about 20 s, on a note that records nothing else.
+    #[test]
+    fn a_recording_that_gets_no_sound_for_5_s_says_so_until_sound_comes_in() {
+        assert_eq!(NO_SOUND_AFTER, Duration::from_secs(5));
+        assert_eq!(no_sound_line(4_999, true), None, "a device may take a moment to start");
+        assert_eq!(no_sound_line(5_000, true), Some(NO_SOUND_MIC));
+        assert_eq!(no_sound_line(5_000, false), Some(NO_SOUND_COMPUTER), "a voice note of this computer's sound");
+        let now = Instant::now();
+        let mut status = DeviceStatus::default();
+        status.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
+        status.set_no_sound(Some(NO_SOUND_MIC));
+        let note = status.note(now).expect("said");
+        assert_eq!(note, DeviceNote { text: "No sound is coming in. Check the microphone.".into(), short: Some("No sound coming in".into()), warning: true });
+        // Sound came in: the line goes, and what is still lost is said again.
+        status.set_no_sound(None);
+        assert_eq!(status.note(now), Some(DeviceNote { text: "No microphone: recording the other side only.".into(), short: None, warning: true }));
+        let mut computer = DeviceStatus::default();
+        computer.set_no_sound(Some(NO_SOUND_COMPUTER));
+        assert_eq!(computer.note(now).unwrap().text, "No sound is coming in from this computer.");
+    }
 
     #[test]
     fn the_first_open_says_nothing_and_a_new_device_says_where_it_went() {

@@ -888,6 +888,8 @@ export interface PermissionsStatus {
 /** One line about the running recording's devices (since v1.5): one that is gone, or news of a change. */
 export interface DeviceNote {
   text: string;
+  /** The same in the few words the closed pill has room for ("No sound coming in"), when the line is longer. */
+  short?: string | null;
   warning: boolean;
 }
 
