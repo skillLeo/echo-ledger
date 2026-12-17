@@ -1,14 +1,15 @@
 // Help in the new look (v1.8 P6.4, docs/API.md 2.0.0-d), opened from Settings › Help: search over the user guide and
 // its sections to read, What's new for this platform, and Contact support (an email to the server's support address;
-// this computer's last device check goes with it only when the person ticks it).
+// this computer's last device check goes with it only when the person ticks it), with WhatsApp support (the server's
+// own WhatsApp link, hidden without one) and Send feedback (an idea, a problem or anything else, POST /api/v1/feedback).
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, type HelpGuide, type HelpGuideHit, type Settings, type WhatsNewRelease } from "../../lib/ipc";
+import { api, errorMessage, type FeedbackKind, type HelpGuide, type HelpGuideHit, type Settings, type SupportContact, type WhatsNewRelease } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { CAPTURE_HELP, GLOBAL_SHORTCUTS, windowKeys } from "../../views/main/HelpDialog";
 import { rowDate, sentenceDate } from "../../lib/format";
-import { Button, Card, Checkbox, EmptyState, Icons, List, ListRow, Loading, SearchField, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
+import { Button, Card, Checkbox, Chip, EmptyState, Icons, List, ListRow, Loading, SearchField, Sheet, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
 import { Markdown } from "./markdown";
-import { t as tNow, useT } from "../../i18n";
+import { t as tNow, tc as tcNow, useT } from "../../i18n";
 
 export type HelpTab = "guides" | "shortcuts" | "whats_new" | "contact";
 type Tab = HelpTab;
@@ -22,6 +23,8 @@ export function helpError(e: unknown): string {
 
 export const SUBJECT_MAX = 120;
 export const MESSAGE_MAX = 5000;
+/** The longest feedback, in characters (the server's limit). */
+export const FEEDBACK_MAX = 2000;
 
 export type HelpV2Props = {
   platform: string;
@@ -245,8 +248,116 @@ export function reportLine(platform: string, sentAt: string | null | undefined):
   return platform === "macos" ? tNow("Your last Mac check report, from :date", { date }) : tNow("Your last device check report, from :date", { date });
 }
 
-/** A message to support, with this computer's last device check only when ticked. */
+/** WhatsApp support and Send feedback above the message to support. */
 function ContactSupport({ platform, onMacCheck }: { platform: string; onMacCheck?: () => void }) {
+  return (
+    <div className="el-help">
+      <SupportRows />
+      <EmailSupport platform={platform} onMacCheck={onMacCheck} />
+    </div>
+  );
+}
+
+/** WhatsApp support (only with the server's WhatsApp link) and Send feedback, as rows. */
+function SupportRows() {
+  const { t } = useT();
+  // null: no link from the server, or a core without the command yet; WhatsApp support is then hidden.
+  const [contact, setContact] = useState<SupportContact | null>(null);
+  const [feedback, setFeedback] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.supportContact().then((c) => live && setContact(c?.whatsappUrl ? c : null), () => live && setContact(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const whatsapp = () => {
+    setOpenError(null);
+    api.supportWhatsappOpen().catch((e) => setOpenError(helpError(e)));
+  };
+  return (
+    <>
+      <Card>
+        <List label={t("Talk to us")} className="el-group__rows">
+          {contact && (
+            <ListRow compact iconStyle="plain" icon={Icons.ChatAppIcon} title={t("WhatsApp support")} meta={contact.whatsapp ? <span dir="ltr">{contact.whatsapp}</span> : t("Chat with the team")}
+              chevron onClick={whatsapp} />
+          )}
+          <ListRow compact iconStyle="plain" icon={Icons.FeedbackIcon} title={t("Send feedback")} meta={t("An idea or a problem? Tell the team.")} chevron onClick={() => setFeedback(true)} />
+        </List>
+        {openError && <p className="el-field__error el-help__row-error" role="alert">{openError}</p>}
+      </Card>
+      {feedback && <FeedbackSheet onClose={() => setFeedback(false)} />}
+    </>
+  );
+}
+
+/** What the person is told when feedback wasn't sent: too many at once (with when to try again), offline, or the refusal. */
+export function feedbackError(e: unknown): string {
+  const code = typeof e === "object" && e ? (e as { code?: unknown }).code : undefined;
+  if (code === "too_many_attempts") {
+    const seconds = Number((e as { retry_after?: unknown }).retry_after);
+    if (!Number.isFinite(seconds) || seconds <= 0) return tNow("You've sent a lot of feedback. Try again in a few minutes.");
+    const minutes = Math.max(1, Math.ceil(seconds / 60));
+    return tcNow("You've sent a lot of feedback. Try again in :count minute.|You've sent a lot of feedback. Try again in :count minutes.", minutes);
+  }
+  if (code === "offline") return tNow("You're offline. Send it again when you're back online.");
+  return helpError(e);
+}
+
+/** The kinds of feedback in the window's language, Idea first. */
+const kinds = (): readonly (readonly [FeedbackKind, string])[] => [["idea", tNow("Idea")], ["problem", tNow("Problem")], ["other", tNow("Other")]];
+
+/** Send feedback: its kind (Idea first), the words and Send; thanks once it went, the words kept when it didn't. */
+function FeedbackSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
+  const [kind, setKind] = useState<FeedbackKind>("idea");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const send = async () => {
+    if (!message.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.appFeedback(message.trim(), kind);
+      setSent(true);
+    } catch (e) {
+      setError(feedbackError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open title={t("Send feedback")} description={sent ? undefined : t("The team reads every message. Please don't include passwords or private details.")} onClose={onClose}
+      actions={sent ? <Button variant="primary" onClick={onClose}>{t("Done")}</Button> : (
+        <>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button variant="primary" disabled={!message.trim()} loading={busy} loadingLabel={t("Sending…")} onClick={() => void send()}>{t("Send")}</Button>
+        </>
+      )}>
+      {sent ? (
+        <div className="el-help__sent" role="status">
+          <p className="el-body-strong">{t("Thanks. Your feedback went straight to the team.")}</p>
+        </div>
+      ) : (
+        <form className="el-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <div className="el-filterbar el-help__kinds" role="group" aria-label={t("What's it about?")}>
+            {kinds().map(([value, label]) => <Chip key={value} label={label} selected={kind === value} onToggle={() => setKind(value)} />)}
+          </div>
+          <TextArea label={t("Your feedback")} value={message} rows={6} maxLength={FEEDBACK_MAX} onChange={(e) => setMessage(e.target.value)}
+            hint={t(":count of :max characters", { count: message.length.toLocaleString("en"), max: FEEDBACK_MAX.toLocaleString("en") })} />
+          {error && <p className="el-field__error" role="alert">{error}</p>}
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+/** A message to support, with this computer's last device check only when ticked. */
+function EmailSupport({ platform, onMacCheck }: { platform: string; onMacCheck?: () => void }) {
   const { t } = useT();
   // The last report this computer sent; null when there is none, or when the core can't say yet (an older core).
   const [sentAt, setSentAt] = useState<string | null | undefined>(undefined);

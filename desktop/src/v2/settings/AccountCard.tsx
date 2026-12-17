@@ -3,8 +3,8 @@
 // (docs/API.md "Interface flags"). Today's Settings already shows the profile, so the app shows the storage numbers
 // and the switch above it; the profile card waits for Settings' own flag (ui_v2.settings).
 import { useEffect, useState } from "react";
-import { api, errorMessage, type Account, type StorageInfo } from "../../lib/ipc";
-import { fileSize } from "../../lib/format";
+import { api, errorMessage, type Account, type Entitlements, type StorageInfo } from "../../lib/ipc";
+import { fileSize, rowDate } from "../../lib/format";
 import { openUpgradeSheet, plansAbove, useEntitlements } from "../../lib/entitlements";
 import { Avatar, Badge, Button, Card, EmptyState, Icons, List, ListRow, Loading, Progress, Skeleton, SkeletonRow } from "../components";
 import { useDesignSwitch, type UiState } from "../flags";
@@ -20,6 +20,53 @@ export function minutesLine(used: number | null | undefined, limit: number | nul
   const u = Math.round(used);
   // One English form (as the app has always said it); Urdu's two follow the number.
   return limit != null ? tc(":used of :limit minutes used this month", u, { used: u, limit: Math.round(limit) }) : tc(":used minutes used this month", u, { used: u });
+}
+
+/** "52 of 120 free minutes left this month" ("free" only on Free); never below zero. */
+export function minutesLeftLine(used: number, limit: number, free: boolean): string {
+  const max = Math.round(limit);
+  const left = Math.max(0, Math.min(max, Math.round(limit - used)));
+  return free
+    ? tc(":left of :limit free minutes left this month", left, { left, limit: max })
+    : tc(":left of :limit minutes left this month", left, { left, limit: max });
+}
+
+/** "Live Assist: 12 of 30 minutes left" from the plan's seconds (whole minutes left, never below zero); none without a limit. */
+export function assistLeftLine(usedSeconds: number | null | undefined, limitSeconds: number | null | undefined): string | null {
+  if (limitSeconds == null || limitSeconds <= 0) return null;
+  const limit = Math.round(limitSeconds / 60);
+  const left = Math.max(0, Math.min(limit, Math.floor((limitSeconds - (usedSeconds ?? 0)) / 60)));
+  return tc("Live Assist: :left of :limit minutes left", left, { left, limit });
+}
+
+/** The month's minutes on the card: what is left with the bar on a plan with a limit, only what was used without one. */
+function Meter({ entitlements }: { entitlements: Entitlements | null | undefined }) {
+  const minutes = entitlements?.limits.monthly_minutes;
+  const assist = entitlements?.limits.assist_seconds;
+  const assistLine = assistLeftLine(assist?.used, assist?.limit);
+  const limited = minutes?.limit != null && minutes.limit > 0;
+  const used = Math.max(0, minutes?.used ?? 0);
+  const resets = minutes?.resets_at ?? assist?.resets_at ?? null;
+  if (!limited) {
+    // Unlimited (or no server minutes at all): what was used, and Live Assist's time when it is limited.
+    const usage = minutes?.limit == null ? minutesLine(minutes?.used, null) : null;
+    if (!usage && !assistLine) return null;
+    return (
+      <span className="el-profile__meter">
+        {usage && <span className="el-caption">{usage}</span>}
+        {assistLine && <span className="el-caption el-secondary">{assistLine}</span>}
+      </span>
+    );
+  }
+  const left = minutesLeftLine(used, minutes.limit!, entitlements?.plan?.key === "free");
+  return (
+    <span className="el-profile__meter" data-testid="profile-meter">
+      <span className="el-caption el-body-strong">{left}</span>
+      <Progress label={t("Minutes used this month")} value={Math.min(used, minutes.limit!)} max={minutes.limit!} valueText={left} />
+      {assistLine && <span className="el-caption">{assistLine}</span>}
+      {resets && <span className="el-caption el-secondary">{t("Resets :date", { date: rowDate(resets) })}</span>}
+    </span>
+  );
 }
 
 /** Who is signed in, the plan with Upgrade and the month's minutes (for Settings in the new look, ui_v2.settings). */
@@ -62,8 +109,6 @@ export function AccountCard() {
   }
 
   const plan = entitlements?.plan?.name ?? null;
-  const minutes = entitlements?.limits.monthly_minutes;
-  const usage = minutesLine(minutes?.used, minutes?.limit);
   const canUpgrade = !!entitlements && plansAbove(entitlements).length > 0;
   return (
     <>
@@ -72,12 +117,8 @@ export function AccountCard() {
         <div className="el-profile__who">
           <span className="el-title-s" dir="auto">{account.name || account.email}</span>
           {account.name && <span className="el-caption el-profile__email">{account.email}</span>}
-          {(plan || usage) && (
-            <span className="el-profile__plan">
-              {plan && <Badge>{plan}</Badge>}
-              {usage && <span className="el-caption">{usage}</span>}
-            </span>
-          )}
+          {plan && <span className="el-profile__plan"><Badge>{plan}</Badge></span>}
+          <Meter entitlements={entitlements} />
         </div>
         {canUpgrade && <Button variant="primary" onClick={() => openUpgradeSheet(null, { plan: plansAbove(entitlements)[0]?.key ?? null })}>{t("Upgrade")}</Button>}
       </Card>

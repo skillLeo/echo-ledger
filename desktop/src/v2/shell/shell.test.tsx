@@ -355,7 +355,9 @@ describe("Settings' account card", () => {
     const card = screen.getByRole("region", { name: "Ayesha Siddiqui" });
     expect(within(card).getByText("AS")).toBeInTheDocument();
     expect(within(card).getByText("Free")).toBeInTheDocument();
-    expect(within(card).getByText("212 of 300 minutes used this month")).toBeInTheDocument();
+    // The meter says what is left of the month's minutes, with its bar (the lines themselves: settings/meter.test.tsx).
+    expect(within(card).getByText("88 of 300 free minutes left this month")).toBeInTheDocument();
+    expect(within(card).getByRole("progressbar", { name: "Minutes used this month" })).toHaveAttribute("aria-valuenow", "212");
     expect(within(card).getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
   });
 
