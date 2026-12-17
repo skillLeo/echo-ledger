@@ -288,3 +288,116 @@ async fn a_fallback_runs_at_the_thinking_level_its_answer_started_with() {
     assert_eq!(last["reasoning_effort"].as_str(), Some("low"), "Less, as the answer started: {last:?}");
     assert_eq!(groq.outputs().last().copied(), Some(400), "Balanced's 400, within what was held back for it");
 }
+
+/// What a model wrote when it ignored the natural style, and the plain paragraph the card shows instead.
+const MARKDOWN: &str = "## Notice period\n- **One month**, as I said\n- I could start on **1 March**\nSay next: when would you like me to start?";
+const MADE_PLAIN: &str = "Notice period. One month, as I said. I could start on 1 March. When would you like me to start?";
+const PLAIN: &str = "Right, so it's one month, as I said. I could start on the first of March, if that works for you.";
+
+/// One answer at hint level `hint` in `mode`, the model scripted to write `reply`: the card's text.
+async fn card_text(mode: &str, hint: &str, reply: &str) -> String {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims(&format!("s-plain-{mode}-{hint}-{}", reply.len())));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "brief": {"meeting_type": "interview", "title": "Backend role"},
+                  "settings": {"mode": mode, "hint_level": hint}}))
+        .await;
+    s.drain(std::time::Duration::from_millis(100)).await;
+    // The draft and, for a hard question in Balanced, its upgrade: both wrote the same.
+    for _ in 0..2 {
+        h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.to_owned()));
+    }
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let seen = s.until("suggestion_end").await;
+    let start = of_type(&seen, "suggestion_start");
+    assert_eq!(start[0]["mode"], mode, "{seen:?}");
+    text_of(&seen, start[0]["suggestion_id"].as_str().unwrap())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_natural_answer_reaches_the_card_as_plain_sentences_on_every_tier() {
+    for mode in ["fast", "balanced", "deep", "max"] {
+        let text = card_text(mode, "natural", MARKDOWN).await;
+        assert_eq!(text, MADE_PLAIN, "{mode}");
+        assert!(assist_relay::eval::score::markdown_in(&text).is_empty(), "{mode}: {text:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_natural_answer_that_followed_the_instruction_is_shown_as_it_is() {
+    for mode in ["fast", "balanced", "deep", "max"] {
+        assert_eq!(card_text(mode, "natural", PLAIN).await, PLAIN, "{mode}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_other_levels_keep_their_bullets() {
+    for hint in ["keywords", "outline", "full"] {
+        assert_eq!(card_text("fast", hint, MARKDOWN).await, MARKDOWN, "{hint}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_humanize_rewrite_is_plain_at_every_level_and_detailed_keeps_its_bullets() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-plain-humanize"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    for (message, expected) in [(json!({"type": "humanize"}), MADE_PLAIN), (json!({"type": "detailed"}), MARKDOWN)] {
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+        h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(MARKDOWN.to_owned()));
+        s.send(message.clone()).await;
+        let seen = s.until("suggestion_end").await;
+        let id = of_type(&seen, "suggestion_start")[0]["suggestion_id"].as_str().unwrap().to_owned();
+        assert_eq!(text_of(&seen, &id), expected, "{message}");
+    }
+}
+
+#[test]
+fn the_natural_style_is_asked_for_first_in_every_meeting_type_and_mode() {
+    let rules = Pack::built_in().system_rules().to_owned();
+    let exception = rules.find("At hint level natural this shape does not apply").expect("the output contract names the natural style");
+    assert!(exception < rules.find("1. The first line").unwrap(), "before the bullet shape");
+    for meeting in [MeetingType::Interview, MeetingType::Boss, MeetingType::ExistingClient, MeetingType::NewClient, MeetingType::General] {
+        for scope in [assist_relay::config::TranscriptScope::Recent, assist_relay::config::TranscriptScope::Full] {
+            let mut call = CallContext::default();
+            call.brief.meeting_type = meeting;
+            call.hint_level = Some(HintLevel::Natural);
+            let config = RelayConfig::built_in();
+            let pack = Pack::built_in();
+            let context = ContextBuilder { pack: &pack, config: &config.context }.build(
+                &call,
+                &Transcript::new(&config.context),
+                Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false },
+                scope,
+            );
+            assert!(context.plain, "{meeting:?}");
+            let now = &context.segments.iter().find(|s| s.kind == SegmentKind::Now).unwrap().text;
+            let paragraph = now.find("Hint level: natural (one spoken paragraph of plain sentences: no bullets, no bold").expect(now);
+            let natural = now.find("At hint level natural, answer the question below in one short spoken paragraph").expect(now);
+            assert!(paragraph < natural && natural < now.find("at most 2 bullets").unwrap(), "{meeting:?}: {now}");
+            call.hint_level = Some(HintLevel::Full);
+            let full = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
+            assert!(!full.contains("(one spoken paragraph"), "{meeting:?}: only the natural style gets the line");
+        }
+    }
+    let call = CallContext { hint_level: Some(HintLevel::Natural), ..CallContext::default() };
+    let again = now_block(&call, Task::Rewrite { kind: RewriteKind::Regenerate, question: QUESTION, previous: "One month." });
+    assert!(again.contains("in the natural style") && !again.contains("**bold**"), "{again}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_fallback_models_answer_is_made_plain_too() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-plain-fallback"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"mode": "fast", "hint_level": "natural"}})).await;
+    s.drain(std::time::Duration::from_millis(100)).await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Fail(assist_relay::provider::ProviderError::Unavailable));
+    h.mock(ProviderKind::Groq).push(MockBehavior::Reply(MARKDOWN.to_owned()));
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let seen = s.until("suggestion_end").await;
+    let id = of_type(&seen, "suggestion_start").last().unwrap()["suggestion_id"].as_str().unwrap().to_owned();
+    assert_eq!(text_of(&seen, &id), MADE_PLAIN, "{seen:?}");
+}

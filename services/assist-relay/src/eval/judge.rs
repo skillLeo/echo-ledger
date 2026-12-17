@@ -77,6 +77,7 @@ pub async fn ask(provider: &Arc<dyn Provider>, model: &str, options: &toml::Tabl
             Segment { kind: SegmentKind::Rules, role: Role::System, tokens: estimate_tokens(rules), text: rules.to_owned(), cache_after: true },
             Segment { kind: SegmentKind::Question, role: Role::User, tokens: estimate_tokens(&material), text: material, cache_after: false },
         ],
+        plain: false,
     };
     let request = CompletionRequest {
         model: model.to_owned(),

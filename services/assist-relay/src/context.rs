@@ -41,6 +41,11 @@ output SKIP, keep its facts, and add nothing that is not in the brief, the docum
 ## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
     pub const REWRITE_REGENERATE: &str =
         "Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.";
+    /// The natural style: a different suggestion in the same one spoken paragraph.
+    pub const REWRITE_REGENERATE_NATURAL: &str = "Language: English. Write a different suggestion in the natural style: one \
+short spoken paragraph of plain sentences, at most 45 words, first person, with contractions. No bullets, no bold, no headings, no lists.";
+    /// Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now.
+    pub const NATURAL_NOW: &str = " (one spoken paragraph of plain sentences: no bullets, no bold, no headings, no lists)";
     pub const REWRITE_SHORTER: &str = "Language: English. Only a first line of at most 12 words, and at most one bullet.";
     pub const REWRITE_FORMAL: &str = "Language: English. A formal, polite tone; the same shape and length as the previous suggestion.";
     pub const REWRITE_DETAILED: &str = "Language: English. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: \
@@ -133,6 +138,8 @@ impl Segment {
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     pub segments: Vec<Segment>,
+    /// The answer must be one plain paragraph (the natural style, or Humanize): see `plain`.
+    pub plain: bool,
 }
 
 impl Context {
@@ -470,12 +477,15 @@ impl ContextBuilder<'_> {
         segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(7, &latest.join("\n"))));
         let hint = call.hint_level.unwrap_or(template.default_hint_level);
         let now = match task {
-            Task::Rewrite { kind, .. } => rewrite_now(kind),
-            _ => format!("{}{}{}{}{}", piece(8), hint_name(hint), piece(9), language_name(call.language_help), piece(10)),
+            Task::Rewrite { kind, .. } => rewrite_now(kind, hint),
+            _ => {
+                let natural = if hint == HintLevel::Natural { asks::NATURAL_NOW } else { "" };
+                format!("{}{}{natural}{}{}{}", piece(8), hint_name(hint), piece(9), language_name(call.language_help), piece(10))
+            }
         };
         segments.push(Segment::new(SegmentKind::Now, Role::User, now));
         segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task), piece(11))));
-        Context { segments }
+        Context { segments, plain: crate::plain::applies(&task, hint) }
     }
 }
 
@@ -503,8 +513,9 @@ fn language_name(language: LanguageHelp) -> &'static str {
 }
 
 /// A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in.
-fn rewrite_now(kind: RewriteKind) -> String {
+fn rewrite_now(kind: RewriteKind, hint: HintLevel) -> String {
     let target = match kind {
+        RewriteKind::Regenerate if hint == HintLevel::Natural => asks::REWRITE_REGENERATE_NATURAL.to_owned(),
         RewriteKind::Regenerate => asks::REWRITE_REGENERATE.to_owned(),
         RewriteKind::Shorter => asks::REWRITE_SHORTER.to_owned(),
         RewriteKind::Formal => asks::REWRITE_FORMAL.to_owned(),

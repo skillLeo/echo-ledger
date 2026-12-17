@@ -14,6 +14,7 @@ pub mod internal;
 pub mod latency;
 pub mod logging;
 pub mod pack;
+pub mod plain;
 pub mod protocol;
 pub mod provider;
 pub mod registry;

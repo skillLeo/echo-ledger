@@ -358,7 +358,8 @@ class SuggestionEngine
             $now = microtime(true);
             $run->firstTokenAt ??= $now;
             $run->lastTokenAt = $now;
-            $run->text .= (string) $event->text;
+            $piece = $run->plain !== null ? $run->plain->feed((string) $event->text) : (string) $event->text;
+            $run->text .= $piece;
             // Somebody else may have ended this suggestion: looked at most every tenth of a second (a token sent
             // after its end changes nothing on the card).
             if ($now - $run->checkedAt >= (int) config('assist.http.card_check_ms', 100) / 1000) {
@@ -372,7 +373,16 @@ class SuggestionEngine
             if ($run->hold) {
                 continue;
             }
-            $release = $run->gate->feed((string) $event->text);
+            $release = $run->gate->feed($piece);
+            if ($release !== null) {
+                $this->sendText($session, $run, $stream, $release);
+            }
+        }
+        // The words the plain filter still held (the start of a last line).
+        $held = $run->plain?->finish() ?? '';
+        if ($held !== '') {
+            $run->text .= $held;
+            $release = $run->hold ? null : $run->gate->feed($held);
             if ($release !== null) {
                 $this->sendText($session, $run, $stream, $release);
             }
@@ -560,6 +570,9 @@ class SuggestionEngine
             $this->settle($session, $shell, 'error', $e->billed());
 
             return;
+        }
+        if ($shell->plain !== null) {
+            $shell->text = $shell->plain->feed($shell->text).$shell->plain->finish();
         }
         $text = trim($shell->text);
         if ($text === '' || SkipGate::isSkip($text) || $this->spoke($session, $run) || ! $this->card->claim($session, $this->record($shell, 'done'), $run->id)['claimed']) {

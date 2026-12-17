@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn the_built_in_pack_is_1_1_0_for_contract_1_9_0_f() {
         let pack = Pack::built_in();
-        assert_eq!(pack.version, "1.1.0");
+        assert_eq!(pack.version, "1.1.2");
         assert_eq!(pack.contract, "1.9.0-f");
         assert_eq!(
             pack.consent_line,

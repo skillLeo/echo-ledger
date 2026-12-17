@@ -85,11 +85,14 @@ it('carries the output contract in every template', function (string $type) {
         'output exactly SKIP', 'one last line that explains the question'] as $rule) {
         expect(str_contains($template, $rule))->toBeTrue("{$type}: {$rule}");
     }
-    // And again right before the question, in the template's own words.
-    expect($pack->raw($type))->toContain('a first line of at most 20 words in simple English, at')
-        ->toContain('most 2 bullets with the key words in **bold**, at most 35 words in all, an optional "Say next:" line, and the language')
-        ->toContain('at hint level natural, one short spoken paragraph instead.')
+    // And again right before the question, in the template's own words: the natural style first.
+    $raw = $pack->raw($type);
+    expect($raw)->toContain('At hint level natural, answer the question below in one short spoken paragraph of plain sentences, at most 45 words,')
+        ->toContain('with no bullets, no **bold**, no headings and no "Say next:". At every other level, answer it in the shape of the')
+        ->toContain('output contract: a first line of at most 20 words in simple English, at most 2 bullets with the key words in **bold**,')
+        ->toContain('at most 35 words in all, and an optional "Say next:" line.')
         ->toContain('Or output exactly SKIP.');
+    expect(strpos($raw, 'At hint level natural'))->toBeLessThan((int) strpos($raw, 'at most 2 bullets'));
 })->with(PromptPack::MEETING_TYPES);
 
 it('says never to ask again what was said, never to invent, and how much to write at each hint level', function () {

@@ -34,6 +34,7 @@ use crate::protocol::{
 };
 use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage};
 use crate::registry::{Ledger, Registry};
+use crate::plain::Plain;
 use crate::skip::{GateEnd, SkipGate, is_skip};
 use crate::telemetry::{Outcome, SessionEvent, SuggestionRecord, TelemetrySink, Trigger};
 use crate::text::{estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, upper_tokens, words};
@@ -237,6 +238,8 @@ struct Active {
     held: bool,
     first_sent_at: Option<Instant>,
     gate: SkipGate,
+    /// The natural style: the model's words made one plain paragraph before anything else sees them.
+    plain: Option<Plain>,
     text: String,
     usage: Option<Usage>,
     context: Arc<Context>,
@@ -1154,6 +1157,7 @@ impl Engine {
             held: false,
             first_sent_at: None,
             gate: SkipGate::default(),
+            plain: context.plain.then(Plain::new),
             text: String::new(),
             usage: None,
             context,
@@ -1250,6 +1254,14 @@ impl Engine {
         active.provider_first_token_at.get_or_insert(at);
         active.provider_last_token_at = Some(at);
         active.held = holds;
+        let plain;
+        let text = match active.plain.as_mut() {
+            Some(filter) => {
+                plain = filter.feed(text);
+                plain.as_str()
+            }
+            None => text,
+        };
         active.text.push_str(text);
         if active.visibility == Visibility::Upgrade || holds {
             return;
@@ -1317,6 +1329,9 @@ impl Engine {
                 active.fallback_used = true;
                 active.text.clear();
                 active.gate = SkipGate::default();
+                if active.plain.is_some() {
+                    active.plain = Some(Plain::new());
+                }
                 active.usage = None;
                 active.provider_first_token_at = None;
                 active.provider_last_token_at = None;
@@ -1381,6 +1396,21 @@ impl Engine {
     }
 
     fn on_attempt_end(&mut self, id: &str) {
+        let holds = self.active.get(id).is_some_and(|active| self.holds_text(&active.model));
+        let Some(active) = self.active.get_mut(id) else {
+            return;
+        };
+        // The words the plain filter still held (the start of a last line).
+        let rest = active.plain.as_mut().map(Plain::finish).unwrap_or_default();
+        if !rest.is_empty() {
+            active.text.push_str(&rest);
+            if active.visibility == Visibility::Shown
+                && !holds
+                && let Some(release) = active.gate.feed(&rest)
+            {
+                self.send_text(id, release);
+            }
+        }
         let Some(active) = self.active.get_mut(id) else {
             return;
         };
