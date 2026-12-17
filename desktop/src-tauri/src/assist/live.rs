@@ -564,14 +564,6 @@ pub fn end_with_recording(app: &AppHandle) {
     });
 }
 
-/// The recording was stopped and deleted: a call's session ends with it, without its last turns (nothing more of a
-/// deleted call goes anywhere).
-pub fn end_with_deleted_recording(app: &AppHandle) {
-    if let Some(taken) = app.state::<crate::AppState>().assist.take_call() {
-        end_taken_without_last_turns(app, taken);
-    }
-}
-
 /// "End it and start this one": the active session ends, then this start is tried once more.
 pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>) -> AppResult<AssistStarted> {
     let state = app.state::<crate::AppState>();
@@ -732,10 +724,8 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
         // Stopped by the app: `end` tells the card.
         AssistEvent::Ended(EndReason::Closed) => {}
         AssistEvent::Ended(reason) => {
-            if state.assist.session_id().as_deref() != Some(id) {
-                return;
-            }
-            let Some(taken) = state.assist.take() else { return };
+            // Only this session's end: checked and taken under one lock.
+            let Some(taken) = state.assist.take_session(id) else { return };
             state.stream.release(app, crate::stt::one_stream::Feature::Assist);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
             let app = app.clone();
@@ -806,12 +796,13 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     ended
 }
 
-/// Ends Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record stopped
-/// (contract 2.0.0-w, decision 25), so nothing more of it goes anywhere. The session is taken now (its every-second
-/// upkeep has nothing left to send), the card closes whatever the server says, and only the end goes to the server, in
-/// the background. The recording is left to what stopped it.
+/// Ends a call's Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record
+/// stopped (contract 2.0.0-w, decision 25), or one stopped and deleted, so nothing more of it goes anywhere. The session
+/// is taken now (its every-second upkeep has nothing left to send), the card closes whatever the server says, and only
+/// the end goes to the server, in the background. The recording is left to what stopped it; a practice open beside the
+/// call goes on.
 pub fn end_without_last_turns(app: &AppHandle) {
-    if let Some(taken) = app.state::<crate::AppState>().assist.take() {
+    if let Some(taken) = app.state::<crate::AppState>().assist.take_call() {
         end_taken_without_last_turns(app, taken);
     }
 }
@@ -929,7 +920,7 @@ pub fn card_offered(running: bool, shown: bool) -> bool {
     running && !shown
 }
 
-/// The card hides; the session goes on.
+/// The card hides: a call's session goes on (the pill brings the card back); a practice's ends.
 pub fn hide_card(app: &AppHandle) {
     // Off the screen now (its page draws nothing and its clicks go through); the window itself goes after the grace.
     crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);
@@ -1451,7 +1442,7 @@ mod tests {
             assert!(body(name).contains("crate::assist::live::end_with_recording(app);"), "{name}");
         }
         // Stop and delete: nothing more of the deleted call goes anywhere.
-        assert!(body("pub async fn stop_and_delete(").contains("crate::assist::live::end_with_deleted_recording(app);"));
+        assert!(body("pub async fn stop_and_delete(").contains("crate::assist::live::end_without_last_turns(app);"));
         // A start while this computer's own session runs gets the same offer, and its End it ends that one here.
         let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("let api = Arc::new(state.api()?);").unwrap()];

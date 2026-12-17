@@ -947,7 +947,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_with_deleted_recording(app);
+    crate::assist::live::end_without_last_turns(app);
     emit_status(app);
     emit_recording_state(app);
     Ok(())

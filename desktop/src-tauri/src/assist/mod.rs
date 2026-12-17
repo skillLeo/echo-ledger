@@ -141,6 +141,11 @@ impl Registry {
         self.take_if(|r| !r.practice)
     }
 
+    /// [`Registry::take`] for the session `id` only (its own end): none when another one runs.
+    pub fn take_session(&self, id: &str) -> Option<Taken> {
+        self.take_if(|r| r.id == id)
+    }
+
     /// Stops the session's connection and forgets it: its id and the turns that still wait.
     pub fn take(&self) -> Option<Taken> {
         self.take_if(|_| true)
