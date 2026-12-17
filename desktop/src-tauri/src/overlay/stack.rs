@@ -26,11 +26,11 @@ impl Frame {
         Self { x: at.0, y: at.1, w: size.0, h: size.1 }
     }
 
-    fn right(&self) -> i32 {
+    pub fn right(&self) -> i32 {
         self.x + self.w as i32
     }
 
-    fn bottom(&self) -> i32 {
+    pub fn bottom(&self) -> i32 {
         self.y + self.h as i32
     }
 

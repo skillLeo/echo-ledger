@@ -56,6 +56,8 @@ fn customised() -> Settings {
         assist_card_position: Some(PillPosition { x: 880, y: 40 }),
         assist_card_offset: Some(PillPosition { x: -104, y: 92 }),
         caption_offset: Some(PillPosition { x: 40, y: -160 }),
+        caption_place: Some(crate::overlay::place::WindowPlace { x: -1_480, y: 700, w: 520.0, h: 96.0 }),
+        assist_card_place: Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }),
         ask_unknown_apps: true,
         site_rules: vec![crate::detect::sites::SiteRule {
             id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f".into(),
@@ -198,6 +200,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "askUnknownApps",
             "askWhen",
             "assistCardOffset",
+            "assistCardPlace",
             "assistCardPosition",
             "autoMode",
             "autoRecordApps",
@@ -205,6 +208,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "browserAutomation",
             "captionLines",
             "captionOffset",
+            "captionPlace",
             "captionStyle",
             "captionsOnRecord",
             "cardHintSeen",
@@ -259,7 +263,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 67, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), and which recordings keep screens (SCR-01)");
+    assert_eq!(keys.len(), 69, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), and where the person dragged or resized the captions and the card");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -991,4 +995,17 @@ fn stop_and_save_moves_to_its_new_keys_once_and_a_key_the_person_chose_stays() {
         let clash = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R", "mark": "Control+Alt+Super+R" } }));
         assert_eq!(clash.shortcuts[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
     }
+}
+
+#[test]
+fn where_the_person_left_the_captions_and_the_card_loads_and_a_broken_place_is_forgotten() {
+    let kept = Settings::from_value(json!({"captionPlace": {"x": -1480, "y": 700, "w": 520.0, "h": 96.0}, "assistCardPlace": {"x": 900, "y": 120, "w": 610, "h": 420}, "deviceId": "d1"}));
+    assert_eq!(kept.caption_place, Some(crate::overlay::place::WindowPlace { x: -1_480, y: 700, w: 520.0, h: 96.0 }));
+    assert_eq!(kept.assist_card_place, Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }));
+    assert_eq!(kept.device_id.as_deref(), Some("d1"));
+    // A file from before, or a place that is not one: the window opens by its own rule, and nothing else is lost.
+    assert_eq!(Settings::from_value(json!({"deviceId": "d1"})).caption_place, None);
+    let broken = Settings::from_value(json!({"captionPlace": {"x": "left"}, "assistCardPlace": 7, "deviceId": "d1"}));
+    assert_eq!((broken.caption_place, broken.assist_card_place), (None, None));
+    assert_eq!(broken.device_id.as_deref(), Some("d1"));
 }

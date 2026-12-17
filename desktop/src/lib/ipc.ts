@@ -600,6 +600,8 @@ export interface Settings {
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   captionOffset: PillPosition | null; // the same for the captions
+  captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
+  assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -1688,6 +1690,18 @@ export interface PillPosition {
   y: number;
 }
 
+/** Where the person left a floating window and its size: its top-left as windows are placed (points on a Mac,
+ * physical pixels on Windows), its size in logical px. */
+export interface WindowPlace {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The edge or corner a floating window is resized from, on the screen's sides whatever the language. */
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
 /**
  * A finished recording that is not kept yet. Times are RFC 3339 UTC; `deadlineAt` is when the after-call chip keeps it
  * by itself, null while it waits for Keep or Discard in the Library.
@@ -2551,7 +2565,13 @@ export const api = {
   /** The window's interactive parts in physical pixels, and the device pixel ratio they were measured at (the core
    * keeps them at the window's current scale, so a move to a monitor with another scale never leaves them stale). */
   setHitRegions: (regions: RectPx[], scale = 1) => invoke<void>("overlay_set_hit_regions", { regions, scale }),
-  snapOverlay: () => invoke<void>("overlay_snap"),
+  /** A press on the captions' header or the Live Assist card's bar: the core starts the system's drag while the press
+   * is held; dropped, the window stays there and that place is kept. */
+  overlayDrag: () => invoke<void>("overlay_drag"),
+  /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
+  overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
+  /** "Reset position": the captions or the card go back to their own place and size. */
+  resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
@@ -2703,8 +2723,6 @@ export const api = {
   assistCardHide: () => invoke<void>("assist_card_hide"),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
-  /** The pointer went down on the card's bar: the drag that follows is the person's, its place saved (PILL-06). */
-  assistCardDrag: () => invoke<void>("assist_card_drag"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */

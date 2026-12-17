@@ -775,7 +775,9 @@ pub fn run() {
             commands::shortcut_defaults,
             commands::subscribe_captions,
             commands::overlay_set_hit_regions,
-            commands::overlay_snap,
+            commands::overlay_drag,
+            commands::overlay_resize,
+            commands::overlay_reset_place,
             commands::toggle_captions,
             commands::start_recording,
             commands::stop_recording,
@@ -812,7 +814,6 @@ pub fn run() {
             commands::assist_shown,
             commands::assist_card_hide,
             commands::assist_card_show,
-            commands::assist_card_drag,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,
@@ -1087,8 +1088,6 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         #[cfg(not(windows))]
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
-        // The Live Assist card moved: a drag the person started on its bar is kept for the next session.
-        WindowEvent::Moved(_) if window.label() == assist::live::WINDOW => assist::live::card_moved(window.app_handle()),
         // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         WindowEvent::Destroyed => {
