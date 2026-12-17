@@ -11,6 +11,8 @@ New recovery codes were made for your account {!! $whereText !!}. The old ones n
 The password of your account was changed {!! $whereText !!}.
 @elseif ($change === 'google_unlinked')
 Google was unlinked from your account {!! $whereText !!}. Google no longer signs you in.
+@elseif ($change === 'app_connected')
+**{!! $deviceText !!}** was connected to your account and can now read your recordings and their transcripts.
 @elseif ($change === 'google_linked')
 A Google account was linked to your account {!! $whereText !!}. It can now sign you in.
 @elseif ($change === 'passkey_removed')
@@ -33,13 +35,15 @@ A passkey named “{!! $passkeyText !!}” was added to your account {!! $whereT
 A passkey was added to your account {!! $whereText !!}.
 @endif
 
-@if ($change === 'password_reset')
+@if ($change === 'app_connected')
+If this was you, there is nothing to do. If it was not, open Devices, disconnect it under Connected apps, change your password and sign out everywhere.
+@elseif ($change === 'password_reset')
 If this was you, there is nothing else to do. If it was not, someone can read your email: change your email's password first, then use "Forgot password?" again.
 @else
 If this was you, there is nothing to do. If it was not, someone has your device and your password: open Sign-in & security, undo the change, change your password and sign out everywhere.
 @endif
 
 <x-mail::button :url="$securityUrl">
-Open Sign-in & security
+{{ $change === 'app_connected' ? 'Open Devices' : 'Open Sign-in & security' }}
 </x-mail::button>
 </x-mail::message>

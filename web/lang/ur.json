@@ -2485,5 +2485,10 @@
     "Too many for now. Try again in :seconds seconds.": "ابھی بہت زیادہ ہو گئے۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔",
     "Confirmed. Tap Add to make the passkey.": "تصدیق ہو گئی۔ پاس کی بنانے کے لیے شامل کریں پر ٹیپ کریں۔",
     "To turn on two-step sign-in, enter your password.": "دو مرحلوں والا سائن اِن آن کرنے کے لیے اپنا پاس ورڈ لکھیں۔",
-    "To turn on two-step sign-in, enter the code we just emailed you.": "دو مرحلوں والا سائن اِن آن کرنے کے لیے وہ کوڈ لکھیں جو ہم نے ابھی آپ کو ای میل کیا ہے۔"
+    "To turn on two-step sign-in, enter the code we just emailed you.": "دو مرحلوں والا سائن اِن آن کرنے کے لیے وہ کوڈ لکھیں جو ہم نے ابھی آپ کو ای میل کیا ہے۔",
+    "Google is your only way to sign in": "گوگل ہی آپ کے سائن اِن کا واحد طریقہ ہے",
+    "Choose a password or add a passkey first.": "پہلے پاس ورڈ بنائیں یا پاس کی شامل کریں۔",
+    "This passkey is your only way to sign in": "یہ پاس کی ہی آپ کے سائن اِن کا واحد طریقہ ہے",
+    "Choose a password first.": "پہلے پاس ورڈ بنائیں۔",
+    ":app wants to read your recordings. To connect it, confirm it is you.": ":app آپ کی ریکارڈنگز پڑھنا چاہتی ہے۔ اسے جوڑنے کے لیے تصدیق کریں کہ یہ آپ ہیں۔"
 }

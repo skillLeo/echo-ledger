@@ -36,7 +36,8 @@ final class AccountProof
     /** Whether the person chose a password (since v1.6 an account made with a code or Google has none). */
     public static function hasPassword(User $user): bool
     {
-        return $user->has_password;
+        // A model made in this request has no value for the column yet (its default is in the database): read it.
+        return (bool) ($user->has_password ?? User::query()->whereKey($user->id)->value('has_password'));
     }
 
     /**
