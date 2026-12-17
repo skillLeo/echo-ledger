@@ -9,17 +9,25 @@ import type { ResizeEdge } from "../lib/ipc";
 
 export const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const satisfies readonly ResizeEdge[];
 
-/** The pulled edge's arrows on the whole page (html[data-resizing]) until the press ends. */
-function holdCursor(edge: ResizeEdge) {
+/** Ends the cursor kept for the edge pulled last, if any. */
+let release: (() => void) | null = null;
+
+/** The pulled edge's arrows on the whole page (html[data-resizing]) until the press ends: let go, cancelled, its
+ *  capture lost, the window left (blur) or the next press. */
+function holdCursor(edge: ResizeEdge, press: Event) {
+  release?.();
   const root = document.documentElement;
   root.dataset.resizing = edge;
-  const done = () => {
+  const ends = ["pointerup", "pointercancel", "lostpointercapture", "blur", "pointerdown"] as const;
+  const done = (e?: Event) => {
+    // Not the press that began it, nor a button inside losing focus (only the window's own blur).
+    if (e === press || (e?.type === "blur" && e.target instanceof Node)) return;
     delete root.dataset.resizing;
-    window.removeEventListener("pointerup", done);
-    window.removeEventListener("pointercancel", done);
+    for (const name of ends) window.removeEventListener(name, done, true);
+    release = null;
   };
-  window.addEventListener("pointerup", done);
-  window.addEventListener("pointercancel", done);
+  for (const name of ends) window.addEventListener(name, done, true);
+  release = () => done();
 }
 
 export function ResizeHandles({ onResize }: { onResize: (edge: ResizeEdge) => void }) {
@@ -28,7 +36,7 @@ export function ResizeHandles({ onResize }: { onResize: (edge: ResizeEdge) => vo
     // Not a press on the card under it (its bar would start a drag) and no text selection.
     e.preventDefault();
     e.stopPropagation();
-    holdCursor(edge);
+    holdCursor(edge, e.nativeEvent);
     onResize(edge);
   };
   return (

@@ -1136,8 +1136,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 if cfg!(target_os = "macos") && place::is_free(label) && !want_ignore && edge_now.is_none()
                     && let (Some(rects), Ok(origin)) = (regions.get(label), window.inner_position())
                 {
-                    let scale = scale_of(&window);
-                    edge_now = geometry::edge_at((cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), scale, &geometry::scale_regions(rects, scale));
+                    edge_now = edge_over(label, want_ignore, rects, (cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), scale_of(&window));
                 }
                 // Esc closes the captions, the Live Assist card or the dictation box while the pointer is over it
                 // (PILL-06), as its × does: the window never takes the keyboard, so the key is read from the system
@@ -1199,8 +1198,14 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
             // The system's resize arrows over an edge or a corner, and while one is pulled wherever the pointer goes.
             if cfg!(target_os = "macos") {
                 let wanted = place::resizing().or(edge_now);
-                if cursor_news(cursor_shown, wanted) {
-                    show_resize_cursor(&app, wanted);
+                // Off an edge: still over the captions or the card that show now (never asked otherwise).
+                let over_ours = || {
+                    place::FREE.iter().any(|l| {
+                        regions.contains_key(l) && app.get_webview_window(l).and_then(|w| over_window(&w, (cursor.x, cursor.y), cursor_scale)).unwrap_or(false)
+                    })
+                };
+                if let Some(set) = cursor_news(cursor_shown, wanted, over_ours) {
+                    show_resize_cursor(&app, set);
                 }
                 cursor_shown = wanted;
             }
@@ -1213,10 +1218,27 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
-/// Whether the poll sets the resize arrows this round (pure): when what is wanted changed, and every round while over an
-/// edge (the app in front may put its own cursor back, the window not being key).
-pub fn cursor_news(shown: Option<place::Edge>, wanted: Option<place::Edge>) -> bool {
-    shown != wanted || wanted.is_some()
+/// What the poll does with the system's cursor this round (pure): `Some(Some(edge))` shows that edge's resize arrows,
+/// `Some(None)` the usual arrow, `None` leaves the cursor alone. Only when the edge changes (no flicker); off an edge only
+/// while the pointer is still over the captions or the card (`over_ours`, asked then alone): over the call app its own
+/// cursor stays.
+pub fn cursor_news(shown: Option<place::Edge>, wanted: Option<place::Edge>, over_ours: impl FnOnce() -> bool) -> Option<Option<place::Edge>> {
+    if shown == wanted {
+        return None;
+    }
+    match wanted {
+        Some(edge) => Some(Some(edge)),
+        None => over_ours().then_some(None),
+    }
+}
+
+/// The edge or corner of `label` under the pointer (pure): only the captions and the card, only while the window takes
+/// the pointer, from the handles' regions (`rects`, CSS px, made physical at the window's `scale`).
+pub fn edge_over(label: &str, ignoring: bool, rects: &[RectPx], cursor: (f64, f64), cursor_scale: f64, origin: (i32, i32), scale: f64) -> Option<place::Edge> {
+    if !place::is_free(label) || ignoring {
+        return None;
+    }
+    geometry::edge_at(cursor, cursor_scale, origin, scale, &geometry::scale_regions(rects, scale))
 }
 
 /// The system's resize arrows for `edge`, or the usual arrow (a Mac; Windows shows the page's own cursors).
@@ -1783,20 +1805,41 @@ mod tests {
     }
 
     #[test]
-    fn a_mac_shows_the_resize_arrows_from_the_poll_over_the_captions_and_the_card() {
+    fn the_resize_arrows_change_only_with_the_edge_and_never_over_the_call_app() {
         use place::Edge;
-        assert!(!cursor_news(None, None), "nowhere near an edge: the cursor is left alone");
-        assert!(cursor_news(None, Some(Edge::N)), "onto an edge");
-        assert!(cursor_news(Some(Edge::N), Some(Edge::N)), "kept every round over it");
-        assert!(cursor_news(Some(Edge::N), Some(Edge::Ne)), "onto a corner");
-        assert!(cursor_news(Some(Edge::Se), None), "off it: the arrow once");
-        let code = include_str!("mod.rs");
-        let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
-        let poll = &poll[..poll.find("\n}\n").unwrap()];
-        assert!(poll.contains("if cfg!(target_os = \"macos\") && place::is_free(label) && !want_ignore && edge_now.is_none()"), "{poll}");
-        assert!(poll.contains("geometry::edge_at((cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), scale, &geometry::scale_regions(rects, scale))"), "{poll}");
-        assert!(poll.contains("let wanted = place::resizing().or(edge_now);"), "held: the pulled edge's arrows wherever the pointer goes");
-        assert!(poll.contains("if cursor_news(cursor_shown, wanted) {\n                    show_resize_cursor(&app, wanted);"), "{poll}");
+        let asked = std::cell::Cell::new(0);
+        let over = |answer: bool| {
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                answer
+            }
+        };
+        assert_eq!(cursor_news(None, None, over(true)), None, "nowhere near an edge: the cursor is left alone");
+        assert_eq!(cursor_news(None, Some(Edge::N), over(true)), Some(Some(Edge::N)), "onto an edge: its arrows");
+        assert_eq!(cursor_news(Some(Edge::N), Some(Edge::N), over(true)), None, "still on it: set once, not every round");
+        assert_eq!(cursor_news(Some(Edge::N), Some(Edge::Ne), over(true)), Some(Some(Edge::Ne)), "onto a corner");
+        assert_eq!(asked.get(), 0, "where the pointer is is asked only when it leaves an edge");
+        assert_eq!(cursor_news(Some(Edge::Se), None, over(true)), Some(None), "off it onto the card: the usual arrow");
+        assert_eq!(cursor_news(Some(Edge::Se), None, over(false)), None, "off it onto the call app: its cursor is left as it is");
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn only_the_captions_and_the_card_have_edges_under_the_pointer() {
+        use place::Edge;
+        // CSS px: the card's padded region and its top edge's handle; the window at (100, 50).
+        let rects = [RectPx { x: 0.0, y: 0.0, w: 412.0, h: 212.0, edge: None }, RectPx { x: 22.0, y: 6.0, w: 368.0, h: 8.0, edge: Some(Edge::N) }];
+        for label in [OVERLAY, ASSIST] {
+            assert_eq!(edge_over(label, false, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0), Some(Edge::N), "{label}");
+            assert_eq!(edge_over(label, true, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0), None, "{label}: clicks go through it there");
+            assert_eq!(edge_over(label, false, &rects, (300.0, 150.0), 1.0, (100, 50), 1.0), None, "{label}: inside the card");
+        }
+        for label in [PILL, DICTATION, REVIEW] {
+            assert_eq!(edge_over(label, false, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0), None, "{label} is never resized");
+        }
+        // A Mac at 2x: the window's origin physical at its scale, the cursor at the primary display's.
+        assert_eq!(edge_over(OVERLAY, false, &rects, (260.0, 116.0), 2.0, (200, 100), 2.0), Some(Edge::N));
     }
 
     #[test]

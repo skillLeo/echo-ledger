@@ -87,6 +87,22 @@ pub fn slot_edge(slot: u8) -> Option<Edge> {
     Edge::ALL.get(usize::from(slot).checked_sub(1)?).copied()
 }
 
+/// A resize held from an edge: while it lives that edge is [`resizing`]; let go (dropped), none is.
+pub struct Pulling(());
+
+impl Pulling {
+    pub fn begin(edge: Edge) -> Self {
+        RESIZING.store(edge_slot(Some(edge)), std::sync::atomic::Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for Pulling {
+    fn drop(&mut self) {
+        RESIZING.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// The edge or corner being pulled now, if a resize is held.
 pub fn resizing() -> Option<Edge> {
     slot_edge(RESIZING.load(std::sync::atomic::Ordering::SeqCst))
@@ -231,10 +247,9 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     if !super::drag::begin(label, super::pointer::button_held()) {
         return;
     }
-    use std::sync::atomic::Ordering::SeqCst;
-    RESIZING.store(edge_slot(Some(edge)), SeqCst);
+    let pulling = Pulling::begin(edge);
     let (Some(((x, y), (w, h))), Some(desk), Some(pressed)) = (super::frame_of(window), super::Desk::read(window), pointer_now(app)) else {
-        RESIZING.store(0, SeqCst);
+        drop(pulling);
         super::drag::end();
         return;
     };
@@ -245,6 +260,7 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     let min = ((least.0 * unit).round() as u32, (least.1 * unit).round() as u32);
     let (app, window) = (app.clone(), window.clone());
     tauri::async_runtime::spawn(async move {
+        let pulling = pulling;
         let began = std::time::Instant::now();
         let mut last = start;
         while super::pointer::button_held() && began.elapsed() < RESIZE_GIVE_UP {
@@ -256,7 +272,7 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
                 last = frame;
             }
         }
-        RESIZING.store(0, SeqCst);
+        drop(pulling);
         super::drag::end();
         if last != start {
             keep(&app, label);
@@ -430,11 +446,23 @@ mod tests {
             assert_eq!(slot_edge(edge_slot(Some(edge))), Some(edge));
         }
         assert_eq!(slot_edge(edge_slot(None)), None);
-        let code = include_str!("place.rs");
-        let start = &code[code.find("pub fn start_resize<").unwrap()..];
-        let start = &start[..start.find("\n}\n").unwrap()];
-        assert!(start.contains("RESIZING.store(edge_slot(Some(edge)), SeqCst);"), "{start}");
-        assert_eq!(start.matches("RESIZING.store(0, SeqCst);").count(), 2, "cleared when it cannot start and when it ends: {start}");
+    }
+
+    #[test]
+    fn the_pulled_edge_is_known_while_the_press_is_held_and_forgotten_when_it_ends() {
+        fn goes_to_the_resize_task<T: Send + 'static>(_: &T) {}
+        assert_eq!(resizing(), None);
+        let pulling = Pulling::begin(Edge::Ne);
+        goes_to_the_resize_task(&pulling);
+        assert_eq!(resizing(), Some(Edge::Ne), "its arrows wherever the pointer goes");
+        drop(pulling);
+        assert_eq!(resizing(), None, "let go, or the resize could not start: no edge is pulled");
+        let held = std::thread::spawn(|| {
+            let _pulling = Pulling::begin(Edge::W);
+            resizing()
+        });
+        assert_eq!(held.join().unwrap(), Some(Edge::W));
+        assert_eq!(resizing(), None, "ended in the task it was moved to");
     }
 
     #[test]

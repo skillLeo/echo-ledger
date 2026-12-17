@@ -40,9 +40,36 @@ describe("ResizeHandles", () => {
     expect(document.documentElement.dataset.resizing, "a right-click resizes nothing").toBeUndefined();
   });
 
+  it("forgets the pulled edge when the window loses the press: blur, lost capture or the next press", () => {
+    const { container } = render(<ResizeHandles onResize={() => undefined} />);
+    const pull = (edge: string) => {
+      fireEvent.pointerDown(container.querySelector(`[data-edge='${edge}']`)!, { button: 0 });
+      expect(document.documentElement.dataset.resizing, "the press itself keeps it").toBe(edge);
+    };
+    pull("n");
+    const button = document.body.appendChild(document.createElement("button"));
+    fireEvent.blur(button);
+    expect(document.documentElement.dataset.resizing, "a button inside losing focus is not the window's").toBe("n");
+    button.remove();
+    fireEvent.blur(window);
+    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    pull("se");
+    fireEvent(container.querySelector("[data-edge='se']")!, new Event("lostpointercapture", { bubbles: false }));
+    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    pull("w");
+    fireEvent.pointerDown(document.body, { button: 0 });
+    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    pull("ne");
+    pull("sw");
+    fireEvent.pointerUp(window);
+    expect(document.documentElement.dataset.resizing, "a second press's end ends both").toBeUndefined();
+  });
+
   it("are wide enough to find on every side", () => {
-    expect(css).toContain(".resize-handle--n, .resize-handle--s { left: 16px; right: 16px; height: 8px; cursor: ns-resize; }");
-    expect(css).toContain(".resize-handle--e, .resize-handle--w { top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; }");
-    expect(css).toContain(".resize-handle--ne, .resize-handle--nw, .resize-handle--se, .resize-handle--sw { width: 16px; height: 16px; }");
+    // Corners of 12 px stay inside the cards' side padding (captions 16 px, the card 12 px), clear of the × in its
+    // corner (top-right in English, top-left in Urdu); the edges no deeper than the top padding (captions 10, card 8).
+    expect(css).toContain(".resize-handle--n, .resize-handle--s { left: 12px; right: 12px; height: 8px; cursor: ns-resize; }");
+    expect(css).toContain(".resize-handle--e, .resize-handle--w { top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; }");
+    expect(css).toContain(".resize-handle--ne, .resize-handle--nw, .resize-handle--se, .resize-handle--sw { width: 12px; height: 12px; }");
   });
 });

@@ -144,11 +144,26 @@ pub fn frame_resize_position(edge: super::place::Edge) -> usize {
     across | down
 }
 
+/// The arrows a Mac before macOS 15 shows for an edge (pure): up-down on the top and the bottom, left-right on the sides;
+/// none for a corner (it has no diagonal ones: the cursor is left as it is).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OlderArrows {
+    UpDown,
+    LeftRight,
+}
+
+pub fn older_arrows(edge: super::place::Edge) -> Option<OlderArrows> {
+    match edge.sides() {
+        (0, _) => Some(OlderArrows::UpDown),
+        (_, 0) => Some(OlderArrows::LeftRight),
+        _ => None,
+    }
+}
+
 /// Shows the system's resize arrows for `edge` (none: the usual arrow). The captions and the card are panels that are
 /// never key, so their page's own cursors never show: the click-through poll sets these while the pointer is over one
 /// of their edges or corners, or one is pulled.
 pub fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<super::place::Edge>) {
-    use super::place::Edge;
     let _ = app.run_on_main_thread(move || {
         let Some(class) = AnyClass::get(c"NSCursor") else { return };
         // SAFETY: NSCursor's class methods, on the main thread; each answer is checked before it is used.
@@ -161,10 +176,10 @@ pub fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<super::pl
                         // Both ways (NSCursorFrameResizeDirectionsAll): the window grows and shrinks from there.
                         msg_send![class, frameResizeCursorFromPosition: frame_resize_position(edge), inDirections: 3usize]
                     } else {
-                        match edge {
-                            Edge::N | Edge::S => msg_send![class, resizeUpDownCursor],
-                            Edge::E | Edge::W => msg_send![class, resizeLeftRightCursor],
-                            _ => msg_send![class, crosshairCursor],
+                        match older_arrows(edge) {
+                            Some(OlderArrows::UpDown) => msg_send![class, resizeUpDownCursor],
+                            Some(OlderArrows::LeftRight) => msg_send![class, resizeLeftRightCursor],
+                            None => return,
                         }
                     }
                 }
@@ -586,13 +601,14 @@ mod tests {
         for (edge, position) in want {
             assert_eq!(frame_resize_position(edge), position, "{edge:?}");
         }
-        let code = include_str!("macos.rs");
-        let show = &code[code.find("pub fn show_resize_cursor<").expect("show_resize_cursor")..];
-        let show = &show[..show.find("\n}\n").unwrap()];
-        assert!(show.contains("run_on_main_thread"), "AppKit's cursor is set on the main thread: {show}");
-        assert!(show.contains("respondsToSelector: sel!(frameResizeCursorFromPosition:inDirections:)"), "macOS 15's frame arrows where there are: {show}");
-        assert!(show.contains("resizeUpDownCursor") && show.contains("resizeLeftRightCursor"), "the older arrows before: {show}");
-        assert!(show.contains("arrowCursor"), "the usual arrow back off an edge: {show}");
+        use OlderArrows::{LeftRight, UpDown};
+        let older = [(Edge::N, Some(UpDown)), (Edge::S, Some(UpDown)), (Edge::E, Some(LeftRight)), (Edge::W, Some(LeftRight))];
+        for (edge, arrows) in older {
+            assert_eq!(older_arrows(edge), arrows, "{edge:?}");
+        }
+        for corner in [Edge::Ne, Edge::Nw, Edge::Se, Edge::Sw] {
+            assert_eq!(older_arrows(corner), None, "{corner:?}: no diagonal arrows before macOS 15, the cursor left as it is");
+        }
     }
 
     #[test]
