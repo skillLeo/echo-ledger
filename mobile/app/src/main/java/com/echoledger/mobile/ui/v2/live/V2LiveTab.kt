@@ -1,16 +1,30 @@
 package com.echoledger.mobile.ui.v2.live
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
@@ -38,8 +52,15 @@ class LiveStatus(
 )
 
 /**
+ * The recording notice's one-time question on Live (before calls are recorded): [onAnswer] with true for Remind me to
+ * tell them (the default), false for I'll handle it myself ([com.echoledger.mobile.core.RecordingNotice]).
+ */
+class RecordingNoticeAsk(val onAnswer: (remind: Boolean) -> Unit)
+
+/**
  * The Live tab v2 (behind `ui_v2.live`): everything during a call or session, as plain rows. Live Assist shows only
- * while `live_assist` is on for this person; Live Translate only where the build has it. Each row opens its screen.
+ * while `live_assist` is on for this person, led by the coach card at the top; Live Translate only where the build has
+ * it. Each row opens its screen. [notice]: the recording notice's question, until it is answered.
  */
 @Composable
 fun V2LiveTab(
@@ -47,11 +68,15 @@ fun V2LiveTab(
     liveTranslate: Boolean,
     onOpen: (LiveEntry) -> Unit,
     modifier: Modifier = Modifier,
-    status: LiveStatus? = null
+    status: LiveStatus? = null,
+    notice: RecordingNoticeAsk? = null
 ) {
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_livetab_title), large = true) { com.echoledger.mobile.ui.v2.shell.AccountButton() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            // Live Assist, named for what it is, first: the interview and meeting coach.
+            if (liveAssist) CoachCard { onOpen(LiveEntry.LiveAssist) }
+            notice?.let { NoticeCard(it) }
             // Auto-record calls, with how calls stand (it was in the New sheet).
             status?.let { s ->
                 // Its icon in the same column as the rows' icons below.
@@ -87,15 +112,6 @@ fun V2LiveTab(
                 icon = EchoIcons.VoiceNote,
                 onClick = { onOpen(LiveEntry.VoiceNote) }
             )
-            if (liveAssist) {
-                EchoSectionHeader(stringResource(R.string.v2_livetab_assist_section))
-                EchoSettingRow(
-                    stringResource(R.string.v2_assist_start),
-                    subtitle = stringResource(R.string.v2_assist_start_help),
-                    icon = EchoIcons.Assist,
-                    onClick = { onOpen(LiveEntry.LiveAssist) }
-                )
-            }
             EchoSectionHeader(stringResource(R.string.v2_livetab_tools_section))
             if (liveTranslate) {
                 EchoSettingRow(
@@ -126,3 +142,71 @@ fun V2LiveTab(
         }
     }
 }
+
+/** "Interview or important meeting coming up?": Live Assist as the interview and meeting coach, with Start Live Assist. */
+@Composable
+private fun CoachCard(onStart: () -> Unit) {
+    val c = EchoV2.colors
+    EchoCard(
+        Modifier
+            .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
+            .padding(top = EchoTokens.Space.s8, bottom = EchoTokens.Space.s8)
+            .testTag(COACH_TAG)
+    ) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
+            Box(
+                Modifier.size(EchoTokens.Icon.lg + EchoTokens.Space.s16).background(c.accentSoft, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(EchoIcons.Assist, null, Modifier.size(EchoTokens.Icon.lg), tint = c.accentText)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+                Text(
+                    stringResource(R.string.v2_coach_title),
+                    style = EchoV2.type.bodyStrong,
+                    color = c.textPrimary,
+                    modifier = Modifier.semantics {
+                        heading()
+                    }
+                )
+                Text(stringResource(R.string.v2_coach_body), style = EchoV2.type.meta, color = c.textSecondary)
+            }
+        }
+        EchoButton(stringResource(R.string.v2_assist_start), onStart, Modifier.fillMaxWidth(), icon = EchoIcons.Assist)
+    }
+}
+
+/** The recording notice, asked once: Remind me to tell them (recommended) or I'll handle it myself. */
+@Composable
+private fun NoticeCard(ask: RecordingNoticeAsk) {
+    val c = EchoV2.colors
+    EchoCard(
+        Modifier
+            .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
+            .padding(bottom = EchoTokens.Space.s8)
+            .testTag(NOTICE_TAG)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+            Text(
+                stringResource(R.string.v2_rn_title),
+                style = EchoV2.type.bodyStrong,
+                color = c.textPrimary,
+                modifier = Modifier.semantics {
+                    heading()
+                }
+            )
+            Text(stringResource(R.string.v2_rn_body), style = EchoV2.type.meta, color = c.textSecondary)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+            EchoButton(stringResource(R.string.v2_rn_remind), { ask.onAnswer(true) }, Modifier.fillMaxWidth())
+            Text(stringResource(R.string.v2_rn_remind_help), style = EchoV2.type.caption, color = c.textSecondary)
+        }
+        EchoButton(stringResource(R.string.v2_rn_self), { ask.onAnswer(false) }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary)
+    }
+}
+
+/** The coach card, for tests. */
+const val COACH_TAG = "live-coach"
+
+/** The recording notice's question, for tests. */
+const val NOTICE_TAG = "live-recording-notice"

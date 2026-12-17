@@ -120,7 +120,7 @@ class LargeTextFixesTest {
             com.echoledger.mobile.R.string.v2_livetab_watch_help,
             com.echoledger.mobile.R.string.v2_livetab_dictation_help,
             com.echoledger.mobile.R.string.v2_livetab_captions_help,
-            com.echoledger.mobile.R.string.v2_assist_start_help
+            com.echoledger.mobile.R.string.v2_coach_body
         )
         // P-088: at 200 % the Urdu explanations ended with one word alone on their last line ("ریکارڈ").
         for (s in listOf(1f, 1.3f, 2f)) {
