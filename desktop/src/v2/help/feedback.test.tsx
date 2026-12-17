@@ -111,10 +111,10 @@ describe("Help's Send feedback", () => {
     await act(() => setLanguage("ur", { root: false }));
     respondWith("app_feedback", () => Promise.reject({ code: "too_many_attempts", message: "x", retry_after: 60 }));
     await contact();
-    expect(screen.getByRole("button", { name: "WhatsApp سپورٹ" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "واٹس ایپ سپورٹ" })).toBeInTheDocument();
     const sheet = await openSheet();
     expect(within(sheet).getByRole("heading", { name: "رائے بھیجیں" })).toBeInTheDocument();
-    expect(within(sheet).getAllByRole("button").map((b) => b.textContent).filter((w) => ["آئیڈیا", "مسئلہ", "دیگر"].includes(w ?? ""))).toEqual(["آئیڈیا", "مسئلہ", "دیگر"]);
+    expect(within(sheet).getAllByRole("button").map((b) => b.textContent).filter((w) => ["خیال", "مسئلہ", "دیگر"].includes(w ?? ""))).toEqual(["خیال", "مسئلہ", "دیگر"]);
     write(sheet, "اچھی ایپ");
     fireEvent.click(within(sheet).getByRole("button", { name: "بھیجیں" }));
     await act(flushAsync);

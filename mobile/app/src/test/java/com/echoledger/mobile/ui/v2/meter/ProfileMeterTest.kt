@@ -75,7 +75,7 @@ class ProfileMeterTest {
     fun liveAssistShowsOnlyWhenThePlanSetsALimit() {
         val withAssist = meter(plan("free", LimitDto(120, 68), LimitDto(1800, 1080)))
         assertEquals("Live Assist: 12 of 30 minutes left", ProfileMeters.assistLine(en, withAssist))
-        assertEquals("لائیو اسسٹ: 30 میں سے 12 منٹ باقی", ProfileMeters.assistLine(ur, withAssist))
+        assertEquals("لائیو اسسٹ: 30 میں سے 12 منٹ باقی ہیں", ProfileMeters.assistLine(ur, withAssist))
         // Part of a minute used still leaves the whole minute's floor: 1,799 s left is 29 minutes.
         assertEquals(
             "Live Assist: 29 of 30 minutes left",
