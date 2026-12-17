@@ -41,6 +41,9 @@ pub enum Edge {
 }
 
 impl Edge {
+    /// Every edge and corner, in the order of the page's handles.
+    pub const ALL: [Self; 8] = [Self::N, Self::S, Self::E, Self::W, Self::Ne, Self::Nw, Self::Se, Self::Sw];
+
     /// Which sides it moves (pure): horizontally -1 the left, 1 the right, 0 neither; vertically -1 the top, 1 the bottom.
     pub fn sides(self) -> (i8, i8) {
         match self {
@@ -69,6 +72,41 @@ pub const CARD_MIN: (f64, f64) = (320.0, 344.0);
 const RESIZE_POLL: Duration = Duration::from_millis(16);
 /// A press held longer than this is no longer a resize.
 const RESIZE_GIVE_UP: Duration = Duration::from_secs(120);
+
+/// The edge or corner being pulled now (its place in [`Edge::ALL`] plus one; 0: none): the system's resize arrows stay
+/// on while the button is held, wherever the pointer goes.
+static RESIZING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// An edge as kept in [`RESIZING`] (pure).
+pub fn edge_slot(edge: Option<Edge>) -> u8 {
+    edge.and_then(|e| Edge::ALL.iter().position(|a| *a == e)).map_or(0, |i| i as u8 + 1)
+}
+
+/// The edge kept in [`RESIZING`] as `slot` (pure).
+pub fn slot_edge(slot: u8) -> Option<Edge> {
+    Edge::ALL.get(usize::from(slot).checked_sub(1)?).copied()
+}
+
+/// A resize held from an edge: while it lives that edge is [`resizing`]; let go (dropped), none is.
+pub struct Pulling(());
+
+impl Pulling {
+    pub fn begin(edge: Edge) -> Self {
+        RESIZING.store(edge_slot(Some(edge)), std::sync::atomic::Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for Pulling {
+    fn drop(&mut self) {
+        RESIZING.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The edge or corner being pulled now, if a resize is held.
+pub fn resizing() -> Option<Edge> {
+    slot_edge(RESIZING.load(std::sync::atomic::Ordering::SeqCst))
+}
 
 /// Whether `label` is placed and sized by the person (pure).
 pub fn is_free(label: &str) -> bool {
@@ -209,7 +247,9 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     if !super::drag::begin(label, super::pointer::button_held()) {
         return;
     }
+    let pulling = Pulling::begin(edge);
     let (Some(((x, y), (w, h))), Some(desk), Some(pressed)) = (super::frame_of(window), super::Desk::read(window), pointer_now(app)) else {
+        drop(pulling);
         super::drag::end();
         return;
     };
@@ -220,6 +260,7 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     let min = ((least.0 * unit).round() as u32, (least.1 * unit).round() as u32);
     let (app, window) = (app.clone(), window.clone());
     tauri::async_runtime::spawn(async move {
+        let pulling = pulling;
         let began = std::time::Instant::now();
         let mut last = start;
         while super::pointer::button_held() && began.elapsed() < RESIZE_GIVE_UP {
@@ -231,6 +272,7 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
                 last = frame;
             }
         }
+        drop(pulling);
         super::drag::end();
         if last != start {
             keep(&app, label);
@@ -373,6 +415,54 @@ mod tests {
         let areas = [AREA];
         assert_eq!(dropped_at(&areas, (700, 500), (560, 360)), (700, 500), "no snapping to a corner or back");
         assert_eq!(dropped_at(&areas, (1200, 700), (560, 360)), (880, 540), "only as far as it takes to be wholly on its display");
+    }
+
+    #[test]
+    fn a_mac_shows_the_resize_arrows_over_every_edge_and_corner_of_the_captions_and_the_card() {
+        use super::super::geometry::{RectPx, edge_at, scale_regions};
+        // As the page measures them (CSS px): the card's own regions, padded, and its handles on its edges, unpadded.
+        let card = RectPx { x: 0.0, y: 0.0, w: 412.0, h: 212.0, edge: None };
+        let n = RectPx { x: 22.0, y: 6.0, w: 368.0, h: 8.0, edge: Some(Edge::N) };
+        let nw = RectPx { x: 6.0, y: 6.0, w: 16.0, h: 16.0, edge: Some(Edge::Nw) };
+        let se = RectPx { x: 390.0, y: 190.0, w: 16.0, h: 16.0, edge: Some(Edge::Se) };
+        let regions = [card, n, nw, se];
+        assert_eq!(edge_at((130.0, 58.0), 1.0, (100, 50), 1.0, &regions), Some(Edge::N), "the top edge");
+        assert_eq!(edge_at((110.0, 60.0), 1.0, (100, 50), 1.0, &regions), Some(Edge::Nw), "the top-left corner");
+        assert_eq!(edge_at((500.0, 250.0), 1.0, (100, 50), 1.0, &regions), Some(Edge::Se), "the bottom-right corner");
+        assert_eq!(edge_at((300.0, 150.0), 1.0, (100, 50), 1.0, &regions), None, "the middle of the card");
+        assert_eq!(edge_at((103.0, 53.0), 1.0, (100, 50), 1.0, &regions), None, "the padding outside the card resizes nothing");
+        // A Mac at 2x: the regions made physical at the window's scale keep their edges.
+        let physical = scale_regions(&regions, 2.0);
+        assert_eq!(physical[1].edge, Some(Edge::N));
+        assert_eq!(edge_at((260.0, 116.0), 2.0, (200, 100), 2.0, &physical), Some(Edge::N));
+        // The page names the edge; the other regions have none and are sent as before.
+        let named: RectPx = serde_json::from_value(serde_json::json!({ "x": 1, "y": 2, "w": 3, "h": 4, "edge": "sw" })).unwrap();
+        assert_eq!(named.edge, Some(Edge::Sw));
+        let plain: RectPx = serde_json::from_value(serde_json::json!({ "x": 1, "y": 2, "w": 3, "h": 4 })).unwrap();
+        assert_eq!(plain.edge, None);
+        assert!(!serde_json::to_string(&plain).unwrap().contains("edge"));
+        // The pulled edge is kept while the button is held, every one of them.
+        for edge in Edge::ALL {
+            assert_eq!(slot_edge(edge_slot(Some(edge))), Some(edge));
+        }
+        assert_eq!(slot_edge(edge_slot(None)), None);
+    }
+
+    #[test]
+    fn the_pulled_edge_is_known_while_the_press_is_held_and_forgotten_when_it_ends() {
+        fn goes_to_the_resize_task<T: Send + 'static>(_: &T) {}
+        assert_eq!(resizing(), None);
+        let pulling = Pulling::begin(Edge::Ne);
+        goes_to_the_resize_task(&pulling);
+        assert_eq!(resizing(), Some(Edge::Ne), "its arrows wherever the pointer goes");
+        drop(pulling);
+        assert_eq!(resizing(), None, "let go, or the resize could not start: no edge is pulled");
+        let held = std::thread::spawn(|| {
+            let _pulling = Pulling::begin(Edge::W);
+            resizing()
+        });
+        assert_eq!(held.join().unwrap(), Some(Edge::W));
+        assert_eq!(resizing(), None, "ended in the task it was moved to");
     }
 
     #[test]

@@ -6,16 +6,22 @@
 // safety timer, and each region is padded a few pixels so buttons are easy to hit. A stale region means clicks pass
 // straight through.
 import { useEffect } from "react";
-import { api, type RectPx } from "./ipc";
+import { api, type RectPx, type ResizeEdge } from "./ipc";
 
 /** Extra hit area around each interactive element, in CSS pixels. */
 export const HIT_PADDING = 6;
 
+/** The [data-hit] rects in physical px. A resize handle ([data-edge]) is sent as it is, named by its edge: the core
+ *  shows a Mac's resize arrows exactly over it (a Mac's floating window never shows the page's own cursor). */
 export function collectRegions(root: ParentNode, dpr: number, pad = 0): RectPx[] {
   return Array.from(root.querySelectorAll<HTMLElement>("[data-hit]"))
-    .map((el) => el.getBoundingClientRect())
-    .filter((r) => r.width > 0 && r.height > 0)
-    .map((r) => ({ x: (r.left - pad) * dpr, y: (r.top - pad) * dpr, w: (r.width + 2 * pad) * dpr, h: (r.height + 2 * pad) * dpr }));
+    .map((el) => ({ r: el.getBoundingClientRect(), edge: el.dataset.edge as ResizeEdge | undefined }))
+    .filter(({ r }) => r.width > 0 && r.height > 0)
+    .map(({ r, edge }) => {
+      const p = edge ? 0 : pad;
+      const rect = { x: (r.left - p) * dpr, y: (r.top - p) * dpr, w: (r.width + 2 * p) * dpr, h: (r.height + 2 * p) * dpr };
+      return edge ? { ...rect, edge } : rect;
+    });
 }
 
 export function useHitRegions(deps: unknown[]): void {

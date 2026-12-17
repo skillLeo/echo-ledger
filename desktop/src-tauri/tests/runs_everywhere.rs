@@ -134,7 +134,7 @@ fn a_dragged_overlay_stays_on_the_display_it_was_dropped_on() {
 #[test]
 fn the_pill_is_clickable_on_a_1x_monitor_beside_a_retina_laptop() {
     // tao scales the cursor by the primary display (2x) and a window by its own (1x): the same point, two numbers.
-    let regions = [RectPx { x: 10.0, y: 10.0, w: 100.0, h: 30.0 }];
+    let regions = [RectPx { x: 10.0, y: 10.0, w: 100.0, h: 30.0, edge: None }];
     let origin = (2000, 100);
     let cursor_point = (2050.0, 120.0);
     let cursor = (cursor_point.0 * 2.0, cursor_point.1 * 2.0);
@@ -147,7 +147,7 @@ fn the_pill_is_clickable_on_a_1x_monitor_beside_a_retina_laptop() {
 #[test]
 fn the_pill_is_clickable_on_the_retina_laptop_itself_and_scales_its_regions() {
     // The web page reports its regions in physical pixels of its own display.
-    let regions = [RectPx { x: 20.0, y: 20.0, w: 200.0, h: 60.0 }];
+    let regions = [RectPx { x: 20.0, y: 20.0, w: 200.0, h: 60.0, edge: None }];
     let origin = (1000, 200); // (500, 100) in points
     assert!(cursor_in_regions_scaled((1040.0, 240.0), 2.0, origin, 2.0, &regions));
     assert!(!cursor_in_regions_scaled((1000.0, 200.0), 2.0, origin, 2.0, &regions));
@@ -155,7 +155,7 @@ fn the_pill_is_clickable_on_the_retina_laptop_itself_and_scales_its_regions() {
 
 #[test]
 fn on_windows_the_scaled_test_is_the_plain_one() {
-    let regions = [RectPx { x: 10.0, y: 10.0, w: 100.0, h: 30.0 }];
+    let regions = [RectPx { x: 10.0, y: 10.0, w: 100.0, h: 30.0, edge: None }];
     for cursor in [(115.0, 115.0), (105.0, 105.0), (500.0, 500.0)] {
         assert_eq!(cursor_in_regions_scaled(cursor, 1.0, (100, 100), 1.0, &regions), cursor_in_regions(cursor, (100, 100), &regions), "{cursor:?}");
     }
