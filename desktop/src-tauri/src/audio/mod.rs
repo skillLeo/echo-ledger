@@ -281,13 +281,13 @@ impl CaptureController {
         Some(Instant::now().saturating_duration_since(since).as_millis() as u64)
     }
 
-    /// How long a running recording has had no audio at all, and whether it records the microphone; none when idle,
+    /// How long a running recording has had no audio at all, and the streams it records; none when idle,
     /// paused or not watched ([`no_sound_watched`]).
-    pub fn no_sound_for(&self, now: Instant) -> Option<(u64, bool)> {
+    pub fn no_sound_for(&self, now: Instant) -> Option<(u64, Streams)> {
         let guard = self.lock();
         let active = guard.as_ref().filter(|a| a.backend.is_some() && no_sound_watched(a.streams))?;
         let last = *active.link.last_audio.lock().unwrap_or_else(|p| p.into_inner());
-        Some((silent_ms(last, active.running_since, now), active.streams.mic))
+        Some((silent_ms(last, active.running_since, now), active.streams))
     }
 
     /// What the other side of a running call recording has done since it was last (re)started; none when no call
@@ -661,8 +661,8 @@ mod no_sound_tests {
         let controller = CaptureController::default();
         let tx = start(&controller, dir.path(), RecordingMode::MicNote);
         let later = Instant::now() + Duration::from_secs(6);
-        let (ms, mic) = controller.no_sound_for(later).expect("watched");
-        assert!(ms >= 6_000 && mic, "{ms}");
+        let (ms, streams) = controller.no_sound_for(later).expect("watched");
+        assert!(ms >= 6_000 && streams == Streams { mic: true, system: false }, "{ms}");
         // An empty packet is no sound; a packet of silence is (the device delivers).
         tx.send(AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: Some(1), discontinuity: false }).unwrap();
         tx.send(AudioChunk { channel: Channel::Mic, samples: vec![0.0; 160], ts_ns: Some(2), discontinuity: false }).unwrap();
@@ -680,7 +680,7 @@ mod no_sound_tests {
         // A voice note of this computer's sound: watched where silence still delivers (a Mac), never on Windows.
         let tx = start(&controller, dir.path(), RecordingMode::VoiceNote);
         let note = controller.no_sound_for(Instant::now() + Duration::from_secs(6));
-        assert_eq!(note.map(|(_, mic)| mic), if cfg!(target_os = "macos") { Some(false) } else { None });
+        assert_eq!(note.map(|(_, streams)| streams.mic), if cfg!(target_os = "macos") { Some(false) } else { None });
         drop(tx);
         controller.stop().unwrap();
         assert_eq!(controller.no_sound_for(later), None, "nothing records");

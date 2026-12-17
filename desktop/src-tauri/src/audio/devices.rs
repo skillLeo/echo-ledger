@@ -418,12 +418,13 @@ pub struct DeviceStatus {
     lost: [bool; 2],
     news: Option<(String, Instant)>,
     /// No audio at all is coming in ([`no_sound_line`]): said before anything else, until sound comes in.
-    no_sound: Option<&'static str>,
+    no_sound: Option<(&'static str, bool)>,
 }
 
 impl DeviceStatus {
     /// The recording ticker's look at the audio coming in, once a second.
-    pub fn set_no_sound(&mut self, line: Option<&'static str>) {
+    /// `line` with whether the recording takes both sides (a call): there a lost device is the truer line.
+    pub fn set_no_sound(&mut self, line: Option<(&'static str, bool)>) {
         self.no_sound = line;
     }
 
@@ -458,9 +459,6 @@ impl DeviceStatus {
             .as_ref()
             .filter(|(_, at)| now.saturating_duration_since(*at) < MOVED_NOTE_FOR)
             .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false });
-        if let Some(text) = self.no_sound {
-            return news.or_else(|| Some(DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }));
-        }
         let (mic, system) = (self.lost[Channel::Mic.index()], self.lost[Channel::System.index()]);
         let warning = match (mic, system) {
             (true, true) => Some("No sound devices: nothing is recorded until one returns."),
@@ -468,6 +466,12 @@ impl DeviceStatus {
             (false, true) => Some("No computer sound: recording your voice only."),
             (false, false) => None,
         };
+        // "No sound" only where it is the truer line: a note of one source; in a call, or with both lost, what is lost is.
+        if let Some((text, both_sides)) = self.no_sound
+            && (warning.is_none() || !(both_sides || (mic && system)))
+        {
+            return news.or_else(|| Some(DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }));
+        }
         warning.map(|text| DeviceNote { text: text.to_string(), short: None, warning: true }).or(news)
     }
 }
@@ -494,16 +498,34 @@ mod tests {
         assert_eq!(no_sound_line(5_000, true), Some(NO_SOUND_MIC));
         assert_eq!(no_sound_line(5_000, false), Some(NO_SOUND_COMPUTER), "a voice note of this computer's sound");
         let now = Instant::now();
+        // A note of one source (a mic note): its one device is lost, so "no sound" says what to do.
         let mut status = DeviceStatus::default();
         status.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
-        status.set_no_sound(Some(NO_SOUND_MIC));
+        status.set_no_sound(Some((NO_SOUND_MIC, false)));
         let note = status.note(now).expect("said");
         assert_eq!(note, DeviceNote { text: "No sound is coming in. Check the microphone.".into(), short: Some("No sound coming in".into()), warning: true });
         // Sound came in: the line goes, and what is still lost is said again.
         status.set_no_sound(None);
         assert_eq!(status.note(now), Some(DeviceNote { text: "No microphone: recording the other side only.".into(), short: None, warning: true }));
+        // A call (both sides): a lost device is the true line (the other side may simply be quiet).
+        let mut call = DeviceStatus::default();
+        call.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
+        call.set_no_sound(Some((NO_SOUND_MIC, true)));
+        assert_eq!(call.note(now).unwrap().text, "No microphone: recording the other side only.");
+        // Both lost: nothing is recorded, whatever the recording.
+        for both_sides in [true, false] {
+            let mut none = DeviceStatus::default();
+            none.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
+            none.apply(&DeviceNotice::Lost { channel: Channel::System }, now);
+            none.set_no_sound(Some((NO_SOUND_MIC, both_sides)));
+            assert_eq!(none.note(now).unwrap().text, "No sound devices: nothing is recorded until one returns.", "{both_sides}");
+        }
+        // A call with nothing lost: no sound at all is said.
+        let mut quiet = DeviceStatus::default();
+        quiet.set_no_sound(Some((NO_SOUND_MIC, true)));
+        assert_eq!(quiet.note(now).unwrap().short.as_deref(), Some("No sound coming in"));
         let mut computer = DeviceStatus::default();
-        computer.set_no_sound(Some(NO_SOUND_COMPUTER));
+        computer.set_no_sound(Some((NO_SOUND_COMPUTER, false)));
         assert_eq!(computer.note(now).unwrap().text, "No sound is coming in from this computer.");
     }
 
@@ -513,7 +535,7 @@ mod tests {
         let now = Instant::now();
         let mut status = DeviceStatus::default();
         status.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("AirPods".into()) }, now);
-        status.set_no_sound(Some(NO_SOUND_MIC));
+        status.set_no_sound(Some((NO_SOUND_MIC, true)));
         assert_eq!(status.note(now + Duration::from_secs(5)).unwrap().text, "Microphone changed to AirPods. Still recording.");
         assert_eq!(status.note(now + MOVED_NOTE_FOR).unwrap().text, NO_SOUND_MIC, "still nothing once the news is old");
         // Its three lines are the core's, with their Urdu.

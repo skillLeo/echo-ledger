@@ -129,7 +129,7 @@ export function RecordView({ status, run, onImport, assistOn = false, projects =
             <div className="row small"><span style={{ width: 52 }}>Me</span><div className="meter"><div style={fillWidth(mic * 4)} /></div></div>
             <div className="row small"><span style={{ width: 52 }}>Client</span><div className="meter"><div style={fillWidth(sys * 4)} /></div></div>
             {recording && status.deviceNote && (
-              <p className={`small ${status.deviceNote.warning ? "warning-text" : "muted"}`} role="status" data-testid="device-note">{status.deviceNote.text}</p>
+              <p className={`small ${status.deviceNote.warning ? "warning-text" : "muted"}`} role="status" data-testid="device-note" dir="auto">{status.deviceNote.text}</p>
             )}
             {bluetooth && recording?.mode !== "voice_note" && (
               <p className="small muted bluetooth-note" data-testid="bluetooth-note" title={bluetooth.name}>{BLUETOOTH_NOTE} · {bluetooth.name}</p>
