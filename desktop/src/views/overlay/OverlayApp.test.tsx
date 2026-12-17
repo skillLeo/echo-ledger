@@ -465,15 +465,18 @@ describe("caption overlay layout", () => {
     expect(lineStyle.paddingBottom).toBe("2px");
   });
 
-  it("leaves the dictation box, which shares the overlay styles, top-anchored with its block layout", () => {
+  it("centres the dictation capsule, which shares the overlay styles, in its small window: one 40 px row", () => {
     document.documentElement.dataset.window = "dictation";
     const dictationRoot = document.createElement("div");
-    dictationRoot.className = "overlay-root";
-    dictationRoot.innerHTML = '<div class="overlay-card dictation-card"></div>';
+    dictationRoot.className = "overlay-root dictation-root";
+    dictationRoot.innerHTML = '<div class="dictation-capsule"></div>';
     document.body.appendChild(dictationRoot);
     try {
-      expect(getComputedStyle(dictationRoot).justifyContent).toBe("flex-start");
-      expect(getComputedStyle(dictationRoot.firstElementChild as HTMLElement).display).toBe("block");
+      expect(getComputedStyle(dictationRoot).justifyContent).toBe("center");
+      const capsule = getComputedStyle(dictationRoot.firstElementChild as HTMLElement);
+      expect(capsule.display).toBe("flex");
+      expect(capsule.height).toBe("40px");
+      expect(capsule.minWidth).toBe("260px");
     } finally {
       dictationRoot.remove();
       delete document.documentElement.dataset.window;

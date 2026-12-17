@@ -36,11 +36,15 @@ pub struct DictationState {
     /// The permission that kept dictation from starting (`microphone`), else none. The box then stays until it is
     /// closed and opens that permission's settings (`open_privacy_settings`).
     pub permission: Option<&'static str>,
+    /// The dictation shortcut (an accelerator, `CommandOrControl+Shift+D`), so the capsule names the real keys; none
+    /// when no shortcut is set.
+    pub shortcut: Option<String>,
 }
 
 impl DictationState {
     pub fn new(active: bool, settings: &crate::settings::Settings, permission: Option<&'static str>) -> Self {
-        DictationState { active, sounds: settings.dictation_sounds, mode: settings.dictation_mode.clone(), permission }
+        let shortcut = settings.shortcuts.get(&crate::shortcuts::Action::Dictation).filter(|k| !k.is_empty()).cloned();
+        DictationState { active, sounds: settings.dictation_sounds, mode: settings.dictation_mode.clone(), permission, shortcut }
     }
 }
 
@@ -535,6 +539,9 @@ mod tests {
         let started = serde_json::to_value(DictationState::new(true, &settings, None)).unwrap();
         assert_eq!(started["permission"], serde_json::Value::Null, "nothing refused: the box keeps its usual timing");
         assert_eq!(started["mode"], settings.dictation_mode.as_str());
-        assert_eq!(started.as_object().unwrap().len(), 4);
+        assert_eq!(started["shortcut"], "CommandOrControl+Shift+D", "the capsule names the real keys");
+        assert_eq!(started.as_object().unwrap().len(), 5);
+        let unset = crate::settings::Settings { shortcuts: std::collections::HashMap::new(), ..settings };
+        assert_eq!(serde_json::to_value(DictationState::new(true, &unset, None)).unwrap()["shortcut"], serde_json::Value::Null, "none set: it only says it listens");
     }
 }

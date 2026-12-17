@@ -39,7 +39,9 @@ pub const RESCUED: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, crate:
 /// The Live Assist card (the privacy service's name for it).
 pub const ASSIST: &str = crate::privacy::ASSIST;
 
-const DICTATION_SIZE: (f64, f64) = (420.0, 110.0);
+/// The dictation capsule's window: the capsule (about 260 x 40, wider only for a refused start's settings button) and
+/// the room for its shadow. Its page draws nothing else, and the rest of the window lets clicks through.
+pub const DICTATION_SIZE: (f64, f64) = (320.0, 52.0);
 /// The pill window: the pill, and under it the bookmark tray or (the classic look) a one-row warning or the start
 /// banner's one line. It never takes more of the screen than that; only while its menu shows does it grow to
 /// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
@@ -181,6 +183,7 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
     match label {
         PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
         REVIEW => Some((review_floor().0, review_height())),
+        DICTATION => Some(DICTATION_SIZE),
         _ => None,
     }
 }
@@ -407,6 +410,8 @@ pub struct OverlaySetup {
     /// Where the person left the captions and the card, at their size (`place`).
     pub caption_place: Option<place::WindowPlace>,
     pub assist_card_place: Option<place::WindowPlace>,
+    /// Where the person dragged the dictation capsule to (`place`); none: beside the pill, or top-centre.
+    pub dictation_place: Option<place::WindowPlace>,
 }
 
 impl OverlaySetup {
@@ -422,6 +427,7 @@ impl OverlaySetup {
             assist_card_position: settings.assist_card_position,
             caption_place: settings.caption_place,
             assist_card_place: settings.assist_card_place,
+            dictation_place: settings.dictation_place,
         }
     }
 }
@@ -492,7 +498,7 @@ pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
 /// The page of the floating window `label` has drawn (`lifecycle::ready`): it shows (a Mac; [`create_overlay`] shows it
 /// after [`SHOW_FALLBACK`] at the latest).
 pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
-    if !comes_on_when_ready(label) {
+    if !seen_now(label, lifecycle::on_screen(app, label)) {
         return;
     }
     #[cfg(target_os = "macos")]
@@ -509,6 +515,13 @@ pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
 /// about 4 s, at its old size in the middle of the screen, before its card was placed or drawn).
 pub fn comes_on_when_ready(label: &str) -> bool {
     label != REVIEW
+}
+
+/// Whether the floating window `label`, its page drawn, is seen now (pure). `asked` is whether something asks for it on
+/// the screen ([`lifecycle::on_screen`]). The dictation capsule is kept built while a dictation shortcut is bound
+/// (`lifecycle::WARM`) but seen only while a dictation asks for it: never at launch, never once it ended.
+pub fn seen_now(label: &str, asked: bool) -> bool {
+    comes_on_when_ready(label) && (label != DICTATION || asked)
 }
 
 /// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
@@ -543,7 +556,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     let size = match (label, kept) {
         (_, Some(kept)) => (kept.w.max(place::min_size(label).0), kept.h.max(place::min_size(label).1)),
         (OVERLAY, _) => caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width),
-        (DICTATION, _) => DICTATION_SIZE,
+        (DICTATION, _) => scaled_size(DICTATION_SIZE, text_scale()),
         (PILL, _) => scaled_size(base_now(PILL).unwrap_or(PILL_SIZE), text_scale()),
         (ASSIST, _) => ASSIST_SIZE,
         _ => scaled_size(base_now(REVIEW).unwrap_or(REVIEW_SIZE), text_scale()),
@@ -558,7 +571,9 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
             let built = window.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(SHOW_FALLBACK).await;
-                macos::show_drawn(&built, true);
+                if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {
+                    macos::show_drawn(&built, true);
+                }
             });
         }
     }
@@ -567,7 +582,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         // Back where the person left it while that display is connected; else by its own rule.
         OVERLAY | ASSIST if place::restore(&window, kept) => {}
         OVERLAY => redock(&window, setup.corner),
-        DICTATION => redock(&window, top_center_corner(setup.corner)),
+        DICTATION => place_dictation_at(&window, setup.dictation_place, setup.corner),
         PILL => place_pill(&window, setup.pill_position),
         // Top-centre, under the webcam, until the person drags it elsewhere (L4).
         ASSIST => place_pill(&window, setup.assist_card_position),
@@ -576,6 +591,25 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     // In order around the pill (PILL-06): the window just built, and the rest around it.
     restack_later(app);
     Ok(())
+}
+
+/// The dictation capsule where the person dropped it, at its own size and kept on a connected display ([`place_pill`]
+/// clamps it), else top-centre on the captions corner's side (the pill's stack takes it while the pill is on the screen).
+pub(super) fn place_dictation_at<R: Runtime>(window: &WebviewWindow<R>, kept: Option<place::WindowPlace>, corner: Corner) {
+    match kept {
+        Some(kept) => place_pill(window, Some(PillPosition { x: kept.x, y: kept.y })),
+        None => redock(window, top_center_corner(corner)),
+    }
+}
+
+/// [`place_dictation_at`] from the settings now; one never dropped is left to the pill's stack while the pill shows.
+fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let settings = state.settings();
+    if settings.dictation_place.is_none() && lifecycle::on_screen(app, PILL) {
+        return;
+    }
+    place_dictation_at(window, settings.dictation_place, settings.overlay_corner);
 }
 
 /// Puts the after-call window next to the recording pill (the call choice): under the pill where it is now, else
@@ -925,7 +959,7 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
     // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
     // the stack in order then).
-    let others: Vec<stack::Frame> = [REVIEW, OVERLAY, ASSIST]
+    let others: Vec<stack::Frame> = [REVIEW, OVERLAY, ASSIST, DICTATION]
         .iter()
         .filter(|l| !drag::holds(l))
         .filter(|l| **l == REVIEW || placed_by_person(l))
@@ -969,6 +1003,10 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
     let Some(first) = RESCUED.iter().find_map(|label| app.get_webview_window(label)) else { return };
     let Some(desk) = Desk::read(&first) else { return };
     for label in RESCUED {
+        // One being dragged is the person's: neither resized nor moved until it is let go.
+        if drag::holds(label) {
+            continue;
+        }
         fit_to_text_size(app, label);
         let Some(window) = app.get_webview_window(label) else { continue };
         let Some((position, size)) = frame_of(&window) else { continue };
@@ -1172,11 +1210,29 @@ pub fn escape_news(was_held: bool, held: bool, open: bool) -> bool {
 pub fn set_overlay_visible(app: &AppHandle, label: &'static str, visible: bool) {
     if visible {
         lifecycle::show(app, label, label);
+        // The capsule goes where it was dropped (kept on a connected display); never dropped, the pill's stack places it,
+        // or top-centre with no pill. Kept built between presses, it is placed again each time it shows.
+        if label == DICTATION
+            && let Some(window) = app.get_webview_window(label)
+        {
+            place_dictation(app, &window);
+        }
+        // The capsule kept built while idle is see-through: a dictation brings it on once its page has drawn (`drawn`).
+        if label == DICTATION && lifecycle::phases(app, &[label]).first().is_some_and(|(_, phase)| *phase == lifecycle::Phase::Ready) {
+            drawn(app, label);
+        }
     }
     lifecycle::emit(app, label, "overlay:visibility", visible);
     if !visible {
         make_click_through(app, label);
         lifecycle::hide(app, label, label);
+        // Kept built for the next press, but never left on the screen (it stood there for hours after a launch).
+        #[cfg(target_os = "macos")]
+        if label == DICTATION
+            && let Some(window) = app.get_webview_window(label)
+        {
+            macos::see_through(&window);
+        }
     }
 }
 
@@ -1412,11 +1468,68 @@ mod tests {
         for (page, call) in [
             ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
             ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
-            ("src/views/dictation/DictationApp.tsx", "useEscape(true, cancel);"),
+            // Its right-click menu, when open, takes the Esc first.
+            ("src/views/dictation/DictationApp.tsx", "useEscape(escape, cancel);"),
         ] {
             let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(page)).unwrap();
             assert!(text.contains(call), "{page}");
         }
+    }
+
+    #[test]
+    fn the_dictation_capsule_is_seen_only_while_a_dictation_asks_for_it() {
+        // After a fresh launch the dictation window (kept built while a shortcut is bound) stood on the screen for hours
+        // with dictation off: its page drawing brought it on.
+        assert!(!seen_now(DICTATION, false), "kept built while idle: see-through, never on the screen at launch");
+        assert!(seen_now(DICTATION, true), "a dictation asks for it");
+        for label in [OVERLAY, PILL, ASSIST] {
+            assert!(seen_now(label, false) && seen_now(label, true), "{label}: as before, once its page drew");
+        }
+        assert!(!seen_now(REVIEW, true), "the after-call window keeps its own way");
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        // The 10 s fallback asks the same.
+        assert!(body("pub fn create_overlay<").contains("if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {"));
+        // A dictation brings the built capsule on; its end makes it see-through again, still built for the next press.
+        let set = body("pub fn set_overlay_visible(");
+        assert!(set.contains("if label == DICTATION && lifecycle::phases(app, &[label]).first().is_some_and(|(_, phase)| *phase == lifecycle::Phase::Ready) {\n            drawn(app, label);"), "{set}");
+        assert!(set.contains("macos::see_through(&window);"), "{set}");
+        assert!(DICTATION_SIZE.0 <= 320.0 && DICTATION_SIZE.1 <= 56.0, "a capsule, not the old 420 x 110 box");
+    }
+
+    #[test]
+    fn a_dragged_dictation_capsule_keeps_its_place() {
+        let kept = place::WindowPlace { x: 600, y: 32, w: 320.0, h: 52.0 };
+        let setup = OverlaySetup::from_settings(&Settings { dictation_place: Some(kept), ..Settings::default() });
+        assert_eq!(setup.dictation_place, Some(kept));
+        assert_eq!(offset_setting(&Settings::default(), DICTATION), None, "never kept relative to the pill");
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        let create = body("pub fn create_overlay<");
+        assert!(create.contains("DICTATION => place_dictation_at(&window, setup.dictation_place, setup.corner),"), "{create}");
+        // Where it was dropped, kept on a connected display at its own size (moved only, never resized).
+        let at = body("fn place_dictation_at<");
+        assert!(at.contains("Some(kept) => place_pill(window, Some(PillPosition { x: kept.x, y: kept.y })),"), "{at}");
+        // Kept built between presses: placed again each time it shows, unless it is in the pill's stack.
+        let set = body("pub fn set_overlay_visible(");
+        assert!(set.contains("if label == DICTATION\n            && let Some(window) = app.get_webview_window(label)\n        {\n            place_dictation(app, &window);"), "{set}");
+        let place_now = body("fn place_dictation<");
+        assert!(place_now.contains("if settings.dictation_place.is_none() && lifecycle::on_screen(app, PILL) {\n        return;"), "{place_now}");
+        // Once dropped, the stack goes around it as around the captions and the card; nothing moves it while dragged.
+        let restack = body("fn restack<");
+        assert!(restack.contains("[REVIEW, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        assert!(restack.contains(".filter(|l| !drag::holds(l))"));
+        assert!(body("fn keep_on_screen<").contains("if drag::holds(label) {\n            continue;"));
+        // It follows the system's text size, like the pill.
+        assert_eq!(base_now(DICTATION), Some(DICTATION_SIZE));
+        assert!(create.contains("(DICTATION, _) => scaled_size(DICTATION_SIZE, text_scale()),"), "{create}");
+        assert!(!code.contains(&["dictation", "_offset"].concat()) && !code.contains(&["dictation", "_position"].concat()));
     }
 
     #[test]
@@ -1437,7 +1550,7 @@ mod tests {
             &from[..from.find("\n}\n").unwrap()]
         };
         // Neither the page listening nor the 10 s fallback brings it on.
-        assert!(body("pub fn drawn<").contains("if !comes_on_when_ready(label) {\n        return;\n    }"), "{}", body("pub fn drawn<"));
+        assert!(body("pub fn drawn<").contains("if !seen_now(label, lifecycle::on_screen(app, label)) {\n        return;\n    }"), "{}", body("pub fn drawn<"));
         assert!(body("pub fn create_overlay<").contains("if comes_on_when_ready(label) {\n            let built = window.clone();"), "{}", body("pub fn create_overlay<"));
         // What its page draws does, each time it reports it: on with a card, see-through without one.
         let drew = body("pub fn regions_drawn<");
@@ -1479,7 +1592,7 @@ mod tests {
         assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
         let create = &code[code.find("pub fn create_overlay<").unwrap()..];
         let create = &create[..create.find("\n}\n").unwrap()];
-        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n                macos::show_drawn(&built, true);"), "{create}");
+        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n                if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {\n                    macos::show_drawn(&built, true);"), "{create}");
         assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
         // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
         let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];

@@ -17,23 +17,86 @@ async function renderDictation() {
 }
 
 const root = (container: HTMLElement) => container.querySelector(".overlay-root") as HTMLElement;
-const textLine = (container: HTMLElement) => container.querySelector(".dictation-card .caption-line:last-child") as HTMLElement;
+const textLine = (container: HTMLElement) => container.querySelector(".dictation-capsule .dictation-words") as HTMLElement;
+const capsule = (container: HTMLElement) => container.querySelector(".dictation-capsule") as HTMLElement;
+const LISTENING = "Listening · ⇧⌘D to type";
+/** A dictation the core started by its shortcut on a Mac. */
+const running = { active: true, sounds: false, mode: "toggle", shortcut: "CommandOrControl+Shift+D" };
 
-describe("dictation box", () => {
+describe("dictation capsule", () => {
   beforeEach(() => {
     resetTauriMock();
     playTone.mockClear();
     respond("subscribe_captions", undefined);
+    document.documentElement.dataset.platform = "macos";
+  });
+  afterEach(() => {
+    delete document.documentElement.dataset.platform;
   });
 
-  it("is hidden until the backend shows it, then explains how to finish", async () => {
+  it("is hidden until the backend shows it, then says it listens and names the real shortcut that types", async () => {
     const { container } = await renderDictation();
     expect(root(container)).toHaveClass("overlay-hidden");
     await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
     expect(root(container)).not.toHaveClass("overlay-hidden");
-    expect(screen.getByText("Dictating — press the shortcut again to insert")).toBeInTheDocument();
+    expect(capsule(container)).toHaveTextContent(LISTENING);
+    expect(capsule(container).querySelector("kbd")).toHaveTextContent("⇧⌘D");
+    // Another shortcut set in Settings is the one named.
+    await emitEvent("dictation:state", { ...running, shortcut: "Alt+Space" });
+    expect(capsule(container)).toHaveTextContent("Listening · ⌥Space to type");
+    // None set (started from the Live menu): it only says it listens.
+    await emitEvent("dictation:state", { ...running, shortcut: null });
+    expect(capsule(container).querySelector(".dictation-hint")).toHaveTextContent(/^Listening$/);
     await emitEvent("overlay:visibility", false);
     expect(root(container)).toHaveClass("overlay-hidden");
+  });
+
+  it("is one small capsule: a level meter, one line and the ×, nothing else (no box, no empty bar)", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    expect(container.querySelector(".dictation-card")).toBeNull();
+    expect(container.querySelector(".flow-bar")).toBeNull();
+    const pill = capsule(container);
+    expect([...pill.children].map((c) => c.className.split(" ")[0])).toEqual(["dictation-meter", "dictation-line", "overlay-tools"]);
+  });
+
+  it("can be dragged like the pill: a press on its body that moves 4 px asks the core for the drag, a click does not", async () => {
+    respond("overlay_drag", null);
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    const pill = capsule(container);
+    // Its body takes clicks (a hit region) so it can be held; the rest of the window lets them through.
+    expect(pill).toHaveAttribute("data-hit");
+    fireEvent.mouseDown(pill, { button: 0, screenX: 100, screenY: 100 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 102, screenY: 101 });
+    expect(callsOf("overlay_drag")).toHaveLength(0);
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 106, screenY: 101 });
+    expect(callsOf("overlay_drag")).toHaveLength(1);
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 140, screenY: 120 });
+    expect(callsOf("overlay_drag")).toHaveLength(1);
+    fireEvent.mouseUp(window);
+    // A press on the × is the ×'s, never a drag.
+    respond("dictation_cancel", null);
+    const close = screen.getByRole("button", { name: "Cancel dictation" });
+    fireEvent.mouseDown(close, { button: 0, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 40, screenY: 10 });
+    expect(callsOf("overlay_drag")).toHaveLength(1);
+  });
+
+  it("fades in the last words heard on its one line, newest kept, and keeps how to finish in its tooltip", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    await pushChannelMessage({ kind: "final", channel: 1, speaker: "Me", text: "Please send the signed contract and the invoice to the client before Friday.", startMs: 0, endMs: 900 });
+    const words = textLine(container);
+    expect(words.textContent!.startsWith("…")).toBe(true);
+    expect(words.textContent!.endsWith("before Friday.")).toBe(true);
+    expect(words.textContent!.length).toBeLessThanOrEqual(41);
+    expect(words).toHaveAttribute("dir", "auto");
+    expect(capsule(container)).toHaveAttribute("title", LISTENING);
   });
 
   it("hides a few seconds after a dictation that could not start, instead of staying on screen (C9)", async () => {
@@ -46,8 +109,11 @@ describe("dictation box", () => {
       await emitEvent("dictation:state", { active: false, sounds: false, mode: "toggle" });
       await act(async () => void vi.advanceTimersByTime(ENDED_MESSAGE_MS - 100));
       expect(root(container)).not.toHaveClass("overlay-hidden");
+      respond("dictation_cancel", null);
       await act(async () => void vi.advanceTimersByTime(200));
       expect(root(container)).toHaveClass("overlay-hidden");
+      // The core lets the window go too: it never stays on the screen with nothing in it.
+      expect(callsOf("dictation_cancel")).toHaveLength(1);
 
       // The next press shows it again.
       await emitEvent("overlay:visibility", true);
@@ -65,18 +131,18 @@ describe("dictation box", () => {
     await pushChannelMessage({ kind: "clear" });
     await pushChannelMessage({ kind: "status", live: false, recording: false, provider: null, message: "The microphone is off for EchoLedger. Allow it in your computer's privacy settings." });
     await emitEvent("dictation:state", { active: false, sounds: false, mode: "toggle" });
-    expect(screen.getByText("Dictation did not start")).toBeInTheDocument();
-    expect(screen.getByText(/The microphone is off for EchoLedger/)).toBeInTheDocument();
-    expect(screen.queryByText(/press the shortcut again/)).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/The microphone is off for EchoLedger/);
+    expect(screen.queryByText(/Listening/)).not.toBeInTheDocument();
     expect(screen.queryByRole("meter")).not.toBeInTheDocument(); // nothing is listening, and the reason has the room
 
     // The next press that does start says how to finish again.
     await emitEvent("overlay:visibility", true);
-    expect(screen.getByText("Dictating — press the shortcut again to insert")).toBeInTheDocument();
+    await emitEvent("dictation:state", running);
+    expect(screen.getByText(/Listening/)).toBeInTheDocument();
     expect(screen.getByRole("meter")).toBeInTheDocument();
   });
 
-  it("shows the in-progress phrase and replaces it with each final turn", async () => {
+  it("shows the in-progress phrase after the final turns", async () => {
     const { container } = await renderDictation();
     await pushChannelMessage({ kind: "partial", channel: 1, speaker: "Me", text: "send the inv" });
     expect(textLine(container).textContent?.trim()).toBe("send the inv");
@@ -97,24 +163,11 @@ describe("dictation box", () => {
   it("shows a status message and clears everything on clear", async () => {
     const { container } = await renderDictation();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Microphone unavailable." });
-    expect(screen.getByText("Microphone unavailable.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Microphone unavailable.");
     await pushChannelMessage({ kind: "final", channel: 1, speaker: "Me", text: "kept until cleared", startMs: 0, endMs: 1 });
     await pushChannelMessage({ kind: "clear" });
     expect(screen.queryByText("Microphone unavailable.")).not.toBeInTheDocument();
-    expect(textLine(container).textContent?.trim()).toBe("");
-  });
-
-  // A6.DU8: long dictation used to run out of the 420 x 110 box.
-  it("wraps long text inside its own scroll area and keeps the newest words in view", async () => {
-    const { container } = await renderDictation();
-    const text = textLine(container);
-    expect(text).toHaveClass("dictation-text");
-    Object.defineProperty(text, "scrollHeight", { configurable: true, value: 480 });
-    await pushChannelMessage({ kind: "final", channel: 1, speaker: "Me", text: "https://example.test/".repeat(20), startMs: 0, endMs: 1 });
-    expect(text.scrollTop).toBe(480);
-    text.scrollTop = 0;
-    await pushChannelMessage({ kind: "partial", channel: 1, speaker: "Me", text: "and more" });
-    expect(text.scrollTop).toBe(480);
+    expect(textLine(container)).toBeNull();
   });
 
   // FIX-01, decision 8: the dictation box shows in screen shares (the person's own words), so it has no privacy badge.
@@ -132,13 +185,13 @@ describe("dictation box", () => {
     expect(meter).toHaveAttribute("aria-valuenow", "0");
     await emitEvent("dictation:level", 0.2);
     expect(Number(meter.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
-    expect((meter.firstElementChild as HTMLElement).style.transform).toBe("scaleX(0.8)");
+    expect((meter.firstElementChild as HTMLElement).style.transform).toMatch(/^scaleY\(0\.[1-9]/);
     await emitEvent("dictation:state", { active: false, sounds: false, mode: "toggle" });
     // The next dictation's bar starts empty.
     await emitEvent("overlay:visibility", true);
     const next = screen.getByRole("meter", { name: "Microphone level" });
     expect(next).toHaveAttribute("aria-valuenow", "0");
-    expect((next.firstElementChild as HTMLElement).style.transform).toBe("scaleX(0)");
+    expect([...next.children].map((bar) => (bar as HTMLElement).style.transform)).toEqual(["scaleY(0.2)", "scaleY(0.2)", "scaleY(0.2)"]);
   });
 
   it("plays the start and stop sounds only when they are on", async () => {
@@ -151,18 +204,17 @@ describe("dictation box", () => {
   });
 
   it("says to let go of the shortcut in hold-to-talk mode", async () => {
-    await renderDictation();
-    await emitEvent("dictation:state", { active: true, sounds: false, mode: "push_to_talk" });
-    expect(screen.getByText("Dictating — let go of the shortcut to insert")).toBeInTheDocument();
+    const { container } = await renderDictation();
+    await emitEvent("dictation:state", { ...running, mode: "push_to_talk" });
+    expect(capsule(container)).toHaveTextContent("Listening · let go to type");
   });
 
   it("has a × that ends the dictation without typing anything, and Esc over the box does the same (PILL-06)", async () => {
     respond("dictation_cancel", null);
     const { container } = await renderDictation();
     await emitEvent("overlay:visibility", true);
-    await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle" });
-    const close = within(container.querySelector(".dictation-card") as HTMLElement).getByRole("button", { name: "Cancel dictation" });
-    // Its only region: the rest of the box lets clicks through to the app being typed into.
+    await emitEvent("dictation:state", running);
+    const close = within(capsule(container)).getByRole("button", { name: "Cancel dictation" });
     expect(close).toHaveAttribute("data-hit");
     fireEvent.click(close);
     await waitFor(() => expect(callsOf("dictation_cancel")).toHaveLength(1));
@@ -177,8 +229,9 @@ describe("dictation box", () => {
       await renderDictation();
       await waitFor(() => expect(language()).toBe("ur"));
       await emitEvent("overlay:visibility", true);
-      await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle" });
-      expect(screen.getByText("ڈکٹیشن جاری ہے — لکھنے کے لیے شارٹ کٹ دوبارہ دبائیں")).toBeInTheDocument();
+      await emitEvent("dictation:state", running);
+      expect(screen.getByText(/سن رہا ہے · لکھنے کے لیے/)).toBeInTheDocument();
+      expect(document.querySelector(".dictation-capsule kbd")).toHaveTextContent("⇧⌘D");
       expect(screen.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" })).toBeInTheDocument();
       expect(screen.getByRole("meter", { name: "مائیکروفون کی سطح" })).toBeInTheDocument();
       expect(document.documentElement).toHaveAttribute("dir", "rtl");
@@ -213,7 +266,6 @@ describe("dictation box", () => {
       await emitEvent("dictation:state", { active: false, sounds: false, mode: "toggle", permission: "microphone" });
     }
     afterEach(() => {
-      delete document.documentElement.dataset.platform;
       vi.useRealTimers();
     });
 
@@ -225,8 +277,8 @@ describe("dictation box", () => {
       await refuse();
       await act(async () => void vi.advanceTimersByTime(ENDED_MESSAGE_MS * 5));
       expect(root(container)).not.toHaveClass("overlay-hidden");
-      const card = container.querySelector(".dictation-card") as HTMLElement;
-      expect(within(card).getByText("Dictation did not start")).toBeInTheDocument();
+      const card = capsule(container);
+      expect(within(card).getByText("Microphone is off")).toBeInTheDocument();
       // A screen reader hears why, as a status.
       expect(within(card).getByRole("status")).toHaveTextContent(NO_DICTATION);
       const open = within(card).getByRole("button", { name: "Open System Settings" });
@@ -265,6 +317,7 @@ describe("dictation box", () => {
     });
 
     it("the next press that fails for another reason hides after a few seconds as before, with no settings button or close", async () => {
+      delete document.documentElement.dataset.platform;
       const { container } = await renderDictation();
       await refuse();
       expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument();
@@ -275,9 +328,10 @@ describe("dictation box", () => {
       await emitEvent("dictation:state", { active: false, sounds: false, mode: "toggle", permission: null });
       expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
-      expect(container.querySelector("[data-hit]")).toBeNull();
+      expect(container.querySelector("button[data-hit]")).toBeNull();
       await act(async () => void vi.advanceTimersByTime(ENDED_MESSAGE_MS - 100));
       expect(root(container)).not.toHaveClass("overlay-hidden");
+      respond("dictation_cancel", null);
       await act(async () => void vi.advanceTimersByTime(200));
       expect(root(container)).toHaveClass("overlay-hidden");
     });
@@ -286,11 +340,62 @@ describe("dictation box", () => {
       const { container } = await renderDictation();
       await refuse();
       await emitEvent("overlay:visibility", true);
-      await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle", permission: null });
-      expect(screen.getByText("Dictating — press the shortcut again to insert")).toBeInTheDocument();
-      // PILL-06: every floating window closes with its × (and Esc over it); nothing else in the box takes a click.
+      await emitEvent("dictation:state", { ...running, permission: null });
+      expect(screen.getByText(/Listening/)).toBeInTheDocument();
+      // PILL-06: every floating window closes with its × (and Esc over it); its other region is the capsule held to drag.
       expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Cancel dictation"]);
-      expect([...container.querySelectorAll("[data-hit]")].map((e) => e.getAttribute("aria-label"))).toEqual(["Cancel dictation"]);
+      expect([...container.querySelectorAll("[data-hit]")].map((e) => e.getAttribute("aria-label") ?? e.className.split(" ")[0])).toEqual(["dictation-capsule", "Cancel dictation"]);
     });
+  });
+  it("offers Reset position on a right-click, which puts the capsule back beside the pill", async () => {
+    respond("overlay_reset_place", null);
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(capsule(container));
+    const menu = screen.getByRole("menu", { name: "Dictation" });
+    // In the line's place, inside the capsule, so the window takes the click.
+    expect(capsule(container)).toContainElement(menu);
+    expect(capsule(container).querySelector(".dictation-hint")).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
+    await waitFor(() => expect(callsOf("overlay_reset_place")).toHaveLength(1));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(capsule(container)).toHaveTextContent(LISTENING);
+    expect(callsOf("dictation_cancel")).toHaveLength(0);
+  });
+
+  it("closes that menu on Escape without ending the dictation, and a press on it never drags", async () => {
+    respond("overlay_drag", null);
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    fireEvent.contextMenu(capsule(container));
+    const item = screen.getByRole("menuitem", { name: "Reset position" });
+    fireEvent.mouseDown(item, { button: 0, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 30, screenY: 10 });
+    expect(callsOf("overlay_drag")).toHaveLength(0);
+    fireEvent.mouseUp(window);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(callsOf("dictation_cancel")).toHaveLength(0);
+    // The next Escape ends the dictation, as before.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(callsOf("dictation_cancel")).toHaveLength(1);
+  });
+
+  it("names Reset position in Urdu", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      const { container } = await renderDictation();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("dictation:state", running);
+      fireEvent.contextMenu(capsule(container));
+      expect(screen.getByRole("menuitem", { name: "جگہ ری سیٹ کریں" })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      await act(() => setLanguage("en"));
+    }
   });
 });
