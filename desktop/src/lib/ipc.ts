@@ -1407,6 +1407,12 @@ export interface ClientWorkspace {
 
 /** The language of an Ask answer or of call notes written again. */
 export type AnswerLanguage = "en" | "roman_urdu";
+/** Where an AI answer was shown, for what the person says about it (POST /api/v1/ai-feedback). */
+export type FeedbackSurface = "ask" | "live_assist" | "practice";
+export type FeedbackRating = "up" | "down";
+export type FeedbackReason = "wrong" | "harmful" | "offensive" | "other";
+/** Thumbs up or down, or a report with its reason and an optional note (up to 500 characters), and the answer itself. */
+export type AiFeedback = { surface: FeedbackSurface; rating?: FeedbackRating; reason?: FeedbackReason; note?: string; answerExcerpt?: string };
 /** A source of an Ask answer: a moment of a call or a page of a file. */
 export interface AnswerCitation {
   type: "call" | "file";
@@ -2574,6 +2580,11 @@ export const api = {
   addClientInstructions: (id: string, text: string, name: string | null = null) => invoke<{ data: ClientFile }>("client_instructions_add", { id, name, text }),
   deleteClientFile: (id: string, file: string) => invoke<void>("client_file_delete", { id, file }),
   askClient: (id: string, question: string, language: AnswerLanguage = "en") => invoke<{ data: ClientAnswer }>("client_ask", { id, question, language }),
+  /** Thumbs up or down, or "Report this answer", on an AI answer (POST /api/v1/ai-feedback); the server's id back. */
+  aiFeedback: (feedback: AiFeedback) => invoke<{ id: string }>("ai_feedback", {
+    surface: feedback.surface, rating: feedback.rating ?? null, reason: feedback.reason ?? null, note: feedback.note ?? null,
+    answerExcerpt: feedback.answerExcerpt ?? null,
+  }),
   /** "Copy for AI": the brief, memory and recent call notes as one text. */
   clientBundle: (id: string, notes: number | null = null) => invoke<string>("client_bundle", { id, notes }),
   /** The call notes of a recording, or null when none were written. */

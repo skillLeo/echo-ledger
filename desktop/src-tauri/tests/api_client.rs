@@ -246,6 +246,32 @@ async fn a_refused_live_session_is_reported_by_kind_and_source_only_and_a_refuse
 }
 
 #[tokio::test]
+async fn ai_feedback_is_a_signed_in_v1_post_of_what_was_chosen_and_gives_back_its_id() {
+    let server = MockServer::start(Router::new().fixed("POST", "/api/v1/ai-feedback", Reply::json(201, json!({"id": "fb_01"}))));
+    let report = desktop_lib::ai_feedback::report("live_assist", Some("down"), Some("offensive"), Some("Rude words"), Some("Say it plainly.")).unwrap();
+    let answer = client(&server).ai_feedback(&report).await.unwrap();
+    assert_eq!(answer, json!({"id": "fb_01"}));
+    let sent = server.requests_to("POST", "/api/v1/ai-feedback");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].header("authorization"), Some(format!("Bearer {TOKEN}").as_str()), "the same sign-in as the other v1 calls");
+    assert_eq!(
+        sent[0].json(),
+        json!({"surface": "live_assist", "rating": "down", "reason": "offensive", "note": "Rude words", "answer_excerpt": "Say it plainly.", "client": "desktop"})
+    );
+
+    // A refusal (an older server without the route, its limit) is an error the window says in its own words.
+    for status in [404, 422, 429] {
+        let server = MockServer::start(Router::new().fixed("POST", "/api/v1/ai-feedback", Reply::json(status, json!({"message": "No."}))));
+        let (got, _) = server_error(client(&server).ai_feedback(&report).await);
+        assert_eq!(got, status);
+    }
+    // Signed out: nothing leaves this computer.
+    let server = MockServer::start(Router::new().fixed("POST", "/api/v1/ai-feedback", Reply::json(201, json!({"id": "x"}))));
+    assert!(anonymous(&server).ai_feedback(&report).await.is_err());
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
 async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
     let server = MockServer::start(Router::new().fixed(
         "POST",

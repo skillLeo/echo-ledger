@@ -10,6 +10,7 @@ import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type Clien
 import { timestamp } from "../../lib/format";
 import { Banner, Button, Card, EmptyState, Icons, List, ListRow, ListSection, Loading, Segmented, Select, Skeleton, TextArea } from "../components";
 import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { AnswerFeedback } from "./AnswerFeedback";
 
 export type AskState = { kind: "idle" } | { kind: "asking" } | { kind: "answer"; answer: ClientAnswer } | { kind: "failed"; words: string };
 
@@ -161,6 +162,8 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
               </Button>
               <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Clear the answer")} onClick={() => setState({ kind: "idle" })} />
             </span>
+            {/* Helpful, Not helpful, Report this answer: a new answer starts afresh. */}
+            <AnswerFeedback key={state.answer.answer} surface="ask" answer={state.answer.answer} />
           </Card>
           {state.answer.citations.length > 0 && (
             <Card>

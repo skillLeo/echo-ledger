@@ -3559,6 +3559,22 @@ pub async fn client_ask(state: State<'_, AppState>, id: String, question: String
     state.api()?.ask_client(&id, &question, language).await
 }
 
+/// Thumbs up or down, or "Report this answer", on an AI answer (Ask, the Live Assist card, practice): checked here, sent
+/// as `POST /api/v1/ai-feedback`; the server's `{"id": …}` back.
+#[tauri::command]
+pub async fn ai_feedback(
+    state: State<'_, AppState>,
+    surface: String,
+    rating: Option<String>,
+    reason: Option<String>,
+    note: Option<String>,
+    answer_excerpt: Option<String>,
+) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let report = crate::ai_feedback::report(&surface, rating.as_deref(), reason.as_deref(), note.as_deref(), answer_excerpt.as_deref())?;
+    state.api()?.ai_feedback(&report).await
+}
+
 /// "Copy for AI": the client's brief, memory and last call notes as one text, ready to paste into a chat project.
 #[tauri::command]
 pub async fn client_bundle(state: State<'_, AppState>, id: String, notes: Option<u32>) -> AppResult<String> {
