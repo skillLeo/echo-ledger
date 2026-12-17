@@ -451,8 +451,15 @@ impl DeviceStatus {
     }
 
     pub fn note(&self, now: Instant) -> Option<DeviceNote> {
+        // Fresh news before "no sound": a Bluetooth headset's switch is a few seconds of nothing, and "Microphone changed
+        // to AirPods" says why.
+        let news = self
+            .news
+            .as_ref()
+            .filter(|(_, at)| now.saturating_duration_since(*at) < MOVED_NOTE_FOR)
+            .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false });
         if let Some(text) = self.no_sound {
-            return Some(DeviceNote { text: text.to_string(), short: Some(NO_SOUND_SHORT.to_string()), warning: true });
+            return news.or_else(|| Some(DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }));
         }
         let (mic, system) = (self.lost[Channel::Mic.index()], self.lost[Channel::System.index()]);
         let warning = match (mic, system) {
@@ -461,13 +468,7 @@ impl DeviceStatus {
             (false, true) => Some("No computer sound: recording your voice only."),
             (false, false) => None,
         };
-        if let Some(text) = warning {
-            return Some(DeviceNote { text: text.to_string(), short: None, warning: true });
-        }
-        self.news
-            .as_ref()
-            .filter(|(_, at)| now.saturating_duration_since(*at) < MOVED_NOTE_FOR)
-            .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false })
+        warning.map(|text| DeviceNote { text: text.to_string(), short: None, warning: true }).or(news)
     }
 }
 
@@ -484,8 +485,8 @@ fn moved_sentence(channel: Channel, name: Option<&str>) -> String {
 mod tests {
     use super::*;
 
-    /// The owner's Mac recorded 0 bytes for 40 s (the device opened and never delivered) and the pill said only "No
-    /// microphone: recording the other side only." after about 20 s, on a note that records nothing else.
+    /// A Mac recorded 0 bytes for 40 s (the device opened and never delivered) and the pill said only "No microphone:
+    /// recording the other side only." after about 20 s, on a note that records nothing else.
     #[test]
     fn a_recording_that_gets_no_sound_for_5_s_says_so_until_sound_comes_in() {
         assert_eq!(NO_SOUND_AFTER, Duration::from_secs(5));
@@ -504,6 +505,28 @@ mod tests {
         let mut computer = DeviceStatus::default();
         computer.set_no_sound(Some(NO_SOUND_COMPUTER));
         assert_eq!(computer.note(now).unwrap().text, "No sound is coming in from this computer.");
+    }
+
+    #[test]
+    fn a_device_switch_s_news_comes_before_no_sound_and_no_sound_is_said_in_the_window_s_language() {
+        // A Bluetooth headset's profile switch is a few seconds of nothing: "Microphone changed to AirPods" says why.
+        let now = Instant::now();
+        let mut status = DeviceStatus::default();
+        status.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("AirPods".into()) }, now);
+        status.set_no_sound(Some(NO_SOUND_MIC));
+        assert_eq!(status.note(now + Duration::from_secs(5)).unwrap().text, "Microphone changed to AirPods. Still recording.");
+        assert_eq!(status.note(now + MOVED_NOTE_FOR).unwrap().text, NO_SOUND_MIC, "still nothing once the news is old");
+        // Its three lines are the core's, with their Urdu.
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        let lines = [NO_SOUND_MIC, NO_SOUND_COMPUTER, NO_SOUND_SHORT];
+        let ur = crate::words::accept("ur", lines.iter().map(|k| (k.to_string(), catalogue[*k].clone())).collect());
+        for line in lines {
+            assert!(crate::words::KNOWN.contains(&format!("{line:?}")), "{line} in src/i18n/coreWords.json");
+        }
+        assert_eq!(crate::words::tr_in(&ur, NO_SOUND_MIC), "کوئی آواز نہیں آ رہی۔ مائیکروفون چیک کریں۔");
+        assert_eq!(crate::words::tr_in(&ur, NO_SOUND_SHORT), "کوئی آواز نہیں آ رہی");
+        let code = include_str!("devices.rs");
+        assert!(code.contains("DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }"));
     }
 
     #[test]

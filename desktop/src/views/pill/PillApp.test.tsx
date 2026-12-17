@@ -1271,7 +1271,7 @@ describe("one layout for every recording (the new look)", () => {
   });
 
   it("no sound coming in at all is said on the pill in a few words, the whole sentence on hover and for screen readers", async () => {
-    // The owner's Mac recorded nothing for 40 s; the line must fit the closed pill (its name's room).
+    // A Mac that recorded 0 bytes for 40 s; the line must fit the closed pill (its name's room).
     const note = { text: "No sound is coming in. Check the microphone.", short: "No sound coming in", warning: true };
     await renderPill(makeRecordingState({ mode: "mic_note", deviceNote: note }));
     await emitEvent("pill:visibility", true);
