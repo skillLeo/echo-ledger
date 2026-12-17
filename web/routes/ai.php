@@ -32,6 +32,7 @@ Route::middleware(['web', 'auth:web', AuthenticateSession::class, 'throttle:oaut
     // Since the QA-H03 follow-up: Allow needs "Confirm it's you" from the last 10 minutes (ConfirmController).
     Route::post('/oauth/authorize', [ApproveController::class, 'approve'])->name('passport.authorizations.approve');
     Route::post('/oauth/authorize/confirm', ConfirmController::class)->name('connector.confirm');
+    Route::post('/oauth/authorize/code', [ConfirmController::class, 'sendCode'])->name('connector.code');
     Route::delete('/oauth/authorize', [DenyAuthorizationController::class, 'deny'])->name('passport.authorizations.deny');
 });
 Route::post('/oauth/token', [AccessTokenController::class, 'issueToken'])->middleware('throttle:oauth-token')->name('passport.token');

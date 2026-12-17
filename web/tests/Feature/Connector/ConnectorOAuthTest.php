@@ -179,7 +179,7 @@ describe('discovery and registration', function () {
     it('serves only the routes the connector uses, none of Passport\'s others', function () {
         $served = collect(app('router')->getRoutes()->getRoutes())->map(fn ($route): string => $route->uri())->filter(fn (string $uri): bool => str_starts_with($uri, 'oauth'))->unique()->sort()->values()->all();
 
-        expect($served)->toBe(['oauth/authorize', 'oauth/authorize/confirm', 'oauth/register', 'oauth/token']);
+        expect($served)->toBe(['oauth/authorize', 'oauth/authorize/code', 'oauth/authorize/confirm', 'oauth/register', 'oauth/token']);
         foreach (['oauth/clients', 'oauth/personal-access-tokens', 'oauth/scopes', 'oauth/tokens', 'oauth/token/refresh', 'oauth/device', 'oauth/device/code'] as $uri) {
             $this->postJson('/'.$uri)->assertNotFound();
         }

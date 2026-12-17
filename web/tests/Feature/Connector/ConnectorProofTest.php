@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Mail\EmailCodeMail;
 use App\Mail\SecurityChangeMail;
 use App\Models\ConnectedApp;
 use App\Services\Accounts\WebProof;
 use Illuminate\Support\Facades\Mail;
+use Laravel\Passport\Passport;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/connector_helpers.php';
@@ -27,16 +29,17 @@ it('asks for the password before the Allow page, and refuses Allow without it', 
     $url = connectorAuthorizeUrl($client, $challenge);
 
     $page = $this->actingAs($this->person, 'web')->get($url)->assertOk();
-    expect((string) $page->getContent())->toContain('Confirm it’s you')->not->toContain('name="auth_token"');
+    expect((string) $page->getContent())->toContain('Confirm it’s you')->not->toContain('>Allow</button>');
 
-    // A forged Allow (an auth token from an earlier page) gets no code.
-    $this->post('/oauth/authorize', ['auth_token' => 'anything'])->assertForbidden();
+    // Allow with the real auth token Passport keeps in the session, but no proof: refused, and no code is made.
+    $this->post('/oauth/authorize', ['auth_token' => (string) session('authToken')])->assertForbidden();
+    expect(Passport::authCode()->newQuery()->count())->toBe(0);
 
     $this->post(route('connector.confirm'), ['proof' => 'wrong-password', 'back' => $url])->assertRedirect()->assertSessionHasErrors('proof');
     expect(WebProof::fresh())->toBeFalse();
 
     $this->post(route('connector.confirm'), ['proof' => 'a-long-password-1', 'back' => $url])->assertRedirect($url);
-    expect((string) $this->get($url)->assertOk()->getContent())->toContain('name="auth_token"');
+    expect((string) $this->get($url)->assertOk()->getContent())->toContain('>Allow</button>');
 });
 
 it('never sends the browser anywhere but the consent page after the proof', function () {
@@ -52,4 +55,40 @@ it('emails the account holder once when an app connects, not on each refresh', f
     Mail::assertQueued(SecurityChangeMail::class, 1);
     Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo('ayesha@example.test')
         && $m->change === SecurityChangeMail::APP_CONNECTED && $m->device === 'Claude');
+});
+
+it('refuses Allow when the proof ran out between the page and the press', function () {
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $this->actingAs($this->person, 'web')->withSession([WebProof::SESSION => ['user' => $this->person->id, 'at' => now()->getTimestamp()]]);
+    $page = $this->get(connectorAuthorizeUrl($client, $challenge))->assertOk()->assertSee('Allow');
+    preg_match('/name="auth_token" value="([^"]+)"/', (string) $page->getContent(), $token);
+
+    $this->travel(11)->minutes();
+    $this->post('/oauth/authorize', ['auth_token' => $token[1]])->assertForbidden();
+    expect(Passport::authCode()->newQuery()->count())->toBe(0);
+});
+
+it('sends an email code only when asked, never on opening the page', function () {
+    $codeOnly = Fx::user(['email' => 'code.only@example.test']);
+    $codeOnly->forceFill(['has_password' => false])->save();
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $url = connectorAuthorizeUrl($client, $challenge);
+
+    $page = $this->actingAs($codeOnly->fresh(), 'web')->get($url)->assertOk()->assertSee('Email me a code');
+    Mail::assertNotQueued(EmailCodeMail::class);
+
+    $this->post(route('connector.code'), ['back' => $url])->assertRedirect($url);
+    Mail::assertQueued(EmailCodeMail::class, fn (EmailCodeMail $m): bool => $m->hasTo('code.only@example.test'));
+});
+
+it('cancels with Deny, which tells the app no', function () {
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $html = (string) $this->actingAs($this->person, 'web')->get(connectorAuthorizeUrl($client, $challenge))->assertOk()->getContent();
+
+    expect($html)->toContain('name="_method" value="DELETE"')->toContain('value="'.session('authToken').'"');
+    $location = (string) $this->delete('/oauth/authorize', ['auth_token' => (string) session('authToken')])->assertRedirect()->headers->get('Location');
+    expect($location)->toStartWith(CONNECTOR_REDIRECT.'?')->toContain('error=access_denied');
 });

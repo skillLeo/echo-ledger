@@ -234,9 +234,10 @@ final class ErrorAlerts
         $message = (string) preg_replace('/\d{5,}/', '[number]', $message);
         // Every quoted string, however short: a client or a project is often named in quotes ('Ali Khan'). A quote
         // inside a word (can't) opens nothing, and one inside the quoted name ('Ali Khan's project') does not close it:
-        // the quote that closes is the first one not followed by a letter. It may run over several lines (s).
-        $message = (string) preg_replace('/(?<![\p{L}\p{N}])(["\'])(?:.)*?\1(?![\p{L}\p{N}])/su', '$1…$1', $message);
-        $message = (string) preg_replace('/“[^”]*”/u', '“…”', $message);
+        // the quote that closes is the first one not followed by a letter. It may run over several lines (s), and one
+        // that never closes hides the rest of the message.
+        $message = (string) preg_replace('/(?<![\p{L}\p{N}])(["\'])(?:.)*?(?:\1(?![\p{L}\p{N}])|\z)/su', '$1…$1', $message);
+        $message = (string) preg_replace('/“[^”]*(?:”|\z)/u', '“…”', $message);
         $message = trim((string) preg_replace('/\s+/u', ' ', $message));
 
         return $message === '' ? '(no message)' : Str::limit($message, self::MESSAGE_CHARS);

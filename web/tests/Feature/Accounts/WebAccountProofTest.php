@@ -237,20 +237,24 @@ describe('the follow-up review', function () {
             && $m->change === SecurityChangeMail::PASSWORD_CHANGED && $m->web);
     });
 
-    it('will not unlink Google when it is the only way to sign in', function () {
+    it('will not unlink Google when it is the only way to sign in, and sends no code for it', function () {
         $user = User::factory()->create(['google_id' => 'google-sub-7']);
         $user->forceFill(['has_password' => false])->save();
         $this->actingAs($user->fresh(), 'web');
-        $page = securityPage()->mountAction('unlinkGoogle');
-        $code = '';
-        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
-            $code = $mail->code;
 
-            return true;
-        });
-
-        $page->setActionData(['proof' => $code])->callMountedAction()->assertNotified('Google is your only way to sign in');
+        securityPage()->mountAction('unlinkGoogle')->assertActionNotMounted('unlinkGoogle')
+            ->assertNotified('Google is your only way to sign in');
+        Mail::assertNotQueued(EmailCodeMail::class);
         expect($user->fresh()->google_id)->toBe('google-sub-7');
+    });
+
+    it('says what signs you in after Unlink, with no hint that contradicts it', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1', 'google_id' => 'google-sub-8']);
+        $this->actingAs($user->fresh(), 'web');
+
+        $page = securityPage()->mountAction('unlinkGoogle')->assertActionMounted('unlinkGoogle');
+        expect((string) $page->instance()->getMountedAction()->getModalDescription())
+            ->toBe('Google will no longer sign you in. You sign in with your password or a passkey.');
     });
 
     it('will not remove the last passkey when it is the only way to sign in', function () {
