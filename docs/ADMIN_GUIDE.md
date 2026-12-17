@@ -265,7 +265,8 @@ hours, at most 3 an hour). Opening it shows a page whose button confirms the add
 every Pro price they see is 30% less (Rs 2,099 instead of Rs 2,999 a month), and a request for Pro is priced so: it
 reaches **Upgrade requests** with **Student** in the Code column and the amount after the discount. A promo code, when
 they type one, is used instead. Addresses are kept lower case and without their `+` part, and one university address counts for one account at a
-time (a second account is told it is in use, also while a link for it waits elsewhere). The percent, the plan and
+time: only opening the link claims it, so whoever opens theirs first gets it, and a later account is told it is in
+use. Asking for a link holds nothing. The percent, the plan and
 the months are `site.student_offer` in `config/echoledger.php`.
 
 **Card payments (Paddle), when they come:** `App\Services\Entitlements\StudentOffer::checkout($user, $plan)` gives

@@ -285,12 +285,21 @@ it('frees an address whose offer ended for another account to confirm', function
     expect(StudentOffer::status($other->fresh()))->toBe('active')->and($this->student->fresh()->student_email)->toBeNull();
 });
 
-it('refuses an address whose link waits on another account, until that link is over', function () {
-    app(StudentOffer::class)->send($this->student, 'ali@mit.edu');
-    $other = Fx::user();
+it('lets nobody hold an address by asking first: whoever opens their link first gets it', function () {
+    // A asks first; B asks for the same address and confirms first (only the mailbox's owner can open a link).
+    $a = $this->student;
+    $b = Fx::user();
+    app(StudentOffer::class)->send($a, 'ali@mit.edu');
+    app(StudentOffer::class)->send($b, 'ali@mit.edu');
+    $links = [];
+    Mail::assertQueued(StudentEmailMail::class, function (StudentEmailMail $mail) use (&$links): bool {
+        $links[] = $mail->url;
 
-    expect(fn () => app(StudentOffer::class)->send($other, 'ali@mit.edu'))->toThrow(ApiError::class, 'used by another account');
-    Carbon::setTestNow(now()->addHours(StudentOffer::LINK_HOURS + 1));
-    app(StudentOffer::class)->send($other, 'ali@mit.edu');
-    expect($other->fresh()->student_pending_email)->toBe('ali@mit.edu');
+        return true;
+    });
+
+    $this->post($links[1])->assertOk()->assertSee('You get the student price');
+    expect(StudentOffer::status($b->fresh()))->toBe('active');
+    $this->post($links[0])->assertStatus(409);
+    expect(StudentOffer::status($a->fresh()))->toBe('pending')->and($a->fresh()->student_email)->toBeNull();
 });

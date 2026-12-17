@@ -164,7 +164,7 @@ final class StudentOffer
 
     /**
      * Sends the confirmation link to [$email] for [$user]: `422 not_university_email`, `422 student_email_in_use` when
-     * another account confirmed it or has a link for it waiting, `429 rate_limited` past SENDS_PER_HOUR. The address waits until its link is opened.
+     * another account confirmed it, `429 rate_limited` past SENDS_PER_HOUR. The address waits until its link is opened.
      */
     public function send(User $user, string $email): void
     {
@@ -174,8 +174,9 @@ final class StudentOffer
         if (! $this->isUniversityEmail($email)) {
             throw new ApiError(422, 'not_university_email', 'Use your university email, for example name@university.edu.pk.');
         }
-        // Confirmed on another account, or its link waits there (until that link is over).
-        if (self::takenBy($email, $user) || self::waitingOn($email, $user)) {
+        // Only a confirmed address is taken: a link waiting on another account holds nothing (whoever opens theirs first
+        // gets it, confirm() and the unique index), so nobody can block a student by asking first.
+        if (self::takenBy($email, $user)) {
             throw new ApiError(422, 'student_email_in_use', 'This university email is used by another account.');
         }
         $key = 'student-offer-send:'.$user->id;
@@ -255,13 +256,6 @@ final class StudentOffer
     {
         return User::query()->whereKeyNot($user->id)->where('student_email', self::normalize($email))
             ->where('student_verified_at', '>', now()->subMonths(self::months()))->exists();
-    }
-
-    /** Whether an account other than [$user] has a link for [$email] that still works. */
-    private static function waitingOn(string $email, User $user): bool
-    {
-        return User::query()->whereKeyNot($user->id)->where('student_pending_email', self::normalize($email))
-            ->where('student_sent_at', '>', now()->subHours(self::LINK_HOURS))->exists();
     }
 
     /**
