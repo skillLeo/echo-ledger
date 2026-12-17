@@ -18,6 +18,7 @@ use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -239,4 +240,57 @@ it('lets staff add university domains and see who has the student price', functi
 
     Livewire::test(ListCustomers::class)->filterTable('student', 'active')
         ->assertCanSeeTableRecords([$this->student])->assertCanNotSeeTableRecords([$other]);
+});
+
+it('keeps the university address in one form: lower case, without its plus part, for storing and for one account each', function () {
+    app(StudentOffer::class)->send($this->student, '  Ali+Offer@MIT.edu ');
+    expect($this->student->fresh()->student_pending_email)->toBe('ali@mit.edu');
+    $this->post(studentLink('ali+offer@mit.edu'))->assertOk();
+    expect($this->student->fresh()->student_email)->toBe('ali@mit.edu');
+
+    $other = Fx::user();
+    expect(fn () => app(StudentOffer::class)->send($other, 'ALI+second@mit.edu'))->toThrow(ApiError::class, 'used by another account');
+});
+
+it('takes only known academic zones, not any edu or ac before a country code', function (string $email, bool $ok) {
+    expect(app(StudentOffer::class)->isUniversityEmail($email))->toBe($ok);
+})->with([
+    ['ali@lums.edu.pk', true],
+    ['ali@iitb.ac.in', true],
+    ['ali@unimelb.edu.au', true],
+    ['ali@made-up.ac.zz', false],
+    ['ali@made-up.edu.qq', false],
+    ['ali@something.ac.xy', false],
+]);
+
+it('lets one address be confirmed by one account even when two confirm at the same time', function () {
+    $other = Fx::user();
+    // Both have a link waiting for the same address (made before either was confirmed).
+    $this->student->forceFill(['student_pending_email' => 'ali@mit.edu', 'student_sent_at' => now()])->save();
+    $other->forceFill(['student_pending_email' => 'ali@mit.edu', 'student_sent_at' => now()])->save();
+
+    expect(app(StudentOffer::class)->confirm($this->student, StudentOffer::digest('ali@mit.edu')))->toBe('confirmed')
+        ->and(app(StudentOffer::class)->confirm($other, StudentOffer::digest('ali@mit.edu')))->toBe('in_use');
+    // The database itself refuses a second account with the address.
+    expect(fn () => $other->forceFill(['student_email' => 'ali@mit.edu', 'student_verified_at' => now()])->save())
+        ->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('frees an address whose offer ended for another account to confirm', function () {
+    confirmStudent($this->student, 'ali@mit.edu');
+    Carbon::setTestNow(now()->addMonths(13));
+    $other = Fx::user();
+
+    confirmStudent($other, 'ali@mit.edu');
+    expect(StudentOffer::status($other->fresh()))->toBe('active')->and($this->student->fresh()->student_email)->toBeNull();
+});
+
+it('refuses an address whose link waits on another account, until that link is over', function () {
+    app(StudentOffer::class)->send($this->student, 'ali@mit.edu');
+    $other = Fx::user();
+
+    expect(fn () => app(StudentOffer::class)->send($other, 'ali@mit.edu'))->toThrow(ApiError::class, 'used by another account');
+    Carbon::setTestNow(now()->addHours(StudentOffer::LINK_HOURS + 1));
+    app(StudentOffer::class)->send($other, 'ali@mit.edu');
+    expect($other->fresh()->student_pending_email)->toBe('ali@mit.edu');
 });

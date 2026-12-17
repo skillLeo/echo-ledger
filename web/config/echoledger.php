@@ -93,6 +93,16 @@ return [
             'months' => 12,
             'live' => (bool) env('ECHOLEDGER_STUDENT_OFFER_LIVE', true),
             'paddle_discount_id' => env('PADDLE_STUDENT_DISCOUNT_ID'),
+            // The academic zones whose addresses count as university ones (a name must come before the zone), beside
+            // the domains staff add on Admin › Sign-up. Only zones kept for universities: a country's ".ac" or ".edu"
+            // that anyone may register is left out.
+            'academic_suffixes' => [
+                'edu', 'edu.pk', 'ac.uk', 'ac.jp', 'edu.au', 'ac.in', 'edu.in', 'ac.nz', 'ac.za', 'edu.sg', 'edu.my',
+                'ac.kr', 'edu.cn', 'ac.cn', 'edu.hk', 'edu.tw', 'ac.th', 'ac.id', 'edu.bd', 'ac.bd', 'edu.lk', 'ac.lk',
+                'edu.np', 'edu.sa', 'ac.ae', 'edu.qa', 'edu.kw', 'edu.om', 'edu.jo', 'edu.eg', 'ac.ma', 'edu.tr',
+                'ac.il', 'ac.ir', 'edu.ng', 'edu.gh', 'ac.ke', 'ac.ug', 'ac.tz', 'ac.at', 'edu.ph', 'edu.vn', 'edu.mx',
+                'edu.br', 'edu.ar', 'edu.co',
+            ],
         ],
         // A new account's own workspace has `plan` for `days`, no payment details, once per person.
         'trial' => ['days' => 7, 'plan' => 'pro', 'live' => (bool) env('ECHOLEDGER_TRIAL_LIVE', true)],

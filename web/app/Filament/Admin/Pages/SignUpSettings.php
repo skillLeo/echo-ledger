@@ -102,7 +102,7 @@ class SignUpSettings extends Page
                     ->helperText('New accounts get it at sign-up, with no payment. Once per person: an email address or Google account that had one gets no second trial. When it ends, the account is on the plan above again and keeps its recordings.'),
                 // Since PR-H06: the student offer's university addresses beyond .edu, .edu.XX and .ac.XX.
                 TagsInput::make('student_domains')->label('More university email domains')->placeholder('university.example')
-                    ->helperText(fn (): string => 'The student offer ('.StudentOffer::percent().'% off '.(StudentOffer::plan()->name ?? 'Pro').') takes addresses ending in .edu, or .edu or .ac and a country (.edu.pk, .ac.uk). Add a university whose addresses end otherwise; its subdomains count too.'),
+                    ->helperText(fn (): string => 'The student offer ('.StudentOffer::percent().'% off '.(StudentOffer::plan()->name ?? 'Pro').') takes addresses in the known academic zones (.edu, .edu.pk, .ac.uk, .ac.jp and others). Add a university whose addresses end otherwise; its subdomains count too.'),
                 Textarea::make('payment_instructions')->label('Payment instructions')->rows(5)->maxLength(2000)
                     ->placeholder('Bank: … · Account name: … · Account number: … · Reference: your email')
                     ->helperText('Shown after someone presses "Request upgrade", with "We\'ll activate it once confirmed".'),

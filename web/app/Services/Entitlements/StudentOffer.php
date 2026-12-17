@@ -13,6 +13,7 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Support\Api\AccountRules;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -26,8 +27,9 @@ use Illuminate\Support\Str;
  * Pro they see (Settings, Upgrade, the request, Pricing) is the student price, and a request for Pro is priced with it
  * (UpgradeRequests::create()), for months() after the confirmation. One university address counts for one account.
  *
- * A university address is one at a domain ending in .edu, or with .edu or .ac just before its country (.edu.pk,
- * .ac.uk, .ac.jp …), or at one of the domains staff add on Admin › Sign-up. The payment provider is not live yet:
+ * A university address is one in a known academic zone (.edu, .edu.pk, .ac.uk, .ac.jp …, config
+ * `site.student_offer.academic_suffixes`) or at one of the domains staff add on Admin › Sign-up. Addresses are kept
+ * in one form (normalize()), and one address belongs to one account at a time (a unique index). The payment provider is not live yet:
  * checkout() is what card checkout will apply (Paddle's discount id from config), while bank transfers already pay the
  * student price.
  */
@@ -73,22 +75,36 @@ final class StudentOffer
         return EmailGate::cleanDomains((array) ($this->settings->get(self::DOMAINS_SETTING) ?? []));
     }
 
-    /** Whether [$email] is a university address: .edu, .edu.XX, .ac.XX, or one of the domains staff added (or below one). */
+    /** @return list<string> the academic zones of config `site.student_offer.academic_suffixes` */
+    public static function academicSuffixes(): array
+    {
+        return array_values(array_filter(array_map(fn (mixed $z): string => Str::lower(trim((string) $z, ' .')), (array) config('echoledger.site.student_offer.academic_suffixes', ['edu']))));
+    }
+
+    /**
+     * The address as one person has it, kept and compared in this form: lower case, without its plus part
+     * (Trials::normalizeEmail()), so name+x@uni.edu and Name@UNI.edu are one address.
+     */
+    public static function normalize(string $email): string
+    {
+        return Trials::normalizeEmail($email);
+    }
+
+    /**
+     * Whether [$email] is a university address: a name, then one of the academic zones (.edu, .edu.pk, .ac.uk …),
+     * or one of the domains staff added (or below one).
+     */
     public function isUniversityEmail(string $email): bool
     {
-        $email = Str::lower(trim($email));
+        $email = self::normalize($email);
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             return false;
         }
         $domain = Str::afterLast($email, '@');
-        $labels = explode('.', $domain);
-        $count = count($labels);
-        if ($count >= 2 && $labels[$count - 1] === 'edu') {
-            return true;
-        }
-        // A country's academic zone: a name, then edu or ac, then the country (lums.edu.pk, ox.ac.uk).
-        if ($count >= 3 && in_array($labels[$count - 2], ['edu', 'ac'], true) && preg_match('/^[a-z]{2}$/', $labels[$count - 1]) === 1) {
-            return true;
+        foreach (self::academicSuffixes() as $zone) {
+            if (str_ends_with($domain, '.'.$zone)) {
+                return true;
+            }
         }
         foreach ($this->extraDomains() as $extra) {
             if ($domain === $extra || str_ends_with($domain, '.'.$extra)) {
@@ -148,15 +164,18 @@ final class StudentOffer
 
     /**
      * Sends the confirmation link to [$email] for [$user]: `422 not_university_email`, `422 student_email_in_use` when
-     * another account confirmed it, `429 rate_limited` past SENDS_PER_HOUR. The address waits until its link is opened.
+     * another account confirmed it or has a link for it waiting, `429 rate_limited` past SENDS_PER_HOUR. The address waits until its link is opened.
      */
     public function send(User $user, string $email): void
     {
-        $email = Str::lower(trim($email));
+        // The link goes where the person typed; the address is kept and compared in its one form.
+        $typed = Str::lower(trim($email));
+        $email = self::normalize($email);
         if (! $this->isUniversityEmail($email)) {
             throw new ApiError(422, 'not_university_email', 'Use your university email, for example name@university.edu.pk.');
         }
-        if (self::takenBy($email, $user)) {
+        // Confirmed on another account, or its link waits there (until that link is over).
+        if (self::takenBy($email, $user) || self::waitingOn($email, $user)) {
             throw new ApiError(422, 'student_email_in_use', 'This university email is used by another account.');
         }
         $key = 'student-offer-send:'.$user->id;
@@ -166,7 +185,7 @@ final class StudentOffer
         RateLimiter::hit($key, 3600);
         $user->forceFill(['student_pending_email' => $email, 'student_sent_at' => now()])->save();
         $language = StorageAlerts::language($user);
-        Mail::to($email)->queue((new StudentEmailMail(self::link($user), self::LINK_HOURS, self::percent(), (string) self::plan()?->name, self::months()))->locale($language));
+        Mail::to($typed)->queue((new StudentEmailMail(self::link($user), self::LINK_HOURS, self::percent(), (string) self::plan()?->name, self::months()))->locale($language));
         $this->audit->record('student_email_sent', $user->id, $user, 'Student email link sent to '.AccountRules::maskEmail($email));
     }
 
@@ -180,7 +199,7 @@ final class StudentOffer
 
     public static function digest(string $email): string
     {
-        return hash_hmac('sha256', 'student:'.Str::lower(trim($email)), (string) config('app.key'));
+        return hash_hmac('sha256', 'student:'.self::normalize($email), (string) config('app.key'));
     }
 
     /** Whether the link for [$address] (its digest) still matches [$user]'s waiting address. */
@@ -200,11 +219,20 @@ final class StudentOffer
             if (! $locked instanceof User || ! self::waitsFor($locked, $address)) {
                 return 'gone';
             }
-            $email = (string) $locked->student_pending_email;
+            $email = self::normalize((string) $locked->student_pending_email);
             if (self::takenBy($email, $locked)) {
                 return 'in_use';
             }
-            $locked->forceFill(['student_email' => $email, 'student_verified_at' => now(), 'student_pending_email' => null, 'student_sent_at' => null])->save();
+            // An account whose offer ended no longer holds the address (one account per address: a unique index).
+            User::query()->whereKeyNot($locked->id)->where('student_email', $email)
+                ->where(fn ($q) => $q->whereNull('student_verified_at')->orWhere('student_verified_at', '<=', now()->subMonths(self::months())))
+                ->update(['student_email' => null, 'student_verified_at' => null]);
+            try {
+                // A savepoint: another account confirming the address at the same moment wins the index, this one is in use.
+                DB::transaction(fn () => $locked->forceFill(['student_email' => $email, 'student_verified_at' => now(), 'student_pending_email' => null, 'student_sent_at' => null])->save());
+            } catch (UniqueConstraintViolationException) {
+                return 'in_use';
+            }
 
             return 'confirmed';
         });
@@ -225,8 +253,15 @@ final class StudentOffer
     /** Whether an account other than [$user] has [$email] confirmed for the offer now. */
     private static function takenBy(string $email, User $user): bool
     {
-        return User::query()->whereKeyNot($user->id)->where('student_email', Str::lower(trim($email)))
+        return User::query()->whereKeyNot($user->id)->where('student_email', self::normalize($email))
             ->where('student_verified_at', '>', now()->subMonths(self::months()))->exists();
+    }
+
+    /** Whether an account other than [$user] has a link for [$email] that still works. */
+    private static function waitingOn(string $email, User $user): bool
+    {
+        return User::query()->whereKeyNot($user->id)->where('student_pending_email', self::normalize($email))
+            ->where('student_sent_at', '>', now()->subHours(self::LINK_HOURS))->exists();
     }
 
     /**
