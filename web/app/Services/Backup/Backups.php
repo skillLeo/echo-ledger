@@ -192,12 +192,11 @@ final class Backups
                 if (! is_resource($stream)) {
                     throw new RuntimeException("{$path} could not be read.");
                 }
+                // Neither the server's disk nor the bucket closes the stream it reads: it is closed here.
                 try {
                     $target->writeStream($prefix.$path, $stream);
                 } finally {
-                    if (is_resource($stream)) {
-                        fclose($stream);
-                    }
+                    fclose($stream);
                 }
                 $report['copied']++;
                 $report['copied_bytes'] += (int) $item->fileSize();

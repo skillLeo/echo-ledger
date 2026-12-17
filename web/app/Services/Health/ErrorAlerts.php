@@ -101,7 +101,8 @@ final class ErrorAlerts
 
             return false;
         }
-        $held = (int) $cache->pull(self::HELD, 0);
+        $held = $cache->pull(self::HELD);
+        $held = is_numeric($held) ? (int) $held : 0;
         if ($held > 0) {
             $lines[] = $held === 1 ? '1 more alert was held back in the last hour (see the log).' : "{$held} more alerts were held back in the last hour (see the log).";
         }
@@ -109,15 +110,13 @@ final class ErrorAlerts
 
         self::$sending = true;
         try {
-            $sent = false;
-            if (($url = self::webhook()) !== null) {
-                $sent = $this->postWebhook($url, $title, $lines) || $sent;
-            }
-            if (($to = self::email()) !== null) {
-                $sent = $this->mail($to, $title, $lines) || $sent;
-            }
+            $url = self::webhook();
+            $to = self::email();
+            // Both are tried, whatever the first did.
+            $posted = $url !== null && $this->postWebhook($url, $title, $lines);
+            $mailed = $to !== null && $this->mail($to, $title, $lines);
 
-            return $sent;
+            return $posted || $mailed;
         } finally {
             self::$sending = false;
         }
