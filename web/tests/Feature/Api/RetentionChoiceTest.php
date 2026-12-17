@@ -1232,6 +1232,8 @@ describe('the warning email', function () {
 
     it('is in Urdu for someone who uses the apps in Urdu, with the day and Trash\'s time', function () {
         Mail::fake();
+        // A fixed clock: the day in the email follows the time of the warning (see the next test).
+        $this->travelTo(Carbon\Carbon::parse('2026-12-17 10:00', 'Asia/Karachi'));
         $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all', 'console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
         $mate = retentionMate($this);
         oldRecording($this, 30);
@@ -1250,9 +1252,32 @@ describe('the warning email', function () {
             ->and($html)->toContain('ساتھی کو بھیجی گئی 1 ریکارڈنگ کی صرف آڈیو جائے گی')
             ->and($html)->toContain('ردی انہیں 7 دن رکھتی ہے')
             ->and($html)->toContain('ریکارڈنگز کھولیں')->and($html)->toContain('ریکارڈنگز کتنے دن رکھیں، بدلیں')
-            ->and($html)->toContain(now('Asia/Karachi')->addDays(4)->setTime(3, 0)->locale('ur')->translatedFormat('j F'))
+            ->and($html)->toContain('21 دسمبر')
             ->and($html)->not->toContain('Trash keeps them');
     });
+
+    // The recordings move at the first daily run (03:00 Pakistan time) at least 3 days, less the run's hour of slack,
+    // after the warning; the email names that run's day in Pakistan time, whatever the server's own clock says.
+    it('names the day of the run that moves them, in Pakistan time, around midnight too', function (string $sentAt, string $day) {
+        Mail::fake();
+        $this->travelTo(Carbon\Carbon::parse($sentAt, 'Asia/Karachi'));
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all'])->save();
+        oldRecording($this, 30);
+
+        runRetention($this, warned: false);
+
+        $mail = Mail::queued(RetentionWarningMail::class)->first();
+        expect($mail)->not->toBeNull()->and($mail->day)->toBe($day)
+            ->and(RetentionPolicy::movesOn(now(), now()->subDay())->setTimezone('Asia/Karachi')->format('Y-m-d H:i'))
+            ->toBe(Carbon\Carbon::parse($day.' 2026 03:00', 'Asia/Karachi')->format('Y-m-d H:i'));
+    })->with([
+        'at the daily run, 03:00' => ['2026-12-17 03:00', 'Sunday 20 December'],
+        'an hour after the run' => ['2026-12-17 04:30', 'Monday 21 December'],
+        'a minute before midnight' => ['2026-12-17 23:59', 'Monday 21 December'],
+        'a minute after midnight' => ['2026-12-18 00:01', 'Monday 21 December'],
+        'after midnight in Pakistan, still the day before on the server (UTC)' => ['2026-12-18 03:30', 'Monday 21 December'],
+        'just after the next run' => ['2026-12-18 04:01', 'Tuesday 22 December'],
+    ]);
 
     it('rolls the warnings back when the email cannot be queued', function () {
         $this->user->forceFill(['retention_days' => 7])->save();
