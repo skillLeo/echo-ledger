@@ -1285,7 +1285,7 @@ button.el-step__head { cursor: pointer; }
 /* ---- Live Assist card (a floating layer) ------------------------------------------------------------------- */
 /* The card never grows past its window (D-264: Urdu's taller lines made it, and the captions strip fell below the window's
    edge): it is as tall as its words up to the window, and past that its suggestion scrolls, the bar and the captions in sight. */
-.el-assist-root { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; padding: var(--el-space-8); }
+.el-assist-root { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; padding: var(--el-space-8); container: assist-card / size; }
 /* The card is its window: it fills the size the person gives it from its edges (overlay/place.rs), its suggestion
    scrolling; minimised to its bar (or an offer) it is as tall as what it shows, and the rest lets clicks through. */
 .el-assist {
@@ -1308,8 +1308,21 @@ button.el-step__head { cursor: pointer; }
 .el-assist__budget { flex: 1 1 var(--el-space-64); min-inline-size: var(--el-space-48); padding-inline: var(--el-space-8); }
 .el-assist__note { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-assist__note > span { flex: 1; }
-.el-assist__body { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1 1 auto; min-block-size: var(--el-space-48); overflow-y: auto; }
+/* Everything under the bar: it scrolls when the card is small. The answer gives way first, down to its question and
+   one line, then the rest scrolls; overlay/place.rs's CARD_MIN is what the bar, one answer line, the actions and Thinking need. */
+.el-assist__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1 1 auto; min-block-size: 0; overflow-y: auto; }
+.el-assist__scroll > * { flex-shrink: 0; }
+.el-assist__scroll > .el-assist__body { flex: 1 1 auto; min-block-size: calc(var(--el-text-caption-line) + var(--el-space-8) + var(--el-text-title-s-line) + var(--el-space-4) + var(--el-border-hairline)); }
+:lang(ur) .el-assist__scroll > .el-assist__body { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8) + var(--el-text-title-s-line) + var(--el-space-4) + var(--el-border-hairline)); }
+.el-assist__body { display: flex; flex-direction: column; gap: var(--el-space-8); overflow-y: auto; }
+/* The answer's parts keep their height and the answer scrolls (a one-line question would otherwise shrink away). */
+.el-assist__body > * { flex-shrink: 0; }
 .el-assist__question { margin: 0; }
+/* A short card (from CARD_MIN up to --el-breakpoint-short) gives the question one line, its whole text in its
+   tooltip: the answer comes first. */
+@container assist-card (max-height: 400px) {
+  .el-assist__question { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 .el-assist__first {
   margin: 0;
   font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight);
@@ -1318,6 +1331,18 @@ button.el-step__head { cursor: pointer; }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); }
+/* More of the answer below: it ends at its last whole line (AssistCard's fit), a hairline under it, and scrolls. */
+.el-assist__body[data-below] { padding-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
+/* How long the model thinks (1.9.0-s): its name, then Less / Medium / More with each one's wait, the three sharing the
+   row's width in the caption's size, so Urdu's wider words fit the card too. */
+.el-assist__thinking { display: flex; align-items: center; gap: var(--el-space-8); }
+.el-assist__thinking > .el-caption { flex: none; }
+.el-assist__thinking .el-segmented { display: flex; flex: 1 1 0; min-inline-size: 0; }
+.el-assist__thinking .el-segmented__item {
+  flex: 1 1 0; min-inline-size: 0; padding-inline: var(--el-space-4);
+  font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); white-space: normal;
+}
+:lang(ur) .el-assist__thinking .el-segmented__item { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-assist__captions { margin: 0; padding: var(--el-space-8) 0 0; list-style: none; border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__who { font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); }
 .el-assist__partial { color: var(--el-role-text-secondary); }

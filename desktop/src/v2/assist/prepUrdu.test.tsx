@@ -19,7 +19,7 @@ import ur from "../../i18n/ur.json";
 import { CONSENT_LINE, NOT_HERE, type AssistMessage, type Prep } from "./adapter";
 import { AssistCard, INTERVIEW_NOTE, interviewNote } from "./AssistCard";
 import AssistApp from "./AssistApp";
-import { EMPTY_CARD, cardReducer, errorWords, modeNote, offerQuestion, type CardState } from "./card";
+import { EMPTY_CARD, cardReducer, errorWords, modeNote, offerQuestion, waitWords, type CardState } from "./card";
 import { FIXTURE_SESSION } from "./fixture";
 import { MEETING_TYPES, PrepScreen, TEMPLATES, meetingTypes, newDraft, templates, withType } from "./PrepScreen";
 import { LiveAssistClassic } from "../live/LiveAssistSection";
@@ -117,7 +117,7 @@ describe("the prep screen in Urdu", () => {
 
     expect(screen.getByRole("combobox", { name: /^موڈ/ })).toHaveAccessibleName("موڈ متوازن");
     expect(screen.getByRole("combobox", { name: /^زبان میں مدد/ })).toHaveAccessibleName("زبان میں مدد آف");
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["کلیدی الفاظ", "خاکہ", "پورا جواب"]);
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["کلیدی الفاظ", "خاکہ", "پورا جواب", "قدرتی انداز کے جواب"]);
     expect(screen.getByRole("radio", { name: "خاکہ" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("note")).toHaveTextContent("کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔");
 
@@ -320,11 +320,11 @@ describe("the prep in English", () => {
 
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
 const READY: AssistMessage = { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client" };
-const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() });
+const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() });
 /** The fixture session's own words: the other side's question, the suggestion and the captions. */
 const SESSION_KEPT = [
   "Tell me about a time you handled a difficult client.", "Talk about the Qureshi Textiles payment dispute you settled in two weeks.",
-  "Listened first", ": called the owner, not just emailed", "Split the issue", ": price vs. delivery date", "Result", ": kept the account, 40% advance agreed",
+  "Listened first", ": called the owner, not just emailed", "Split the issue", ": price vs. delivery date, kept the account",
   "Would you like the numbers from that quarter?", "Woh poochh rahe hain ke mushkil client ko kaise sambhala.", "Sure, it was with a textile exporter in Faisalabad.",
 ];
 
@@ -358,8 +358,11 @@ describe("the Live Assist card in Urdu", () => {
     expect(languageLabel).toHaveAttribute("dir", "rtl");
     expect(languageLabel.closest("p")).toHaveAttribute("dir", "ltr");
 
-    for (const name of ["ابھی مدد کریں", "دوبارہ لکھیں", "مختصر", "زیادہ رسمی", "اردو میں سمجھائیں"]) fireEvent.click(within(card).getByRole("button", { name }));
-    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "formal", "translate"]);
+    fireEvent.click(within(card).getByRole("button", { name: "مزید انداز" }));
+    for (const name of ["ابھی مدد کریں", "دوبارہ لکھیں", "مختصر", "تفصیلی", "پیشہ ورانہ", "قدرتی انداز", "اردو میں سمجھائیں"]) fireEvent.click(within(card).getByRole("button", { name }));
+    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "detailed", "formal", "humanize", "translate"]);
+    const thinking = within(card).getByRole("radiogroup", { name: "سوچ" });
+    expect(within(thinking).getAllByRole("radio").map((r) => r.textContent)).toEqual([`کم تقریباً ${iso("0.8")} سیکنڈ`, `درمیانہ تقریباً ${iso("1.5")} سیکنڈ`, `مزید تقریباً ${iso("\u206610+" + PDI)} سیکنڈ`]);
     expect(within(screen.getByRole("list", { name: "کیپشنز" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "وہ Tell me about a time you handled a difficult client.", "میں Sure, it was with a textile exporter in Faisalabad.",
     ]);
@@ -485,5 +488,17 @@ describe("the card's window follows the main window's language", () => {
     expect(screen.getByRole("button", { name: "Help me now" })).toBeInTheDocument();
     expect(language()).toBe("en");
     expect(document.body.textContent).not.toMatch(URDU);
+  });
+});
+
+describe("the thinking waits in Urdu", () => {
+  it("keeps 10+ in a left-to-right isolate, in the language's digits, inside the Urdu line", async () => {
+    await urdu();
+    const LRI = "\u2066";
+    const long = waitWords(12_000);
+    expect(long).toBe(`تقریباً ${FSI}${LRI}${new Intl.NumberFormat("ur-PK").format(10)}+${PDI}${PDI} سیکنڈ`);
+    expect(waitWords(800)).toBe(`تقریباً ${FSI}${new Intl.NumberFormat("ur-PK", { maximumFractionDigits: 1 }).format(0.8)}${PDI} سیکنڈ`);
+    // English, the same moment: no isolate.
+    expect(waitWords(12_000, "en")).toBe("~10+ s");
   });
 });

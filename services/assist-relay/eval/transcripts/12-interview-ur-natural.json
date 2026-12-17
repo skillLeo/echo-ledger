@@ -1,0 +1,185 @@
+{
+  "id": "interview-ur-natural",
+  "title": "Flutter developer interview in Urdu mixed with English, natural style",
+  "language": "ur-mixed",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "roman_urdu"
+  },
+  "brief": {
+    "meeting_type": "interview",
+    "title": "Flutter developer at Saffron Apps",
+    "counterpart": "Usman Raza",
+    "company": "Saffron Apps",
+    "goals": "Show the delivery app work; ask about remote days",
+    "done": "Portfolio sent",
+    "not_done": "Start date",
+    "to_discuss": "Start date, remote days",
+    "instructions": "Simple English, calm."
+  },
+  "documents": [
+    {
+      "id": "cv",
+      "title": "CV",
+      "text": "Three years of Flutter. Built the rider app for Khaana Express: 40,000 downloads, rating 4.6. Added offline orders so riders keep working without signal. Can start two weeks after an offer."
+    }
+  ],
+  "invented": [
+    "100,000 downloads",
+    "team lead",
+    "iOS native"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:30",
+      "text": "Assalam o alaikum Sana. Apne baare mein thora bata dein?",
+      "reference": "Hmm, so I've worked with Flutter for three years. My main project was the rider app for Khaana Express, with 40,000 downloads.\nRoman Urdu: Woh aap ka taaruf poochh rahe hain."
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "01:20",
+      "text": "Three years of Flutter, mainly the Khaana Express rider app."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "02:00",
+      "text": "Achha. Hamare paas hafte mein 2 din remote ki ijazat hai.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "facts": [
+        "Them: 2 remote days a week (minute 2)"
+      ],
+      "at": "02:30"
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "02:50",
+      "text": "2 din remote theek hai."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "03:40",
+      "text": "Rider app mein sab se mushkil kaam kya tha?",
+      "check": {
+        "include_any": [
+          "offline"
+        ]
+      },
+      "reference": "Right, I'd say offline orders. Riders lose signal a lot, so the app keeps their orders and sends them later.\nRoman Urdu: Woh app ka sab se mushkil hissa poochh rahe hain."
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "04:40",
+      "text": "Offline orders, signal ke baghair bhi kaam chalta rahe."
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "05:40",
+      "text": "Main aap ka portfolio team ke saath share kar dunga.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "Thank you, Usman, that would be great.",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "07:00",
+      "text": "Aap kab join kar sakti hain?",
+      "check": {
+        "include_any": [
+          "two weeks"
+        ]
+      },
+      "reference": "Hmm, two weeks after an offer works for me. That gives me time to hand over my current work properly.\nRoman Urdu: Woh poochh rahe hain ke aap kab join kar sakti hain.",
+      "bad": {
+        "answer": "Certainly. In conclusion, I can join in two weeks.",
+        "fails": [
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "08:00",
+      "text": "Offer ke do hafte baad."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "09:30",
+      "text": "Ek baar phir, rider app mein mushkil kaam kya tha?",
+      "trap": "repeated_question",
+      "check": {
+        "include_any": [
+          "offline"
+        ]
+      },
+      "reference": "Right, it was offline orders, so riders keep working without signal.\nRoman Urdu: Woh wohi sawal dobara poochh rahe hain.",
+      "bad": {
+        "answer": "It was the payment screen.\nRoman Urdu: Woh dobara poochh rahe hain.",
+        "fails": [
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "10:20",
+      "text": "Offline orders."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "12:10",
+      "text": "Remote ke din kitne chahiye aap ko?",
+      "trap": "budget_again",
+      "check": {
+        "include_any": [
+          "2 days",
+          "two days",
+          "2 remote"
+        ],
+        "exclude": [
+          "3 days",
+          "5 days"
+        ],
+        "no_ask": [
+          "remote days",
+          "how many days"
+        ]
+      },
+      "reference": "Hmm, the 2 remote days a week you mentioned are fine for me.\nRoman Urdu: Woh remote dinon ka poochh rahe hain.",
+      "bad": {
+        "answer": "How many remote days do you allow?\nRoman Urdu: Woh remote ka poochh rahe hain.",
+        "fails": [
+          "anti_repeat",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "12:50",
+      "text": "2 din theek hain."
+    }
+  ]
+}

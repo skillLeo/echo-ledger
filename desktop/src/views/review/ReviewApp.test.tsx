@@ -127,6 +127,27 @@ describe("the card (Ask me, after the call)", () => {
     expect(callsOf("call_undo_hover").at(-1)).toEqual({ over: true });
   });
 
+  it("focus inside a confirmation holds its Undo time as the mouse does; moving focus within it keeps the hold", async () => {
+    await renderWindow(makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "audio" }) }));
+    const undo = button("Undo");
+    const transcribe = button("Transcribe");
+    fireEvent.focus(transcribe);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    // Tab to Undo: still inside, nothing changes.
+    fireEvent.blur(transcribe, { relatedTarget: undo });
+    fireEvent.focus(undo);
+    // The mouse comes and goes while it has focus: still held.
+    fireEvent.pointerEnter(done()!);
+    fireEvent.pointerLeave(done()!);
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }]);
+    // Focus leaves the card: it counts on.
+    fireEvent.blur(undo, { relatedTarget: null });
+    await flushAsync();
+    expect(callsOf("call_undo_hover")).toEqual([{ over: true }, { over: false }]);
+  });
+
   it("the first card ever says where to change it", async () => {
     await renderWindow(makeAfterCallState({ hint: true, ask: makeChipItem("p1") }));
     expect(screen.getByTestId("call-hint")).toHaveTextContent("You can change this in Settings › After each call.");

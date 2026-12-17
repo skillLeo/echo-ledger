@@ -613,6 +613,8 @@ async fn rewrites_replace_the_card_and_cancel_stops_a_suggestion() {
         (json!({"type": "translate", "language": "urdu"}), "translate", Purpose::Translate),
         (json!({"type": "regenerate"}), "regenerate", Purpose::Regenerate),
     ] {
+        // Rewrites go at least 1.5 s apart.
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
         s.send(message).await;
         let seen = s.until("suggestion_end").await;
         let id = seen[0]["suggestion_id"].as_str().unwrap();

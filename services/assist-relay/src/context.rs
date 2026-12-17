@@ -28,6 +28,9 @@ pub mod asks {
     pub const REGENERATE: &str = "Write a different suggestion for these words. Do not repeat the previous one.";
     pub const SHORTER: &str = "Make the previous suggestion shorter: the first line only, at most 12 words, and at most one bullet.";
     pub const FORMAL: &str = "Rewrite the previous suggestion in a more formal, polite tone. Keep the same facts; do not make it longer.";
+    pub const DETAILED: &str =
+        "Make the previous suggestion more detailed: add the reason, or one example or number from the brief, the documents or the call.";
+    pub const HUMANIZE: &str = "Rewrite the previous suggestion the way Me would say it out loud: one short spoken paragraph, in Me's own voice.";
     /// `{language}` is "Urdu", "Roman Urdu" or "Arabic".
     pub const TRANSLATE: &str =
         "Explain the previous suggestion in {language} in one or two simple lines, then give the English line to say.";
@@ -37,9 +40,14 @@ pub mod asks {
 output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n\
 ## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
     pub const REWRITE_REGENERATE: &str =
-        "Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 25 words, at most 3 bullets with the key words in **bold**.";
+        "Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.";
     pub const REWRITE_SHORTER: &str = "Language: English. Only a first line of at most 12 words, and at most one bullet.";
     pub const REWRITE_FORMAL: &str = "Language: English. A formal, polite tone; the same shape and length as the previous suggestion.";
+    pub const REWRITE_DETAILED: &str = "Language: English. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: \
+the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.";
+    pub const REWRITE_HUMANIZE: &str = "Language: English. The natural style: one short spoken paragraph of at most 45 words, first person, \
+with contractions. Open with a light thinking-aloud start such as \"Hmm, yeah, so…\" or \"Right, I'd say…\", and use at most 2 fillers in \
+all, never one in every sentence. Sound like a calm, competent professional thinking it through. No bullets, no bold, no lists.";
     /// `{language}` is "Urdu", "Roman Urdu" or "Arabic".
     pub const REWRITE_TRANSLATE: &str = "Language: {language}, then English. First one or two simple lines in {language} that \
 start with \"{language}:\" and explain the previous suggestion; then one line that starts with \"Say:\" and gives the \
@@ -375,6 +383,8 @@ pub enum RewriteKind {
     Regenerate,
     Shorter,
     Formal,
+    Detailed,
+    Humanize,
     Translate(LanguageHelp),
 }
 
@@ -479,6 +489,7 @@ fn hint_name(hint: HintLevel) -> &'static str {
         HintLevel::Keywords => "keywords",
         HintLevel::Outline => "outline",
         HintLevel::Full => "full",
+        HintLevel::Natural => "natural",
     }
 }
 
@@ -497,6 +508,8 @@ fn rewrite_now(kind: RewriteKind) -> String {
         RewriteKind::Regenerate => asks::REWRITE_REGENERATE.to_owned(),
         RewriteKind::Shorter => asks::REWRITE_SHORTER.to_owned(),
         RewriteKind::Formal => asks::REWRITE_FORMAL.to_owned(),
+        RewriteKind::Detailed => asks::REWRITE_DETAILED.to_owned(),
+        RewriteKind::Humanize => asks::REWRITE_HUMANIZE.to_owned(),
         RewriteKind::Translate(language) => asks::REWRITE_TRANSLATE.replace("{language}", language.label()),
     };
     asks::REWRITE_NOW.replace("{target}", &target)
@@ -514,6 +527,8 @@ fn question(task: Task<'_>) -> String {
                 RewriteKind::Regenerate => asks::REGENERATE.to_owned(),
                 RewriteKind::Shorter => asks::SHORTER.to_owned(),
                 RewriteKind::Formal => asks::FORMAL.to_owned(),
+                RewriteKind::Detailed => asks::DETAILED.to_owned(),
+                RewriteKind::Humanize => asks::HUMANIZE.to_owned(),
                 RewriteKind::Translate(language) => asks::TRANSLATE.replace("{language}", language.label()),
             };
             let words = if question.trim().is_empty() { "(Me asked for help.)" } else { question.trim() };

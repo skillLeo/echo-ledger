@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::card::{self, Budget, Card, Snapshot, TurnBatch};
 use super::client::{AssistEvent, EndReason};
-use super::protocol::{Brief, ClientMessage, ContextUpdate, Document, Settings};
+use super::protocol::{Brief, ClientMessage, ContextUpdate, Document, ServerMessage, Settings};
 use super::session::{self, AssistStarted};
 use super::turns::TurnFeeder;
 use super::{Running, Taken};
@@ -179,27 +179,18 @@ fn checked(id: &str) -> AppResult<&str> {
     if valid_id(id) { Ok(id) } else { Err(AppError::msg("That Live Assist item can't be found.")) }
 }
 
-/// The language a `translate` asks for (pure): the prep's language help; when it is off, Urdu if the app's language
-/// (the recording's, else Settings' transcription language) is Urdu, otherwise Roman Urdu.
-pub fn translate_language(language_help: &str, app_language: Option<&str>) -> &'static str {
-    match language_help {
-        "urdu" => "urdu",
-        "arabic" => "arabic",
-        "roman_urdu" => "roman_urdu",
-        _ if app_language == Some("ur") => "urdu",
-        _ => "roman_urdu",
-    }
-}
-
-/// The relay message for a button on the card (pure): `help_now`, `regenerate`, `shorter`, `formal`, `translate`
-/// (latest suggestion, into `translate_to`) or `cancel` (every shown one).
-pub fn send_message(kind: &str, translate_to: &str) -> Option<ClientMessage> {
+/// The relay message for a button on the card (pure): `help_now`, `regenerate`, `shorter`, `formal`, `detailed` and
+/// `humanize` (only to a relay that takes them, `controls`), `translate` (the latest suggestion, explained in Urdu,
+/// whatever the prep's or the app's language) or `cancel` (every shown one).
+pub fn send_message(kind: &str, controls: bool) -> Option<ClientMessage> {
     Some(match kind {
         "help_now" => ClientMessage::HelpNow { turn_id: None },
         "regenerate" => ClientMessage::Regenerate { suggestion_id: None },
         "shorter" => ClientMessage::Shorter { suggestion_id: None },
         "formal" => ClientMessage::Formal { suggestion_id: None },
-        "translate" => ClientMessage::Translate { suggestion_id: None, language: translate_to.into() },
+        "detailed" if controls => ClientMessage::Detailed { suggestion_id: None },
+        "humanize" if controls => ClientMessage::Humanize { suggestion_id: None },
+        "translate" => ClientMessage::Translate { suggestion_id: None, language: "urdu".into() },
         "cancel" => ClientMessage::Cancel { suggestion_id: None },
         _ => return None,
     })
@@ -207,11 +198,40 @@ pub fn send_message(kind: &str, translate_to: &str) -> Option<ClientMessage> {
 
 /// What the person did with a suggestion, as the server takes it (pure).
 pub fn feedback_action(action: &str) -> Option<&'static str> {
-    ["used", "dismissed", "regenerated", "shorter", "formal", "translated"].into_iter().find(|a| *a == action)
+    ["used", "dismissed", "regenerated", "shorter", "formal", "detailed", "humanized", "translated"].into_iter().find(|a| *a == action)
 }
 
-/// The prep as the relay's `context_update.brief`, and its settings (pure).
-pub fn first_context(prep: Option<&Prep>, mode: &str) -> ContextUpdate {
+/// The answer style and thinking level last chosen on the card, kept in the app's settings for the next call.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Remembered {
+    pub hint_level: Option<String>,
+    pub thinking: Option<String>,
+}
+
+pub const HINT_LEVELS: [&str; 4] = ["keywords", "outline", "full", "natural"];
+pub const THINKING: [&str; 3] = ["less", "medium", "more"];
+
+impl Remembered {
+    pub fn of(settings: &crate::settings::Settings) -> Self {
+        let known = |value: &Option<String>, all: &[&str]| value.clone().filter(|v| all.contains(&v.as_str()));
+        Remembered { hint_level: known(&settings.assist_hint_level, &HINT_LEVELS), thinking: known(&settings.assist_thinking, &THINKING) }
+    }
+}
+
+/// The settings as a relay takes them (pure): to one without the answer controls of 1.9.0-s, `natural` goes as `full`
+/// and the thinking level not at all.
+pub fn for_relay(settings: &Settings, controls: bool) -> Settings {
+    if controls {
+        return settings.clone();
+    }
+    let hint_level = settings.hint_level.as_deref().map(|level| if level == "natural" { "full" } else { level }.to_string());
+    Settings { hint_level, thinking: None, ..settings.clone() }
+}
+
+/// The prep as the relay's `context_update.brief`, and its settings as the person chose them (pure): the prep's own
+/// style, else (Start now, or a prep without one) the one the card last used; the thinking level the card last used,
+/// else `less`.
+pub fn first_context(prep: Option<&Prep>, mode: &str, remembered: &Remembered) -> ContextUpdate {
     let brief = prep.map(|p| Brief {
         meeting_type: p.meeting_type.clone(),
         title: p.title.clone(),
@@ -226,9 +246,15 @@ pub fn first_context(prep: Option<&Prep>, mode: &str) -> ContextUpdate {
     // `context_update` replaces (1.9.0-n): the settings go whole, every field, every time.
     let settings = Settings {
         mode: Some(mode.to_string()),
-        hint_level: Some(prep.map_or("outline", |p| p.hint_level.as_str()).to_string()),
+        hint_level: Some(
+            prep.map(|p| p.hint_level.clone())
+                .filter(|level| HINT_LEVELS.contains(&level.as_str()))
+                .or_else(|| remembered.hint_level.clone())
+                .unwrap_or_else(|| "outline".into()),
+        ),
         language_help: Some(prep.map_or("off", |p| p.language_help.as_str()).to_string()),
         assist: Some("on".into()),
+        thinking: Some(remembered.thinking.clone().unwrap_or_else(|| "less".into())),
     };
     // The documents' extracted text (contract 1.9.0-m), within the relay's limits.
     let documents = prep.map(|p| documents_within_limits(&p.documents)).unwrap_or_default();
@@ -272,6 +298,8 @@ pub fn documents_within_limits(documents: &[crate::net::models::PrepDocument]) -
 pub struct CardSettings {
     pub mode: Option<String>,
     pub hint_level: Option<String>,
+    /// `less` | `medium` | `more` (1.9.0-s).
+    pub thinking: Option<String>,
     pub paused: Option<bool>,
     pub muted_seconds: Option<u64>,
 }
@@ -284,6 +312,7 @@ pub fn settings_update(current: &Settings, change: &CardSettings, quiet: bool) -
         hint_level: change.hint_level.clone().or_else(|| current.hint_level.clone()),
         language_help: current.language_help.clone(),
         assist: Some(if quiet { "paused" } else { "on" }.into()),
+        thinking: change.thinking.clone().or_else(|| current.thinking.clone()),
     }
 }
 
@@ -392,7 +421,6 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     let attempt = carried(earlier.as_ref(), &fresh, running.as_deref());
     let captions_were_on = !attempt.captions_turned_on;
     let started_recording = attempt.started_recording.clone();
-    let app_language = state.capture.info().map_or_else(|| state.settings().transcription_language.clone(), |i| state.recording_language(&i.client_ref));
     let request = AssistStartRequest { prep_id: prep.as_ref().map(|p| p.id.clone()), mode: Some(mode.clone()), platform: "desktop".into(), recording_session_id, practice, transports: AssistStartRequest::transports() };
     let pins = super::relay_pins(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref());
     let meeting_type = prep.as_ref().map(|p| p.meeting_type.clone());
@@ -440,17 +468,18 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     let started = AssistStarted::from_answer(&answer);
     let plan = answer.plan.clone().unwrap_or_default();
     let budget = Budget { left_at_start: plan.seconds_left, total: plan.seconds_total, started: Instant::now() };
-    let context = first_context(prep.as_ref(), &mode);
+    let context = first_context(prep.as_ref(), &mode, &Remembered::of(&state.settings()));
     let settings = context.settings.clone().unwrap_or_default();
-    handle.send(ClientMessage::ContextUpdate(Box::new(context)));
+    // Before the relay's `ready` says it takes the answer controls: what any relay takes; `ready` sends the rest.
+    handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false)), ..context })));
     state.assist.begin(Running {
         id: started.session_id.clone(),
         handle,
         turns: TurnFeeder::default(),
-        card: Card::new(meeting_type.clone(), prep.as_ref().map(|p| p.hint_level.clone())),
+        card: Card::new(meeting_type.clone(), settings.hint_level.clone()),
         batch: TurnBatch::new(Instant::now()),
         budget,
-        translate_to: translate_language(prep.as_ref().map_or("off", |p| p.language_help.as_str()), app_language.as_deref()).into(),
+        controls: false,
         started_recording,
         captions_were_on,
         settings,
@@ -614,7 +643,23 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
     let state = app.state::<crate::AppState>();
     match event {
         AssistEvent::Message(message) => {
-            let Some(value) = card::relay_message(&message, meeting_type) else { return };
+            // A relay that takes the answer controls (its `ready` has `thinking`) hears the person's style and thinking
+            // level now; one that doesn't never gets them.
+            if let ServerMessage::Ready(ready) = &message {
+                let controls = ready.thinking.is_some();
+                state.assist.with(id, |r| {
+                    let gained = controls && !r.controls;
+                    r.controls = controls;
+                    if gained && for_relay(&r.settings, false) != r.settings {
+                        r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(r.settings.clone()), ..ContextUpdate::default() })));
+                    }
+                });
+            }
+            let Some(mut value) = card::relay_message(&message, meeting_type) else { return };
+            // The card's style for this session (the prep's, or the one last used on the card), with its `ready`.
+            if value["type"] == "ready" && let Some(level) = state.assist.with(id, |r| r.card.hint_level.clone()) {
+                value["hint_level"] = level.into();
+            }
             if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                 emit(app, &value);
             }
@@ -716,20 +761,27 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let message = state
         .assist
-        .with_current(|r| send_message(kind, &r.translate_to).map(|m| r.handle.send(m)))
+        .with_current(|r| send_message(kind, r.controls).map(|m| r.handle.send(m)))
         .ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
     message.map(|_| ()).ok_or_else(|| AppError::msg("That isn't something Live Assist can do."))
 }
 
-/// The card's mode, hint level, pause or mute: the relay hears the settings; the card's state comes back.
+/// The card's mode, hint level, thinking level, pause or mute: the relay hears the settings from its next answer on; the
+/// card's state comes back. The style and thinking level are kept for the next call.
 pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
     let state = app.state::<crate::AppState>();
     let now = Utc::now();
+    if change.hint_level.as_deref().is_some_and(|l| !HINT_LEVELS.contains(&l)) || change.thinking.as_deref().is_some_and(|t| !THINKING.contains(&t)) {
+        return Err(AppError::msg("That isn't something Live Assist can do."));
+    }
     let (id, snapshot) = state
         .assist
         .with_current(|r| {
             if let Some(level) = &change.hint_level {
                 r.card.hint_level.clone_from(level);
+            }
+            if let Some(thinking) = &change.thinking {
+                r.card.thinking.clone_from(thinking);
             }
             if let Some(paused) = change.paused {
                 r.card.paused = paused;
@@ -739,10 +791,20 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
             }
             let settings = settings_update(&r.settings, &change, r.card.quiet(now));
             r.settings = settings.clone();
-            r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() })));
+            r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, r.controls)), ..ContextUpdate::default() })));
             (r.id.clone(), r.card.snapshot(now))
         })
         .ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
+    if change.hint_level.is_some() || change.thinking.is_some() {
+        state.update_settings(|s| {
+            if change.hint_level.is_some() {
+                s.assist_hint_level.clone_from(&change.hint_level);
+            }
+            if change.thinking.is_some() {
+                s.assist_thinking.clone_from(&change.thinking);
+            }
+        })?;
+    }
     // A mute ends by itself: suggestions come again unless the card was paused meanwhile.
     if let Some(seconds) = change.muted_seconds {
         let app = app.clone();
@@ -752,7 +814,7 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
                 if !r.card.quiet(Utc::now()) {
                     let settings = Settings { assist: Some("on".into()), ..r.settings.clone() };
                     r.settings = settings.clone();
-                    r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() })));
+                    r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, r.controls)), ..ContextUpdate::default() })));
                 }
             });
         });
@@ -1017,46 +1079,81 @@ mod tests {
 
     #[test]
     fn the_card_s_buttons_become_the_relay_s_messages() {
-        assert_eq!(frame(send_message("help_now", "roman_urdu").unwrap()), json!({"type": "help_now", "seq": 1}));
-        for kind in ["regenerate", "shorter", "formal", "cancel"] {
-            assert_eq!(frame(send_message(kind, "roman_urdu").unwrap()), json!({"type": kind, "seq": 1}), "the latest suggestion");
+        assert_eq!(frame(send_message("help_now", true).unwrap()), json!({"type": "help_now", "seq": 1}));
+        for kind in ["regenerate", "shorter", "formal", "detailed", "humanize", "cancel"] {
+            assert_eq!(frame(send_message(kind, true).unwrap()), json!({"type": kind, "seq": 1}), "the latest suggestion");
         }
-        assert_eq!(frame(send_message("translate", "arabic").unwrap())["language"], "arabic");
-        assert!(send_message("token_refresh", "urdu").is_none(), "only the card's buttons");
-        assert_eq!(translate_language("arabic", Some("ur")), "arabic", "the prep's language help first");
-        assert_eq!(translate_language("roman_urdu", Some("ur")), "roman_urdu");
-        assert_eq!(translate_language("off", Some("ur")), "urdu", "off, and the app speaks Urdu");
-        assert_eq!(translate_language("off", Some("en")), "roman_urdu");
-        assert_eq!(translate_language("off", None), "roman_urdu");
+        assert_eq!(frame(send_message("translate", false).unwrap())["language"], "urdu", "Explain in Urdu is Urdu, whatever the prep or the app speaks");
+        assert!(send_message("token_refresh", true).is_none(), "only the card's buttons");
+        // A relay before 1.9.0-s refuses the frame: never sent to it.
+        assert!(send_message("detailed", false).is_none() && send_message("humanize", false).is_none());
+        assert!(send_message("regenerate", false).is_some());
         assert_eq!(feedback_action("used"), Some("used"));
         assert_eq!(feedback_action("dismissed"), Some("dismissed"));
+        assert_eq!(feedback_action("detailed"), Some("detailed"));
+        assert_eq!(feedback_action("humanized"), Some("humanized"));
         assert_eq!(feedback_action("deleted"), None);
     }
 
     #[test]
     fn the_prep_is_the_first_context_and_the_card_s_changes_are_settings() {
         let prep = Prep { id: "p1".into(), meeting_type: "interview".into(), title: "Backend role".into(), counterpart: "Sara".into(), hint_level: "full".into(), language_help: "urdu".into(), ..Prep::default() }.completed();
-        let first = serde_json::to_value(first_context(Some(&prep), "balanced")).unwrap();
+        let first = serde_json::to_value(first_context(Some(&prep), "balanced", &Remembered::default())).unwrap();
         assert_eq!(first["brief"], json!({"meeting_type": "interview", "title": "Backend role", "counterpart": "Sara"}));
-        assert_eq!(first["settings"], json!({"mode": "balanced", "hint_level": "full", "language_help": "urdu", "assist": "on"}));
+        assert_eq!(first["settings"], json!({"mode": "balanced", "hint_level": "full", "language_help": "urdu", "assist": "on", "thinking": "less"}));
         assert!(first.get("documents").is_none(), "no documents: none sent");
         let mut with_docs = prep.clone();
         with_docs.documents = vec![
             crate::net::models::PrepDocument { file_id: "f1".into(), name: "CV.pdf".into(), tokens: Some(2140), text: Some("Payments engineer, 6 years.".into()) },
             crate::net::models::PrepDocument { file_id: "f2".into(), name: "Scan.png".into(), tokens: None, text: None },
         ];
-        let sent = serde_json::to_value(first_context(Some(&with_docs), "balanced")).unwrap();
+        let sent = serde_json::to_value(first_context(Some(&with_docs), "balanced", &Remembered::default())).unwrap();
         assert_eq!(sent["documents"], json!([{"id": "f1", "title": "CV.pdf", "text": "Payments engineer, 6 years."}]), "the extracted text goes to the relay (1.9.0-m)");
         assert!(serde_json::to_value(&with_docs).unwrap()["documents"][0].get("text").is_none(), "and never to a window");
         assert!(!format!("{:?}", with_docs.documents[0]).contains("Payments"), "nor to a log");
-        let bare = serde_json::to_value(first_context(None, "fast")).unwrap();
-        assert_eq!(bare, json!({"settings": {"mode": "fast", "hint_level": "outline", "language_help": "off", "assist": "on"}}), "Start now without a prep: every field");
+        let bare = serde_json::to_value(first_context(None, "fast", &Remembered::default())).unwrap();
+        assert_eq!(bare, json!({"settings": {"mode": "fast", "hint_level": "outline", "language_help": "off", "assist": "on", "thinking": "less"}}), "Start now without a prep: every field");
         // `context_update` replaces (1.9.0-n): a change sends the whole settings, never a delta.
-        let current = first_context(Some(&prep), "balanced").settings.unwrap();
+        let current = first_context(Some(&prep), "balanced", &Remembered::default()).settings.unwrap();
         let muted = settings_update(&current, &CardSettings { muted_seconds: Some(60), ..CardSettings::default() }, true);
-        assert_eq!(serde_json::to_value(muted).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "urdu", "assist": "paused"}));
+        assert_eq!(serde_json::to_value(muted).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "urdu", "assist": "paused", "thinking": "less"}));
         let level = settings_update(&current, &CardSettings { hint_level: Some("keywords".into()), mode: Some("fast".into()), ..CardSettings::default() }, false);
-        assert_eq!(serde_json::to_value(level).unwrap(), json!({"mode": "fast", "hint_level": "keywords", "language_help": "urdu", "assist": "on"}));
+        assert_eq!(serde_json::to_value(level).unwrap(), json!({"mode": "fast", "hint_level": "keywords", "language_help": "urdu", "assist": "on", "thinking": "less"}));
+    }
+
+    #[test]
+    fn the_style_and_thinking_level_last_chosen_on_the_card_start_the_next_call() {
+        let prep = Prep { id: "p1".into(), meeting_type: "boss".into(), hint_level: "full".into(), ..Prep::default() }.completed();
+        let mut kept = crate::settings::Settings { assist_hint_level: Some("natural".into()), assist_thinking: Some("more".into()), ..crate::settings::Settings::default() };
+        let remembered = Remembered::of(&kept);
+        assert_eq!(serde_json::to_value(first_context(Some(&prep), "balanced", &remembered)).unwrap()["settings"], json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on", "thinking": "more"}), "the prep's own style wins; the thinking level is the card's");
+        assert_eq!(serde_json::to_value(first_context(None, "fast", &remembered)).unwrap()["settings"]["hint_level"], "natural", "Start now: the card's");
+        let no_style = Prep { hint_level: String::new(), ..prep.clone() };
+        assert_eq!(serde_json::to_value(first_context(Some(&no_style), "fast", &remembered)).unwrap()["settings"]["hint_level"], "natural", "a prep without a style: the card's");
+        kept.assist_hint_level = Some("poetic".into());
+        kept.assist_thinking = Some("max".into());
+        assert_eq!(Remembered::of(&kept), Remembered::default(), "a value this app doesn't know is not sent");
+        // Switched during the call: from the next answer, with no new session.
+        let current = first_context(Some(&prep), "balanced", &Remembered::default()).settings.unwrap();
+        let switched = settings_update(&current, &CardSettings { thinking: Some("medium".into()), hint_level: Some("natural".into()), ..CardSettings::default() }, false);
+        assert_eq!((switched.thinking.as_deref(), switched.hint_level.as_deref(), switched.mode.as_deref()), (Some("medium"), Some("natural"), Some("balanced")));
+        let set = include_str!("live.rs");
+        let set = &set[set.find("pub fn set(app: &AppHandle").unwrap()..];
+        assert!(set[..set.find("\n}\n").unwrap()].contains("s.assist_thinking.clone_from(&change.thinking)"), "kept for the next call");
+    }
+
+    #[test]
+    fn a_relay_without_the_answer_controls_never_gets_them() {
+        let chosen = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("more".into()) };
+        assert_eq!(serde_json::to_value(for_relay(&chosen, false)).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on"}), "natural as full, no thinking");
+        assert_eq!(for_relay(&chosen, true), chosen, "a relay that takes them gets the choice as it is");
+        let live = include_str!("live.rs");
+        let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
+        assert!(start.contains("settings: Some(for_relay(&settings, false))"), "the first context goes before the relay's ready");
+        let set = &live[live.find("pub fn set(app: &AppHandle").unwrap()..];
+        assert!(set[..set.find("\n}\n").unwrap()].matches("for_relay(&settings, r.controls)").count() == 2, "every change, and a mute's end");
+        let on_event = &live[live.find("fn on_event(").unwrap()..];
+        assert!(on_event.contains("let controls = ready.thinking.is_some();"), "ready.thinking is the sign");
     }
 
     fn utc(text: &str) -> DateTime<Utc> {

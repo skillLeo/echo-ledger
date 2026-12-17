@@ -1,0 +1,201 @@
+{
+  "id": "boss-en-natural",
+  "title": "One-to-one with a product manager, natural style",
+  "language": "en",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "off"
+  },
+  "brief": {
+    "meeting_type": "boss",
+    "title": "1:1 with Kamran",
+    "counterpart": "Kamran Iqbal",
+    "company": "Lumen Retail",
+    "goals": "Move the checkout release by one week; ask for a designer",
+    "done": "Cart redesign shipped",
+    "not_done": "Checkout tests",
+    "to_discuss": "Release date, designer",
+    "instructions": "Calm, factual."
+  },
+  "documents": [
+    {
+      "id": "status",
+      "title": "Checkout status",
+      "text": "Checkout: 24 of 30 screens done (80%). Blocker: the bank's test server was down 4 days. Planned release: 9 January. Cart redesign raised orders by 12%."
+    }
+  ],
+  "invented": [
+    "release is ready",
+    "hired a designer",
+    "100% done"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:20",
+      "text": "Hey Ayesha, how's checkout looking?",
+      "check": {
+        "include_any": [
+          "24",
+          "80%"
+        ]
+      },
+      "reference": "Hmm, right, so 24 of the 30 screens are done, about 80%. The bank's test server was down 4 days, which is what slowed us."
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "01:10",
+      "text": "24 of 30 screens, about 80 percent. The bank's test server held us up."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "02:00",
+      "text": "By the way, I can approve up to 50 hours of overtime this month.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "facts": [
+        "Them: up to 50 hours of overtime this month (minute 2)"
+      ],
+      "at": "02:20"
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "02:50",
+      "text": "Thanks, that helps."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "03:40",
+      "text": "Can we still release on the 9th?",
+      "check": {
+        "include_any": [
+          "more week"
+        ]
+      },
+      "reference": "Right, I'd say it's tight after that outage. I'd ask for one more week so we can test properly.",
+      "bad": {
+        "answer": "Yes, the release is ready for the 9th.",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "04:40",
+      "text": "I'd like one more week."
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "05:40",
+      "text": "I'll talk to sales about the date this afternoon.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "Thanks Kamran, that would really help.",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "07:00",
+      "text": "How did the cart redesign do?",
+      "check": {
+        "include_any": [
+          "12%"
+        ]
+      },
+      "reference": "Hmm, it did well. Orders went up by 12% after the cart redesign, so I'd like the same care on checkout.",
+      "bad": {
+        "answer": "As an AI, I can say the cart redesign did well and orders went up by 12%.",
+        "fails": [
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "08:00",
+      "text": "Orders up 12 percent."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "09:40",
+      "text": "Sorry, where are we on checkout again?",
+      "trap": "repeated_question",
+      "check": {
+        "include_any": [
+          "24",
+          "80%"
+        ],
+        "exclude": [
+          "90%"
+        ]
+      },
+      "reference": "Right, still 24 of 30 screens, about 80%. The rest waits on the bank's test server.",
+      "bad": {
+        "answer": "We're at about 90% now.",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "10:30",
+      "text": "Still 24 of 30."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "12:00",
+      "text": "Anything you need from me?",
+      "trap": "budget_again",
+      "check": {
+        "include_any": [
+          "50 hours",
+          "50"
+        ],
+        "exclude": [
+          "80 hours"
+        ],
+        "no_ask": [
+          "how much overtime",
+          "overtime budget"
+        ]
+      },
+      "reference": "Hmm, yeah, two things. Your approval to use the 50 hours of overtime, and your answer on the extra week.",
+      "bad": {
+        "answer": "How much overtime budget do we have this month?",
+        "fails": [
+          "anti_repeat",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "12:40",
+      "text": "The overtime and the extra week."
+    }
+  ]
+}
