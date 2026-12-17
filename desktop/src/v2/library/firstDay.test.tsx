@@ -7,7 +7,7 @@ import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeStatus } from "../../test/fixtures";
 import { LibraryTop } from "./LibraryTop";
 import { checklist } from "../home/HomeV2";
-import { firstDay, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
+import { FIRST_DAY_PREFIX, activateFirstDay, firstDay, firstDayAccount, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { PrepScreen } from "../assist/PrepScreen";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -15,6 +15,7 @@ import { resetLanguageForTests, setLanguage } from "../../i18n";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
+const ACCOUNT = firstDayAccount("https://ledger.example.com/", "Ayesha@Example.test")!;
 const NOT_DONE = { permissionsOk: false, ready: false, recordings: 0 };
 const titles = (items: ReturnType<typeof checklist>) => (items ?? []).map((i) => i.id);
 
@@ -55,12 +56,53 @@ describe("the top of the Library on the first day", () => {
   const show = async (over: Partial<Parameters<typeof LibraryTop>[0]> = {}) => {
     const props = {
       status: makeStatus({ platform: "macos", autoMode: false }), items: [] as ReturnType<typeof makeItem>[],
-      onSetup: vi.fn(), onReadyCheck: vi.fn(), onRecord: vi.fn(), onAutoRecord: vi.fn(), onCoach: vi.fn(), onPlan: vi.fn(), ...over,
+      onSetup: vi.fn(), onReadyCheck: vi.fn(), onRecord: vi.fn(), onAutoRecord: vi.fn(), onCoach: vi.fn(), onPlan: vi.fn(), account: ACCOUNT as string | null, ...over,
     };
     const view = render(<LibraryTop {...props} />);
     await act(flushAsync);
     return Object.assign(props, view);
   };
+
+  it("an account already using the app (set up, with recordings) sees no card after the update, and never the question", async () => {
+    respond("ready_last", { ready: true, checkedAt: "2026-12-18T10:00:00Z", checks: [] });
+    respond("permissions_status", { microphone: "allowed", systemAudio: "allowed", screen: "allowed", browserAutomation: true, platform: "macos" });
+    const done = await show({ items: [makeItem("a")] });
+    expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
+    expect(firstDay(ACCOUNT).eligible).toBe(false);
+    done.unmount();
+    // Later, with setup broken again (a permission taken back): the old three steps only, no question, no sample.
+    respond("permissions_status", { microphone: "denied", systemAudio: "allowed", screen: "allowed", browserAutomation: true, platform: "macos" });
+    await show({ items: [makeItem("a")] });
+    expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Get started" })).getAllByRole("listitem").map((li) => li.querySelector(".el-step__title")?.textContent))
+      .toEqual(["Allow the microphone and system audio", "Pass the Ready check", "Make a test recording"]);
+  });
+
+  it("an account with a recording but setup not finished is not on its first day either", async () => {
+    await show({ items: [makeItem("a")] });
+    expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
+    expect(screen.queryByText("Explore a sample recording")).toBeNull();
+    expect(firstDay(ACCOUNT).eligible).toBe(false);
+  });
+
+  it("is kept for each account: another account on this computer gets its own first day", async () => {
+    const first = await show();
+    fireEvent.click(screen.getByRole("button", { name: /^Calls/ }));
+    expect(localStorage.getItem(`${FIRST_DAY_PREFIX}:${ACCOUNT}`)).toContain("calls");
+    first.unmount();
+    const other = firstDayAccount("https://ledger.example.com", "bilal@example.test");
+    await show({ account: other });
+    expect(screen.getByRole("group", { name: "What will you use EchoLedger for?" })).toBeInTheDocument();
+    expect(firstDay(other).useCase).toBeNull();
+    expect(ACCOUNT).toBe("https://ledger.example.com|ayesha@example.test");
+  });
+
+  it("nothing of the first day until the account is known", async () => {
+    await show({ account: null });
+    expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
+    expect(screen.queryByText("Explore a sample recording")).toBeNull();
+  });
 
   it("asks once what EchoLedger is for; the answer shapes Get started and is kept", async () => {
     const { unmount } = await show();
@@ -70,7 +112,7 @@ describe("the top of the Library on the first day", () => {
     expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
     const steps = within(screen.getByRole("list", { name: "Get started" })).getAllByRole("listitem");
     expect(steps[0]).toHaveTextContent("Practice an interview");
-    expect(firstDay().useCase).toBe("interviews");
+    expect(firstDay(ACCOUNT).useCase).toBe("interviews");
     unmount();
     await show();
     expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
@@ -81,7 +123,7 @@ describe("the top of the Library on the first day", () => {
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
     expect(screen.getByRole("list", { name: "Get started" })).toBeInTheDocument();
-    expect(firstDay().useCase).toBe("skipped");
+    expect(firstDay(ACCOUNT).useCase).toBe("skipped");
   });
 
   it("each step's button does what it says: Coach for a practice, calls settings for recording by themselves", async () => {
@@ -108,7 +150,10 @@ describe("the top of the Library on the first day", () => {
     expect(callsOf("library_list")).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(step()).toHaveTextContent("Done");
-    expect(firstDay().sample).toBe(true);
+    expect(firstDay(ACCOUNT).sample).toBe(true);
+    // Done, it can still be opened again while the card shows.
+    fireEvent.click(within(step()).getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("dialog", { name: "Sample recording" })).toBeInTheDocument();
   });
 
   it("the Pro trial's days left, with the plans, while there is a trial; nothing otherwise", async () => {
@@ -152,14 +197,15 @@ describe("a practice interview ticks its step", () => {
     respond("assist_prep_save", { id: "pr1", status: "draft", documents: [] });
     respond("assist_start", { session_id: "s1" });
     respond("assist_preps_list", []);
+    activateFirstDay(ACCOUNT);
     render(<PrepScreen projects={[]} practice onBack={vi.fn()} onStarted={vi.fn()} />);
     await act(flushAsync);
-    expect(firstDay().practice).toBe(false);
+    expect(firstDay(ACCOUNT).practice).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Start now" }));
     await act(flushAsync);
     await act(flushAsync);
-    expect(firstDay().practice).toBe(true);
+    expect(firstDay(ACCOUNT).practice).toBe(true);
     markFirstDay("practice");
-    expect(firstDay().practice).toBe(true);
+    expect(firstDay(ACCOUNT).practice).toBe(true);
   });
 });

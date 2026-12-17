@@ -105,6 +105,8 @@ const bluetooth = screen.endsWith("-bluetooth");
 const mac = screen.includes("-mac") || params.get("computer") === "macos";
 const windows10 = screen.endsWith("-windows10");
 const onboarding = screen === "onboarding-mac";
+// "&firstday=1": a computer on its first day (PR-H06): the microphone not asked yet and no Ready check passed.
+const freshDay = params.get("firstday") === "1";
 const NO_SYSTEM_AUDIO = { kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." };
 const NOTHING_TO_RECORD = "The microphone and system audio are both off for EchoLedger, so there is nothing to record. Allow them in System Settings.";
 // v1.5: projects, the Library's smart folders, sharing and moving open from the Library or the Projects page.
@@ -325,7 +327,7 @@ let captions: { onmessage: (e: unknown) => void } | null = null;
 // allowed before on this Mac and macOS calls it "not asked" now (D-120), so calls are not ready.
 const older = params.get("older") === "1";
 const twoToFix = screen === "record-not-ready";
-const notReady = twoToFix || older;
+const notReady = twoToFix || older || freshDay;
 // "&appsoff=1": call apps switched off in Settings › Recording, which the Ready check lists (a line with values, D-295).
 const appsOff = params.get("appsoff") === "1";
 const check = (id: string, label: string, ok: boolean, detail: string | null = null, fix: { label: string; action: string } | null = null) => ({ id, label, ok, detail, fix });
@@ -619,7 +621,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     ? {
         // "&older=1": the microphone was allowed before on this Mac and reads "not asked" now (D-120); "&reopen=1": Screen
         // Recording was switched on in System Settings while EchoLedger ran; "&reopen=2": and a reopen did not apply it.
-        microphone: onboarding || older ? "unknown" : "allowed",
+        microphone: onboarding || older || freshDay ? "unknown" : "allowed",
         // "&untold=1": this macOS lacks the privacy call, so system audio and Screen Recording read unknown (D-136).
         systemAudio: screen === "record-permission-mac" || onboarding ? "denied" : params.get("untold") === "1" ? "unknown" : "allowed",
         screen: onboarding ? "denied" : params.get("reopen") ? "reopen" : params.get("untold") === "1" ? "unknown" : "allowed",

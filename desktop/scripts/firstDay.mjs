@@ -1,7 +1,7 @@
 // The first day (PR-H06) at the top of the Library: the question (calls, meetings or interviews), Get started after
 // answering Interviews (a practice first), with the free Pro trial's line, and the sample recording. In the screens
-// fixture (every v2 flag on, an empty library, Pro on its trial with 5 days left), light, in English and Urdu, at 1280 ×
-// 800 and 860 × 700. Saved under docs/design/screens/desktop/first-day/<lang>-<width>-<step>.png (FIRST_DAY_OUT for
+// fixture (every v2 flag on, a computer on its first day with an empty library, Pro on its trial with 5 days left), light and dark, in English and Urdu,
+// at 1280 × 800 and 860 × 700. Saved under docs/design/screens/desktop/first-day/<lang>-<width>-<step>[-dark].png (FIRST_DAY_OUT for
 // another folder). The run fails when the question has no three answers or a step is missing.
 //   node scripts/firstDay.mjs
 import { createServer } from "vite";
@@ -29,14 +29,15 @@ const problems = [];
 
 try {
   for (const lang of ["en", "ur"]) {
+   for (const theme of ["light", "dark"]) {
     for (const size of SIZES) {
       const w = WORDS[lang];
-      const label = (name) => `${lang}-${size.width}-${name}`;
-      const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: "light", reducedMotion: "reduce" });
+      const label = (name) => `${lang}-${size.width}-${name}${theme === "dark" ? "-dark" : ""}`;
+      const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: theme, reducedMotion: "reduce" });
       page.setDefaultTimeout(120_000);
       await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
       const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=library-empty&plan=pro&trial=5&theme=light&uiflags=${FLAGS}${urdu}&platform=macos&lights=1&computer=macos`);
+      await page.goto(`${base}scripts/screens/index.html?screen=library-empty&firstday=1&plan=pro&trial=5&theme=${theme}&uiflags=${FLAGS}${urdu}&platform=macos&lights=1&computer=macos`);
       await page.locator(".el-first-day").waitFor();
       await page.mouse.move(0, 0);
       await page.waitForTimeout(800);
@@ -53,9 +54,10 @@ try {
       await page.locator('[data-testid="sample-recording"]').waitFor();
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(out, `${label("sample")}.png`) });
-      console.log(`${lang} ${size.width}: done`);
+      console.log(`${lang} ${theme} ${size.width}: done`);
       await page.close();
     }
+   }
   }
 } finally {
   await browser.close();

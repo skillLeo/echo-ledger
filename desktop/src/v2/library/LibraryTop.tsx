@@ -12,7 +12,7 @@ import { checklist, type ChecklistItem } from "../home/HomeV2";
 import { Button, Card, Icon, Icons } from "../components";
 import type { IconType } from "../components/Button";
 import { useEntitlements } from "../../lib/entitlements";
-import { markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
+import { decideFirstDay, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
 import { SampleRecording } from "./SampleRecording";
 import { t, tc, useLanguage } from "../../i18n";
 
@@ -57,6 +57,8 @@ export type LibraryTopProps = {
   onCoach?: () => void;
   /** Plan & usage, from the trial's line. */
   onPlan?: () => void;
+  /** The signed-in account (firstDayAccount: server and email), whose first day this is; null until known. */
+  account?: string | null;
 };
 
 /** What the first day's question offers (PR-H06): each answer's icon, name and one line, in the window's language. */
@@ -73,7 +75,7 @@ export function trialLine(trial: { days_left: number } | null | undefined): stri
   return days === 0 ? t("Your free Pro trial ends today") : tc(":count day left in your free Pro trial|:count days left in your free Pro trial", days);
 }
 
-export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onAutoRecord, onCoach, onPlan }: LibraryTopProps) {
+export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onAutoRecord, onCoach, onPlan, account = null }: LibraryTopProps) {
   useLanguage();
   // An old needs-action dismissal is cleared once (the banner it hid is gone).
   useEffect(() => forgetDismissed(), []);
@@ -81,18 +83,26 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   const [permissions] = usePermissions();
   const [hidden, setHidden] = useState(readHidden);
   const [sampleOpen, setSampleOpen] = useState(false);
-  const day = useFirstDay();
+  const day = useFirstDay(account);
   const entitlements = useEntitlements();
   const questionId = useId();
   const live = (items ?? []).filter((i) => !i.deleted);
   const kinds = permissionKinds(status.platform);
   const permissionsOk = permissions ? kinds.every((k) => accessOf(permissions, k) === "allowed") : null;
   const known = permissions !== null && (report !== null || status.callsReady != null) && items !== null;
+  const ready = report?.ready ?? status.callsReady ?? null;
+  // A first day is one where nothing is set up and nothing recorded, the first time this is known for the account: an
+  // account already using the app (the update came) keeps Get started as it was, with no question and no sample.
+  const fresh = permissionsOk !== true && ready !== true && live.length === 0;
+  useEffect(() => {
+    if (known) decideFirstDay(account, fresh);
+  }, [known, account, fresh]);
+  const firstDayOn = day.eligible ?? (known && !!account && fresh);
   const steps = known && !hidden ? checklist({
-    permissionsOk, ready: report?.ready ?? status.callsReady ?? null, recordings: live.length,
-    useCase: day.useCase, autoRecord: status.autoMode, sample: day.sample, practice: day.practice, coach: !!onCoach,
+    permissionsOk, ready, recordings: live.length,
+    ...(firstDayOn ? { useCase: day.useCase, autoRecord: status.autoMode, sample: day.sample, practice: day.practice, coach: !!onCoach } : {}),
   }) : null;
-  const ask = !!steps && day.useCase === null;
+  const ask = !!steps && firstDayOn && day.useCase === null;
   const trial = trialLine(entitlements?.plan?.trial);
   const run = (id: ChecklistItem["id"]) => {
     if (id === "permissions") onSetup();
@@ -113,7 +123,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   // Opened is enough: closing it ticks its step (ticking on open would close it with the checklist when it is the last).
   const closeSample = () => {
     setSampleOpen(false);
-    markFirstDay("sample");
+    markFirstDay("sample", account);
   };
   if (!steps && !trial && !sampleOpen) return null;
   return (
@@ -139,7 +149,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
                 <p className="el-body" id={questionId} dir="auto">{t("What will you use EchoLedger for?")}</p>
                 <div className="el-first-day__choices">
                   {useCases().map((c) => (
-                    <button key={c.id} type="button" className="el-first-day__choice" onClick={() => setUseCase(c.id)}>
+                    <button key={c.id} type="button" className="el-first-day__choice" onClick={() => setUseCase(account, c.id)}>
                       <span className="el-first-day__choice-icon"><Icon icon={c.icon} size="md" /></span>
                       <span className="el-first-day__choice-title el-body-strong">{c.title}</span>
                       <span className="el-first-day__choice-line el-caption el-secondary">{c.line}</span>
@@ -147,7 +157,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
                   ))}
                 </div>
               </div>
-              <Button size="sm" variant="quiet" className="el-first-day__skip" onClick={() => setUseCase("skipped")}>{t("Not now")}</Button>
+              <Button size="sm" variant="quiet" className="el-first-day__skip" onClick={() => setUseCase(account, "skipped")}>{t("Not now")}</Button>
             </div>
           )}
           <ol className="el-steps" aria-label={t("Get started")}>
@@ -159,7 +169,9 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
                   <span className="el-step__title">{item.title}</span>
                   <span className="el-caption">{item.done ? t("Done") : t("To do")}</span>
                 </div>
-                {!item.done && <Button size="sm" onClick={() => run(item.id)}>{item.action}</Button>}
+                {!item.done ? <Button size="sm" onClick={() => run(item.id)}>{item.action}</Button>
+                  // The sample can be opened again while the card shows.
+                  : item.id === "sample" ? <Button size="sm" variant="quiet" onClick={() => setSampleOpen(true)}>{item.action}</Button> : null}
               </li>
             ))}
           </ol>

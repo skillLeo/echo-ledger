@@ -92,6 +92,7 @@ import { hasV2Page } from "../../v2/settings/pages/route";
 import { entryOf, groupOf } from "../../v2/settings/groups";
 import { oneSidedAfterStart, oneSidedShown, rememberOneSidedDismissed } from "./oneSided";
 import { liveAssistOffered } from "../../v2/live/offered";
+import { activateFirstDay, firstDayAccount } from "../../v2/home/firstDay";
 
 // The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on, once for all
 // of them: each screen below waits on the same load (one that failed is tried again by the next screen that needs it).
@@ -423,6 +424,8 @@ export default function MainApp() {
   // After a call where one side was never heard (Phase 1C): why and how to fix it, until dismissed.
   const [oneSided, setOneSided] = useState<OneSided | null>(null);
   // "Only your voice was recorded" is about the call before: the next recording ends it.
+  // The first day's steps (PR-H06) belong to the signed-in account: a practice started in Coach ticks its own.
+  useEffect(() => activateFirstDay(firstDayAccount(status?.serverUrl, account?.email)), [status?.serverUrl, account?.email]);
   const recordingRef = status?.recording?.clientRef ?? null;
   useEffect(() => {
     if (recordingRef) setOneSided((said) => oneSidedAfterStart(said, recordingRef));
@@ -1346,6 +1349,7 @@ export default function MainApp() {
               onAutoRecord: canRecord ? () => openAccount("calls") : undefined,
               onCoach: ui.flags["ui_v2.live"] && assistOffered ? () => setPlaceRequest((r) => ({ place: "coach", seq: (r?.seq ?? 0) + 1 })) : undefined,
               onPlan: () => openAccount("plan"),
+              account: firstDayAccount(status.serverUrl, account?.email),
             } : undefined} />
         </Suspense>
       )}
