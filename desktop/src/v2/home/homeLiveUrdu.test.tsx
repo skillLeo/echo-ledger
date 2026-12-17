@@ -19,6 +19,7 @@ import type { Prep } from "../assist/adapter";
 import { HomeV2, checklist, needsAction } from "./HomeV2";
 import { recordingLine, type Run } from "./RecordSection";
 import { LiveV2, autoRecordLine } from "../live/LiveV2";
+import { CoachV2 } from "../live/CoachV2";
 import { LiveAssistClassic } from "../live/LiveAssistSection";
 import { LiveTranslateV2 } from "../live/LiveTranslateV2";
 
@@ -217,7 +218,7 @@ describe("the Record page in Urdu", () => {
 });
 
 describe("Live in Urdu", () => {
-  it("its heading, Auto-record's one line, Live Assist's sessions, During a call; nothing in English but the data (UX-10: no Record of its own)", async () => {
+  it("its heading, Auto-record's one line and the four cards; Coach's sessions; nothing in English but the data (UX-10: no Record of its own)", async () => {
     await urdu();
     const p = liveProps();
     render(<LiveV2 status={makeStatus({ platform: "macos", autoMode: true, callsReady: true, plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn projects={[]} {...p} />);
@@ -229,24 +230,30 @@ describe("Live in Urdu", () => {
     fireEvent.click(within(auto).getByRole("button", { name: "بدلیں" }));
     expect(p.onSettings).toHaveBeenCalledWith("calls");
 
-    const assist = screen.getByRole("region", { name: "لائیو اسسٹ" });
-    expect(within(assist).getByRole("button", { name: "نیا سیشن" })).toBeInTheDocument();
-    const session = within(within(assist).getByRole("list", { name: "آنے والے سیشنز" })).getByRole("button", { name: /^March order/ });
-    const meta = assist.querySelector(".el-row__meta-text") as HTMLElement;
+    const tools = within(screen.getByRole("list", { name: "لائیو ٹولز" }));
+    expect(tools.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["لائیو اسسٹ", "لائیو ترجمہ", "ڈکٹیشن", "کیپشنز"]);
+    expect(tools.getAllByRole("button").map((b) => b.textContent)).toEqual(["نیا سیشن", "ترجمہ شروع کریں", "ڈکٹیشن شروع کریں", "کیپشنز آن کریں"]);
+    expect(tools.getByText("گیم یا ویڈیو کی آواز کا ساتھ ساتھ ترجمہ")).toBeInTheDocument();
+    expect(tools.getByText("بولیں، اور الفاظ وہیں لکھے جاتے ہیں جہاں آپ ہیں")).toBeInTheDocument();
+    expect(tools.getByText("ریکارڈنگ کے دوران لائیو الفاظ")).toBeInTheDocument();
+    expect(latinLines([])).toEqual([]);
+  });
+
+  it("Coach: its name, the wide card, the sessions and Help on every call, in Urdu; the data as it is", async () => {
+    await urdu();
+    render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} />);
+    await act(flushAsync);
+    expect(screen.getByRole("heading", { level: 1, name: "لائیو اسسٹ · آپ کا انٹرویو اور میٹنگ کوچ" })).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: "کوئی انٹرویو یا اہم میٹنگ آنے والی ہے؟" });
+    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["انٹرویو کی مشق کریں (مفت)", "کال کی تیاری کریں"]);
+    const upcoming = screen.getByRole("region", { name: "آنے والے سیشنز" });
+    expect(within(within(upcoming).getByRole("list", { name: "آنے والے سیشنز" })).getByRole("button", { name: /^March order/ })).toBeInTheDocument();
+    const meta = upcoming.querySelector(".el-row__meta-text") as HTMLElement;
     expect(stripIsolates(meta.textContent ?? "")).toMatch(/^موجودہ کلائنٹ · Bilal Qureshi · /);
     expect(meta).toHaveAttribute("dir", "rtl");
-    expect(session).toBeInTheDocument();
-    expect(within(assist).getByText("تیار")).toBeInTheDocument();
-
-    const during = within(screen.getByRole("list", { name: "کال کے دوران" }));
-    expect(during.getByRole("button", { name: "لائیو ترجمہ" })).toBeInTheDocument();
-    expect(during.getByText("گیم یا ویڈیو کی آواز کا ساتھ ساتھ ترجمہ")).toBeInTheDocument();
-    expect(during.getByRole("button", { name: "ڈکٹیشن" })).toBeInTheDocument();
-    expect(during.getByText("بولیں، اور الفاظ وہیں لکھے جاتے ہیں جہاں آپ ہیں")).toBeInTheDocument();
-    expect(during.getByText("ریکارڈنگ کے دوران لائیو الفاظ")).toBeInTheDocument();
-
-    // The shortcuts are keys, Latin in every language (a Mac's in its own order, ⌃⌥⇧⌘).
-    expect(latinLines(["March order", "Bilal Qureshi", "⇧⌘D", "⇧⌘Space"])).toEqual([]);
+    expect(within(upcoming).getByText("تیار")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "ہر کال پر خودبخود مدد" })).toHaveAttribute("aria-checked", "false");
+    expect(latinLines(["March order", "Bilal Qureshi"])).toEqual([]);
   });
 
   it("while recording: Stop and save, and captions turn on or off in place", async () => {
@@ -254,7 +261,7 @@ describe("Live in Urdu", () => {
     render(<LiveV2 status={makeStatus({ recording: CALL, elapsedMs: 5_000, captionsLive: true, callsReady: false })} assistOn={false} projects={[]} {...liveProps()} />);
     await act(flushAsync);
     expect(screen.queryByRole("button", { name: "روکیں اور محفوظ کریں" })).toBeNull();
-    expect(screen.getByRole("button", { name: "آف کریں" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "کیپشنز آف کریں" })).toBeInTheDocument();
     expect(screen.getByText("اس ریکارڈنگ کے لیے آن")).toBeInTheDocument();
     expect(screen.getByTestId("live-auto-record")).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: سیٹ اپ باقی ہے · ٹھیک کریں");
     expect(latinLines(["⇧⌘D", "⇧⌘Space", "Ctrl + Shift + D", "Ctrl + Shift + Space"])).toEqual([]);
@@ -313,13 +320,12 @@ describe("Live in Urdu", () => {
       "کالز اور میٹنگز کی خودکار ریکارڈنگ: سیٹ اپ باقی ہے", "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف", "ناظرین کے لیے ریکارڈنگ بند ہے"]);
   });
 
-  it("English as before: Live, Auto-record's line, Live Assist, During a call", async () => {
+  it("English as before: Live, Auto-record's line and the four cards", async () => {
     render(<LiveV2 status={makeStatus({ autoMode: false, callsReady: true })} assistOn projects={[]} {...liveProps()} />);
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
     expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: Off · Change");
-    expect(within(screen.getByRole("region", { name: "Live Assist" })).getByRole("button", { name: "New session" })).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "During a call" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "New session" })).toBeInTheDocument();
     expect(screen.getByText("Translate what a game or video says, as it is said")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[؀-ۿ⁦-⁩]/);
   });

@@ -1,21 +1,25 @@
 // The Live tab in the new look (ui_v2.live, IA 3), the live tools (UX-10): one line on top for Auto-record calls &
 // meetings (On or Off with Change, which opens Calls & meetings; Needs setup with Fix; for a viewer, that recording is
-// off for viewers), then Live Assist (upcoming sessions and a new one, only while live_assist is on), Live Translate,
-// Dictation and Captions; each opens its feature or its one settings home. No Record of its own: Record is the rail's,
+// off for viewers), then the overview: four equal cards (Live Assist while live_assist is on, Live Translate, Dictation,
+// Captions), each with what it does in one line and its one Start. Each tool is a page of its own (Live's panel chooses
+// it): Live Translate's form is only on its page. During a call Live Assist's Start is "Get help on this call", Live
+// Assist on that recording with no prep; Coach holds the rest of Live Assist. No Record of its own: Record is the rail's,
 // its menu has the voice note and the Auto-record switch. In the window's language (D-261).
 import { PanelToggle } from "../shell/NavRail";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, type AppStatus, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { Button, Card, Icons, List, ListRow, Status } from "../components";
+import { Button, Card, Icon, Icons, Status, Toggle } from "../components";
+import type { IconType } from "../components/Button";
 import type { StatusKind } from "../components/Badge";
-import type { Prep } from "../assist/adapter";
 import { PrepScreen } from "../assist/PrepScreen";
-import { LiveAssistSection } from "./LiveAssistSection";
 import { PlanBadge, useLocked } from "../../views/main/Upgrade";
 import { LiveTranslateV2 } from "./LiveTranslateV2";
 import { UNAVAILABLE_WORDS, translateAvailability, useTranslateAvailability } from "../../lib/translate";
 import { t, useLanguage } from "../../i18n";
+
+/** Live's pages: the overview and each tool's own. */
+export type LivePart = "overview" | "translate" | "dictation" | "captions";
 
 export type LiveV2Props = {
   status: AppStatus;
@@ -31,6 +35,10 @@ export type LiveV2Props = {
   canRecord?: boolean;
   /** The app's action runner (a notice on failure), for Live Translate's commands. */
   run: <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
+  /** The page shown (Live's panel chooses it); the overview when left out. */
+  part?: LivePart;
+  /** A card's Start or a page's back: the page to show. Without it, Live keeps its own. */
+  onPart?: (part: LivePart) => void;
 };
 
 /**
@@ -45,12 +53,43 @@ export function autoRecordLine(status: Pick<AppStatus, "autoMode" | "callsReady"
   return { text: t("Auto-record calls & meetings: On"), action: "change", kind: "ready" };
 }
 
-export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onSetup, canRecord = true, run }: LiveV2Props) {
+/** One of the overview's cards: its icon, name, what it does in one line, and its Start. */
+function LiveCard({ icon, title, purpose, action, onAction, busy, badge, primary }: {
+  icon: IconType; title: string; purpose: string; action: string; onAction: () => void; busy?: boolean; badge?: ReactNode; primary?: boolean;
+}) {
+  const id = useId();
+  // The Start says which tool it is and what it does: "Start translating", described by its line.
+  return (
+    <li className="el-live-card" aria-labelledby={id}>
+      <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
+      <h2 className="el-title-s el-live-card__title" id={id} dir="auto">{title}{badge}</h2>
+      <p className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir="auto">{purpose}</p>
+      <Button size="sm" variant={primary ? "primary" : "secondary"} className="el-live-card__start" loading={busy} loadingLabel={t("Starting…")}
+        aria-describedby={`${id}-purpose`} onClick={onAction}>{action}</Button>
+    </li>
+  );
+}
+
+/** A tool's own page: the way back to Live, its name, and what it holds. */
+function LivePage({ title, onBack, children, kind }: { title: string; onBack: () => void; children: ReactNode; kind: LivePart }) {
+  return (
+    <div className="el-page el-page--narrow" data-v2="live" data-live-part={kind}>
+      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Live")}</Button>
+      <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{title}</h1></header>
+      {children}
+    </div>
+  );
+}
+
+export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onSetup, canRecord = true, run, part, onPart }: LiveV2Props) {
   useLanguage();
   const lineId = useId();
-  const [prep, setPrep] = useState<Prep | "new" | null>(null);
-  const [translateOpen, setTranslateOpen] = useState(false);
+  const [prep, setPrep] = useState(false);
+  const [ownPart, setOwnPart] = useState<LivePart>("overview");
+  const shown = part ?? ownPart;
+  const go = (next: LivePart) => (onPart ? onPart(next) : setOwnPart(next));
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [helping, setHelping] = useState(false);
   // As today's Record page: a plan without Live Translate shows it locked, with the plan that has it; a server without
   // it doesn't show it.
   const translateLocked = useLocked("live_translate");
@@ -65,17 +104,80 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
   }, []);
 
   if (prep) {
-    return <PrepScreen prep={prep === "new" ? null : prep} projects={projects} onBack={() => setPrep(null)} onStarted={() => setPrep(null)} />;
+    return <PrepScreen projects={projects} onBack={() => setPrep(false)} onStarted={() => setPrep(false)} />;
   }
 
-  const auto = autoRecordLine(status, canRecord);
+  const call = status.recording?.mode === "call" ? status.recording : null;
   const key = (action: "dictation" | "toggle_captions") => {
     const k = settings?.shortcuts?.[action];
     return k ? prettyShortcut(k, status.platform) : null;
   };
+  // Live Assist on the call being recorded, with no prep (the phone's Start now).
+  const helpNow = async () => {
+    if (!call || helping) return;
+    setHelping(true);
+    try {
+      await run(() => api.assistStart(null, null, false, call.clientRef));
+    } finally {
+      setHelping(false);
+    }
+  };
+  const captionsAction = status.recording ? (status.captionsLive ? t("Turn off captions") : t("Turn on captions")) : t("Turn on captions");
+  const captionsLine = status.recording ? (status.captionsLive ? t("On for this recording") : t("Off for this recording")) : t("Live text while you record");
+  const saveSetting = (patch: Partial<Settings>) => void run(async () => setSettings(await api.updateSettings(patch)));
 
+  if (shown === "translate" && translateShown) {
+    return (
+      <LivePage title={t("Live Translate")} onBack={() => go("overview")} kind="translate">
+        <LiveTranslateV2 run={run} unavailable={translate.reason} planBadge={<PlanBadge feature="live_translate" />} />
+      </LivePage>
+    );
+  }
+  if (shown === "dictation") {
+    const keys = key("dictation");
+    const how = !keys ? t("Set a shortcut for Dictation in its settings to start it in any app.")
+      : settings?.dictationMode === "push_to_talk" ? t("Hold :keys in any app and speak; let go to stop.", { keys })
+        : t("Press :keys in any app to start, and again to stop.", { keys });
+    return (
+      <LivePage title={t("Dictation")} onBack={() => go("overview")} kind="dictation">
+        <Card className="el-live-tool">
+          <p className="el-body" dir="auto">{t("Speak, and the words are typed where you are")}</p>
+          <p className="el-live-tool__how el-body-strong" data-testid="live-dictation-how" dir="auto">{how}</p>
+          <div className="el-live-tool__actions">
+            <Button size="sm" onClick={() => onSettings("voice")}>{t("Dictation settings")}</Button>
+          </div>
+        </Card>
+      </LivePage>
+    );
+  }
+  if (shown === "captions") {
+    const keys = key("toggle_captions");
+    return (
+      <LivePage title={t("Captions")} onBack={() => go("overview")} kind="captions">
+        <Card className="el-live-tool">
+          <p className="el-body" dir="auto">{captionsLine}</p>
+          {keys && <p className="el-secondary" dir="auto">{t("Shortcut: :keys", { keys })}</p>}
+          {status.recording && (
+            <div className="el-live-tool__actions">
+              <Button size="sm" variant="primary" onClick={onCaptions}>{captionsAction}</Button>
+            </div>
+          )}
+        </Card>
+        <Card className="el-live-tool">
+          <Toggle label={t("Captions on every recording")} checked={!!settings?.captionsOnRecord} disabled={!settings}
+            hint={t("Captions open by themselves each time a recording starts.")}
+            onChange={(on) => saveSetting({ captionsOnRecord: on })} />
+          <div className="el-live-tool__actions">
+            <Button size="sm" variant="quiet" onClick={() => onSettings("captions")}>{t("Captions settings")}</Button>
+          </div>
+        </Card>
+      </LivePage>
+    );
+  }
+
+  const auto = autoRecordLine(status, canRecord);
   return (
-    <div className="el-page el-page--narrow" data-v2="live">
+    <div className="el-page el-page--narrow" data-v2="live" data-live-part="overview">
       <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Live")}</h1></header>
 
       {/* Auto-record's one line (UX-10): the switch is Record's menu's; Change opens Calls & meetings, with the rules. The
@@ -88,28 +190,23 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
           : auto.action === "change" ? <button type="button" className="el-live-auto__action" aria-describedby={lineId} onClick={() => onSettings("calls")}>{t("Change")}</button> : null}
       </p>
 
-      {assistOn && <LiveAssistSection onPrep={setPrep} />}
-
-      <section className="el-group" aria-label={t("During a call")}>
-        <h2 className="el-caption el-body-strong el-group__title">{t("During a call")}</h2>
-        <Card>
-          <List label={t("During a call")} className="el-group__rows">
-            {translateShown && (
-              <ListRow compact icon={Icons.LanguagesIcon} iconStyle="plain" title={t("Live Translate")}
-                meta={translate.reason ? t(UNAVAILABLE_WORDS[translate.reason]) : t("Translate what a game or video says, as it is said")}
-                badge={translate.reason === "plan" ? <PlanBadge feature="live_translate" /> : undefined} chevron onClick={() => setTranslateOpen(!translateOpen)} />
-            )}
-            <ListRow compact icon={Icons.KeyboardIcon} iconStyle="plain" title={t("Dictation")} meta={t("Speak, and the words are typed where you are")}
-              value={key("dictation") ?? undefined} chevron onClick={() => onSettings("voice")} />
-            <ListRow compact icon={Icons.CaptionsIcon} iconStyle="plain" title={t("Captions")}
-              meta={status.recording ? (status.captionsLive ? t("On for this recording") : t("Off for this recording")) : t("Live text while you record")}
-              value={key("toggle_captions") ?? undefined}
-              control={status.recording ? <Button size="sm" onClick={onCaptions}>{status.captionsLive ? t("Turn off") : t("Turn on")}</Button> : undefined}
-              chevron={!status.recording} onClick={status.recording ? undefined : () => onSettings("captions")} />
-          </List>
-        </Card>
-        {translateOpen && translateShown && <LiveTranslateV2 run={run} unavailable={translate.reason} planBadge={<PlanBadge feature="live_translate" />} />}
-      </section>
+      <ul className="el-live-cards" aria-label={t("Live tools")}>
+        {assistOn && (
+          <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} primary={!!call} busy={helping}
+            purpose={call ? t("Hints on what to say, on the call you're on") : t("Hints on what to say, for a call you prepare")}
+            action={call ? t("Get help on this call") : t("New session")} onAction={call ? () => void helpNow() : () => setPrep(true)} />
+        )}
+        {translateShown && (
+          <LiveCard icon={Icons.LanguagesIcon} title={t("Live Translate")}
+            purpose={translate.reason ? t(UNAVAILABLE_WORDS[translate.reason]) : t("Translate what a game or video says, as it is said")}
+            badge={translate.reason === "plan" ? <PlanBadge feature="live_translate" /> : undefined}
+            action={t("Start translating")} onAction={() => go("translate")} />
+        )}
+        <LiveCard icon={Icons.KeyboardIcon} title={t("Dictation")} purpose={t("Speak, and the words are typed where you are")}
+          action={t("Start dictation")} onAction={() => go("dictation")} />
+        <LiveCard icon={Icons.CaptionsIcon} title={t("Captions")} purpose={captionsLine}
+          action={captionsAction} onAction={status.recording ? onCaptions : () => go("captions")} />
+      </ul>
     </div>
   );
 }

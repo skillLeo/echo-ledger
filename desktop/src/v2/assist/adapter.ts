@@ -120,8 +120,8 @@ export const assist = {
   addDocuments: (id: string, fileIds: string[]) => api.assistPrepDocumentsAdd(id, fileIds) as unknown as Promise<Prep>,
   removeDocument: (id: string, fileId: string) => api.assistPrepDocumentRemove(id, fileId) as unknown as Promise<Prep>,
   /** `clientRef`: the recording an offer was for (the call already running), so the session joins it. */
-  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null) =>
-    api.assistStart(prepId, mode, false, clientRef) as unknown as Promise<AssistStarted>,
+  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null, practice = false) =>
+    api.assistStart(prepId, mode, practice, clientRef) as unknown as Promise<AssistStarted>,
   schedule: (prepId: string, at: string) => api.assistSchedule(prepId, at) as unknown as Promise<Prep>,
   end: () => api.assistEnd(),
   /**

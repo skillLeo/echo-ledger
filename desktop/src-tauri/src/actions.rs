@@ -341,6 +341,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = banner.then(|| (info.client_ref.clone(), Instant::now()));
     state.recording_switch.store(false, Ordering::SeqCst);
     on_recording_started(app, &info);
+    help_on_every_call(app, auto, &info.client_ref);
     match note {
         // The call's captions start once the note's last turns are in (never two sessions at once), unless the person
         // turns captions on or off meanwhile.
@@ -717,7 +718,7 @@ async fn end_capture_with(app: &AppHandle, pill: PillAfter) -> AppResult<Option<
         keep_capture_notes(&state, done);
     }
     if let (Some(heard), Some(done)) = (sides, finished.as_ref()) {
-        check_sides(app, done.output.duration_ms, heard);
+        check_sides(app, done.output.duration_ms, heard, &done.info.client_ref);
     }
     Ok(finished.map(|f| (f, session, provider)))
 }
@@ -748,12 +749,44 @@ fn keep_capture_notes(state: &crate::AppState, done: &crate::audio::FinishedReco
 
 /// After each call (Phase 1C, A5): a side that was never heard is said, with why and how to fix it, as Call capture &
 /// readiness, and on the page (`capture:one_sided`).
-fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool)) {
+/// Live › Live Assist "Help on every call automatically": a call recorded by itself starts Live Assist on that recording,
+/// with no prep, while live_assist is on. A start the plan refuses (its Live Assist minutes are used) says so once, calmly;
+/// the call records all the same.
+fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
+    let state = app.state::<crate::AppState>();
+    if !assists_every_call(auto, state.settings().assist_every_call, crate::ui_flags::cached(&state).is_on("live_assist")) {
+        return;
+    }
+    let app = app.clone();
+    let client_ref = client_ref.to_string();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::assist::live::start(&app, None, None, false, Some(client_ref)).await {
+            eprintln!("[echoledger] Live Assist on an automatic call: {e}");
+            crate::notifications::send(&app, crate::notifications::Category::Usage, &crate::words::tr(ASSIST_EVERY_CALL_OFF), &e.to_string());
+        }
+    });
+}
+
+/// The one calm line when Live Assist could not join a call by itself.
+pub const ASSIST_EVERY_CALL_OFF: &str = "Live Assist isn't helping on this call. The call is still recording.";
+
+/// Whether a call that has just started gets Live Assist by itself: recorded by itself, the setting on, Live Assist on.
+pub fn assists_every_call(auto: bool, setting: bool, live_assist: bool) -> bool {
+    auto && setting && live_assist
+}
+
+fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), client_ref: &str) {
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
-    let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else { return };
-    // In the window's language, on the page and in the notification.
-    let words = said.in_words();
+    let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else {
+        // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
+        if crate::call_guard::both_sides_heard(duration_ms, heard) {
+            let _ = app.emit("capture:both_sides", client_ref);
+        }
+        return;
+    };
+    // In the window's language, on the page and in the notification; tied to its recording.
+    let words = said.in_words().for_recording(client_ref);
     let _ = app.emit("capture:one_sided", &words);
     crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
 }
@@ -3885,5 +3918,33 @@ mod pill_tests {
         let check = &commands[commands.find("pub fn pill_check(").expect("the pill's watchdog asks the core")..];
         assert!(check[..check.find("\n}\n").unwrap()].contains("crate::actions::close_orphan_pill(&app)"));
         assert!(lib.contains("commands::pill_check,"), "registered");
+    }
+}
+
+#[cfg(test)]
+mod help_on_every_call_tests {
+    use super::*;
+
+    #[test]
+    fn help_on_every_call_starts_live_assist_only_on_a_call_recorded_by_itself_with_the_setting_and_live_assist_on() {
+        assert!(assists_every_call(true, true, true));
+        assert!(!assists_every_call(false, true, true), "a call recorded by hand: the person starts it");
+        assert!(!assists_every_call(true, false, true), "the setting is off unless turned on");
+        assert!(!assists_every_call(true, true, false), "no Live Assist for this person");
+        assert!(!crate::settings::Settings::default().assist_every_call);
+        let code = include_str!("actions.rs");
+        let start = &code[code.find("pub async fn start_call_recording_with(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("help_on_every_call(app, auto, &info.client_ref);"), "after the call's recording has started");
+        let help = &code[code.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        assert!(help.contains("assist::live::start(&app, None, None, false, Some(client_ref))"), "no prep, on this recording, not practice");
+        assert!(help.contains("ASSIST_EVERY_CALL_OFF"), "a refused start says so once");
+        assert!(include_str!("../../src/i18n/coreWords.json").contains(ASSIST_EVERY_CALL_OFF));
+        // The pill's More offers "Get help on this call" on a call while no session runs and Live Assist is on.
+        let commands = include_str!("commands.rs");
+        let pill = &commands[commands.find("assist_help: info.as_ref()").unwrap()..];
+        let pill = &pill[..pill.find("\n    }").unwrap()];
+        assert!(pill.contains("RecordingMode::Call") && pill.contains("session_id().is_none()") && pill.contains("is_on(\"live_assist\")"));
     }
 }

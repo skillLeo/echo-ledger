@@ -119,7 +119,7 @@ describe("the prep screen in Urdu", () => {
     expect(screen.getByRole("combobox", { name: /^زبان میں مدد/ })).toHaveAccessibleName("زبان میں مدد آف");
     expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["کلیدی الفاظ", "خاکہ", "پورا جواب"]);
     expect(screen.getByRole("radio", { name: "خاکہ" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("note")).toHaveTextContent("دیکھ لیں کہ اس انٹرویو میں اے آئی کی مدد کی اجازت ہے یا نہیں۔");
+    expect(screen.getByRole("note")).toHaveTextContent("کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔");
 
     expect(screen.getByRole("button", { name: "ابھی شروع کریں" })).toBeEnabled();
     expect(screen.getByLabelText("کس وقت کے لیے")).toHaveAttribute("type", "datetime-local");
@@ -346,7 +346,7 @@ describe("the Live Assist card in Urdu", () => {
     expect(left).toHaveAttribute("aria-valuetext", `اس مہینے اسسٹ کے ${iso(60)} منٹ باقی ہیں`);
 
     const note = within(card).getByRole("note");
-    expect(note).toHaveTextContent("دیکھ لیں کہ اس انٹرویو میں اے آئی کی مدد کی اجازت ہے یا نہیں۔");
+    expect(note).toHaveTextContent("کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔");
     expect(within(note).queryByRole("button", { name: "کاپی" })).toBeNull();
     expect(within(note).getByRole("button", { name: "ٹھیک" })).toBeInTheDocument();
 

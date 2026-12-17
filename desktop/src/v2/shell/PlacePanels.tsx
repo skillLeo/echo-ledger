@@ -2,6 +2,7 @@
 // question and its projects, Activity's All · Needs you · Done, and Settings' groups with a search. Each opens its
 // page; the panel is only where the place's views are chosen (never the same thing at two levels). Every word is the
 // window's language (D-3, D-255); a project's name is its own.
+import type { LivePart } from "../live/LiveV2";
 import { useId, useState, type ReactNode } from "react";
 import { Icon, Icons, SearchField } from "../components";
 import type { IconType } from "../components/Button";
@@ -54,14 +55,16 @@ const Group = ({ title, children }: { title?: string; children: ReactNode }) => 
  * by that one name; the panel doesn't say it again.
  */
 export function LivePanel({ onPart, current }: {
-  onPart: (part: "assist" | "translate" | "dictation" | "captions") => void; current?: string | null;
+  onPart: (part: LivePart) => void; current?: LivePart | null;
 }) {
   return (
     <>
+      <Group>
+        <Row icon={Icons.WaveIcon} label={t("Overview")} current={current === "overview"} onClick={() => onPart("overview")} />
+      </Group>
       <Group title={t("During a call")}>
-        <Row icon={Icons.SparkleIcon} label={t("Live Assist")} current={current === "assist"} onClick={() => onPart("assist")} />
         <Row icon={Icons.LanguagesIcon} label={t("Live Translate")} current={current === "translate"} onClick={() => onPart("translate")} />
-        <Row icon={Icons.MicIcon} label={t("Dictation")} current={current === "dictation"} onClick={() => onPart("dictation")} />
+        <Row icon={Icons.KeyboardIcon} label={t("Dictation")} current={current === "dictation"} onClick={() => onPart("dictation")} />
         <Row icon={Icons.CaptionsIcon} label={t("Captions")} current={current === "captions"} onClick={() => onPart("captions")} />
       </Group>
     </>

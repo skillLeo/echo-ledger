@@ -176,7 +176,7 @@ describe("Live Translate in the Live tab follows the plan", () => {
     resetEntitlementsForTests(sampleEntitlements("free"));
     render(<LiveV2 status={makeStatus()} {...props} />);
     await act(flushAsync);
-    const row = within(screen.getByRole("list", { name: "During a call" })).getByRole("button", { name: "Live Translate" });
+    const row = within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" });
     expect(row).toHaveAccessibleDescription(/Not in your plan/);
     fireEvent.click(row);
     const panel = screen.getByRole("region", { name: "Live Translate" });
@@ -189,7 +189,7 @@ describe("Live Translate in the Live tab follows the plan", () => {
   it("on a Mac older than macOS 14.2 it says it needs 14.2, instead of an empty list of apps", async () => {
     render(<LiveV2 status={makeStatus({ platform: "macos" })} {...props} />);
     await act(flushAsync);
-    const row = within(screen.getByRole("list", { name: "During a call" })).getByRole("button", { name: "Live Translate" });
+    const row = within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" });
     expect(row).toHaveAccessibleDescription(/Live Translate needs macOS 14.2 or later/);
     fireEvent.click(row);
     expect(within(screen.getByRole("region", { name: "Live Translate" })).getByRole("status")).toHaveTextContent("Live Translate needs macOS 14.2 or later");
@@ -200,7 +200,7 @@ describe("Live Translate in the Live tab follows the plan", () => {
     respond("live_translate_status", { available: false, reason: "platform" });
     render(<LiveV2 status={makeStatus({ platform: "windows" })} {...props} />);
     await act(flushAsync);
-    expect(within(screen.getByRole("list", { name: "During a call" })).getByRole("button", { name: "Live Translate" })).toHaveAccessibleDescription(/needs macOS 14.2 or later/);
+    expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" })).toHaveAccessibleDescription(/needs macOS 14.2 or later/);
     expect(translateAvailability(null, "windows", true)).toEqual({ available: true, reason: null });
     expect(translateAvailability(null, "windows", false)).toEqual({ available: false, reason: "plan" });
   });
@@ -208,7 +208,7 @@ describe("Live Translate in the Live tab follows the plan", () => {
   it("a server without Live Translate doesn't list it", async () => {
     render(<LiveV2 status={makeStatus({ plan: { ...makeStatus().plan, liveTranslate: false } })} {...props} />);
     await act(flushAsync);
-    expect(within(screen.getByRole("list", { name: "During a call" })).queryByRole("button", { name: "Live Translate" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Live tools" })).queryByRole("button", { name: "Start translating" })).toBeNull();
   });
 });
 

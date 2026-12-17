@@ -984,6 +984,7 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 pub struct SettingsPatch {
     captions_on_record: Option<bool>,
     auto_mode: Option<bool>,
+    assist_every_call: Option<bool>,
     /// Switches to merge: app wire value → on/off; unknown apps are refused.
     auto_record_apps: Option<HashMap<String, bool>>,
     /// "Hide EchoLedger from screen sharing": `all` | `floating` | `off`.
@@ -1062,6 +1063,7 @@ impl SettingsPatch {
     fn apply(&self, s: &mut Settings) {
         if let Some(v) = self.captions_on_record { s.captions_on_record = v; }
         if let Some(v) = self.auto_mode { s.auto_mode = v; }
+        if let Some(v) = self.assist_every_call { s.assist_every_call = v; }
         if let Some(v) = &self.auto_record_apps { s.auto_record_apps.extend(v.iter().map(|(k, on)| (k.clone(), *on))); }
         if let Some(v) = self.hide_from_sharing { s.hide_from_sharing = v; }
         if let Some(v) = self.old_windows_sharing { s.old_windows_sharing = v; }
@@ -1636,6 +1638,9 @@ pub struct RecordingState {
     pub switching: bool,
     /// A Live Assist session runs and its card is hidden: the pill's More menu offers "Show Live Assist card" (PILL-06).
     pub assist_card_hidden: bool,
+    /// A call records, Live Assist is on for this person and no session runs: More offers "Get help on this call",
+    /// which starts Live Assist on this recording with no prep.
+    pub assist_help: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1686,6 +1691,9 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
         assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
         storage: info.as_ref().and_then(|_| crate::storage::recording_level(crate::storage::current(app).as_ref())),
+        assist_help: info.as_ref().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call)
+            && state.assist.session_id().is_none()
+            && crate::ui_flags::cached(&state).is_on("live_assist"),
     }
 }
 

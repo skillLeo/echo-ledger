@@ -13,7 +13,7 @@ import { initials } from "../settings/initials";
 import { FirstRunTips, tipDone } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
-import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
+import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, KEYED_PLACES, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
 import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
@@ -106,6 +106,8 @@ export type NavShellProps = {
   status: ShellStatus;
   /** Each place's panel and, for some, its foot (the Library's Trash and sync line). */
   panels: Partial<Record<Place, ReactNode>>;
+  /** Coach is in the rail (Live Assist is on for this person). */
+  coach?: boolean;
   feet?: Partial<Record<Place, ReactNode>>;
   /** The Library's Needs you: no longer a badge in the rail (DES-01: only Activity has a number), kept for the callers. */
   libraryCount?: number;
@@ -161,7 +163,7 @@ export type NavShellProps = {
   children: ReactNode;
 };
 
-export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
+export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
   onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
@@ -365,7 +367,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
     const at = /^[1-6]$/.test(key) ? Number(key) - 1 : -1;
     if (at < 0) return;
     e.preventDefault();
-    press(RAIL_PLACES[at]);
+    press(KEYED_PLACES[at]);
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
@@ -531,7 +533,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // Only Activity shows a number (DES-01, UX-08); the Library has no badge.
   const counts: Partial<Record<Place, number | undefined>> = { activity: activityCount || undefined };
   const icons: Record<Place, Parameters<typeof RailItem>[0]["icon"]> = {
-    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: Icons.WaveIcon, ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
+    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: Icons.WaveIcon, coach: Icons.SparkleIcon, ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
   };
   // A high zoom (UX-07): the places that don't fit whole above Settings and Account go into "⋯ More" (a menu of them),
   // or, when not even More fits whole, into the avatar's menu; none is ever cut. Their room is measured (the places' box
@@ -552,7 +554,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
     watch.observe(el);
     return () => watch.disconnect();
   }, [compactRail, short]);
-  const places: Place[] = RAIL_PLACES.filter((p) => p !== "settings");
+  const places: Place[] = RAIL_PLACES.filter((p) => p !== "settings" && (p !== "coach" || coach));
   const fit = space ? railFit(places.length, space.room, space.each) : { keep: places.length, more: false };
   const moved = places.slice(fit.keep);
   // Not even More fits whole: the places go into the avatar's menu; before the account is read (no avatar yet) they wait

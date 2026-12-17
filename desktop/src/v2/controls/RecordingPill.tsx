@@ -55,6 +55,8 @@ export type PillModel = {
   shortcuts?: { stop?: string; capture?: string; captions?: string };
   /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
   assistHidden?: boolean;
+  /** A call records and no Live Assist runs (Live Assist on): More offers "Get help on this call", with no prep. */
+  assistHelp?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -85,6 +87,8 @@ export type PillActions = {
   onDismissWarning?: () => void;
   /** More › Show Live Assist card. */
   onShowAssist?: () => void;
+  /** More › Get help on this call: Live Assist on this recording, no prep. */
+  onAssistNow?: () => void;
 };
 
 /** Who and where, as the pill names a recording: the person, then the app ("Muneeb · WhatsApp"); the app alone; "Voice
@@ -436,6 +440,11 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
                 <span className="el-pill-menu__mark" aria-hidden="true">{model.captions ? <Icons.CheckIcon /> : null}</span>Show captions
               </button>
               {/* Each floating window opens from the pill (PILL-06): the running session's card, once hidden. */}
+              {model.assistHelp && actions.onAssistNow && (
+                <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(actions.onAssistNow)}>
+                  <span className="el-pill-menu__mark" aria-hidden="true" />{t("Get help on this call")}
+                </button>
+              )}
               {model.assistHidden && (
                 <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => actions.onShowAssist?.())}>
                   <span className="el-pill-menu__mark" aria-hidden="true" />{t("Show Live Assist card")}

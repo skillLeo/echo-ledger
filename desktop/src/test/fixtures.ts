@@ -109,6 +109,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     },
     shortcutsVersion: 2,
     captionsOnRecord: true,
+    assistEveryCall: false,
     autoMode: true,
     hideFromSharing: "all",
     mainShareHide: null,
