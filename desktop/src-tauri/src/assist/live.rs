@@ -1509,8 +1509,12 @@ mod tests {
         assert_eq!(calls.swap(0, Ordering::SeqCst), 1);
         assert!(end_on_server(answers(5), wait).await.is_err(), "then it is said, not tried for ever");
         assert_eq!(calls.swap(0, Ordering::SeqCst), 2);
-        let ended = || async { Err(AppError::Server { status: 409, message: "Ended".into(), code: Some("session_ended".into()), retry_after_secs: None }) };
+        let ended = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async { Err(AppError::Server { status: 409, message: "Ended".into(), code: Some("session_ended".into()), retry_after_secs: None }) }
+        };
         assert!(end_on_server(ended, wait).await.is_ok(), "already ended: what was wanted");
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 1, "and never asked again");
         let live = include_str!("live.rs");
         let quiet = &live[live.find("fn end_taken_without_last_turns(").unwrap()..];
         let quiet = &quiet[..quiet.find("\n}\n").unwrap()];

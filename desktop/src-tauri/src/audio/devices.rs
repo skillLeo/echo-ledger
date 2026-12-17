@@ -563,7 +563,7 @@ mod tests {
         for line in lines {
             assert!(crate::words::KNOWN.contains(&format!("{line:?}")), "{line} in src/i18n/coreWords.json");
         }
-        assert_eq!(crate::words::tr_in(&ur, NO_MICROPHONE), "مائیکروفون نہیں: صرف دوسری طرف ریکارڈ ہو رہی ہے۔");
+        assert_eq!(crate::words::tr_in(&ur, NO_MICROPHONE), "مائیکروفون نہیں: صرف دوسری طرف کی آواز ریکارڈ ہو رہی ہے۔");
         let code = include_str!("devices.rs");
         assert!(code.contains("warning.map(|text| DeviceNote { text: crate::words::tr(text), short: None, warning: true })"));
     }
