@@ -149,6 +149,11 @@ describe('error alerts', function () {
             ->toBe("Couldn't save the project '…' for \"…\" or “…”");
     });
 
+    it('takes out a quoted value that runs over several lines', function () {
+        expect(ErrorAlerts::clean("Could not save note 'Call Ali Khan\nabout the merger\r\non Monday' for \"Sara\nBano\""))
+            ->toBe("Could not save note '…' for \"…\"");
+    });
+
     it('sends Discord and Slack their own shapes, and JSON to any other address', function () {
         Http::fake();
         foreach (['https://discord.com/api/webhooks/1/x', 'https://hooks.slack.com/services/T/B/x', 'https://alerts.example/hook'] as $url) {
