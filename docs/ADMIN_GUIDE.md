@@ -622,6 +622,24 @@ console. Google Play requires apps that make AI content to offer this.
 - **What to do with it:** a *Harmful* or *Offensive* report first. Read the answer, and if a prompt or a setting caused
   it, tell the developers with the date and where it was; nothing here is used to train a model.
 
+## 9c3. Feedback
+
+**Admin panel → Diagnostics → Feedback** (staff with the device-reports permission) lists what people wrote with
+**Send feedback** in the phone and computer apps and in the web console's account menu.
+
+- **Each row:** when it was sent, the person, where it came from (Android, Windows, Mac or Web) with the app version, the
+  kind they picked (*Idea*, *Problem* or *Other*) and their words. Newest first. Unread rows are in bold, and the menu
+  badge counts them.
+- **Mark read** records that someone read it (**Mark unread** undoes it). **Delete** removes it for good; the person is
+  not told.
+- **Filters:** the kind, and Unread or Read.
+- **Limits:** one person can send 10 an hour, the apps and the console together. The audit log keeps only that feedback
+  was sent (`feedback_sent`), never the words.
+- **How long it is kept:** until you delete it, and at once with its person. People find theirs in **Export my data**
+  (`feedback.json`).
+- **WhatsApp support:** the number behind **WhatsApp support** in the apps and the console's account menu is the server
+  setting `SUPPORT_WHATSAPP` (default `+92 310 1111571`); leave it empty to hide the item everywhere.
+
 ## 9d. Why a transcript failed (since v1.8.1)
 
 People read why a transcript failed in plain words chosen by its error code: on the recording page, in Activity and
