@@ -43,10 +43,21 @@ final class AiFeedbacks
         ]);
     }
 
-    /** An answer's text cut to what a report keeps, on a whole character. */
-    public static function excerpt(string $answer): string
+    /**
+     * Changes [$row]'s rating, reason, note or answer text (the console's Ask page, where one answer keeps one row).
+     *
+     * @param  array{rating?: string|null, reason?: string|null, note?: string|null, answer_excerpt?: string|null}  $data
+     */
+    public function change(AiFeedback $row, array $data): AiFeedback
     {
-        return (string) self::text($answer, AiFeedback::EXCERPT_MAX);
+        foreach (['note' => AiFeedback::NOTE_MAX, 'answer_excerpt' => AiFeedback::EXCERPT_MAX] as $field => $max) {
+            if (array_key_exists($field, $data)) {
+                $data[$field] = self::text($data[$field], $max);
+            }
+        }
+        $row->forceFill(array_intersect_key($data, array_flip(['rating', 'reason', 'note', 'answer_excerpt'])))->save();
+
+        return $row;
     }
 
     private static function text(?string $text, int $max): ?string
