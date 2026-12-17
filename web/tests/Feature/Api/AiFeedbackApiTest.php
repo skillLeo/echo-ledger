@@ -43,6 +43,16 @@ it('keeps a report with its reason, note and the answer\'s text, and answers 201
     expect($raw->note)->not->toContain('lie')->and($raw->answer_excerpt)->not->toContain('experience');
 });
 
+it('never keeps the answer\'s text with a thumbs up alone', function () {
+    $id = $this->api($this->token)->postJson('/api/v1/ai-feedback', ['surface' => 'ask', 'rating' => 'up', 'client' => 'android', 'answer_excerpt' => 'A fine answer.'])
+        ->assertCreated()->json('id');
+    $down = $this->api($this->token)->postJson('/api/v1/ai-feedback', ['surface' => 'ask', 'rating' => 'down', 'client' => 'android', 'answer_excerpt' => 'A poor answer.'])
+        ->assertCreated()->json('id');
+
+    expect(AiFeedback::query()->findOrFail($id)->answer_excerpt)->toBeNull()
+        ->and(AiFeedback::query()->findOrFail($down)->answer_excerpt)->toBe('A poor answer.');
+});
+
 it('takes a rating alone, and a report alone', function () {
     $this->api($this->token)->postJson('/api/v1/ai-feedback', ['surface' => 'ask', 'rating' => 'up', 'client' => 'android'])->assertCreated();
     $this->api($this->token)->postJson('/api/v1/ai-feedback', ['surface' => 'practice', 'reason' => 'other', 'client' => 'web', 'rating' => null])->assertCreated();
@@ -124,4 +134,9 @@ it('schedules the prune of this model on its own line', function () {
     $events = collect(app(Schedule::class)->events())
         ->filter(fn ($e): bool => str_contains((string) $e->command, 'model:prune') && str_contains((string) $e->command, 'AiFeedback'));
     expect($events)->toHaveCount(1);
+});
+
+it('says in the Privacy Policy that a reported answer is kept 90 days for review', function () {
+    $this->get('/privacy')->assertOk()->assertSee('Answers you rate or report')
+        ->assertSee('so our staff can review it')->assertSee('never to train an AI model')->assertSee('deleted after 90 days');
 });

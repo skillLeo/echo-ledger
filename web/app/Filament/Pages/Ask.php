@@ -175,7 +175,7 @@ class Ask extends Page
             $this->feedbackId = null;
         } elseif ($row !== null) {
             // A report keeps the answer's text; a thumbs up alone never does.
-            $feedback->change($row, ['rating' => $rating, 'answer_excerpt' => $row->reason !== null || $rating === 'down' ? $this->answer['answer'] : null]);
+            $feedback->change($row, ['rating' => $rating, 'answer_excerpt' => AiFeedbacks::keepsAnswer($rating, $row->reason) ? $this->answer['answer'] : null]);
         }
         $this->rating = $rating;
     }

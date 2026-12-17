@@ -11,7 +11,8 @@ use Illuminate\Validation\Rule;
 /**
  * Thumbs up or down and "Report this answer" on AI answers (PR-H08): the one set of rules for the apps' API and the
  * console's Ask page, and the one place a row is written. The person is always the signed-in one; nothing in the body
- * names anyone. Free text is trimmed and kept to its limit; the answer's text is kept only as an excerpt.
+ * names anyone. Free text is trimmed and kept to its limit; the answer's text is kept only with a thumbs down or a
+ * report (the Privacy Policy says so), never with a thumbs up alone.
  */
 final class AiFeedbacks
 {
@@ -39,7 +40,9 @@ final class AiFeedbacks
             'rating' => $data['rating'] ?? null,
             'reason' => $data['reason'] ?? null,
             'note' => self::text($data['note'] ?? null, AiFeedback::NOTE_MAX),
-            'answer_excerpt' => self::text($data['answer_excerpt'] ?? null, AiFeedback::EXCERPT_MAX),
+            // The Privacy Policy's promise: the answer's text is kept with a thumbs down or a report only.
+            'answer_excerpt' => self::keepsAnswer($data['rating'] ?? null, $data['reason'] ?? null)
+                ? self::text($data['answer_excerpt'] ?? null, AiFeedback::EXCERPT_MAX) : null,
         ]);
     }
 
@@ -58,6 +61,12 @@ final class AiFeedbacks
         $row->forceFill(array_intersect_key($data, array_flip(['rating', 'reason', 'note', 'answer_excerpt'])))->save();
 
         return $row;
+    }
+
+    /** Whether a row keeps the answer's text: with a thumbs down or a report, never with a thumbs up alone. */
+    public static function keepsAnswer(?string $rating, ?string $reason): bool
+    {
+        return $reason !== null || $rating === 'down';
     }
 
     private static function text(?string $text, int $max): ?string
