@@ -30,7 +30,10 @@ final class TranscriptNormalizer
     /** The microphone is where a line was said only when it was this many times louder than system audio over it. */
     private const MIC_LOUDER_BY = 2.0;
 
-    /** Words compared at most per line (the comparison grows with the product of the lengths). */
+    /**
+     * Words compared at most per line (the comparison grows with the product of the lengths): a longer line is never
+     * dropped as an echo, and only this many of the other line's first words are compared with it.
+     */
     private const ECHO_MAX_WORDS = 80;
 
     public static function speakerFor(int $channel, int $channelCount): string
@@ -132,7 +135,7 @@ final class TranscriptNormalizer
     }
 
     /**
-     * Cross-channel echoes (PLAN.md D13), the same rule as the desktop app's (stt/echo.rs). On a call through the
+     * Cross-channel echoes, the same rule as the desktop app's (stt/echo.rs). On a call through the
      * computer's speakers the microphone hears the other person too, so one sentence can come back as "Me" as well as
      * "Client"; the other way round, the other person's speaker can play your voice back into their call.
      *
@@ -151,13 +154,23 @@ final class TranscriptNormalizer
      */
     public static function dedupeBleed(array $segments, float $threshold = self::ECHO_MIN_COVER, ?callable $levels = null): array
     {
+        // System audio's lines by start, so each microphone line is compared only with those that start near it.
+        $theirLines = array_keys(array_filter($segments, fn (Segment $s): bool => $s->channel === 2));
+        usort($theirLines, fn (int $a, int $b): int => [$segments[$a]->startMs, $a] <=> [$segments[$b]->startMs, $b]);
+        $starts = array_map(fn (int $k): int => $segments[$k]->startMs, $theirLines);
+
         $dropped = [];
         foreach ($segments as $i => $mine) {
             if ($mine->channel !== 1) {
                 continue;
             }
-            foreach ($segments as $j => $theirs) {
-                if ($theirs->channel !== 2 || isset($dropped[$i]) || isset($dropped[$j]) || ! self::sameMoment($mine, $theirs)) {
+            for ($n = self::firstAtOrAfter($starts, $mine->startMs - self::ECHO_START_MS); $n < count($theirLines); $n++) {
+                $j = $theirLines[$n];
+                $theirs = $segments[$j];
+                if ($theirs->startMs > $mine->startMs + self::ECHO_START_MS || isset($dropped[$i])) {
+                    break;
+                }
+                if (isset($dropped[$j]) || ! self::sameMoment($mine, $theirs)) {
                     continue;
                 }
                 $side = $levels === null ? 2 : self::keptSide($levels($mine), $levels($theirs));
@@ -172,6 +185,26 @@ final class TranscriptNormalizer
         }
 
         return array_values(array_filter($segments, fn (int $k): bool => ! isset($dropped[$k]), ARRAY_FILTER_USE_KEY));
+    }
+
+    /**
+     * The first position in `$starts` (sorted) holding a value of at least `$from`; the count when there is none.
+     *
+     * @param  list<int>  $starts
+     */
+    private static function firstAtOrAfter(array $starts, int $from): int
+    {
+        [$low, $high] = [0, count($starts)];
+        while ($low < $high) {
+            $middle = intdiv($low + $high, 2);
+            if ($starts[$middle] < $from) {
+                $low = $middle + 1;
+            } else {
+                $high = $middle;
+            }
+        }
+
+        return $low;
     }
 
     /** Whether two lines were heard at the same moment: their spans overlap and they start close together. */
@@ -215,21 +248,26 @@ final class TranscriptNormalizer
     /**
      * How much of `$dropped` the line `$kept` covers (0-1): the best unbroken run of shared words over what all of
      * `$dropped`'s words would give. 1 when `$dropped` is `$kept` or a part of it; less for each word not in that run,
-     * heard differently or missed. 0 for a line too short to judge.
+     * heard differently or missed. 0 for a line too short to judge, or too long ([ECHO_MAX_WORDS]): what it holds
+     * past the words compared could be your own reply.
      */
     public static function coverage(string $dropped, string $kept): float
     {
-        $d = array_slice(self::echoWords($dropped), 0, self::ECHO_MAX_WORDS);
-        $k = array_slice(self::echoWords($kept), 0, self::ECHO_MAX_WORDS);
-        if (count($d) < self::ECHO_MIN_WORDS || mb_strlen(implode(' ', $d)) < self::ECHO_MIN_CHARS) {
+        $d = self::echoWords($dropped);
+        if (count($d) < self::ECHO_MIN_WORDS || count($d) > self::ECHO_MAX_WORDS || mb_strlen(implode(' ', $d)) < self::ECHO_MIN_CHARS) {
             return 0.0;
         }
+        $k = array_slice(self::echoWords($kept), 0, self::ECHO_MAX_WORDS);
+        // Each word split into its letters once, not once per comparison.
+        $letters = fn (string $w): array => [$w, mb_str_split($w)];
 
-        return self::bestRun($d, $k) / (2 * count($d));
+        return self::bestRun(array_map($letters, $d), array_map($letters, $k)) / (2 * count($d));
     }
 
     /**
-     * Lowercase words of letters and digits: what two transcriptions of one sentence share.
+     * Lowercase words of letters and digits: what two transcriptions of one sentence share. Combining marks stay in
+     * their word (\p{M}); the desktop's Rust splits at marks that are not Alphabetic, such as the virama of Indic
+     * scripts, so a word holding one can be counted as two there and one here.
      *
      * @return list<string>
      */
@@ -243,8 +281,8 @@ final class TranscriptNormalizer
      * 2, one heard differently adds nothing, one missed on either side takes 2, and a run that falls to nothing starts
      * again. Scattered words never add up: each gap between them costs as much as a word gives.
      *
-     * @param  list<string>  $a
-     * @param  list<string>  $b
+     * @param  list<array{0: string, 1: list<string>}>  $a  each word and its letters
+     * @param  list<array{0: string, 1: list<string>}>  $b
      */
     private static function bestRun(array $a, array $b): int
     {
@@ -264,38 +302,52 @@ final class TranscriptNormalizer
         return $best;
     }
 
-    /** One word written the same, or (four letters or more) one letter apart: an engine's spelling on the quieter side. */
-    private static function sameWord(string $a, string $b): bool
+    /**
+     * One word written the same, or (four letters or more) one letter apart: an engine's spelling on the quieter side.
+     *
+     * @param  array{0: string, 1: list<string>}  $a  the word and its letters
+     * @param  array{0: string, 1: list<string>}  $b
+     */
+    private static function sameWord(array $a, array $b): bool
     {
-        if ($a === $b) {
+        if ($a[0] === $b[0]) {
             return true;
         }
-        $ca = mb_str_split($a);
-        $cb = mb_str_split($b);
+        [, $ca] = $a;
+        [, $cb] = $b;
 
-        return min(count($ca), count($cb)) >= 4 && abs(count($ca) - count($cb)) <= 1 && self::editDistance($ca, $cb) <= 1;
+        return min(count($ca), count($cb)) >= 4 && abs(count($ca) - count($cb)) <= 1 && self::oneEditApart($ca, $cb);
     }
 
     /**
-     * Levenshtein distance over characters.
+     * Whether two different words are one letter apart (one changed, added or left out): Levenshtein distance 1, in
+     * one pass over the letters.
      *
      * @param  list<string>  $a
      * @param  list<string>  $b
      */
-    private static function editDistance(array $a, array $b): int
+    private static function oneEditApart(array $a, array $b): bool
     {
-        $row = range(0, count($b));
-        foreach ($a as $i => $ca) {
-            $diagonal = $row[0];
-            $row[0] = $i + 1;
-            foreach ($b as $j => $cb) {
-                $above = $row[$j + 1];
-                $row[$j + 1] = min($above + 1, $row[$j] + 1, $diagonal + ($ca === $cb ? 0 : 1));
-                $diagonal = $above;
+        if (count($a) < count($b)) {
+            [$a, $b] = [$b, $a];
+        }
+        $skip = count($a) > count($b); // a letter left out of the shorter one, else one changed
+        [$i, $j, $edits] = [0, 0, 0];
+        while ($i < count($a) && $j < count($b)) {
+            if ($a[$i] === $b[$j]) {
+                $i++;
+                $j++;
+
+                continue;
             }
+            if (++$edits > 1) {
+                return false;
+            }
+            $i++;
+            $j += $skip ? 0 : 1;
         }
 
-        return $row[count($b)];
+        return $edits + (count($a) - $i) + (count($b) - $j) <= 1;
     }
 
     /** @param list<Segment> $segments */
