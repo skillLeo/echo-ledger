@@ -60,15 +60,15 @@ class OpenedWordsTest {
     @Test
     fun anOlderServers405NeedsANewerServer() {
         assertEquals(
-            "Stopped: 3 of 10 marked. Mark as unread needs a newer EchoLedger server. Ask the person who runs it to update.",
+            "Stopped: 3 of 10 marked. Mark as unread isn't available yet. Try again after the next update.",
             openedWords(en, stopped(older), read = false)
         )
         // Nothing done: only the problem.
         val none = OpenedRun(emptySet(), emptySet(), listOf("a"), older)
-        val unread = "Mark as unread needs a newer EchoLedger server. Ask the person who runs it to update."
+        val unread = "Mark as unread isn't available yet. Try again after the next update."
         assertEquals(unread, openedWords(en, none, read = false))
         assertEquals(
-            "Mark as read needs a newer EchoLedger server. Ask the person who runs it to update.",
+            "Mark as read isn't available yet. Try again after the next update.",
             openedProblem(en, older, read = true)
         )
         assertEquals(unread, classicOpenedWords(en, none, read = false))
