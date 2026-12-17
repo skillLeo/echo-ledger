@@ -139,6 +139,7 @@ const ISO_WEB_BYPASS = [
     'passport.authorizations.approve' => 'the connector\'s sign-in: the signed-in person approves an app for their own account',
     'passport.authorizations.deny' => 'the connector\'s sign-in: the signed-in person refuses an app for their own account',
     'connector.confirm' => 'the connector\'s sign-in: the signed-in person proves it is them, for their own account only',
+    'connector.code' => 'the connector\'s sign-in: an email code sent to the signed-in person\'s own address, for their own account only',
     'passport.token' => 'the connector\'s sign-in: the one-time code and its verifier decide the person',
     'mcp' => 'the connector: a person\'s token, and its tools ask as the apps do (ConnectorToolsTest)',
 ];
