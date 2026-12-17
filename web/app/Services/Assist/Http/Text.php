@@ -158,7 +158,8 @@ final class Text
      */
     public static function languageLineProblem(string $text): ?string
     {
-        $arabic = '/[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{08A0}-\x{08FF}\x{FB50}-\x{FDFF}\x{FE70}-\x{FEFF}]/u';
+        // Letters of the Arabic script only (as the relay's is_arabic_script): its punctuation, such as ۔ and ،, is not.
+        $arabic = '/(?=\p{L})[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{08A0}-\x{08FF}\x{FB50}-\x{FDFF}\x{FE70}-\x{FEFF}]/u';
         foreach (explode("\n", $text) as $line) {
             $line = (string) preg_replace('/^[\s\p{Zs}]+/u', '', $line);
             foreach (['Urdu:' => 'urdu_not_in_urdu_script', 'Arabic:' => 'arabic_not_in_arabic_script'] as $label => $metric) {
