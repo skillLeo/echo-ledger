@@ -33,6 +33,9 @@ internal object AssistCardWindow {
 
     /** Counts Back presses and focus losses while a report is open; the card closes its report on each new count. */
     private val closeReport = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** How many times the card was asked to close its report (tests). */
+    internal val reportCloses: kotlinx.coroutines.flow.StateFlow<Int> get() = closeReport
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
     private var params: WindowManager.LayoutParams? = null
@@ -131,11 +134,16 @@ internal object AssistCardWindow {
         PrivateWindows.update(wm, v, p)
     }
 
-    /** [flags] with the keyboard allowed ([on]) or not. */
+    /**
+     * [flags] with the keyboard allowed ([on]) or not. While allowed, the card also hears a touch outside it
+     * (FLAG_WATCH_OUTSIDE_TOUCH, as ACTION_OUTSIDE): a focusable window keeps the focus when the call app below is
+     * tapped (FLAG_NOT_TOUCH_MODAL), so that touch, not a focus change, is what closes the report and gives the call
+     * app its keyboard back.
+     */
     internal fun keyboardFlags(flags: Int, on: Boolean): Int = if (on) {
-        flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
     } else {
-        flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        (flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
     }
 
     /** Removes the card; the session itself goes on until it is ended. */
@@ -157,8 +165,9 @@ internal object AssistCardWindow {
 
 /**
  * The card window's root: while a report on a suggestion is open ([reportOpen]), and so the window has the keyboard,
- * Back closes the report instead of reaching the call app, and so does the window losing focus (a tap on the call app
- * underneath, the home screen) once it had it. [onClose] asks the card to close it.
+ * Back closes the report instead of reaching the call app, and so does a touch outside the card (ACTION_OUTSIDE: the
+ * call app underneath; the window watches for it only then). Losing focus once it had it (the home screen, another
+ * window taking focus) closes it too, as a backup. [onClose] asks the card to close it.
  */
 internal class ReportKeys(context: Context, private val onClose: () -> Unit) : android.widget.FrameLayout(context) {
     var reportOpen: Boolean = false
@@ -174,6 +183,14 @@ internal class ReportKeys(context: Context, private val onClose: () -> Unit) : a
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) {
+            if (reportOpen) onClose()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

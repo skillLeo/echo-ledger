@@ -207,6 +207,8 @@ class LaunchPhoneUiTest : ScreenTest() {
         val open = AssistCardWindow.keyboardFlags(usual, on = true)
         assertEquals(0, open and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         assertTrue("touches outside still reach the call", open and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0)
+        assertTrue("and the card hears them, to close the report", open and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH != 0)
+        assertEquals("closed, it no longer watches", 0, usual and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
         assertEquals(usual, AssistCardWindow.keyboardFlags(open, on = false))
     }
 
@@ -379,6 +381,51 @@ class LaunchPhoneUiTest : ScreenTest() {
         root.onWindowFocusChanged(true)
         root.onWindowFocusChanged(false)
         assertEquals(2, closed)
+    }
+
+    @Test
+    fun `a tap on the call app below the card closes an open report, though the card keeps the focus`() {
+        var closed = 0
+        val root = com.echoledger.mobile.overlay.ReportKeys(app) { closed++ }
+
+        // Android zeroes an outside touch's position when it lands in another app's window.
+        fun outside() = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+        root.dispatchTouchEvent(outside())
+        assertEquals("no report open: nothing to close", 0, closed)
+        root.reportOpen = true
+        root.onWindowFocusChanged(true)
+        assertTrue(root.dispatchTouchEvent(outside()))
+        assertEquals("closed by the touch, with no focus change", 1, closed)
+        // A touch on the card itself is the card's.
+        val inside = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+        root.dispatchTouchEvent(inside)
+        assertEquals(1, closed)
+    }
+
+    @Test
+    fun `a close that comes while the report is sending is kept, and gives the keyboard back when the send fails`() {
+        val state = AssistCard.reduce(
+            listOf(ready, start("s-1"), AssistMessage.Token("s-1", "Yes, 4,200 holds."), AssistMessage.SuggestionEnd("s-1", EndStatus.Done))
+        )
+        val wait = kotlinx.coroutines.CompletableDeferred<AiFeedback.Outcome>()
+        var closes by mutableStateOf(0)
+        val keyboard = mutableListOf<Boolean>()
+        show {
+            EchoV2Theme(darkTheme = true) {
+                V2AssistCard(state, true, {}, {}, {}, onFeedback = { wait.await() }, onReporting = { keyboard += it }, closeReport = closes)
+            }
+        }
+        compose.onNode(hasText("Report") and hasClickAction()).performClick()
+        compose.onNodeWithText("Wrong").performClick()
+        compose.onNode(hasText("Send report") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        closes++
+        compose.waitForIdle()
+        compose.onNodeWithTag(REPORT_TAG).assertExists()
+        assertEquals("still sending: the keyboard stays", true, keyboard.last())
+        wait.complete(AiFeedback.Outcome.Offline)
+        pumpUntil("closed after the send") { compose.onAllNodes(hasTestTag(REPORT_TAG)).fetchSemanticsNodes().isEmpty() }
+        pumpUntil("keyboard given back") { keyboard.last() == false }
     }
 
     @Test

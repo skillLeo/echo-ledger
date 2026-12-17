@@ -74,10 +74,24 @@ fun EchoAnswerFeedback(
     var failed by remember(answer) { mutableStateOf<AiFeedback.Outcome?>(null) }
     var ratingSending by remember(answer) { mutableStateOf(false) }
     LaunchedEffect(reporting) { onReporting(reporting) }
-    // Back or focus loss on the card closes the report as Cancel does; the first count is where it starts.
+    // Back, a touch outside or focus loss on the card closes the report as Cancel does; the first count is where it
+    // starts. One that comes while the report is sending waits for the send: sent, the report closes anyway; not sent,
+    // it closes then (the person left it), so the keyboard is never kept.
     val closedAt = remember(answer) { closeRequests }
+    var closeWaiting by remember(answer) { mutableStateOf(false) }
     LaunchedEffect(closeRequests) {
-        if (closeRequests != closedAt && !sending) {
+        if (closeRequests != closedAt) {
+            if (sending) {
+                closeWaiting = true
+            } else {
+                reporting = false
+                failed = null
+            }
+        }
+    }
+    LaunchedEffect(sending, closeWaiting) {
+        if (!sending && closeWaiting) {
+            closeWaiting = false
             reporting = false
             failed = null
         }
