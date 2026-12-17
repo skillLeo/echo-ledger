@@ -283,7 +283,7 @@ final class TranscriptNormalizer
 
     /**
      * Whether `$drop` was heard as the words it shares with `$keep` (`$runs` of [matched], first and last word of
-     * `$total`): it starts within [ECHO_START_MS] of `$keep`. When every level is `$known`, with each word's time it
+     * `$total`): it starts before `$keep` ends, and within [ECHO_START_MS] of its start. When every level is `$known`, with each word's time it
      * starts and ends within [ECHO_WORD_MS] of the words of a run; without, it may be the end of `$keep` instead (the
      * run takes its last word or the one before, it starts within [ECHO_START_MS] of when the run was said and ends
      * within that of `$keep`'s end). A phrase from the middle of a line is never dropped by an even spread of its words:
@@ -293,6 +293,10 @@ final class TranscriptNormalizer
      */
     private static function heardTogether(Segment $drop, Segment $keep, array $runs, int $total, bool $known): bool
     {
+        // An echo starts before the line it echoes ends; a confirmation ("five thousand dollars") starts after.
+        if ($drop->startMs >= $keep->endMs) {
+            return false;
+        }
         if (! $known) {
             return abs($drop->startMs - $keep->startMs) <= self::ECHO_START_MS;
         }

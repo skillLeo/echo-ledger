@@ -229,6 +229,21 @@ describe('your read-back of a phrase in their line', function () {
     });
 });
 
+describe('your confirmation after their line', function () {
+    it('is kept, said back after the line ended', function (?array $levels) {
+        $loud = $levels === null ? null : fn (): array => $levels;
+        $end = [new Segment(2, 'Client', 10_000, 12_400, 'the total is five thousand dollars'), new Segment(1, 'Me', 12_600, 13_600, 'five thousand dollars')];
+        $whole = [new Segment(2, 'Client', 10_000, 11_000, 'five thousand dollars'), new Segment(1, 'Me', 11_200, 12_000, 'five thousand dollars')];
+
+        expect(echoKept($end, $loud))->toHaveCount(2)
+            ->and(echoKept($whole, $loud))->toHaveCount(2);
+    })->with(['levels pointing to system audio' => [ECHO_LOUD_SYSTEM], 'no levels' => [null]]);
+
+    it('goes when heard while the line was still said', function () {
+        expect(echoKept([new Segment(2, 'Client', 10_000, 11_000, 'five thousand dollars'), new Segment(1, 'Me', 10_900, 11_200, 'five thousand dollars')]))->toHaveCount(1);
+    });
+});
+
 describe('coverage, as the desktop app measures it', function () {
     it('covers one sentence written two ways, or a part of it', function () {
         expect(TranscriptNormalizer::coverage("okay I'll send the invoice tomorrow", "Okay, I'll send the invoice tomorrow."))->toBe(1.0)

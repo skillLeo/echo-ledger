@@ -94,13 +94,15 @@ describe('dedupeBleed', function () {
         expect(TranscriptNormalizer::dedupeBleed($segments))->toHaveCount(2);
     });
 
-    it('treats overlap with a half second of tolerance on either side', function () {
+    it('treats overlap with a half second of tolerance, and keeps a line said once the other ended', function () {
         $client = new Segment(2, 'Client', 1000, 2000, 'the numbers look strong this quarter');
-        $inside = new Segment(1, 'Me', 2500, 3500, 'the numbers look strong this quarter');
-        $outside = new Segment(1, 'Me', 2501, 3500, 'the numbers look strong this quarter');
+        $inside = new Segment(1, 'Me', 0, 500, 'the numbers look strong this quarter');
+        $outside = new Segment(1, 'Me', 0, 499, 'the numbers look strong this quarter');
+        $after = new Segment(1, 'Me', 2000, 3500, 'the numbers look strong this quarter');
 
         expect(TranscriptNormalizer::dedupeBleed([$client, $inside]))->toHaveCount(1)
-            ->and(TranscriptNormalizer::dedupeBleed([$client, $outside]))->toHaveCount(2);
+            ->and(TranscriptNormalizer::dedupeBleed([$client, $outside]))->toHaveCount(2)
+            ->and(TranscriptNormalizer::dedupeBleed([$client, $after]))->toHaveCount(2);
     });
 
     it('ignores case, punctuation and spacing when comparing', function () {

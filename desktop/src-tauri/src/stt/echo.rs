@@ -190,7 +190,7 @@ pub fn heard_span(turn: &FinalTurn) -> (u64, u64) {
 
 /// Which of two lines on different channels goes as the echo of the other (pure): none unless they were heard at the
 /// same moment, the levels over each (`levels`) point to one side, the line kept covers the line dropped, and (with
-/// engine times) the line dropped starts within [`ECHO_START_MS`] of the line kept. Only when every level over both
+/// engine times) the line dropped starts before the line kept ends and within [`ECHO_START_MS`] of its start. Only when every level over both
 /// lines is known may it instead be the end of the line kept ([`at_the_end`]): without levels, or from the middle of
 /// a line, your own read-back of a phrase looks the same, and is kept.
 pub fn echo_of<'a>(a: &'a FinalTurn, b: &'a FinalTurn, levels: impl Fn(&FinalTurn) -> [Option<f32>; 2]) -> Option<(&'a FinalTurn, f32)> {
@@ -204,6 +204,9 @@ pub fn echo_of<'a>(a: &'a FinalTurn, b: &'a FinalTurn, levels: impl Fn(&FinalTur
     let known = over_a.iter().chain(over_b.iter()).all(Option::is_some);
     let together = if !(timed(a) && timed(b)) {
         true
+    } else if dropped.start_ms >= kept.end_ms {
+        // An echo starts before the line it echoes ends; a confirmation ("five thousand dollars") starts after.
+        false
     } else if known {
         runs.iter().any(|&(at, last)| at == 0 && dropped.start_ms.abs_diff(kept.start_ms) <= ECHO_START_MS || at_the_end(dropped, kept, at, last, total))
     } else {
@@ -436,6 +439,22 @@ mod tests {
         assert!(echo_of(&back, &long, |_| NO_LEVELS).is_none(), "no levels");
         assert!(echo_of(&back, &long, |t| if t.channel == Channel::Mic { LOUD_MIC } else { LOUD_SYSTEM }).is_none(), "louder in the microphone");
         assert!(echo_of(&back, &long, |_| LOUD_SYSTEM).is_none(), "a phrase from the middle");
+    }
+
+    #[test]
+    fn your_confirmation_after_their_line_is_kept() {
+        // "The total is five thousand dollars", and you say its end back as it finishes.
+        let said = turn(Channel::System, "the total is five thousand dollars", 10_000, 12_400, 60_000);
+        let back = turn(Channel::Mic, "five thousand dollars", 12_600, 13_600, 60_100);
+        // A short line said back whole, 1.2 s after its start but after its end.
+        let short = turn(Channel::System, "five thousand dollars", 10_000, 11_000, 61_000);
+        let whole = turn(Channel::Mic, "five thousand dollars", 11_200, 12_000, 61_100);
+        for levels in [LOUD_SYSTEM, NO_LEVELS] {
+            assert!(echo_of(&back, &said, |_| levels).is_none(), "{levels:?}");
+            assert!(echo_of(&whole, &short, |_| levels).is_none(), "{levels:?}");
+        }
+        // Heard while it was still said: the echo.
+        assert!(echo_of(&turn(Channel::Mic, "five thousand dollars", 10_900, 11_200, 61_100), &short, |_| LOUD_SYSTEM).is_some());
     }
 
     #[test]
