@@ -1084,6 +1084,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         // Whether the button was held at the last round (a Mac): a press that begins over an edge resizes from there.
         // What the poll saw at the round before (a Mac); none when that round was not looked at.
         let mut look_before: Option<place::Look> = None;
+        // The edge last logged with the pointer over the captions or the card, and when (a Mac; for the log only).
+        let mut traced: HashMap<&'static str, (Option<place::Edge>, std::time::Instant)> = HashMap::new();
         // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
         let mut pill_kept: Option<Vec<RectPx>> = None;
         // Whether Esc was held over each of the other floating windows at the last round.
@@ -1157,6 +1159,29 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 {
                     edge_now = edge_over(label, want_ignore, rects, (cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), scale_of(&window));
                     edge_of = edge_now.map(|_| label);
+                }
+                // What the poll sees with the pointer over the captions or the card (at most once a second, or when the
+                // edge under it changes): whether the window takes the press there, the edge found and the button.
+                if cfg!(target_os = "macos")
+                    && place::is_free(label)
+                    && let Some(rects) = regions.get(label)
+                    && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)
+                {
+                    let edge = if edge_of == Some(label) { edge_now.map(|g| g.edge) } else { None };
+                    let now = std::time::Instant::now();
+                    if place::traces(traced.get(label).copied(), edge, now) {
+                        let edges = rects.iter().filter(|r| r.edge.is_some()).count();
+                        eprintln!(
+                            "[echoledger] pointer over the {label} window at {:?}: takes the press {}, edge {edge:?}, {} regions ({edges} edges), button {}",
+                            (cursor.x, cursor.y),
+                            !want_ignore,
+                            rects.len(),
+                            pointer::button_held()
+                        );
+                        traced.insert(label, (edge, now));
+                    }
+                } else {
+                    traced.remove(label);
                 }
                 // Esc closes the captions, the Live Assist card or the dictation box while the pointer is over it
                 // (PILL-06), as its × does: the window never takes the keyboard, so the key is read from the system

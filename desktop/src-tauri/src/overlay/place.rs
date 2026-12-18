@@ -130,6 +130,15 @@ pub fn under(label: &str) -> Option<Edge> {
     UNDER.lock().unwrap_or_else(|p| p.into_inner()).filter(|(l, _)| *l == label).map(|(_, edge)| edge)
 }
 
+/// Whether the poll logs the pointer over the captions or the card this round (pure): the first time, when the edge
+/// under it changed (or it left the edge), else at most once a second. `last`: the edge logged last and when.
+pub fn traces(last: Option<(Option<Edge>, std::time::Instant)>, edge: Option<Edge>, now: std::time::Instant) -> bool {
+    match last {
+        None => true,
+        Some((said, at)) => said != edge || now.saturating_duration_since(at) >= Duration::from_secs(1),
+    }
+}
+
 /// What the poll saw at a round (a Mac): whether the button was held, and the edge of which window the pointer was over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
@@ -612,6 +621,22 @@ mod tests {
         let area = WorkArea { x: 0, y: 38, w: 1512, h: 944 };
         let pulled = resized(high, Edge::Ne, (30, -5), MIN, area);
         assert_eq!((pulled.x, pulled.y, pulled.w, pulled.h), (422, 26, 464, 180), "right grows; up stops where it was");
+    }
+
+    #[test]
+    fn the_pointer_over_the_card_or_the_captions_is_logged_at_most_once_a_second_or_when_its_edge_changes() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        assert!(traces(None, Some(Edge::N), t0), "first time over it");
+        let last = Some((Some(Edge::N), t0));
+        assert!(!traces(last, Some(Edge::N), t0 + Duration::from_millis(300)), "the same edge within the second");
+        assert!(traces(last, Some(Edge::N), t0 + Duration::from_millis(1000)), "a second later, again");
+        assert!(traces(last, Some(Edge::Ne), t0 + Duration::from_millis(40)), "onto another edge");
+        assert!(traces(last, None, t0 + Duration::from_millis(40)), "off the edge, still over the window");
+        let code = include_str!("mod.rs");
+        let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("place::traces(") && poll.contains("[echoledger] pointer over the {label} window"), "the poll says what it sees");
     }
 
     #[test]
