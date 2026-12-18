@@ -1132,6 +1132,23 @@ describe("one pill, one recording", () => {
     }
   });
 
+  it("the window makes room for the whole line (three lines in Urdu) and gives it back when it goes", async () => {
+    await renderPill(note);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+    await emitEvent("pill:visibility", false);
+    await emitEvent("pill:nothing", "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.");
+    await flushAsync();
+    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_100);
+    });
+    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: false });
+    vi.useRealTimers();
+  });
+
   it("a next recording takes the pill at once, even while it says nothing was recorded", async () => {
     await renderPill(note);
     await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null }));

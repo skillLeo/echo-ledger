@@ -1104,8 +1104,9 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         // Deleted on purpose: nothing to say about what it held.
         if pill != Some(CallChoice::Delete) {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
-            // hid stays hidden); the main window has the whole of it, as before.
-            if !state.pill_hidden.load(Ordering::SeqCst) {
+            // hid stays hidden; a voice note a call took over is not the pill's any more); the main window has the whole
+            // of it, as before.
+            if interactive && !state.pill_hidden.load(Ordering::SeqCst) {
                 crate::lifecycle::emit(app, crate::overlay::PILL, "pill:nothing", crate::words::tr(crate::overlay::pill_life::nothing_recorded(withheld)));
             }
             crate::refusal::say(app, silent_recording_message(withheld), crate::refusal::Asked::Other);
@@ -3903,7 +3904,8 @@ mod pill_tests {
             .find("crate::lifecycle::emit(app, crate::overlay::PILL, \"pill:nothing\", crate::words::tr(crate::overlay::pill_life::nothing_recorded(withheld)));")
             .expect("{silent}");
         assert!(on_purpose < said, "{silent}");
-        assert!(silent.contains("if !state.pill_hidden.load(Ordering::SeqCst) {"), "a pill the person hid stays hidden");
+        assert!(silent.contains("if interactive && !state.pill_hidden.load(Ordering::SeqCst) {"), "a pill the person hid stays hidden, and a call's pill says nothing of the note it took over");
+        assert!(body(code(), "async fn finish_note_for_call(").contains("note.auto, false, None)"), "the note a call took over is not interactive");
         assert!(silent.contains("crate::refusal::say(app, silent_recording_message(withheld), crate::refusal::Asked::Other);"), "and the main window keeps the whole of it");
     }
 

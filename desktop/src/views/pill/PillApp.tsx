@@ -420,7 +420,9 @@ export default function PillApp() {
   // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
   // open, any warning keeps its row above it, so the window makes room for it too.
   const newLook = !!ui.flags["ui_v2.recording_controls"];
-  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded));
+  // "Nothing was recorded: …" as the pill closes: two lines in English, three in Urdu's Nastaliq, so it gets the warning's
+  // room too, given back when it goes.
+  const warning = (shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded))) || (!shown && nothing !== null);
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */
@@ -631,13 +633,13 @@ export default function PillApp() {
     // Stop on a recording that heard nothing: said where Stop was pressed, whole (it wraps), nothing to click.
     if (nothing !== null && !concealed) {
       return v2 ? (
-        <div className="pill-root el-root el-embedded">
+        <div className={`pill-root el-root el-embedded${placed}`}>
           <div className="el-pill-stack">
             <div className="el-pill el-pill--stopped el-pill--said" data-material role="alert" data-testid="pill-nothing"><span className="el-pill__line" dir="auto">{nothing}</span></div>
           </div>
         </div>
       ) : (
-        <div className="pill-root">
+        <div className={`pill-root${placed}`}>
           <div className="rec-pill stopped said" role="alert" data-testid="pill-nothing"><span className="rec-source rec-notice"><span className="rec-label" dir="auto">{nothing}</span></span></div>
         </div>
       );

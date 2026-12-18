@@ -329,6 +329,91 @@ describe("the buttons never move under the pointer", () => {
     }
   });
 
+  /** The pill closed at `closed`, and where it would be drawn open (centred, before it is held). */
+  const opening = (closed: { left: number; right: number }, open: { left: number; right: number }, face = 100) =>
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const isOpen = !!document.getElementById("el-pill-controls");
+      const { left, right } = this.classList.contains("el-pill") ? (isOpen ? open : closed)
+        : this.classList.contains("el-pill__summary") ? { left: 0, right: face } : { left: 0, right: 352 };
+      return { x: left, y: 0, top: 0, left, bottom: 40, right, width: right - left, height: 40, toJSON: () => ({}) } as DOMRect;
+    });
+
+  it("a click on the closed pill opens it with its face where it was: the controls grow towards its end, never under the pointer", () => {
+    // A click on the middle of the closed pill once opened it outwards and put Pause under the pointer: a second click paused.
+    const rect = opening({ left: 130, right: 222 }, { left: 90, right: 262 });
+    try {
+      inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      open();
+      // Its start stays at 130 (126 into the window's 344): 344 - 126 - 172 from the end.
+      expect(pill().style.marginInlineEnd).toBe("46px");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("near the window's end it grows towards the middle instead, never past the window", () => {
+    const rect = opening({ left: 256, right: 348 }, { left: 176, right: 348 });
+    try {
+      inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      open();
+      expect(pill().style.marginInlineEnd).toBe("0px");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("Retry never comes where the face was: it goes before it, and the face keeps its width while the controls show", () => {
+    // A click on the face after "Couldn't stop" must not stop the recording again.
+    const rect = opening({ left: 90, right: 262 }, { left: 90, right: 262 }, 120);
+    try {
+      const { rerender } = inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      open();
+      const face = screen.getByRole("button", { name: /Hide the controls$|Keep the controls open$/ });
+      expect(face.style.minInlineSize, "the face's width when they opened").toBe("120px");
+      rerender(<div className="pill-root" style={{ padding: "4px" }}><RecordingPill model={{ ...NOTE, problem: { text: "Couldn't stop", retry: true } }} actions={actions()} /></div>);
+      const retry = screen.getByRole("button", { name: /Retry/ });
+      expect(retry.compareDocumentPosition(face) & Node.DOCUMENT_POSITION_FOLLOWING, "Retry ahead of the face").toBeTruthy();
+      expect(face.style.minInlineSize).toBe("120px");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("a Stop that fails leaves the pill where it was: Saving… holds its place, then the controls come back with Retry before the face", () => {
+    const rect = opening({ left: 90, right: 262 }, { left: 90, right: 262 }, 120);
+    try {
+      const { rerender } = inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      open();
+      const held = { end: pill().style.marginInlineEnd, width: pill().style.minInlineSize };
+      expect(held).toEqual({ end: "86px", width: "172px" });
+      rerender(<div className="pill-root" style={{ padding: "4px" }}><RecordingPill model={{ ...NOTE, saving: true }} actions={actions()} /></div>);
+      expect(document.getElementById("el-pill-controls"), "nothing to press while it saves").toBeNull();
+      expect({ end: pill().style.marginInlineEnd, width: pill().style.minInlineSize }, "Saving… in the same place, as wide").toEqual(held);
+      rerender(<div className="pill-root" style={{ padding: "4px" }}><RecordingPill model={{ ...NOTE, problem: { text: "Couldn't stop", retry: true } }} actions={actions()} /></div>);
+      expect(document.getElementById("el-pill-controls"), "the controls are back where they were").not.toBeNull();
+      expect({ end: pill().style.marginInlineEnd, width: pill().style.minInlineSize }).toEqual(held);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("the tooltip says the button's name now: Resume once Pause was pressed under the pointer", () => {
+    const { rerender } = render(<RecordingPill model={NOTE} actions={actions()} />);
+    open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.pointerEnter(screen.getByRole("button", { name: "Pause recording" }));
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Pause recording");
+    rerender(<RecordingPill model={{ ...NOTE, paused: true }} actions={actions()} />);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Resume recording");
+  });
+
   it("right to left, the buttons' end is the pill's left", () => {
     const rect = laidOut({ left: 70, right: 250 });
     const html = document.documentElement;

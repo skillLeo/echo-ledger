@@ -2,7 +2,9 @@
 // recording the other side only." in the name's place, then Paused, then a failed control with Retry, and every button
 // stays where it was (a click meant for More once stopped the recording). A call and a voice note, English and Urdu
 // windows, light and dark, each step's picture (the pill window at its closed 352 x 84) into docs/design/screens/desktop/pill-stable/<name>.png.
-// Then Stop on a voice note that heard nothing: the pill says so in plain words as it closes (nothing-<look>-<lang>-<theme>).
+// Opened by a click on its middle (the face stays under the pointer), and a Stop that fails (Retry comes before the
+// face, never where it was). Then Stop on a voice note that heard nothing: the pill says so in plain words as it closes,
+// both lines, in the window grown for them (nothing-<look>-<lang>[-withheld]-<theme>).
 // The run fails when any button moves by a pixel or more, or the line is missing or cut.
 //   node scripts/pillStable.mjs
 import { createServer } from "vite";
@@ -43,13 +45,22 @@ try {
         await page.evaluate(() => { document.querySelectorAll(".screens-window")[0].style.height = "84px"; });
         await page.evaluate(() => document.fonts.ready);
         const state = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("recording_state"));
-        await page.locator(".el-pill__summary").first().click();
+        const name = `${kind}-${lang}-${theme}`;
+        // Opened by a click on the middle of the closed pill: the face stays under the pointer, no button comes there.
+        const closed = await page.locator(".el-pill__summary").first().boundingBox();
+        const at = { x: closed.x + closed.width / 2, y: closed.y + closed.height / 2 };
+        await page.mouse.click(at.x, at.y);
         await page.waitForSelector("#el-pill-controls");
         await page.waitForTimeout(300);
+        const under = (point) => page.evaluate(({ x, y }) => {
+          const el = document.elementFromPoint(x, y);
+          return el?.closest(".el-pill__summary") ? "face" : el?.closest("button")?.getAttribute("aria-label") ?? el?.closest("button")?.textContent ?? "none";
+        }, point);
+        if ((await under(at)) !== "face") problems.push(`${name} open by click: ${await under(at)} under the pointer`);
         const before = await rects(page);
-        const window = page.locator(".screens-window").first();
-        const name = `${kind}-${lang}-${theme}`;
-        await window.screenshot({ path: join(out, `${name}-open.png`) });
+        const face = await page.locator(".el-pill__summary").first().boundingBox();
+        const frame = page.locator(".screens-window").first();
+        await frame.screenshot({ path: join(out, `${name}-open.png`) });
         for (const [step, change] of STEPS) {
           await page.evaluate((s) => window.fixtureEmit("recording:state", s), change(state));
           await page.waitForTimeout(300);
@@ -58,25 +69,46 @@ try {
             const now = after.find((a) => a.name === b.name || (b.name?.includes("recording") && a.name?.includes("recording")));
             if (!now || Math.abs(now.x - b.x) >= 1 || Math.abs(now.y - b.y) >= 1) problems.push(`${name} ${step}: ${b.name} moved from ${b.x},${b.y} to ${now?.x},${now?.y}`);
           }
-          await window.screenshot({ path: join(out, `${name}-${step}.png`) });
+          await frame.screenshot({ path: join(out, `${name}-${step}.png`) });
         }
+        // Stop fails: "Couldn't stop" with Retry, which never comes where the face was nor under the pointer on Stop.
+        await page.evaluate((s) => window.fixtureEmit("recording:state", s), state);
+        await page.evaluate(() => {
+          const real = window.__TAURI_INTERNALS__.invoke;
+          window.__TAURI_INTERNALS__.invoke = (cmd, ...rest) => (cmd === "stop_recording" ? Promise.reject("no") : real(cmd, ...rest));
+        });
+        await page.waitForTimeout(200);
+        const stopBox = await page.getByRole("button", { name: "Stop and save" }).boundingBox();
+        const stopAt = { x: stopBox.x + stopBox.width / 2, y: stopBox.y + stopBox.height / 2 };
+        await page.mouse.click(stopAt.x, stopAt.y);
+        const retry = page.locator(".el-pill__retry").first();
+        await retry.waitFor();
+        await page.waitForTimeout(300);
+        const retryBox = await retry.boundingBox();
+        if (retryBox.x < face.x + face.width && retryBox.x + retryBox.width > face.x) problems.push(`${name} retry: Retry where the face was`);
+        if ((await under(stopAt)).includes("Retry")) problems.push(`${name} retry: Retry under the pointer on Stop`);
+        await frame.screenshot({ path: join(out, `${name}-retry.png`) });
         console.log(`${name}: ${before.map((b) => `${b.name}@${Math.round(b.x)}`).join(" ")}`);
         await page.close();
       }
     }
   }
   // Stop on a voice note that heard nothing: the core's line in the window's language, whole, in both looks.
+  // No sound came in, or (withheld) the computer gave only silence, the longer: in the window the core grows for it
+  // (overlay::PILL_WARNING_SIZE, 352 x 132).
   const NOTHING = {
     en: "Nothing was recorded: no sound came in. Check the microphone.",
     ur: "کچھ ریکارڈ نہیں ہوا: کوئی آواز نہیں آئی۔ مائیکروفون چیک کریں۔",
+    "en-withheld": "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.",
+    "ur-withheld": "کچھ ریکارڈ نہیں ہوا: آپ کے کمپیوٹر نے صرف خاموشی دی۔ System Settings میں EchoLedger کو اجازت دیں۔",
   };
   for (const look of ["classic", "v2"]) {
-    for (const lang of ["en", "ur"]) {
+    for (const lang of ["en", "ur", "en-withheld", "ur-withheld"]) {
       for (const theme of ["light", "dark"]) {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS}` : ""}${lang === "ur" ? "&lang=ur" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS}` : ""}${lang.startsWith("ur") ? "&lang=ur" : ""}`);
         await page.locator(look === "v2" ? "[data-testid=recording-pill-v2]" : "[data-testid=recording-pill]").first().waitFor({ timeout: 60_000 });
-        await page.evaluate(() => { document.querySelectorAll(".screens-window")[0].style.height = "84px"; });
+        await page.evaluate(() => { document.querySelectorAll(".screens-window")[0].style.height = "132px"; });
         // After the page's own "pill:visibility" (300 ms in), so the stop comes last.
         await page.waitForTimeout(1000);
         const state = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("recording_state"));
