@@ -119,6 +119,19 @@ their name and the Terms (no password needed; they can set one later with **Forg
 - **Allowed email domains:** empty for any address, or only these domains. Throwaway addresses (the list in
   `web/resources/data/disposable-email-domains.txt`, one domain a line) are always refused.
 - **New accounts a day from one network:** default 5.
+- **Free Pro trial for 7 days** (since 2.2): on by default. Every new account's own workspace gets Pro for 7 days
+  at sign-up, with no payment details. Once per person: an email address (its `+` part and a Gmail address's dots
+  don't count) or Google account that had a trial gets none again, even after deleting the account (only a keyed
+  hash of the address and the Google id is kept, keyed with `ECHOLEDGER_HASH_KEY` in `.env`: set it once and keep it,
+  as changing it forgets who had a trial; unset, the app key is used). While it runs the workspace keeps recordings
+  as Pro does. The workspace stays on the plan above; when the trial ends it is on that plan again on the minute,
+  nothing is deleted then (the plan's own keeping applies, with its warning 3 days before), and the hourly run (`echoledger:end-trials`) tells the
+  person in the bell and by email. A plan bought during the trial wins over it. Switching it off here stops new
+  trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
+- **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
+  academic zones (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` and about 40 more, `site.student_offer.academic_suffixes` in
+  `config/echoledger.php`). Add a university whose addresses end otherwise (for example `university.example`); its
+  subdomains count too.
 - **Anti-bot check (Cloudflare Turnstile)**, Cloudflare's free check against robots, protects the web sign-up once its
   site key and secret are saved in **Admin panel → API Credentials → Turnstile** (dash.cloudflare.com → Turnstile → Add
   widget for the console's domain). Without them it is skipped and its switch on the Sign-up page is greyed out and
@@ -162,8 +175,11 @@ bar with help and the avatar menu (**Back to the app**, **Account**, the theme, 
 
 **Admin panel → Customers** lists every account: name and email, the plan badge, status (Active, Suspended, Not
 confirmed, Being deleted), devices signed in, minutes and US dollars this month (per provider under the total), how
-much of the plan's minutes is used, storage, last active and the sign-up date. Search by name or email, filter by plan
-or status, and select rows to **Change plan** (until a date or not), **Suspend**, **Restore** or **Download CSV**.
+much of the plan's minutes is used, storage, last active and the sign-up date. Since 2.2 the **Trial** column says
+"Trial, 5 days left" or "Trial ended Dec 24", with "Student price" under it while the student offer applies (or in
+its place for someone who never had a trial). Search by name or
+email, filter by plan, status, **Trial** (on a free trial, trial ended) or **Student offer** (student price, a link sent in
+the last 24 hours and not confirmed), and select rows to **Change plan** (until a date or not), **Suspend**, **Restore** or **Download CSV**.
 A click on a row opens a quick look on the right (this month's numbers, the plan, the latest devices; **Esc** closes
 it); **Open** there, or the row's **Open**, shows the full page.
 
@@ -216,10 +232,20 @@ reports.
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
 - **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart. An empty box is the server's default for that plan. The plans have: Free, one
-  short live session a month in Fast (15 minutes, $0.25) and Practice (30 minutes, $1); Pro, 5 hours and $3 of live
-  Live Assist and $1 for Practice; Ultra, 10 hours and $60. A change applies at once, to this month's allowance too,
-  and goes in the activity log.
+  minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
+  change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
+  **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's.
+- **Launch values** (set on 16 Dec 2026):
+
+  | Plan | Price | Minutes a month | People | Live Assist live | Practice |
+  |---|---|---|---|---|---|
+  | Free | free | 120 | 1 | 15 minutes in Fast, $0.25 | 30 minutes, $1 |
+  | Pro | Rs 2,999 / US$ 12 a month; Rs 29,990 / US$ 108 a year | 600 | 1 | 5 hours, $3 | $1 |
+  | Business | Rs 12,499 a month per team ("Contact us" outside Pakistan) | 3,000, shared by the team | up to 5 | 3 hours per person, $3 | $1 |
+
+  Live Assist's minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the
+  costs need to go back, the earlier values were: Free 0 minutes (own Groq key or on the computer) and no live minutes;
+  Pro 300 minutes, $15 live and $5 Practice; Business 10 people, 900 minutes, 600 live minutes and $60, $10 Practice.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
@@ -231,22 +257,55 @@ and the offers are in the server's `config/echoledger.php` under `site` (the pla
 plan with no dollar price shows **Contact us** to visitors outside Pakistan (Business today). Visitors in Pakistan see
 rupees, others US dollars, and either can switch.
 
-`/refund`, `/contact` and `/about` give the refund policy and the company's details, and every site page's footer
-links them. Server settings (`.env`):
+`/refund`, `/contact`, `/about` and `/security` give the refund policy, the company's details and how recordings are
+protected, and every site page's footer links them. `/support` and `/help` lead to Contact. Home, Downloads and these
+pages read in English or Urdu (the visitor's browser, or the English · اردو switch in the footer); the Terms and the
+Privacy Policy stay in English.
+
+For search engines and shared links: `/sitemap.xml` lists the public pages, `/robots.txt` points to it (the app writes
+it; delete an old `public/robots.txt` left on the server, or it wins), `/.well-known/security.txt` names the support
+address for security reports, and every public page has a canonical address and a preview picture
+(`public/og-image.png`). On shared hosting `/.well-known/` needs the rewrite line in `web/DEPLOY.md` ("Android App
+Links"); check with `curl -s https://<server>/.well-known/security.txt` (text starting `Contact: mailto:`). The pages
+ask search engines to stay away until `ECHOLEDGER_SITE_INDEXABLE=true`; invitation, invite link and account pages
+never get indexed or previewed (their address can hold a secret token).
+
+Server settings (`.env`):
 - `ECHOLEDGER_SUPPORT_EMAIL`: the support address on Contact, Refund, Pricing, the Terms and the Privacy Policy
   (default contact@skillleo.com; set support@echoledger.app once that mailbox works).
 - `ECHOLEDGER_SITE_PRICING=false` hides `/pricing` again.
 - `ECHOLEDGER_CARD_PAYMENTS=true` once card payments in US dollars work: until then a paid plan in dollars leads to
   Contact, with "Card payments coming soon".
-- `ECHOLEDGER_STUDENT_OFFER_LIVE=true` and `ECHOLEDGER_TRIAL_LIVE=true` take "Coming soon" off the student offer and
-  the 7-day trial once they work.
+- The student offer and the 7-day trial are on (since 2.2). `ECHOLEDGER_STUDENT_OFFER_LIVE=false` or
+  `ECHOLEDGER_TRIAL_LIVE=false` turns one off: Pricing then marks it "Coming soon" (the trial's switch on **Sign-up**
+  wins over its setting). While on, Pro's card shows the student price under each price and "Try it free for 7 days",
+  and the questions explain both.
+- `/interview-coach` (since 2.2) presents Live Assist, the interview and meeting coach: prepare, practise, get help
+  live, the note that some interviews don't allow AI help, and what each plan gives, read from **Plans**. The home
+  page has a section on it, and every site page links it in its header and footer.
+
+### Student offer (since 2.2)
+A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
+hours; at most 3 an hour per person and 3 a day per address, whoever asks). The email names the account that asked
+(masked) and says to ignore it if that wasn't them. The link works only signed in to that account: signed out it
+asks to sign in first, and another account is refused. Opening it shows a page whose button confirms the address. From then on, for 12 months,
+every Pro price they see is 30% less (Rs 2,099 instead of Rs 2,999 a month), and a request for Pro is priced so: it
+reaches **Upgrade requests** with **Student** in the Code column and the amount after the discount. A promo code, when
+they type one, is used instead. Addresses are kept lower case and without their `+` part, and one university address counts for one account at a
+time: only opening the link claims it, so whoever opens theirs first gets it, and a later account is told it is in
+use. Asking for a link holds nothing. The percent, the plan and
+the months are `site.student_offer` in `config/echoledger.php`.
+
+**Card payments (Paddle), when they come:** `App\Services\Entitlements\StudentOffer::checkout($user, $plan)` gives
+the percent and the Paddle discount id (`PADDLE_STUDENT_DISCOUNT_ID` in `.env`; make a 30% discount in Paddle for it).
+Pass that discount to Paddle's checkout, and check `percentFor()` again when Paddle's webhook arrives.
 
 ### Promo codes (since v1.6.2)
 **Admin panel → Promo codes** (staff who can see plans; making and changing them needs the Plans permission). Customers
 never see this page or the list of codes.
 
 1. **New promo code:** type the code (for example `SAVE50`; 6–24 letters, digits or `-`, case does not matter), choose
-   the **one plan** it is for (Pro or Ultra), the **discount** (1–100 %), and optionally an **end date**, a **maximum
+   the **one plan** it is for (Pro or Business), the **discount** (1–100 %), and optionally an **end date**, a **maximum
    number of uses**, **once per person** (on by default) and **how many months** the plan lasts once it is switched on.
 2. Give the code to whoever should have it. In the upgrade sheet they press **Have a promo code?**, type it and press
    **Apply**: the price becomes, for example, "Rs 2,999 → Rs 1,500 / month with SAVE50". A code for another plan says
@@ -296,9 +355,15 @@ pack's prices are at least 1.
 **Admin panel → Upgrade requests** lists the waiting requests first: who asked, the plan they are **On now**, the plan
 they ask for and their message (the badge counts the waiting ones; the bell tells you too; **Status** shows the
 approved and declined ones). **Customer** opens their page. Once the payment is confirmed press **Approve**: choose the
-plan (archived plans are not offered), if you like until when (then it goes back to the default plan), and an optional
-word to them. **Decline** needs a reply. Either way the person gets an email and a notification in the apps, with your
-words. One request waits at a time per person.
+plan (archived plans are not offered), until when (then it goes back to the default plan), and an optional word to
+them. **Decline** needs a reply. Either way the person gets an email and a notification in the apps, with your words.
+One request waits at a time per person.
+
+**The end date.** A plan with a price always gets one: **Until** is filled in at one month from when the plan starts
+(or the promo code's months) and cannot be left empty. Change it if they paid for longer. Only staff who may change
+customers' plans (the Admin role and the super admin) see **No end date**, for a plan you give on purpose; the plan
+then stays on until someone changes it, and the activity log records who chose it ("Paid plan given with no end
+date"). A free plan needs no end date.
 
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
@@ -448,6 +513,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 
 - `php artisan echoledger:erase-accounts` hourly: erases accounts whose 7 days are over.
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
+- `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
+  90 days after they arrived (see "Reported answers").
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
 - `php artisan recordings:retention` daily at 03:00 Pakistan time: recordings past their **Keep recordings for** go to
@@ -470,6 +537,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   line, and super admins get an email at most once an hour until it is fixed. Only super admins see the banner. Uploads
   that fail meanwhile keep their parts and finish by themselves once PHP is fixed, for up to 48 hours (then the device
   is asked to send the file again). Without `--report` it only prints the result; `php artisan about` shows it too.
+- `php artisan echoledger:backup` daily at 02:00 Pakistan time: the database, and to an off-site target
+  the recordings too (see "Backups" below).
+- `php artisan echoledger:heartbeat` every minute: marks the scheduler alive for `/healthz` and pings
+  `HEALTHCHECK_PING_URL` when it is set (see "Uptime and error alerts" below).
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -511,6 +582,114 @@ then `php artisan config:cache`.
 4. If it says some recordings read a file that is no longer stored, their audio is already lost. Run
    `php artisan recordings:unshare --forget-missing` to mark them as having no audio, then roll back.
 
+## 7c. Backups
+
+`php artisan echoledger:backup` runs every night at 02:00 Pakistan time:
+
+- **The database** is dumped (`mysqldump --single-transaction`, so nothing is locked), gzipped and, with
+  `BACKUP_ENCRYPTION_KEY` set, encrypted. The newest 7 stay on the server in `storage/app/backups/db/`
+  (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
+- **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
+  the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files and
+  payment receipts, which are encrypted already with the recordings key. Only those encrypted files go: upload parts
+  still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
+  what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
+  erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50
+  files): if it would, it leaves them, fails, and says to run `php artisan echoledger:backup --allow-removals` once if
+  they were really erased.
+- A run that fails exits with an error, writes one critical line in the log and sends an error alert (section 7d).
+  `/healthz` shows `"backup": "fail"` when the last finished run is more than 36 hours old.
+
+By hand: `php artisan echoledger:backup` (everything), `--database-only`, and `--check` (writes, reads and removes one
+small file on the off-site target).
+
+### Owner steps: an off-site target (Cloudflare R2, free up to 10 GB)
+
+Any S3-compatible storage works (Backblaze B2, Wasabi, Amazon S3 too). Use a different company from the hosting.
+
+1. Sign in at dash.cloudflare.com → **R2 Object Storage** → **Create bucket**. Name it `echoledger-backups`, location
+   **Automatic**. Do not make it public.
+2. **R2** → **Manage R2 API Tokens** → **Create API token**: permission **Object Read & Write**, only the
+   `echoledger-backups` bucket, no expiry. Copy the **Access Key ID**, the **Secret Access Key** and the
+   **S3 endpoint** (`https://<account id>.r2.cloudflarestorage.com`). They are shown once.
+3. Make the backup key on your Mac: `openssl rand -base64 32`. Save it in your password manager **first**, with
+   `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` from the server's `.env`. Without these three, a backup cannot be opened.
+4. On the server, add to `web/.env`:
+
+   ```
+   BACKUP_ENCRYPTION_KEY=base64:<the key from step 3>
+   BACKUP_S3_BUCKET=echoledger-backups
+   BACKUP_S3_KEY=<Access Key ID>
+   BACKUP_S3_SECRET=<Secret Access Key>
+   BACKUP_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+   BACKUP_S3_REGION=auto
+   ```
+
+   Then `php artisan config:cache` (the deploy does it too).
+5. `php artisan echoledger:backup --check` must say **The off-site target works.** Then run
+   `php artisan echoledger:backup` once by hand (the first run copies every recording, so it takes a while) and check
+   the bucket has `db/` and `recordings/`.
+
+`BACKUP_PREFIX=<folder>` puts everything in a folder of the bucket. `BACKUP_DISK=<name>` uses a disk of
+`config/filesystems.php` instead of the `BACKUP_S3_*` settings (for example SFTP, once its Flysystem adapter is
+installed).
+
+### Restore (do it once now, then every few months)
+
+1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`).
+2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`:
+   `php artisan echoledger:backup-decrypt db-<date>.sql.gz.enc` writes `db-<date>.sql.gz`.
+3. Into a scratch database, never the live one: `gunzip < db-<date>.sql.gz | mysql -u <user> -p <scratch database>`.
+4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy. With the same
+   `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays, the backup
+   works. Write down the date and how long it took.
+
+## 7d. Uptime and error alerts
+
+Every alert the server sends itself stops when the server stops. These three reach you from outside.
+
+### /healthz for an outside monitor
+
+`https://<your domain>/healthz` answers `200 {"status":"ok"}` when everything works and `503 {"status":"fail"}` when
+not, with one word per check: `database`, `cache`, `storage` (can write a file), `scheduler` (the cron ran in the last
+10 minutes), `queue` (no job waiting more than 15 minutes) and `backup` (`ok`, `waiting` before the first run, `off`,
+or `fail`). It starts no session and shows no error text.
+
+Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
+
+1. Sign up at uptimerobot.com and install the **UptimeRobot** app on your phone; sign in there and allow notifications.
+2. **+ New monitor** → **HTTP(s)** → URL `https://<your domain>/healthz` → interval **5 minutes** → under **How will
+   we notify you?** tick your email and the phone app → **Create monitor**.
+3. A second one the same way for the relay: `https://<relay host>/healthz`.
+4. Test it: on the server, `php artisan down` for a minute shows the monitor going red and the push arriving, then
+   `php artisan up`.
+
+### A dead cron (healthchecks.io, free: 20 checks)
+
+1. Sign up at healthchecks.io → **Add Check** → name `EchoLedger scheduler`, **Period 5 minutes**, **Grace 10 minutes**.
+2. **Integrations**: add your email, and the phone through the free **ntfy** or **Pushover** integration (or Telegram).
+3. Copy the check's ping URL (`https://hc-ping.com/<uuid>`) into `web/.env` as `HEALTHCHECK_PING_URL=…`, then
+   `php artisan config:cache`. The scheduler's `echoledger:heartbeat` (every minute) pings it at most every 4 minutes;
+   when the pings stop, healthchecks.io alerts you.
+
+### Error alerts
+
+An error the app reports (a 500), a queued job that failed for good, and a backup that did not finish go to:
+
+- `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
+  topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
+  `ERROR_ALERT_WEBHOOK_URL=https://ntfy.sh/<that topic>`. A Discord or Slack channel's incoming webhook works too; any
+  other address gets JSON (`title`, `text`, `lines`).
+- `ERROR_ALERT_EMAIL`: an email address (sent through the server's own mail settings, so it is the second choice).
+
+Neither set: nothing is sent. The same error goes once an hour (`ERROR_ALERT_REPEAT_MINUTES`, 60) and at most 10
+alerts go in an hour (`ERROR_ALERT_PER_HOUR`); the next one says how many were held back. An alert names the kind of
+error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
+what anyone typed or uploaded. The log has the rest.
+
+Also in `web/.env`: `LOG_STACK=daily` and `LOG_DAILY_DAYS=14`, so the log is a file a day kept two weeks instead of one
+file that grows forever.
+
 ## 8. Claude and ChatGPT
 
 People can connect Claude or ChatGPT to their own recordings; the steps are in [CONNECTOR.md](CONNECTOR.md). It only
@@ -520,6 +699,8 @@ reads, and sees only what that person can open in the apps.
 - **Once on the server:** `php artisan passport:keys`, then `chmod 600 storage/oauth-private.key storage/oauth-public.key`,
   run as the user PHP runs as. Until then `/mcp` and its sign-in page answer with a server error. [DEPLOY.md](../web/DEPLOY.md)
   has checks you can run with curl.
+- **Connecting:** the person confirms it is them (password, two-step code or a code by email) before **Allow**, and is
+  emailed when an app connects.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the
@@ -596,6 +777,42 @@ and the app shows them the fix.
   permission back on, start the capture helper again). One reason growing on many devices after an app update usually
   means a fault in that version: give the developers the system and the app version.
 
+## 9c2. Reported answers
+
+**Admin panel → Diagnostics → Reported answers** (staff with the device-reports permission) lists the AI answers people
+reported with **Report this answer** in Ask, Live Assist or a practice interview, on the phone, the computer or the web
+console. Google Play requires apps that make AI content to offer this.
+
+- **Each row:** when it was reported, the person, where (Ask, Live Assist or Practice, and which app), the reason
+  (*Wrong*, *Harmful*, *Offensive* or *Other*), the start of the answer they sent with their note under it, and whether
+  it was reviewed and by whom. Newest first. The menu badge counts the reports not reviewed yet.
+- **Read** opens one report in full. **Mark reviewed** records you as the reviewer (**Not reviewed** undoes it).
+- **Filters:** the reason, and Not reviewed or Reviewed.
+- The heading counts the thumbs up and down of the last 30 days. A thumbs up or down alone is not listed.
+- **What it never shows:** the recording or the conversation around the answer, only what the person chose to send.
+- **How long it is kept:** each report and rating is deleted 90 days after it arrived (`model:prune` for this model, daily
+  at 04:15), and at once with its person. People find them in **Export my data** (`answer-feedback.json`).
+- **What to do with it:** a *Harmful* or *Offensive* report first. Read the answer, and if a prompt or a setting caused
+  it, tell the developers with the date and where it was; nothing here is used to train a model.
+
+## 9c3. Feedback
+
+**Admin panel → Diagnostics → Feedback** (staff with the device-reports permission) lists what people wrote with
+**Send feedback** in the phone and computer apps and in the web console's account menu.
+
+- **Each row:** when it was sent, the person, where it came from (Android, Windows, Mac or Web) with the app version, the
+  kind they picked (*Idea*, *Problem* or *Other*) and their words. Newest first. Unread rows are in bold, and the menu
+  badge counts them.
+- **Mark read** records that someone read it (**Mark unread** undoes it). **Delete** removes it for good; the person is
+  not told.
+- **Filters:** the kind, and Unread or Read.
+- **Limits:** one person can send 10 an hour, the apps and the console together. The audit log keeps only that feedback
+  was sent (`feedback_sent`), never the words.
+- **How long it is kept:** until you delete it, and at once with its person. People find theirs in **Export my data**
+  (`feedback.json`).
+- **WhatsApp support:** the number behind **WhatsApp support** in the apps and the console's account menu is the server
+  setting `SUPPORT_WHATSAPP` (default `+92 310 1111571`); leave it empty to hide the item everywhere.
+
 ## 9d. Why a transcript failed (since v1.8.1)
 
 People read why a transcript failed in plain words chosen by its error code: on the recording page, in Activity and
@@ -615,7 +832,12 @@ plain words, so running it again is safe (`--dry-run` only counts them).
   page as in the apps); two-step codes and recovery codes are under Account → Password & sign-in methods.
 - The server answers only the address in `APP_URL` and builds every link from it: a wrong `APP_URL` makes every request
   fail with 400 (see `web/DEPLOY.md`).
-- **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. Changing the password
+- **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. It also
+  removes every passkey of the account and unlinks Google (staff too), and emails the account holder, naming them.
+- Adding a passkey, linking Google or unlinking it, turning on two-step sign-in and choosing a first password in the
+  console ask for the password first (a two-step code when two-step is
+  on; a code by email for an account with neither), as the apps do. A confirmation counts 10 minutes, in that browser
+  and for that account only, and the account holder gets an email about each passkey or Google change. Changing the password
   on the profile ends other browsers and leaves devices signed in. A new email address counts once the link sent to it is
   opened; a Google account links only to a confirmed address.
 - An account in its 7-day deletion grace serves no share or request link until it cancels.

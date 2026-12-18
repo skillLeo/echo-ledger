@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The profile card's meter: the month's minutes left, Live Assist's, and when they start again. -->
+    <string name="v2_meter_free_left">%1$s of %2$s free minutes left this month</string>
+    <string name="v2_meter_left">%1$s of %2$s minutes left this month</string>
+    <string name="v2_meter_unlimited">Unlimited minutes · %1$s used this month</string>
+    <string name="v2_meter_assist">Live Assist: %1$s of %2$s minutes left</string>
+
+    <!-- Help › Contact support: Send feedback and WhatsApp support. -->
+    <string name="v2_appfb_row">Send feedback</string>
+    <string name="v2_appfb_row_sub">An idea, or something that isn\'t working</string>
+    <string name="v2_appfb_title">Send feedback</string>
+    <string name="v2_appfb_kind_label">What is it about?</string>
+    <string name="v2_appfb_kind_idea">Idea</string>
+    <string name="v2_appfb_kind_problem">Problem</string>
+    <string name="v2_appfb_kind_other">Other</string>
+    <string name="v2_appfb_message">Your feedback</string>
+    <string name="v2_appfb_note">Your words go with your account, this phone and the app\'s version.</string>
+    <string name="v2_appfb_send">Send</string>
+    <string name="v2_appfb_sending">Sending…</string>
+    <string name="v2_appfb_sent_title">Thank you</string>
+    <string name="v2_appfb_sent_body">Your feedback reached the EchoLedger team.</string>
+    <string name="v2_appfb_done">Done</string>
+    <string name="v2_appfb_too_many">You\'ve sent a lot of feedback in a short time. Try again later.</string>
+    <string name="v2_appfb_failed">Your feedback didn\'t send. Try again.</string>
+    <string name="v2_wa_row">WhatsApp support</string>
+    <string name="v2_wa_row_sub">Chat with us on WhatsApp</string>
+    <string name="v2_help_write_us">Or write to us</string>
+</resources>

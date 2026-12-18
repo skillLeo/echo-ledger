@@ -41,7 +41,9 @@ it('seeds a library that mixes phone, desktop and web sessions', function () {
 it('shows every demo session in the list with its source and app label', function () {
     $list = $this->panelComponent(ListCaptureSessions::class)
         ->assertCountTableRecords(5)
-        ->assertSee(['Retainer check-in', 'Telehealth rollout', 'Weekly sync', 'Voice note from Ali', 'Phone', 'Desktop', 'Web', 'WhatsApp', 'WhatsApp Business', 'Zoom', 'Google Meet', 'Voice note']);
+        ->assertSee(['Retainer check-in', 'Telehealth rollout', 'Weekly sync', 'Voice note from Ali', 'Web', 'WhatsApp', 'WhatsApp Business', 'Zoom', 'Google Meet', 'Voice note']);
+    // The Source device filter offers each source (since Filament 5.12 a multiple select loads its options when opened).
+    expect($list->instance()->getTable()->getFilter('source_device')->getOptions())->toMatchArray(['phone' => 'Phone', 'desktop' => 'Desktop', 'web' => 'Web']);
 
     // The WhatsApp Business session has no title, so it is shown by its app.
     $list->assertSee('WhatsApp Business call');

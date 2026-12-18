@@ -172,7 +172,7 @@ internal fun hideLiveWordsHelp(): Int =
     if (com.echoledger.mobile.core.ShareGuard.detectsShares()) R.string.cc_hide_live_words_help else R.string.cc_hide_live_words_help_old
 
 /**
- * Privacy & data: recording consent (I understand), Block screenshots of EchoLedger (off by default: the app's own
+ * Privacy & data: recording consent (I understand, and the Recording notice as calls are recorded), Block screenshots of EchoLedger (off by default: the app's own
  * screens), Hide EchoLedger's live words in screen shares (captions, Live Assist and Live Translate; on by default from
  * Android 15, off before; the pill and the after-call card always show), and Export or delete my data (on Sign-in & security,
  * [onOpenPage]).
@@ -197,6 +197,14 @@ fun PrivacyPage(
                     checked = settings.consentAcknowledged,
                     onCheckedChange = { v -> update { it.copy(consentAcknowledged = v) } },
                     label = stringResource(R.string.v2_priv_consent_ok)
+                )
+                // "Tell them you're recording" as each call recording starts (on by default).
+                EchoSwitch(
+                    checked = com.echoledger.mobile.core.RecordingNotice.reminds(settings),
+                    onCheckedChange = { v -> update { com.echoledger.mobile.core.RecordingNotice.answer(it, remind = v) } },
+                    label = stringResource(R.string.v2_rn_setting),
+                    supporting = stringResource(R.string.v2_rn_setting_help),
+                    modifier = Modifier.highlightedIf(highlight == "privacy.notice")
                 )
             }
         }

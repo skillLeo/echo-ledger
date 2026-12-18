@@ -257,7 +257,7 @@ export type LibraryV2Props = {
   /** The filters were cleared: the folder asked for is done with. */
   onFolder?: (folder: SmartFolder | null) => void;
   /** Library as the start screen (plan 2): the get-started card on top. */
-  top?: Omit<LibraryTopProps, "items"> & { onActivity: () => void };
+  top?: Omit<LibraryTopProps, "items" | "synced"> & { onActivity: () => void };
   /** Opens a project (the recording page's project name). */
   onOpenProject?: (id: string) => void;
   /** The recording that was open when the main window was last closed: opened again once it is known. */
@@ -510,12 +510,15 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
 
   // The rows' "Converting to Roman Urdu… 60%" (U19): asked about while written; once one is ready or failed the
   // Library syncs, for the title the server may have written in Roman Urdu meanwhile.
+  // The server's list has come at least once (the local list is empty on a new computer until then): the first day
+  // (PR-H06) is decided only after it.
+  const [synced, setSynced] = useState(false);
   const quietSync = useCallback(() => {
-    syncLibrary().then(setItems).catch(() => undefined);
+    syncLibrary().then((list) => { setItems(list); setSynced(true); }).catch(() => undefined);
   }, []);
   const rowViews = useRowViews(items, quietSync);
   useEffect(() => {
-    void load().then(() => syncLibrary().then((list) => { setItems(list); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e))));
+    void load().then(() => syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e))));
     loadImported();
     const un = listen("library:updated", () => {
       void load();
@@ -539,7 +542,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     let timer = 0;
     const next = () => {
       timer = window.setTimeout(() => {
-        syncLibrary().then((list) => { setItems(list); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e)));
+        syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e)));
         next();
       }, Date.now() - started < RESYNC_FAST_FOR_MS ? RESYNC_MS : RESYNC_SLOW_MS);
     };
@@ -563,6 +566,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     try {
       // The banner's Retry is a Sync now the person asked for (the panel's status line says it too).
       setItems(await syncLibrary({ asked: true }));
+      setSynced(true);
       setError(null);
       setSyncError(null);
     } catch (e) {
@@ -2112,7 +2116,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                 void viewsStore.update(savedView.id, viewSpec()).then(() => say(t("Saved :name", { name: savedView.name }))).catch((e) => sayProblem(say, errorMessage(e)));
               } : undefined} />
           )}
-          {top && scope.kind === "view" && scope.view === "all" && !filtersOn && !query && !choosing && <LibraryTop {...top} items={items} />}
+          {top && scope.kind === "view" && scope.view === "all" && !filtersOn && !query && !choosing && <LibraryTop {...top} items={items} synced={synced} />}
           {!trash && syncError && items && (
             <Banner tone="danger" icon={Icons.ErrorIcon} testId="library-sync"
               action={<Button size="sm" loading={syncing} loadingLabel={t("Syncing…")} onClick={() => void sync()}>{t("Retry")}</Button>}>

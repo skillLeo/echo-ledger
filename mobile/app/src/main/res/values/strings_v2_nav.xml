@@ -36,7 +36,7 @@
     <string name="v2_rs_calls_setup">Calls: set up first</string>
     <string name="v2_rs_calls_voice">Calls: your voice only</string>
     <string name="v2_rs_calls_android">Calls: needs Android 12</string>
-    <string name="v2_rs_calls_web">Calls: website version only</string>
+    <string name="v2_rs_calls_web">Calls: not in this version</string>
     <string name="v2_rs_assist">Live Assist</string>
     <string name="v2_rs_assist_help">Help during a call</string>
     <string name="v2_rs_dictation">Dictation</string>

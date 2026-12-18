@@ -985,6 +985,7 @@ pub struct SettingsPatch {
     captions_on_record: Option<bool>,
     auto_mode: Option<bool>,
     assist_every_call: Option<bool>,
+    recording_reminder: Option<bool>,
     /// Switches to merge: app wire value → on/off; unknown apps are refused.
     auto_record_apps: Option<HashMap<String, bool>>,
     /// "Hide EchoLedger from screen sharing": `all` | `floating` | `off`.
@@ -1064,6 +1065,7 @@ impl SettingsPatch {
         if let Some(v) = self.captions_on_record { s.captions_on_record = v; }
         if let Some(v) = self.auto_mode { s.auto_mode = v; }
         if let Some(v) = self.assist_every_call { s.assist_every_call = v; }
+        if let Some(v) = self.recording_reminder { s.recording_reminder = v; }
         if let Some(v) = &self.auto_record_apps { s.auto_record_apps.extend(v.iter().map(|(k, on)| (k.clone(), *on))); }
         if let Some(v) = self.hide_from_sharing { s.hide_from_sharing = v; }
         if let Some(v) = self.old_windows_sharing { s.old_windows_sharing = v; }
@@ -1634,6 +1636,9 @@ pub struct RecordingState {
     pub call_choice: Option<crate::after_call::CallChoice>,
     /// "Recording this call · Don't record" shows beside the pill (its first 5 s, "At the start of the call").
     pub start_banner: bool,
+    /// "Let them know you're recording" (PR-H07): a call records and the person's Recording reminder is on; the pill
+    /// says it once, for a few seconds, after the start banner.
+    pub consent_reminder: bool,
     /// What happens when it ends if nothing is chosen on the pill (its menu marks it): "After a call", or transcribed
     /// for a voice note; none when it is not kept.
     pub default_choice: Option<crate::after_call::CallChoice>,
@@ -1667,6 +1672,12 @@ pub struct NavigatePayload {
     pub section: Option<String>,
 }
 
+/// Whether the pill reminds the person to tell the others they record (pure): a call (or meeting) only, while the
+/// Recording reminder is on.
+pub fn consent_reminder(mode: Option<crate::audio::RecordingMode>, on: bool) -> bool {
+    on && mode == Some(crate::audio::RecordingMode::Call)
+}
+
 pub fn recording_state_now(app: &AppHandle) -> RecordingState {
     let state = app.state::<AppState>();
     let info = state.capture.info();
@@ -1690,6 +1701,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
+        consent_reminder: consent_reminder(info.as_ref().map(|i| i.mode), state.settings().recording_reminder),
         default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
         assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
@@ -3559,6 +3571,47 @@ pub async fn client_ask(state: State<'_, AppState>, id: String, question: String
     state.api()?.ask_client(&id, &question, language).await
 }
 
+/// Thumbs up or down, or "Report this answer", on an AI answer (Ask, the Live Assist card, practice): checked here, sent
+/// as `POST /api/v1/ai-feedback`; the server's `{"id": …}` back.
+#[tauri::command]
+pub async fn ai_feedback(
+    state: State<'_, AppState>,
+    surface: String,
+    rating: Option<String>,
+    reason: Option<String>,
+    note: Option<String>,
+    answer_excerpt: Option<String>,
+) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let report = crate::ai_feedback::report(&surface, rating.as_deref(), reason.as_deref(), note.as_deref(), answer_excerpt.as_deref())?;
+    state.api()?.ai_feedback(&report).await
+}
+
+/// Send feedback (Settings › Help): `POST /api/v1/feedback` with this app's version; too many at once and no connection
+/// come back coded (`too_many_attempts` with `retry_after`, `offline`) for the window's own words.
+#[tauri::command]
+pub async fn app_feedback(state: State<'_, AppState>, message: String, kind: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let feedback = crate::app_feedback::feedback(&message, &kind, Some(env!("CARGO_PKG_VERSION")))?;
+    state.api()?.app_feedback(&feedback).await.map_err(crate::app_feedback::refusal)
+}
+
+/// The support contact from the last config read, with no request: none before the first one, from an older server,
+/// or when its link isn't WhatsApp's on https (Help then hides WhatsApp support).
+#[tauri::command]
+pub fn support_contact(state: State<'_, AppState>) -> Option<crate::app_feedback::SupportContact> {
+    crate::app_feedback::contact(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|c| c.support.as_ref()))
+}
+
+/// WhatsApp support: opens the config's own WhatsApp link in the browser (WhatsApp, else WhatsApp Web); the window
+/// passes no address, so nothing else can be opened from here.
+#[tauri::command]
+pub fn support_whatsapp_open(app: AppHandle) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = support_contact(app.state::<AppState>()).and_then(|c| c.whatsapp_url).ok_or_else(|| AppError::msg(crate::words::tr("WhatsApp support isn't available right now.")))?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| AppError::msg(e.to_string()))
+}
+
 /// "Copy for AI": the client's brief, memory and last call notes as one text, ready to paste into a chat project.
 #[tauri::command]
 pub async fn client_bundle(state: State<'_, AppState>, id: String, notes: Option<u32>) -> AppResult<String> {
@@ -3884,7 +3937,7 @@ pub async fn assist_shown(app: AppHandle, suggestion_id: String, render_ms: u64)
     crate::assist::live::shown(&app, &suggestion_id, render_ms).await
 }
 
-/// The card hides; the session goes on.
+/// The card hides: a call's session goes on; a practice's ends.
 #[tauri::command]
 pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);

@@ -105,6 +105,8 @@ const bluetooth = screen.endsWith("-bluetooth");
 const mac = screen.includes("-mac") || params.get("computer") === "macos";
 const windows10 = screen.endsWith("-windows10");
 const onboarding = screen === "onboarding-mac";
+// "&firstday=1": a computer on its first day (PR-H06): the microphone not asked yet and no Ready check passed.
+const freshDay = params.get("firstday") === "1";
 const NO_SYSTEM_AUDIO = { kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." };
 const NOTHING_TO_RECORD = "The microphone and system audio are both off for EchoLedger, so there is nothing to record. Allow them in System Settings.";
 // v1.5: projects, the Library's smart folders, sharing and moving open from the Library or the Projects page.
@@ -246,6 +248,14 @@ function entitlementsHere() {
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
   // `&unlimited=1`: minutes without a monthly limit (the Ultra account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
+  // `&meter=1`: the free meter (Free's 120 minutes and 15 of live Live Assist; Pro's 600 and 5 hours), part used.
+  if (params.get("meter") === "1") {
+    e.limits.monthly_minutes = free ? { limit: 120, used: 68, resets_at: "2027-01-01" } : { limit: 600, used: 230, resets_at: "2027-01-01" };
+    e.limits.assist_seconds = free ? { limit: 900, used: 180, resets_at: "2027-01-01" } : { limit: 18000, used: 4500, resets_at: "2027-01-01" };
+  }
+  // `&trial=5`: the free Pro trial with that many days left (PR-H06).
+  const trialDays = params.get("trial");
+  if (trialDays !== null && e.plan) e.plan = { ...e.plan, trial: { days_left: Number(trialDays), after: "free" } };
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.
     const decided = requestStage === "approved" || requestStage === "declined" ? { decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() } : {};
@@ -322,7 +332,7 @@ let captions: { onmessage: (e: unknown) => void } | null = null;
 // allowed before on this Mac and macOS calls it "not asked" now (D-120), so calls are not ready.
 const older = params.get("older") === "1";
 const twoToFix = screen === "record-not-ready";
-const notReady = twoToFix || older;
+const notReady = twoToFix || older || freshDay;
 // "&appsoff=1": call apps switched off in Settings › Recording, which the Ready check lists (a line with values, D-295).
 const appsOff = params.get("appsoff") === "1";
 const check = (id: string, label: string, ok: boolean, detail: string | null = null, fix: { label: string; action: string } | null = null) => ({ id, label, ok, detail, fix });
@@ -531,6 +541,10 @@ const commands: Record<string, (args: Args) => unknown> = {
   help_guide: () => HELP_GUIDE,
   help_whats_new: () => ({ data: WHATS_NEW }),
   support_send: () => null,
+  // Help's WhatsApp support and Send feedback (`&nowhatsapp=1`: a server without a WhatsApp link).
+  support_contact: () => (params.get("nowhatsapp") === "1" ? null : { whatsapp: "+92 310 1111571", whatsappUrl: "https://wa.me/923101111571" }),
+  support_whatsapp_open: () => null,
+  app_feedback: () => ({ id: "fb_2" }),
   last_device_report: () => ({ sentAt: new Date(Date.now() - 86_400_000).toISOString() }),
   unsure_markers: () => null,
   pending_list: () => (empty ? [] : PENDING),
@@ -587,6 +601,10 @@ const commands: Record<string, (args: Args) => unknown> = {
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
   client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
+  // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
+  ai_feedback: () => ({ id: "fb_1" }),
+  // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).
+  ...(params.get("pagemenus") === "1" ? { native_menu_popup: () => Promise.reject(new Error("No system menus in the fixture")) } : {}),
   // A noise filter holds the microphone all the time, beside the Meet tab and an editor (D-014).
   mic_users: () => [makeMicUser({ name: "Krisp", app: null, playsAudio: false, site: null, decision: "ignored", reason: "unknown_app" }), makeMicUser(),
     makeMicUser({ name: "Code.exe", app: null, playsAudio: false, site: null, decision: "ignored", reason: "dictation" })],
@@ -612,7 +630,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     ? {
         // "&older=1": the microphone was allowed before on this Mac and reads "not asked" now (D-120); "&reopen=1": Screen
         // Recording was switched on in System Settings while EchoLedger ran; "&reopen=2": and a reopen did not apply it.
-        microphone: onboarding || older ? "unknown" : "allowed",
+        microphone: onboarding || older || freshDay ? "unknown" : "allowed",
         // "&untold=1": this macOS lacks the privacy call, so system audio and Screen Recording read unknown (D-136).
         systemAudio: screen === "record-permission-mac" || onboarding ? "denied" : params.get("untold") === "1" ? "unknown" : "allowed",
         screen: onboarding ? "denied" : params.get("reopen") ? "reopen" : params.get("untold") === "1" ? "unknown" : "allowed",
@@ -676,6 +694,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     deviceNote: screen === "controls-device" ? { text: "Microphone changed to AirPods Pro. Still recording.", warning: false } : null,
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
+    // "controls-reminder" (PR-H07): "Let them know you're recording" by the pill as a call starts recording.
+    consentReminder: screen === "controls-reminder",
     callChoice: null,
     // `&screens=on|permission` (MOM-01a): screen moments on with three kept, or held for the macOS permission;
     // `off` (SCR-01): turned off for this recording (a meeting started by hand), `excluded`: on but held for an
@@ -838,11 +858,30 @@ async function render() {
     return;
   }
   if (screen === "controls-assist") {
+    // "&lang=ur": the main window keeps Urdu, so the card speaks it.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     // The card's window itself (the screenshot's viewport is its size, 560 x 440), over a call's picture.
     document.documentElement.dataset.window = "assist";
     document.body.style.background = "#3b4250";
     root.render(<AssistApp />);
+    return;
+  }
+  if (screen === "controls-assist-active") {
+    // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
+    // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main
+    // window keeps Urdu, so the card speaks it.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void emit("assist:visibility", true);
+      void emit("assist:message", { type: "session_active", session_id: "as-practice", practice: true, text: "A Live Assist practice is already running for you on this computer.",
+        action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: "balanced", practice: false } });
+    }, 600);
     return;
   }
   if (screen === "controls-check-card") {

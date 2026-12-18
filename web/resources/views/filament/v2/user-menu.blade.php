@@ -9,7 +9,8 @@
     The menu: a header that describes it (a 40 px avatar, the name, the email and the plan with the month's minutes),
     then Add photo (only without one) or Edit profile, Theme (three menu items: the arrows reach them), the Zoom row
     (v21_zoom: the browser's keys), Plan & billing, Settings, Keyboard shortcuts (the shortcuts' dialog), Help (the Help
-    page, as the rail's Help), the admin panel for staff, and Sign out last, apart from the rest.
+    page, as the rail's Help), Send feedback and WhatsApp support (PR-H09), the admin panel for staff, and Sign out last,
+    apart from the rest.
 --}}
 @php
     use App\Filament\Auth\EditProfile;
@@ -34,6 +35,7 @@
         $label = $problem !== null ? __('Account, :name, a payment needs your attention', ['name' => $name]) : __('Account, :name', ['name' => $name]);
         $hasPhoto = Avatars::of($user)['avatar_url'] !== null;
         $profileUrl = EditProfile::settingsUrl('profile');
+        $whatsApp = \App\Services\Help\WhatsAppSupport::url();
     }
 @endphp
 @if ($context !== null)
@@ -93,6 +95,12 @@
             <x-filament::dropdown.list.item tag="button" x-on:click="$dispatch('el-help')" data-account-item="shortcuts">{{ __('Keyboard shortcuts') }} <kbd class="v2-um-key" aria-hidden="true">?</kbd></x-filament::dropdown.list.item>
 <?php if (\App\Filament\Pages\Help::canAccess()): ?>
             <x-filament::dropdown.list.item tag="a" :href="\App\Filament\Pages\Help::getUrl()" data-account-item="help">{{ __('Help') }}</x-filament::dropdown.list.item>
+<?php endif; ?>
+            {{-- PR-H09: Send feedback opens its window (App\Livewire\SendFeedback); WhatsApp support opens the support number's
+                 wa.me link in a new tab, and is gone when the server has no number. --}}
+            <x-filament::dropdown.list.item tag="button" x-on:click="$dispatch('open-modal', { id: 'el-send-feedback' })" data-account-item="feedback">{{ __('Send feedback') }}</x-filament::dropdown.list.item>
+<?php if ($whatsApp !== null): ?>
+            <x-filament::dropdown.list.item tag="a" :href="$whatsApp" target="_blank" rel="noopener noreferrer" data-account-item="whatsapp">{{ __('WhatsApp support') }}</x-filament::dropdown.list.item>
 <?php endif; ?>
             @if (\App\Services\Staff\StaffAccess::isStaff())
                 <x-filament::dropdown.list.item tag="a" :href="\Filament\Facades\Filament::getPanel('admin')->getUrl() ?? '/admin'">{{ __('Admin panel') }}</x-filament::dropdown.list.item>

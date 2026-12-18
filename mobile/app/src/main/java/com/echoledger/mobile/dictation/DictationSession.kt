@@ -82,7 +82,7 @@ class DictationTokens(private val api: ApiClient) {
         const val BUDGET = "Monthly limit reached — raise it in Settings"
         const val UNAVAILABLE = "Dictation is unavailable right now"
         const val OFFLINE = "No connection. Try again when you are online."
-        const val NOT_PAIRED = "Pair EchoLedger with your server first"
+        const val NOT_PAIRED = "Sign in to EchoLedger first"
     }
 }
 

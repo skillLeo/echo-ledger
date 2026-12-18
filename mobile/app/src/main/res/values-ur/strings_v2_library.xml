@@ -140,8 +140,8 @@
     <string name="v2_lib_marked_some_again">%2$d میں سے %1$d ہو گئیں۔ باقی کے لیے دوبارہ کریں۔</string>
     <string name="v2_lib_marked_read_one">پڑھی ہوئی نشان زد ہو گئی</string>
     <string name="v2_lib_marked_unread_one">نہ پڑھی گئی نشان زد ہو گئی</string>
-    <string name="v2_lib_read_needs_newer">پڑھی ہوئی کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔</string>
-    <string name="v2_lib_unread_needs_newer">نہ پڑھی گئی کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔</string>
+    <string name="v2_lib_read_needs_newer">پڑھی ہوئی کرنا ابھی دستیاب نہیں۔ اگلی اپ ڈیٹ کے بعد دوبارہ کوشش کریں۔</string>
+    <string name="v2_lib_unread_needs_newer">نہ پڑھی گئی کرنا ابھی دستیاب نہیں۔ اگلی اپ ڈیٹ کے بعد دوبارہ کوشش کریں۔</string>
     <!-- The list's pull down, and its action for TalkBack, Switch Access and a keyboard (UX-18). -->
     <string name="v2_lib_sync">ابھی سنک کریں</string>
 </resources>

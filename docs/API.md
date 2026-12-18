@@ -3,7 +3,9 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ap (2026-12-15; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ar (2026-12-18; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ar (proposed 2026-12-18, accepted when merged; PR-H02 and PR-H09, built on 2.0.0-aq; see "Free-plan meter, feedback and WhatsApp support (since 2.0.0-ar)"): `GET /api/me/entitlements` gains `limits.assist_seconds` `{"limit", "used", "resets_at"}`, the month's live Live Assist time in seconds; `GET /api/config` gains `support` `{"whatsapp", "whatsapp_url"}`, the WhatsApp support number and its wa.me link (both `null` when the server has none); the new `POST /api/v1/feedback` keeps what a person writes with Send feedback (`201 {"id"}`, 10 an hour per person). Additions only: apps that ignore them are unaffected.
+2.0.0-aq (proposed 2026-12-18, accepted when merged; PR-H06, the free Pro trial and the student offer, built on 2.0.0-ap; see "Free trial and student offer (since 2.0.0-aq)"): a new account's own workspace has Pro for 7 days at sign-up, once per person (its email address or Google account), with no payment. While it runs `GET /api/me/entitlements` answers the trial's plan in `plan` (and every feature and limit of it) and gains `plan.trial` `{"ends_at", "days_left", "after"}` (`after`: the plan the workspace is on again when it ends), else `null`; it gains `student_offer` `{"status": "none" | "pending" | "active" | "expired", "active", "percent", "plan", "email", "until"}` (`email` masked; `active` true while the student price applies, also when `status` is `pending` for a new link), or `null` while the offer is off. Plan changes count from the plan paid for: during the trial Pro is a move up from Free. A request for the student offer's plan by a person with the offer is priced with it: every upgrade request object gains `offer` (`"student"` when `percent` is the student offer's, else `null`). Activity gains the kind `plan_trial` (the trial started or ended), opening Plan & billing. Additions only: older apps show the plan as Pro during the trial and ignore the rest. **Clients** (Mac, Windows and Android ship together): show "Pro trial, 5 days left" from `plan.trial`, and the student price from `student_offer` (adding the university email is on the web).
 2.0.0-ap (proposed 2026-12-15, accepted when merged; lower plans, built on 2.0.0-ao; see "Changing plan (since 2.0.0-ap)"): a person can ask for a lower plan as well as a higher one, with the same `POST /api/upgrade-requests` and payment flow. Only the workspace's owner or an admin may ask for a plan change, higher or lower (`403 not_allowed`, "Only the owner or an admin can change this workspace's plan."). **A change in behaviour:** until now any member could ask for a higher plan; members and viewers now get `403`. A lower plan approved while the paid plan still runs starts when that plan ends (no gap, no overlap); a lower plan that costs nothing (Free) needs no payment and is approved at once, starting then too, or at once when the plan has no end. One approved change waits to start per workspace: another request is then `409 plan_change_waiting` (with `plan` and `starts_at`). `GET /api/v1/plan-change?plan=` (`config:read`) previews a change: higher or lower, when it starts, whether there is anything to pay, and the person's storage, minutes, devices and seats against the new plan, how long recordings would be kept (with how many would move to Trash, and a ready sentence in the person's language), and the features that go. Any change, higher or lower, that keeps recordings for fewer days for anyone in the workspace needs `"confirm_retention": true` on the request, else `422 needs_confirm` (for a higher plan only from apps of 2.2.0 or later, by `X-App-Version`, and on the web: older apps ask for higher plans as before). Plans rank by their place, then their price in PKR; a plan that costs nothing is never above a priced one, and two plans that rank the same are `current` (not offered, `422` if asked for). The owner or an admin cancels a change that waits to start with `POST /api/v1/plan-change/cancel` (`sessions:write`; `404 not_found` when none waits, `409 plan_change_started` once it started); staff may cancel it too, and a staff plan change cancels it or moves it to the new end date. The preview counts storage on the day the plan starts (add-ons and bonus storage running then; `storage.addons_lost` when the plan takes no add-ons) and minutes only when it starts this usage month; a request with nothing to pay keeps `amount_due_pkr: 0`. The feature names and descriptions in `GET /api/me/entitlements` and the plan cards' `description` (there and in the preview) come in the person's app language (English or Urdu, as `GET /api/account` `language`), as the console shows them; a description staff wrote themselves stays as written. Same fields, no new ones. Below the person's use nothing is deleted: over the new storage, new recordings wait on the device (`507 storage_full`) until they free up space or get more; devices and members already in stay. Every upgrade request object gains `change` (`higher` | `lower`, null for storage and older requests) and `starts_at`; `GET /api/me/entitlements` gains `plan.next` (the change waiting to start, or null) and `change` on each plan card (`current` | `higher` | `lower`). Additions only: older apps list higher plans as before. **Clients** (phone and desktop): Change plan lists the lower plans too; before asking, show the preview (above all `storage.over`: "Your recordings take 30 GB; Pro has 20 GB. Nothing is deleted. New recordings wait on this device until you free up space."), show `plan.next` as "Moves to Pro on 1 Feb"; when the preview has `needs_confirm`, show `retention_days.message` with a confirm box and send `confirm_retention: true`.
 2.0.0-ao (proposed 2026-12-15, accepted when merged; STO-C, the app version header, built on 2.0.0-an): the desktop and phone apps send `X-App-Version: <version>` (e.g. `2.2.0`) on every authenticated call. A valid value (`major.minor[.patch]` with an optional `-suffix` or `+build`, at most 32 characters) that differs from the device's stored `app_version` replaces it, at most once per device every 10 minutes; an invalid header is ignored, and the header never fails a call. The version checks of the call itself (`507 storage_full` or the 403 an older app knows, `limit_reached` or the code before it) follow a valid header over the stored version, so an app updated in place gets the new answer on its first call, without signing in again. Without the header nothing changes: the version from pairing or sign-in counts. Browsers, the console and request links are not devices and are not affected. `GET /api/v1/storage` gains `retention_days`: the person's own Keep recordings for in days (their choice held to the plan, the same days `GET /api/storage` sends), `null` when their recordings are never deleted. **Clients** (2.2.0 and later, STO-C): send the header on every API call, with the running app's version; show `retention_days` as "kept 30 days", or "kept forever" for `null`.
 2.0.0-an (proposed 2026-12-15, accepted when merged; STO-D, storage add-ons, built on 2.0.0-al; lands after 2.0.0-am (STO-A), which it leaves as it is; see "Storage add-ons (since 2.0.0-an)"): storage can be bought without changing plan. `GET /api/v1/storage/addons` (`library:read`) lists the packs the person's plan may buy, their running add-ons and their newest storage request; `POST /api/v1/storage/addon-requests` (`sessions:write`, throttled as upgrade requests) asks for one (`403 addons_not_allowed`, `404 addon_not_found`, `409 request_pending`). A storage request is an upgrade request object with `kind: "storage"` and `addon`; it is paid, sent receipts and cancelled with the existing `/api/upgrade-requests/{id}/…` endpoints, and decided by staff in the same inbox. Every upgrade request object gains `kind` (`plan` | `storage`) and `addon` (null for a plan). `GET /api/upgrade-requests/latest` and `upgrade_request` in the entitlements stay plan requests only. `GET /api/v1/storage` gains `addons` (the running add-ons) and `get_more_url` (where Get more storage opens on the website). Activity gains `storage_addon_requested`, `storage_addon_approved`, `storage_addon_declined`, `storage_addon_ending` (3 days before an add-on ends) and `storage_addon_ended` (on the end day). Nothing renews by itself (bank transfer: no automatic payments, no proration): renewing is a new request, and one approved before the end starts when the old one ends (no gap, no overlap); not renewing is how to cancel. `GET /api/v1/storage/addons` also lists `upcoming` (renewals that start later). The request's `currency` is saved when it is made. Only additions: older apps ignore them. **Clients** (STO-C and later): Get more storage opens `get_more_url`.
@@ -471,7 +473,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   (`{"key", "name", "starts_at", "until"}`) or `null`, and each card has `change`: `current`, `higher` or `lower`
   (see "Changing plan (since 2.0.0-ap)"). Since 2.0.0-ap too, each feature's `name` and `description` and each card's
   `description` are in the person's app language (English or Urdu, `GET /api/account` `language`); plan names,
-  badges and prices are as before (apps format `price_pkr` themselves).
+  badges and prices are as before (apps format `price_pkr` themselves). Since 2.0.0-aq `plan.trial` and
+  `student_offer` (see "Free trial and student offer (since 2.0.0-aq)").
 - Feature keys: free — `record`, `organise`, `search`, `share_links`, `export`, `ready_check`; paid —
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
   `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`.
@@ -627,6 +630,37 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   `reply` once decided) or `404 not_found`.
 - The admin approves (the plan, until a date or not) or declines with a message; the person gets an email and an
   activity item (`kind`: `upgrade_approved` | `upgrade_declined`).
+- Since 2.0.0-aq every request object ends with `offer`: `"student"` when the request was priced with the student
+  offer (no promo code; `percent` is then the offer's, `amount_due` and `amount_due_pkr` after it), else `null`.
+
+### Free trial and student offer (since 2.0.0-aq)
+- **Trial.** Every account made by sign-up (the console, the apps' email code, Google) gets the trial's plan (Pro,
+  config `site.trial`) on its own workspace for 7 days, unless its email address (lower case, without a `+` part, a
+  Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. The
+  workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
+  stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
+  running trial in `GET /api/me/entitlements`:
+  ```json
+  {"plan": {"key": "pro", "name": "Pro", "badge": "PRO", "color": "#3e63dd", "expires_at": null,
+            "trial_minutes_left": 0,
+            "trial": {"ends_at": "2026-12-25T10:00:00+00:00", "days_left": 7, "after": "free"},
+            "next": null},
+   "…": "…",
+   "student_offer": {"status": "none", "active": false, "percent": 30, "plan": "pro", "email": null, "until": null},
+   "plans": ["…"]}
+  ```
+  `days_left` counts as people do: 7 right after sign-up, 1 on the last day. `plans[].change` and upgrade requests
+  count from `after`'s plan: Pro is `higher` during the trial.
+- **Student offer.** 30% off Pro (config `site.student_offer`) for a person who confirmed a university email: an
+  address in a known academic zone (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` …) or a domain staff added. It is added on
+  the web (Settings › Plan & billing); the link it sends works 24 hours, only signed in to the account that asked,
+  and one address belongs to one account. `student_offer.status`: `pending` while a link waits (an offer may run
+  meanwhile), `active` for 12 months after confirming (`until`), then `expired`; `none` otherwise (also once a link
+  is over its 24 hours). `student_offer.active` says whether the student price applies now: true while confirmed
+  within its 12 months, also when `status` is `pending` because a new address waits; show the price by `active`, the
+  waiting link by `status`. While `active`,
+  `POST /api/upgrade-requests` for the offer's plan without a promo code is priced with it (`offer: "student"`); a
+  promo code, when given, is used instead.
 
 ### Changing plan (since 2.0.0-ap)
 A person may move to any plan on offer, higher or lower. Asking is the same `POST /api/upgrade-requests` (`{"plan"}`)
@@ -1146,6 +1180,69 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   console's time zone while new ones come (`stt:refusal-alert`, every 15 minutes), with the banner's words and button
   names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
   item (see "Activity centre"). `too_many` and `other` are counted only.
+
+### Free-plan meter, feedback and WhatsApp support (since 2.0.0-ar)
+PR-H02 (the apps' "52 of 120 free minutes left this month" and "Live Assist: 12 of 15 minutes left") and PR-H09
+(Send feedback, WhatsApp support). No analytics: nothing here is sent anywhere but this server.
+
+- `GET /api/me/entitlements` — `config:read`: `limits` gains
+  `"assist_seconds": {"limit": 900, "used": 180, "resets_at": "2027-01-01T00:00:00+05:00"}`: the month's live Live
+  Assist allowance in seconds (Practice has its own and is not in it), `used` = the allowance less what is left (never
+  below 0, never above `limit`), and `resets_at` the start of the next assist month (the 1st, in the console's time
+  zone). `limit: 0` = no live Live Assist in the plan; `limit: null` = no limit (show no bar and no "left"). Words for
+  the apps, with `monthly_minutes` (`limit` and `used` are minutes): "52 of 120 free minutes left this month" on Free,
+  "52 of 600 minutes left this month" on other plans, "340 minutes used this month" without a limit; "Live Assist: 12
+  of 15 minutes left" (seconds rounded down to whole minutes left).
+- `GET /api/config` — `config:read`: gains `"support": {"whatsapp": "+92 310 1111571", "whatsapp_url":
+  "https://wa.me/923101111571"}`. `whatsapp` is the number as written (server setting `SUPPORT_WHATSAPP`,
+  config/support.php), `whatsapp_url` its wa.me link (digits only). Both `null` when the setting is empty: hide
+  WhatsApp support then. Open the link in the browser or WhatsApp; never send anything to it from the app.
+
+### `POST /api/v1/feedback` — `sessions:write`, 10 an hour per person (PR-H09)
+Send feedback from the apps (Settings or Help › Send feedback) and the console's account menu. Any role may send it (a
+viewer too).
+```json
+// request
+{"message": "Search could find words in my notes too.", "kind": "idea", "app_version": "2.2.1"}
+// 201
+{"id": "01JFX3T5W8K2M9Q4R7S6V1Y0ZB"}
+```
+- `message` (required): 1 to 2000 characters after spaces around it are trimmed; only spaces is `422`. `kind`
+  (optional): `idea`, `problem` or `other` (the default). `app_version` (optional): at most 40 characters; without it
+  the device's own version (from `X-App-Version` or pairing) is kept.
+- The token decides the person, the workspace, the device and the platform (the device's: `android`, `windows`,
+  `macos`, …; the console sends `web`); any id in the body is ignored. The words are stored encrypted.
+- `201` with the row's id (a ULID string). `422 validation_failed` for bad input. `429 too_many_attempts` with
+  `Retry-After` (seconds) past 10 an hour for one person, the apps and the console together. Keep the person's text on
+  `429` and network errors so they can send it again; show "Thanks. We read every message." on `201`.
+- The audit log records that feedback was sent (`feedback_sent`, with the kind and platform), never its words. Staff
+  read it on Admin › Feedback (newest first, mark read, delete). It goes at once with its person; "Export my data"
+  includes it (`feedback.json`). Nothing here trains a model.
+
+### `POST /api/v1/ai-feedback` — `sessions:write`, throttled (30/min/person) (PR-H08)
+Rating and reporting an AI answer: a thumbs up or down, or "Report this answer" (Google Play's rule for apps that make
+AI content), on an Ask answer, a Live Assist suggestion or report, or a practice interview's feedback. Any role may send
+it (a viewer too).
+```json
+// request
+{"surface": "live_assist", "rating": "down", "reason": "harmful", "note": "It told me to lie.",
+ "answer_excerpt": "Say you have five years of experience.", "client": "android"}
+// 201
+{"id": "01JFX3T5W8K2M9Q4R7S6V1Y0ZB"}
+```
+- `surface` (required): `ask`, `live_assist` or `practice`. `client` (required): `desktop`, `android` or `web`.
+- `rating`: `up`, `down` or `null`. `reason`: `wrong`, `harmful`, `offensive`, `other` or `null`. At least one of the
+  two; a report usually sends both (`down` and the reason).
+- `note` (optional): what the person wrote, at most 500 characters. `answer_excerpt` (optional): the answer's text, at
+  most 2000 characters; cut longer answers on the device. Both are trimmed and stored encrypted. The answer's text is
+  kept only with `rating: "down"` or a `reason` (the Privacy Policy says so); with a thumbs up alone it is dropped, so
+  don't send it then.
+- `201` with the row's id (a ULID string; one row per call, nothing is merged). `422 validation_failed` for anything
+  else; `429` past 30 a minute for one person (all their devices). Drop the report on `404` (a server before this one),
+  `422` and `429`; retry on network errors and `5xx`.
+- The token decides the person; any id in the body is ignored. Staff read reports (rows with a `reason`) on Admin →
+  Reported answers and mark them reviewed. Every row is deleted 90 days after it arrives, and at once with its person;
+  "Export my data" includes them (`answer-feedback.json`). Nothing here trains a model.
 
 ---
 
@@ -3144,7 +3241,9 @@ Since 2.0.0-al, `storage_alert` (with `level`: `notice`, `warning`, `urgent`, `f
 saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Since 2.0.0-an, `storage_addon_requested`,
 `storage_addon_approved` and `storage_addon_declined`: a storage add-on asked for, added or declined (see "Storage add-ons
 (since 2.0.0-an)"); they open the app's storage settings. `storage_addon_ending` (3 days before an add-on ends) and
-`storage_addon_ended` (on the end day) open Get more storage with the same pack and period chosen (Renew). Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
+`storage_addon_ended` (on the end day) open Get more storage with the same pack and period chosen (Renew). Since 2.0.0-aq,
+`plan_trial`: the free trial started or ended (see "Free trial and student offer (since 2.0.0-aq)"); it opens Plan &
+billing. Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
 ### `GET /api/activity?limit=` — `library:read` (since v1.1)

@@ -18,6 +18,7 @@
 
     { "id": "file.newRecording", "label": "Record now", "menu": "File", "icon": "RecordIcon", "mac": "⌘N", "win": "Ctrl+N", "when": ["canRecord", "notRecording"] },
     { "id": "file.newVoiceNote", "label": "New voice note", "menu": "File", "icon": "VoiceNoteIcon", "mac": "⇧⌘N", "win": "Ctrl+Shift+N", "when": ["canRecord"] },
+    { "id": "file.newWithAssist", "label": "Start with Live Assist", "icon": "SparkleIcon", "when": ["canRecord", "notRecording"] },
     { "id": "file.newProject", "label": "New project…", "menu": "File", "icon": "FolderIcon" },
     { "id": "file.importAudio", "label": "Import audio files…", "menu": "File", "icon": "DownloadIcon", "mac": "⌘O", "win": "Ctrl+O", "when": ["canRecord"] },
     { "id": "file.openRecent", "label": "Open recent", "menu": "File", "submenu": true },

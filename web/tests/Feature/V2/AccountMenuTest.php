@@ -22,9 +22,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  * 40 px target, its name under it, the tooltip "Account, theme and settings", named "Account, <name>", a dot only for
  * an account problem (on the web: a payment that failed), one of the rail's stops. Its menu opens upward: a header
  * (avatar, name, email, plan and the month's minutes), then Add photo (no photo) or Edit profile, Theme, Zoom
- * (v21_zoom: the browser's keys), Plan & billing, Settings, Keyboard shortcuts, Help, Sign out. Settings › Profile has a
- * 96 px avatar with a camera badge; Activity shows the avatar of the person an item is about. Classic keeps every byte
- * (the goldens).
+ * (v21_zoom: the browser's keys), Plan & billing, Settings, Keyboard shortcuts, Help, Send feedback, WhatsApp support
+ * (PR-H09), Sign out. Settings › Profile has a 96 px avatar with a camera badge; Activity shows the avatar of the
+ * person an item is about. Classic keeps every byte (the goldens).
  */
 
 beforeEach(function () {
@@ -118,11 +118,11 @@ it('shows the dot only for an account problem: a payment staff asked for again',
         ->toMatch('~<span class="v2-um-hit is-plain">'.ACCOUNT_BLOCK.'<span class="v2-avatar is-coloured is-drawn"[^>]*></span>\s*'.ACCOUNT_END.'<span class="v2-um-dot" aria-hidden="true"></span></span>~');
 });
 
-it('opens a menu with the header, then Add photo without a photo, Theme, Plan & billing, Settings, Keyboard shortcuts, Help, Sign out', function () {
+it('opens a menu with the header, then Add photo without a photo, Theme, Plan & billing, Settings, Keyboard shortcuts, Help, Send feedback, WhatsApp support, Sign out', function () {
     accountConsole(true);
     $menu = accountMenuOf((string) $this->get('/app/sessions')->assertOk()->getContent());
 
-    expect(accountItems($menu))->toBe(['photo', 'plan', 'settings', 'shortcuts', 'help', 'sign-out'])
+    expect(accountItems($menu))->toBe(['photo', 'plan', 'settings', 'shortcuts', 'help', 'feedback', 'whatsapp', 'sign-out'])
         ->and($menu)->toContain('href="'.e(EditProfile::settingsUrl('profile')).'?action=changePhoto"')
         ->toContain('href="'.e(EditProfile::settingsUrl('plan')).'"')
         ->toContain("x-on:click=\"\$dispatch('el-help')\"")
@@ -141,7 +141,7 @@ it('opens a menu with the header, then Add photo without a photo, Theme, Plan & 
     $this->owner->forceFill(['avatar_version' => 1_700_000_000])->save();
     accountConsole(true);
     $menu = accountMenuOf((string) $this->get('/app/sessions')->getContent());
-    expect(accountItems($menu))->toBe(['profile', 'plan', 'settings', 'shortcuts', 'help', 'sign-out'])
+    expect(accountItems($menu))->toBe(['profile', 'plan', 'settings', 'shortcuts', 'help', 'feedback', 'whatsapp', 'sign-out'])
         ->and($menu)->toContain('href="'.e(EditProfile::settingsUrl('profile')).'"')->toMatch('~>\s*Edit profile\s*<~');
 });
 
@@ -163,7 +163,7 @@ it('says the plan as written and the month\'s minutes in the header, in English 
 it('adds the Zoom row only where v21_zoom is on: the browser\'s own keys, as a page can\'t set its zoom', function () {
     accountConsole(true, zoom: true);
     $menu = accountMenuOf((string) $this->get('/app/sessions')->assertOk()->getContent());
-    expect(accountItems($menu))->toBe(['photo', 'zoom', 'plan', 'settings', 'shortcuts', 'help', 'sign-out'])
+    expect(accountItems($menu))->toBe(['photo', 'zoom', 'plan', 'settings', 'shortcuts', 'help', 'feedback', 'whatsapp', 'sign-out'])
         ->and($menu)->toContain('<span class="v2-um-key" dir="ltr"><kbd>Ctrl +</kbd> <kbd>Ctrl −</kbd></span>');
     $mac = (string) $this->withHeader('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_6) AppleWebKit/537.36')->get('/app/sessions')->getContent();
     expect(accountMenuOf($mac))->toContain('<kbd>⌘ +</kbd> <kbd>⌘ −</kbd>');

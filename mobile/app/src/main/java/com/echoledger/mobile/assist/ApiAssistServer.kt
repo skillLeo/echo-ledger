@@ -18,6 +18,11 @@ class ApiAssistServer(
         }
     }.getOrNull()
 
+    override suspend fun aiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): com.echoledger.mobile.core.AiFeedback.Outcome {
+        val client = api() ?: return com.echoledger.mobile.core.AiFeedback.Outcome.Failed
+        return com.echoledger.mobile.core.AiFeedback.attempt { client.sendAiFeedback(report) }
+    }
+
     override suspend fun liveCall(url: String, json: String): okhttp3.Call? = runCatching { api()?.assistLive(url, json) }.getOrNull()
 
     override suspend fun turns(sessionId: String, rows: List<TurnRow>): Boolean = runCatching {

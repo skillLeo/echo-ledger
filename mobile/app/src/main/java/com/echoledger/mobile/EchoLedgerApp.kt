@@ -190,7 +190,12 @@ class AppGraph(val context: Context) {
 
     /** Help v2 on this phone's API client. */
     val help: com.echoledger.mobile.help.PhoneHelpSource by lazy {
-        com.echoledger.mobile.help.PhoneHelpSource({ api() }, deviceReports)
+        com.echoledger.mobile.help.PhoneHelpSource(
+            { api() },
+            deviceReports,
+            support = { settings.latest.value?.support },
+            appVersion = BuildConfig.VERSION_NAME
+        )
     }
 
     @Volatile private var cached: Pair<String, ApiClient>? = null

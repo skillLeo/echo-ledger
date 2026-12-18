@@ -80,12 +80,16 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $alert_level notice | warning | urgent | full; null below the first storage level (STO-B)
  * @property array<string, mixed>|null $alert_sent_at what was sent about the storage level, per level and channel (App\Services\Storage\StorageAlerts)
  * @property Carbon|null $support_access_until since v1.6 (P2.2): until then the person lets support open their recordings (Profile → Support access)
+ * @property string|null $student_email since PR-H06: the university address confirmed for the student offer (App\Services\Entitlements\StudentOffer)
+ * @property string|null $student_pending_email the university address whose link we sent and wait for
+ * @property Carbon|null $student_sent_at when that link was sent (it works for StudentOffer::LINK_HOURS)
+ * @property Carbon|null $student_verified_at when the university address was confirmed (the offer lasts StudentOffer::months() from then)
  * @property Carbon|null $created_at
  * @property-read Workspace|null $currentWorkspace
  * @property-read StaffRole|null $staffRole
  */
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token', 'transcription_key', 'entitlement_overrides', 'email_restore', 'email_restore_address'])]
+#[Hidden(['password', 'remember_token', 'transcription_key', 'entitlement_overrides', 'email_restore', 'email_restore_address', 'student_email', 'student_pending_email'])]
 class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, MustVerifyEmail, OAuthenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -243,6 +247,8 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'suspended_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
             'support_access_until' => 'datetime',
+            'student_sent_at' => 'datetime',
+            'student_verified_at' => 'datetime',
             'used_bytes' => 'integer',
             'storage_counted_at' => 'datetime',
             'alert_sent_at' => 'array',

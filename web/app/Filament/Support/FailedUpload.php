@@ -72,7 +72,15 @@ final class FailedUpload
     /** @return array{title: string, detail: string, retry: string|null} */
     private static function upload(CaptureSession $session, ?Recording $recording): array
     {
-        $damaged = $recording?->error === ChunkedUploadService::VERIFICATION_FAILED;
+        // An upload abandoned for a week loses its parts and its recording (Recording::pruning): nothing here can carry
+        // it on, so no Retry.
+        if ($recording === null) {
+            return ['title' => 'The upload did not finish',
+                'detail' => 'Nothing more arrived for a week, so the part that did was removed. '
+                    .($session->source_device === SourceDevice::Web ? 'Upload the file again if you still have it, and delete this one.' : 'Delete this one.'),
+                'retry' => null];
+        }
+        $damaged = $recording->error === ChunkedUploadService::VERIFICATION_FAILED;
         if ($session->source_device === SourceDevice::Web) {
             return ['title' => $damaged ? 'The file arrived damaged' : 'The upload did not finish',
                 'detail' => 'Press Retry and choose the same file again: the upload carries on where it stopped.', 'retry' => self::RETRY_UPLOAD];

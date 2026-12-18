@@ -105,8 +105,8 @@ internal fun appVersion(base: String): okhttp3.Interceptor {
         }
     }
 }
-const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minute."
-const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
+const val EMPTY_ANSWER = "The server sent an empty answer. Try again in a minute."
+const val UNREADABLE_ANSWER = "The server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
 
 /** The names a recording's speakers have (`PUT /api/sessions/{id}/speakers`). */
@@ -647,6 +647,28 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             put("source", source)
         }.toString().toRequestBody(jsonType)
         call(request("v1/stt/refusals").post(body).build(), null as KSerializer<Unit>?)
+    }
+
+    /**
+     * `POST /api/v1/ai-feedback`: a thumbs up or down, or a report, on an AI answer ([com.echoledger.mobile.core.AiFeedback])
+     * → `201 {id}`; the saved feedback's id, or null when the answer gives none.
+     */
+    suspend fun sendAiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): String? {
+        val body = com.echoledger.mobile.core.AiFeedback.body(report).toString().toRequestBody(jsonType)
+        val answer =
+            call(request("v1/ai-feedback").post(body).build(), kotlinx.serialization.json.JsonObject.serializer(), allowEmpty = true)
+        return com.echoledger.mobile.core.AiFeedback.idOf(answer)
+    }
+
+    /**
+     * `POST /api/v1/feedback` (Help's Send feedback): [kind], the message and this app's version → `201 {id}`; the saved
+     * feedback's id, or null when the answer gives none. `429` when too much was sent, `422` for an empty message.
+     */
+    suspend fun sendFeedback(kind: com.echoledger.mobile.core.AppFeedback.Kind, message: String, appVersion: String?): String? {
+        val body = com.echoledger.mobile.core.AppFeedback.body(kind, message, appVersion).toString().toRequestBody(jsonType)
+        val answer =
+            call(request("v1/feedback").post(body).build(), kotlinx.serialization.json.JsonObject.serializer(), allowEmpty = true)
+        return com.echoledger.mobile.core.AiFeedback.idOf(answer)
     }
 
     suspend fun postTranscript(sessionId: String, transcript: DeviceTranscript) {

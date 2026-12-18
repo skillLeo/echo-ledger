@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -147,6 +148,8 @@ it('links and unlinks from the profile, never a Google account another account u
     $other = Fx::user();
     $other->forceFill(['google_id' => 'google-sub-taken'])->save();
     $this->actingAs($user, 'web');
+    // Since QA-H03 a link needs "Confirm it's you" first (Accounts/WebAccountProofTest).
+    WebProof::remember();
 
     fakeGoogle(id: 'google-sub-taken');
     $this->get('/auth/google/redirect?intent=link')->assertRedirect();
@@ -159,7 +162,8 @@ it('links and unlinks from the profile, never a Google account another account u
     expect($user->fresh()->google_id)->toBe('google-sub-mine');
 
     $this->actingAs($user->fresh(), 'web');
-    Livewire::test(EditProfile::class, ['subpage' => 'security'])->assertSee('Google sign-in')->assertSee('Connected')->callAction('unlinkGoogle')->assertNotified('Google unlinked');
+    Livewire::test(EditProfile::class, ['subpage' => 'security'])->assertSee('Google sign-in')->assertSee('Connected')
+        ->callAction('unlinkGoogle', ['proof' => 'password'])->assertNotified('Google unlinked');
     expect($user->fresh()->google_id)->toBeNull()
         ->and(AuditEvent::query()->where('event', 'google_unlinked')->exists())->toBeTrue();
 });

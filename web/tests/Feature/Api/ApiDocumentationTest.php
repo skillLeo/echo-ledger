@@ -143,7 +143,7 @@ it('states the documented throttles the limiters really apply', function () {
             $documented[] = [$endpoint['uri'], (int) $m[1], $m[2]];
         }
     }
-    $limiterFor = ['/api/devices/register' => 'pairing', '/api/stt/token' => 'stt-token', '/api/live-translate/token' => 'stt-token', '/api/v1/stt/refusals' => 'stt-refusals', '/api/search' => 'search', '/api/clients/{id}/ask' => 'ask', '/api/sessions/{id}/ask' => 'ask', '/api/ask' => 'ask'];
+    $limiterFor = ['/api/devices/register' => 'pairing', '/api/stt/token' => 'stt-token', '/api/live-translate/token' => 'stt-token', '/api/v1/stt/refusals' => 'stt-refusals', '/api/search' => 'search', '/api/clients/{id}/ask' => 'ask', '/api/sessions/{id}/ask' => 'ask', '/api/ask' => 'ask', '/api/v1/ai-feedback' => 'ai-feedback'];
     // The limit of [$perMinute] the limiter applies to a request from [$device] (or none: by IP); a limiter may apply several.
     $limitOf = function (string $uri, int $perMinute, ?Device $device = null) use ($limiterFor): Limit {
         $request = Request::create($uri, 'POST', server: ['REMOTE_ADDR' => '203.0.113.9']);

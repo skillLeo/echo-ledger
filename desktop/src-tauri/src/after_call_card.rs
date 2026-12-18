@@ -2213,7 +2213,7 @@ mod tests {
         let area = WorkArea { x: 0, y: 25, w: 1500, h: 950 };
         let size = (344, 96);
         // The pill window is 352 wide; the pill drawn in it, 148 wide, centred, 40 tall under 4 px at its top.
-        let regions = [RectPx { x: 102.0, y: 4.0, w: 148.0, h: 40.0 }];
+        let regions = [RectPx { x: 102.0, y: 4.0, w: 148.0, h: 40.0, edge: None }];
         let shape = pill_shape(&regions, 84.0, false);
         let drawn = |at: (i32, i32)| drawn_pill(at, (352, 84), shape, 1.0, 48);
         assert_eq!(drawn((8, 400)), (110, 404, 148, 40));
@@ -2221,7 +2221,7 @@ mod tests {
         assert_eq!(drawn_pill((16, 800), (704, 168), shape, 2.0, 96), (220, 808, 296, 80));
         // Never drawn (no shape kept): the window's top, as before.
         assert_eq!(drawn_pill((8, 400), (352, 84), None, 1.0, 48), (8, 400, 352, 48));
-        assert_eq!(pill_shape(&[RectPx { x: 5.0, y: 5.0, w: 0.0, h: 9.0 }], 84.0, false), None, "nothing drawn");
+        assert_eq!(pill_shape(&[RectPx { x: 5.0, y: 5.0, w: 0.0, h: 9.0, edge: None }], 84.0, false), None, "nothing drawn");
         // The card (12 px inside its window) 4 px from the drawn pill.
         let (gap, room) = (4, 12);
         // The pill at the top centre: under it, centred.
@@ -2261,13 +2261,13 @@ mod tests {
     fn the_pill_is_the_shape_against_its_edge_and_is_kept_once_it_closes() {
         // PILL-01…04: one pill, drawn against the top of its window, or its bottom when it opens upwards; its menu,
         // notices and warnings lie beyond it, in the same window.
-        let pill = RectPx { x: 96.0, y: 6.0, w: 160.0, h: 44.0 };
-        let menu = RectPx { x: 60.0, y: 52.0, w: 232.0, h: 240.0 };
-        let banner = RectPx { x: 20.0, y: 52.0, w: 312.0, h: 36.0 };
+        let pill = RectPx { x: 96.0, y: 6.0, w: 160.0, h: 44.0, edge: None };
+        let menu = RectPx { x: 60.0, y: 52.0, w: 232.0, h: 240.0, edge: None };
+        let banner = RectPx { x: 20.0, y: 52.0, w: 312.0, h: 36.0, edge: None };
         assert_eq!(pill_shape(&[menu, pill, banner], 300.0, false), Some(PillShape { x: 96.0, from_edge: 6.0, w: 160.0, h: 44.0, up: false }));
         // Opening upwards (a pill low on the screen): the pill at the window's bottom, its menu above it.
-        let pill_up = RectPx { x: 96.0, y: 250.0, w: 160.0, h: 44.0 };
-        let menu_up = RectPx { x: 60.0, y: 8.0, w: 232.0, h: 240.0 };
+        let pill_up = RectPx { x: 96.0, y: 250.0, w: 160.0, h: 44.0, edge: None };
+        let menu_up = RectPx { x: 60.0, y: 8.0, w: 232.0, h: 240.0, edge: None };
         let up = pill_shape(&[menu_up, pill_up], 300.0, true).unwrap();
         assert_eq!(up, PillShape { x: 96.0, from_edge: 6.0, w: 160.0, h: 44.0, up: true });
         // Kept from the window's bottom: the window that grew for the menu has shrunk back (84) by the time the card

@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Models\Plan;
+use App\Services\Entitlements\Trials;
 use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
 use App\Support\SitePricing;
 
 require_once __DIR__.'/../../Support/vendor_names.php';
@@ -122,14 +124,18 @@ it('says Contact us for Business outside Pakistan', function () {
     expect(shownPrice((string) $this->get('/pricing?currency=pkr')->getContent(), 'business', 'pkr-month'))->toBe('Rs 12,499');
 });
 
-it('lists the student offer and the 7-day trial, marked Coming soon until they exist', function () {
+it('lists the student offer and the 7-day trial, each marked Coming soon while it is off', function () {
+    config(['echoledger.site.trial.live' => false, 'echoledger.site.student_offer.live' => false]);
     $html = (string) $this->get('/pricing')->getContent();
 
     expect($html)->toContain('30% off Pro')->toContain('university email')->toContain('7 days')
         ->and(substr_count($html, 'Coming soon'))->toBe(2);
 
+    // The trial is on by default (PR-H06), and Admin › Sign-up's switch wins over the config.
     config(['echoledger.site.trial.live' => true]);
     expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(1);
+    app(SettingsRepository::class)->set(Trials::SETTING, false);
+    expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(2);
 });
 
 it('compares the plans in a table and answers the common questions', function () {
@@ -169,3 +175,61 @@ it('leads a paid plan in US dollars to Contact until card payments exist', funct
     $later = (string) $this->get('/pricing?currency=usd')->getContent();
     expect($later)->not->toContain('Card payments coming soon');
 });
+
+it('matches the prices the owner set: Pro Rs 2,999 / $12 a month, Rs 29,990 / $108 a year, Business Rs 12,499 a month', function () {
+    $html = (string) $this->get('/pricing')->getContent();
+
+    expect(shownPriceAny($html, 'pro', 'pkr-month'))->toBe('Rs 2,999')
+        ->and(shownPriceAny($html, 'pro', 'usd-month'))->toBe('$12')
+        ->and(shownPriceAny($html, 'pro', 'pkr-year'))->toBe('Rs 29,990')
+        ->and(shownPriceAny($html, 'pro', 'usd-year'))->toBe('$108')
+        ->and(shownPriceAny($html, 'business', 'pkr-month'))->toBe('Rs 12,499')
+        ->and(shownPriceAny($html, 'business', 'usd-month'))->toBe('Contact us')
+        ->and(shownPriceAny($html, 'business', 'usd-year'))->toBe('Contact us')
+        ->and(shownPriceAny($html, 'free', 'pkr-month'))->toBe('Rs 0');
+});
+
+it('shows the student price under Pro\'s, in each currency and period, and nowhere else', function () {
+    $html = (string) $this->get('/pricing')->getContent();
+    preg_match('/<section class="pr-card[^"]*" data-plan="pro".*?<\/section>/s', $html, $pro);
+    preg_match('/<section class="pr-card[^"]*" data-plan="business".*?<\/section>/s', $html, $business);
+
+    expect($pro[0])->toContain('Students: Rs 2,099 a month')->toContain('Students: $8.40 a month')
+        ->toContain('Students: Rs 20,993 a year')->toContain('Students: $75.60 a year')
+        ->and($business[0])->not->toContain('data-student-price')
+        // The settings page by the name the console gives it (Plan & usage in the classic console).
+        ->and($html)->toContain('Sign up, then add it in Settings › Plan &amp; usage.')
+        ->toContain('data-faq="student"');
+
+    config(['echoledger.site.student_offer.live' => false]);
+    expect((string) $this->get('/pricing')->getContent())->not->toContain('data-student-price')->not->toContain('data-faq="student"');
+});
+
+it('offers the free trial on Pro\'s card and in the questions while it is on', function () {
+    $html = (string) $this->get('/pricing')->getContent();
+    preg_match('/<section class="pr-card[^"]*" data-plan="pro".*?<\/section>/s', $html, $pro);
+
+    expect($pro[0])->toContain('data-trial-link')->toContain('Try it free for 7 days')->toContain('No card needed')
+        ->toContain('href="'.route('sign-up').'"')
+        ->and($html)->toContain('data-faq="trial"')->toContain('It starts when you sign up and ends by itself.');
+
+    app(SettingsRepository::class)->set(Trials::SETTING, false);
+    expect((string) $this->get('/pricing')->getContent())->not->toContain('data-trial-link')->not->toContain('data-faq="trial"');
+});
+
+it('reads the trial and student lines in Urdu', function () {
+    $html = (string) $this->get('/pricing?lang=ur')->getContent();
+
+    expect($html)->not->toContain('Try it free for')->not->toContain('Students: Rs')->not->toContain('How does the free trial work?');
+});
+
+/** The price of [$variant] on [$plan]'s card, shown or hidden. */
+function shownPriceAny(string $html, string $plan, string $variant): ?string
+{
+    preg_match('/<section class="pr-card[^"]*" data-plan="'.preg_quote($plan, '/').'".*?<\/section>/s', $html, $card);
+    if (! isset($card[0]) || preg_match('/data-show="'.$variant.'"(?: hidden)?>\s*<p class="pr-amount">([^<]+)<\/p>/', $card[0], $m) !== 1) {
+        return null;
+    }
+
+    return trim(html_entity_decode($m[1]));
+}

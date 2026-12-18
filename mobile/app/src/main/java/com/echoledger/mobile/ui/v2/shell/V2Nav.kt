@@ -188,8 +188,8 @@ class RecordSheetActions(
 
 /**
  * The "New" sheet (a long press on Record, v2.1 UX-15): actions only, at most six, each also reachable without the long
- * press: Record now (the big one; a tap on Record does the same), Voice note, Import audio, Start Live Assist (for this
- * person's flag), Dictation, and Translate a game or video (or one row with the plan's badge). The auto-record switch
+ * press: Record now (the big one; a tap on Record does the same), Start Live Assist (for this person's flag), Voice note,
+ * Import audio, Dictation, and Translate a game or video (or one row with the plan's badge). The auto-record switch
  * and the statuses are on the Live tab and in Settings.
  */
 @Composable
@@ -234,11 +234,12 @@ fun V2RecordSheetBody(state: RecordSheetState, actions: RecordSheetActions, onDi
             Text(words, style = EchoV2.type.caption, color = EchoV2.colors.textPrimary)
         }
     }
-    EchoSettingRow(stringResource(R.string.v2_rs_voice_note), icon = EchoIcons.VoiceNote, onClick = go(actions.onVoiceNote))
-    EchoSettingRow(stringResource(R.string.v2_rs_import), icon = EchoIcons.Upload, onClick = go(actions.onImport))
+    // Live Assist, the interview and meeting coach, is the first of the rows (for this person's flag).
     if (state.liveAssist) {
         EchoSettingRow(stringResource(R.string.v2_rs_start_assist), icon = EchoIcons.Assist, onClick = go(actions.onLiveAssist))
     }
+    EchoSettingRow(stringResource(R.string.v2_rs_voice_note), icon = EchoIcons.VoiceNote, onClick = go(actions.onVoiceNote))
+    EchoSettingRow(stringResource(R.string.v2_rs_import), icon = EchoIcons.Upload, onClick = go(actions.onImport))
     // The same icons as the Live tab's rows: the mic is Voice note's alone.
     EchoSettingRow(stringResource(R.string.v2_rs_dictation), icon = EchoIcons.Transcribe, onClick = go(actions.onDictation))
     if (state.liveTranslate || state.translateLocked != null) {

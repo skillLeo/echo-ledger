@@ -234,6 +234,18 @@ plans**): you see what the feature does and the plans
 side by side. **Request upgrade** (a message is optional) shows how to pay; we switch the plan on once the payment is
 confirmed, and you get an email and a notification.
 
+**Free Pro trial (since 2.2).** A new account gets Pro free for 7 days, with no payment details: transcription
+without a key, Live Assist and everything else in Pro. **Account → Plan & billing** says how many days are left. When
+it ends you are on Free again, with every recording kept; there is nothing to cancel. To stay on Pro, press
+**Upgrade to Pro** there. The trial is once per person.
+
+**Student price (since 2.2).** Students get 30% off Pro. In **Account → Plan & billing → Student offer** press
+**Add**, type your university email (ending in .edu, .edu.pk, .ac.uk and similar) and press **Send link**. Open the
+link in that inbox, signed in to the same EchoLedger account (it works for no other), and press **Confirm my
+university email**. For the next 12 months every Pro price you see is the
+student price (Rs 2,099 instead of Rs 2,999 a month), and **Request Pro** asks for that amount. One university email
+works for one account. **Remove** there stops it.
+
 **Promo codes (since v1.6.2).** Got a code? Type it under **Promo code** in the upgrade sheet and press **Apply**: you
 see the price after the discount (for example "50 % off: Rs 1,500 a month instead of Rs 2,999 a month"). A code for
 another plan chooses that plan for you and says so. A 100 % code switches the plan on as soon as you press **Request
@@ -749,6 +761,10 @@ folders are listed above the tabs.
   encrypted on your server.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
+- **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it
+  again to take it back). If an answer is wrong, harmful or offensive, tap **Report this answer**, pick what is wrong
+  and add a note if you like. Our staff review reports; the answer's text goes with a thumbs down or a report, is kept
+  for 90 days and is never used to train an AI model.
 - **Copy for AI** copies the brief, memory and latest call notes, ready to paste into your own ChatGPT or Claude
   project.
 - **Screens** shows what was on the shared screen in the project's meetings (see section 15b, Screen moments).
@@ -859,7 +875,13 @@ on **Zero Data Retention** at Groq. Your administrator has the details per provi
   window locks after the time you choose. Recording carries on while it is locked.
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
   phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
-- **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in.
+- **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
+  passkey, linking or unlinking Google, turning on two-step sign-in or choosing a first password first asks
+  **Confirm it's you**: your password, or a code from your authenticator app when
+  two-step sign-in is on, or a code we email you when you have neither. You get an email about each change, and
+  about a password set or changed. Google or your last passkey cannot be removed while it is your only way in.
+- **Forgot password?** signs you out everywhere, removes your passkeys and unlinks Google, so nobody who added one
+  keeps a way in. The email after the reset names them; add the ones you use again under **Security**.
 
 ## 13b. Notifications (since v1.5)
 
@@ -1060,7 +1082,8 @@ the transcript) know what "this page" or "click here" meant.
 
 Add EchoLedger as a connector in Claude or ChatGPT, and you can ask them things like "What did Omar ask for on Tuesday's
 call?". They read what you can open in the apps, and nothing else: they cannot record, change, share or delete
-anything. You disconnect them under **Profile → Connected apps**.
+anything. Before you press **Allow**, EchoLedger asks **Confirm it's you** (your password, or a code), and you get an
+email once the app is connected. You disconnect them under **Profile → Connected apps**.
 
 The connector shows how to add it, what the AI can and cannot see, and example questions when you set it up.
 

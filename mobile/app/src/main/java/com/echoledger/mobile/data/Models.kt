@@ -74,8 +74,18 @@ data class ServerConfig(
     /** Since 2.0.0-b: how long a deleted recording can be restored; null on an older server (the default, 7 days). */
     @Serializable(with = LenientTrash::class) val trash: TrashConfig? = null,
     /** Since 2.0.0-g: the person's design (classic or the new one) and which switch to offer; null on an older server. */
-    @SerialName("ui_design") val uiDesign: UiDesignDto? = null
+    @SerialName("ui_design") val uiDesign: UiDesignDto? = null,
+    /** Since 2.1: how to reach support outside the app; null on an older server. */
+    val support: SupportDto? = null
 )
+
+/**
+ * `GET /api/config` `support` (since 2.1): the WhatsApp number to show ([whatsapp], "+92 310 1111571") and the link that
+ * opens a chat ([whatsappUrl], "https://wa.me/923101111571"); either can be null, and Help offers WhatsApp only with a
+ * link.
+ */
+@Serializable
+data class SupportDto(val whatsapp: String? = null, @SerialName("whatsapp_url") val whatsappUrl: String? = null)
 
 /**
  * `ui_design` (since 2.0.0-g, docs/API.md "The design switch"): [choice] is the person's own (`"v2"`, `"classic"` or
@@ -647,7 +657,16 @@ data class EntitlementPlanDto(
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0,
     /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
-    val next: PlanNextDto? = null
+    val next: PlanNextDto? = null,
+    /** Since 2.2: the free Pro trial while it runs, else null. */
+    val trial: PlanTrialDto? = null
+)
+
+/** Since 2.2 (`plan.trial`): the free Pro trial's days left and the plan it goes back to. */
+@Serializable
+data class PlanTrialDto(
+    @SerialName("days_left") val daysLeft: Int = 0,
+    val after: String? = null
 )
 
 /** Since 2.0.0-ap (`plan.next`, the preview's `waiting`): a plan change approved and waiting to start. */

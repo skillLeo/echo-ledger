@@ -15,11 +15,17 @@ final class TranscriptNormalizer
     /** Percent of a line the other must cover for it to go as an echo: at most a fifth of its words besides. */
     public const ECHO_MIN_COVER = 80.0;
 
-    /** Echoed lines start at most this far apart. */
+    /** An echo starts at most this far from when its words were said in the line kept. */
     public const ECHO_START_MS = 1500;
 
     /** Slack on two lines' spans overlapping. */
     public const ECHO_SPAN_SLACK_MS = 500;
+
+    /**
+     * With each word's own time, an echo further into the line kept starts and ends at most this far from the words it
+     * shares: a real echo is a few hundred ms behind all the way through, a read-back starts after the phrase.
+     */
+    public const ECHO_WORD_MS = 600;
 
     /** Lines with fewer words ("yes", "thank you") are said by both people too often to be judged: always kept. */
     private const ECHO_MIN_WORDS = 3;
@@ -140,8 +146,11 @@ final class TranscriptNormalizer
      * "Client"; the other way round, the other person's speaker can play your voice back into their call.
      *
      * A line goes only when all of these hold, else both are kept:
-     * - it is on the other channel from a line heard at the same moment: their spans overlap (half a second of slack)
-     *   and they start at most a second and a half apart;
+     * - it is on the other channel from a line heard at the same moment: their spans overlap (half a second of slack),
+     *   and it starts at most a second and a half from the line kept and before the line kept ends. Only when `$levels` knows every level over both
+     *   lines may it be the end of the line kept ([heardTogether]), or with each word's time, start and end within
+     *   [ECHO_WORD_MS] of the words it shares: the microphone can catch only the end of a long sentence. Without levels
+     *   your own read-back of a phrase looks the same, and is kept;
      * - the side kept is the one both lines were louder on, from `$levels` (each channel's level over a line: the
      *   microphone's, then system audio's, RMS 0-1, null when not known). Each louder on its own side: two people
      *   spoke. Without levels system audio's line is kept, as before;
@@ -163,12 +172,15 @@ final class TranscriptNormalizer
             if (! self::sameMoment($mine, $theirs)) {
                 continue;
             }
-            $side = $levels === null ? 2 : self::keptSide($levels($mine), $levels($theirs));
+            $over = $levels === null ? null : [$levels($mine), $levels($theirs)];
+            $side = $over === null ? 2 : self::keptSide(...$over);
             if ($side === null) {
                 continue;
             }
             [$keep, $drop] = $side === 1 ? [$mine, $j] : [$theirs, $i];
-            if (self::coverage($segments[$drop]->text, $keep->text) * 100 >= $threshold) {
+            [$cover, $runs, $total] = self::matched($segments[$drop]->text, $keep->text);
+            $known = $over !== null && ! in_array(null, [...$over[0], ...$over[1]], true);
+            if ($cover * 100 >= $threshold && self::heardTogether($segments[$drop], $keep, $runs, $total, $known)) {
                 $dropped[$drop] = true;
             }
         }
@@ -178,8 +190,9 @@ final class TranscriptNormalizer
 
     /**
      * The pairs of lines that could be one sentence heard twice: each microphone line (by its key in `$segments`) with
-     * each system audio line that starts at most [ECHO_START_MS] from it, in the order given, then by start. System
-     * audio's lines are sorted once and searched, so a long call costs about one pair per nearby line, not n squared.
+     * each system audio line heard at the same moment ([sameMoment]), in the order given, then by start. System audio's
+     * lines are sorted once and searched from the longest one's length back, so a long call costs about one pair per
+     * nearby line, not n squared.
      *
      * @param  array<int, Segment>  $segments  in any order
      * @return list<array{0: int, 1: int}> microphone line, system audio line
@@ -189,17 +202,20 @@ final class TranscriptNormalizer
         $theirLines = array_keys(array_filter($segments, fn (Segment $s): bool => $s->channel === 2));
         usort($theirLines, fn (int $a, int $b): int => [$segments[$a]->startMs, $a] <=> [$segments[$b]->startMs, $b]);
         $starts = array_map(fn (int $k): int => $segments[$k]->startMs, $theirLines);
+        $longest = max([0, ...array_map(fn (int $k): int => $segments[$k]->endMs - $segments[$k]->startMs, $theirLines)]);
 
         $pairs = [];
         foreach ($segments as $i => $mine) {
             if ($mine->channel !== 1) {
                 continue;
             }
-            for ($n = self::firstAtOrAfter($starts, $mine->startMs - self::ECHO_START_MS); $n < count($theirLines); $n++) {
-                if ($starts[$n] > $mine->startMs + self::ECHO_START_MS) {
+            for ($n = self::firstAtOrAfter($starts, $mine->startMs - $longest - self::ECHO_SPAN_SLACK_MS); $n < count($theirLines); $n++) {
+                if ($starts[$n] > $mine->endMs + self::ECHO_SPAN_SLACK_MS) {
                     break;
                 }
-                $pairs[] = [$i, $theirLines[$n]];
+                if (self::sameMoment($mine, $segments[$theirLines[$n]])) {
+                    $pairs[] = [$i, $theirLines[$n]];
+                }
             }
         }
 
@@ -226,12 +242,79 @@ final class TranscriptNormalizer
         return $low;
     }
 
-    /** Whether two lines were heard at the same moment: their spans overlap and they start close together. */
+    /** Whether two lines were heard at the same moment: their spans overlap. Where their words meet is [saidAt]'s. */
     public static function sameMoment(Segment $a, Segment $b): bool
     {
-        $overlap = $a->startMs <= $b->endMs + self::ECHO_SPAN_SLACK_MS && $b->startMs <= $a->endMs + self::ECHO_SPAN_SLACK_MS;
+        return $a->startMs <= $b->endMs + self::ECHO_SPAN_SLACK_MS && $b->startMs <= $a->endMs + self::ECHO_SPAN_SLACK_MS;
+    }
 
-        return $overlap && abs($a->startMs - $b->startMs) <= self::ECHO_START_MS;
+    /**
+     * When (ms) the word `$at` of `$total` ([matched]) was said in `$line`: its own time when the line's words carry
+     * one each, else its words spread evenly over its span (as the desktop app has it, whose engines give a line's
+     * times only).
+     */
+    public static function saidAt(Segment $line, int $at, int $total): int
+    {
+        $times = self::wordTimes($line, $total);
+        if ($times !== null && isset($times[$at])) {
+            return $times[$at][0];
+        }
+
+        return $total === 0 ? $line->startMs : $line->startMs + intdiv(($line->endMs - $line->startMs) * $at, $total);
+    }
+
+    /**
+     * Each of `$line`'s `$total` words ([echoWords]) with its start and end (ms), when its words carry times that line
+     * up with them; null when not.
+     *
+     * @return list<array{0: int, 1: int}>|null
+     */
+    private static function wordTimes(Segment $line, int $total): ?array
+    {
+        $times = [];
+        foreach ($line->words as $word) {
+            foreach (self::echoWords($word->text) as $_) {
+                $times[] = [$word->startMs, $word->endMs];
+            }
+        }
+
+        return $times !== [] && count($times) === $total ? $times : null;
+    }
+
+    /**
+     * Whether `$drop` was heard as the words it shares with `$keep` (`$runs` of [matched], first and last word of
+     * `$total`): it starts before `$keep` ends, and within [ECHO_START_MS] of its start. When every level is `$known`, with each word's time it
+     * starts and ends within [ECHO_WORD_MS] of the words of a run; without, it may be the end of `$keep` instead (the
+     * run takes its last word or the one before, it starts within [ECHO_START_MS] of when the run was said and ends
+     * within that of `$keep`'s end). A phrase from the middle of a line is never dropped by an even spread of its words:
+     * your own read-back of it looks the same.
+     *
+     * @param  list<array{0: int, 1: int}>  $runs
+     */
+    private static function heardTogether(Segment $drop, Segment $keep, array $runs, int $total, bool $known): bool
+    {
+        // An echo starts before the line it echoes ends; a confirmation ("five thousand dollars") starts after. Only
+        // with a length on both (as the desktop's timed()): an engine can give a line no end (Gemini without end_s).
+        $timed = $drop->endMs > $drop->startMs && $keep->endMs > $keep->startMs;
+        if ($timed && $drop->startMs >= $keep->endMs) {
+            return false;
+        }
+        if (! $known) {
+            return abs($drop->startMs - $keep->startMs) <= self::ECHO_START_MS;
+        }
+        $times = self::wordTimes($keep, $total);
+        foreach ($runs as [$first, $last]) {
+            $together = $times !== null
+                ? abs($drop->startMs - $times[$first][0]) <= self::ECHO_WORD_MS && abs($drop->endMs - $times[$last][1]) <= self::ECHO_WORD_MS
+                : ($first === 0 && abs($drop->startMs - $keep->startMs) <= self::ECHO_START_MS)
+                    || ($last + 2 >= $total && abs($drop->startMs - self::saidAt($keep, $first, $total)) <= self::ECHO_START_MS
+                        && abs($drop->endMs - $keep->endMs) <= self::ECHO_START_MS);
+            if ($together) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -272,15 +355,28 @@ final class TranscriptNormalizer
      */
     public static function coverage(string $dropped, string $kept): float
     {
+        return self::matched($dropped, $kept)[0];
+    }
+
+    /**
+     * [coverage], the words of `$kept` (counted from 0: first, last) where each best run it shares with `$dropped`
+     * lies, and how many words `$kept` has.
+     *
+     * @return array{0: float, 1: list<array{0: int, 1: int}>, 2: int}
+     */
+    public static function matched(string $dropped, string $kept): array
+    {
         $d = self::echoWords($dropped);
+        $all = self::echoWords($kept);
         if (count($d) < self::ECHO_MIN_WORDS || count($d) > self::ECHO_MAX_WORDS || mb_strlen(implode(' ', $d)) < self::ECHO_MIN_CHARS) {
-            return 0.0;
+            return [0.0, [], count($all)];
         }
-        $k = array_slice(self::echoWords($kept), 0, self::ECHO_MAX_WORDS);
+        $k = array_slice($all, 0, self::ECHO_MAX_WORDS);
         // Each word split into its letters once, not once per comparison.
         $letters = fn (string $w): array => [$w, mb_str_split($w)];
+        [$score, $runs] = self::bestRun(array_map($letters, $d), array_map($letters, $k));
 
-        return self::bestRun(array_map($letters, $d), array_map($letters, $k)) / (2 * count($d));
+        return [(float) $score / (2 * count($d)), $runs, count($all)];
     }
 
     /**
@@ -298,23 +394,37 @@ final class TranscriptNormalizer
     /**
      * The best score of an unbroken run of words shared by `$a` and `$b` (local alignment): a word heard on both adds
      * 2, one heard differently adds nothing, one missed on either side takes 2, and a run that falls to nothing starts
-     * again. Scattered words never add up: each gap between them costs as much as a word gives.
+     * again. Scattered words never add up: each gap between them costs as much as a word gives. With the score, where in
+     * `$b` each run with that score lies (first and last word).
      *
      * @param  list<array{0: string, 1: list<string>}>  $a  each word and its letters
      * @param  list<array{0: string, 1: list<string>}>  $b
+     * @return array{0: int, 1: list<array{0: int, 1: int}>}
      */
-    private static function bestRun(array $a, array $b): int
+    private static function bestRun(array $a, array $b): array
     {
-        $best = 0;
+        $best = [0, []];
         $row = array_fill(0, count($b) + 1, 0);
+        // Where in `$b` the run ending at each cell started.
+        $from = array_fill(0, count($b) + 1, 0);
         foreach ($a as $wa) {
-            $diagonal = 0;
+            [$diagonal, $diagonalFrom] = [0, 0];
             foreach ($b as $j => $wb) {
-                $above = $row[$j + 1];
+                [$above, $aboveFrom] = [$row[$j + 1], $from[$j + 1]];
                 $step = self::sameWord($wa, $wb) ? 2 : 0;
-                $row[$j + 1] = max(0, $diagonal + $step, $above - 2, $row[$j] - 2);
-                $best = max($best, $row[$j + 1]);
-                $diagonal = $above;
+                $cell = [0, $j];
+                foreach ([[$diagonal + $step, $diagonal === 0 ? $j : $diagonalFrom], [$above - 2, $aboveFrom], [$row[$j] - 2, $from[$j]]] as $candidate) {
+                    if ($candidate[0] > $cell[0]) {
+                        $cell = $candidate;
+                    }
+                }
+                [$row[$j + 1], $from[$j + 1]] = $cell;
+                if ($cell[0] > $best[0]) {
+                    $best = [$cell[0], [[$cell[1], $j]]];
+                } elseif ($cell[0] === $best[0] && $cell[0] > 0 && ! in_array($cell[1], array_column($best[1], 0), true)) {
+                    $best[1][] = [$cell[1], $j];
+                }
+                [$diagonal, $diagonalFrom] = [$above, $aboveFrom];
             }
         }
 

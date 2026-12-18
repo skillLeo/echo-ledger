@@ -93,6 +93,13 @@ data class AppSettings(
     val afterEachCall: String = "ask",
     /** Since 2.0.5, When to ask (with Ask me): "after" the call (recommended, the default) or at the "start" of it. */
     val whenToAsk: String = "after",
+    /**
+     * Settings › Privacy & data › Recording notice ([com.echoledger.mobile.core.RecordingNotice]): "remind" (the default:
+     * "Tell them you're recording" as each call recording starts) or "off".
+     */
+    val recordingNotice: String = "remind",
+    /** The one-time question (Remind me to tell them, or I'll handle it myself) was answered on this phone. */
+    val recordingNoticeAsked: Boolean = false,
     /** The after-call card has shown its first-time hint ("You can change this in Settings › After each call."). */
     val callChoiceHintShown: Boolean = false,
     /** The card's last choice ("transcribe", "audio" or "delete") and how many times in a row it was made. */
@@ -237,7 +244,9 @@ data class AppSettings(
     val assistHintLevel: String? = null,
     val assistThinking: String? = null,
     /** How long a deleted recording can be restored, in hours, from the server (since 2.0.0-b; 48 on an older one). */
-    val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
+    val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
+    /** How to reach support outside the app (`support` in `GET /api/config`, since 2.1); null: none offered. */
+    val support: com.echoledger.mobile.data.SupportDto? = null
 ) {
     /** What happens to an undecided recording: "keep", "discard" or "wait" (the default; nothing is uploaded or paid for). */
     val afterCallTimeout: String get() = if (decisionTimeoutChosen) decisionTimeout else "wait"

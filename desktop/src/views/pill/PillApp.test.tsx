@@ -656,6 +656,69 @@ describe("Bluetooth microphone notice (v1.5)", () => {
   });
 });
 
+describe("Recording reminder (PR-H07): let them know you're recording", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    respondAll({ overlay_set_hit_regions: undefined, pill_expanded: undefined, recording_marked_tag: undefined });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const reminder = () => screen.queryByTestId("consent-reminder");
+  const call = (over: Partial<RecordingState> = {}) => makeRecordingState({ recordingId: "rec-1", sourceApp: "whatsapp", consentReminder: true, ...over });
+
+  it("says it once a call starts recording, with OK; not again for the same call", async () => {
+    await renderPill(call());
+    expect(reminder()).toHaveTextContent("Let them know you're recording");
+    expect(reminder()).toHaveAttribute("role", "status");
+    fireEvent.click(within(reminder()!).getByRole("button", { name: "OK" }));
+    expect(reminder()).not.toBeInTheDocument();
+    await emitEvent("recording:state", call({ elapsedMs: 70_000 }));
+    expect(reminder()).not.toBeInTheDocument();
+  });
+
+  it("nothing when the reminder is off, or for a voice note", async () => {
+    await renderPill(call({ consentReminder: false }));
+    expect(reminder()).not.toBeInTheDocument();
+  });
+
+  it("waits for the start banner's Don't record, then shows for a few seconds; the next call says it again", async () => {
+    await renderPill(call({ startBanner: true }));
+    expect(screen.getByTestId("start-banner")).toBeInTheDocument();
+    expect(reminder(), "one line at a time: Don't record first").not.toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    await emitEvent("recording:state", call({ startBanner: false }));
+    expect(reminder(), "its time starts once it shows").toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_100);
+    });
+    expect(reminder()).not.toBeInTheDocument();
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+    await emitEvent("recording:state", call({ recordingId: "rec-2", elapsedMs: 1_000 }));
+    expect(reminder()).toBeInTheDocument();
+  });
+
+  it("in the new look: a row under the pill with OK, the window given the row's room", async () => {
+    respondAll({ pill_drag: undefined, pill_anchor: null, ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+    await renderPill(call());
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    expect(reminder()).toHaveTextContent("Let them know you're recording");
+    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+    fireEvent.click(within(reminder()!).getByRole("button", { name: "OK" }));
+    expect(reminder()).not.toBeInTheDocument();
+    await flushAsync();
+    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: false });
+  });
+});
+
 describe("Screens button (v1.5, SCR-01)", () => {
   beforeEach(() => {
     resetTauriMock();
@@ -1268,6 +1331,18 @@ describe("one layout for every recording (the new look)", () => {
     await flushAsync();
     expect(summary).not.toHaveTextContent("No microphone");
     expect(summary).toHaveTextContent("WhatsApp");
+  });
+
+  it("no sound coming in at all is said on the pill in a few words, the whole sentence on hover and for screen readers", async () => {
+    // A Mac that recorded 0 bytes for 40 s; the line must fit the closed pill (its name's room).
+    const note = { text: "No sound is coming in. Check the microphone.", short: "No sound coming in", warning: true };
+    await renderPill(makeRecordingState({ mode: "mic_note", deviceNote: note }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /No sound is coming in\. Check the microphone\./ });
+    expect(summary).toHaveTextContent("No sound coming in");
+    expect(summary.querySelector(".el-pill__name--problem")).toHaveAttribute("title", "No sound is coming in. Check the microphone.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("not hearing the other side is one calm line on the pill until it is heard again", async () => {

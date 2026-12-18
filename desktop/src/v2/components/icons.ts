@@ -91,6 +91,9 @@ export {
   LucideMonitorCheckIcon as HealthIcon,
   // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's and Dictation's (MicIcon).
   LucideMicVocalIcon as VoiceNoteIcon,
+  // Help: WhatsApp support is the chat apps' bubble; Send feedback an idea.
+  ChatIcon as ChatAppIcon,
+  LucideLightbulbIcon as FeedbackIcon,
   StoreIcon,
   VideoIcon,
   SkipIcon,
@@ -111,6 +114,7 @@ export { PlayIcon, PauseIcon, StopIcon, ChevronDownIcon, MoreIcon } from "../../
 export { LucideStarIcon as ImportantIcon } from "../../components/Icons";
 // UX-07: the zoom's − beside PlusIcon (the avatar's row, the chip), and its glyph, a magnifier with +.
 export { LucideMinusIcon as MinusIcon, LucideZoomInIcon as ZoomIcon } from "../../components/Icons";
+export { LucideThumbsUpIcon as ThumbUpIcon, LucideThumbsDownIcon as ThumbDownIcon } from "../../components/Icons";
 
 /**
  * The glyphs that point a way or read as text, mirrored in a right-to-left window like every chevron and arrow (D-231;

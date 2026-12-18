@@ -42,6 +42,8 @@ class ApiSamplesTest {
         "transcription_key" to TranscriptionKeyDto.serializer(),
         "upgrade_request" to UpgradeRequestDto.serializer(),
         "upgrade_request_latest" to UpgradeRequestDto.serializer(),
+        // What moving to another plan would do (contract 2.0.0-ap), read before a lower plan is asked for.
+        "plan_change" to PlanChangeResponse.serializer(),
         "promo_check" to PromoCheckDto.serializer(),
         "auth_password" to RegisterResponse.serializer(),
         "bin" to BinResponse.serializer(),
@@ -249,7 +251,9 @@ class ApiSamplesTest {
         "shared_save.client_id",
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
-        "activity.data[0].missed_recording_id"
+        "activity.data[0].missed_recording_id",
+        // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
+        "entitlements.plan.trial"
     )
 
     @Test

@@ -89,7 +89,7 @@ export type AssistMessage =
    * recording's client_ref back to assist_start. */
   | { type: "offer"; prep_id: string; title: string; client_ref: string; caller?: string | null; question?: string | null }
   /** The core's, for 409 session_active: the running session, its words and the button's label. */
-  | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string };
+  | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string; again?: { prep_id: string | null; client_ref: string | null; mode: string; practice: boolean } };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */

@@ -74,6 +74,10 @@ function secDeviceGuardedRoutes(): array
         'POST live-translate/token' => ['POST', '/api/live-translate/token', 'stt:token'],
         // Since 2.0.0-ad (ADM-01): a refused live session, counted for the admin's alert.
         'POST v1/stt/refusals' => ['POST', '/api/v1/stt/refusals', 'stt:token'],
+        // PR-H08: a rating or report of an AI answer.
+        'POST v1/ai-feedback' => ['POST', '/api/v1/ai-feedback', 'sessions:write'],
+        // PR-H09: Send feedback.
+        'POST v1/feedback' => ['POST', '/api/v1/feedback', 'sessions:write'],
         'POST sessions/{id}/opened' => ['POST', '/api/sessions/'.Fx::MISSING_ID.'/opened', 'library:read'],
         'DELETE sessions/{id}/opened' => ['DELETE', '/api/sessions/'.Fx::MISSING_ID.'/opened', 'library:read'],
         // Since 2.0.0-y: the same for many.
@@ -295,8 +299,8 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
     // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
-    // preview, change); 2.0.0-ap: a plan change's preview.
-    expect($guarded)->toBe(207);
+    // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback.
+    expect($guarded)->toBe(209);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

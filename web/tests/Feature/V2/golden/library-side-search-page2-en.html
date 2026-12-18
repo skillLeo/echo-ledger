@@ -57,11 +57,7 @@
 
                 <div x-data="filamentSchema({ livewireId: 'WIREID', schemaKey: 'content' })" x-on:form-validation-error.window="handleFormValidationError" x-on:reset-schema-component-state.window="handleClientSideStateReset" class="fi-grid  fi-sc  fi-sc-has-gap" style="--cols-default: repeat(1, minmax(0, 1fr));">
                                                 
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -70,18 +66,13 @@
         <div x-data="filamentSchema({ livewireId: 'WIREID', schemaKey: 'form' })" x-on:form-validation-error.window="handleFormValidationError" x-on:reset-schema-component-state.window="handleClientSideStateReset" class="fi-grid  fi-sc  fi-sc-has-gap" style="--cols-default: repeat(1, minmax(0, 1fr));">
                                                 
         <div                                        wire:partial="schema-component::form.q"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.q',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.q\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.q\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-field">
-            
                             <label                                            for="form.q"
                                         class="fi-fo-field-label fi-sr-only"
                 >
@@ -105,17 +96,14 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
                     </div>
 
                                                                         
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: 'filters',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
@@ -126,18 +114,13 @@
         <div class="fi-grid fi-grid-cols lg:fi-grid-cols fi-sc  fi-sc-has-gap" style="--cols-default: repeat(2, minmax(0, 1fr)); --cols-lg: repeat(4, minmax(0, 1fr));">
                                                 
         <div                                        wire:partial="schema-component::form.client_id"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.client_id',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.client_id\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.client_id\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -185,6 +168,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -192,18 +176,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.source_app"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.source_app',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.source_app\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.source_app\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -311,6 +290,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -318,18 +298,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.source_device"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.source_device',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.source_device\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.source_device\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -385,6 +360,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -392,18 +368,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.status"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.status',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.status\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.status\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -471,6 +442,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -478,18 +450,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.from"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.from',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.from\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.from\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -517,11 +484,43 @@
             
                         <div class="fi-input-wrp-content-ctn">
                 
+        <div
+            x-data="{ isLoading: true }"
+            x-on:async-component-ready.stop="isLoading = false"
+            x-bind:data-loading="isLoading"
+            data-loading="true"
+            wire:key="KEY"
+            class="fi-async-component"
+        >
+            <div
+                x-show="isLoading"
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                x-bind:aria-busy="isLoading ? 'true' : 'false'"
+                class="fi-async-component-loading"
+            >
+                <span class="fi-sr-only">Loading...</span>
+
+                <div aria-hidden="true" class="fi-loading-placeholder-content">
+                    <span aria-hidden="true" class="fi-loading-placeholder">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-sm fi-loading-indicator-default"></svg>
+
+    <span>Loading...</span>
+</span>
+                </div>
+            </div>
+
+            
 
                                     <div hidden data-field-accessibility ></div>
                     <div
+                        x-bind:inert="isLoading"
+                        x-bind:aria-hidden="isLoading"
+                        inert
+                        aria-hidden="true"
                         x-load
-                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.10.3.0"
+                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.12.6.0"
                         x-data="dateTimePickerFormComponent({
                                     defaultFocusedDate: null,
                                     displayFormat: 'MMM D, YYYY',
@@ -539,7 +538,7 @@
                             x-on:keydown.escape="if (isOpen()) { $event.preventDefault(); $event.stopPropagation(); closePanel(true) }"
                             x-on:click.outside="isOpen() && closePanel()"
                             x-on:livewire:navigating.window="closePanel()"
-                                                                    >
+                                                class="fi-async-component-content"                    >
                         <input x-ref="maxDate" type="hidden" value="" />
                         <input x-ref="minDate" type="hidden" value="" />
                         <input x-ref="disabledDates" type="hidden" value="[]" />
@@ -616,6 +615,8 @@
                     </div>
                 
         
+                </div>
+
                     </div>
 
                     </div>
@@ -623,6 +624,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -630,18 +632,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.to"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.to',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.to\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.to\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -669,11 +666,43 @@
             
                         <div class="fi-input-wrp-content-ctn">
                 
+        <div
+            x-data="{ isLoading: true }"
+            x-on:async-component-ready.stop="isLoading = false"
+            x-bind:data-loading="isLoading"
+            data-loading="true"
+            wire:key="KEY"
+            class="fi-async-component"
+        >
+            <div
+                x-show="isLoading"
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                x-bind:aria-busy="isLoading ? 'true' : 'false'"
+                class="fi-async-component-loading"
+            >
+                <span class="fi-sr-only">Loading...</span>
+
+                <div aria-hidden="true" class="fi-loading-placeholder-content">
+                    <span aria-hidden="true" class="fi-loading-placeholder">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-sm fi-loading-indicator-default"></svg>
+
+    <span>Loading...</span>
+</span>
+                </div>
+            </div>
+
+            
 
                                     <div hidden data-field-accessibility ></div>
                     <div
+                        x-bind:inert="isLoading"
+                        x-bind:aria-hidden="isLoading"
+                        inert
+                        aria-hidden="true"
                         x-load
-                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.10.3.0"
+                        x-load-src="https://echoledger.test/js/filament/forms/components/date-time-picker.js?v=5.12.6.0"
                         x-data="dateTimePickerFormComponent({
                                     defaultFocusedDate: null,
                                     displayFormat: 'MMM D, YYYY',
@@ -691,7 +720,7 @@
                             x-on:keydown.escape="if (isOpen()) { $event.preventDefault(); $event.stopPropagation(); closePanel(true) }"
                             x-on:click.outside="isOpen() && closePanel()"
                             x-on:livewire:navigating.window="closePanel()"
-                                                                    >
+                                                class="fi-async-component-content"                    >
                         <input x-ref="maxDate" type="hidden" value="" />
                         <input x-ref="minDate" type="hidden" value="" />
                         <input x-ref="disabledDates" type="hidden" value="[]" />
@@ -768,6 +797,8 @@
                     </div>
                 
         
+                </div>
+
                     </div>
 
                     </div>
@@ -775,6 +806,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -782,18 +814,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.tag"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.tag',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.tag\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022filters.tag\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
         <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
-            
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -857,6 +884,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -864,18 +892,13 @@
 
                                                                         
         <div                                        wire:partial="schema-component::form.bookmarked"
-                                        x-data="filamentSchemaComponent({
-                    path: 'filters.bookmarked',
-                    containerPath: 'filters',
-                    $wire,
-                })"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.bookmarked\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022filters.bookmarked\u0022,\u0022containerPath\u0022:\u0022filters\u0022}'))"
                                                         wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"
                 >
                     
-        <div data-field-wrapper class="fi-fo-field">
-            
+        <div data-field-wrapper class="fi-fo-toggle-wrp fi-fo-field">
             
                             <div
                     class="fi-fo-field-label-col"                >
@@ -917,6 +940,7 @@
                             
                     
                                     </div>
+            
                     </div>
 
                         </div>
@@ -935,11 +959,7 @@
                     </div>
 
                                                                         
-        <div                                                    x-data="filamentSchemaComponent({
-                    path: '',
-                    containerPath: '',
-                    $wire,
-                })"
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
                             <div
                     class="fi-sc-component"

@@ -19,6 +19,9 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property int $plan_id
  * @property Carbon|null $plan_expires_at since v1.6: the plan lasts until then, then the default plan
+ * @property Carbon|null $trial_started_at since PR-H06: the free trial's start (App\Services\Entitlements\Trials)
+ * @property Carbon|null $trial_ends_at its end: the trial's plan applies until then over a plan that costs nothing
+ * @property Carbon|null $trial_ended_at when the hourly run closed it and told the person
  * @property-read Plan $plan
  */
 class Workspace extends Model
@@ -28,7 +31,7 @@ class Workspace extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['plan_expires_at' => 'datetime'];
+        return ['plan_expires_at' => 'datetime', 'trial_started_at' => 'datetime', 'trial_ends_at' => 'datetime', 'trial_ended_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Plan, $this> */

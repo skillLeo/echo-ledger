@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.Flow
  * - [reportShown]: the same route with `{"action": "shown", "render_ms": n}`, once per suggestion, when its first text
  *   is drawn (n: from the core receiving `suggestion_start` to that frame).
  * - [end]: `POST /api/assist/sessions/{id}/end`, closing the relay connection; the recording goes on.
+ * - [answerFeedback]: `POST /api/v1/ai-feedback` with the card's thumb or report (`live_assist`, or `practice`) and
+ *   how it went.
  * - [meetingType]: the prep's meeting type (null without a prep), for the interview reminder and the consent line.
  * - Text only, no Accessibility API, and the card follows the private-window rules of the S5 overlays (hidden in a
  *   screen share).
@@ -51,4 +53,8 @@ interface AssistAdapter {
     fun reportShown(suggestionId: String, renderMs: Long)
 
     fun end()
+
+    /** A thumb or a report on the card's suggestion, and how it went. */
+    suspend fun answerFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): com.echoledger.mobile.core.AiFeedback.Outcome =
+        com.echoledger.mobile.core.AiFeedback.Outcome.Failed
 }

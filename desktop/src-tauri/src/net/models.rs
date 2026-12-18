@@ -96,6 +96,10 @@ pub struct ServerConfig {
     /// an older server). Its `version` says when `GET /api/call-rules` is to be read again.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub call_rules: Option<CallRulesConfig>,
+    /// The support contact (`{"whatsapp": "+92 …", "whatsapp_url": "https://wa.me/…"}`), read with
+    /// `crate::app_feedback::contact`; none from an older server, and a malformed one never breaks the config.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub support: Option<crate::app_feedback::SupportConfig>,
 }
 
 /// `call_rules` in `GET /api/config` (contract 2.0.0-w; `preferences` since 2.0.0-x), each field read on its own.

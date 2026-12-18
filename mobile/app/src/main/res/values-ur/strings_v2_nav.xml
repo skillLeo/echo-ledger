@@ -36,7 +36,7 @@
     <string name="v2_rs_calls_setup">کالز: پہلے سیٹ اپ کریں</string>
     <string name="v2_rs_calls_voice">کالز: صرف آپ کی آواز</string>
     <string name="v2_rs_calls_android">کالز: اینڈرائیڈ 12 درکار</string>
-    <string name="v2_rs_calls_web">کالز: صرف ویب سائٹ والے ورژن میں</string>
+    <string name="v2_rs_calls_web">کالز: اس ورژن میں نہیں</string>
     <string name="v2_rs_assist">لائیو اسسٹ</string>
     <string name="v2_rs_assist_help">کال کے دوران مدد</string>
     <string name="v2_rs_dictation">ڈکٹیشن</string>

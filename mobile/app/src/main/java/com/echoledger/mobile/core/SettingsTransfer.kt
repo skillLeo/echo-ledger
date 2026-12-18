@@ -39,6 +39,8 @@ object SettingsTransfer {
         "afterCall",
         "afterEachCall",
         "whenToAsk",
+        // The recording notice is a preference: it goes with the others (whether it was asked is this phone's own).
+        "recordingNotice",
         "skipCallsShorterThanS",
         "autoRecordApps",
         "extraCallApps",
@@ -122,6 +124,7 @@ object SettingsTransfer {
         "liveWordsRule",
         "liveWordsTurnedOff",
         "callChoiceHintShown",
+        "recordingNoticeAsked",
         "callChoiceStreak",
         "callChoiceStreakCount",
         "callChoiceAlwaysOffered",

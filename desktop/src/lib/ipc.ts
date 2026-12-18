@@ -135,6 +135,14 @@ export interface ServerNotices {
   waiting: "maintenance" | "update_required" | null;
 }
 
+/** What feedback is about (Settings › Help › Send feedback). */
+export type FeedbackKind = "idea" | "problem" | "other";
+/** `config.support`, as the core keeps it: the WhatsApp number to show and its link (only WhatsApp's, on https). */
+export interface SupportContact {
+  whatsapp: string | null;
+  whatsappUrl: string | null;
+}
+
 /** `GET /api/auth/options` (Phase 1C): what this server's sign-in offers; links only on the server's own address. */
 export interface AuthOptions {
   password: boolean;
@@ -184,6 +192,8 @@ export interface EntitlementPlan {
   color: string | null;
   expires_at: string | null;
   trial_minutes_left: number | null;
+  /** Since 2.2: the free Pro trial while it runs (`days_left`, and the plan it goes back to), else null or absent. */
+  trial?: { days_left: number; after?: string | null } | null;
   /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
   next?: NextPlan | null;
 }
@@ -570,6 +580,7 @@ export interface Settings {
   shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
   assistEveryCall: boolean;
+  recordingReminder: boolean; // "Let them know you're recording" by the pill when a call starts recording (on by default)
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
   mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
@@ -785,6 +796,7 @@ export interface CaptionStyle {
 export interface SettingsPatch {
   captionsOnRecord?: boolean;
   assistEveryCall?: boolean;
+  recordingReminder?: boolean;
   autoMode?: boolean;
   hideFromSharing?: ShareHiding;
   oldWindowsSharing?: OldWindowsSharing;
@@ -899,6 +911,8 @@ export interface PermissionsStatus {
 /** One line about the running recording's devices (since v1.5): one that is gone, or news of a change. */
 export interface DeviceNote {
   text: string;
+  /** The same in the few words the closed pill has room for ("No sound coming in"), when the line is longer. */
+  short?: string | null;
   warning: boolean;
 }
 
@@ -1011,7 +1025,7 @@ export type AssistMessage =
   | { type: "error"; code: string; message: string; retry: boolean; suggestion_id: string | null; in_reply_to: number | null; fatal: boolean }
   | { type: "turn"; turn_id: string; channel: "me" | "other"; text: string; final: boolean }
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
-  | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string }
+  | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string; again?: { prep_id: string | null; client_ref: string | null; mode: string; practice: boolean } }
   | { type: "offer"; prep_id: string; title: string; caller: string | null; question: string; client_ref: string }
   | { type: "ended"; reason: "closed" | "replaced" | "wrong_session" | "insecure" | "gave_up" | "token_rejected" | "app_update_required"; message: string | null };
 /** `assist_state`: the session so far, for a window opened mid-session. */
@@ -1407,6 +1421,12 @@ export interface ClientWorkspace {
 
 /** The language of an Ask answer or of call notes written again. */
 export type AnswerLanguage = "en" | "roman_urdu";
+/** Where an AI answer was shown, for what the person says about it (POST /api/v1/ai-feedback). */
+export type FeedbackSurface = "ask" | "live_assist" | "practice";
+export type FeedbackRating = "up" | "down";
+export type FeedbackReason = "wrong" | "harmful" | "offensive" | "other";
+/** Thumbs up or down, or a report with its reason and an optional note (up to 500 characters), and the answer itself. */
+export type AiFeedback = { surface: FeedbackSurface; rating?: FeedbackRating; reason?: FeedbackReason; note?: string; answerExcerpt?: string };
 /** A source of an Ask answer: a moment of a call or a page of a file. */
 export interface AnswerCitation {
   type: "call" | "file";
@@ -1687,6 +1707,8 @@ export interface RectPx {
   y: number;
   w: number;
   h: number;
+  /** A resize handle's edge (components/ResizeHandles.tsx); none for anything else. */
+  edge?: ResizeEdge;
 }
 
 /** A call-site rule. Settings store only user rules (built-ins live in the core); `app: "never"` = never record. */
@@ -1822,6 +1844,8 @@ export interface RecordingState {
   callChoice?: CallChoice | null;
   /** "Recording this call · Don't record" beside the pill (its first 5 s, "At the start of the call"). */
   startBanner?: boolean;
+  /** "Let them know you're recording" (PR-H07): a call records and the Recording reminder is on. */
+  consentReminder?: boolean;
   /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
   switching?: boolean;
   /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
@@ -2574,6 +2598,11 @@ export const api = {
   addClientInstructions: (id: string, text: string, name: string | null = null) => invoke<{ data: ClientFile }>("client_instructions_add", { id, name, text }),
   deleteClientFile: (id: string, file: string) => invoke<void>("client_file_delete", { id, file }),
   askClient: (id: string, question: string, language: AnswerLanguage = "en") => invoke<{ data: ClientAnswer }>("client_ask", { id, question, language }),
+  /** Thumbs up or down, or "Report this answer", on an AI answer (POST /api/v1/ai-feedback); the server's id back. */
+  aiFeedback: (feedback: AiFeedback) => invoke<{ id: string }>("ai_feedback", {
+    surface: feedback.surface, rating: feedback.rating ?? null, reason: feedback.reason ?? null, note: feedback.note ?? null,
+    answerExcerpt: feedback.answerExcerpt ?? null,
+  }),
   /** "Copy for AI": the brief, memory and recent call notes as one text. */
   clientBundle: (id: string, notes: number | null = null) => invoke<string>("client_bundle", { id, notes }),
   /** The call notes of a recording, or null when none were written. */
@@ -2719,6 +2748,13 @@ export const api = {
   /** Contact support (5 an hour): the device's last report goes with it only when `includeDeviceReport`. */
   supportSend: (subject: string, message: string, includeDeviceReport: boolean) =>
     invoke<void>("support_send", { subject, message, includeDeviceReport }),
+  /** Send feedback (POST /api/v1/feedback, with this app's version): the server's id back. Too many at once rejects with
+   * `{ code: "too_many_attempts", retry_after }`, no connection with `{ code: "offline" }`. */
+  appFeedback: (message: string, kind: FeedbackKind) => invoke<{ id: string }>("app_feedback", { message, kind }),
+  /** The support contact from the last config read (`config.support`), no request; null without a WhatsApp link. */
+  supportContact: () => invoke<SupportContact | null>("support_contact"),
+  /** WhatsApp support: the config's own WhatsApp link in the browser (the window passes no address). */
+  supportWhatsappOpen: () => invoke<void>("support_whatsapp_open"),
   /** Live Assist (API_ASSIST.md 1.9.0-g): the person's preps, all of them without a status. */
   assistPrepsList: (status: AssistPrepStatus | null = null) => invoke<AssistPrep[]>("assist_preps_list", { status }),
   assistPrepSave: (prep: AssistPrepDraft) => invoke<AssistPrep>("assist_prep_save", { prep }),

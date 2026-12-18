@@ -472,9 +472,14 @@ export const LucideServerIcon = (p: IconProps) => (
 );
 /** The window's own buttons on Windows (UX-20, v21_win_titlebar): Minimize (Lucide minus) and Maximize (Lucide square). */
 export const LucideMinusIcon = L(["M5 12h14"]);
+/** What a person says about an AI answer (Ask, the Live Assist card): Helpful and Not helpful. */
+export const LucideThumbsUpIcon = L(["M7 10v12", "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"]);
+export const LucideThumbsDownIcon = L(["M17 14V2", "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"]);
 export const LucideSquareIcon = (p: IconProps) => (
   <Svg {...p}><rect width="18" height="18" x="3" y="3" rx="2" /></Svg>
 );
+/** Send feedback (Help): an idea, apart from Ask's bubble and the chat apps'. */
+export const LucideLightbulbIcon = L(["M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "M9 18h6", "M10 22h4"]);
 export const LucideExternalLinkIcon = L(["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"]);
 export const LucideChevronRightIcon = L(["m9 18 6-6-6-6"]);
 export const LucideChevronLeftIcon = L(["m15 18-6-6 6-6"]);

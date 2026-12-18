@@ -690,6 +690,15 @@ describe("Ask", () => {
     // A file source names the file and the page; it is not a button.
     expect(within(sources).getByText("scope.pdf · page 2")).toBeInTheDocument();
     expect(within(sources).queryByRole("button", { name: /scope\.pdf/ })).not.toBeInTheDocument();
+    // PR-H08: Helpful, Not helpful and Report this answer, as on the new look's Ask.
+    respond("ai_feedback", { id: "fb_1" });
+    fireEvent.click(screen.getByRole("button", { name: "Not helpful" }));
+    await waitFor(() => expect(callsOf("ai_feedback")).toEqual([{ surface: "ask", rating: "down", reason: null, note: null, answerExcerpt: "Launch is on November 15." }]));
+    expect(screen.getByRole("button", { name: "Report this answer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Not helpful" }).closest("[aria-live]")).toBeNull();
+    // The classic page is English: its feedback row is too, marked so.
+    expect(screen.getByRole("button", { name: "Not helpful" }).closest(".ask-feedback")).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("button", { name: "Not helpful" }).closest(".ask-feedback")).toHaveAttribute("dir", "ltr");
   });
 
   it("needs three characters and shows the server's refusal", async () => {

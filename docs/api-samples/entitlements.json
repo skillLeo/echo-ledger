@@ -6,6 +6,7 @@
         "color": "#64748b",
         "expires_at": null,
         "trial_minutes_left": 0,
+        "trial": null,
         "next": null
     },
     "features": {
@@ -146,6 +147,11 @@
         "ai_usd_month": {
             "limit": null,
             "used": 0
+        },
+        "assist_seconds": {
+            "limit": 144000,
+            "used": 0,
+            "resets_at": "2027-01-01T00:00:00+00:00"
         }
     },
     "engines": [
@@ -164,6 +170,14 @@
         "last4": null
     },
     "upgrade_request": null,
+    "student_offer": {
+        "status": "none",
+        "active": false,
+        "percent": 30,
+        "plan": "pro",
+        "email": null,
+        "until": null
+    },
     "plans": [
         {
             "key": "free",

@@ -34,6 +34,10 @@ interface AssistServer {
 
     /** `POST …/end`. */
     suspend fun end(sessionId: String)
+
+    /** `POST /api/v1/ai-feedback`: a thumb or a report on a suggestion, and how it went. */
+    suspend fun aiFeedback(report: com.echoledger.mobile.core.AiFeedback.Report): com.echoledger.mobile.core.AiFeedback.Outcome =
+        com.echoledger.mobile.core.AiFeedback.Outcome.Failed
 }
 
 /** One final turn for the server: `other` turns carry the relay's `turn_id` as [clientRef] (the report pairs them). */
@@ -290,6 +294,8 @@ class PhoneAssist(
     override fun feedback(suggestionId: String, used: Boolean) {
         scope.launch { runCatching { server.action(sessionId, suggestionId, if (used) "used" else "dismissed") } }
     }
+
+    override suspend fun answerFeedback(report: com.echoledger.mobile.core.AiFeedback.Report) = server.aiFeedback(report)
 
     override fun reportShown(suggestionId: String, renderMs: Long) {
         if (!synchronized(shown) { shown.add(suggestionId) }) return

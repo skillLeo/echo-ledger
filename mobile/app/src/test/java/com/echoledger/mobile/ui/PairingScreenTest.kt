@@ -104,7 +104,7 @@ class PairingScreenTest : ScreenTest() {
     fun `the first screen asks only for the email, the server and other ways are tucked away`() {
         showPairing()
 
-        compose.onNodeWithText("Sign in or create an account").assertIsDisplayed()
+        compose.onNodeWithText("Sign in or create your account").assertIsDisplayed()
         compose.onNodeWithText("Email").assertIsDisplayed()
         compose.onNodeWithText("Continue").assertIsNotEnabled()
         compose.onAllNodesWithText("Password").assertCountEquals(0)

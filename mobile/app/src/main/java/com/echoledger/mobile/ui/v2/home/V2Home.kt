@@ -432,6 +432,9 @@ private fun Checklist(items: List<Pair<ChecklistItem, Boolean>>, actions: HomeAc
                 )
 
                 ChecklistItem.Language -> Triple(R.string.v2_home_check_language, R.string.v2_home_action_choose, actions.onChooseLanguage)
+
+                // Only on the Library's first day (V2LibraryTop); Home never gets them.
+                ChecklistItem.Coach, ChecklistItem.Sample -> return@forEach
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4),

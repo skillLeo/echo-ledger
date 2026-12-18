@@ -41,7 +41,7 @@
     <string name="v2_pc_d_calls_voice_only">یہ فون WhatsApp کالز میں صرف آپ کی آواز ریکارڈ کر سکتا ہے: دوسری طرف سننے کے لیے Android 14 یا نیا چاہیے۔</string>
     <string name="v2_pc_d_calls_voice_only_helper">ہیلپر کے ساتھ یہ فون WhatsApp کالز میں صرف آپ کی آواز ریکارڈ کر سکتا ہے: دوسری طرف کے لیے Android 14 یا نیا چاہیے۔ اس کے بغیر Android کال کے دوران دوسری ایپس کو کوئی آواز نہیں دیتا۔</string>
     <string name="v2_pc_d_calls_none">یہ فون WhatsApp کالز ریکارڈ نہیں کر سکتا: اس کا Android ورژن کال کے دوران دوسری ایپس کو کوئی آواز نہیں دیتا۔ وائس نوٹس چلتے ہیں۔</string>
-    <string name="v2_pc_d_not_in_build">کالز ریکارڈ کرنا EchoLedger کے ویب سائٹ والے ورژن میں ہے: Google Play اس کے لیے ضروری ہیلپر کی اجازت نہیں دیتا۔</string>
+    <string name="v2_pc_d_not_in_build">EchoLedger کے اس ورژن میں دستیاب نہیں۔</string>
     <string name="v2_pc_d_sim_no_line">اس ڈیوائس میں فون لائن نہیں ہے۔</string>
     <string name="v2_pc_d_sim_android">سم کالز ریکارڈ کرنے کے لیے Android 12 یا نیا چاہیے۔</string>
     <string name="v2_pc_d_sim_helper">سم کالز ہیلپر کے ذریعے ریکارڈ ہوتی ہیں۔</string>

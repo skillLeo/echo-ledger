@@ -129,6 +129,9 @@ final class SettingsRegistry
             $e('profile.name', 'Name', 'profile', 'action', ['keywords' => ['change name'], 'ru' => ['naam'], 'ur' => ['نام']]),
             $e('profile.email', 'Email', 'profile', 'action', ['keywords' => ['change email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
             // BE-06 (contract 2.0.0-r §6): the apps' profile in the console.
+            // PR-H02: the month's minutes and Live Assist time left.
+            $e('profile.meter', 'This month', 'profile', 'info', ['requires' => ['v2' => true], 'keywords' => ['minutes left', 'free minutes', 'usage', 'live assist', 'limit', 'meter'],
+                'ru' => ['minute', 'kitne minute'], 'ur' => ['منٹ', 'باقی منٹ']]),
             $e('profile.photo', 'Photo', 'profile', 'action', ['keywords' => ['picture', 'avatar', 'profile picture', 'photo'], 'ru' => ['tasveer', 'photo'], 'ur' => ['تصویر']]),
             $e('profile.color', 'Colour', 'profile', 'choice', ['requires' => ['v2' => true], 'keywords' => ['color', 'colour', 'initials', 'avatar colour'],
                 'ru' => ['rang'], 'ur' => ['رنگ']]),
@@ -144,12 +147,18 @@ final class SettingsRegistry
             $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
                 'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
             $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'limit', 'usage', 'quota'], 'ru' => ['minute', 'had'], 'ur' => ['منٹ']]),
+            // PR-C02: Live Assist's minutes left this month, for a person who has Live Assist.
+            $e('plan.usage.live_assist', 'Live Assist', 'plan', 'info', ['requires' => ['live_assist' => true],
+                'keywords' => ['live assist minutes', 'assist time', 'practice time', 'coach', 'interview'], 'ru' => ['live assist', 'practice'], 'ur' => ['لائیو اسسٹ', 'مشق']]),
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),
             $e('plan.usage.members', 'Team members', 'plan', 'info', ['keywords' => ['seats', 'people'], 'ru' => ['log'], 'requires' => ['seats' => true]]),
             $e('plan.compare', 'See every feature', 'plan', 'action', ['aliases' => ['Compare plans'], 'keywords' => ['features', 'difference', 'all features', "what's included"], 'ru' => ['farq'], 'ur' => ['موازنہ']]),
             $e('plan.promo', 'Promo code', 'plan', 'action', ['requires' => ['can_upgrade' => true],
                 'keywords' => ['discount', 'coupon', 'voucher', 'offer'], 'ru' => ['discount', 'riayat', 'code'], 'ur' => ['رعایت', 'کوڈ']]),
+            // Since PR-H06: the student price, with a university email confirmed by a link.
+            $e('plan.student', 'Student offer', 'plan', 'action', ['requires' => ['student_offer' => true],
+                'keywords' => ['student', 'university', 'college', 'edu', 'student price'], 'ru' => ['student', 'talib ilm', 'university'], 'ur' => ['طالب علم', 'یونیورسٹی']]),
             $e('plan.request', 'Upgrade request', 'plan', 'action', ['requires' => ['buyer' => true],
                 'keywords' => ['request', 'pending', 'status', 'approval', 'waiting'], 'ru' => ['darkhwast', 'intezar'], 'ur' => ['درخواست']]),
             $e('plan.payment_details', 'Payment details', 'plan', 'action', ['requires' => ['buyer' => true],

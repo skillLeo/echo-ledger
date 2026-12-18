@@ -870,6 +870,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
+    crate::assist::live::end_with_recording(app);
     emit_status(app);
     emit_recording_state(app);
     ended
@@ -931,7 +932,13 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     if let Some(client_ref) = running.as_deref() {
         mark_deleting(&state, client_ref);
     }
-    match end_capture(app).await {
+    let ended = end_capture(app).await;
+    // The Delete kept above has done its work once the capture has ended (it goes to decide_finished itself): taken
+    // now, before anything can return early, so no stale entry stays behind.
+    if let Some(client_ref) = running.as_deref() {
+        let _ = take_call_choice(&state, client_ref);
+    }
+    match ended {
         Ok(Some((finished, session, provider))) => {
             decide_finished(app, finished, session, provider, auto, true, Some(CallChoice::Delete))?;
         }
@@ -946,6 +953,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
+    crate::assist::live::end_without_last_turns(app);
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1044,6 +1052,7 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
         }
     }
     forget_captions(app, running.as_deref());
+    crate::assist::live::end_with_recording(app);
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -2424,6 +2433,11 @@ fn start_ticker(app: &AppHandle) {
             }
             take_device_notices(&app);
             check_system_side(&app);
+            // No audio at all for 5 s (a device that opens and delivers nothing): said on the pill until sound comes in.
+            let quiet = state.capture.no_sound_for(Instant::now()).and_then(|(ms, streams)| {
+                crate::audio::devices::no_sound_line(ms, streams.mic).map(|line| (line, streams.mic && streams.system))
+            });
+            state.device_status.lock().unwrap_or_else(|p| p.into_inner()).set_no_sound(quiet);
             // The Record page hears of a device note when it comes and when it goes (news lasts a few seconds).
             let note = state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(Instant::now());
             if note != shown_note {
@@ -2462,6 +2476,7 @@ async fn end_after_problem(app: &AppHandle) {
         }
     }
     forget_captions(app, Some(info.client_ref.as_str()));
+    crate::assist::live::end_with_recording(app);
     emit_status(app);
     emit_recording_state(app);
 }
@@ -3845,6 +3860,18 @@ mod pill_tests {
         assert!(body(code(), "pub async fn cancel_recording(").contains("discard_unfinished(app, client_ref)"), "the same as Discard");
         let gone = body(code(), "fn discard_unfinished(");
         assert!(gone.contains("pending::discard_recording_files(") && gone.contains("queue_discard(app, id)"));
+    }
+
+    #[test]
+    fn stop_and_delete_takes_its_own_delete_choice_once_the_recording_has_ended() {
+        // The Delete kept before end_capture (so an automatic Live Assist start sees it declined) is taken once the
+        // capture has ended, whatever end_capture said: no stale entry is left behind in the state.
+        let delete = body(code(), "pub async fn stop_and_delete(");
+        let ended = delete.find("let ended = end_capture(app).await;").expect("ends the capture");
+        let taken = delete.find("take_call_choice(&state, client_ref)").expect("takes the kept Delete");
+        assert!(ended < taken, "{delete}");
+        assert!(taken < delete.find("match ended {").unwrap(), "taken before any early return: {delete}");
+        assert!(delete.contains("Some(CallChoice::Delete)"), "the choice still goes to decide_finished");
     }
 
     #[test]

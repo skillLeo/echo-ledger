@@ -58,7 +58,8 @@ final class AssistBudgetAlerts
                 return;
             }
             $budget = $this->plans->allowance($session->workspace_id, $session->practice)['cents'];
-            if ($budget <= 0) {
+            // The super admin has no limit, so there is no 80% of one to tell about.
+            if ($budget <= 0 || $this->plans->hasNoLimit($session->user_id)) {
                 return;
             }
             $spent = $this->plans->spent($session->user_id, $session->practice, withPending: false);

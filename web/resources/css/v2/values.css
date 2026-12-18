@@ -11,7 +11,7 @@
 html:root:root,
 html.dark:root {
     --font-family: var(--el-font-family-sans);
-    --mono-font-family: var(--el-font-family-mono);
+    --font-family-mono: var(--el-font-family-mono);
     --font-sans-stack: var(--el-font-family-sans);
 
     /* the classic theme's names */

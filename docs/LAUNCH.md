@@ -336,13 +336,14 @@ hosting provider and the email provider. Share links and "Send to a teammate" ar
 | Audio → Voice or sound recordings | Yes | No | No | Required | App functionality | Recordings, live captions and dictation audio, Live Translate audio (sent from the phone to the engine with a key valid for minutes) | Draft — Hassam confirms |
 | Audio → Other audio files | Yes | No | No | Optional | App functionality | Audio files the person shares into the app (`ShareImportActivity`) | Draft — Hassam confirms |
 | Files and docs | Yes | No | No | Optional | App functionality | Project files (`ApiClient.uploadClientFile`) | Draft — Hassam confirms |
-| App activity → App interactions | Yes | No | No | Required | App functionality, Account management | "Opened" marks, notifications marked read, minutes used for plan limits (`markOpened`, `UsageWorker`) | Draft — Hassam confirms |
+| App activity → App interactions | Yes | No | No | Required | App functionality, Account management | "Opened" marks, notifications marked read, minutes used for plan limits (`markOpened`, `UsageWorker`); a thumbs up or down on an AI answer in Ask or Live Assist, with no text (`ApiClient.sendAiFeedback`) | Draft — Hassam confirms |
 | App activity → In-app search history | Yes | No | No: the query is in the URL, so the web server's access log may keep it | Optional | App functionality | Library search (`ApiClient.search`) | Draft — Hassam confirms |
-| App activity → Other user-generated content | Yes | No | No | Required | App functionality | Transcripts, titles, notes, bookmarks, project instructions, questions asked about a project | Draft — Hassam confirms |
+| App activity → Other user-generated content | Yes | No | No | Required | App functionality | Transcripts, titles, notes, bookmarks, project instructions, questions asked in Ask, Live Assist's caption lines and suggestions; a report of an AI answer ("Report this answer": the reason, an optional note and the reported answer's text, kept 90 days, never the transcript) (`ApiClient.sendAiFeedback`) | Draft — Hassam confirms |
 | App info and performance → Diagnostics | Yes | No | No | Optional | App functionality | The device check, sent only when the person taps "Send to my admin" (`ApiClient.reportDevice`): brand, model, Android and app version, check results | Draft — Hassam confirms |
 | App info and performance → Crash logs | No | — | — | — | — | No crash or analytics library; "Copy diagnostics" only copies to the clipboard (`CaptureLog`) | Draft — Hassam confirms |
+| Photos and videos → Photos | Yes | No | No | Optional | App functionality, Account management | A profile picture the person picks (`ApiClient.uploadAvatar`, from `ui/v2/account/ProfilePages.kt`), and screenshots the person adds to a recording with the photo picker (`calls/AddScreenshotsWorker.kt` → `ScreenUpload.add`) | Draft — Hassam confirms |
 | Device or other IDs | Yes | No | No | Required | App functionality, Account management, Fraud prevention, security, and compliance | A random install id (`core/InstallId.kt`), the device name (maker and model) and versions sent at sign-in | Draft — Hassam confirms |
-| Contacts, Phone number, Photos and videos, Financial info, Calendar, Health, Precise location, Web browsing | No | — | — | — | — | Not read or sent by the Play build | Draft — Hassam confirms |
+| Contacts, Phone number, Videos, Financial info, Calendar, Health, Precise location, Web browsing | No | — | — | — | — | Not read or sent by the Play build | Draft — Hassam confirms |
 
 Security practices and deletion (draft — Hassam confirms):
 
@@ -351,7 +352,7 @@ Security practices and deletion (draft — Hassam confirms):
 - **Users can ask for their data to be deleted: Yes.** In the app (You → Account → Delete my account) and on the web at
   `https://<server>/account/delete` (later `https://<final-domain>/account/delete`). The account is
   erased 7 days later, with time to change one's mind (`AccountDeletion::GRACE_DAYS = 7`). Single recordings and
-  projects can be deleted without deleting the account (48-hour undo bin).
+  projects can be deleted without deleting the account (they stay in Trash for 7 days by default, with Restore; `trash.keep_hours` on the server changes it).
 - Google's rules for the deletion link: an in-app path and "a web link resource where users can request app account
   deletion"; the page must work, make the request path easy to find, "reference the app or developer name (that is, as
   it appears on your store listing in Google Play)", and explain what is kept; the link goes in the Data safety form
@@ -380,6 +381,12 @@ app's own call recordings, and payment receipts with the payer's name and refere
   "buttons, links, messaging"; and "if a listing refers to paid features, your app listing must clearly notify users
   that payment is required" ([Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738)).
   The Play build already shows plans without prices or buy buttons; the listing says "Some features need a paid plan".
+  Get more storage (the storage banner, the full sheet and the storage notifications) opens the app's own plans in the
+  Play build, never the website's storage page (`net/GetMoreStorage.kt`, checked by `PlayPaymentsTest`).
+- **AI-generated content:** apps that make content with AI must let people report or flag offensive content without
+  leaving the app (Play's AI-Generated Content policy; check the current wording before the first submission).
+  Every Ask answer and every Live Assist suggestion has 👍, 👎 and "Report this answer" (Wrong, Harmful, Offensive,
+  Other, an optional note), sent to `POST /api/v1/ai-feedback`; the Data safety rows above include it.
 - **Listing content:** do not describe call recording or the website build in the Play listing or the Play build (a
   team rule for the Play build).
 - **Optional clean-up:** the capture-helper libraries (the Shizuku API and provider, and the hidden-API helper library)

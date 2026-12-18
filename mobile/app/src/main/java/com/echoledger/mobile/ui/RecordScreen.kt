@@ -177,7 +177,7 @@ fun RecordSheet(
                 )
             }
             val calls = when (capabilities.appCalls) {
-                AppCallCapture.NOT_IN_THIS_BUILD -> "Calls: website version only"
+                AppCallCapture.NOT_IN_THIS_BUILD -> "Calls: not in this version"
                 AppCallCapture.NONE -> "Calls: needs Android 12"
                 AppCallCapture.NEEDS_HELPER, AppCallCapture.VOICE_ONLY_NEEDS_HELPER -> "Calls: set up first"
                 AppCallCapture.VOICE_ONLY -> "Calls: your voice only"

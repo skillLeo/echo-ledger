@@ -16,6 +16,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Entitlements\StudentOffer;
 use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
@@ -112,7 +113,18 @@ class CustomerResource extends Resource
                     ->whereIn('capture_session_id', CaptureSession::acrossPeople()->withoutGlobalScope(WorkspaceScope::class)->withTrashed()->select('id')->whereColumn('capture_sessions.user_id', 'users.id')),
                 'last_active_at' => Device::query()->withoutGlobalScopes()->selectRaw('MAX(last_seen_at)')->whereColumn('devices.user_id', 'users.id'),
                 'active_devices' => Device::query()->withoutGlobalScopes()->counting()->selectRaw('COUNT(*)')->whereColumn('devices.user_id', 'users.id'),
+                // Since PR-H06: the free trial of the person's own workspace (the first they own), for the Trial column.
+                'home_trial_ends_at' => self::homeWorkspaceColumn('trial_ends_at'),
+                'home_trial_ended_at' => self::homeWorkspaceColumn('trial_ended_at'),
             ]);
+    }
+
+    /** A column of the first workspace the row's person owns, as a subquery (Customers::homeWorkspaceId()). */
+    private static function homeWorkspaceColumn(string $column): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('workspace_user')->join('workspaces', 'workspaces.id', '=', 'workspace_user.workspace_id')
+            ->whereColumn('workspace_user.user_id', 'users.id')->where('workspace_user.role', 'owner')
+            ->orderBy('workspace_user.workspace_id')->limit(1)->select('workspaces.'.$column);
     }
 
     /** The quick look: the numbers, the plan and the latest devices, metadata only. */
@@ -153,6 +165,16 @@ class CustomerResource extends Resource
                 TextColumn::make('plan')->label('Plan')->badge()
                     ->state(fn (User $record): string => $customers->plan($record)->badgeText())
                     ->color(fn (User $record): array => Color::hex($customers->plan($record)->colorOrDefault())),
+                // Since PR-H06: on the free trial (its days left) or past it.
+                // The student offer, while it applies: under the trial, or in its place for someone who never had one.
+                TextColumn::make('offer')->label('Trial')->badge()->placeholder('—')
+                    ->state(fn (User $record): ?string => $customers->trialLine($record) ?? (StudentOffer::active($record) ? 'Student price' : null))
+                    ->color(fn (?string $state): string => match (true) {
+                        str_starts_with((string) $state, 'Trial ended') => 'gray',
+                        $state === 'Student price' => 'info',
+                        default => 'success',
+                    })
+                    ->description(fn (User $record): ?string => $customers->trialLine($record) !== null && StudentOffer::active($record) ? 'Student price' : null),
                 TextColumn::make('status')->badge()
                     ->state(fn (User $record): string => Customers::status($record))
                     ->color(fn (string $state): string => match ($state) {
@@ -177,6 +199,22 @@ class CustomerResource extends Resource
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->whereIn('users.id', DB::table('workspace_user')
                         ->join('workspaces', 'workspaces.id', '=', 'workspace_user.workspace_id')
                         ->where('workspace_user.role', 'owner')->where('workspaces.plan_id', (int) $data['value'])->select('workspace_user.user_id'))),
+                // Since PR-H06: who is on the free trial now, and whose trial has ended.
+                SelectFilter::make('trial')->label('Trial')
+                    ->options(['on' => 'On a free trial', 'ended' => 'Trial ended'])
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->whereIn('users.id', DB::table('workspace_user')
+                        ->join('workspaces', 'workspaces.id', '=', 'workspace_user.workspace_id')->where('workspace_user.role', 'owner')
+                        ->when($data['value'] === 'on', fn ($q) => $q->whereNull('workspaces.trial_ended_at')->where('workspaces.trial_ends_at', '>', now()))
+                        ->when($data['value'] !== 'on', fn ($q) => $q->where(fn ($q) => $q->whereNotNull('workspaces.trial_ended_at')->orWhere('workspaces.trial_ends_at', '<=', now())))
+                        ->select('workspace_user.user_id'))),
+                // Since PR-H06: who confirmed a university email for the student offer, and whose link waits.
+                SelectFilter::make('student')->label('Student offer')
+                    ->options(['active' => 'Student price', 'pending' => 'Link sent, not confirmed'])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'active' => $query->whereNotNull('student_email')->where('student_verified_at', '>', now()->subMonths(StudentOffer::months())),
+                        'pending' => $query->whereNotNull('student_pending_email')->where('student_sent_at', '>', now()->subHours(StudentOffer::LINK_HOURS)),
+                        default => $query,
+                    }),
                 SelectFilter::make('status')->label('Status')
                     ->options(['active' => 'Active', 'suspended' => 'Suspended', 'unconfirmed' => 'Not confirmed', 'deleting' => 'Being deleted'])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {

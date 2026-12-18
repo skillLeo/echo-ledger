@@ -99,7 +99,7 @@ fun PairingScreen(vm: MainViewModel) {
         AppMark(44.dp)
         Text(
             when (state.step) {
-                Step.EMAIL -> "Sign in or create an account"
+                Step.EMAIL -> "Sign in or create your account"
                 Step.PASSWORD -> "Welcome back"
                 Step.CODE -> "Check your email"
                 Step.PROFILE -> "Create your account"

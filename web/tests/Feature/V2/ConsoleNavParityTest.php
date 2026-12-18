@@ -112,7 +112,7 @@ it('folds the place\'s panel with ⊟ or ⌘\\ and remembers it for each place; 
     // leaves the rail.
     $css = (string) file_get_contents(resource_path('css/v2/console.css'));
     expect($css)->toContain('--el-panel-usual: calc(var(--el-space-20) * 13);')
-        ->toContain('--sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));')->toContain('--collapsed-sidebar-width: calc(var(--el-space-24) * 3);')
+        ->toContain('--sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));')->toContain('--sidebar-collapsed-width: calc(var(--el-space-24) * 3);')
         ->toContain('.v2-frame:not(.fi-sidebar-open) .v2-panels');
 });
 

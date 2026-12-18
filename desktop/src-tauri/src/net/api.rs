@@ -52,6 +52,11 @@ const AVATAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Where a provider's refusals are counted (`POST /api/v1/stt/refusals`, same auth and ability as `stt/token`).
 pub const STT_REFUSALS: &str = "v1/stt/refusals";
 
+/// Where what a person says about an AI answer goes (`POST /api/v1/ai-feedback`, same auth as the other v1 calls).
+pub const AI_FEEDBACK: &str = "v1/ai-feedback";
+/// Send feedback (Settings › Help).
+pub const APP_FEEDBACK: &str = "v1/feedback";
+
 /// The `code` of an error answer. `403 limit_reached` with `limit: storage_bytes` is what the server sends an app before
 /// 2.2.0 when the person's storage is full (contract 2.0.0-al): it is read as `storage_full`, so the recording is kept
 /// here and waits for room like a `507`, never shown as a failure with Retry.
@@ -970,6 +975,19 @@ impl ApiClient {
             Err(e) if matches!(e.status(), Some(403 | 404 | 422 | 429)) => Ok(()),
             other => other,
         }
+    }
+
+    /// `POST /api/v1/ai-feedback`: thumbs up or down, or a report, on an AI answer (`crate::ai_feedback`); `201 {"id"}`.
+    pub async fn ai_feedback(&self, report: &crate::ai_feedback::AiFeedback) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(AI_FEEDBACK)))?.json(report).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/v1/feedback`: an idea, a problem or anything else about the app (`crate::app_feedback`); `201 {"id"}`,
+    /// `429 too_many_attempts` with `Retry-After`.
+    pub async fn app_feedback(&self, feedback: &crate::app_feedback::AppFeedback) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(APP_FEEDBACK)))?.json(feedback).send().await?;
+        Self::parse(resp).await
     }
 
     /// `POST /api/live-translate/token` (since v1.3): a 10-minute Soniox key for Live Translate.

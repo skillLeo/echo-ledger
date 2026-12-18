@@ -50,7 +50,7 @@
     <string name="v2_ws_rule_label_contact">Contact %1$s</string>
     <string name="v2_ws_rule_label_app">From %1$s</string>
     <string name="v2_ws_remove_rule">Remove the rule %1$s</string>
-    <string name="v2_ws_files_help">PDF, Word, text and Markdown files and pasted instructions go into the brief and into Ask. They stay encrypted on your server.</string>
+    <string name="v2_ws_files_help">PDF, Word, text and Markdown files and pasted instructions go into the brief and into Ask. They\'re stored encrypted in your account.</string>
     <string name="v2_ws_add_files">Add files</string>
     <string name="v2_ws_adding">Adding</string>
     <string name="v2_ws_paste">Paste instructions</string>
@@ -61,7 +61,7 @@
     <string name="v2_ws_file_pages">%1$d pages</string>
     <string name="v2_ws_remove_file">Remove %1$s</string>
     <string name="v2_ws_remove_file_title">Remove %1$s from this project?</string>
-    <string name="v2_ws_remove_file_body">It\'s deleted from your server.</string>
+    <string name="v2_ws_remove_file_body">It\'s deleted from your account.</string>
     <string name="v2_ws_remove">Remove</string>
     <string name="v2_ws_cancel">Cancel</string>
     <string name="v2_ws_instr_text">Instructions</string>

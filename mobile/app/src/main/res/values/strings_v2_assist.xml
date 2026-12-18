@@ -49,7 +49,6 @@
     <string name="v2_assist_practice_done">Practice finished: %1$d questions.</string>
     <string name="v2_assist_ended">Live Assist has ended.</string>
     <string name="v2_assist_start">Start Live Assist</string>
-    <string name="v2_assist_start_help">Suggestions on screen while they talk, in the call pill</string>
     <string name="v2_assist_not_started">Live Assist could not start. The recording goes on.</string>
     <string name="v2_assist_offline">Can\'t reach the server. Check the connection and try again.</string>
     <string name="v2_assist_server">The server had a problem. Try again in a minute.</string>

@@ -188,6 +188,9 @@ class AppPanelProvider extends PanelProvider
             ->topbarLivewireComponent(Topbar::class)
             // C6: a quiet notice while the browser is offline.
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View => view('filament.offline-banner')))
+            // PR-H09: the account menu's Send feedback window, once on the page, wherever the new account menu is drawn.
+            ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => (ConsoleV2::shell() || ConsoleV2::frame()) && auth()->check()
+                ? view('filament.v2.send-feedback') : ''))
             ->profile(EditProfile::class, isSimple: false)
             // The avatar menu: the top bar draws its own (filament.shell.user-menu, since v1.7: who you are, Upgrade or
             // Plan & usage, Settings, the theme, the admin panel for staff, Sign out); these items are Filament's copy.

@@ -12,7 +12,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-16')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-17')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 
@@ -45,7 +45,12 @@
             <li><strong>Usage:</strong> how many minutes each engine transcribed and what it cost, per workspace.</li>
             <li><strong>Payment receipts:</strong> the receipts you send with an upgrade request are encrypted, seen only by our payments team, and deleted 90 days after we decide on the request. For a refund we keep the payment's reference and amount, and the account the money went back to.</li>
             <li><strong>Live Assist:</strong> the text of the call while Live Assist runs, the preparation notes and files you give it, and the suggestions it made, kept with the session in your account until you delete them.</li>
+            <li><strong>Device checks:</strong> when your app sends its device check, or you attach it to a message to support: the app's version, the phone or computer's make, model and system version, and which recording and permission checks pass. No recordings and no words.</li>
+            <li><strong>Answers you rate or report:</strong> when you give an AI answer a thumbs up or down, or report it, we keep where it was (Ask, Live Assist or practice), your rating, the reason and any note you write. With a thumbs down or a report we also keep the answer's text, so our staff can review it. This is encrypted, used only to review and improve answers, never to train an AI model, and deleted after 90 days.</li>
         </ul>
+
+        <h2>Calls on the Android app from our website</h2>
+        <p>The Android app you download from our website (not the Google Play version) can record phone calls. To label each call, and only with the permissions you allow, it reads from your phone: the call log (who a call was with, their number, and how long the call lasted), the name a contact has in your contacts, and the caller's name shown in a call app's notification. For the calls you asked it to record, it can also bring in the recording your phone's own call app made of them. These details are kept with the call's recording in your account, are never used for anything else, and go when you delete the recording. The Google Play version asks for none of these permissions.</p>
 
         <h2>Transcription and translation</h2>
         <p>A transcript is made by sending the recording's audio to a speech-recognition engine; the readable versions in Roman Urdu, Urdu and English, the notes and the summaries are made by sending the transcript's text to a language engine. Live Translate for games and videos sends the sound your phone plays directly from your phone to the translation engine, with a key that works for a few minutes. These engines are the only ones that receive your recordings, and only for the task you asked for.</p>
@@ -82,7 +87,9 @@
         <ul>
             <li>Recordings: until you delete them or the server's retention period ends; deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in the undo bin, then they and the engines' copies are erased.</li>
             <li>Your account: until you delete it; 7 days later it is erased with everything only it owns.</li>
+            <li>The free trial: we keep a keyed hash of your email address (and of your Google account, if you sign in with it), never the address itself, also after your account is erased, so the free trial is given only once per person.</li>
             <li>An export of your data: 24 hours.</li>
+            <li>Answers you rated or reported, with the answer's text: 90 days, then they are deleted automatically.</li>
             <li>Backups: the server's backups hold copies of what is stored, encrypted where described above, and are replaced as they age; a deleted recording leaves the last backup within {{ (int) config('echoledger.site.backup_days', 30) }} days.</li>
         </ul>
 

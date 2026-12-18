@@ -14,6 +14,7 @@ use App\Services\System\PlatformNotices;
 use App\Support\Brand;
 use Filament\Facades\Filament;
 use Illuminate\Mail\Markdown;
+use Laravel\Mcp\Server\Transport\FakeTransporter;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -180,7 +181,8 @@ it('names the product under another name in what the apps and the connector read
     expectRenamed((string) $entitlements->getContent(), 'GET /api/me/entitlements');
     expect($entitlements->json('features.platform_transcription.name'))->toBe('Transcription on '.BRAND_OTHER);
 
-    $server = (new ReflectionClass(EchoLedgerServer::class))->newInstanceWithoutConstructor();
+    // laravel/mcp 1.4 reads the transport while it builds the context: a fake one stands in for the HTTP request.
+    $server = new EchoLedgerServer(new FakeTransporter);
     (new ReflectionMethod($server, 'boot'))->invoke($server);
     $context = $server->createContext();
     expect($context->implementation->name)->toBe(BRAND_OTHER)->and($context->instructions)->toStartWith(BRAND_OTHER.' keeps a person\'s call');

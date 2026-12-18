@@ -29,9 +29,16 @@ import kotlinx.coroutines.launch
  * live-words windows ([com.echoledger.mobile.core.ShareGuard]), and while EchoLedger's text is hidden it is the grey dot. Text only; it never reads another app's screen.
  */
 internal object AssistCardWindow {
-    private var view: ComposeView? = null
+    private var view: ReportKeys? = null
+
+    /** Counts Back presses and focus losses while a report is open; the card closes its report on each new count. */
+    private val closeReport = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** How many times the card was asked to close its report (tests). */
+    internal val reportCloses: kotlinx.coroutines.flow.StateFlow<Int> get() = closeReport
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
+    private var params: WindowManager.LayoutParams? = null
 
     /** The adapter on screen (tests). */
     var showing: AssistAdapter? = null
@@ -64,6 +71,10 @@ internal object AssistCardWindow {
         if (!Settings.canDrawOverlays(app)) return false
         val wm = app.getSystemService(WindowManager::class.java) ?: return false
         val lifecycleOwner = OverlayOwner().also { it.start() }
+        val root = ReportKeys(app) { closeReport.value += 1 }.apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+        }
         val compose = ComposeView(app).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
@@ -73,11 +84,20 @@ internal object AssistCardWindow {
                     return@setContent
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app)) {
-                    V2AssistHost(adapter, Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp))
+                    V2AssistHost(
+                        adapter,
+                        Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp),
+                        onReporting = { open ->
+                            root.reportOpen = open
+                            keyboard(open)
+                        },
+                        closeReport = closeReport.collectAsState().value
+                    )
                 }
             }
         }
-        val params = WindowManager.LayoutParams(
+        root.addView(compose)
+        val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -88,15 +108,42 @@ internal object AssistCardWindow {
             y = (TOP_MARGIN_DP * app.resources.displayMetrics.density).toInt()
             title = FloatingWindow.ASSIST_CARD.title
         }
-        if (!PrivateWindows.add(wm, compose, params)) {
+        if (!PrivateWindows.add(wm, root, layout)) {
             lifecycleOwner.stop()
             return false
         }
-        view = compose
+        view = root
         owner = lifecycleOwner
         windowManager = wm
+        params = layout
         showing = adapter
         return true
+    }
+
+    /**
+     * Only while a report on a suggestion is open does the card take the keyboard (for its note); otherwise it never
+     * does, so typing in the call app underneath is never taken away.
+     */
+    internal fun keyboard(on: Boolean) {
+        val v = view ?: return
+        val wm = windowManager ?: return
+        val p = params ?: return
+        val flags = keyboardFlags(p.flags, on)
+        if (flags == p.flags) return
+        p.flags = flags
+        PrivateWindows.update(wm, v, p)
+    }
+
+    /**
+     * [flags] with the keyboard allowed ([on]) or not. While allowed, the card also hears a touch outside it
+     * (FLAG_WATCH_OUTSIDE_TOUCH, as ACTION_OUTSIDE): a focusable window keeps the focus when the call app below is
+     * tapped (FLAG_NOT_TOUCH_MODAL), so that touch, not a focus change, is what closes the report and gives the call
+     * app its keyboard back.
+     */
+    internal fun keyboardFlags(flags: Int, on: Boolean): Int = if (on) {
+        (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+    } else {
+        (flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
     }
 
     /** Removes the card; the session itself goes on until it is ended. */
@@ -106,6 +153,7 @@ internal object AssistCardWindow {
         view = null
         owner = null
         windowManager = null
+        params = null
         showing = null
     }
 
@@ -113,4 +161,46 @@ internal object AssistCardWindow {
     const val ENDED_VISIBLE_MS = 4_000L
     private const val TOP_MARGIN_DP = 48
     private const val MAX_WIDTH_DP = 420
+}
+
+/**
+ * The card window's root: while a report on a suggestion is open ([reportOpen]), and so the window has the keyboard,
+ * Back closes the report instead of reaching the call app, and so does a touch outside the card (ACTION_OUTSIDE: the
+ * call app underneath; the window watches for it only then). Losing focus once it had it (the home screen, another
+ * window taking focus) closes it too, as a backup. [onClose] asks the card to close it.
+ */
+internal class ReportKeys(context: Context, private val onClose: () -> Unit) : android.widget.FrameLayout(context) {
+    var reportOpen: Boolean = false
+        set(value) {
+            field = value
+            if (!value) hadFocus = false
+        }
+    private var hadFocus = false
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (reportOpen && event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onClose()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) {
+            if (reportOpen) onClose()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!reportOpen) return
+        if (hasWindowFocus) {
+            hadFocus = true
+        } else if (hadFocus) {
+            hadFocus = false
+            onClose()
+        }
+    }
 }

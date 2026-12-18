@@ -88,6 +88,8 @@ final class AuditLog
         'upgrade_requested' => 'Upgrade asked for',
         'upgrade_approved' => 'Upgrade approved',
         'upgrade_declined' => 'Upgrade declined',
+        // Since QA-M01: a paid plan approved with no end date, by choice.
+        'plan_no_end_date' => 'Paid plan given with no end date',
         // Since v1.7: payment receipts.
         'upgrade_paid' => 'Payment receipt sent',
         'upgrade_cancelled' => 'Upgrade request cancelled',
@@ -97,6 +99,12 @@ final class AuditLog
         'payment_details_changed' => 'Payment details changed',
         // Since v1.6.2: promo codes.
         'promo_code_used' => 'Promo code used',
+        // Since PR-H06: the free trial and the student offer.
+        'trial_started' => 'Free trial started',
+        'trial_ended' => 'Free trial ended',
+        'student_email_sent' => 'Student email link sent',
+        'student_verified' => 'Student email confirmed',
+        'student_removed' => 'Student offer removed',
         'promo_code_created' => 'Promo code made',
         'promo_code_changed' => 'Promo code changed',
         'unusual_usage' => 'Unusual use',

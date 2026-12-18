@@ -53,6 +53,24 @@ final class Guides
         return $this->sections = array_map(fn (array $s): array => [...$s, 'markdown' => trim($s['markdown'])], $sections);
     }
 
+    /**
+     * A section's heading in the console's language (QA-M13): in English exactly as the guide writes it; in Urdu from
+     * lang/ur/help_context.php by the section's id, without the version notes, or the guide's own words when a new
+     * section has none yet. The guide's text itself stays in English.
+     *
+     * @param  array{id: string, title: string}  $section
+     */
+    public static function heading(array $section): string
+    {
+        if (app()->getLocale() === 'en') {
+            return $section['title'];
+        }
+        $key = 'help_context.'.$section['id'];
+        $heading = __($key);
+
+        return is_string($heading) && $heading !== $key ? $heading : $section['title'];
+    }
+
     /** @return array{id: string, title: string, markdown: string}|null */
     public function find(string $id): ?array
     {

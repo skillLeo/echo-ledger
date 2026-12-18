@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Pages\LiveAssist\AssistSessions;
+use App\Models\AssistSession;
+use App\Models\AssistUsage;
+use App\Models\Device;
+use App\Models\StaffRole;
+use App\Models\Workspace;
+use App\Services\Assist\AssistBudgetAlerts;
+use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistTransport;
+use App\Services\Assist\Http\ModeChoice;
+use App\Services\SettingsRepository;
+use App\Services\Workspaces\Workspaces;
+use Filament\Facades\Filament;
+use Illuminate\Notifications\DatabaseNotification;
+use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/Support/assist_helpers.php';
+
+uses(ApiClient::class);
+
+/*
+ * The server's super admin has no Live Assist or Practice limit: whatever their plan's month allows, a live session
+ * and Practice start, the relay token carries a budget that never runs out, the apps get no "minutes left" line and
+ * no 80% alert goes out about them. What they use is still recorded. Staff who are not super admin, and every
+ * customer, keep their plan's limits.
+ */
+
+beforeEach(fn () => assistRelaySetUp());
+
+/** Uses up all of [$device]'s person's month on Business: live and Practice time, and the live model budget. */
+function superAdminUsedUp(Device $device): void
+{
+    foreach ([false, true] as $practice) {
+        $session = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'mode' => 'fast', 'practice' => $practice,
+            'platform' => 'desktop', 'status' => 'ended', 'started_at' => now()->subHours(11), 'ended_at' => now()->subHour(), 'seconds_used' => 36000]);
+        AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'suggestion_id' => 'used-'.$device->user_id.'-'.($practice ? 'p' : 'l'), 'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer',
+            'outcome' => 'done', 'cost_usd' => 60.00, 'occurred_at' => now()->subHour()]);
+    }
+}
+
+/** [$device]'s person made the server's super admin. */
+function makeSuperAdmin(Device $device): Device
+{
+    $device->user->forceFill(['is_super_admin' => true])->save();
+
+    return $device->fresh();
+}
+
+it('lets a super admin with a used-up Business month start a live session and Practice, with a relay token and no limit line', function () {
+    $device = makeSuperAdmin(assistPerson('business'));
+    superAdminUsedUp($device);
+    $api = $this->api(Fx::token($device));
+
+    $live = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'max'])->assertCreated()
+        ->assertJsonPath('session.mode', 'max')->assertJsonPath('plan.seconds_left', null)->assertJsonPath('plan.seconds_total', null);
+    $claims = relayClaims($live->json('relay.token'));
+    expect($claims['budget'])->toBe(['seconds_left' => AssistPlans::NO_LIMIT_SECONDS, 'cents_left' => 100_000_000]);
+    // A token refresh carries the same.
+    $id = $live->json('session.id');
+    $fresh = $api->postJson("/api/assist/sessions/{$id}/token")->assertOk()->assertJsonPath('plan.seconds_left', null);
+    expect(relayClaims($fresh->json('relay.token'))['budget']['seconds_left'])->toBe(AssistPlans::NO_LIMIT_SECONDS);
+    $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+
+    $practice = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true])->assertCreated()
+        ->assertJsonPath('session.practice', true)->assertJsonPath('plan.seconds_left', null)->assertJsonPath('plan.seconds_total', null);
+    expect(relayClaims($practice->json('relay.token'))['budget']['cents_left'])->toBe(100_000_000);
+
+    // What they used is still counted.
+    expect(app(AssistPlans::class)->spent($device->user_id, false))->toBe(60.0);
+});
+
+it('keeps the plan limits for a customer, for staff who are not super admin and for a member of the super admin\'s workspace', function (string $who) {
+    $device = assistPerson('business');
+    if ($who === 'staff') {
+        $device->user->forceFill(['staff_role_id' => StaffRole::query()->where('key', 'billing')->value('id')])->save();
+        $device = $device->fresh();
+    }
+    if ($who === 'member of the super admin workspace') {
+        // The super admin's own Business workspace, with this person added to it as a plain member.
+        $boss = makeSuperAdmin(assistPerson('business'));
+        $workspace = Workspace::query()->findOrFail($boss->workspace_id);
+        app(Workspaces::class)->addMember($workspace, $device->user);
+        $device = Fx::device($device->user->fresh(), ['workspace_id' => $workspace->id]);
+    }
+    superAdminUsedUp($device);
+    $api = $this->api(Fx::token($device));
+
+    $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'max'])
+        ->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('fallback', 'captions_only');
+    $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true])
+        ->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('fallback', 'none');
+    expect(app(AssistPlans::class)->left($device->workspace_id, $device->user_id, false))->toBe(['seconds_left' => 0, 'cents_left' => 0]);
+})->with(['customer', 'staff', 'member of the super admin workspace']);
+
+it('gives a super admin\'s HTTP-mode session the mode asked for, never captions only for time or money', function () {
+    app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+    $device = makeSuperAdmin(assistPerson('business'));
+    superAdminUsedUp($device);
+    $id = $this->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'deep', 'transports' => ['http']])
+        ->assertCreated()->assertJsonPath('transport', 'http')->assertJsonPath('plan.seconds_left', null)->json('session.id');
+
+    expect(app(ModeChoice::class)->choose(assistSessionOf($id), 'deep'))->toBe(['mode' => 'deep', 'cause' => ModeChoice::CAUSE_REQUESTED]);
+});
+
+it('sends no 80% alert about a super admin, and still alerts about a customer', function () {
+    $boss = Fx::superAdmin(['email' => 'boss@example.test']);
+    $alerts = fn (): int => $boss->notifications()->get()->filter(fn (DatabaseNotification $n): bool => str_contains((string) json_encode($n->data), 'Live Assist at 80%'))->count();
+    foreach (['super' => true, 'customer' => false] as $key => $super) {
+        $device = assistPerson('business');
+        if ($super) {
+            makeSuperAdmin($device);
+        }
+        $session = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'mode' => 'fast', 'practice' => false,
+            'platform' => 'desktop', 'status' => 'active', 'started_at' => now()]);
+        AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'suggestion_id' => 'sug-'.$key, 'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer',
+            'outcome' => 'done', 'cost_usd' => 55.00, 'occurred_at' => now()]);
+        app(AssistBudgetAlerts::class)->checkCall('sug-'.$key);
+        expect($alerts())->toBe($super ? 0 : 1);
+    }
+});
+
+it('says No time limit on the Sessions page for a super admin, in Urdu too, and the time left for anyone else', function () {
+    Filament::setCurrentPanel('app');
+    $device = makeSuperAdmin(assistPerson('business'));
+    superAdminUsedUp($device);
+    $this->actingAs($device->user->fresh(), 'web');
+
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: No time limit')->assertSee('Practice: No time limit')->assertDontSee('0 min left');
+    app()->setLocale('ur');
+    expect((new AssistSessions)->getSubheading())->toBe("اس مہینے · \u{2068}لائیو اسسٹ: وقت کی کوئی حد نہیں\u{2069} · مشق: وقت کی کوئی حد نہیں");
+    app()->setLocale('en');
+
+    // A plan without live modes has no live calls, for the super admin too: only Practice has no time limit.
+    config(['assist.plans.business.live_modes' => []]);
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist in calls is not in your plan')->assertSee('Practice: No time limit')
+        ->assertDontSee('Live Assist: No time limit');
+    config(['assist.plans.business.live_modes' => ['fast', 'balanced', 'deep', 'max']]);
+
+    $customer = assistPerson('business');
+    superAdminUsedUp($customer);
+    $this->actingAs($customer->user->fresh(), 'web');
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: 0 min left')->assertDontSee('No time limit');
+});

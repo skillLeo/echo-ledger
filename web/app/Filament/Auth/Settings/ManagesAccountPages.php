@@ -15,6 +15,7 @@ use App\Filament\Support\PlanLock;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
+use App\Filament\Support\UsageMeter;
 use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\User;
@@ -111,6 +112,8 @@ trait ManagesAccountPages
             'v2' => ConsoleV2::any(),
             'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
             'appLanguage' => Shell::preferences($user)['app_language'],
+            // PR-H02: the month's minutes and Live Assist time, as the apps show them.
+            'meter' => ConsoleV2::any() ? UsageMeter::for($context) : null,
         ];
     }
 
