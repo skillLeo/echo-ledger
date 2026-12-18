@@ -16,6 +16,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "STO-C: the phone's words (اسٹوریج تقریباً بھر گئی) on the Record button and the pill, where the web says بھر چکی ہے.",
   "About":
     "The app's About page (its version and licences: معلومات), where the web's About is the site's page about the company (ہمارے بارے میں).",
+  "Some interviews don't allow AI help. Check the rules.":
+    "Written all in Urdu letters here (اے آئی), as every Live Assist prep and card line is, where the web's page keeps AI in Latin letters.",
   "Recordings kept":
     "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
   "Report":
