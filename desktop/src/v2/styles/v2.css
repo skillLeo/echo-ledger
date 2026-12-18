@@ -920,6 +920,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill__notice > svg { flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); color: var(--el-role-success-default); }
 /* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
 .el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
+/* "Nothing was recorded: …": a whole sentence, on two lines when it needs them, never cut. */
+.el-pill.el-pill--said, .el-pill.el-pill--said:lang(ur) { block-size: auto; min-block-size: var(--el-component-pill-height); max-inline-size: 100%; padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-lg); }
+.el-pill--said .el-pill__line { white-space: normal; text-align: center; }
 /* The pill's dot: red while it records (a gentle pulse), amber with "Paused"; the time in the app's font, even figures. */
 .el-pill__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); flex: none; animation: el-pulse var(--el-component-recording-dot-pulse) ease-in-out infinite; }
 .el-pill__dot--paused { background: var(--el-role-warning-default); animation: none; }
@@ -1094,6 +1097,10 @@ button.el-step__head { cursor: pointer; }
 .el-pill-stack > * { flex-shrink: 0; }
 /* Towards the middle of the screen: the menu over a pill low on the screen; the controls grow away from a near edge. */
 .el-pill-stack--up { flex-direction: column-reverse; }
+/* The controls open: the stack takes its window's width so the pill keeps its buttons' end where it was (RecordingPill
+   sets the margin); only what it holds takes the pointer, so leaving them is still leaving the pill. */
+.el-pill-stack--held { align-self: stretch; pointer-events: none; }
+:where(.el-pill-stack--held) > * { pointer-events: auto; }
 .el-pill-stack--left { align-items: flex-start; }
 .el-pill-stack--right { align-items: flex-end; }
 :root[dir="rtl"] .el-pill-stack--left { align-items: flex-end; }

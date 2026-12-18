@@ -39,6 +39,8 @@ export const SCREENS_NOTICE_MS = 6000;
 export const WATCHDOG_MS = 3000;
 /** How long "Recording stopped · saved 0:12" stays before the pill closes. */
 export const STOPPED_MS = 5000;
+/** How long "Nothing was recorded: no sound came in. Check the microphone." stays: a whole sentence to read. */
+export const NOTHING_MS = 8000;
 /** How long a word from the core stays on the pill ("Voice note saved"). */
 export const NOTICE_MS = 2000;
 /** How long "Let them know you're recording" stays (PR-H07). */
@@ -184,6 +186,8 @@ export default function PillApp() {
   const [blocked, setBlocked] = useState(false);
   /** The recording stopped by itself: what was saved (ms), said for a few seconds before the pill closes. */
   const [stopped, setStopped] = useState<number | null>(null);
+  /** Stop on a recording that heard nothing: the core's plain line (in the window's language), said as the pill closes. */
+  const [nothing, setNothing] = useState<string | null>(null);
   const heard = useRef<Heard>(NOT_HEARD);
   const checking = useRef(false);
   /** Where a press on the pill's body began, and whether it has become the system's drag. */
@@ -277,6 +281,7 @@ export default function PillApp() {
       listenTo("pill:blocked", () => setBlocked(true)),
       listenTo("pill:notice", (text) => setNotice(text)),
       listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
+      listenTo("pill:nothing", (line) => setNothing(line)),
       // Esc, read by the core while the pill is open (its window never has the keyboard): the menu closes.
       listenTo("pill:escape", () => setMenu(false)),
     ];
@@ -330,6 +335,15 @@ export default function PillApp() {
     const timer = window.setTimeout(() => setStopped(null), STOPPED_MS);
     return () => window.clearTimeout(timer);
   }, [stopped]);
+  useEffect(() => {
+    if (nothing === null) return;
+    const timer = window.setTimeout(() => setNothing(null), NOTHING_MS);
+    return () => window.clearTimeout(timer);
+  }, [nothing]);
+  // The next recording takes the pill at once.
+  useEffect(() => {
+    if (shown) setNothing(null);
+  }, [shown]);
 
 
   useEffect(() => {
@@ -611,6 +625,20 @@ export default function PillApp() {
             <span className="rec-source rec-notice"><span className="rec-label">{PILL_NOT_RECORDED}</span></span>
             <button type="button" className="rec-text-btn" onClick={freeUp}>Free up space</button>
           </div>
+        </div>
+      );
+    }
+    // Stop on a recording that heard nothing: said where Stop was pressed, whole (it wraps), nothing to click.
+    if (nothing !== null && !concealed) {
+      return v2 ? (
+        <div className="pill-root el-root el-embedded">
+          <div className="el-pill-stack">
+            <div className="el-pill el-pill--stopped el-pill--said" data-material role="alert" data-testid="pill-nothing"><span className="el-pill__line" dir="auto">{nothing}</span></div>
+          </div>
+        </div>
+      ) : (
+        <div className="pill-root">
+          <div className="rec-pill stopped said" role="alert" data-testid="pill-nothing"><span className="rec-source rec-notice"><span className="rec-label" dir="auto">{nothing}</span></span></div>
         </div>
       );
     }

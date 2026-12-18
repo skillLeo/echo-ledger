@@ -683,7 +683,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   marker_tags: () => ["Budget", "Decision", "Follow up"],
   recording_state: () => makeRecordingState({
     elapsedMs: 134_000,
-    sourceApp: "whatsapp",
+    // "&note=1": a voice note (Pause, Stop and More only).
+    ...(params.get("note") === "1" ? { mode: "mic_note" as const, sourceApp: "voice_note" } : { sourceApp: "whatsapp" }),
     language: "ur",
     bluetoothMic: bluetooth,
     // "controls-warning": the other side not being recorded (2.0.6), with the call choice's menu open over it.

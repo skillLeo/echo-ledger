@@ -77,6 +77,8 @@
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
   "A recording is running. Stop it before starting a voice note.",
   "Voice note saved",
+  "Nothing was recorded: no sound came in. Check the microphone.",
+  "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.",
   "Recording saved",
   "The microphone and system audio are both off for EchoLedger, so there is nothing to record. Allow them in System Settings.",
   "The microphone is off for EchoLedger, so there is nothing to record. Allow it in your computer's privacy settings.",

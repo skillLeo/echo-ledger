@@ -332,6 +332,17 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   // A tooltip goes with its control: when the controls close, or "Saving…" takes their place (no pointer leaves a
   // button that is gone).
   const controlsShown = open && !model.saving;
+  // While the controls show, the pill keeps its buttons' end where it was when they opened: a line that comes in the
+  // name's place (a lost microphone, Paused, a failed control and Retry) makes it grow away from the buttons, never
+  // under the pointer (a click meant for More once stopped a recording). At its window's edge the line gives way with
+  // an ellipsis instead. Closed, it is placed as before.
+  const pillRef = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    const room = pill?.parentElement?.parentElement;
+    setPinned(controlsShown && pill && room ? buttonsEnd(pill, room) : null);
+  }, [controlsShown]);
   useEffect(() => {
     if (!controlsShown) hideTip();
   }, [controlsShown]);
@@ -360,7 +371,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     void onPrepareRef.current?.();
     dispatch({ type: "enter" });
   };
-  const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}`;
+  const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}${pinned === null ? "" : " el-pill-stack--held"}`;
   /** What a click on the pill does now: closes controls a click opened (or its menu), else opens or keeps them. */
   const hides = open && (ex.clicked || more);
   const clickSays = hides ? "Hide the controls" : open ? "Keep the controls open" : "Show the controls";
@@ -486,7 +497,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dispatch({ type: "focus", inside: false });
       }}>
-      <div className={`el-pill${marked ? " el-pill--captured" : ""}`} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
+      <div ref={pillRef} className={`el-pill${marked ? " el-pill--captured" : ""}`} style={pinned === null ? undefined : { alignSelf: "flex-end", marginInlineEnd: `${pinned}px`, maxInlineSize: `calc(100% - ${pinned}px)` }} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
@@ -581,4 +592,17 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       ) : null}
     </div>
   );
+}
+
+/** How far the pill's end (where its buttons are) is from the end of the room its stack is placed in, in CSS px: kept
+ * while the controls show, so what the pill says can change and no button moves. */
+export function buttonsEnd(pill: HTMLElement, room: HTMLElement): number {
+  const style = getComputedStyle(room);
+  const px = (value: string) => parseFloat(value) || 0;
+  const box = room.getBoundingClientRect();
+  const at = pill.getBoundingClientRect();
+  const gap = style.direction === "rtl"
+    ? at.left - box.left - px(style.borderLeftWidth) - px(style.paddingLeft)
+    : box.right - px(style.borderRightWidth) - px(style.paddingRight) - at.right;
+  return Math.max(0, gap);
 }

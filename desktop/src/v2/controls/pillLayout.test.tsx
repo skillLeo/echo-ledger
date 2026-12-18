@@ -287,3 +287,76 @@ describe("the pill in its window", () => {
     expect(css, "nor the time").toContain(".el-pill__time { flex: none; }");
   });
 });
+
+describe("the buttons never move under the pointer", () => {
+  beforeEach(() => resetTauriMock());
+
+  /** Lays the pill out as in its 352 px window (jsdom lays nothing out): the pill's box, the window's around it. */
+  const laidOut = (pill: { left: number; right: number }) => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const { left, right } = this.classList.contains("el-pill") ? pill : { left: 0, right: 352 };
+    return { x: left, y: 0, top: 0, left, bottom: 40, right, width: right - left, height: 40, toJSON: () => ({}) } as DOMRect;
+  });
+  const inWindow = (ui: React.ReactElement) => render(<div className="pill-root" style={{ padding: "4px" }}>{ui}</div>);
+  const pill = () => screen.getByTestId("recording-pill-v2");
+
+  it("with the controls open, the pill keeps its buttons' end where it was whatever comes in the name's place", () => {
+    const rect = laidOut({ left: 90, right: 262 });
+    try {
+      const { rerender } = inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      expect(pill().style.marginInlineEnd, "closed: placed as before").toBe("");
+      open();
+      // 352 - 4 (the window's padding) - 262.
+      expect(pill().style.marginInlineEnd).toBe("86px");
+      expect(pill().style.alignSelf).toBe("flex-end");
+      expect(pill().style.maxInlineSize, "never past the window's other side: the line gives way first").toBe("calc(100% - 86px)");
+      expect(pill().parentElement).toHaveClass("el-pill-stack--held");
+      // What took Stop to More's place on a Mac: the core's line in place of the name, while the pointer was on the pill.
+      rect.mockImplementation(() => ({ x: 40, y: 0, top: 0, left: 40, bottom: 40, right: 312, width: 272, height: 40, toJSON: () => ({}) }) as DOMRect);
+      for (const model of [
+        { ...NOTE, problem: { text: "No microphone: recording the other side only.", retry: false } },
+        { ...NOTE, paused: true },
+        { ...NOTE, problem: { text: "Couldn't pause", retry: true } },
+      ]) {
+        rerender(<div className="pill-root" style={{ padding: "4px" }}><RecordingPill model={model} actions={actions()} /></div>);
+        expect(pill().style.marginInlineEnd, JSON.stringify(model)).toBe("86px");
+      }
+      // Closed, it is placed as before; opened again, its end is taken anew.
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(pill().style.marginInlineEnd).toBe("");
+      expect(pill().parentElement).not.toHaveClass("el-pill-stack--held");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("right to left, the buttons' end is the pill's left", () => {
+    const rect = laidOut({ left: 70, right: 250 });
+    const html = document.documentElement;
+    try {
+      html.dir = "rtl";
+      inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      open();
+      expect(pill().style.marginInlineEnd).toBe("66px");
+    } finally {
+      html.removeAttribute("dir");
+      rect.mockRestore();
+    }
+  });
+
+  it("the stack takes the window's width only while held, and only what it shows takes the pointer (leaving them is leaving the pill)", () => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8");
+    document.head.appendChild(style);
+    try {
+      inWindow(<RecordingPill model={NOTE} actions={actions()} />);
+      const stack = () => pill().parentElement!;
+      expect(getComputedStyle(stack()).pointerEvents).not.toBe("none");
+      open();
+      expect(getComputedStyle(stack()).alignSelf).toBe("stretch");
+      expect(getComputedStyle(stack()).pointerEvents).toBe("none");
+      expect(getComputedStyle(pill()).pointerEvents).toBe("auto");
+    } finally {
+      style.remove();
+    }
+  });
+});
