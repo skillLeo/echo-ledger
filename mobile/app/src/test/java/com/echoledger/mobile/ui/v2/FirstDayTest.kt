@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,7 +28,6 @@ import com.echoledger.mobile.ui.v2.home.V2LibraryTop
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
-import androidx.compose.runtime.CompositionLocalProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,7 +53,10 @@ class FirstDayTest {
     private val using = HomeFixtures.facts()
 
     @Test fun `the account key is the server and the email, in one form`() {
-        assertEquals("https://ledger.example.com|ayesha@example.test", FirstDay.account("https://Ledger.example.com/", " Ayesha@Example.test "))
+        assertEquals(
+            "https://ledger.example.com|ayesha@example.test",
+            FirstDay.account("https://Ledger.example.com/", " Ayesha@Example.test ")
+        )
         assertNull(FirstDay.account(null, "a@b.c"))
         assertNull(FirstDay.account("https://x", null))
     }
@@ -85,16 +88,24 @@ class FirstDayTest {
         fun items(day: FirstDayInput?) = HomeModel.checklist(base.copy(firstDay = day)).map { it.first }
         val asBefore = listOf(ChecklistItem.Capture, ChecklistItem.Permissions, ChecklistItem.FirstRecording, ChecklistItem.Language)
         assertEquals(asBefore, items(null))
-        assertEquals(asBefore + ChecklistItem.Sample, items(FirstDayInput(UseCase.Calls, sample = false, coach = false, coachAvailable = true)))
+        assertEquals(
+            asBefore + ChecklistItem.Sample,
+            items(FirstDayInput(UseCase.Calls, sample = false, coach = false, coachAvailable = true))
+        )
         assertEquals(
             listOf(ChecklistItem.Coach) + asBefore + ChecklistItem.Sample,
             items(FirstDayInput(UseCase.Interviews, sample = false, coach = false, coachAvailable = true))
         )
-        assertEquals(asBefore + ChecklistItem.Sample, items(FirstDayInput(UseCase.Interviews, sample = false, coach = false, coachAvailable = false)))
+        assertEquals(
+            asBefore + ChecklistItem.Sample,
+            items(FirstDayInput(UseCase.Interviews, sample = false, coach = false, coachAvailable = false))
+        )
         // Everything done: no card.
         val done = using.copy(firstDay = FirstDayInput(UseCase.Interviews, sample = true, coach = true, coachAvailable = true))
         assertTrue(HomeModel.checklist(done).isEmpty())
-        val sampleLeft = HomeModel.checklist(using.copy(firstDay = FirstDayInput(null, sample = false, coach = false, coachAvailable = true)))
+        val sampleLeft = HomeModel.checklist(
+            using.copy(firstDay = FirstDayInput(null, sample = false, coach = false, coachAvailable = true))
+        )
         assertEquals(ChecklistItem.Sample to false, sampleLeft.last())
     }
 
@@ -127,15 +138,23 @@ class FirstDayTest {
             EchoV2Theme(language = EchoLanguage.English) {
                 CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
                     V2LibraryTop(
-                        HomeModel.checklist(fresh.copy(firstDay = FirstDayInput(day.useCase, day.sample, day.coach, coachAvailable = true))),
+                        HomeModel.checklist(
+                            fresh.copy(firstDay = FirstDayInput(day.useCase, day.sample, day.coach, coachAvailable = true))
+                        ),
                         false,
                         null,
                         actions,
                         firstDay = FirstDayUi(
                             day,
-                            onUseCase = { answer = it; day = day.copy(useCase = it) },
+                            onUseCase = {
+                                answer = it
+                                day = day.copy(useCase = it)
+                            },
                             onSkip = { skipped = true },
-                            onSampleSeen = { seen++; day = day.copy(sample = true) },
+                            onSampleSeen = {
+                                seen++
+                                day = day.copy(sample = true)
+                            },
                             onCoach = {}
                         ),
                         trialDays = 5,

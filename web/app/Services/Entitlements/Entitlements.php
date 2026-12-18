@@ -13,8 +13,10 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
+use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\Brand;
 use Illuminate\Support\Carbon;
@@ -334,16 +336,25 @@ final class Entitlements
      * limit), what is used and when it starts again. GET /api/me/entitlements' `limits.monthly_minutes` and
      * `limits.assist_seconds`, and the console's meter on Settings › Profile, so both always say the same.
      *
-     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int, used: int, resets_at: string}}
+     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int|null, used: int, resets_at: string}}
      */
     public function meters(User $user, int $workspaceId): array
     {
         return [
-            // Since v1.7: when the month's minutes start again (the 1st of next month in Pakistan).
+            // Since v1.7: when the month's minutes start again: the end of the month they are counted in (UsagePeriod,
+            // the 1st of next month in the console's time zone), the same moment as Live Assist's.
             'monthly_minutes' => ['limit' => $this->limit($workspaceId, $user->id, 'monthly_minutes'), 'used' => (int) round(app(PlanLimits::class)->minutesUsed($workspaceId)),
-                'resets_at' => Carbon::now('Asia/Karachi')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
+                'resets_at' => self::minutesResetAt()],
             'assist_seconds' => app(AssistPlans::class)->liveMeter($workspaceId, $user->id),
         ];
+    }
+
+    /** The end of the month the minutes are counted in, in the console's time zone (as AssistPlans::resetsAt()). */
+    private static function minutesResetAt(): string
+    {
+        $period = UsagePeriod::current(app(SettingsRepository::class));
+
+        return $period['end']->copy()->setTimezone($period['zone'])->toAtomString();
     }
 
     /** Since 2.0.0-ap: `higher`, `lower` or `current` for [$plan] against [$current] (Plan::changeBetween()). */

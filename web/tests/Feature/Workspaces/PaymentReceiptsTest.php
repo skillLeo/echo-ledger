@@ -136,7 +136,7 @@ describe('the request object', function () {
             ->and($plans['business']['price_pkr'])->toBe(12499)->and($plans['business']['price_text'])->toBe('Rs 12,499 a month')
             ->and($plans['free']['price_pkr'])->toBeNull()->and($plans['free']['price_text'])->toBe('Free');
         $this->api($this->token)->getJson('/api/me/entitlements')
-            ->assertJsonPath('limits.monthly_minutes.resets_at', now('Asia/Karachi')->startOfMonth()->addMonthNoOverflow()->toAtomString());
+            ->assertJsonPath('limits.monthly_minutes.resets_at', now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString());
     });
 });
 

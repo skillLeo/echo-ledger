@@ -31,9 +31,13 @@ export function minutesLeftLine(used: number, limit: number, free: boolean): str
     : tc(":left of :limit minutes left this month", left, { left, limit: max });
 }
 
-/** "Live Assist: 12 of 30 minutes left" from the plan's seconds (whole minutes left, never below zero); none without a limit. */
+/**
+ * "Live Assist: 12 of 30 minutes left" from the plan's seconds (whole minutes left, never below zero); "Live Assist: No
+ * time limit" when the server sends no limit (the super admin); none when it is not in the plan (0) or not sent at all.
+ */
 export function assistLeftLine(usedSeconds: number | null | undefined, limitSeconds: number | null | undefined): string | null {
-  if (limitSeconds == null || limitSeconds <= 0) return null;
+  if (limitSeconds === null) return t("Live Assist: No time limit");
+  if (limitSeconds === undefined || limitSeconds <= 0) return null;
   const limit = Math.round(limitSeconds / 60);
   const left = Math.max(0, Math.min(limit, Math.floor((limitSeconds - (usedSeconds ?? 0)) / 60)));
   return tc("Live Assist: :left of :limit minutes left", left, { left, limit });

@@ -231,6 +231,24 @@ class MeterSupportScreensTest {
                                 upgrade = UpgradeLook.Outlined
                             )
 
+                            "nolimit" -> ProfileCardSlot(
+                                ProfileState.Ready(
+                                    profile(
+                                        PlanState(
+                                            name = "Pro",
+                                            key = "pro",
+                                            limits = mapOf(
+                                                "monthly_minutes" to LimitDto(3000, 500, "2027-01-01T00:00:00+05:00"),
+                                                "assist_seconds" to LimitDto(null, 11700, "2027-01-01T00:00:00+05:00")
+                                            )
+                                        )
+                                    )
+                                ),
+                                {},
+                                {},
+                                upgrade = null
+                            )
+
                             "help" -> V2HelpScreen(source, onPhoneCheck = {}, onBack = {}, startTab = 2)
 
                             else -> FeedbackSheetBody(source, onClose = {}, inSheet = false)
@@ -244,6 +262,8 @@ class MeterSupportScreensTest {
         shootEach("profile-meter-free") { if (ur(it)) "مفت منٹ باقی" else "free minutes left" }
         which = "paid"
         shootEach("profile-meter-paid") { if (ur(it)) "منٹ باقی ہیں" else "minutes left this month" }
+        which = "nolimit"
+        shootEach("profile-meter-no-limit") { if (ur(it)) "وقت کی کوئی حد نہیں" else "No time limit" }
         which = "help"
         shootEach("help-feedback-whatsapp") { if (ur(it)) "واٹس ایپ" else "WhatsApp support" }
         which = "sheet"

@@ -2207,6 +2207,8 @@ export interface EventPayloads {
   "pill:escape": null;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
   "pill:stopped": { elapsedMs: number };
+  /** Stop on a recording that heard nothing: the plain line the pill says as it closes. */
+  "pill:nothing": string;
   "pending:changed": PendingItem[];
   "skipped:changed": SkippedItem[];
   /** Another recovered recording reached the server (`recovered_sessions` has it). */

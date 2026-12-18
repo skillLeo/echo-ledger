@@ -37,7 +37,9 @@ data class ProfileMeter(
     val free: Boolean,
     val assistUsedSeconds: Long? = null,
     val assistLimitSeconds: Long? = null,
-    val resetsAt: String? = null
+    val resetsAt: String? = null,
+    /** The server sent Live Assist with no limit: the super admin's "No time limit". */
+    val assistNoLimit: Boolean = false
 ) {
     val left: Long? get() = limit?.let { (it - used).coerceAtLeast(0) }
 
@@ -52,21 +54,25 @@ object ProfileMeters {
 
     /**
      * The meter, or null when there is nothing to count: before the server said, or a Free plan with no minutes of its
-     * own (limit 0: it transcribes with the person's own key).
+     * own (limit 0: it transcribes with the person's own key) and no Live Assist line. With minutes limit 0 and Live
+     * Assist sent, only the Live Assist line shows, like the desktop card.
      */
     fun of(plan: PlanState): ProfileMeter? {
         val minutes = plan.limits["monthly_minutes"]
         val used = minutes?.used ?: plan.usedMinutes ?: return null
         val limit = if (minutes != null) minutes.limit else plan.monthlyMinutes
-        if (limit == 0L) return null
-        val assist = plan.limits["assist_seconds"]?.takeIf { (it.limit ?: 0) > 0 }
+        val sent = plan.limits["assist_seconds"]
+        val assist = sent?.takeIf { (it.limit ?: 0) > 0 }
+        val assistNoLimit = sent != null && sent.limit == null
+        if (limit == 0L && assist == null && !assistNoLimit) return null
         return ProfileMeter(
             used = used,
             limit = limit,
             free = plan.isFree,
             assistUsedSeconds = assist?.let { it.used ?: 0 },
             assistLimitSeconds = assist?.limit,
-            resetsAt = minutes?.resetsAt
+            resetsAt = minutes?.resetsAt,
+            assistNoLimit = assistNoLimit
         )
     }
 
@@ -74,23 +80,31 @@ object ProfileMeters {
 
     private fun localeOf(res: Resources): Locale = res.configuration.locales[0] ?: Locale.ENGLISH
 
-    /** "52 of 120 free minutes left this month" on Free, without "free" on a paid plan, "Unlimited minutes · 68 used …". */
-    fun minutesLine(res: Resources, m: ProfileMeter): String {
+    /**
+     * "52 of 120 free minutes left this month" on Free, without "free" on a paid plan, "Unlimited minutes · 68 used …";
+     * null with no minutes of its own (limit 0).
+     */
+    fun minutesLine(res: Resources, m: ProfileMeter): String? {
+        if (m.limit == 0L) return null
         val left = m.left ?: return res.getString(R.string.v2_meter_unlimited, number(res, m.used))
         val words = if (m.free) R.string.v2_meter_free_left else R.string.v2_meter_left
         return res.getString(words, number(res, left), number(res, m.limit!!))
     }
 
-    /** "Live Assist: 12 of 30 minutes left" (whole minutes, rounded down), or null when the plan sets no limit. */
+    /**
+     * "Live Assist: 12 of 30 minutes left" (whole minutes, rounded down); "Live Assist: No time limit" when the server
+     * sends no limit (the super admin); null when it is not in the plan (0) or not sent.
+     */
     fun assistLine(res: Resources, m: ProfileMeter): String? {
+        if (m.assistNoLimit) return res.getString(R.string.v2_meter_assist_no_limit)
         val limit = m.assistLimitSeconds?.takeIf { it > 0 } ?: return null
         val left = (limit - (m.assistUsedSeconds ?: 0)).coerceAtLeast(0) / 60
         return res.getString(R.string.v2_meter_assist, number(res, left), number(res, limit / 60))
     }
 
-    /** "Resets 1 Jan" (the server's day, else the first of next month); null for unlimited minutes. */
+    /** "Resets 1 Jan" (the server's day, else the first of next month); null for unlimited minutes or none of its own. */
     fun resetsLine(res: Resources, m: ProfileMeter, zone: ZoneId = AppClock.zone(), today: LocalDate = AppClock.today(zone)): String? {
-        if (m.limit == null) return null
+        if (m.limit == null || m.limit == 0L) return null
         val locale = localeOf(res)
         val day = PlanFormat.shortDate(m.resetsAt, zone, today, locale) ?: PlanFormat.nextReset(today, locale)
         return res.getString(R.string.v2_pl_resets, day)
@@ -104,7 +118,7 @@ fun ProfileMeterLines(meter: ProfileMeter, modifier: Modifier = Modifier) {
     val res = LocalContext.current.resources
     val minutes = ProfileMeters.minutesLine(res, meter)
     Column(modifier) {
-        Text(minutes, style = EchoV2.type.meta, color = c.textPrimary)
+        minutes?.let { Text(it, style = EchoV2.type.meta, color = c.textPrimary) }
         meter.share?.let { share ->
             Box(
                 Modifier
@@ -114,7 +128,7 @@ fun ProfileMeterLines(meter: ProfileMeter, modifier: Modifier = Modifier) {
                     .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Radius.full))
                     .semantics {
                         progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
-                        contentDescription = minutes
+                        contentDescription = minutes.orEmpty()
                     }
             ) {
                 Box(

@@ -49,15 +49,32 @@ describe("the profile card's meter", () => {
     expect(within(c).getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
   });
 
-  it("a paid plan: no word free, and no Live Assist line when its time isn't limited", async () => {
+  it("a paid plan: no word free, and no Live Assist line when it isn't in the plan or the server sends none", async () => {
     resetEntitlementsForTests(makeEntitlements({ plan: PRO, limits: {
       monthly_minutes: { limit: 600, used: 230, resets_at: "2027-01-01" },
-      assist_seconds: { limit: null, used: 900, resets_at: null },
+      assist_seconds: { limit: 0, used: 0, resets_at: "2027-01-01" },
     } }));
     const c = await card();
     expect(within(c).getByText("370 of 600 minutes left this month")).toBeInTheDocument();
     expect(within(c).getByRole("progressbar", { name: "Minutes used this month" })).toBeInTheDocument();
     expect(within(c).queryByText(/Live Assist/)).toBeNull();
+    cleanup();
+    resetEntitlementsForTests(makeEntitlements({ plan: PRO, limits: { monthly_minutes: { limit: 600, used: 230, resets_at: "2027-01-01" } } }));
+    expect(within(await card()).queryByText(/Live Assist/)).toBeNull();
+  });
+
+  it("the super admin (no limit sent): Live Assist has no time limit, with no bar for it", async () => {
+    resetEntitlementsForTests(makeEntitlements({ plan: PRO, limits: {
+      monthly_minutes: { limit: 600, used: 230, resets_at: "2027-01-01" },
+      assist_seconds: { limit: null, used: 11700, resets_at: "2027-01-01" },
+    } }));
+    const c = await card();
+    expect(within(c).getByText("Live Assist: No time limit")).toBeInTheDocument();
+    expect(within(c).queryByText(/180 of 180/)).toBeNull();
+    expect(within(c).getAllByRole("progressbar")).toHaveLength(1);
+    expect(assistLeftLine(11700, null)).toBe("Live Assist: No time limit");
+    expect(assistLeftLine(0, 0)).toBeNull();
+    expect(assistLeftLine(undefined, undefined)).toBeNull();
   });
 
   it("unlimited: no bar, only what was used", async () => {
@@ -73,7 +90,7 @@ describe("the profile card's meter", () => {
     expect(assistLeftLine(1080, 1800)).toBe("Live Assist: 12 of 30 minutes left");
     expect(assistLeftLine(1830, 1800)).toBe("Live Assist: 0 of 30 minutes left");
     expect(assistLeftLine(30, 1800)).toBe("Live Assist: 29 of 30 minutes left");
-    expect(assistLeftLine(0, null)).toBeNull();
+    expect(assistLeftLine(0, 0)).toBeNull();
   });
 
   it("in Urdu", async () => {
@@ -81,6 +98,7 @@ describe("the profile card's meter", () => {
     expect(minutesLeftLine(68, 120, true)).toBe(`اس مہینے ${iso(120)} میں سے ${iso(52)} مفت منٹ باقی ہیں`);
     expect(minutesLeftLine(599, 600, false)).toBe(`اس مہینے ${iso(600)} میں سے ${iso(1)} منٹ باقی ہے`);
     expect(assistLeftLine(1080, 1800)).toBe(`لائیو اسسٹ: ${iso(30)} میں سے ${iso(12)} منٹ باقی ہیں`);
+    expect(assistLeftLine(11700, null)).toBe("لائیو اسسٹ: وقت کی کوئی حد نہیں");
     resetEntitlementsForTests(makeEntitlements({ limits: {
       monthly_minutes: { limit: 120, used: 68, resets_at: "2027-01-01" },
       assist_seconds: { limit: 1800, used: 1080, resets_at: "2027-01-01" },

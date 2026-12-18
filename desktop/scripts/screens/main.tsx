@@ -253,6 +253,8 @@ function entitlementsHere() {
     e.limits.monthly_minutes = free ? { limit: 120, used: 68, resets_at: "2027-01-01" } : { limit: 600, used: 230, resets_at: "2027-01-01" };
     e.limits.assist_seconds = free ? { limit: 900, used: 180, resets_at: "2027-01-01" } : { limit: 18000, used: 4500, resets_at: "2027-01-01" };
   }
+  // `&assistnolimit=1`: the super admin, whose Live Assist the server sends with no limit.
+  if (params.get("assistnolimit") === "1") e.limits.assist_seconds = { limit: null, used: 11700, resets_at: "2027-01-01" };
   // `&trial=5`: the free Pro trial with that many days left (PR-H06).
   const trialDays = params.get("trial");
   if (trialDays !== null && e.plan) e.plan = { ...e.plan, trial: { days_left: Number(trialDays), after: "free" } };
@@ -683,7 +685,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   marker_tags: () => ["Budget", "Decision", "Follow up"],
   recording_state: () => makeRecordingState({
     elapsedMs: 134_000,
-    sourceApp: "whatsapp",
+    // "&note=1": a voice note (Pause, Stop and More only).
+    ...(params.get("note") === "1" ? { mode: "mic_note" as const, sourceApp: "voice_note" } : { sourceApp: "whatsapp" }),
     language: "ur",
     bluetoothMic: bluetooth,
     // "controls-warning": the other side not being recorded (2.0.6), with the call choice's menu open over it.
@@ -925,6 +928,9 @@ async function render() {
     }, 300);
     return;
   }
+  // "&applang=ur": the main window speaks Urdu, as kept on this computer, so the pill speaks it too (its window keeps
+  // its own left-to-right layout, as in the app).
+  if (params.get("applang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
   // The floating windows side by side on one canvas: the recording pill, the after-call toast and chip, and the captions.
   const [{ default: PillApp }, { default: ReviewApp }, { default: OverlayApp }] = await Promise.all([
     import("../../src/views/pill/PillApp"), import("../../src/views/review/ReviewApp"), import("../../src/views/overlay/OverlayApp"),
