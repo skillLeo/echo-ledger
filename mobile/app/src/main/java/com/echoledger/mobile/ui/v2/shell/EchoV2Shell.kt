@@ -20,8 +20,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -720,7 +720,16 @@ private fun ShellBody(
                             V2Tab.Library -> if (flags.library) {
                                 val coachAvailable = flags.isOn(UiFlags.LIVE_ASSIST)
                                 // Worked out again only when what it reads changes (not each second of a recording).
-                                val facts = remember(readiness, setup, recording, library, pending, settings.transcriptionLanguage, firstDay, coachAvailable) {
+                                val facts = remember(
+                                    readiness,
+                                    setup,
+                                    recording,
+                                    library,
+                                    pending,
+                                    settings.transcriptionLanguage,
+                                    firstDay,
+                                    coachAvailable
+                                ) {
                                     HomeFacts(
                                         chip = readiness.chip,
                                         callsPossible = setup.callsPossible,

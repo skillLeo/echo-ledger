@@ -74,6 +74,8 @@ object SettingsTransfer {
         "uiDesign",
         "trashKeepHours",
         "relayPins",
+        // How to reach support, from the server's config (since 2.1).
+        "support",
         "ownKeySavedAt",
         "phoneCalls",
         // The Phone app's own recordings belong to this phone (since v1.8).
