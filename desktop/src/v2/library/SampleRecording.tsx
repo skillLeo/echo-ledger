@@ -25,7 +25,7 @@ export function SampleRecording({ open, onClose }: { open: boolean; onClose: () 
       <div className="el-sample" data-testid="sample-recording">
         <p className="el-sample__meta el-caption el-secondary">
           <Icon icon={Icons.PhoneIcon} size="sm" />
-          <span dir="auto">{t("WhatsApp call with Bilal · 4 min")}</span>
+          <span dir="auto">{t("WhatsApp call with Bilal · 1 min")}</span>
         </p>
         <section className="el-sample__part" aria-labelledby="el-sample-summary">
           <h3 className="el-body-strong" id="el-sample-summary">{t("Summary")}</h3>

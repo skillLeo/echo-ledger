@@ -149,6 +149,8 @@ describe("the top of the Library on the first day", () => {
     fireEvent.click(within(step()).getByRole("button", { name: "Open" }));
     const dialog = screen.getByRole("dialog", { name: "Sample recording" });
     for (const part of ["Summary", "Action items", "Transcript"]) expect(within(dialog).getByRole("heading", { name: part })).toBeInTheDocument();
+    // As long as its transcript (the last line at 0:22), as on the phone.
+    expect(dialog).toHaveTextContent("WhatsApp call with Bilal · 1 min");
     expect(dialog).toHaveTextContent("It isn't in your library");
     expect(callsOf("library_list")).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
