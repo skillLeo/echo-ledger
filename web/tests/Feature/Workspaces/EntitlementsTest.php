@@ -13,6 +13,7 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\Invitations;
+use App\Services\Assist\AssistPlans;
 use App\Services\CredentialVault;
 use App\Services\DoubleCheck;
 use App\Services\Entitlements\Entitlements;
@@ -82,10 +83,13 @@ describe('GET /api/me/entitlements', function () {
             ->and($body['features']['platform_transcription'])->toMatchArray(['enabled' => false, 'name' => 'Transcription on EchoLedger', 'cost' => 'paid', 'lowest_plan' => 'pro_test'])
             ->and($body['features']['live_translate'])->toMatchArray(['enabled' => false, 'lowest_plan' => 'business_test'])
             ->and($body['limits'])->toBe([
-                'monthly_minutes' => ['limit' => 0, 'used' => 0, 'resets_at' => now('Asia/Karachi')->startOfMonth()->addMonthNoOverflow()->toAtomString()], 'devices' => ['limit' => 2, 'used' => 1],
+                // The 1st of next month in the console's time zone (UTC unless set), as Live Assist's.
+                'monthly_minutes' => ['limit' => 0, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()], 'devices' => ['limit' => 2, 'used' => 1],
                 'storage_bytes' => ['limit' => 1073741824, 'used' => 0], 'retention_days' => ['limit' => 30],
                 'seats' => ['limit' => 1, 'used' => 1], 'max_file_minutes' => ['limit' => 180],
                 'uploads_per_day' => ['limit' => 50, 'used' => 1], 'ai_usd_month' => ['limit' => 0, 'used' => 0],
+                // Since 2.0.0-ar: the month's live Live Assist time in seconds.
+                'assist_seconds' => ['limit' => app(AssistPlans::class)->allowance($device->workspace_id, false)['seconds'], 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
             ])
             ->and($body['engines'])->toBe(['own_groq', 'on_device'])
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])

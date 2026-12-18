@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\AssistSession;
 use App\Services\Assist\AssistPlans;
 use App\Services\SettingsRepository;
+use App\Services\Usage\UsagePeriod;
 use Illuminate\Support\Carbon;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -39,6 +40,18 @@ it('gives the month\'s live assist seconds, what is used of them and when they s
         ->assertJsonPath('limits.assist_seconds.limit', $allowance)
         ->assertJsonPath('limits.assist_seconds.used', 600)
         ->assertJsonPath('limits.assist_seconds.resets_at', '2027-01-01T00:00:00+05:00');
+});
+
+it('starts minutes and Live Assist again at the same moment, in the console\'s time zone where their months are counted', function () {
+    // 30 Nov 23:00 UTC: already December in Karachi, still November in New York.
+    Carbon::setTestNow(Carbon::parse('2026-11-30 23:00:00', 'UTC'));
+    app(SettingsRepository::class)->set('display.timezone', 'America/New_York');
+
+    $limits = $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->json('limits');
+
+    expect($limits['monthly_minutes']['resets_at'])->toBe('2026-12-01T00:00:00-05:00')
+        ->and($limits['assist_seconds']['resets_at'])->toBe($limits['monthly_minutes']['resets_at'])
+        ->and(Carbon::parse($limits['monthly_minutes']['resets_at'])->equalTo(UsagePeriod::current(app(SettingsRepository::class))['end']))->toBeTrue();
 });
 
 it('never says more was used than the allowance', function () {
