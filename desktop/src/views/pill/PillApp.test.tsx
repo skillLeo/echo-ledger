@@ -1132,7 +1132,7 @@ describe("one pill, one recording", () => {
     }
   });
 
-  it("the line fits the closed window (two lines at most, Urdu too): it asks for no more room, even behind a screen share", async () => {
+  it("a line that fits the closed window asks for no more room", async () => {
     await renderPill(note);
     await emitEvent("pill:visibility", true);
     await flushAsync();
@@ -1142,8 +1142,36 @@ describe("one pill, one recording", () => {
     await emitEvent("pill:nothing", "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.");
     await flushAsync();
     expect(screen.getByTestId("pill-nothing")).toBeInTheDocument();
-    expect(callsOf("pill_expanded").filter((c) => (c as { warning?: boolean }).warning), "scripts/pillStable.mjs checks it fits 352 x 84").toEqual([]);
+    expect(callsOf("pill_expanded").filter((c) => (c as { warning?: boolean }).warning), "jsdom lays nothing out: it fits").toEqual([]);
     vi.useRealTimers();
+  });
+
+  it("a line taller than the closed window (the longer one in Urdu, three lines) gets the warning's room until it goes", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const bottom = this.dataset.testid === "pill-nothing" ? 104 : 40;
+      return { x: 0, y: 0, top: 0, left: 0, bottom, right: 300, width: 300, height: bottom, toJSON: () => ({}) } as DOMRect;
+    });
+    const height = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 84 });
+    try {
+      await renderPill(note);
+      await emitEvent("pill:visibility", true);
+      await flushAsync();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+      await emitEvent("pill:visibility", false);
+      await emitEvent("pill:nothing", "کچھ ریکارڈ نہیں ہوا: آپ کے کمپیوٹر نے صرف خاموشی دی۔ System Settings میں EchoLedger کو اجازت دیں۔");
+      await flushAsync();
+      expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_100);
+      });
+      expect(callsOf("pill_expanded").at(-1), "given back when it goes").toEqual({ expanded: false, warning: false });
+      vi.useRealTimers();
+    } finally {
+      tall.mockRestore();
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    }
   });
 
   it("the same line said again within its 8 s stays its whole 8 s from then", async () => {

@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, resetTauriMock, respondAll } from "../../test/tauri";
 import { RecordingPill, pillLabel, type PillActions, type PillModel } from "./RecordingPill";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
+import UR from "../../i18n/ur.json";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -418,6 +420,29 @@ describe("the buttons never move under the pointer", () => {
     // A line with no Retry keeps the time.
     render(<RecordingPill model={{ ...CALL, problem: { text: "Not hearing the other side", retry: false } }} actions={actions()} />);
     expect(document.querySelectorAll(".el-pill__time")).toHaveLength(1);
+  });
+
+  it("in Urdu a failed control says it in Urdu in the Urdu face, and Retry is named in Urdu; the pill keeps its left-to-right order", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    try {
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      for (const line of ["Couldn't pause", "Couldn't stop", "Couldn't delete", "Couldn't keep your choice", "Captions didn't change", "Couldn't hide the pill",
+        "Couldn't bookmark", "Couldn't change the language", "Couldn't capture the screen", "Live Assist didn't start", "Couldn't hide from screen shares"]) {
+        expect(ur[line], line).toMatch(/[\u0600-\u06FF]/);
+      }
+      render(<RecordingPill model={{ ...NOTE, problem: { text: "Couldn't stop", retry: true } }} actions={actions()} />);
+      const name = document.querySelector(".el-pill__name--problem")!;
+      expect(name).toHaveTextContent(ur["Couldn't stop"]);
+      expect(name).toHaveAttribute("lang", "ur");
+      expect(document.querySelector(".el-pill__summary")).toHaveAttribute("data-tip", ur["Couldn't stop"]);
+      // A round button: its name (and tooltip) in Urdu, so it fits beside a call's controls in Urdu too.
+      const retry = screen.getByRole("button", { name: ur["Retry"] });
+      expect(retry).toHaveClass("el-pill__retry");
+      expect(retry).toHaveAttribute("data-tip", ur["Retry"]);
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("the tooltip says the button's name now: Resume once Pause was pressed under the pointer", () => {

@@ -403,6 +403,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       .finally(() => dispatch({ type: "click" }));
   };
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
+  // A problem's line in the window's language (the pill's own lines from the catalogue; the core's come translated).
+  const problemText = model.problem ? t(model.problem.text) : null;
+  const problemWhole = model.problem ? t(model.problem.detail ?? model.problem.text) : null;
+  const retryWord = t("Retry");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
   const keys = model.shortcuts ?? {};
@@ -520,11 +524,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </span>
         {model.problem?.retry && !model.saving && (
           // Beside the line, never inside the pill's own button, and before it: the pill grows away from its face, so
-          // Retry never comes where a click on the face would land ("Retry · Couldn't stop").
-          <button type="button" className="el-pill__retry" onClick={actions.onRetry}>Retry<span aria-hidden="true"> ·</span></button>
+          // Retry never comes where a click on the face would land. A round button (its name on its tooltip, in the
+          // window's language), so it fits beside a call's controls in Urdu too.
+          <Button size="sm" variant="quiet" icon={Icons.RefreshIcon} className="el-pill__retry" aria-label={retryWord} {...tipFor(retryWord)} onClick={actions.onRetry} />
         )}
-        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(model.problem && !model.saving ? tipFor(model.problem.detail ?? model.problem.text) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
-          aria-label={model.saving ? "Saving…" : `${status}, ${model.problem?.detail ?? model.problem?.text ?? model.name}. ${clickSays}`} onClick={press}>
+        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
+          aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
           {model.notice && !model.problem && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
@@ -534,7 +539,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               {model.paused && <span className="el-pill__paused">Paused</span>}
               {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
               {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
-              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" title={model.problem && !model.saving ? model.problem.detail ?? model.problem.text : undefined}>{model.saving ? "Saving…" : model.problem?.text ?? model.name}</span>
+              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
               {model.storage && !model.problem && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
               )}

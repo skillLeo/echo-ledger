@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
@@ -41,6 +41,11 @@ export const WATCHDOG_MS = 3000;
 export const STOPPED_MS = 5000;
 /** How long "Nothing was recorded: no sound came in. Check the microphone." stays: a whole sentence to read. */
 export const NOTHING_MS = 8000;
+/** The height a line under no pill has in the closed pill window: overlay::PILL_SIZE's 84 px less its 4 px padding top and
+ * bottom (CSS px; a larger text size grows the window with it). */
+export const CLOSED_ROOM = 76;
+/** Urdu letters: a line in them is set in the Urdu face (the pill's window keeps its English layout). */
+const URDU = /[\u0600-\u06FF]/;
 /** How long a word from the core stays on the pill ("Voice note saved"). */
 export const NOTICE_MS = 2000;
 /** How long "Let them know you're recording" stays (PR-H07). */
@@ -346,6 +351,19 @@ export default function PillApp() {
   useEffect(() => {
     if (shown) setSaid(null);
   }, [shown]);
+  // A line taller than the closed window (the longer one in Urdu: three lines) asks for the warning's room, and gives it
+  // back when it goes. Its height is measured again as it changes (the Urdu face arriving after the first frame); the
+  // window's own growth never changes it.
+  const [tall, setTall] = useState(false);
+  useLayoutEffect(() => {
+    const line = said ? document.querySelector<HTMLElement>("[data-testid=pill-nothing]") : null;
+    const measure = () => setTall(!!line && line.getBoundingClientRect().height > CLOSED_ROOM);
+    measure();
+    if (!line || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(line);
+    return () => watch.disconnect();
+  }, [said]);
 
 
   useEffect(() => {
@@ -422,8 +440,10 @@ export default function PillApp() {
   // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
   // open, any warning keeps its row above it, so the window makes room for it too.
   const newLook = !!ui.flags["ui_v2.recording_controls"];
-  // ("Nothing was recorded: …" as the pill closes takes two lines at most, English or Urdu: the closed window's 84 px.)
-  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded));
+  const concealed = useConcealed();
+  // "Nothing was recorded: …" as the pill closes: two lines fit the closed window; a taller one gets the warning's room
+  // (never while EchoLedger is hidden from a screen share).
+  const warning = (shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded))) || (!shown && !concealed && nothing !== null && tall);
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */
@@ -457,7 +477,6 @@ export default function PillApp() {
   // The account's storage while recording (STO-C): urgent or full, quieter than what the recording itself is missing.
   const storage = shown ? live?.storage ?? null : null;
   const tray = menu && shown ? "menu" : banner ? "start" : reminder ? "reminder" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : storage ? "storage" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
-  const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner || reminder) && !!missing;
   useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked]);
@@ -636,12 +655,12 @@ export default function PillApp() {
       return v2 ? (
         <div className={`pill-root el-root el-embedded${placed}`}>
           <div className="el-pill-stack">
-            <div className="el-pill el-pill--stopped el-pill--said" data-material role="alert" data-testid="pill-nothing"><span className="el-pill__line" dir="auto">{nothing}</span></div>
+            <div className="el-pill el-pill--stopped el-pill--said" lang={URDU.test(nothing) ? "ur" : undefined} data-material role="alert" data-testid="pill-nothing"><span className="el-pill__line" dir="auto">{nothing}</span></div>
           </div>
         </div>
       ) : (
         <div className={`pill-root${placed}`}>
-          <div className="rec-pill stopped said" role="alert" data-testid="pill-nothing"><span className="rec-source rec-notice"><span className="rec-label" dir="auto">{nothing}</span></span></div>
+          <div className="rec-pill stopped said" lang={URDU.test(nothing) ? "ur" : undefined} role="alert" data-testid="pill-nothing"><span className="rec-source rec-notice"><span className="rec-label" dir="auto">{nothing}</span></span></div>
         </div>
       );
     }

@@ -4,7 +4,7 @@
 // windows, light and dark, each step's picture (the pill window at its closed 352 x 84) into docs/design/screens/desktop/pill-stable/<name>.png.
 // Opened by a click on its middle (the face stays under the pointer), and a Stop that fails (Retry comes before the
 // face, never where it was). Then Stop on a voice note that heard nothing: the pill says so in plain words as it closes,
-// both lines, whole in the closed window (nothing-<look>-<lang>[-withheld]-<theme>).
+// both lines, whole (nothing-<look>-<lang>[-withheld]-<theme>).
 // The run fails when any button moves by a pixel or more, or the line is missing or cut.
 //   node scripts/pillStable.mjs
 import { createServer } from "vite";
@@ -12,10 +12,12 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "pill-stable");
+const UR = JSON.parse(readFileSync(join(desktop, "src", "i18n", "ur.json"), "utf8"));
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const NO_MIC = { text: "No microphone: recording the other side only.", short: null, warning: true };
@@ -38,7 +40,7 @@ try {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS}${lang === "ur" ? "&lang=ur" : ""}${kind === "note" ? "&note=1" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS}${lang === "ur" ? "&applang=ur" : ""}${kind === "note" ? "&note=1" : ""}`);
         const pill = page.locator("[data-testid=recording-pill-v2]").first();
         await pill.waitFor({ timeout: 60_000 });
         // The pill window closed, as the core sizes it (overlay::PILL_SIZE, 352 x 84).
@@ -88,9 +90,19 @@ try {
         if (retryBox.x < face.x + face.width && retryBox.x + retryBox.width > face.x) problems.push(`${name} retry: Retry where the face was`);
         if ((await under(stopAt)).includes("Retry")) problems.push(`${name} retry: Retry under the pointer on Stop`);
         // What failed is read whole: no ellipsis on the line, and the pill's tooltip says it.
+        // In an Urdu window, in Urdu (the catalogue's words), Retry's name too; Retry inset from the pill's side.
+        const words = lang === "ur" ? { line: UR["Couldn't stop"], retry: UR["Retry"] } : { line: "Couldn't stop", retry: "Retry" };
         const line = await page.locator(".el-pill__name--problem").first().evaluate((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth + 1 }));
-        if (line.text !== "Couldn't stop" || line.cut) problems.push(`${name} retry: the line is cut (${line.text})`);
-        if ((await page.locator(".el-pill__summary").first().getAttribute("data-tip")) !== "Couldn't stop") problems.push(`${name} retry: no tooltip with the line`);
+        if (line.text !== words.line || line.cut) problems.push(`${name} retry: the line is cut or not in its language (${line.text})`);
+        if ((await page.locator(".el-pill__summary").first().getAttribute("data-tip")) !== words.line) problems.push(`${name} retry: no tooltip with the line`);
+        const inset = await page.evaluate(() => {
+          const retry = document.querySelector(".el-pill__retry");
+          const pill = document.querySelector(".el-pill").getBoundingClientRect();
+          const box = retry.getBoundingClientRect();
+          return { name: retry.getAttribute("aria-label"), gap: Math.min(box.left - pill.left, pill.right - box.right) };
+        });
+        if (inset.name !== words.retry) problems.push(`${name} retry: Retry is named ${inset.name}`);
+        if (inset.gap < 2) problems.push(`${name} retry: Retry against the pill's side (${inset.gap})`);
         await frame.screenshot({ path: join(out, `${name}-retry.png`) });
         console.log(`${name}: ${before.map((b) => `${b.name}@${Math.round(b.x)}`).join(" ")}`);
         await page.close();
@@ -99,7 +111,7 @@ try {
   }
   // Stop on a voice note that heard nothing: the core's line in the window's language, whole, in both looks.
   // No sound came in, or (withheld) the computer gave only silence, the longer: in the closed pill's window
-  // (overlay::PILL_SIZE, 352 x 84), which it never grows for.
+  // (overlay::PILL_SIZE, 352 x 84), grown to the warning's 132 px only for a line that needs it (three lines in Urdu).
   const NOTHING = {
     en: "Nothing was recorded: no sound came in. Check the microphone.",
     ur: "کچھ ریکارڈ نہیں ہوا: کوئی آواز نہیں آئی۔ مائیکروفون چیک کریں۔",
@@ -110,9 +122,19 @@ try {
     for (const lang of ["en", "ur", "en-withheld", "ur-withheld"]) {
       for (const theme of ["light", "dark"]) {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS}` : ""}${lang.startsWith("ur") ? "&lang=ur" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS}` : ""}${lang.startsWith("ur") ? "&applang=ur" : ""}`);
         await page.locator(look === "v2" ? "[data-testid=recording-pill-v2]" : "[data-testid=recording-pill]").first().waitFor({ timeout: 60_000 });
-        await page.evaluate(() => { document.querySelectorAll(".screens-window")[0].style.height = "84px"; });
+        // As the core sizes the pill window: closed (overlay::PILL_SIZE, 84 px), or with the warning's room (132 px) when
+        // the page asks for it (a line taller than 84 px).
+        await page.evaluate(() => {
+          const frame = document.querySelectorAll(".screens-window")[0];
+          frame.style.height = "84px";
+          const real = window.__TAURI_INTERNALS__.invoke;
+          window.__TAURI_INTERNALS__.invoke = (cmd, args, ...rest) => {
+            if (cmd === "pill_expanded") frame.style.height = args?.warning ? "132px" : "84px";
+            return real(cmd, args, ...rest);
+          };
+        });
         // After the page's own "pill:visibility" (300 ms in), so the stop comes last.
         await page.waitForTimeout(1000);
         const state = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("recording_state"));
@@ -136,7 +158,7 @@ try {
         });
         if (cut) problems.push(`${name}: the line is cut`);
         await page.locator(".screens-window").first().screenshot({ path: join(out, `${name}.png`) });
-        console.log(`${name}: ${text}`);
+        console.log(`${name}: ${text} (${await page.evaluate(() => document.querySelectorAll(".screens-window")[0].style.height)})`);
         await page.close();
       }
     }

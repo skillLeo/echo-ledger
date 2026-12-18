@@ -911,10 +911,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__storage--full { color: var(--el-role-danger-default); }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
-.el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
-.el-pill__retry:hover { text-decoration: underline; }
-.el-pill__retry:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); border-radius: var(--el-radius-sm); }
-.el-pill__retry > span { color: var(--el-role-text-secondary); }
+.el-pill__retry { flex: none; color: var(--el-role-accent-text); }
 /* "✓ Voice note saved": said alone for a moment (no dot, no time), its tick in the success colour. */
 .el-pill__notice { display: inline-flex; align-items: center; gap: var(--el-space-4); }
 .el-pill__notice > svg { flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); color: var(--el-role-success-default); }
@@ -1212,6 +1209,8 @@ button.el-step__head { cursor: pointer; }
   color: inherit; font: inherit;
 }
 .el-pill__summary:hover { background: var(--el-role-hud-hover); }
+/* Retry comes first in the pill: inset from its rounded side as the controls are from the other. */
+.el-pill__retry { margin-inline-start: var(--el-space-2); }
 .el-pill__summary:active { background: var(--el-role-hud-pressed); }
 .el-pill__sep { color: var(--el-role-hud-text-secondary); }
 .el-pill__dot { inline-size: var(--el-component-pill-dot); block-size: var(--el-component-pill-dot); background: var(--el-role-hud-record); }
@@ -1221,7 +1220,6 @@ button.el-step__head { cursor: pointer; }
 /* The calm problem line, Retry and the saved tick, in the dark pill's own colours (the light ones fall under 3:1 on it). */
 .el-pill__name--problem { color: var(--el-role-hud-warning); }
 .el-pill__retry { color: var(--el-role-hud-accent); }
-.el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
 .el-pill__notice > svg { color: var(--el-role-hud-accent); }
 .el-pill__shot { color: var(--el-role-hud-accent); }
 .el-pill__storage { color: var(--el-role-hud-warning); }
