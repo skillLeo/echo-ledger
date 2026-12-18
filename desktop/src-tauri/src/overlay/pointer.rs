@@ -31,6 +31,36 @@ pub fn button_held() -> bool {
     }
 }
 
+/// Where the pointer is now on a Mac, as the window server says (from any thread): points, with y going down from the
+/// primary display's top, the units windows are placed in, on every display whatever its scale.
+#[cfg(target_os = "macos")]
+pub fn location() -> Option<(f64, f64)> {
+    #[repr(C)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventCreate(source: *const std::ffi::c_void) -> *mut std::ffi::c_void;
+        fn CGEventGetLocation(event: *mut std::ffi::c_void) -> CGPoint;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: *const std::ffi::c_void);
+    }
+    // SAFETY: an empty event made only to read where the pointer is, checked before use and released once.
+    unsafe {
+        let event = CGEventCreate(std::ptr::null());
+        if event.is_null() {
+            return None;
+        }
+        let at = CGEventGetLocation(event);
+        CFRelease(event);
+        (at.x.is_finite() && at.y.is_finite()).then_some((at.x, at.y))
+    }
+}
+
 /// Esc is held now, as the system says (from any thread). Only read: the key still goes to the app in front.
 pub fn escape_held() -> bool {
     #[cfg(target_os = "macos")]

@@ -1278,14 +1278,18 @@ pub fn overlay_set_hit_regions(window: WebviewWindow, regions: Vec<RectPx>, scal
 /// drag while the press is held; dropped, the window stays there and that place is kept (`overlay::place`).
 #[tauri::command]
 pub async fn overlay_drag(app: AppHandle, window: WebviewWindow) {
-    crate::overlay::drag::start(&app, &window);
+    // A press over an edge that the page gave to the bar (a Mac's card, its top corners by its buttons) resizes.
+    match crate::overlay::place::under(window.label()) {
+        Some(edge) => crate::overlay::place::start_resize(&app, &window, edge, "bar"),
+        None => crate::overlay::drag::start(&app, &window),
+    }
 }
 
 /// A press on an edge or a corner of the captions or the Live Assist card: the window is resized while the press is
 /// held, and its size and place are kept (`overlay::place`).
 #[tauri::command]
 pub async fn overlay_resize(app: AppHandle, window: WebviewWindow, edge: crate::overlay::place::Edge) {
-    crate::overlay::place::start_resize(&app, &window, edge);
+    crate::overlay::place::start_resize(&app, &window, edge, "page");
 }
 
 /// "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill.

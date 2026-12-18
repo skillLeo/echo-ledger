@@ -1072,6 +1072,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut cursor_shown: Option<place::Edge> = None;
         // For a corner on a Mac before macOS 15: its nearer side's arrows (kept while it is pulled).
         let mut rows = false;
+        // Whether the button was held at the last round (a Mac): a press that begins over an edge resizes from there.
+        let mut press_held = false;
         // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
         let mut pill_kept: Option<Vec<RectPx>> = None;
         // Whether Esc was held over each of the other floating windows at the last round.
@@ -1109,6 +1111,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
             }
             let Ok(cursor) = app.cursor_position() else { continue };
             let mut edge_now = None;
+            let mut edge_of: Option<&'static str> = None;
             for label in WINDOWS {
                 let Some(window) = app.get_webview_window(label) else {
                     ignoring.insert(label, true); // a rebuilt window starts click-through
@@ -1139,6 +1142,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     && let (Some(rects), Ok(origin)) = (regions.get(label), window.inner_position())
                 {
                     edge_now = edge_over(label, want_ignore, rects, (cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), scale_of(&window));
+                    edge_of = edge_now.map(|_| label);
                 }
                 // Esc closes the captions, the Live Assist card or the dictation box while the pointer is over it
                 // (PILL-06), as its × does: the window never takes the keyboard, so the key is read from the system
@@ -1196,6 +1200,20 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     }
                     pill_escape = escape;
                 }
+            }
+            // A Mac's panel that never takes focus may not pass a press on an edge to its page (the card's edges, the
+            // captions' bottom ones): the button going down over one starts the resize here, as the page's press would.
+            if cfg!(target_os = "macos") {
+                let under = edge_of.zip(edge_now.map(|g| g.edge));
+                place::set_under(under);
+                let held = pointer::button_held();
+                if let Some((label, _)) = under
+                    && let Some(edge) = place::press_resizes(press_held, held, edge_now.map(|g| g.edge))
+                    && let Some(window) = app.get_webview_window(label)
+                {
+                    place::start_resize(&app, &window, edge, "press");
+                }
+                press_held = held;
             }
             // The system's resize arrows over an edge or a corner, and while one is pulled wherever the pointer goes.
             if cfg!(target_os = "macos") {

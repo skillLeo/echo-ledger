@@ -270,6 +270,24 @@ describe("caption overlay", () => {
     expect(root(container).querySelectorAll("[data-tauri-drag-region]")).toHaveLength(0);
   });
 
+  it("fills its window while the core resizes it from a press the page never heard (a Mac's panel)", async () => {
+    const { container } = await renderOverlay();
+    await act(async () => emitEvent("overlay:visibility", true));
+    expect(root(container)).not.toHaveClass("sized");
+    // The core saw the press over the bottom edge itself and follows the pointer: no pointerdown reached the page.
+    await act(async () => emitEvent("overlay:resize", "s"));
+    expect(root(container), "filled at once").toHaveClass("sized");
+    expect(callsOf("overlay_resize"), "the page asks for nothing").toHaveLength(0);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    // Let go, as the core saw it (no pointerup reaches a panel that never took the press).
+    await act(async () => {
+      emitEvent("overlay:resize", null);
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(root(container)).not.toHaveClass("sized");
+    vi.useRealTimers();
+  });
+
   it("resizes from any edge or corner, and the captions fill the size the person gave them", async () => {
     const { container } = await renderOverlay();
     await act(async () => emitEvent("overlay:visibility", true));

@@ -172,6 +172,21 @@ export default function OverlayApp() {
     };
   }, []);
 
+  // A Mac's panel may never hear the press on an edge: the core starts the resize itself, says so, and says when the
+  // button is let go (the pointerup never comes to the page then).
+  useEffect(() => {
+    let timer = 0;
+    const un = listenTo("overlay:resize", (edge) => {
+      window.clearTimeout(timer);
+      if (edge) setResizing(true);
+      else timer = window.setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      un.then((f) => f()).catch(() => undefined);
+    };
+  }, []);
+
   useEffect(() => {
     let changedMeanwhile = false;
     let alive = true;
