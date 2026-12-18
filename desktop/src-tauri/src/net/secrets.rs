@@ -94,6 +94,9 @@ impl Content {
     }
 }
 
+/// A write refused while a leftover shared item stays, in the app's words.
+const BUSY: &str = "it did not answer just now. Try again in a moment.";
+
 /// Where this run keeps the secrets, settled on first use.
 enum Mode {
     /// The one item, with what it holds.
@@ -196,7 +199,11 @@ impl Secrets {
     /// read it instead, and lose the write).
     fn take_back_one(&self, one_left: &mut bool) -> Result<(), String> {
         if *one_left {
-            self.items.delete(ONE).map_err(|e| format!("a shared keychain item from an unfinished move could not be removed: {e}"))?;
+            // The person reads this after AppError::Keychain's own words; the details go to the log only.
+            self.items.delete(ONE).map_err(|e| {
+                eprintln!("[echoledger] keychain: the shared item left by an unfinished move could not be removed, so nothing is written: {e}");
+                BUSY.to_string()
+            })?;
             *one_left = false;
         }
         Ok(())
@@ -717,6 +724,39 @@ mod tests {
         assert_eq!(token.load(), Ok(None), "the sign-out holds");
         assert_eq!(keys.load_or_create(), Ok(KEY));
         assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)) });
+    }
+
+    #[test]
+    fn a_refused_write_says_so_in_plain_words() {
+        let fake = old_items();
+        leftover(&fake);
+        let (token, _) = mac(&fake);
+        let said = token.save("tok-2").unwrap_err();
+        assert_eq!(said, BUSY);
+        let shown = crate::error::AppError::Keychain(said).to_string();
+        assert!(!shown.contains("shared") && !shown.contains("move") && !shown.contains("item"), "{shown}");
+    }
+
+    #[test]
+    fn a_leftover_one_item_a_run_only_read_holds_what_the_two_items_held() {
+        let fake = old_items();
+        leftover(&fake);
+        let (token, keys) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        assert_eq!(keys.load_or_create(), Ok(KEY));
+        assert!(fake.has(ONE), "left behind, and nothing written in this run");
+        // The keychain answers again, with no write in between.
+        fake.broken_read_backs.lock().unwrap().clear();
+        fake.broken_deletes.lock().unwrap().clear();
+        let (token, keys) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        assert_eq!(keys.load_or_create(), Ok(KEY));
+        token.save("tok-2").unwrap();
+        token.forget().unwrap();
+        token.save("tok-3").unwrap();
+        assert_eq!(fake.one(), Content { device_token: Some("tok-3".into()), screens_key: Some(store::encode_key(&KEY)) });
+        assert!(!fake.has(TOKEN), "the sign-out took the old token item too");
+        assert_eq!(mac(&fake).0.load(), Ok(Some("tok-3".into())));
     }
 
     #[test]
