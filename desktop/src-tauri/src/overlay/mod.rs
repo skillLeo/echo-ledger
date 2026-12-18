@@ -745,8 +745,17 @@ fn margin_units(scale: f64, logical: f64) -> i32 {
 fn frame_of<R: Runtime>(window: &WebviewWindow<R>) -> Option<((i32, i32), (u32, u32))> {
     let scale = window.scale_factor().ok()?;
     let (position, size) = (window.outer_position().ok()?, window.outer_size().ok()?);
-    let points = |v: f64| (v / scale).round();
-    Some(((points(f64::from(position.x)) as i32, points(f64::from(position.y)) as i32), (points(f64::from(size.width)) as u32, points(f64::from(size.height)) as u32)))
+    let at = points_of((position.x, position.y), scale);
+    let (w, h) = points_of((size.width as i32, size.height as i32), scale);
+    Some((at, (w as u32, h as u32)))
+}
+
+/// A Mac window's position or size as tao gives it (its points times the window's own scale) back in points (pure): the
+/// units the pointer (`pointer::location`) and the displays are in, on every display whatever its scale.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn points_of(physical: (i32, i32), scale: f64) -> (i32, i32) {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    ((f64::from(physical.0) / scale).round() as i32, (f64::from(physical.1) / scale).round() as i32)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1073,7 +1082,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         // For a corner on a Mac before macOS 15: its nearer side's arrows (kept while it is pulled).
         let mut rows = false;
         // Whether the button was held at the last round (a Mac): a press that begins over an edge resizes from there.
-        let mut press_held = false;
+        // What the poll saw at the round before (a Mac); none when that round was not looked at.
+        let mut look_before: Option<place::Look> = None;
         // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
         let mut pill_kept: Option<Vec<RectPx>> = None;
         // Whether Esc was held over each of the other floating windows at the last round.
@@ -1100,6 +1110,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
             // window calls.
             // Live Translate open alone still needs the screen check, so it counts here (never in the click-through below).
             if (!resync && regions.is_empty() && all_ignoring) || RESCUED.iter().all(|l| app.get_webview_window(l).is_none()) {
+                look_before = None;
                 continue;
             }
             if resync && cfg!(target_os = "macos") {
@@ -1109,7 +1120,10 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 last_screen_check = std::time::Instant::now();
                 keep_on_screen(&app);
             }
-            let Ok(cursor) = app.cursor_position() else { continue };
+            let Ok(cursor) = app.cursor_position() else {
+                look_before = None;
+                continue;
+            };
             let mut edge_now = None;
             let mut edge_of: Option<&'static str> = None;
             for label in WINDOWS {
@@ -1207,13 +1221,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 let under = edge_of.zip(edge_now.map(|g| g.edge));
                 place::set_under(under);
                 let held = pointer::button_held();
-                if let Some((label, _)) = under
-                    && let Some(edge) = place::press_resizes(press_held, held, edge_now.map(|g| g.edge))
+                if let Some((label, edge)) = place::press_resizes(look_before, held, under)
                     && let Some(window) = app.get_webview_window(label)
                 {
                     place::start_resize(&app, &window, edge, "press");
                 }
-                press_held = held;
+                look_before = Some(place::Look { held, over: under });
             }
             // The system's resize arrows over an edge or a corner, and while one is pulled wherever the pointer goes.
             if cfg!(target_os = "macos") {

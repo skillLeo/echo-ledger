@@ -130,10 +130,20 @@ pub fn under(label: &str) -> Option<Edge> {
     UNDER.lock().unwrap_or_else(|p| p.into_inner()).filter(|(l, _)| *l == label).map(|(_, edge)| edge)
 }
 
-/// The edge the poll starts a resize from this round (pure): the button went down (it was up at the last look) with
-/// the pointer over that edge. A Mac's panel that never takes focus may not pass that press to the page.
-pub fn press_resizes(was_held: bool, held: bool, over: Option<Edge>) -> Option<Edge> {
-    if was_held || !held { None } else { over }
+/// What the poll saw at a round (a Mac): whether the button was held, and the edge of which window the pointer was over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub held: bool,
+    pub over: Option<(&'static str, Edge)>,
+}
+
+/// The edge the poll starts a resize from this round (pure): the button went down with the pointer over that edge of
+/// that window, and the round before (`before`, none when that round was not looked at) saw the button up with the
+/// pointer already there. A press that began in the call app and was moved onto our edge never resizes. A Mac's panel
+/// that never takes focus may not pass the press to the page.
+pub fn press_resizes(before: Option<Look>, held: bool, over: Option<(&'static str, Edge)>) -> Option<(&'static str, Edge)> {
+    let before = before?;
+    if before.held || !held || before.over != over { None } else { over }
 }
 
 /// Whether `label` is placed and sized by the person (pure).
@@ -515,13 +525,20 @@ mod tests {
     fn a_press_over_an_edge_resizes_whatever_the_page_heard() {
         // A Mac's panel may never pass the press to the page (the card, the captions' bottom edges): the poll sees the
         // button go down over an edge and starts the resize itself, once per press.
+        let up = |over: Option<(&'static str, Edge)>| Some(Look { held: false, over });
         for edge in Edge::ALL {
-            assert_eq!(press_resizes(false, true, Some(edge)), Some(edge), "the button went down over {edge:?}");
-            assert_eq!(press_resizes(true, true, Some(edge)), None, "{edge:?}: still the same press, started already");
+            let over = Some((ASSIST, edge));
+            assert_eq!(press_resizes(up(over), true, over), over, "the button went down over {edge:?}, where it was a round before");
+            assert_eq!(press_resizes(Some(Look { held: true, over }), true, over), None, "{edge:?}: still the same press, started already");
         }
-        assert_eq!(press_resizes(false, true, None), None, "down anywhere else");
-        assert_eq!(press_resizes(true, false, Some(Edge::S)), None, "let go");
-        assert_eq!(press_resizes(false, false, Some(Edge::S)), None, "only over it");
+        let s = Some((OVERLAY, Edge::S));
+        assert_eq!(press_resizes(up(None), true, s), None, "a press that began in the call app and flicked onto our edge");
+        assert_eq!(press_resizes(up(Some((OVERLAY, Edge::Se))), true, s), None, "it was over another edge a round before");
+        assert_eq!(press_resizes(up(Some((ASSIST, Edge::S))), true, s), None, "or over another window's");
+        assert_eq!(press_resizes(None, true, s), None, "the round before was not looked at (the poll idled): nothing is known of it");
+        assert_eq!(press_resizes(up(s), true, None), None, "down anywhere else");
+        assert_eq!(press_resizes(Some(Look { held: true, over: s }), false, s), None, "let go");
+        assert_eq!(press_resizes(up(s), false, s), None, "only a press");
         // Where the poll saw the pointer last, for each window: a press the page took for its bar (the card's top
         // corners sit by its buttons) resizes there too.
         set_under(Some((ASSIST, Edge::Ne)));
@@ -538,6 +555,7 @@ mod tests {
         let poll = &poll[..poll.find("\n}\n").unwrap()];
         assert!(poll.contains("place::set_under("), "the poll says which edge is under the pointer");
         assert!(poll.contains("place::press_resizes("), "and starts the resize from the press itself");
+        assert_eq!(poll.matches("look_before = None;").count(), 2, "a round not looked at leaves nothing to compare with");
         let commands = include_str!("../commands.rs");
         let drag = &commands[commands.find("pub async fn overlay_drag(").unwrap()..];
         let drag = &drag[..drag.find("\n}\n").unwrap()];
@@ -553,6 +571,30 @@ mod tests {
         // window server (never a pixel height less a point, then a scale).
         let now = &code[code.find("fn pointer_now<").unwrap()..];
         assert!(now[..now.find("\n}\n").unwrap()].contains("super::pointer::location()"));
+    }
+
+    #[test]
+    fn the_pointer_and_the_windows_are_in_the_same_points_on_a_2x_display_beside_a_1x_one() {
+        // A 1512×982 pt primary at 2x, a 1920×1080 pt display at 1x to its right with its top 98 pt higher. AppKit's
+        // frames: points, y going up from the primary's bottom.
+        const PRIMARY_H: f64 = 982.0;
+        // What tao gives as a window's outer position (`outer_position`): its frame's top-left flipped against the
+        // primary display's height, then times the window's own scale; `frame_of` divides by that scale again.
+        let tao_outer = |frame: (f64, f64, f64, f64), scale: f64| {
+            let (x, y) = (frame.0, PRIMARY_H - (frame.1 + frame.3));
+            ((x * scale).round() as i32, (y * scale).round() as i32)
+        };
+        // Where the window server says the pointer is (`pointer::location`): points, y going down from the primary's top.
+        let server = |appkit: (f64, f64)| (appkit.0, PRIMARY_H - appkit.1);
+        for (name, frame, scale) in [("on the 2x primary", (300.0, 200.0, 434.0, 180.0), 2.0), ("on the 1x display", (1800.0, 400.0, 434.0, 180.0), 1.0)] {
+            let at = super::super::points_of(tao_outer(frame, scale), scale);
+            // The pointer on the window's top-left corner.
+            let pointer = server((frame.0, frame.1 + frame.3));
+            assert_eq!((f64::from(at.0), f64::from(at.1)), pointer, "{name}: the window and the pointer agree");
+            // Pulled 50 pt down and right: the frame moves by as much as the pointer did, whatever the display's scale.
+            let moved = server((frame.0 + 50.0, frame.1 + frame.3 - 50.0));
+            assert_eq!((moved.0 - pointer.0, moved.1 - pointer.1), (50.0, 50.0), "{name}");
+        }
     }
 
     #[test]
