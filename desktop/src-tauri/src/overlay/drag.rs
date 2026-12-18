@@ -48,6 +48,11 @@ pub fn begin(label: &str, button_held: bool) -> bool {
     button_held && DRAGGING.compare_exchange(0, slot, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
+/// Whether a drag or a resize is under way now.
+pub fn busy() -> bool {
+    DRAGGING.load(Ordering::SeqCst) != 0
+}
+
 /// The drag or resize under way is over.
 pub fn end() {
     DRAGGING.store(0, Ordering::SeqCst);
