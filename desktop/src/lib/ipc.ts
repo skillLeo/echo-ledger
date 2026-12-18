@@ -2194,6 +2194,8 @@ export interface EventPayloads {
   "app:toast": string | { text: string; target?: unknown };
   "library:updated": number;
   "overlay:visibility": boolean;
+  /** The core resizes the captions or the card from this edge (a press it saw itself), or let go (null). */
+  "overlay:resize": ResizeEdge | null;
   "settings:changed": Settings;
   "recording:state": RecordingState;
   "pill:visibility": boolean;
