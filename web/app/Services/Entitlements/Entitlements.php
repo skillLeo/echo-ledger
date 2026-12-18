@@ -336,7 +336,7 @@ final class Entitlements
      * limit), what is used and when it starts again. GET /api/me/entitlements' `limits.monthly_minutes` and
      * `limits.assist_seconds`, and the console's meter on Settings › Profile, so both always say the same.
      *
-     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int, used: int, resets_at: string}}
+     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int|null, used: int, resets_at: string}}
      */
     public function meters(User $user, int $workspaceId): array
     {

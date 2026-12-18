@@ -82,8 +82,17 @@ class ProfileMeterTest {
             ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 0), LimitDto(1800, 1))))
         )
         assertNull(ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 68)))))
-        assertNull(ProfileMeters.assistLine(en, meter(plan("pro", LimitDto(3000, 68), LimitDto(null, 600)))))
         assertNull(ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 68), LimitDto(0, 0)))))
+    }
+
+    @Test
+    fun theSuperAdminsLiveAssistHasNoTimeLimit() {
+        // The server sends no limit for the super admin: the words of Live Assist › Sessions, and no bar.
+        val m = meter(plan("pro", LimitDto(3000, 68), LimitDto(null, 11700)))
+        assertEquals("Live Assist: No time limit", ProfileMeters.assistLine(en, m))
+        assertEquals("لائیو اسسٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, m))
+        assertEquals(true, m.assistNoLimit)
+        assertEquals(false, meter(plan("free", LimitDto(120, 68), LimitDto(1800, 1080))).assistNoLimit)
     }
 
     @Test

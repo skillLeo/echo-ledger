@@ -23,9 +23,9 @@ const problems = [];
 
 /** The words each scene opens with and must show, per language. */
 const WORDS = {
-  en: { help: "Help", contact: "Contact support", feedback: "Send feedback", problem: "Problem", free: "52 of 120 free minutes left", pro: "370 of 600 minutes left", whatsapp: "WhatsApp support",
+  en: { help: "Help", contact: "Contact support", feedback: "Send feedback", problem: "Problem", free: "52 of 120 free minutes left", pro: "370 of 600 minutes left", nolimit: "Live Assist: No time limit", whatsapp: "WhatsApp support",
     message: "The upload stopped at 90% on hotel Wi-Fi and didn't start again until I quit the app." },
-  ur: { help: "مدد", contact: "سپورٹ سے رابطہ کریں", feedback: "رائے بھیجیں", problem: "مسئلہ", free: "مفت منٹ باقی ہیں", pro: "منٹ باقی ہیں", whatsapp: "واٹس ایپ سپورٹ",
+  ur: { help: "مدد", contact: "سپورٹ سے رابطہ کریں", feedback: "رائے بھیجیں", problem: "مسئلہ", free: "مفت منٹ باقی ہیں", pro: "منٹ باقی ہیں", nolimit: "وقت کی کوئی حد نہیں", whatsapp: "واٹس ایپ سپورٹ",
     message: "ہوٹل کے وائی فائی پر اپ لوڈ 90% پر رک گیا اور ایپ بند کرنے تک دوبارہ شروع نہیں ہوا۔" },
 };
 
@@ -47,6 +47,12 @@ const SCENES = {
     await card.getByText(w.pro, { exact: false }).first().waitFor();
     return card;
   } },
+  // The super admin: the server sends Live Assist with no limit.
+  "card-no-limit": { plan: "pro", query: "&assistnolimit=1", shoot: async (page, w) => {
+    const card = page.locator(".el-profile").first();
+    await card.getByText(w.nolimit, { exact: false }).waitFor();
+    return card;
+  } },
   "help-contact": { plan: "free", shoot: async (page, w) => {
     await openHelp(page, w);
     await page.getByRole("button", { name: w.whatsapp }).waitFor();
@@ -66,12 +72,12 @@ const SCENES = {
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const [scene, { plan, shoot }] of Object.entries(SCENES)) {
+      for (const [scene, { plan, query = "", shoot }] of Object.entries(SCENES)) {
         const w = WORDS[lang];
         const page = await browser.newPage({ viewport: { width: 1024, height: 800 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         const urdu = lang === "ur" ? `&uiflags=${FLAGS},v21_urdu&applang=ur` : `&uiflags=${FLAGS}`;
-        await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=${plan}&meter=1&platform=macos&lights=1&theme=${theme}${urdu}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=${plan}&meter=1${query}&platform=macos&lights=1&theme=${theme}${urdu}`);
         await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.waitForTimeout(1000);

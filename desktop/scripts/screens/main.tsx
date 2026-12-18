@@ -253,6 +253,8 @@ function entitlementsHere() {
     e.limits.monthly_minutes = free ? { limit: 120, used: 68, resets_at: "2027-01-01" } : { limit: 600, used: 230, resets_at: "2027-01-01" };
     e.limits.assist_seconds = free ? { limit: 900, used: 180, resets_at: "2027-01-01" } : { limit: 18000, used: 4500, resets_at: "2027-01-01" };
   }
+  // `&assistnolimit=1`: the super admin, whose Live Assist the server sends with no limit.
+  if (params.get("assistnolimit") === "1") e.limits.assist_seconds = { limit: null, used: 11700, resets_at: "2027-01-01" };
   // `&trial=5`: the free Pro trial with that many days left (PR-H06).
   const trialDays = params.get("trial");
   if (trialDays !== null && e.plan) e.plan = { ...e.plan, trial: { days_left: Number(trialDays), after: "free" } };

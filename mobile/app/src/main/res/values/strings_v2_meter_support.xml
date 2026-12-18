@@ -5,6 +5,7 @@
     <string name="v2_meter_left">%1$s of %2$s minutes left this month</string>
     <string name="v2_meter_unlimited">Unlimited minutes · %1$s used this month</string>
     <string name="v2_meter_assist">Live Assist: %1$s of %2$s minutes left</string>
+    <string name="v2_meter_assist_no_limit">Live Assist: No time limit</string>
 
     <!-- Help › Contact support: Send feedback and WhatsApp support. -->
     <string name="v2_appfb_row">Send feedback</string>

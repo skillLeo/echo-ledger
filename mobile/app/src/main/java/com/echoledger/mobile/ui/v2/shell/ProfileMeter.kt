@@ -37,7 +37,9 @@ data class ProfileMeter(
     val free: Boolean,
     val assistUsedSeconds: Long? = null,
     val assistLimitSeconds: Long? = null,
-    val resetsAt: String? = null
+    val resetsAt: String? = null,
+    /** The server sent Live Assist with no limit: the super admin's "No time limit". */
+    val assistNoLimit: Boolean = false
 ) {
     val left: Long? get() = limit?.let { (it - used).coerceAtLeast(0) }
 
@@ -59,14 +61,16 @@ object ProfileMeters {
         val used = minutes?.used ?: plan.usedMinutes ?: return null
         val limit = if (minutes != null) minutes.limit else plan.monthlyMinutes
         if (limit == 0L) return null
-        val assist = plan.limits["assist_seconds"]?.takeIf { (it.limit ?: 0) > 0 }
+        val sent = plan.limits["assist_seconds"]
+        val assist = sent?.takeIf { (it.limit ?: 0) > 0 }
         return ProfileMeter(
             used = used,
             limit = limit,
             free = plan.isFree,
             assistUsedSeconds = assist?.let { it.used ?: 0 },
             assistLimitSeconds = assist?.limit,
-            resetsAt = minutes?.resetsAt
+            resetsAt = minutes?.resetsAt,
+            assistNoLimit = sent != null && sent.limit == null
         )
     }
 
@@ -81,8 +85,12 @@ object ProfileMeters {
         return res.getString(words, number(res, left), number(res, m.limit!!))
     }
 
-    /** "Live Assist: 12 of 30 minutes left" (whole minutes, rounded down), or null when the plan sets no limit. */
+    /**
+     * "Live Assist: 12 of 30 minutes left" (whole minutes, rounded down); "Live Assist: No time limit" when the server
+     * sends no limit (the super admin); null when it is not in the plan (0) or not sent.
+     */
     fun assistLine(res: Resources, m: ProfileMeter): String? {
+        if (m.assistNoLimit) return res.getString(R.string.v2_meter_assist_no_limit)
         val limit = m.assistLimitSeconds?.takeIf { it > 0 } ?: return null
         val left = (limit - (m.assistUsedSeconds ?: 0)).coerceAtLeast(0) / 60
         return res.getString(R.string.v2_meter_assist, number(res, left), number(res, limit / 60))
