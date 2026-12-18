@@ -55,6 +55,8 @@ it('starts minutes and Live Assist again at the same moment, in the console\'s t
 });
 
 it('sends no limit for the super admin, with the seconds really used, and keeps a customer\'s', function () {
+    // Mid-month, so the session that began 4 h ago is still in this month.
+    Carbon::setTestNow(Carbon::parse('2026-12-18 10:00:00', 'UTC'));
     $admin = Fx::superAdmin();
     $device = Fx::device($admin);
     AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $admin->id, 'mode' => 'fast', 'practice' => false,

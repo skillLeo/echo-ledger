@@ -96,6 +96,21 @@ class ProfileMeterTest {
     }
 
     @Test
+    fun withNoMinutesOfItsOwnTheMeterStillShowsLiveAssist() {
+        // Free on the person's own key (minutes limit 0): no minutes line, no bar, no reset day; Live Assist still shows,
+        // like the desktop card.
+        val admin = meter(plan("free", LimitDto(0, 0), LimitDto(null, 11700)))
+        assertNull(ProfileMeters.minutesLine(en, admin))
+        assertNull(admin.share)
+        assertNull(ProfileMeters.resetsLine(en, admin, zone, today))
+        assertEquals("Live Assist: No time limit", ProfileMeters.assistLine(en, admin))
+        assertEquals("لائیو اسسٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, admin))
+        val customer = meter(plan("free", LimitDto(0, 0), LimitDto(1800, 1080)))
+        assertNull(ProfileMeters.minutesLine(en, customer))
+        assertEquals("Live Assist: 12 of 30 minutes left", ProfileMeters.assistLine(en, customer))
+    }
+
+    @Test
     fun theResetsLineNamesTheDay() {
         val m = meter(plan("free", LimitDto(120, 68, "2027-01-01T00:00:00+05:00")))
         assertEquals("Resets 1 Jan 2027", ProfileMeters.resetsLine(en, m, zone, today))
@@ -110,6 +125,7 @@ class ProfileMeterTest {
         assertNull(ProfileMeters.of(plan("free", null)))
         // An older Free plan transcribes with the person's own key: limit 0, nothing to count.
         assertNull(ProfileMeters.of(plan("free", LimitDto(0, 0))))
+        assertNull(ProfileMeters.of(plan("free", LimitDto(0, 0), LimitDto(0, 0))))
         assertNull(ProfileMeters.of(plan("free", LimitDto(120, null))))
     }
 
