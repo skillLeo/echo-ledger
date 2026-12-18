@@ -187,7 +187,9 @@ export default function PillApp() {
   /** The recording stopped by itself: what was saved (ms), said for a few seconds before the pill closes. */
   const [stopped, setStopped] = useState<number | null>(null);
   /** Stop on a recording that heard nothing: the core's plain line (in the window's language), said as the pill closes. */
-  const [nothing, setNothing] = useState<string | null>(null);
+  // With a count, so the same line said again within its time is said for its whole time again.
+  const [said, setSaid] = useState<{ line: string; seq: number } | null>(null);
+  const nothing = said?.line ?? null;
   const heard = useRef<Heard>(NOT_HEARD);
   const checking = useRef(false);
   /** Where a press on the pill's body began, and whether it has become the system's drag. */
@@ -281,7 +283,7 @@ export default function PillApp() {
       listenTo("pill:blocked", () => setBlocked(true)),
       listenTo("pill:notice", (text) => setNotice(text)),
       listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
-      listenTo("pill:nothing", (line) => setNothing(line)),
+      listenTo("pill:nothing", (line) => setSaid((was) => ({ line, seq: (was?.seq ?? 0) + 1 }))),
       // Esc, read by the core while the pill is open (its window never has the keyboard): the menu closes.
       listenTo("pill:escape", () => setMenu(false)),
     ];
@@ -336,13 +338,13 @@ export default function PillApp() {
     return () => window.clearTimeout(timer);
   }, [stopped]);
   useEffect(() => {
-    if (nothing === null) return;
-    const timer = window.setTimeout(() => setNothing(null), NOTHING_MS);
+    if (said === null) return;
+    const timer = window.setTimeout(() => setSaid(null), NOTHING_MS);
     return () => window.clearTimeout(timer);
-  }, [nothing]);
+  }, [said]);
   // The next recording takes the pill at once.
   useEffect(() => {
-    if (shown) setNothing(null);
+    if (shown) setSaid(null);
   }, [shown]);
 
 
@@ -420,9 +422,8 @@ export default function PillApp() {
   // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
   // open, any warning keeps its row above it, so the window makes room for it too.
   const newLook = !!ui.flags["ui_v2.recording_controls"];
-  // "Nothing was recorded: …" as the pill closes: two lines in English, three in Urdu's Nastaliq, so it gets the warning's
-  // room too, given back when it goes.
-  const warning = (shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded))) || (!shown && nothing !== null);
+  // ("Nothing was recorded: …" as the pill closes takes two lines at most, English or Urdu: the closed window's 84 px.)
+  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded));
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */

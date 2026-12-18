@@ -133,7 +133,9 @@ describe("one layout for every recording", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     render(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't pause", retry: true } }} actions={a} />);
     const summary = screen.getByRole("button", { name: /Show the controls$/ });
-    expect(summary).toHaveTextContent("1:40Couldn't pause");
+    // Beside Retry the line has the time's room (the time stays in its name for a screen reader).
+    expect(summary).toHaveTextContent(/^Couldn't pause$/);
+    expect(summary).toHaveAccessibleName(/^Recording 1:40, Couldn't pause\./);
     expect(summary).not.toHaveTextContent("Muneeb");
     expect(summary.querySelector(".el-pill__name")).toHaveClass("el-pill__name--problem");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -395,6 +397,27 @@ describe("the buttons never move under the pointer", () => {
     } finally {
       rect.mockRestore();
     }
+  });
+
+  it("a failed control's line is read whole: the time steps aside for it, and the pill's tooltip says it all", () => {
+    render(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't stop", retry: true } }} actions={actions()} />);
+    const face = document.querySelector<HTMLElement>(".el-pill__summary")!;
+    expect(face.querySelector(".el-pill__time"), "no time beside Retry's line").toBeNull();
+    expect(face).toHaveTextContent("Couldn't stop");
+    expect(face).toHaveAttribute("data-tip", "Couldn't stop");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.pointerEnter(face);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Couldn't stop");
+    // A line with no Retry keeps the time.
+    render(<RecordingPill model={{ ...CALL, problem: { text: "Not hearing the other side", retry: false } }} actions={actions()} />);
+    expect(document.querySelectorAll(".el-pill__time")).toHaveLength(1);
   });
 
   it("the tooltip says the button's name now: Resume once Pause was pressed under the pointer", () => {

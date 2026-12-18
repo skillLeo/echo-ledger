@@ -523,7 +523,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           // Retry never comes where a click on the face would land ("Retry · Couldn't stop").
           <button type="button" className="el-pill__retry" onClick={actions.onRetry}>Retry<span aria-hidden="true"> ·</span></button>
         )}
-        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} data-drag aria-expanded={open} aria-controls="el-pill-controls"
+        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(model.problem && !model.saving ? tipFor(model.problem.detail ?? model.problem.text) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={model.saving ? "Saving…" : `${status}, ${model.problem?.detail ?? model.problem?.text ?? model.name}. ${clickSays}`} onClick={press}>
           {model.notice && !model.problem && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
@@ -532,7 +532,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <>
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
               {model.paused && <span className="el-pill__paused">Paused</span>}
-              <span className="el-pill__time">{model.elapsed}</span>
+              {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
+              {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
               <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" title={model.problem && !model.saving ? model.problem.detail ?? model.problem.text : undefined}>{model.saving ? "Saving…" : model.problem?.text ?? model.name}</span>
               {model.storage && !model.problem && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>

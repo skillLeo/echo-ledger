@@ -1132,7 +1132,7 @@ describe("one pill, one recording", () => {
     }
   });
 
-  it("the window makes room for the whole line (three lines in Urdu) and gives it back when it goes", async () => {
+  it("the line fits the closed window (two lines at most, Urdu too): it asks for no more room, even behind a screen share", async () => {
     await renderPill(note);
     await emitEvent("pill:visibility", true);
     await flushAsync();
@@ -1141,11 +1141,30 @@ describe("one pill, one recording", () => {
     await emitEvent("pill:visibility", false);
     await emitEvent("pill:nothing", "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.");
     await flushAsync();
-    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+    expect(screen.getByTestId("pill-nothing")).toBeInTheDocument();
+    expect(callsOf("pill_expanded").filter((c) => (c as { warning?: boolean }).warning), "scripts/pillStable.mjs checks it fits 352 x 84").toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("the same line said again within its 8 s stays its whole 8 s from then", async () => {
+    const line = "Nothing was recorded: no sound came in. Check the microphone.";
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null }));
+    await emitEvent("pill:visibility", false);
+    await emitEvent("pill:nothing", line);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(8_100);
+      await vi.advanceTimersByTimeAsync(6_000);
     });
-    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: false });
+    await emitEvent("pill:nothing", line);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7_000);
+    });
+    expect(screen.getByTestId("pill-nothing"), "13 s after the first, 7 s after the second").toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100);
+    });
+    expect(screen.queryByTestId("pill-nothing")).toBeNull();
     vi.useRealTimers();
   });
 

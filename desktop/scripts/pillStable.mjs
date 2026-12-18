@@ -4,7 +4,7 @@
 // windows, light and dark, each step's picture (the pill window at its closed 352 x 84) into docs/design/screens/desktop/pill-stable/<name>.png.
 // Opened by a click on its middle (the face stays under the pointer), and a Stop that fails (Retry comes before the
 // face, never where it was). Then Stop on a voice note that heard nothing: the pill says so in plain words as it closes,
-// both lines, in the window grown for them (nothing-<look>-<lang>[-withheld]-<theme>).
+// both lines, whole in the closed window (nothing-<look>-<lang>[-withheld]-<theme>).
 // The run fails when any button moves by a pixel or more, or the line is missing or cut.
 //   node scripts/pillStable.mjs
 import { createServer } from "vite";
@@ -87,6 +87,10 @@ try {
         const retryBox = await retry.boundingBox();
         if (retryBox.x < face.x + face.width && retryBox.x + retryBox.width > face.x) problems.push(`${name} retry: Retry where the face was`);
         if ((await under(stopAt)).includes("Retry")) problems.push(`${name} retry: Retry under the pointer on Stop`);
+        // What failed is read whole: no ellipsis on the line, and the pill's tooltip says it.
+        const line = await page.locator(".el-pill__name--problem").first().evaluate((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth + 1 }));
+        if (line.text !== "Couldn't stop" || line.cut) problems.push(`${name} retry: the line is cut (${line.text})`);
+        if ((await page.locator(".el-pill__summary").first().getAttribute("data-tip")) !== "Couldn't stop") problems.push(`${name} retry: no tooltip with the line`);
         await frame.screenshot({ path: join(out, `${name}-retry.png`) });
         console.log(`${name}: ${before.map((b) => `${b.name}@${Math.round(b.x)}`).join(" ")}`);
         await page.close();
@@ -94,8 +98,8 @@ try {
     }
   }
   // Stop on a voice note that heard nothing: the core's line in the window's language, whole, in both looks.
-  // No sound came in, or (withheld) the computer gave only silence, the longer: in the window the core grows for it
-  // (overlay::PILL_WARNING_SIZE, 352 x 132).
+  // No sound came in, or (withheld) the computer gave only silence, the longer: in the closed pill's window
+  // (overlay::PILL_SIZE, 352 x 84), which it never grows for.
   const NOTHING = {
     en: "Nothing was recorded: no sound came in. Check the microphone.",
     ur: "کچھ ریکارڈ نہیں ہوا: کوئی آواز نہیں آئی۔ مائیکروفون چیک کریں۔",
@@ -108,7 +112,7 @@ try {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS}` : ""}${lang.startsWith("ur") ? "&lang=ur" : ""}`);
         await page.locator(look === "v2" ? "[data-testid=recording-pill-v2]" : "[data-testid=recording-pill]").first().waitFor({ timeout: 60_000 });
-        await page.evaluate(() => { document.querySelectorAll(".screens-window")[0].style.height = "132px"; });
+        await page.evaluate(() => { document.querySelectorAll(".screens-window")[0].style.height = "84px"; });
         // After the page's own "pill:visibility" (300 ms in), so the stop comes last.
         await page.waitForTimeout(1000);
         const state = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("recording_state"));
