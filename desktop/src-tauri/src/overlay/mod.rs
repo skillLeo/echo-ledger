@@ -1070,6 +1070,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut dictation_inside = false;
         // The resize arrows the poll last set over an edge of the captions or the card (a Mac).
         let mut cursor_shown: Option<place::Edge> = None;
+        // For a corner on a Mac before macOS 15: its nearer side's arrows (kept while it is pulled).
+        let mut rows = false;
         // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
         let mut pill_kept: Option<Vec<RectPx>> = None;
         // Whether Esc was held over each of the other floating windows at the last round.
@@ -1197,7 +1199,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
             }
             // The system's resize arrows over an edge or a corner, and while one is pulled wherever the pointer goes.
             if cfg!(target_os = "macos") {
-                let wanted = place::resizing().or(edge_now);
+                rows = edge_now.map_or(rows, |g: place::Grip| g.rows);
+                let wanted = place::resizing().or(edge_now.map(|g| g.edge));
                 // Off an edge: still over the captions or the card that show now (never asked otherwise).
                 let over_ours = || {
                     place::FREE.iter().any(|l| {
@@ -1205,7 +1208,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     })
                 };
                 if let Some(set) = cursor_news(cursor_shown, wanted, over_ours) {
-                    show_resize_cursor(&app, set);
+                    show_resize_cursor(&app, set, rows);
                 }
                 cursor_shown = wanted;
             }
@@ -1234,19 +1237,19 @@ pub fn cursor_news(shown: Option<place::Edge>, wanted: Option<place::Edge>, over
 
 /// The edge or corner of `label` under the pointer (pure): only the captions and the card, only while the window takes
 /// the pointer, from the handles' regions (`rects`, CSS px, made physical at the window's `scale`).
-pub fn edge_over(label: &str, ignoring: bool, rects: &[RectPx], cursor: (f64, f64), cursor_scale: f64, origin: (i32, i32), scale: f64) -> Option<place::Edge> {
+pub fn edge_over(label: &str, ignoring: bool, rects: &[RectPx], cursor: (f64, f64), cursor_scale: f64, origin: (i32, i32), scale: f64) -> Option<place::Grip> {
     if !place::is_free(label) || ignoring {
         return None;
     }
-    geometry::edge_at(cursor, cursor_scale, origin, scale, &geometry::scale_regions(rects, scale))
+    geometry::grip_at(cursor, cursor_scale, origin, scale, &geometry::scale_regions(rects, scale))
 }
 
 /// The system's resize arrows for `edge`, or the usual arrow (a Mac; Windows shows the page's own cursors).
-fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<place::Edge>) {
+fn show_resize_cursor<R: Runtime>(app: &AppHandle<R>, edge: Option<place::Edge>, rows: bool) {
     #[cfg(target_os = "macos")]
-    macos::show_resize_cursor(app, edge);
+    macos::show_resize_cursor(app, edge, rows);
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, edge);
+    let _ = (app, edge, rows);
 }
 
 /// What the pill's page hears of the pointer this round (pure): that it came onto the pill or left it, and that a press
@@ -1831,7 +1834,7 @@ mod tests {
         // CSS px: the card's padded region and its top edge's handle; the window at (100, 50).
         let rects = [RectPx { x: 0.0, y: 0.0, w: 412.0, h: 212.0, edge: None }, RectPx { x: 22.0, y: 6.0, w: 368.0, h: 8.0, edge: Some(Edge::N) }];
         for label in [OVERLAY, ASSIST] {
-            assert_eq!(edge_over(label, false, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0), Some(Edge::N), "{label}");
+            assert_eq!(edge_over(label, false, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0).map(|g| g.edge), Some(Edge::N), "{label}");
             assert_eq!(edge_over(label, true, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0), None, "{label}: clicks go through it there");
             assert_eq!(edge_over(label, false, &rects, (300.0, 150.0), 1.0, (100, 50), 1.0), None, "{label}: inside the card");
         }
@@ -1839,7 +1842,16 @@ mod tests {
             assert_eq!(edge_over(label, false, &rects, (130.0, 58.0), 1.0, (100, 50), 1.0), None, "{label} is never resized");
         }
         // A Mac at 2x: the window's origin physical at its scale, the cursor at the primary display's.
-        assert_eq!(edge_over(OVERLAY, false, &rects, (260.0, 116.0), 2.0, (200, 100), 2.0), Some(Edge::N));
+        assert_eq!(edge_over(OVERLAY, false, &rects, (260.0, 116.0), 2.0, (200, 100), 2.0).map(|g| g.edge), Some(Edge::N));
+        // A corner (12 x 12 at the window's top-left, at 6,6): which of its sides the pointer is nearer.
+        let corner = [RectPx { x: 6.0, y: 6.0, w: 12.0, h: 12.0, edge: Some(Edge::Nw) }];
+        let grip = |at: (f64, f64)| edge_over(ASSIST, false, &corner, at, 1.0, (0, 0), 1.0);
+        assert_eq!(grip((14.0, 7.0)), Some(place::Grip { edge: Edge::Nw, rows: true }), "just under the top, well in from the side");
+        assert_eq!(grip((7.0, 14.0)), Some(place::Grip { edge: Edge::Nw, rows: false }), "just in from the side, well under the top");
+        let corner = [RectPx { x: 400.0, y: 200.0, w: 12.0, h: 12.0, edge: Some(Edge::Se) }];
+        let grip = |at: (f64, f64)| edge_over(OVERLAY, false, &corner, at, 1.0, (0, 0), 1.0);
+        assert_eq!(grip((402.0, 211.0)), Some(place::Grip { edge: Edge::Se, rows: true }), "by the bottom");
+        assert_eq!(grip((411.0, 202.0)), Some(place::Grip { edge: Edge::Se, rows: false }), "by the right side");
     }
 
     #[test]
