@@ -1102,6 +1102,112 @@ describe("one pill, one recording", () => {
     expect(stoppedLine()).toHaveTextContent("Recording stopped · saved 0:12");
   });
 
+  it("Stop on a recording that heard nothing: the pill says so in plain words for 8 s as it closes, in both looks", async () => {
+    const line = "Nothing was recorded: no sound came in. Check the microphone.";
+    for (const v2 of [false, true]) {
+      if (v2) respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+      const view = await renderPill(note);
+      await emitEvent("pill:visibility", true);
+      await flushAsync();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      // Stop: the pill closes with the recording, then the core finds it held no sound and says so.
+      await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+      await emitEvent("pill:visibility", false);
+      await emitEvent("pill:nothing", line);
+      const said = screen.getByRole("alert");
+      expect(said, v2 ? "the new look" : "the classic look").toHaveTextContent(line);
+      expect(said).toHaveAttribute("data-testid", "pill-nothing");
+      expect(said.querySelector("[data-hit]"), "nothing to click").toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_900);
+      });
+      expect(screen.getByTestId("pill-nothing"), "long enough to read").toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.queryByTestId("pill-nothing")).toBeNull();
+      vi.useRealTimers();
+      view.unmount();
+      resetTauriMock();
+    }
+  });
+
+  it("a line that fits the closed window asks for no more room", async () => {
+    await renderPill(note);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+    await emitEvent("pill:visibility", false);
+    await emitEvent("pill:nothing", "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.");
+    await flushAsync();
+    expect(screen.getByTestId("pill-nothing")).toBeInTheDocument();
+    expect(callsOf("pill_expanded").filter((c) => (c as { warning?: boolean }).warning), "jsdom lays nothing out: it fits").toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("a line taller than the closed window (the longer one in Urdu, three lines) gets the warning's room until it goes", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const bottom = this.dataset.testid === "pill-nothing" ? 104 : 40;
+      return { x: 0, y: 0, top: 0, left: 0, bottom, right: 300, width: 300, height: bottom, toJSON: () => ({}) } as DOMRect;
+    });
+    const height = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 84 });
+    try {
+      await renderPill(note);
+      await emitEvent("pill:visibility", true);
+      await flushAsync();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+      await emitEvent("pill:visibility", false);
+      await emitEvent("pill:nothing", "کچھ ریکارڈ نہیں ہوا: آپ کے کمپیوٹر نے صرف خاموشی دی۔ System Settings میں EchoLedger کو اجازت دیں۔");
+      await flushAsync();
+      expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_100);
+      });
+      expect(callsOf("pill_expanded").at(-1), "given back when it goes").toEqual({ expanded: false, warning: false });
+      vi.useRealTimers();
+    } finally {
+      tall.mockRestore();
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    }
+  });
+
+  it("the same line said again within its 8 s stays its whole 8 s from then", async () => {
+    const line = "Nothing was recorded: no sound came in. Check the microphone.";
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null }));
+    await emitEvent("pill:visibility", false);
+    await emitEvent("pill:nothing", line);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    await emitEvent("pill:nothing", line);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7_000);
+    });
+    expect(screen.getByTestId("pill-nothing"), "13 s after the first, 7 s after the second").toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100);
+    });
+    expect(screen.queryByTestId("pill-nothing")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("a next recording takes the pill at once, even while it says nothing was recorded", async () => {
+    await renderPill(note);
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null }));
+    await emitEvent("pill:visibility", false);
+    await emitEvent("pill:nothing", "Nothing was recorded: no sound came in. Check the microphone.");
+    expect(screen.getByTestId("pill-nothing")).toBeInTheDocument();
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:visibility", true);
+    expect(screen.queryByTestId("pill-nothing")).toBeNull();
+    expect(screen.getAllByTestId("recording-pill")).toHaveLength(1);
+  });
+
   it("Stop, Stop and delete and Quit close the pill with no stopped line (the person ended it)", async () => {
     for (const end of ["stop", "quit"] as const) {
       const view = await renderPill(note);

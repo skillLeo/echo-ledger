@@ -17,6 +17,16 @@ pub fn saved_notice(mode: RecordingMode, source_app: &str) -> &'static str {
     if crate::call_guard::recording_mode(mode, source_app).is_some() { RECORDING_SAVED } else { NOTE_SAVED }
 }
 
+/// What the pill says as it closes when Stop ended a recording that heard nothing (pure), in English (`words::tr` says it
+/// in the window's language): no sound came in, or (`withheld`) the system gave only exact silence (D-168).
+pub fn nothing_recorded(withheld: bool) -> &'static str {
+    if withheld {
+        "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings."
+    } else {
+        "Nothing was recorded: no sound came in. Check the microphone."
+    }
+}
+
 /// How long "Recording stopped · saved 0:12" stays before the pill closes.
 pub const STOPPED_NOTICE_MS: u64 = 5_000;
 
@@ -113,4 +123,19 @@ mod tests {
         assert_eq!(clock(0), "0:00");
         assert_eq!(STOPPED_NOTICE_MS, 5_000);
     }
+
+    #[test]
+    fn a_stopped_recording_with_no_sound_is_said_on_the_pill_in_plain_words_english_and_urdu() {
+        // Stop on a voice note that heard nothing: it is not kept (the server would refuse it), and the pill, where Stop
+        // was pressed, says so instead of going without a word.
+        assert_eq!(nothing_recorded(false), "Nothing was recorded: no sound came in. Check the microphone.");
+        assert_eq!(nothing_recorded(true), "Nothing was recorded: your computer gave only silence. Allow EchoLedger in System Settings.");
+        let core_words = include_str!("../../../src/i18n/coreWords.json");
+        let urdu = include_str!("../../../src/i18n/ur.json");
+        for line in [nothing_recorded(false), nothing_recorded(true)] {
+            assert!(core_words.contains(&format!("\"{line}\"")), "a core word: {line}");
+            assert!(urdu.contains(&format!("\"{line}\": \"")), "with its Urdu: {line}");
+        }
+    }
+
 }

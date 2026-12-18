@@ -136,6 +136,9 @@
 /* "Recording stopped · saved 0:12": the pill's one line for a few seconds, in place of its controls. */
 .rec-notice { color: var(--ctl-text); flex: 1 1 auto; }
 .rec-pill.stopped { width: max-content; padding: 0 14px; }
+/* "Nothing was recorded: …": a whole sentence, on two lines when it needs them, never cut. */
+.rec-pill.stopped.said { width: auto; max-width: 100%; height: auto; padding: 6px 14px; border-radius: 14px; }
+.rec-pill.stopped.said .rec-label { white-space: normal; overflow: visible; text-align: center; }
 
 /* Two 3 px level bars: Me and Client, the speaker colours of the captions. */
 .rec-meters { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }

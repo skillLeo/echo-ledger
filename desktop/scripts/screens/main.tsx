@@ -685,7 +685,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   marker_tags: () => ["Budget", "Decision", "Follow up"],
   recording_state: () => makeRecordingState({
     elapsedMs: 134_000,
-    sourceApp: "whatsapp",
+    // "&note=1": a voice note (Pause, Stop and More only).
+    ...(params.get("note") === "1" ? { mode: "mic_note" as const, sourceApp: "voice_note" } : { sourceApp: "whatsapp" }),
     language: "ur",
     bluetoothMic: bluetooth,
     // "controls-warning": the other side not being recorded (2.0.6), with the call choice's menu open over it.
@@ -927,6 +928,9 @@ async function render() {
     }, 300);
     return;
   }
+  // "&applang=ur": the main window speaks Urdu, as kept on this computer, so the pill speaks it too (its window keeps
+  // its own left-to-right layout, as in the app).
+  if (params.get("applang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
   // The floating windows side by side on one canvas: the recording pill, the after-call toast and chip, and the captions.
   const [{ default: PillApp }, { default: ReviewApp }, { default: OverlayApp }] = await Promise.all([
     import("../../src/views/pill/PillApp"), import("../../src/views/review/ReviewApp"), import("../../src/views/overlay/OverlayApp"),

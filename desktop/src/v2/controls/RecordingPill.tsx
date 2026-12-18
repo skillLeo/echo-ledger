@@ -151,7 +151,12 @@ const HIDE_TIMES: { kind: "minutes15" | "hour1" | "until_quit" | "until_off"; la
  * show a `title`. Under the control, or over it when the pill opens upwards; held to the window's side the control is on.
  */
 function useTooltip() {
-  const [tip, setTip] = useState<{ text: string; box: DOMRect } | null>(null);
+  const [tip, setTip] = useState<{ text: string; box: DOMRect; el?: HTMLElement } | null>(null);
+  // The button under it can change its name meanwhile (Pause becomes Resume): the tooltip says the name it has now.
+  useLayoutEffect(() => {
+    const now = tip?.el?.getAttribute("data-tip");
+    if (tip && now && now !== tip.text) setTip({ ...tip, text: now });
+  });
   const timer = useRef(0);
   /** A press focuses its button as well: the tooltip shows at once for the keyboard's focus, never for a click. */
   const pressed = useRef(false);
@@ -165,7 +170,7 @@ function useTooltip() {
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {
       const el = e.currentTarget;
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setTip({ text, box: el.getBoundingClientRect() }), TIP_DELAY_MS);
+      timer.current = window.setTimeout(() => setTip({ text, box: el.getBoundingClientRect(), el }), TIP_DELAY_MS);
     },
     onPointerLeave: hide,
     onPointerDown: () => {
@@ -173,13 +178,13 @@ function useTooltip() {
       hide();
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
-      if (!pressed.current) setTip({ text, box: e.currentTarget.getBoundingClientRect() });
+      if (!pressed.current) setTip({ text, box: e.currentTarget.getBoundingClientRect(), el: e.currentTarget });
     },
     onBlur: () => {
       pressed.current = false;
       hide();
     },
-    "aria-describedby": tip?.text === text ? "el-pill-tip" : undefined,
+    "aria-describedby": tip?.text === text || tip?.el?.getAttribute("data-tip") === text ? "el-pill-tip" : undefined,
   });
   return { tip, tipFor, hide };
 }
@@ -332,6 +337,28 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   // A tooltip goes with its control: when the controls close, or "Saving…" takes their place (no pointer leaves a
   // button that is gone).
   const controlsShown = open && !model.saving;
+  // The controls open with the pill's face where it was (its start kept, so a click that opened them lands on no button):
+  // they grow towards its end, or towards the middle where the window has no room. While they show, the pill keeps its
+  // buttons' end and its face at least as wide as it opened: a line that comes in the name's place (a lost microphone,
+  // Paused, a failed control) makes it grow away from both, and Retry comes before the face, never where it was. At the
+  // window's edge the line gives way with an ellipsis instead. Closed, it is placed as before.
+  const pillRef = useRef<HTMLDivElement>(null);
+  const faceRef = useRef<HTMLButtonElement>(null);
+  const closedAt = useRef<DOMRect | null>(null);
+  // Held from the controls' opening until they close, "Saving…" included: a Stop that fails brings them back where they
+  // were, with Retry before the face, so nothing has moved under the pointer.
+  const [pinned, setPinned] = useState<{ end: number; face: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open && pillRef.current) closedAt.current = pillRef.current.getBoundingClientRect();
+  });
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    const room = pill?.parentElement?.parentElement;
+    const box = pill?.getBoundingClientRect();
+    setPinned(open && box && room
+      ? { end: heldEnd(closedAt.current, box, room), face: faceRef.current?.getBoundingClientRect().width ?? 0, width: box.width }
+      : null);
+  }, [open]);
   useEffect(() => {
     if (!controlsShown) hideTip();
   }, [controlsShown]);
@@ -352,15 +379,16 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     return () => window.removeEventListener("keydown", onKey);
   }, [open, more]);
   const close = () => dispatch({ type: "escape" });
-  // Stop and save was pressed: nothing to press while it saves, and the window gives back the menu's room.
+  // Stop and save was pressed: nothing to press while it saves, and the window gives back the menu's room. The controls
+  // stay open behind "Saving…": a Stop that fails brings them back where they were.
   useEffect(() => {
-    if (model.saving) dispatch({ type: "escape" });
+    if (model.saving) dispatch({ type: "menu", open: false });
   }, [model.saving]);
   const enter = () => {
     void onPrepareRef.current?.();
     dispatch({ type: "enter" });
   };
-  const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}`;
+  const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}${pinned ? " el-pill-stack--held" : ""}`;
   /** What a click on the pill does now: closes controls a click opened (or its menu), else opens or keeps them. */
   const hides = open && (ex.clicked || more);
   const clickSays = hides ? "Hide the controls" : open ? "Keep the controls open" : "Show the controls";
@@ -375,6 +403,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       .finally(() => dispatch({ type: "click" }));
   };
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
+  // A problem's line in the window's language (the pill's own lines from the catalogue; the core's come translated).
+  const problemText = model.problem ? t(model.problem.text) : null;
+  const problemWhole = model.problem ? t(model.problem.detail ?? model.problem.text) : null;
+  const retryWord = t("Retry");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
   const keys = model.shortcuts ?? {};
@@ -486,12 +518,18 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dispatch({ type: "focus", inside: false });
       }}>
-      <div className={`el-pill${marked ? " el-pill--captured" : ""}`} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
+      <div ref={pillRef} className={`el-pill${marked ? " el-pill--captured" : ""}`} style={pinned ? { alignSelf: "flex-end", marginInlineEnd: `${pinned.end}px`, maxInlineSize: `calc(100% - ${pinned.end}px)`, minInlineSize: `${pinned.width}px` } : undefined} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
-        <button type="button" className="el-pill__summary" data-drag aria-expanded={open} aria-controls="el-pill-controls"
-          aria-label={model.saving ? "Saving…" : `${status}, ${model.problem?.detail ?? model.problem?.text ?? model.name}. ${clickSays}`} onClick={press}>
+        {model.problem?.retry && !model.saving && (
+          // Beside the line, never inside the pill's own button, and before it: the pill grows away from its face, so
+          // Retry never comes where a click on the face would land. A round button (its name on its tooltip, in the
+          // window's language), so it fits beside a call's controls in Urdu too.
+          <Button size="sm" variant="quiet" icon={Icons.RefreshIcon} className="el-pill__retry" aria-label={retryWord} {...tipFor(retryWord)} onClick={actions.onRetry} />
+        )}
+        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
+          aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
           {model.notice && !model.problem && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
@@ -499,8 +537,9 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <>
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
               {model.paused && <span className="el-pill__paused">Paused</span>}
-              <span className="el-pill__time">{model.elapsed}</span>
-              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" title={model.problem && !model.saving ? model.problem.detail ?? model.problem.text : undefined}>{model.saving ? "Saving…" : model.problem?.text ?? model.name}</span>
+              {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
+              {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
+              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
               {model.storage && !model.problem && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
               )}
@@ -511,10 +550,6 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             </>
           )}
         </button>
-        {model.problem?.retry && !model.saving && (
-          // Beside the line, never inside the pill's own button: "Couldn't pause · Retry".
-          <button type="button" className="el-pill__retry" onClick={actions.onRetry}><span aria-hidden="true">· </span>Retry</button>
-        )}
         {open && !model.saving && (
           <div className="el-pill__controls" id="el-pill-controls">
             <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume recording" : "Pause recording"}
@@ -581,4 +616,21 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       ) : null}
     </div>
   );
+}
+
+/** How far from the end of the room its stack is placed in (CSS px) the pill's end is held while its controls show
+ * (pure but for reading styles): its start where the closed pill's was (`closed`), as far as the open pill (`open`, as
+ * drawn unheld) fits, else as near it as the room allows; no closed box known, where it is drawn. */
+export function heldEnd(closed: DOMRect | null, open: DOMRect, room: HTMLElement): number {
+  const style = getComputedStyle(room);
+  const px = (value: string) => parseFloat(value) || 0;
+  const box = room.getBoundingClientRect();
+  const rtl = style.direction === "rtl";
+  const from = box.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+  const to = box.right - px(style.borderRightWidth) - px(style.paddingRight);
+  const width = to - from;
+  const at = closed ?? open;
+  const wanted = rtl ? to - at.right : at.left - from;
+  const start = Math.max(0, Math.min(wanted, width - open.width));
+  return Math.max(0, width - start - open.width);
 }
