@@ -4,9 +4,11 @@
 //! asks for the Mac password once per build: with one item an update asks once, not twice. Windows keeps its two
 //! items (Credential Manager never asks).
 //!
-//! The two items of earlier versions are moved into the one item on first use and deleted only once the one item reads
-//! back as written. Whenever a step of that fails, the two items stay and this run uses them as before; the next run
-//! tries again. Nothing is read when the stores are made: the first read is `load_token`, once the state is managed.
+//! The two items of earlier versions are moved into the one item on first use. The token's item is deleted only once
+//! the one item reads back as written; the screens key's item stays one more version (never read again) for an older
+//! version put back. Whenever a step of that fails, the two items stay and this run uses them as before; the next run
+//! tries again. A one item such a run could not take back goes before it writes anything, or the write is refused.
+//! Nothing is read when the stores are made: the first read is `load_token`, once the state is managed.
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
@@ -65,13 +67,21 @@ impl Items for SystemItems {
 }
 
 /// What the one item holds (JSON).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Content {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     device_token: Option<String>,
     /// Base64, as the screens key's own item keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     screens_key: Option<String>,
+}
+
+/// Says which secrets are there, never what they are.
+impl std::fmt::Debug for Content {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = |secret: &Option<String>| if secret.is_some() { "<kept>" } else { "<none>" };
+        f.debug_struct("Content").field("device_token", &shown(&self.device_token)).field("screens_key", &shown(&self.screens_key)).finish()
+    }
 }
 
 impl Content {
@@ -89,7 +99,11 @@ enum Mode {
     /// The one item, with what it holds.
     One(Content),
     /// The two items of earlier versions (Windows, or a move that did not complete).
-    Two,
+    Two {
+        /// A one item that a move wrote but could not confirm nor take back. A next run would trust it over the two
+        /// items, so nothing is written to them while it stays: it is taken back first, or the write is refused.
+        one_left: bool,
+    },
 }
 
 /// The device token and the screens key, in one item (a Mac) or two.
@@ -118,7 +132,7 @@ impl Secrets {
 
     fn open(&self) -> Result<Mode, String> {
         if !self.one_item {
-            return Ok(Mode::Two);
+            return Ok(Mode::Two { one_left: false });
         }
         match self.items.get(ONE)? {
             Some(text) => match Content::parse(&text) {
@@ -126,27 +140,29 @@ impl Secrets {
                 // Not written by EchoLedger as it is: left alone, and the two items used as before.
                 None => {
                     eprintln!("[echoledger] keychain: the shared item has an unknown shape; the separate items are used");
-                    Ok(Mode::Two)
+                    Ok(Mode::Two { one_left: false })
                 }
             },
             None => Ok(self.move_into_one()),
         }
     }
 
-    /// The two items of an earlier version into the one item; the two are deleted only once it reads back as written.
-    /// Any failure keeps the two items, for this run, and the next run tries again.
+    /// The two items of an earlier version into the one item; the token's item is deleted only once it reads back as
+    /// written. The screens key's item stays one more version (never read once the one item is there), so an older
+    /// version put back can still read the screens waiting for their upload. Any failure keeps the two items, for this
+    /// run, and the next run tries again.
     fn move_into_one(&self) -> Mode {
         let (token, key) = match (self.items.get(TOKEN), self.items.get(SCREENS_KEY)) {
             (Ok(token), Ok(key)) => (token, key),
             (token, key) => {
                 let e = token.err().or(key.err()).unwrap_or_default();
                 eprintln!("[echoledger] keychain: the separate items could not be read, so they stay: {e}");
-                return Mode::Two;
+                return Mode::Two { one_left: false };
             }
         };
         if let Some(Err(e)) = key.as_deref().map(store::decode_key) {
             eprintln!("[echoledger] keychain: the screens key's item stays as it is: {e}");
-            return Mode::Two;
+            return Mode::Two { one_left: false };
         }
         let content = Content { device_token: token, screens_key: key };
         // A fresh install: the one item is written with the first secret.
@@ -159,24 +175,37 @@ impl Secrets {
         });
         if let Err(e) = written {
             eprintln!("[echoledger] keychain: the separate items stay: {e}");
-            // Gone again, so the next run moves the two items afresh and never reads a wrong copy.
-            if let Err(e) = self.items.delete(ONE) {
-                eprintln!("[echoledger] keychain: the shared item could not be taken back: {e}");
-            }
-            return Mode::Two;
+            // Taken back, so the next run moves the two items afresh instead of trusting a copy that never read back
+            // right. One that cannot be taken back is noted: it goes before this run writes anything (`one_left`).
+            let one_left = match self.items.delete(ONE) {
+                Ok(()) => false,
+                Err(e) => {
+                    eprintln!("[echoledger] keychain: the shared item could not be taken back: {e}");
+                    true
+                }
+            };
+            return Mode::Two { one_left };
         }
-        for item in [TOKEN, SCREENS_KEY] {
-            if let Err(e) = self.items.delete(item) {
-                eprintln!("[echoledger] keychain: an old item stays (it is no longer read): {e}");
-            }
+        if let Err(e) = self.items.delete(TOKEN) {
+            eprintln!("[echoledger] keychain: the old token item stays (it is no longer read): {e}");
         }
         Mode::One(content)
+    }
+
+    /// Before a write to the two items: a one item left by a move goes first, or nothing is written (a next run would
+    /// read it instead, and lose the write).
+    fn take_back_one(&self, one_left: &mut bool) -> Result<(), String> {
+        if *one_left {
+            self.items.delete(ONE).map_err(|e| format!("a shared keychain item from an unfinished move could not be removed: {e}"))?;
+            *one_left = false;
+        }
+        Ok(())
     }
 
     pub fn token(&self) -> Result<Option<String>, String> {
         match self.mode()?.as_ref().expect("settled") {
             Mode::One(content) => Ok(content.device_token.clone()),
-            Mode::Two => self.items.get(TOKEN),
+            Mode::Two { .. } => self.items.get(TOKEN),
         }
     }
 
@@ -189,7 +218,10 @@ impl Secrets {
                 *content = next;
                 Ok(())
             }
-            Mode::Two => self.items.set(TOKEN, token),
+            Mode::Two { one_left } => {
+                self.take_back_one(one_left)?;
+                self.items.set(TOKEN, token)
+            }
         }
     }
 
@@ -209,7 +241,10 @@ impl Secrets {
                 }
                 Ok(())
             }
-            Mode::Two => self.items.delete(TOKEN),
+            Mode::Two { one_left } => {
+                self.take_back_one(one_left)?;
+                self.items.delete(TOKEN)
+            }
         }
     }
 
@@ -228,9 +263,10 @@ impl Secrets {
                 *content = next;
                 Ok(key)
             }
-            Mode::Two => match self.items.get(SCREENS_KEY)? {
+            Mode::Two { one_left } => match self.items.get(SCREENS_KEY)? {
                 Some(stored) => store::decode_key(&stored),
                 None => {
+                    self.take_back_one(one_left)?;
                     let key = store::new_key()?;
                     self.items.set(SCREENS_KEY, &store::encode_key(&key))?;
                     Ok(key)
@@ -295,6 +331,10 @@ mod tests {
         /// Answered as written, but nothing kept.
         lost_writes: Mutex<HashSet<Item>>,
         broken_deletes: Mutex<HashSet<Item>>,
+        /// Reads that fail once the item is there (a read-back), while a read of a missing item answers.
+        broken_read_backs: Mutex<HashSet<Item>>,
+        /// Each write waits this long before it lands, so writes at once overlap.
+        slow_writes: Mutex<Option<std::time::Duration>>,
         reads: Mutex<Vec<Item>>,
     }
 
@@ -330,7 +370,11 @@ mod tests {
         fn break_deletes(&self, item: Item) {
             self.broken_deletes.lock().unwrap().insert(item);
         }
+        fn break_read_backs(&self, item: Item) {
+            self.broken_read_backs.lock().unwrap().insert(item);
+        }
         fn mend(&self) {
+            self.broken_read_backs.lock().unwrap().clear();
             self.broken_reads.lock().unwrap().clear();
             self.broken_writes.lock().unwrap().clear();
             self.lost_writes.lock().unwrap().clear();
@@ -344,11 +388,19 @@ mod tests {
             if self.broken_reads.lock().unwrap().contains(&item) {
                 return Err("the person said no".into());
             }
-            Ok(self.value(item))
+            let value = self.value(item);
+            if value.is_some() && self.broken_read_backs.lock().unwrap().contains(&item) {
+                return Err("the keychain is busy".into());
+            }
+            Ok(value)
         }
         fn set(&self, item: Item, value: &str) -> Result<(), String> {
             if self.broken_writes.lock().unwrap().contains(&item) {
                 return Err("the keychain is locked".into());
+            }
+            let slow = *self.slow_writes.lock().unwrap();
+            if let Some(wait) = slow {
+                std::thread::sleep(wait);
             }
             if !self.lost_writes.lock().unwrap().contains(&item) {
                 self.items.lock().unwrap().insert(item, value.to_string());
@@ -424,11 +476,13 @@ mod tests {
         assert_eq!(token.load(), Ok(Some("tok-1".into())));
         assert_eq!(keys.load_or_create(), Ok(KEY), "the same key: the saved screens stay readable");
         assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&KEY)) });
-        assert!(!fake.has(TOKEN) && !fake.has(SCREENS_KEY), "the old items are gone");
+        assert!(!fake.has(TOKEN), "the old token item is gone");
+        assert_eq!(fake.value(SCREENS_KEY), Some(store::encode_key(&KEY)), "the old key item stays, for an older version put back");
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(Some("tok-1".into())));
         assert_eq!(keys.load_or_create(), Ok(KEY));
         assert_eq!(fake.reads_of(TOKEN), 1, "read once, by the move");
+        assert_eq!(fake.reads_of(SCREENS_KEY), 1, "the old key item is not read again");
     }
 
     #[test]
@@ -459,7 +513,7 @@ mod tests {
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(Some("tok-2".into())));
         assert_eq!(keys.load_or_create(), Ok(KEY));
-        assert!(!fake.has(TOKEN) && !fake.has(SCREENS_KEY));
+        assert!(fake.has(ONE) && !fake.has(TOKEN));
     }
 
     #[test]
@@ -590,14 +644,24 @@ mod tests {
     fn a_token_saved_and_a_key_made_at_once_both_stay() {
         let fake = Arc::new(Fake::default());
         let (token, keys) = mac(&fake);
-        let saver = std::thread::spawn(move || token.save("tok-1"));
+        assert_eq!(token.load(), Ok(None), "settled, so both writes below start from the same empty item");
+        // Each write takes a while: without the store's lock the later one would land over the first, from a copy
+        // that has only its own secret.
+        *fake.slow_writes.lock().unwrap() = Some(std::time::Duration::from_millis(60));
+        let start = Arc::new(std::sync::Barrier::new(2));
+        let both = start.clone();
+        let saver = std::thread::spawn(move || {
+            both.wait();
+            token.save("tok-1")
+        });
+        start.wait();
         let key = keys.load_or_create().unwrap();
         saver.join().unwrap().unwrap();
         assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)) });
     }
 
     #[test]
-    fn windows_keeps_the_two_items() {
+    fn the_two_items_mode_uses_the_separate_items() {
         let fake = old_items();
         let (token, keys) = windows(&fake);
         assert_eq!(token.load(), Ok(Some("tok-1".into())));
@@ -611,6 +675,101 @@ mod tests {
         let key = keys.load_or_create().unwrap();
         assert_eq!(fresh.value(SCREENS_KEY), Some(store::encode_key(&key)));
         assert!(!fresh.has(ONE));
+    }
+
+    #[test]
+    fn windows_keeps_the_stores_it_had() {
+        let source = include_str!("secrets.rs");
+        let system = &source[source.find("pub fn system()").unwrap()..];
+        let system = &system[..system.find("\n}\n").unwrap()];
+        let other = &system[system.find("#[cfg(not(target_os = \"macos\"))]").expect("a branch for Windows")..];
+        assert!(other.contains("(Box::new(keychain::KeyringStore), Box::new(store::KeychainKeys))"), "{other}");
+        assert!(!other.contains("Secrets::new"), "{other}");
+        let mac = &system[system.find("#[cfg(target_os = \"macos\")]").expect("a branch for a Mac")..];
+        assert!(mac.contains("Secrets::new(Arc::new(SystemItems), true)"), "{mac}");
+    }
+
+    /// A move that wrote the one item but could neither confirm it nor take it back.
+    fn leftover(fake: &Arc<Fake>) {
+        fake.break_read_backs(ONE);
+        fake.break_deletes(ONE);
+    }
+
+    #[test]
+    fn a_leftover_one_item_is_taken_back_before_a_write_or_the_write_is_refused() {
+        let fake = old_items();
+        leftover(&fake);
+        let (token, keys) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())), "the two items, as before");
+        assert!(fake.has(ONE), "written, not confirmed, not taken back");
+        assert_eq!(keys.load_or_create(), Ok(KEY), "a read writes nothing");
+        assert!(token.save("tok-2").is_err(), "refused: the next run would read the leftover instead");
+        assert!(token.forget().is_err(), "refused: the next run would sign in again from the leftover");
+        assert_eq!(fake.value(TOKEN).as_deref(), Some("tok-1"));
+        // The keychain answers again later in the run: the leftover goes first, then the writes land.
+        fake.mend();
+        token.save("tok-2").unwrap();
+        assert!(!fake.has(ONE));
+        assert_eq!(fake.value(TOKEN).as_deref(), Some("tok-2"));
+        token.forget().unwrap();
+        // The next run moves what this run wrote, never the leftover.
+        let (token, keys) = mac(&fake);
+        assert_eq!(token.load(), Ok(None), "the sign-out holds");
+        assert_eq!(keys.load_or_create(), Ok(KEY));
+        assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)) });
+    }
+
+    #[test]
+    fn a_leftover_one_item_never_replaces_a_key_made_after_it() {
+        // Only the token before: the key is made this run, after the move left its one item behind.
+        let fake = Fake::with(&[(TOKEN, "tok-1")]);
+        leftover(&fake);
+        let (token, keys) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        assert!(keys.load_or_create().is_err(), "no key a next run would not find");
+        assert!(!fake.has(SCREENS_KEY));
+        fake.mend();
+        let key = keys.load_or_create().unwrap();
+        token.save("tok-2").unwrap();
+        assert!(!fake.has(ONE));
+        assert_eq!(fake.value(SCREENS_KEY), Some(store::encode_key(&key)));
+        let (token, keys) = mac(&fake);
+        assert_eq!(keys.load_or_create(), Ok(key), "the screens sealed this run stay readable");
+        assert_eq!(token.load(), Ok(Some("tok-2".into())));
+    }
+
+    #[test]
+    fn a_leftover_one_item_from_a_read_back_that_came_back_wrong_is_handled_alike() {
+        struct Garbled(Arc<Fake>);
+        impl Items for Garbled {
+            fn get(&self, item: Item) -> Result<Option<String>, String> {
+                Ok(self.0.get(item)?.map(|v| if item == ONE { r#"{"device_token":"other"}"#.to_string() } else { v }))
+            }
+            fn set(&self, item: Item, value: &str) -> Result<(), String> {
+                self.0.set(item, value)
+            }
+            fn delete(&self, item: Item) -> Result<(), String> {
+                self.0.delete(item)
+            }
+        }
+        let fake = old_items();
+        fake.break_deletes(ONE);
+        let secrets = Secrets::new(Arc::new(Garbled(fake.clone())), true);
+        assert_eq!(secrets.token(), Ok(Some("tok-1".into())));
+        assert!(secrets.save_token("tok-2").is_err());
+        fake.mend();
+        secrets.save_token("tok-2").unwrap();
+        assert!(!fake.has(ONE));
+        let (token, _) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-2".into())));
+    }
+
+    #[test]
+    fn what_is_kept_never_shows_in_a_log() {
+        let content = Content { device_token: Some("tok-secret".into()), screens_key: Some(store::encode_key(&KEY)) };
+        let shown = format!("{content:?}");
+        assert!(!shown.contains("tok-secret") && !shown.contains(&store::encode_key(&KEY)), "{shown}");
+        assert_eq!(shown, r#"Content { device_token: "<kept>", screens_key: "<kept>" }"#);
     }
 
     #[test]
