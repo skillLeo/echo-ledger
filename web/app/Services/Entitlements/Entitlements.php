@@ -19,6 +19,7 @@ use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\Brand;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
