@@ -95,7 +95,7 @@ impl Content {
 }
 
 /// A write refused while a leftover shared item stays, in the app's words.
-const BUSY: &str = "it did not answer just now. Try again in a moment.";
+const BUSY: &str = "try again in a moment.";
 
 /// Where this run keeps the secrets, settled on first use.
 enum Mode {
@@ -734,6 +734,7 @@ mod tests {
         let said = token.save("tok-2").unwrap_err();
         assert_eq!(said, BUSY);
         let shown = crate::error::AppError::Keychain(said).to_string();
+        assert_eq!(shown, "This computer's secure storage did not answer, so the sign-in could not be kept: try again in a moment.");
         assert!(!shown.contains("shared") && !shown.contains("move") && !shown.contains("item"), "{shown}");
     }
 
