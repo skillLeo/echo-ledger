@@ -32,7 +32,14 @@ class FirstDayGateTest {
     private val b = "https://ledger.example.com|bilal@example.test"
 
     /** One step of the shell: what the sync says now, then the decision for [account] with its list [fresh] or not. */
-    private fun FirstDaySync.decide(state: FirstDayState, account: String?, syncing: Boolean, ok: Boolean, hasSynced: Boolean, fresh: Boolean): FirstDayState {
+    private fun FirstDaySync.decide(
+        state: FirstDayState,
+        account: String?,
+        syncing: Boolean,
+        ok: Boolean,
+        hasSynced: Boolean,
+        fresh: Boolean
+    ): FirstDayState {
         step(syncing, account, ok, hasSynced)
         return FirstDay.decide(state, account != null && syncedFor == account, fresh)
     }
@@ -82,7 +89,8 @@ class FirstDayGateTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    @Test fun `Live Assist's step is done only when a session really starts, for the account signed in`() = runTest(UnconfinedTestDispatcher()) {
+    @Test
+    fun `Live Assist's step is done only when a session really starts, for the account signed in`() = runTest(UnconfinedTestDispatcher()) {
         val store = FirstDayStore(ApplicationProvider.getApplicationContext())
         store.save(a, FirstDayState(eligible = true))
         store.save(b, FirstDayState(eligible = true))

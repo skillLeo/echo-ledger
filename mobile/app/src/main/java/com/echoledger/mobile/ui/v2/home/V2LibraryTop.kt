@@ -3,20 +3,17 @@ package com.echoledger.mobile.ui.v2.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,14 +23,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ReadyChip
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
+import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
@@ -190,7 +190,10 @@ private fun UseCaseQuestion(ui: FirstDayUi) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
             ) {
-                Box(Modifier.size(EchoTokens.Icon.lg + EchoTokens.Space.s16).background(c.accentSoft, CircleShape), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(EchoTokens.Icon.lg + EchoTokens.Space.s16).background(c.accentSoft, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(icon, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
                 }
                 Column(Modifier.weight(1f)) {
@@ -222,16 +225,16 @@ fun SampleRecording() {
             Icon(EchoIcons.WhatsApp, null, Modifier.size(EchoTokens.Icon.sm), tint = c.textSecondary)
             Text(stringResource(R.string.v2_fd_sample_meta), style = EchoV2.type.meta, color = c.textSecondary)
         }
-        Text(stringResource(R.string.v2_fd_summary), style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+        SampleHeading(R.string.v2_fd_summary)
         Text(stringResource(R.string.v2_fd_sample_summary), style = EchoV2.type.body, color = c.textPrimary)
-        Text(stringResource(R.string.v2_fd_action_items), style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+        SampleHeading(R.string.v2_fd_action_items)
         listOf(R.string.v2_fd_sample_action_1, R.string.v2_fd_sample_action_2, R.string.v2_fd_sample_action_3).forEach {
             Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.sm), tint = c.accentText)
                 Text(stringResource(it), style = EchoV2.type.body, color = c.textPrimary)
             }
         }
-        Text(stringResource(R.string.v2_fd_transcript), style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+        SampleHeading(R.string.v2_fd_transcript)
         listOf(
             Triple(true, "0:00", R.string.v2_fd_sample_line_1),
             Triple(false, "0:06", R.string.v2_fd_sample_line_2),
@@ -250,6 +253,16 @@ fun SampleRecording() {
             }
         }
     }
+}
+
+@Composable
+private fun SampleHeading(words: Int) {
+    Text(
+        stringResource(words),
+        style = EchoV2.type.bodyStrong,
+        color = EchoV2.colors.textPrimary,
+        modifier = Modifier.semantics { heading() }
+    )
 }
 
 @Composable

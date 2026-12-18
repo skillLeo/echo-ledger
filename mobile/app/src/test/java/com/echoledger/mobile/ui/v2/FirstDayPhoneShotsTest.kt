@@ -97,7 +97,10 @@ class FirstDayPhoneShotsTest : ScreenTest() {
                                 Top(FirstDayState(eligible = true, useCase = UseCase.Calls, sample = true))
                             }
 
-                            "sample" -> Box(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas), contentAlignment = Alignment.BottomCenter) {
+                            "sample" -> Box(
+                                Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
                                 EchoSheetContent(stringResource(R.string.v2_fd_sample_title), onClose = {}) { SampleRecording() }
                             }
                         }

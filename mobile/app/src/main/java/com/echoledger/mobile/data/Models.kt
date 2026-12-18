@@ -664,10 +664,7 @@ data class EntitlementPlanDto(
 
 /** Since 2.2 (`plan.trial`): the free Pro trial's days left and the plan it goes back to. */
 @Serializable
-data class PlanTrialDto(
-    @SerialName("days_left") val daysLeft: Int = 0,
-    val after: String? = null
-)
+data class PlanTrialDto(@SerialName("days_left") val daysLeft: Int = 0, val after: String? = null)
 
 /** Since 2.0.0-ap (`plan.next`, the preview's `waiting`): a plan change approved and waiting to start. */
 @Serializable
