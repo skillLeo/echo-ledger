@@ -1,4 +1,5 @@
-//! Device token storage in the OS keychain (Windows Credential Manager / macOS Keychain) via keyring 4.x.
+//! Device token storage in the OS keychain via keyring 4.x: its own item in Windows Credential Manager; on a Mac it
+//! shares one item with the screens key (`net::secrets`).
 //! The token is loaded into Rust state and never crosses IPC to the webview.
 
 use std::sync::Mutex;
@@ -9,8 +10,8 @@ pub trait TokenStore: Send + Sync {
     fn forget(&self) -> Result<(), String>;
 }
 
-const SERVICE: &str = "com.echoledger.desktop";
-const USER: &str = "device-token";
+pub(crate) const SERVICE: &str = "com.echoledger.desktop";
+pub(crate) const USER: &str = "device-token";
 
 pub struct KeyringStore;
 

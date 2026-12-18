@@ -75,13 +75,13 @@ pub trait KeySource: Send + Sync {
     fn load_or_create(&self) -> Result<[u8; 32], String>;
 }
 
-/// The OS keychain (Windows Credential Manager / macOS Keychain), in an entry of its own beside the device token's.
+/// The OS keychain in an entry of its own beside the device token's: Windows (a Mac keeps both in one item, `net::secrets`).
 pub struct KeychainKeys;
 
-const KEY_SERVICE: &str = "com.echoledger.desktop.screens";
-const KEY_USER: &str = "screens-key";
+pub(crate) const KEY_SERVICE: &str = "com.echoledger.desktop.screens";
+pub(crate) const KEY_USER: &str = "screens-key";
 
-fn new_key() -> Result<[u8; 32], String> {
+pub(crate) fn new_key() -> Result<[u8; 32], String> {
     let mut key = [0u8; 32];
     SystemRandom::new().fill(&mut key).map_err(|_| "no random numbers".to_string())?;
     Ok(key)
@@ -89,21 +89,30 @@ fn new_key() -> Result<[u8; 32], String> {
 
 impl KeySource for KeychainKeys {
     fn load_or_create(&self) -> Result<[u8; 32], String> {
-        use base64::Engine as _;
         let entry = keyring::Entry::new(KEY_SERVICE, KEY_USER).map_err(|e| e.to_string())?;
         match entry.get_password() {
-            Ok(stored) => {
-                let bytes = base64::engine::general_purpose::STANDARD.decode(stored.trim()).map_err(|e| e.to_string())?;
-                bytes.try_into().map_err(|_| "the stored screen key has the wrong length".to_string())
-            }
+            Ok(stored) => decode_key(&stored),
             Err(keyring::Error::NoEntry) => {
                 let key = new_key()?;
-                entry.set_password(&base64::engine::general_purpose::STANDARD.encode(key)).map_err(|e| e.to_string())?;
+                entry.set_password(&encode_key(&key)).map_err(|e| e.to_string())?;
                 Ok(key)
             }
             Err(e) => Err(e.to_string()),
         }
     }
+}
+
+/// A stored key (base64, as the keychain keeps it).
+pub(crate) fn decode_key(stored: &str) -> Result<[u8; 32], String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(stored.trim()).map_err(|e| e.to_string())?;
+    bytes.try_into().map_err(|_| "the stored screen key has the wrong length".to_string())
+}
+
+/// A key as the keychain keeps it.
+pub(crate) fn encode_key(key: &[u8; 32]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(key)
 }
 
 /// A key in memory (tests).

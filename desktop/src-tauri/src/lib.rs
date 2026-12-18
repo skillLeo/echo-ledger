@@ -83,7 +83,7 @@ use tauri_plugin_autostart::MacosLauncher;
 
 use error::{AppError, AppResult};
 use net::api::ApiClient;
-use net::keychain::{KeyringStore, MemoryStore, TokenStore};
+use net::keychain::{MemoryStore, TokenStore};
 use net::models::ServerConfig;
 use net::sync::{LibraryCache, paths};
 use settings::Settings;
@@ -219,7 +219,9 @@ impl AppState {
     /// `smoke`: the smoke test's state, with nothing that reads the keychain.
     fn load(data_dir: PathBuf, smoke: bool) -> Self {
         let settings = Settings::load(&data_dir.join("settings.json"));
-        let token_store: Box<dyn TokenStore> = if smoke { Box::new(MemoryStore::default()) } else { Box::new(KeyringStore) };
+        // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
+        let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
+            if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
         // The token is read by `load_token`, once this state is managed: the keychain may wait on its prompt (a build
         // without a Developer ID), and nothing that asks for the state may find it missing meanwhile.
         let token = None;
@@ -279,7 +281,7 @@ impl AppState {
             recording_language: Mutex::new(None),
             recording_language_marks: Mutex::new(None),
             recording_caller: Mutex::new(None),
-            screens: screens::Screens::new(Box::new(screens::platform::Native), if smoke { Box::new(smoke::NoKeys) } else { Box::new(screens::store::KeychainKeys) }),
+            screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
             browser_sign_in: Mutex::new(None),
             pending_sign_up: Mutex::new(None),
             recording_owner: Mutex::new(None),

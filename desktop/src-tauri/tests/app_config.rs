@@ -364,8 +364,10 @@ fn the_smoke_test_does_not_hand_itself_over_to_a_running_app_or_touch_the_keycha
     let guarded = source.find("if smoke_dir.is_none()").expect("the single-instance guard");
     let plugin = source.find("tauri_plugin_single_instance::init").unwrap();
     assert!(plugin > guarded && plugin < guarded + 200, "the single-instance plugin stays out of a smoke test");
-    assert!(source.contains("if smoke { Box::new(MemoryStore::default()) } else { Box::new(KeyringStore) }"));
-    assert!(source.contains("if smoke { Box::new(smoke::NoKeys) } else { Box::new(screens::store::KeychainKeys) }"));
+    // Neither the token nor the screens key: both come from the keychain stores only outside a smoke test.
+    assert!(source.contains("if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };"));
+    assert_eq!(source.matches("net::secrets::system()").count(), 1, "the keychain stores are made in one place");
+    assert!(source.contains("screens::Screens::new(Box::new(screens::platform::Native), screen_keys)"));
 }
 
 // ---- Opening the app again (v1.8, 0.4) -------------------------------------------------------------------------
