@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Account\RetentionController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiFeedbackController;
+use App\Http\Controllers\Api\AppFeedbackController;
 use App\Http\Controllers\Api\AskController;
 use App\Http\Controllers\Api\Assist\AssistLiveController;
 use App\Http\Controllers\Api\Assist\AssistPrepController;
@@ -149,6 +150,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::post('support/messages', [HelpController::class, 'support'])->middleware('abilities:sessions:write')->name('api.support.messages');
         // PR-H08: a thumbs up or down on an AI answer, or "Report this answer"; any role, 30 a minute per person.
         Route::post('v1/ai-feedback', AiFeedbackController::class)->middleware(['abilities:sessions:write', 'throttle:ai-feedback'])->name('api.v1.ai-feedback');
+        // PR-H09: Send feedback (an idea, a problem or anything else); any role, 10 an hour per person (counted in AppFeedbacks).
+        Route::post('v1/feedback', AppFeedbackController::class)->middleware('abilities:sessions:write')->name('api.v1.feedback');
         // Since 2.0.0-r (BE-03): Retry all, which the devices act on; a write, 6 a minute.
         Route::post('activity/retry-all', [ActivityController::class, 'retryAll'])->middleware(['abilities:sessions:write', 'throttle:retry-all'])->name('api.activity.retry-all');
         // Upgrade requests (v1.6): the newest one of this device's person.

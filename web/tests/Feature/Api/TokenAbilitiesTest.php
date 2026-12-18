@@ -43,6 +43,7 @@ function abilityRoutes(): array
         'stt token' => ['POST', '/api/stt/token', 'stt:token'],
         'a refused live session' => ['POST', '/api/v1/stt/refusals', 'stt:token'],
         'rate or report an AI answer' => ['POST', '/api/v1/ai-feedback', 'sessions:write'],
+        'send feedback' => ['POST', '/api/v1/feedback', 'sessions:write'],
         'live translate token' => ['POST', '/api/live-translate/token', 'stt:token'],
         'usage report' => ['POST', '/api/usage', 'stt:token'],
         'create session' => ['POST', '/api/sessions', 'sessions:write'],

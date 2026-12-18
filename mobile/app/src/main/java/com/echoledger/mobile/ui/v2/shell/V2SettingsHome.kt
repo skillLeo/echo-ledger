@@ -58,7 +58,9 @@ data class Profile(
     /** While the account is to be deleted: when (the line under the card says so). */
     val deletesAt: String? = null,
     /** The storage answer says nothing is deleted (`retention_days` 0). */
-    val retentionNever: Boolean = false
+    val retentionNever: Boolean = false,
+    /** The month's minutes left (and Live Assist's), from the entitlements; null: the plain minutes line, or none. */
+    val meter: ProfileMeter? = null
 )
 
 /** How the profile card offers Upgrade (classic's rule): filled on Free, outlined on a paid plan with one above it. */
@@ -106,7 +108,8 @@ fun profileOf(account: AccountDto?, storage: StorageDto?, plan: com.echoledger.m
     avatarUrl = account?.avatarUrl,
     avatarVersion = account?.avatarVersion,
     deletesAt = account?.deletesAt,
-    retentionNever = storage?.retentionDays == 0
+    retentionNever = storage?.retentionDays == 0,
+    meter = ProfileMeters.of(plan)
 )
 
 /**
@@ -266,7 +269,10 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
         val usage: @Composable (Modifier) -> Unit = { m ->
             Column(m, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 profile.plan?.let { EchoStatus(text.plan(it), EchoStatusKind.Accent) }
-                if (showMinutes && profile.usedMinutes != null && profile.monthlyMinutes != null) {
+                // The meter says the minutes left wherever the card is (Account & plan's bar is a page away).
+                if (profile.meter != null) {
+                    ProfileMeterLines(profile.meter, Modifier.fillMaxWidth())
+                } else if (showMinutes && profile.usedMinutes != null && profile.monthlyMinutes != null) {
                     Text(text.minutesUsed(profile.usedMinutes, profile.monthlyMinutes), style = EchoV2.type.meta, color = c.textSecondary)
                 }
                 if (profile.storageBytes != null && profile.recordings != null) {

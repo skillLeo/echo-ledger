@@ -1,9 +1,12 @@
 package com.echoledger.mobile.ui.v2.help
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,23 +23,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.AppFeedback
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
+import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
 import com.echoledger.mobile.ui.v2.components.EchoCheckbox
+import com.echoledger.mobile.ui.v2.components.EchoChip
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoErrorState
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSearchField
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
+import com.echoledger.mobile.ui.v2.components.EchoSheetContent
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTabs
 import com.echoledger.mobile.ui.v2.components.EchoTextField
@@ -263,9 +272,140 @@ fun dayAndTime(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefault(
     OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("d MMM, HH:mm", locale))
 }.getOrNull()
 
-/** A message to support, with this phone's last report only when there is one and it's ticked. */
+/**
+ * Contact support: Send feedback and, when the server gives a link, WhatsApp support, as rows on top; then a message to
+ * support, with this phone's last report only when there is one and it's ticked.
+ */
 @Composable
 private fun ContactSupport(source: HelpSource) {
+    SupportRows(source)
+    EchoSectionHeader(stringResource(R.string.v2_help_write_us))
+    SupportMessage(source)
+}
+
+/** WhatsApp's link opens the chat (WhatsApp, or the browser without it); only ever a web link (see [HelpSource.whatsApp]). */
+fun whatsAppIntent(url: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+/** A phone number kept left to right inside Urdu text (its "+" stays in front). */
+private fun ltr(text: String) = "\u2066$text\u2069"
+
+@Composable
+private fun SupportRows(source: HelpSource) {
+    var feedbackOpen by rememberSaveable { mutableStateOf(false) }
+    val whatsApp = remember(source) { source.whatsApp() }
+    val context = LocalContext.current
+    EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s12)) {
+        EchoSettingRow(
+            stringResource(R.string.v2_appfb_row),
+            subtitle = stringResource(R.string.v2_appfb_row_sub),
+            icon = EchoIcons.Send,
+            onClick = { feedbackOpen = true }
+        )
+        whatsApp?.whatsappUrl?.let { url ->
+            EchoSettingRow(
+                stringResource(R.string.v2_wa_row),
+                subtitle = whatsApp.whatsapp?.takeIf { it.isNotBlank() }?.let(::ltr) ?: stringResource(R.string.v2_wa_row_sub),
+                icon = EchoIcons.WhatsApp,
+                onClick = { runCatching { context.startActivity(whatsAppIntent(url)) } }
+            )
+        }
+    }
+    if (feedbackOpen) FeedbackSheetBody(source, onClose = { feedbackOpen = false })
+}
+
+/**
+ * Send feedback (PR-H09): Idea, Problem or Other, the person's words, Send; then thanks, or why not (too much at once,
+ * offline, refused). In a bottom sheet; [inSheet] false draws the sheet's surface in place (pictures).
+ */
+@Composable
+fun FeedbackSheetBody(source: HelpSource, onClose: () -> Unit, inSheet: Boolean = true) {
+    val title = stringResource(R.string.v2_appfb_title)
+    if (inSheet) {
+        EchoBottomSheet(onDismiss = onClose, title = title) { FeedbackForm(source, onClose) }
+    } else {
+        EchoSheetContent(title, onClose) { FeedbackForm(source, onClose) }
+    }
+}
+
+@Composable
+private fun FeedbackForm(source: HelpSource, onDone: () -> Unit) {
+    val c = EchoV2.colors
+    val scope = rememberCoroutineScope()
+    var kind by rememberSaveable { mutableStateOf(AppFeedback.Kind.Idea) }
+    var message by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<HelpResult.Failed?>(null) }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    val numbers = NumberFormat.getIntegerInstance(screenLocale())
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+    ) {
+        if (sent) {
+            Column(
+                Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+            ) {
+                Text(stringResource(R.string.v2_appfb_sent_title), style = EchoV2.type.bodyStrong, color = c.textPrimary)
+                Text(stringResource(R.string.v2_appfb_sent_body), style = EchoV2.type.meta, color = c.textSecondary)
+            }
+            EchoButton(stringResource(R.string.v2_appfb_done), onDone, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary)
+            return@Column
+        }
+        Text(stringResource(R.string.v2_appfb_kind_label), style = EchoV2.type.meta, color = c.textSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            AppFeedback.Kind.entries.forEach { k ->
+                EchoChip(stringResource(kindWords(k)), selected = kind == k, onClick = { kind = k })
+            }
+        }
+        EchoTextField(
+            message,
+            {
+                message = it.take(AppFeedback.MESSAGE_MAX)
+                error = null
+            },
+            label = stringResource(R.string.v2_appfb_message),
+            supportingText = stringResource(
+                R.string.v2_help_count,
+                numbers.format(message.length),
+                numbers.format(AppFeedback.MESSAGE_MAX)
+            ),
+            singleLine = false
+        )
+        Text(stringResource(R.string.v2_appfb_note), style = EchoV2.type.caption, color = c.textSecondary)
+        error?.let { EchoBanner(failedWords(it), EchoBannerKind.Error) }
+        EchoButton(
+            stringResource(R.string.v2_appfb_send),
+            {
+                busy = true
+                error = null
+                scope.launch {
+                    when (val r = source.feedback(kind, message.trim())) {
+                        is HelpResult.Ok -> sent = true
+                        is HelpResult.Failed -> error = r
+                    }
+                    busy = false
+                }
+            },
+            Modifier.fillMaxWidth(),
+            enabled = message.isNotBlank(),
+            loading = busy,
+            loadingText = stringResource(R.string.v2_appfb_sending)
+        )
+    }
+}
+
+private fun kindWords(kind: AppFeedback.Kind): Int = when (kind) {
+    AppFeedback.Kind.Idea -> R.string.v2_appfb_kind_idea
+    AppFeedback.Kind.Problem -> R.string.v2_appfb_kind_problem
+    AppFeedback.Kind.Other -> R.string.v2_appfb_kind_other
+}
+
+/** A message to support, with this phone's last report only when there is one and it's ticked. */
+@Composable
+private fun SupportMessage(source: HelpSource) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
     var subject by rememberSaveable { mutableStateOf("") }

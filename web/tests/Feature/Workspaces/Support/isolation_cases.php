@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\AiExport;
 use App\Models\AiFeedback;
+use App\Models\AppFeedback;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
@@ -415,6 +416,11 @@ function isoApiCases(array $b): array
             'user_id' => $b['bob']->id, 'workspace_id' => $b['device']->workspace_id],
             fn (TestResponse $r): bool => $r->status() === 201 && AiFeedback::query()->whereKey((string) $r->json('id'))->value('user_id') === $b['aliceDevice']->user_id
                 && ! AiFeedback::query()->where('user_id', $b['bob']->id)->exists()],
+        // PR-H09: feedback is always the token's person's own, from their device, whatever ids the body carries; Bob gets none.
+        'api.v1.feedback' => ['POST', '/api/v1/feedback', ['message' => 'A note', 'user_id' => $b['bob']->id, 'workspace_id' => $b['device']->workspace_id, 'device_id' => $b['device']->id],
+            fn (TestResponse $r): bool => $r->status() === 201
+                && AppFeedback::query()->whereKey((string) $r->json('id'))->where('user_id', $b['aliceDevice']->user_id)->where('device_id', $b['aliceDevice']->id)->exists()
+                && ! AppFeedback::query()->where('user_id', $b['bob']->id)->exists()],
         // Live Translate holds no workspace data; without a Soniox key it says so and leaks nothing of the other one.
         'api.live-translate.token' => ['POST', '/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'],
             fn (TestResponse $r): bool => $r->status() === 503 && $r->json('code') === 'provider_not_configured'],

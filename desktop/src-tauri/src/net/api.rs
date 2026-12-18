@@ -54,6 +54,8 @@ pub const STT_REFUSALS: &str = "v1/stt/refusals";
 
 /// Where what a person says about an AI answer goes (`POST /api/v1/ai-feedback`, same auth as the other v1 calls).
 pub const AI_FEEDBACK: &str = "v1/ai-feedback";
+/// Send feedback (Settings › Help).
+pub const APP_FEEDBACK: &str = "v1/feedback";
 
 /// The `code` of an error answer. `403 limit_reached` with `limit: storage_bytes` is what the server sends an app before
 /// 2.2.0 when the person's storage is full (contract 2.0.0-al): it is read as `storage_full`, so the recording is kept
@@ -978,6 +980,13 @@ impl ApiClient {
     /// `POST /api/v1/ai-feedback`: thumbs up or down, or a report, on an AI answer (`crate::ai_feedback`); `201 {"id"}`.
     pub async fn ai_feedback(&self, report: &crate::ai_feedback::AiFeedback) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.post(self.url(AI_FEEDBACK)))?.json(report).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/v1/feedback`: an idea, a problem or anything else about the app (`crate::app_feedback`); `201 {"id"}`,
+    /// `429 too_many_attempts` with `Retry-After`.
+    pub async fn app_feedback(&self, feedback: &crate::app_feedback::AppFeedback) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(APP_FEEDBACK)))?.json(feedback).send().await?;
         Self::parse(resp).await
     }
 

@@ -136,5 +136,11 @@
   "End it and start this one",
   "No sound devices: nothing is recorded until one returns.",
   "No microphone: recording the other side only.",
-  "No computer sound: recording your voice only."
+  "No computer sound: recording your voice only.",
+  "Choose Idea, Problem or Other.",
+  "Write a few words first.",
+  "Feedback can have up to 2,000 characters.",
+  "You've sent a lot of feedback. Try again in a few minutes.",
+  "You're offline. Your feedback wasn't sent.",
+  "WhatsApp support isn't available right now."
 ]

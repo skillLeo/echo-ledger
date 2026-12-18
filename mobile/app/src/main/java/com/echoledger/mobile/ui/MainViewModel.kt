@@ -824,7 +824,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 uiDesign = config.uiDesign,
                                 relayPins = config.relayPins,
                                 trashKeepHours = config.trash?.keepHours?.takeIf { hours -> hours > 0 }
-                                    ?: com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
+                                    ?: com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
+                                support = config.support
                             )
                         }
                     }

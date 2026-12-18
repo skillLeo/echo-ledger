@@ -20,6 +20,14 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "Written all in Urdu letters here (اے آئی), as every Live Assist prep and card line is, where the web's page keeps AI in Latin letters.",
   "Recordings kept":
     "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
+  ":used minutes used this month":
+    "Two forms: the profile card's minutes (given to tc() alone) say ہوا for 1, where the web's line has the plural only.",
+  ":left of :limit free minutes left this month":
+    "Two forms: the profile card's meter (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
+  ":left of :limit minutes left this month":
+    "Two forms: the profile card's meter (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
+  "Live Assist: :left of :limit minutes left":
+    "Two forms: the profile card's Live Assist line (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
   "Report":
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
 };

@@ -135,6 +135,14 @@ export interface ServerNotices {
   waiting: "maintenance" | "update_required" | null;
 }
 
+/** What feedback is about (Settings › Help › Send feedback). */
+export type FeedbackKind = "idea" | "problem" | "other";
+/** `config.support`, as the core keeps it: the WhatsApp number to show and its link (only WhatsApp's, on https). */
+export interface SupportContact {
+  whatsapp: string | null;
+  whatsappUrl: string | null;
+}
+
 /** `GET /api/auth/options` (Phase 1C): what this server's sign-in offers; links only on the server's own address. */
 export interface AuthOptions {
   password: boolean;
@@ -2740,6 +2748,13 @@ export const api = {
   /** Contact support (5 an hour): the device's last report goes with it only when `includeDeviceReport`. */
   supportSend: (subject: string, message: string, includeDeviceReport: boolean) =>
     invoke<void>("support_send", { subject, message, includeDeviceReport }),
+  /** Send feedback (POST /api/v1/feedback, with this app's version): the server's id back. Too many at once rejects with
+   * `{ code: "too_many_attempts", retry_after }`, no connection with `{ code: "offline" }`. */
+  appFeedback: (message: string, kind: FeedbackKind) => invoke<{ id: string }>("app_feedback", { message, kind }),
+  /** The support contact from the last config read (`config.support`), no request; null without a WhatsApp link. */
+  supportContact: () => invoke<SupportContact | null>("support_contact"),
+  /** WhatsApp support: the config's own WhatsApp link in the browser (the window passes no address). */
+  supportWhatsappOpen: () => invoke<void>("support_whatsapp_open"),
   /** Live Assist (API_ASSIST.md 1.9.0-g): the person's preps, all of them without a status. */
   assistPrepsList: (status: AssistPrepStatus | null = null) => invoke<AssistPrep[]>("assist_preps_list", { status }),
   assistPrepSave: (prep: AssistPrepDraft) => invoke<AssistPrep>("assist_prep_save", { prep }),

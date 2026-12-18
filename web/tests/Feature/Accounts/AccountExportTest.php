@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Mail\ExportReadyMail;
 use App\Models\AccountExport;
+use App\Models\AppFeedback;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -224,4 +225,36 @@ it('puts a recording full of screens in the ZIP from files, without holding the 
     expect($zip->getFromName("{$folder}/screens/024-0-24.png"))->toBe($last)
         ->and(json_decode((string) $zip->getFromName("{$folder}/screens.json"), true))->toHaveCount(24)
         ->and(File::isDirectory(AccountExporter::workDirectory($export->id)))->toBeFalse();
+});
+
+it('puts what the person wrote with Send feedback in feedback.json, without ids, and nothing when they wrote none', function () {
+    $user = Fx::user();
+    [$device, $token] = $this->enroll($user);
+    $other = Fx::user();
+    AppFeedback::query()->create(['user_id' => $other->id, 'kind' => 'idea', 'message' => 'SOMEONE-ELSES-FEEDBACK', 'platform' => 'web']);
+
+    $exportOf = function () use ($token): ZipArchive {
+        $started = $this->asToken($token)->postJson('/api/account/export')->assertStatus(202);
+        $url = (string) $this->asToken($token)->getJson('/api/account/export/'.$started->json('id'))->assertOk()->json('url');
+        app('auth')->forgetGuards();
+
+        return openExport($this, $url);
+    };
+
+    $zip = $exportOf();
+    expect($zip->getFromName('feedback.json'))->toBeFalse()
+        ->and(json_decode((string) $zip->getFromName('manifest.json'), true)['feedback'])->toBeNull();
+    AccountExport::query()->where('user_id', $user->id)->delete();
+
+    AppFeedback::query()->create(['user_id' => $user->id, 'device_id' => $device->id, 'kind' => 'problem', 'message' => 'Uploads stop at 99%.', 'platform' => 'android', 'app_version' => '2.2.0']);
+    AppFeedback::query()->create(['user_id' => $user->id, 'kind' => 'idea', 'message' => 'اردو میں رپورٹ', 'platform' => 'web']);
+
+    $zip = $exportOf();
+    $rows = json_decode((string) $zip->getFromName('feedback.json'), true);
+    expect(json_decode((string) $zip->getFromName('manifest.json'), true)['feedback'])->toBe('feedback.json')
+        ->and($rows)->toHaveCount(2)
+        ->and(array_keys($rows[0]))->toBe(['kind', 'message', 'platform', 'app_version', 'sent_at'])
+        ->and($rows[0])->toMatchArray(['kind' => 'problem', 'message' => 'Uploads stop at 99%.', 'platform' => 'android', 'app_version' => '2.2.0'])
+        ->and($rows[1])->toMatchArray(['kind' => 'idea', 'message' => 'اردو میں رپورٹ', 'platform' => 'web', 'app_version' => null])
+        ->and((string) $zip->getFromName('feedback.json'))->not->toContain('SOMEONE-ELSES-FEEDBACK')->not->toContain((string) $device->id);
 });

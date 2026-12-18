@@ -91,6 +91,9 @@ export {
   LucideMonitorCheckIcon as HealthIcon,
   // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's and Dictation's (MicIcon).
   LucideMicVocalIcon as VoiceNoteIcon,
+  // Help: WhatsApp support is the chat apps' bubble; Send feedback an idea.
+  ChatIcon as ChatAppIcon,
+  LucideLightbulbIcon as FeedbackIcon,
   StoreIcon,
   VideoIcon,
   SkipIcon,

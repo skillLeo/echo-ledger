@@ -10,6 +10,7 @@ use App\Models\Device;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Help\WhatsAppSupport;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\Retention\RetentionChoice;
 use App\Services\System\PlatformNotices;
@@ -105,6 +106,8 @@ final class DeviceConfigPayload
             'maintenance' => app(PlatformNotices::class)->maintenance(),
             // Since 2.0.0-b: how long a deleted recording can be restored, the bin's own length (never a fixed number).
             'trash' => ['keep_hours' => CaptureSession::binHours()],
+            // Since 2.0.0-ar (PR-H09): the WhatsApp support number and its wa.me link; both null when there is none.
+            'support' => WhatsAppSupport::payload(),
             // Since 2.0.0-a (docs/API.md "Interface flags"): each flag's answer for this person in this workspace, and
             // whether they chose "Switch back to classic".
             ...self::uiFlags($device->user, $device->workspace_id),

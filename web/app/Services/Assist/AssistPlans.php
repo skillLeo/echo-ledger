@@ -145,6 +145,26 @@ final class AssistPlans
             ->whereIn('assist_session_id', $this->sessionsOf($userId, $practice)->select('id'))->sum('cost_usd');
     }
 
+    /**
+     * The month's live allowance in seconds, what [$userId] used of it (never below 0 or above the allowance) and when it
+     * starts again: GET /api/me/entitlements' `limits.assist_seconds` and the console's meter (PR-H02).
+     *
+     * @return array{limit: int, used: int, resets_at: string}
+     */
+    public function liveMeter(int $workspaceId, int $userId): array
+    {
+        $allowance = $this->allowance($workspaceId, false)['seconds'];
+        $left = $this->left($workspaceId, $userId, false)['seconds_left'];
+
+        return ['limit' => $allowance, 'used' => max(0, $allowance - $left), 'resets_at' => $this->resetsAt()->toAtomString()];
+    }
+
+    /** When the allowances start again: the 1st of next month, in the console's time zone (as monthStart()). */
+    public function resetsAt(): Carbon
+    {
+        return Carbon::now($this->settings->displayTimezone())->startOfMonth()->addMonthNoOverflow();
+    }
+
     /** The month the allowances count, in the console's time zone: "2026-12". */
     public function month(): string
     {
