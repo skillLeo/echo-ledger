@@ -42,7 +42,10 @@ final class UsageMeter
         }
 
         $assist = $meters['assist_seconds'];
-        if ($assist['limit'] > 0) {
+        if ($assist['limit'] === null) {
+            // The super admin: no limit, so no bar (the words of Live Assist › Sessions).
+            $lines[] = self::line(__('Live Assist: No time limit'), __('Live Assist this month'), intdiv($assist['used'], 60), null);
+        } elseif ($assist['limit'] > 0) {
             $all = intdiv($assist['limit'], 60);
             $left = intdiv(max(0, $assist['limit'] - $assist['used']), 60);
             $lines[] = self::line(__('Live Assist: :left of :limit minutes left', ['left' => number_format($left), 'limit' => number_format($all)]), __('Live Assist this month'), $all - $left, $all);

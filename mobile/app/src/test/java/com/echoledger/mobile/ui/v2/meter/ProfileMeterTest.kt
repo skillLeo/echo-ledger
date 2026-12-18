@@ -82,8 +82,32 @@ class ProfileMeterTest {
             ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 0), LimitDto(1800, 1))))
         )
         assertNull(ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 68)))))
-        assertNull(ProfileMeters.assistLine(en, meter(plan("pro", LimitDto(3000, 68), LimitDto(null, 600)))))
         assertNull(ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 68), LimitDto(0, 0)))))
+    }
+
+    @Test
+    fun theSuperAdminsLiveAssistHasNoTimeLimit() {
+        // The server sends no limit for the super admin: the words of Live Assist › Sessions, and no bar.
+        val m = meter(plan("pro", LimitDto(3000, 68), LimitDto(null, 11700)))
+        assertEquals("Live Assist: No time limit", ProfileMeters.assistLine(en, m))
+        assertEquals("لائیو اسسٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, m))
+        assertEquals(true, m.assistNoLimit)
+        assertEquals(false, meter(plan("free", LimitDto(120, 68), LimitDto(1800, 1080))).assistNoLimit)
+    }
+
+    @Test
+    fun withNoMinutesOfItsOwnTheMeterStillShowsLiveAssist() {
+        // Free on the person's own key (minutes limit 0): no minutes line, no bar, no reset day; Live Assist still shows,
+        // like the desktop card.
+        val admin = meter(plan("free", LimitDto(0, 0), LimitDto(null, 11700)))
+        assertNull(ProfileMeters.minutesLine(en, admin))
+        assertNull(admin.share)
+        assertNull(ProfileMeters.resetsLine(en, admin, zone, today))
+        assertEquals("Live Assist: No time limit", ProfileMeters.assistLine(en, admin))
+        assertEquals("لائیو اسسٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, admin))
+        val customer = meter(plan("free", LimitDto(0, 0), LimitDto(1800, 1080)))
+        assertNull(ProfileMeters.minutesLine(en, customer))
+        assertEquals("Live Assist: 12 of 30 minutes left", ProfileMeters.assistLine(en, customer))
     }
 
     @Test
@@ -101,6 +125,7 @@ class ProfileMeterTest {
         assertNull(ProfileMeters.of(plan("free", null)))
         // An older Free plan transcribes with the person's own key: limit 0, nothing to count.
         assertNull(ProfileMeters.of(plan("free", LimitDto(0, 0))))
+        assertNull(ProfileMeters.of(plan("free", LimitDto(0, 0), LimitDto(0, 0))))
         assertNull(ProfileMeters.of(plan("free", LimitDto(120, null))))
     }
 

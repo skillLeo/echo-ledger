@@ -120,10 +120,7 @@ final class AssistPlans
             return ['seconds_left' => self::NO_LIMIT_SECONDS, 'cents_left' => max(1, (int) config('assist.super_admin_cents', 100_000_000))];
         }
         $allowance = $this->allowance($workspaceId, $practice);
-        $seconds = 0;
-        $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->each(function (AssistSession $session) use (&$seconds): void {
-            $seconds += $session->seconds();
-        });
+        $seconds = $this->secondsUsed($userId, $practice);
         $spent = $this->spent($userId, $practice, $withPending);
 
         return [
@@ -149,14 +146,29 @@ final class AssistPlans
      * The month's live allowance in seconds, what [$userId] used of it (never below 0 or above the allowance) and when it
      * starts again: GET /api/me/entitlements' `limits.assist_seconds` and the console's meter (PR-H02).
      *
-     * @return array{limit: int, used: int, resets_at: string}
+     * @return array{limit: int|null, used: int, resets_at: string}
      */
     public function liveMeter(int $workspaceId, int $userId): array
     {
+        // The super admin has no limit: none is sent (the apps say "No time limit"), with the time really used.
+        if ($this->hasNoLimit($userId)) {
+            return ['limit' => null, 'used' => $this->secondsUsed($userId, false), 'resets_at' => $this->resetsAt()->toAtomString()];
+        }
         $allowance = $this->allowance($workspaceId, false)['seconds'];
         $left = $this->left($workspaceId, $userId, false)['seconds_left'];
 
         return ['limit' => $allowance, 'used' => max(0, $allowance - $left), 'resets_at' => $this->resetsAt()->toAtomString()];
+    }
+
+    /** Seconds [$userId]'s live sessions, or Practice's, ran this month. */
+    private function secondsUsed(int $userId, bool $practice): int
+    {
+        $seconds = 0;
+        $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->each(function (AssistSession $session) use (&$seconds): void {
+            $seconds += $session->seconds();
+        });
+
+        return $seconds;
     }
 
     /** When the allowances start again: the 1st of next month, in the console's time zone (as monthStart()). */

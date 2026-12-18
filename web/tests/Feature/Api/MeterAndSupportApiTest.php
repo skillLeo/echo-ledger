@@ -54,6 +54,24 @@ it('starts minutes and Live Assist again at the same moment, in the console\'s t
         ->and(Carbon::parse($limits['monthly_minutes']['resets_at'])->equalTo(UsagePeriod::current(app(SettingsRepository::class))['end']))->toBeTrue();
 });
 
+it('sends no limit for the super admin, with the seconds really used, and keeps a customer\'s', function () {
+    // Mid-month, so the session that began 4 h ago is still in this month.
+    Carbon::setTestNow(Carbon::parse('2026-12-18 10:00:00', 'UTC'));
+    $admin = Fx::superAdmin();
+    $device = Fx::device($admin);
+    AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $admin->id, 'mode' => 'fast', 'practice' => false,
+        'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subHours(4), 'ended_at' => now()->subMinutes(5), 'seconds_used' => 3 * 3600 + 900]);
+
+    $this->api(Fx::token($device))->getJson('/api/me/entitlements')->assertOk()
+        ->assertJsonPath('limits.assist_seconds.limit', null)
+        ->assertJsonPath('limits.assist_seconds.used', 3 * 3600 + 900);
+
+    $allowance = app(AssistPlans::class)->allowance($this->device->workspace_id, false)['seconds'];
+    $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()
+        ->assertJsonPath('limits.assist_seconds.limit', $allowance)
+        ->assertJsonPath('limits.assist_seconds.used', 0);
+});
+
 it('never says more was used than the allowance', function () {
     $allowance = app(AssistPlans::class)->allowance($this->device->workspace_id, false)['seconds'];
     AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'mode' => 'fast', 'practice' => false,

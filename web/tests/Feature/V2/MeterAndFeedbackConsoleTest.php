@@ -210,3 +210,17 @@ it('starts the feedback window on Idea, as the apps do, and counts in the same w
     preg_match('~<span class="el-feedback-count"[^>]*>~', (string) $this->get('/app/sessions')->assertOk()->getContent(), $ur);
     expect(meterText($ur[0] ?? ''))->toContain('data-words="2,000 میں سے :count حروف"');
 });
+
+it('says Live Assist has no time limit for the super admin, with no bar for it, in English and Urdu', function (string $language) {
+    $this->owner->forceFill(['is_super_admin' => true])->save();
+    meterOnFree(120, 68, 3 * 3600 + 900);
+    meterConsole($language);
+    $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+    preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
+    $meter = meterText($card[0] ?? '');
+
+    expect($meter)->toContain(meterText(__('Live Assist: No time limit', [], $language)))
+        ->not->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '180', 'limit' => '180'], $language)))
+        // The minutes' bar only: none for Live Assist.
+        ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1);
+})->with(['en', 'ur']);
