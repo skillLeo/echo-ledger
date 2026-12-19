@@ -109,6 +109,13 @@ try {
       await page.evaluate(() => window.fixtureEmit("capture:far_side", { silent: true, seconds: 30 }));
       await page.waitForTimeout(8_500);
       const heard = await inWindow();
+      // Said whole with its icon: never a word cut with an ellipsis.
+      const status = await page.evaluate(() => {
+        const el = document.querySelector(".el-pill__summary .el-pill__status:not(.el-pill__sizer)");
+        return el ? { text: el.textContent ?? "", cut: el.scrollWidth > el.clientWidth + 1, icon: !!el.querySelector("svg") } : null;
+      });
+      const noSound = lang === "ur" ? UR["No sound"] : "No sound";
+      if (!status || status.text !== noSound || status.cut || !status.icon) problems.push(`${name}: the not-heard status is ${JSON.stringify(status)}, not "${noSound}" whole with its icon`);
       if (!heard || Math.abs(heard.x - placed.x) >= 1) problems.push(`${name}: the Live Assist button moved for "Not hearing the other side" (${JSON.stringify(placed)} to ${JSON.stringify(heard)})`);
       await frames.nth(0).screenshot({ path: join(out, `pill-${name}-not-hearing.png`) });
       // The captions window (560 x 150) with the button in its header.
@@ -122,6 +129,23 @@ try {
       console.log(`${name}: Live Assist at ${Math.round(closed.x)} (resting ${Math.round(open.x)}), captions ${said}`);
       await page.close();
     }
+  }
+  // No face says a word cut short, in any picture: its text never ends in an ellipsis, and nothing in it overflows.
+  for (const lang of ["en", "ur"]) {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, reducedMotion: "reduce", deviceScaleFactor: 1 });
+    await page.goto(`${base}scripts/screens/index.html?screen=controls&uiflags=${FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
+    await page.locator("[data-testid=recording-pill-v2]").first().waitFor({ timeout: 60_000 });
+    await page.evaluate(() => document.fonts.ready);
+    for (const [step, emit] of [["name", null], ["no-sound", ["capture:far_side", { silent: true, seconds: 30 }]]]) {
+      if (emit) await page.evaluate(([event, payload]) => window.fixtureEmit(event, payload), emit);
+      await page.waitForTimeout(emit ? 8_500 : 300);
+      const face = await page.locator(".el-pill__summary").first().evaluate((el) => ({
+        text: el.innerText.trim(),
+        cut: [...el.querySelectorAll(".el-pill__status:not(.el-pill__sizer)")].some((s) => s.scrollWidth > s.clientWidth + 1),
+      }));
+      if (face.text.endsWith("…") || face.cut) problems.push(`face-${lang}-${step}: "${face.text}" is cut`);
+    }
+    await page.close();
   }
   // The card the moment Live Assist turns on (its window, 560 x 440): before the relay is ready, then ready.
   for (const lang of ["en", "ur"]) {
