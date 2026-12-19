@@ -385,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_relay_s_messages_reach_the_card_as_sent_without_seq() {
-        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None, rewrites: Some(vec!["shorter".into(), "detailed".into()]) };
+        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None, rewrites: Some(vec!["shorter".into(), "detailed".into()]), key_words: Some(true) };
         let sent = relay_message(&ServerMessage::Ready(ready.clone()), Some("interview")).unwrap();
         assert_eq!((sent["type"].as_str(), sent["meeting_type"].as_str(), sent["requested_mode"].as_str()), (Some("ready"), Some("interview"), Some("balanced")));
         assert!(sent.get("seq").is_none());

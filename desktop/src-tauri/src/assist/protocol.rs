@@ -102,6 +102,10 @@ pub struct Settings {
     pub assist: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
+    /// `marked` (1.9.0-t): the relay marks key words ⟦like this⟧ in `token` text; sent only to a relay whose `ready`
+    /// says `key_words: true`, and only for card v2 (which tints them).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_words: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -291,6 +295,9 @@ pub struct Ready {
     /// shows a rewrite's button only when it is listed, and the app sends `deeper` only then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewrites: Option<Vec<String>>,
+    /// The relay marks key words when asked (1.9.0-t: `settings.key_words: "marked"`); none from an older relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_words: Option<bool>,
 }
 
 /// `ready.thinking` and the `thinking` message (1.9.0-s): the level in use (`less` | `medium` | `more`), the model

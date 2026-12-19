@@ -701,6 +701,8 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         ready: true,
         help_queued: false,
         rewrites: None,
+        card_v2: false,
+        marked: false,
         started_recording: None,
         captions_were_on: true,
         practice: false,
