@@ -129,22 +129,35 @@ pub fn sends_in_silence(mac: bool, mic: bool, mic_lost: bool, mic_missing: bool)
 /// again from the wake.
 pub const ASLEEP_AFTER_MS: u64 = 5_000;
 
-/// The silence the no-sound stop counts, with time asleep left out (the recording ticker's, once a second).
+/// The silence the no-sound stop counts (the recording ticker's, once a second): never time asleep, and never from
+/// before the devices sent packets in silence again ([`sends_in_silence`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QuietCount {
     last: Option<std::time::Instant>,
-    woke: Option<std::time::Instant>,
+    /// Counted from here: a wake, or the moment the devices send packets in silence again.
+    from: Option<std::time::Instant>,
+    /// Whether they did at the last look.
+    sent: Option<bool>,
 }
 
 impl QuietCount {
-    /// `silent_ms` as the recorder counts it, no longer than the time since the last wake.
-    pub fn tick(&mut self, now: std::time::Instant, silent_ms: Option<u64>) -> Option<u64> {
-        if self.last.is_some_and(|last| now.saturating_duration_since(last).as_millis() as u64 > ASLEEP_AFTER_MS) {
-            self.woke = Some(now);
+    /// `silent_ms` as the recorder counts it, no longer than the time since the last wake or since `sends` (whether the
+    /// devices send packets in silence now) turned true. A Windows microphone that comes back is said before its first
+    /// packet (a Bluetooth reconnect takes seconds): the minutes it was lost are not counted against it.
+    pub fn tick(&mut self, now: std::time::Instant, silent_ms: Option<u64>, sends: bool) -> Option<u64> {
+        let woke = self.last.is_some_and(|last| now.saturating_duration_since(last).as_millis() as u64 > ASLEEP_AFTER_MS);
+        if woke || (sends && self.sent == Some(false)) {
+            self.restart(now);
         }
         self.last = Some(now);
-        let awake = self.woke.map(|woke| now.saturating_duration_since(woke).as_millis() as u64);
-        silent_ms.map(|ms| awake.map_or(ms, |awake| ms.min(awake)))
+        self.sent = Some(sends);
+        let counted = self.from.map(|from| now.saturating_duration_since(from).as_millis() as u64);
+        silent_ms.map(|ms| counted.map_or(ms, |counted| ms.min(counted)))
+    }
+
+    /// The silence is counted again from `now`.
+    pub fn restart(&mut self, now: std::time::Instant) {
+        self.from = Some(now);
     }
 }
 
@@ -277,23 +290,49 @@ mod tests {
     }
 
     #[test]
+    fn a_windows_microphone_that_comes_back_gets_a_full_2_minutes_before_its_first_packet_counts() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut count = QuietCount::default();
+        // A call whose microphone was lost for 10 minutes, the far side quiet: nothing counted, nothing stopped.
+        for s in 0..=600 {
+            let silent = count.tick(at(s), Some(s * 1_000), false);
+            assert!(!ends_for_no_sound(true, silent, false));
+        }
+        // The microphone is back (its notice comes before its first packet; a Bluetooth reconnect can take 10 s): the
+        // recorder still counts 10 minutes without a packet, the stop counts from the return.
+        for s in 601..=720 {
+            let silent = count.tick(at(s), Some(s * 1_000), true);
+            assert_eq!(silent, Some((s - 601) * 1_000));
+            assert!(!ends_for_no_sound(true, silent, true), "{s} s");
+        }
+        // Still nothing a full 2 minutes after it came back: then it is nothing coming in.
+        let silent = count.tick(at(721), Some(721_000), true);
+        assert!(ends_for_no_sound(true, silent, true));
+        // A recording that starts with its microphone open counts from its start, as before.
+        let mut fresh = QuietCount::default();
+        let silent = (0..=120).map(|s| fresh.tick(at(s), Some(s * 1_000), true)).last().flatten();
+        assert!(ends_for_no_sound(true, silent, true));
+    }
+
+    #[test]
     fn time_asleep_is_not_counted_as_silence() {
         let start = Instant::now();
         let at = |s: u64| start + Duration::from_secs(s);
         let mut count = QuietCount::default();
-        assert_eq!(count.tick(at(0), Some(0)), Some(0));
-        assert_eq!(count.tick(at(1), Some(1_000)), Some(1_000));
-        assert_eq!(count.tick(at(2), None), None, "nothing watched");
+        assert_eq!(count.tick(at(0), Some(0), true), Some(0));
+        assert_eq!(count.tick(at(1), Some(1_000), true), Some(1_000));
+        assert_eq!(count.tick(at(2), None, true), None, "nothing watched");
         // The computer slept 3 hours between two ticks (Windows' clock goes on in sleep): counted again from the wake.
-        assert_eq!(count.tick(at(2 + 3 * 3_600), Some(3 * 3_600_000)), Some(0));
-        assert_eq!(count.tick(at(3 + 3 * 3_600), Some(3 * 3_600_000 + 1_000)), Some(1_000));
+        assert_eq!(count.tick(at(2 + 3 * 3_600), Some(3 * 3_600_000), true), Some(0));
+        assert_eq!(count.tick(at(3 + 3 * 3_600), Some(3 * 3_600_000 + 1_000), true), Some(1_000));
         // Ticks a second or two apart are no sleep.
         let mut steady = QuietCount::default();
         for s in 0..=150 {
-            assert_eq!(steady.tick(at(s), Some(s * 1_000)), Some(s * 1_000));
+            assert_eq!(steady.tick(at(s), Some(s * 1_000), true), Some(s * 1_000));
         }
         // Sound coming in after the wake counts from there, as before.
-        assert_eq!(count.tick(at(4 + 3 * 3_600), Some(200)), Some(200));
+        assert_eq!(count.tick(at(4 + 3 * 3_600), Some(200), true), Some(200));
     }
 
     #[test]

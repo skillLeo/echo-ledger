@@ -2462,10 +2462,10 @@ fn start_ticker(app: &AppHandle) {
             // recording of nothing going (it says "Nothing was recorded" as Stop does). Only where silence still sends
             // packets, and never counting time asleep.
             let watched = state.capture.no_sound_for(Instant::now());
-            let silent = quiet.tick(Instant::now(), watched.map(|(ms, _)| ms));
             let mic_lost = state.device_status.lock().unwrap_or_else(|p| p.into_inner()).mic_lost();
             let mic_missing = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|m| m.kind == crate::permissions::Kind::Microphone);
             let sends = crate::call_guard::sends_in_silence(cfg!(target_os = "macos"), watched.is_some_and(|(_, streams)| streams.mic), mic_lost, mic_missing);
+            let silent = quiet.tick(Instant::now(), watched.map(|(ms, _)| ms), sends);
             if let Some(info) = state.capture.info()
                 && crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent, sends)
             {
@@ -2477,10 +2477,10 @@ fn start_ticker(app: &AppHandle) {
                 continue;
             }
             // No audio at all for 5 s (a device that opens and delivers nothing): said on the pill until sound comes in.
-            let quiet = state.capture.no_sound_for(Instant::now()).and_then(|(ms, streams)| {
+            let no_sound_line_now = state.capture.no_sound_for(Instant::now()).and_then(|(ms, streams)| {
                 crate::audio::devices::no_sound_line(ms, streams.mic).map(|line| (line, streams.mic && streams.system))
             });
-            state.device_status.lock().unwrap_or_else(|p| p.into_inner()).set_no_sound(quiet);
+            state.device_status.lock().unwrap_or_else(|p| p.into_inner()).set_no_sound(no_sound_line_now);
             // The Record page hears of a device note when it comes and when it goes (news lasts a few seconds).
             let note = state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(Instant::now());
             if note != shown_note {
@@ -3818,7 +3818,7 @@ mod pill_tests {
         assert!(ticker.find("state.capture.recorder_stopped()").unwrap() < check, "a writer that stopped by itself is kept first");
         assert!(ticker.find("take_device_notices(&app);").unwrap() < check, "with the devices as they are now");
         // Where silence sends packets, counted without time asleep.
-        assert!(ticker.contains("let silent = quiet.tick(Instant::now(), watched.map(|(ms, _)| ms));"));
+        assert!(ticker.contains("let silent = quiet.tick(Instant::now(), watched.map(|(ms, _)| ms), sends);"), "a microphone back counts from its return");
         assert!(ticker.contains("crate::call_guard::sends_in_silence(cfg!(target_os = \"macos\"), watched.is_some_and(|(_, streams)| streams.mic), mic_lost, mic_missing)"));
     }
 
