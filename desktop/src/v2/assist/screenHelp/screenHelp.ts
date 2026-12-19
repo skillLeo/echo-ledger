@@ -21,6 +21,8 @@ export type ScreenHelpState = {
   applied: string[];
   /** The answers whose new files can be written to the connected folder. */
   appliable: string[];
+  /** Exactly what Apply writes for each answer (shown before Apply), with the hash Apply names. */
+  apply_files: { id: string; hash: string; files: { path: string; text: string }[] }[];
   /** They asked about the screen: the panel asks for a press of Look at screen (never sent on its own). */
   nudge: boolean;
   /** The system's own window picker is offered (macOS). */
@@ -34,6 +36,7 @@ export type ScreenHelpState = {
 /** One block of the Code view, with Copy: its file (`file_hint`) and a short note when the relay gives them. */
 export type CodeBlock = { language: string; code: string; file_hint: string | null; note: string | null };
 export type PlanItem = { file: string; change: string };
+export type Edit = { path: string; find: string; replace: string };
 /** The relay's `screen_answer` (services/assist-relay/PROTOCOL.md); `partial` while only its Say's first words came. */
 export type ScreenAnswer = {
   suggestion_id: string;
@@ -46,6 +49,8 @@ export type ScreenAnswer = {
   scroll_down: boolean;
   estimate: { min_minutes: number; max_minutes: number } | null;
   looks_left: number | null;
+  /** The relay's edits for the connected folder: new files may be applied; a change to an existing file is Copy only. */
+  edits?: Edit[];
   truncated?: boolean;
   partial?: boolean;
   /** The number of the last Say sentence taken (the core numbers them). */
@@ -60,7 +65,7 @@ export type ScreenMessage =
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
-  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], nudge: false, system_picker: false, looks_left: null, notice: null, hotkey: null, permission: true,
+  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], apply_files: [], nudge: false, system_picker: false, looks_left: null, notice: null, hotkey: null, permission: true,
 };
 
 /** The switch's one line (CA-C1), shown the first time it is turned on and beside it in the card's More. */
@@ -107,6 +112,7 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     const answer: ScreenAnswer = {
       suggestion_id: a.suggestion_id, intent: a.intent ?? "explain", say: a.say ?? "", where: a.where ?? null, plan: a.plan ?? [], code: a.code ?? [],
       open_next: a.open_next ?? null, scroll_down: !!a.scroll_down, estimate: a.estimate ?? null, looks_left: a.looks_left ?? null, truncated: !!a.truncated,
+      edits: a.edits ?? [],
     };
     return { list: keep([...state.list.filter((x) => x.suggestion_id !== answer.suggestion_id), answer]), error: null };
   }
@@ -165,7 +171,7 @@ export const screenHelp = {
   search: (query: string) => api.screenHelpSearch(query) as Promise<FileHit[]>,
   pin: (path: string, pinned: boolean) => api.screenHelpPin(path, pinned) as Promise<ScreenHelpState>,
   check: (requestId: string) => api.screenHelpCheck(requestId),
-  apply: (requestId: string, confirmed = false) => api.screenHelpApply(requestId, confirmed),
+  apply: (requestId: string, shown: string, confirmed = false) => api.screenHelpApply(requestId, shown, confirmed),
   undo: (requestId: string) => api.screenHelpUndo(requestId),
   plans: () => api.screenHelpPlans(),
   defaultOn: () => api.screenHelpDefault(),

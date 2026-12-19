@@ -145,6 +145,9 @@ const TOOL_FILES: [&str; 25] = [
     "gruntfile.js", "lefthook.yml", "noxfile.py", "tasks.py", "fabfile.py",
 ];
 
+/// Tools that read a file by its stem, whatever its ending (`lefthook-local.yml`, `Taskfile.dist.yml`, `gulpfile.babel.js`).
+const TOOL_STEMS: [&str; 9] = ["lefthook", "taskfile", "gulpfile", "gruntfile", "sitecustomize", "usercustomize", "cloudbuild", "deno", "noxfile"];
+
 /// Whether writing `path` needs the person's second click (pure). It is written without asking only when every part
 /// is plain (none starts with a dot, none is a tool's folder), the name is no tool's file (exact names, `*.config.*`,
 /// `*rc`, `*rc.*`, `Dockerfile*`, `docker-compose*`, `build.gradle*`, scripts `.sh` `.ps1` `.bat` `.cmd`) and its
@@ -160,7 +163,10 @@ pub fn needs_confirm(path: &str) -> bool {
         return true;
     }
     let segments: Vec<&str> = name.split('.').collect();
+    let first = segments.first().copied().unwrap_or("");
     let tool_file = TOOL_FILES.contains(&name.as_str())
+        || TOOL_STEMS.iter().any(|t| first == *t || first.starts_with(&format!("{t}-")) || first.starts_with(&format!("{t}_")))
+        || first.ends_with("-pipelines")
         || segments.iter().skip(1).any(|s| *s == "config")
         || segments.first().is_some_and(|first| first.ends_with("rc"))
         || name.starts_with("dockerfile")

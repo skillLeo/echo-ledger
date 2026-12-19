@@ -72,7 +72,7 @@ function Panel() {
     case "upgrade":
       return <ScreenHelpPanel state={{ ...OFF_STATE, session_id: "as-1" }} answers={NO_ANSWERS} locked={{ plan: "Pro" }} folderShown={false} folderLocked={null} intro={false} windows={null} checks={{}} hits={null} actions={actions} />;
     case "change":
-      return <ScreenHelpPanel state={{ ...ON, folder, appliable: ["sh-2"] }} answers={answersReducer(NO_ANSWERS, { type: "screen_answer", ...CHANGE } as never)} locked={null} folderShown folderLocked={null} intro={false} windows={null} checks={{ "sh-2": null }} hits={null} actions={actions} />;
+      return <ScreenHelpPanel state={{ ...ON, folder, appliable: ["sh-2"], apply_files: [{ id: "sh-2", hash: "h", files: [{ path: CHANGE.code[1].file_hint!, text: CHANGE.code[1].code }] }] }} answers={answersReducer(NO_ANSWERS, { type: "screen_answer", ...CHANGE } as never)} locked={null} folderShown folderLocked={null} intro={false} windows={null} checks={{ "sh-2": null }} hits={null} actions={actions} />;
     case "folder":
       return <ScreenHelpPanel state={{ ...ON, folder, pinned: ["routes/web.php"] }} answers={NO_ANSWERS} locked={null} folderShown folderLocked={null} intro={false} windows={null} checks={{}}
         hits={[{ path: "routes/web.php", line: 12, text: "Route::get('/orders', [OrderController::class, 'index']);" }, { path: "app/Http/Controllers/OrderController.php", line: null, text: null }]} actions={actions} />;

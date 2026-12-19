@@ -2816,7 +2816,7 @@ export const api = {
   /** Why an answer's edits can't be applied now; null when they can. */
   screenHelpCheck: (requestId: string) => invoke<string | null>("screen_help_check", { requestId }),
   /** `confirmed`: the second click for a file other tools can run on their own. */
-  screenHelpApply: (requestId: string, confirmed = false) => invoke<string[]>("screen_help_apply", { requestId, confirmed }),
+  screenHelpApply: (requestId: string, shown: string, confirmed = false) => invoke<string[]>("screen_help_apply", { requestId, shown, confirmed }),
   screenHelpUndo: (requestId: string) => invoke<void>("screen_help_undo", { requestId }),
   screenHelpPlans: () => invoke<void>("screen_help_plans"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),

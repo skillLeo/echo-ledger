@@ -218,7 +218,7 @@ describe("the screen help panel", () => {
     expect(steps).toHaveTextContent("In app/Http/Controllers/UserController.php, in the store method.");
     expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php +2", "database/migrations/add_phone.php (new)"]);
     expect(document.querySelectorAll("pre.el-sh__code")).toHaveLength(2);
-    expect(screen.getByText("Connect your project folder to apply this.")).toBeInTheDocument();
+    expect(screen.getByText("Connect your project folder to add the new files.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
   });
 
@@ -247,20 +247,25 @@ describe("the screen help panel", () => {
 
   it("with a folder connected: Apply to my project adds the new files, then Undo", () => {
     const folder = { name: "acme-api", files: 214, capped: false };
-    const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"] }, checks: { "1f3a-2": null }, folderShown: true });
+    const shown = { id: "1f3a-2", hash: "h1", files: [{ path: "database/migrations/add_phone.php", text: "<?php // add phone" }] };
+    const a = panel({ answers: answered({ ...CHANGE, edits: [{ path: "app/Http/Controllers/UserController.php", find: "'email' => 1,", replace: "'email' => 1,\n'phone' => 2," }] }),
+      state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [shown] }, checks: { "1f3a-2": null }, folderShown: true });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    // Exactly what Apply writes is shown first; a change to an existing file is Copy only.
+    expect(screen.getByRole("figure", { name: "Apply adds these files" })).toHaveTextContent("database/migrations/add_phone.php");
+    expect(screen.getByText("A change to a file you have. Copy it into your editor.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
-    expect(a.onApply).toHaveBeenCalledWith("1f3a-2");
+    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1");
   });
 
   it("a file other tools can run asks for a second click: the warning, then Apply anyway", () => {
     const folder = { name: "acme-api", files: 214, capped: false };
-    const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"] }, checks: { "1f3a-2": null }, confirming: "1f3a-2" });
+    const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [{ id: "1f3a-2", hash: "h1", files: [{ path: "package.json", text: "{}" }] }] }, checks: { "1f3a-2": null }, confirming: "1f3a-2" });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByRole("alert")).toHaveTextContent(CONFIRM_LINE);
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Apply anyway" }));
-    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", true);
+    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1", true);
   });
 
   it("an applied change offers Undo", () => {
@@ -274,7 +279,7 @@ describe("the screen help panel", () => {
 
   it("new files that can't be added any more say why instead of Apply", () => {
     const folder = { name: "acme-api", files: 214, capped: false };
-    panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"] }, checks: { "1f3a-2": "A new file already exists, so nothing was written." } });
+    panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [{ id: "1f3a-2", hash: "h1", files: [{ path: "x.php", text: "x" }] }] }, checks: { "1f3a-2": "A new file already exists, so nothing was written." } });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByText("A new file already exists, so nothing was written.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
@@ -320,7 +325,7 @@ describe("the screen help panel", () => {
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "No screen looks are left on your plan. Questions without the screen still work.", "Ask a question or pick a window first.",
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
-      "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "A new file already exists, so nothing was written.",
+      "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);

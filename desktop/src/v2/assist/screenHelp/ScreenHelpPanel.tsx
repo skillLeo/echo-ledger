@@ -11,7 +11,7 @@ import { LucideFolderInputIcon, LucideMonitorIcon } from "../../../components/Ic
 import { Button, Icons, Segmented } from "../../components";
 import {
   CONFIRM_LINE, SWITCH_LINE, blockTitle, changeWords, keyWordParts, stripMarks,
-  type Answers, type CodeBlock, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
+  type Answers, type CodeBlock, type Edit, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 import "./screenHelp.css";
 
@@ -33,8 +33,8 @@ export type ScreenHelpActions = {
   onSearch: (query: string) => void;
   onPin: (path: string, pinned: boolean) => void;
   onCopy: (text: string) => void;
-  /** `confirmed`: the second click after the warning. */
-  onApply: (requestId: string, confirmed?: boolean) => void;
+  /** `shown`: the hash of the files shown; `confirmed`: the second click after the warning. */
+  onApply: (requestId: string, shown: string, confirmed?: boolean) => void;
   onUndo: (requestId: string) => void;
   onPlans: () => void;
 };
@@ -88,11 +88,28 @@ function CodeBox({ block, onCopy }: { block: CodeBlock; onCopy: (text: string) =
 }
 
 /** Apply to my project for an answer's new files: only with a folder connected, Undo after. */
+/** A change to a file that exists: shown with Copy only (never applied). */
+function CopyOnlyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void }) {
+  return (
+    <figure className="el-sh__file">
+      <figcaption className="el-sh__file-head">
+        <span className="el-sh__file-name" dir="ltr">{edit.path}</span>
+        <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => onCopy(edit.replace)}>{t("Copy")}</Button>
+      </figcaption>
+      <p className="el-sh__note el-caption">{t("A change to a file you have. Copy it into your editor.")}</p>
+      <pre className="el-sh__code el-sh__diff" dir="ltr">
+        <span className="el-sh__line el-sh__line--removed">{edit.find}{"\n"}</span>
+        <span className="el-sh__line el-sh__line--added">{edit.replace}</span>
+      </pre>
+    </figure>
+  );
+}
+
+/** Apply to my project: exactly the new files listed here (the core's own copy, with its hash), Undo after. */
 function ApplyRow({ answer, state, checks, confirming, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions }) {
   const id = answer.suggestion_id;
-  // Apply writes what the core kept for this answer: the relay's edits for the connected folder, else its new files.
   const created = answer.plan.some((p) => p.change.trim().toLowerCase() === "new");
-  if (!state.folder) return created || answer.intent === "change" ? <p className="el-caption">{t("Connect your project folder to apply this.")}</p> : null;
+  if (!state.folder) return created ? <p className="el-caption">{t("Connect your project folder to add the new files.")}</p> : null;
   if (state.applied.includes(id)) {
     return (
       <div className="el-sh__apply" role="status">
@@ -101,22 +118,40 @@ function ApplyRow({ answer, state, checks, confirming, actions }: { answer: Scre
       </div>
     );
   }
-  if (!state.appliable.includes(id)) return null;
+  const view = state.apply_files.find((v) => v.id === id);
+  if (!view || view.files.length === 0) return null;
+  const list = (
+    <figure className="el-sh__file" aria-label={t("Apply adds these files")}>
+      <figcaption className="el-sh__file-head"><span className="el-sh__file-name">{t("Apply adds these files")}</span></figcaption>
+      {view.files.map((f) => (
+        <div key={f.path}>
+          <p className="el-sh__note el-caption" dir="ltr">{f.path} <bdi>{t("(new)")}</bdi></p>
+          <pre className="el-sh__code el-sh__diff" dir="ltr"><span className="el-sh__line el-sh__line--added">{f.text}</span></pre>
+        </div>
+      ))}
+    </figure>
+  );
   if (confirming === id) {
     return (
-      <div className="el-assist__note el-sh__apply" role="alert">
-        <span>{t(CONFIRM_LINE)}</span>
-        <Button size="sm" variant="primary" onClick={() => actions.onApply(id, true)}>{t("Apply anyway")}</Button>
-      </div>
+      <>
+        {list}
+        <div className="el-assist__note el-sh__apply" role="alert">
+          <span>{t(CONFIRM_LINE)}</span>
+          <Button size="sm" variant="primary" onClick={() => actions.onApply(id, view.hash, true)}>{t("Apply anyway")}</Button>
+        </div>
+      </>
     );
   }
   const reason = checks[id];
-  if (reason) return <p className="el-caption" role="status" dir={lineDir(reason)}>{t(reason)}</p>;
+  if (reason) return <>{list}<p className="el-caption" role="status" dir={lineDir(reason)}>{t(reason)}</p></>;
   return (
-    <div className="el-sh__apply">
-      <Button size="sm" variant="primary" onClick={() => actions.onApply(id)}>{t("Apply to my project")}</Button>
-      <span className="el-caption">{t("Only you can apply it. Undo puts the files back.")}</span>
-    </div>
+    <>
+      {list}
+      <div className="el-sh__apply">
+        <Button size="sm" variant="primary" onClick={() => actions.onApply(id, view.hash)}>{t("Apply to my project")}</Button>
+        <span className="el-caption">{t("Adds only the files above. Undo takes them back.")}</span>
+      </div>
+    </>
   );
 }
 
@@ -156,6 +191,7 @@ function AnswerView({ answer, state, checks, confirming, actions }: { answer: Sc
             )}
             {answer.code.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
             {cut}
+            {(answer.edits ?? []).filter((e) => e.find).map((e, i) => <CopyOnlyEdit key={`${e.path}-${i}`} edit={e} onCopy={actions.onCopy} />)}
             <ApplyRow answer={answer} state={state} checks={checks} confirming={confirming} actions={actions} />
           </li>
           <li>

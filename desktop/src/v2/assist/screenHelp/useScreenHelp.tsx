@@ -137,9 +137,9 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
       },
       onPin: (path, pinned) => run(() => screenHelp.pin(path, pinned)),
       onCopy: (text) => void navigator.clipboard?.writeText(text).catch(() => undefined),
-      onApply: (id, confirmed = false) => {
+      onApply: (id, shown, confirmed = false) => {
         setConfirming(null);
-        screenHelp.apply(id, confirmed).then(() => setChecks((c) => ({ ...c, [id]: null })), (e) => {
+        screenHelp.apply(id, shown, confirmed).then(() => setChecks((c) => ({ ...c, [id]: null })), (e) => {
           // A file other tools can run on their own: the warning and Apply anyway, never written on the first click.
           if (errorMessage(e) === CONFIRM_LINE) setConfirming(id);
           else setChecks((c) => ({ ...c, [id]: errorMessage(e) }));

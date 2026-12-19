@@ -218,6 +218,8 @@ struct Done {
 #[derive(Clone, Debug)]
 struct Waiting {
     suggestion_id: Option<String>,
+    /// Sent with the project folder (`project.connected`): only then are the answer's edits taken.
+    with_folder: bool,
     /// The `seq` it left with (the client says it): the relay's errors about it name it in `in_reply_to`.
     seq: Option<u64>,
     at: Instant,
@@ -248,6 +250,8 @@ pub struct Helper {
     hotkey: Option<String>,
     /// The sampling thread runs for this call.
     running: bool,
+    /// The screen help suggestions whose request went with the project folder.
+    with_folder_ids: Vec<String>,
     /// The relay connection is up (its `ready`, until it drops): only then does a request go.
     connected: bool,
     /// Numbers the Say's sentences in arrival order ([`Route::Numbered`]).
@@ -268,6 +272,8 @@ pub struct HelpState {
     pub applied: Vec<String>,
     /// The answers whose new files can be applied to the connected folder.
     pub appliable: Vec<String>,
+    /// Exactly what Apply writes for each answer (shown before Apply), with its hash, which Apply must name.
+    pub apply_files: Vec<ApplyView>,
     /// Screen looks left, said only when few ([`FEW_LOOKS`]).
     pub looks_left: Option<u32>,
     pub notice: Option<String>,
@@ -294,6 +300,43 @@ pub struct FolderView {
     pub files: usize,
     pub capped: bool,
 }
+
+/// What Apply writes for one answer, as the panel shows it before Apply.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ApplyView {
+    pub id: String,
+    pub hash: String,
+    pub files: Vec<NewFile>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct NewFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// The path only: never the code.
+impl std::fmt::Debug for NewFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "NewFile({})", self.path)
+    }
+}
+
+/// A short hash of exactly these edits (pure): each path, find and replace with their lengths, SHA-256.
+pub fn edits_hash(edits: &[Edit]) -> String {
+    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+    for e in edits {
+        for part in [&e.path, &e.find, &e.replace] {
+            ctx.update(&(part.len() as u64).to_le_bytes());
+            ctx.update(part.as_bytes());
+        }
+    }
+    ctx.finish().as_ref().iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+pub const NOTHING_TO_APPLY: &str = "There's nothing to apply.";
+/// Apply named other edits than the ones kept: the panel shows them again first.
+pub const CHANGED_SINCE_SHOWN: &str = "The change differs from the one shown. Look at it again, then apply.";
 
 /// Suggestion ids are the relay's; one used as a folder name for Undo is checked first.
 pub fn valid_id(id: &str) -> bool {
@@ -398,10 +441,26 @@ impl Helper {
         if self.busy.as_ref().is_some_and(|w| now.duration_since(w.at) < ANSWER_WAIT) {
             return Err(BUSY);
         }
-        self.busy = Some(Waiting { suggestion_id: None, seq: None, at: now });
+        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now });
         self.notice = None;
         self.nudge = false;
         Ok(())
+    }
+
+    /// The request in flight goes with the project folder.
+    pub fn with_folder(&mut self) {
+        if let Some(waiting) = self.busy.as_mut() {
+            waiting.with_folder = true;
+        }
+    }
+
+    /// The edits kept for answer `id`, only when they are exactly the ones shown (their hash, [`edits_hash`]).
+    pub fn to_apply(&self, id: &str, shown: &str) -> Result<Vec<Edit>, &'static str> {
+        let edits = self.edits(id).ok_or(NOTHING_TO_APPLY)?;
+        if edits_hash(edits) != shown {
+            return Err(CHANGED_SINCE_SHOWN);
+        }
+        Ok(edits.to_vec())
     }
 
     /// The request ended before it was sent.
@@ -432,6 +491,9 @@ impl Helper {
                 }
                 if let Some(waiting) = self.busy.as_mut() {
                     waiting.suggestion_id = Some(start.suggestion_id.clone());
+                    if waiting.with_folder {
+                        self.with_folder_ids.push(start.suggestion_id.clone());
+                    }
                 }
                 Route::Swallow
             }
@@ -494,8 +556,10 @@ impl Helper {
         }
         self.supported = Some(true);
         self.looks_left = answer.looks_left;
-        // The relay's edits for the connected folder; without them, the new files the answer plans.
-        let files = if answer.edits.is_empty() { new_files(answer) } else { answer.edits.clone() };
+        // New files only, and only what the panel shows ([`ApplyView`]): the relay's new files when the request went with
+        // the folder, else the new files the answer plans. An edit of an existing file is never applied (Copy only).
+        let from_relay = self.with_folder_ids.contains(&answer.suggestion_id) && !answer.edits.is_empty();
+        let files: Vec<Edit> = if from_relay { answer.edits.iter().filter(|e| e.find.is_empty()).cloned().collect() } else { new_files(answer) };
         if !files.is_empty() {
             self.edits.push_back((answer.suggestion_id.clone(), files));
             while self.edits.len() > KEPT_ANSWERS {
@@ -541,6 +605,11 @@ impl Helper {
             pinned: self.pinned.clone(),
             applied: self.done.iter().map(|d| d.id.clone()).collect(),
             appliable: if self.folder.is_some() { self.edits.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() },
+            apply_files: if self.folder.is_some() {
+                self.edits.iter().map(|(id, e)| ApplyView { id: id.clone(), hash: edits_hash(e), files: e.iter().map(|e| NewFile { path: e.path.clone(), text: e.replace.clone() }).collect() }).collect()
+            } else {
+                Vec::new()
+            },
             looks_left: self.looks_left.filter(|n| *n <= FEW_LOOKS),
             notice: self.notice.clone(),
             nudge: self.nudge,
@@ -853,6 +922,9 @@ pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
     // Names only from the folder's list (no file is read for them); the pinned files go whole.
     let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
     let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
+    if project.is_some() {
+        current(app).with_folder();
+    }
     let message = request(question, frame, seen.as_ref(), &names, project);
     if !handle.send(ClientMessage::ScreenHelp(Box::new(message))) {
         return fail(NOT_RUNNING);
@@ -1142,7 +1214,7 @@ pub fn pin(app: &AppHandle, path: &str, pinned: bool) -> HelpState {
 fn folder_and_edits(app: &AppHandle, request_id: &str) -> AppResult<(Arc<Folder>, Vec<Edit>)> {
     let h = current(app);
     let folder = h.folder.clone().ok_or_else(|| AppError::msg("Connect your project folder first."))?;
-    let edits = h.edits(request_id).ok_or_else(|| AppError::msg("There's nothing to apply."))?.to_vec();
+    let edits = h.edits(request_id).ok_or_else(|| AppError::msg(NOTHING_TO_APPLY))?.to_vec();
     Ok((folder, edits))
 }
 
@@ -1155,12 +1227,14 @@ pub fn check(app: &AppHandle, request_id: &str) -> Option<String> {
 }
 
 /// The person's Apply: the answer's new files written to the connected folder, all or none, with an Undo snapshot.
-pub fn apply(app: &AppHandle, request_id: &str, confirmed: bool) -> AppResult<Vec<String>> {
+pub fn apply(app: &AppHandle, request_id: &str, shown: &str, confirmed: bool) -> AppResult<Vec<String>> {
     if !valid_id(request_id) {
-        return Err(AppError::msg("There's nothing to apply."));
+        return Err(AppError::msg(NOTHING_TO_APPLY));
     }
     folder_allowed(app)?;
-    let (folder, edits) = folder_and_edits(app, request_id)?;
+    let (folder, _) = folder_and_edits(app, request_id)?;
+    // Exactly the files the panel showed: their hash must match.
+    let edits = current(app).to_apply(request_id, shown).map_err(AppError::msg)?;
     // A file tools run on their own, or a dot file: only after the person's second click.
     if !confirmed && super::project::edits_need_confirm(&edits) {
         return Err(AppError::msg(CONFIRM));
@@ -1377,6 +1451,48 @@ mod tests {
         assert_eq!(h.edits("s9").map(<[Edit]>::len), Some(1));
         assert!(h.state(true).appliable.is_empty(), "no folder: nothing to apply");
         assert!(valid_id("1f3a-9") && !valid_id("../x") && !valid_id(""));
+    }
+
+    fn connected_answer(id: &str) -> ScreenAnswer {
+        ScreenAnswer {
+            edits: vec![
+                Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "HIDDEN".into() },
+                Edit { path: "app/Chat/ChatController.php".into(), find: String::new(), replace: "<?php\n".into() },
+            ],
+            ..change_answer(id)
+        }
+    }
+
+    #[test]
+    fn only_the_new_files_shown_are_applied_and_only_from_a_request_with_the_folder() {
+        // A request sent with the folder connected: its answer's new files are kept; an edit of an existing file never.
+        let mut h = on_helper();
+        h.begin(Instant::now()).unwrap();
+        h.with_folder();
+        h.route(&start("s9", SuggestionKind::ScreenHelp));
+        h.route(&ServerMessage::ScreenAnswer(Box::new(connected_answer("s9"))));
+        let kept = h.edits("s9").unwrap();
+        assert_eq!(kept.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["app/Chat/ChatController.php"], "the hidden edit of routes/web.php is never kept");
+        // A request sent without the folder: the relay's edits are never taken (the plan's new files only).
+        let mut h = on_helper();
+        h.begin(Instant::now()).unwrap();
+        h.route(&start("s10", SuggestionKind::ScreenHelp));
+        h.route(&ServerMessage::ScreenAnswer(Box::new(connected_answer("s10"))));
+        assert_eq!(h.edits("s10").unwrap(), new_files(&change_answer("s10")).as_slice());
+    }
+
+    #[test]
+    fn apply_takes_exactly_what_was_shown() {
+        let mut h = on_helper();
+        h.begin(Instant::now()).unwrap();
+        h.with_folder();
+        h.route(&start("s9", SuggestionKind::ScreenHelp));
+        h.route(&ServerMessage::ScreenAnswer(Box::new(connected_answer("s9"))));
+        let shown = edits_hash(h.edits("s9").unwrap());
+        assert_eq!(h.to_apply("s9", &shown).unwrap().len(), 1);
+        assert_eq!(h.to_apply("s9", "0000").unwrap_err(), CHANGED_SINCE_SHOWN, "a hash that isn't what was shown is refused");
+        assert!(h.to_apply("s11", &shown).is_err(), "nothing kept for another answer");
+        assert_ne!(edits_hash(&[Edit { path: "a".into(), find: String::new(), replace: "bc".into() }]), edits_hash(&[Edit { path: "ab".into(), find: String::new(), replace: "c".into() }]));
     }
 
     #[test]

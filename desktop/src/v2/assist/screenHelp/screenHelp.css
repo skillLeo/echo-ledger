@@ -68,4 +68,7 @@
 .el-sh__hit:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(var(--el-focus-width) * -1); }
 .el-sh__hit-path { font-family: var(--el-font-family-mono); font-size: var(--el-text-caption-size); }
 .el-sh__hit-text { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--el-font-family-mono); }
+.el-sh__line { display: block; }
+.el-sh__line--added { background: var(--el-role-success-soft); }
+.el-sh__line--removed { background: var(--el-role-danger-soft); text-decoration: line-through; text-decoration-color: var(--el-role-text-secondary); }
 .el-sh__note { margin: 0; padding: var(--el-space-4) var(--el-space-8) 0; }
