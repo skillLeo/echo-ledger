@@ -944,6 +944,62 @@ describe("the Live Assist button on the captions", () => {
     expect(await screen.findByText("Live Assist didn't start")).toBeInTheDocument();
   });
 
+  it("in Urdu the whole header is Urdu: Live, the captions language and its choices, the tools and Jump to live", async () => {
+    // The picture showed English "Live" and "Captions language: Urdu ›" beside the Urdu Live Assist button.
+    respond("set_recording_language", undefined);
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("recording:state", { ...onCall, language: "ur" });
+      const header = screen.getByTestId("caption-header");
+      expect(header.textContent, "Captions, before the stream is live").toContain("کیپشنز");
+      await pushChannelMessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
+      expect(header.textContent).toContain("لائیو");
+      const chip = screen.getByRole("button", { name: "کیپشنز کی زبان: اردو" });
+      expect(chip.textContent).toBe("کیپشنز کی زبان: اردو ›");
+      fireEvent.click(chip);
+      const menu = screen.getByRole("menu", { name: "کیپشنز کی زبان" });
+      expect(within(menu).getByRole("menuitemradio", { name: "اردو (انگریزی الفاظ کے ساتھ)" })).toBeInTheDocument();
+      expect(within(menu).getByRole("menuitemradio", { name: "صرف انگریزی" })).toBeInTheDocument();
+      fireEvent.click(chip);
+      for (const name of ["مزید", "کیپشنز چھپائیں"]) expect(within(header).getByRole("button", { name })).toBeInTheDocument();
+      for (const title of ["گھسیٹیں", "آخری 2 منٹ کاپی کریں"]) expect(header.querySelector(`[title="${title}"]`), title).not.toBeNull();
+      fireEvent.click(within(header).getByRole("button", { name: "مزید" }));
+      expect(screen.getByRole("menuitem", { name: "جگہ ری سیٹ کریں" })).toBeInTheDocument();
+      // No Latin letter left in the header's words but the provider's own names (none here).
+      const words = [header.textContent ?? "", ...[...header.querySelectorAll("[title], [aria-label]")].flatMap((el) => [el.getAttribute("title") ?? "", el.getAttribute("aria-label") ?? ""])];
+      expect(words.filter((w) => /[A-Za-z]/.test(w))).toEqual([]);
+      expect(document.documentElement).not.toHaveAttribute("dir", "rtl");
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
+  it("in Urdu, Jump to live and the listening line are Urdu too", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      expect(screen.getByText("سن رہا ہے…")).toBeInTheDocument();
+      for (let n = 1; n <= 6; n++) {
+        await act(async () => {
+          await pushChannelMessage(final(1, "Me", `line ${n}`));
+        });
+      }
+      const lines = body();
+      setScrollMetrics(lines, { scrollHeight: 600, clientHeight: 90 });
+      userScroll(lines, 0);
+      expect(screen.getByRole("button", { name: "تازہ ترین پر جائیں" })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
   it("says it in Urdu, without a Latin word, in the window's own layout", async () => {
     localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
     try {

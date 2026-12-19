@@ -15,6 +15,9 @@ import { missingShort } from "../../lib/controls";
 import { useT } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
 
+/** Urdu words in the header get the Urdu face (`lang="ur"`); the rest none. */
+const urdu = (words: string) => (/[\u0600-\u06FF]/.test(words) ? "ur" : undefined);
+
 /** Final lines kept for scrolling back; older ones are dropped. */
 export const MAX_CAPTION_LINES = 200;
 /** How close to the end (CSS px) still counts as "at the live end", so auto-scroll keeps following. */
@@ -364,6 +367,8 @@ export default function OverlayApp() {
   };
 
   const partials = Object.entries(state.partial);
+  // The header in the main window's language (the captions themselves and who said them stay as the core sends them).
+  const chipWords = language === undefined ? "" : `${t("Captions language")}: ${languageLabel(language)}`;
   const picking = choosing && language !== undefined;
   const compact = !!style?.compact;
   const shown = visible && !idle && !concealed;
@@ -376,45 +381,45 @@ export default function OverlayApp() {
         {/* The header drags the window from anywhere but its buttons. */}
         <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
           <span className={`status-dot ${state.live ? "live" : ""}`} />
-          <span>{state.live ? "Live" : "Captions"}</span>
+          <span lang={urdu(t("Captions"))}>{state.live ? t("Live") : t("Captions")}</span>
           {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
               reads it back, with the captions' own switch. */}
           <WindowShareBadge />
           {language !== undefined && (
-            <button type="button" className="overlay-lang" data-hit={hit} aria-label={`Captions language: ${languageLabel(language, "en")}`}
+            <button type="button" className="overlay-lang" data-hit={hit} aria-label={chipWords}
               aria-haspopup="menu" aria-expanded={choosing} onClick={() => { setMenuOpen(false); setChoosing((open) => !open); }}>
-              Captions language: {languageLabel(language, "en")}<span aria-hidden="true"> ›</span>
+              <span lang={urdu(chipWords)} dir="auto">{chipWords}</span><span aria-hidden="true"> ›</span>
             </button>
           )}
           {/* Live Assist in one click during a call: the same words for the whole call; its tip says what a click does. */}
           {assist && (
             <button type="button" className="overlay-assist" data-hit={hit} title={assist.running ? t("Show Live Assist card") : t("Get help on this call")} onClick={openAssist}>
               <SparkleIcon size={13} />
-              <span lang={/[\u0600-\u06FF]/.test(t("Live Assist")) ? "ur" : undefined}>{t("Live Assist")}</span>
+              <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>
           )}
           <div className="overlay-tools" data-hit={hit}>
-            <button className="icon-btn grip" title="Drag" onPointerDown={(e) => { if (e.button === 0) drag(); }}><GripIcon size={14} /></button>
-            <button className="icon-btn" title="Copy last 2 minutes" onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
-            <button className="icon-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={menu}
+            <button className="icon-btn grip" title={t("Drag")} onPointerDown={(e) => { if (e.button === 0) drag(); }}><GripIcon size={14} /></button>
+            <button className="icon-btn" title={t("Copy last 2 minutes")} onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
+            <button className="icon-btn" title={t("More")} aria-label={t("More")} aria-haspopup="menu" aria-expanded={menu}
               onClick={() => { setChoosing(false); setMenuOpen((open) => !open); }}><MoreIcon size={14} /></button>
-            <button className="icon-btn" title="Hide captions" aria-label="Hide captions" onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
+            <button className="icon-btn" title={t("Hide captions")} aria-label={t("Hide captions")} onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
           </div>
         </div>
         {/* More: in the captions' place, as the language choices (never over the lines, which would scroll it away). */}
         {menu && (
-          <div className="overlay-languages overlay-menu" role="menu" aria-label="Captions" data-hit>
-            <button type="button" role="menuitem" className="overlay-language" onClick={resetPlace}>Reset position</button>
+          <div className="overlay-languages overlay-menu" role="menu" aria-label={t("Captions")} data-hit>
+            <button type="button" role="menuitem" className="overlay-language" onClick={resetPlace}>{t("Reset position")}</button>
           </div>
         )}
         {/* The language choices take the captions' place (never inside them, where new lines would scroll them away);
             the captions wait meanwhile. As tall as the lines at most, so they fit a 2-line window; past that they scroll. */}
         {picking && !menu && (
-          <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={hit}
+          <div className="overlay-languages" role="menu" aria-label={t("Captions language")} data-hit={hit}
             style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}>
             {LANGUAGE_OPTIONS.map((o) => (
               <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
-                {menuLabel(o, "en")}
+                {menuLabel(o)}
               </button>
             ))}
           </div>
@@ -431,7 +436,7 @@ export default function OverlayApp() {
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}
           {assistError && <div className="caption-line small caption-message" role="alert" data-testid="caption-assist" dir="auto">{assistError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
-          {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}
+          {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">{t("Listening…")}</div>}
           {state.lines.map((line) => (
             <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{line.speaker}</span>{line.text}</div>
           ))}
@@ -447,7 +452,7 @@ export default function OverlayApp() {
           )}
         </div>
         {shown && !following && !picking && !menu && (
-          <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>
+          <button className="overlay-jump" data-hit onClick={jumpToLive}>{t("Jump to live")}</button>
         )}
         {/* Its edges and corners resize the window (the core follows the pointer), from tiny to the whole display. */}
         {shown && <ResizeHandles onResize={resize} />}
