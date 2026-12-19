@@ -1,6 +1,8 @@
 // Live Assist in one click during a call: the Live Assist button on a call's pill (closed; the pointer resting on it,
-// which opens nothing; the controls opened from the face, in its place) and in the captions' header, in English and Urdu windows, light and dark; and the card the
-// moment Live Assist turns on, before the relay is ready and with nothing heard (Listening…, Connecting, Help me now).
+// which opens nothing; the controls opened from the face, in its place; a click that started nothing, its line under
+// the pill) and in the captions' header, in English and Urdu windows, light and dark; and the card the
+// moment Live Assist turns on, before the relay is ready and with nothing heard (Listening…, Connecting, Help me now),
+// light and dark.
 // Each picture is the window alone, at the size the core gives it, into the folder given (default
 // docs/design/screens/desktop/assist-one-click/<name>.png). The run fails when a button is missing, cut, not in its
 // language, or moves when the controls open.
@@ -71,6 +73,28 @@ try {
       await page.mouse.move(5, 1000);
       await page.waitForTimeout(300);
       const open = still ?? closed;
+      // A click that started nothing: its line under the pill (the window grows for it, as the core sizes it, keeping
+      // the pill where it is on the screen), the button where it was in its window.
+      const inWindow = async () => {
+        const [b, w] = [await button.boundingBox(), await frames.nth(0).boundingBox()];
+        return b && w ? { x: b.x - w.x, y: b.y - w.y } : null;
+      };
+      const placed = await inWindow();
+      await page.evaluate(() => {
+        const frame = document.querySelectorAll(".screens-window")[0];
+        const real = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd, args, ...rest) => {
+          if (cmd === "assist_open") return Promise.reject("relay unavailable");
+          if (cmd === "pill_expanded") frame.style.height = args?.warning ? "132px" : "84px";
+          return real(cmd, args, ...rest);
+        };
+      });
+      await button.click();
+      await page.getByTestId("pill-problem").waitFor({ timeout: 5_000 }).catch(() => problems.push(`${name}: no line for a click that started nothing`));
+      await page.waitForTimeout(300);
+      const after = await inWindow();
+      if (!placed || !after || Math.abs(after.x - placed.x) >= 1 || Math.abs(after.y - placed.y) >= 1) problems.push(`${name}: the Live Assist button moved when its click failed (${JSON.stringify(placed)} to ${JSON.stringify(after)})`);
+      await frames.nth(0).screenshot({ path: join(out, `pill-${name}-failed.png`) });
       // The captions window (560 x 150) with the button in its header.
       const captions = frames.nth(2);
       const inHeader = captions.getByRole("button", { name: word(lang) });
@@ -85,11 +109,12 @@ try {
   }
   // The card the moment Live Assist turns on (its window, 560 x 440): before the relay is ready, then ready.
   for (const lang of ["en", "ur"]) {
+    for (const theme of ["light", "dark"]) {
     for (const ready of [false, true]) {
-      const name = `card-${lang}-${ready ? "listening" : "connecting"}`;
-      const page = await browser.newPage({ viewport: { width: 560, height: 440 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
+      const name = `card-${lang}-${theme}-${ready ? "listening" : "connecting"}`;
+      const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
       const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-listening&uiflags=${FLAGS}${urdu}${ready ? "&ready=1" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-listening&theme=${theme}&uiflags=${FLAGS}${urdu}${ready ? "&ready=1" : ""}`);
       const card = page.locator("[data-testid=assist-card]").first();
       await card.waitFor({ timeout: 60_000 });
       await page.evaluate(() => document.fonts.ready);
@@ -101,6 +126,7 @@ try {
       await page.screenshot({ path: join(out, `${name}.png`) });
       console.log(`${name}: ${(await card.textContent())?.trim().slice(0, 120)}`);
       await page.close();
+    }
     }
   }
 } finally {
