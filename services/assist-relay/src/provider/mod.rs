@@ -150,6 +150,10 @@ pub enum ProviderError {
     Declined,
     #[error("the model provider sent something unexpected")]
     Protocol,
+    /// The provider refused the request itself (400, 404, 413, 422): not processed, so not billed, and the same request
+    /// to another model of that provider would be refused too.
+    #[error("the model provider refused the request as invalid")]
+    Invalid,
 }
 
 impl ProviderError {
@@ -157,7 +161,7 @@ impl ProviderError {
     pub fn code(self) -> &'static str {
         match self {
             ProviderError::NotConfigured(_) => "provider_not_configured",
-            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => "provider_unavailable",
+            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Invalid => "provider_unavailable",
             ProviderError::Timeout => "provider_timeout",
             ProviderError::Declined => "model_declined",
         }

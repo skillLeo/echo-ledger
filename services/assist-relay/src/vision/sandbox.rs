@@ -94,7 +94,8 @@ pub fn check(language: &str, code: &str, sql_setup: Option<&str>) -> Checked {
         "python" | "py" => on_file("py", code, "python3", &["-I", "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read())"]),
         "sql" | "sqlite" => {
             let script = format!(".bail on\n{}\n{code}\n", sql_setup.unwrap_or(""));
-            verdict(run("sqlite3", &[":memory:"], Some(&script)), "sqlite3")
+            // -safe: no shell, no files, no extensions, whatever the answer's SQL asks for.
+            verdict(run("sqlite3", &["-safe", ":memory:"], Some(&script)), "sqlite3")
         }
         "json" => match serde_json::from_str::<serde_json::Value>(code) {
             Ok(_) => Checked::Passed,

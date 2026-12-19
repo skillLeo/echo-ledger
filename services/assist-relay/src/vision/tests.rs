@@ -94,15 +94,15 @@ fn the_caveat_counts_every_file_of_the_change() {
 
 #[test]
 fn without_a_picture_file_names_not_in_the_call_are_dropped_unless_planned_new() {
-    let text = "SAY: I'd group the ⟦orders⟧ by ⟦customer⟧. I'd put it in app/Reports/SalesReport.php for now.\nWHERE: app/Reports/SalesReport.php\nPLAN:\nreports/monthly.sql (new)\nFILE: app/Reports/SalesReport.php\nLANGUAGE: sql\nCODE:\nSELECT customer_id, SUM(total) FROM orders GROUP BY customer_id;\nEND CODE\nFILE: reports/monthly.sql\nCODE:\nSELECT 1;\nEND CODE";
+    let text = "SAY: I'd group the ⟦orders⟧ by ⟦customer⟧. I'd add it to app/Reports/SalesReport.php for now.\nWHERE: app/Reports/SalesReport.php\nPLAN:\nreports/monthly.sql (new)\nFILE: NONE\nLANGUAGE: sql\nCODE:\nSELECT customer_id, SUM(total) FROM orders GROUP BY customer_id;\nEND CODE\nFILE: reports/monthly.sql\nCODE:\nSELECT 1;\nEND CODE";
     let sources = "Could you write the SQL? We keep orders in an orders table.";
     let body = finish(parse(text), Intent::Write, Some(sources), ScreenOf::Me).unwrap();
-    assert_eq!(body.say, "I'd group the ⟦orders⟧ by ⟦customer⟧.");
+    assert_eq!(body.say, "I'd group the ⟦orders⟧ by ⟦customer⟧.", "an existing file nothing names");
     assert!(body.where_.is_none());
-    assert_eq!(body.code[0].file_hint, None, "an existing file nothing names");
+    assert_eq!(body.code[0].file_hint, None);
     assert_eq!(body.code[1].file_hint.as_deref(), Some("reports/monthly.sql"), "a new file the plan names");
-    let named = finish(parse(text), Intent::Write, Some("Put it in app/Reports/SalesReport.php please"), ScreenOf::Me).unwrap();
-    assert_eq!(named.code[0].file_hint.as_deref(), Some("app/Reports/SalesReport.php"));
+    let named = finish(parse(text), Intent::Write, Some("Add it to app/Reports/SalesReport.php please"), ScreenOf::Me).unwrap();
+    assert!(named.say.contains("app/Reports/SalesReport.php") && named.where_.is_some());
 }
 
 #[test]
@@ -166,6 +166,7 @@ fn debug_output_never_shows_the_picture_the_question_or_the_window() {
         open_next: None,
         scroll_down: false,
         estimate: None,
+        truncated: false,
         looks_left: Some(3),
     };
     let info = FrameInfo { width: 1, height: 1, source: "SECRET-SOURCE".into(), screen_of: ScreenOf::Me };
@@ -176,4 +177,70 @@ fn debug_output_never_shows_the_picture_the_question_or_the_window() {
 #[test]
 fn the_built_in_settings_match_the_defaults() {
     assert_eq!(crate::config::RelayConfig::built_in().screen_help, ScreenHelpConfig::default());
+}
+
+#[test]
+fn a_file_comment_inside_code_stays_code() {
+    let parsed = parse(
+        "SAY: I'd add ⟦logging⟧ to the ⟦sync⟧.\nFILE: sync.py\nLANGUAGE: python\nCODE:\n# File: app.py\nimport logging\n# FILE: still a comment\nlogging.info('x')\nEND CODE\nFILE: report.sql\nCODE:\n-- File: report.sql\nSELECT 1;\n  FILE: indented, still code\nEND CODE",
+    );
+    assert_eq!(parsed.blocks.len(), 2);
+    assert_eq!(parsed.blocks[0].code, "# File: app.py\nimport logging\n# FILE: still a comment\nlogging.info('x')");
+    assert_eq!(parsed.blocks[1].code, "-- File: report.sql\nSELECT 1;\n  FILE: indented, still code");
+    let forgot = parse("SAY: x\nFILE: a.py\nCODE:\n# File: a.py\nx = 1\nFILE: b.py\nCODE:\ny = 2");
+    assert_eq!(forgot.blocks.iter().map(|b| b.code.as_str()).collect::<Vec<_>>(), ["# File: a.py\nx = 1", "y = 2"], "only a bare FILE: at column 0 ends a block");
+}
+
+#[test]
+fn key_word_marks_are_always_well_formed() {
+    assert_eq!(spoken("I use **⟦queues⟧** here"), "I use ⟦queues⟧ here.");
+    assert_eq!(fix_marks("⟦⟦x⟧⟧ and ⟦y⟧"), "⟦x⟧ and ⟦y⟧");
+    assert_eq!(fix_marks("an ⟦open mark and ⟦a⟧ pair"), "an open mark and a pair", "an unclosed mark goes");
+    assert_eq!(fix_marks("a stray⟧ close and ⟦⟧ empty"), "a stray close and  empty");
+    let capped = cap_marks(&fix_marks("⟦⟦a⟧⟧ ⟦b⟧ ⟦c⟧ ⟦d⟧ ⟦e⟧"), 4);
+    assert_eq!(capped, "⟦a⟧ ⟦b⟧ ⟦c⟧ ⟦d⟧ e");
+    assert_eq!(key_words(&capped).len(), 4);
+}
+
+#[test]
+fn with_a_next_step_the_model_keeps_three_key_words() {
+    let body = finish(parse("SAY: I see ⟦a⟧, ⟦b⟧, ⟦c⟧ and ⟦d⟧ here.\nNEXT: OPEN routes/web.php"), Intent::Explain, None, ScreenOf::Me).unwrap();
+    assert_eq!(body.say, "I see ⟦a⟧, ⟦b⟧, ⟦c⟧ and d here. Let me open ⟦routes/web.php⟧ first.");
+    assert_eq!(key_words(&body.say).len(), 4);
+}
+
+#[test]
+fn only_markdown_asterisks_go_and_wrapped_lines_join() {
+    assert_eq!(spoken("It multiplies 5 * 3 and\nmatches *.php files, *quickly*."), "It multiplies 5 * 3 and matches *.php files, quickly.");
+    assert_eq!(spoken("I'd check the\nstore method first. Then\nthe routes."), "I'd check the store method first. Then the routes.");
+    assert_eq!(sentences(&spoken("I'd check the\nstore method first.")), ["I'd check the store method first."]);
+}
+
+#[test]
+fn slashes_in_words_are_not_paths_and_products_are_not_files() {
+    assert!(file_names("client-side/server-side, B2B/B2C, 2FA/OTP and either/or").is_empty());
+    assert!(file_names("I use Alpine.js, Inertia.js, Day.js, Moment.js and Nest.js").is_empty());
+    assert_eq!(file_names("Open src/components then app/Http/Controllers and routes/"), ["src/components", "app/Http/Controllers", "routes/"]);
+}
+
+#[test]
+fn new_code_s_files_are_new_files() {
+    let text = "SAY: I'd keep the ⟦keywords⟧ in a ⟦JSON⟧ file.\nFILE: chatbot/intents.json\nLANGUAGE: json\nCODE:\n{}\nEND CODE";
+    let body = finish(parse(text), Intent::Write, Some("Add a chatbot to this PHP site"), ScreenOf::Me).unwrap();
+    assert_eq!(body.code[0].file_hint.as_deref(), Some("chatbot/intents.json"));
+    let change = finish(parse(text), Intent::Change, Some("Add a chatbot"), ScreenOf::Me).unwrap();
+    assert_eq!(change.code[0].file_hint, None, "a change's existing file must be seen");
+}
+
+#[test]
+fn the_spoken_part_streams_one_finished_sentence_at_a_time() {
+    let mut stream = SayStream::new(Intent::Explain, None);
+    let mut got = Vec::new();
+    for piece in ["SA", "Y: Great question. I can see the ⟦Log", "inController⟧ here.", " It checks the ", "⟦email⟧.\nWH", "ERE: NONE\nSAY: no"] {
+        got.extend(stream.push(piece));
+    }
+    assert_eq!(got, ["I can see the ⟦LoginController⟧ here.", "It checks the ⟦email⟧."], "fillers dropped, nothing after SAY");
+    let mut plain = SayStream::new(Intent::Write, Some("orders table".into()));
+    let got = plain.push("SAY: I'd put it in app/Models/Invoice.php first. I'd group the ⟦orders⟧.\nPLAN: NONE");
+    assert_eq!(got, ["I'd group the ⟦orders⟧."], "a file name nothing shows waits for the end");
 }

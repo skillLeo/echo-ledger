@@ -319,7 +319,7 @@ impl ScreenRunner {
             models: config.models.keys().cloned().collect(),
             budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
             practice: false,
-            screen_looks_left: None,
+            screen_looks_left: Some(1000),
             iat: now,
             exp: now + 900,
             jti: Some(format!("screen-eval-{}", case.id)),

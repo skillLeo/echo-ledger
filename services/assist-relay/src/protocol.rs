@@ -402,6 +402,8 @@ pub enum ServerMessage {
     TokenRefreshed(TokenRefreshed),
     PracticeQuestion(PracticeQuestion),
     PracticeDone(PracticeDone),
+    /// Screen help's spoken part while it is written, sentence by sentence.
+    SayDelta(crate::vision::SayDelta),
     /// Screen help's answer: what to say, and the code with where it goes.
     ScreenAnswer(crate::vision::ScreenAnswer),
 }

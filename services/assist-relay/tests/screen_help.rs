@@ -145,6 +145,16 @@ async fn looks_stop_at_the_plan_s_cap_the_same_picture_is_not_a_new_look_and_tex
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     assert_eq!(looks, ["1", "1", "0", "screen_help_limit"], "the same picture again costs no look");
+    let triggers: Vec<&str> = h
+        .reports
+        .reports()
+        .iter()
+        .filter_map(|r| match r {
+            Report::Usage(u) => Some(u.trigger),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(triggers, ["screen_look", "screen_repeat", "screen_look"]);
     s.send(screen_help("Could you write the SQL for orders per customer?", None)).await;
     let messages = answer(&mut s).await;
     assert_eq!(of_type(&messages, "screen_answer")[0]["intent"], "write", "a question without the screen still works");
@@ -325,4 +335,173 @@ async fn a_large_picture_fits_in_one_message_over_the_websocket() {
     send(&mut socket, message).await;
     let seen = receive_until(&mut socket, "suggestion_end").await;
     assert!(seen.iter().any(|m| m["type"] == "screen_answer"), "{seen:?}");
+}
+
+/// Sends a picture and returns `looks_left` from its answer, or the error code.
+async fn look(s: &mut Driver, file: &str) -> String {
+    s.send(screen_help("What is this?", Some(frame_json(file)))).await;
+    let messages = answer(s).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    match of_type(&messages, "screen_answer").first() {
+        Some(screen) => screen["looks_left"].to_string(),
+        None => messages.last().unwrap()["code"].as_str().unwrap().to_owned(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn looks_outlive_a_reconnect_after_the_grace_period() {
+    let mut config = RelayConfig::built_in();
+    config.screen_help.looks_per_session.ultra = 2;
+    let h = harness(config);
+    let token = claims("s-grace-looks");
+    let mut s = h.connect(token.clone());
+    ready(&mut s).await;
+    assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "1");
+    drop(s);
+    // Past the 120 s grace: the session ends, its ledger stays.
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    let mut again = h.connect(token);
+    let ready = again.next().await;
+    assert_eq!((ready["type"].as_str(), ready["resumed"].as_bool()), (Some("ready"), Some(false)), "a new session");
+    assert_eq!(look(&mut again, "03-login-controller.png").await, "0", "the first look is still counted");
+    assert_eq!(look(&mut again, "04-user-controller.png").await, "screen_help_limit");
+}
+
+#[tokio::test(start_paused = true)]
+async fn going_back_to_an_earlier_token_never_gives_looks_back() {
+    let h = harness(RelayConfig::built_in());
+    let mut x = claims("s-token-looks");
+    x.screen_looks_left = Some(2);
+    x.jti = Some("jti-x".into());
+    let mut y = x.clone();
+    y.jti = Some("jti-y".into());
+    let mut s = h.connect(x.clone());
+    ready(&mut s).await;
+    assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "1");
+    // A newer token: the server counted that look, so it says 1 left, from its own arrival.
+    y.screen_looks_left = Some(1);
+    s.send(json!({"type": "token_refresh", "token": sign(&y)})).await;
+    assert_eq!(s.next().await["type"], "token_refreshed");
+    assert_eq!(look(&mut s, "03-login-controller.png").await, "0");
+    // Back to the first token: it counts from its own first arrival, so both looks stay used.
+    s.send(json!({"type": "token_refresh", "token": sign(&x)})).await;
+    assert_eq!(s.next().await["type"], "token_refreshed");
+    assert_eq!(look(&mut s, "04-user-controller.png").await, "screen_help_limit");
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_the_month_count_no_picture_is_taken_but_text_questions_work() {
+    let h = harness(RelayConfig::built_in());
+    let mut token = claims("s-no-claim");
+    token.screen_looks_left = None;
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    let refused = s.next().await;
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("screen_help_unavailable"), Some(false)));
+    assert!(h.mock(ProviderKind::Anthropic).requests().is_empty());
+    s.send(screen_help("Could you write the SQL for orders per customer?", None)).await;
+    let messages = answer(&mut s).await;
+    let screen = of_type(&messages, "screen_answer")[0];
+    assert_eq!((screen["intent"].as_str(), screen["looks_left"].is_null()), (Some("write"), true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_repeated_picture_is_recorded_as_a_repeat_and_a_failed_answer_gives_its_look_back() {
+    let mut config = RelayConfig::built_in();
+    config.screen_help.looks_per_session.ultra = 1;
+    let h = harness(config);
+    let mut s = h.connect(claims("s-repeat"));
+    ready(&mut s).await;
+    let mock = h.mock(ProviderKind::Anthropic);
+    mock.push(MockBehavior::Fail(ProviderError::Unavailable));
+    mock.push(MockBehavior::Fail(ProviderError::Unavailable));
+    assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "provider_unavailable");
+    assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "0", "the failed look was given back");
+    assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "0", "the same picture again is no new look");
+    let triggers: Vec<(&str, &str)> = h
+        .reports
+        .reports()
+        .iter()
+        .filter_map(|r| match r {
+            Report::Usage(u) => Some((u.trigger, u.outcome)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(triggers, [("screen_look", "error"), ("screen_look", "done"), ("screen_repeat", "done")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn light_streams_the_spoken_part_before_the_answer_and_a_held_model_does_not() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(free_claims("s-stream"));
+    ready(&mut s).await;
+    let reply = "SAY: I can see the ⟦LoginController⟧ here. It checks the ⟦email⟧ and the password.\nNEXT: NONE\nSEEN: LoginController.php\nPLAN: NONE\nFILE: NONE\nLANGUAGE: php\nCODE:\nAuth::attempt($credentials);\nEND CODE";
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.into()));
+    s.send(screen_help("What does this do?", Some(frame_json("03-login-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    let kinds: Vec<&str> = messages.iter().map(|m| m["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["suggestion_start", "say_delta", "say_delta", "screen_answer", "suggestion_end"]);
+    let deltas: Vec<&str> = of_type(&messages, "say_delta").iter().map(|m| m["text"].as_str().unwrap()).collect();
+    assert_eq!(deltas, ["I can see the ⟦LoginController⟧ here.", "It checks the ⟦email⟧ and the password."]);
+    assert!(of_type(&messages, "say_delta").iter().all(|m| m["reset"] == false));
+
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-held"));
+    ready(&mut s).await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.into()));
+    s.send(screen_help("What does this do?", Some(frame_json("03-login-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    assert!(of_type(&messages, "say_delta").is_empty(), "Sonnet is held until complete");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_cut_at_its_output_limit_says_so() {
+    let mut config = RelayConfig::built_in();
+    config.screen_help.max_output_tokens.change = 30;
+    let h = harness(config);
+    let mut s = h.connect(claims("s-cut"));
+    ready(&mut s).await;
+    let cut = format!("{CHANGE_ANSWER}\n{}", "x ".repeat(40));
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(cut));
+    s.send(screen_help("Can you add an optional phone number?", Some(frame_json("04-user-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    assert_eq!(of_type(&messages, "screen_answer")[0]["truncated"], true);
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply("SAY: I see a ⟦short⟧ ⟦answer⟧.".into()));
+    s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    assert_eq!(of_type(&answer(&mut s).await, "screen_answer")[0]["truncated"], false);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_invalid_request_is_not_tried_again_or_charged_and_a_panic_is_charged_its_estimate() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-invalid"));
+    ready(&mut s).await;
+    let mock = h.mock(ProviderKind::Anthropic);
+    mock.push(MockBehavior::Fail(ProviderError::Invalid));
+    s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    let error = messages.last().unwrap();
+    assert_eq!((error["code"].as_str(), error["retry"].as_bool()), (Some("provider_unavailable"), Some(false)));
+    assert_eq!(mock.requests().len(), 1, "the fallback would get the same request");
+    let usage = |h: &Harness| -> Vec<f64> {
+        h.reports
+            .reports()
+            .iter()
+            .filter_map(|r| match r {
+                Report::Usage(u) => Some(u.cost_usd),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(usage(&h), [0.0], "refused unprocessed: nothing billed");
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    mock.push(MockBehavior::Panic);
+    s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    assert_eq!(messages.last().unwrap()["code"], "provider_unavailable");
+    assert!(usage(&h)[1] > 0.0, "the request may have been taken: its estimate is charged");
 }

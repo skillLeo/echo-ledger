@@ -104,6 +104,8 @@ pub enum SessionEvent {
         /// The plan, so the admin metrics show each plan's real spend per look.
         plan: &'static str,
         intent: &'static str,
+        /// `screen_look` (a new picture), `screen_repeat` (the same picture again) or `screen_text` (none).
+        trigger: &'static str,
         model: String,
         frame_bytes: usize,
         width: u32,
@@ -185,7 +187,7 @@ impl TelemetrySink for LogSink {
             SessionEvent::LanguageScript { session, suggestion, model, line } => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "language_line_script", session = %session, suggestion = %suggestion, model = %model, metric = line);
             }
-            SessionEvent::ScreenHelp { session, suggestion, plan, intent, model, frame_bytes, width, height, cost_micros, outcome, error } => {
+            SessionEvent::ScreenHelp { session, suggestion, plan, intent, trigger, model, frame_bytes, width, height, cost_micros, outcome, error } => {
                 tracing::info!(
                     target: "assist_relay::telemetry",
                     event = "screen_help",
@@ -193,6 +195,7 @@ impl TelemetrySink for LogSink {
                     suggestion = %suggestion,
                     plan,
                     intent,
+                    trigger,
                     model = %model,
                     frame_bytes,
                     width,

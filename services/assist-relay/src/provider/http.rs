@@ -70,6 +70,7 @@ pub fn status_error(kind: ProviderKind, status: StatusCode) -> ProviderError {
         // A missing or revoked key: the key in Admin -> API Credentials needs fixing.
         401 | 403 => ProviderError::NotConfigured(kind),
         429 => ProviderError::RateLimited,
+        400 | 404 | 413 | 422 => ProviderError::Invalid,
         500..=599 => ProviderError::Unavailable,
         _ => ProviderError::Protocol,
     }
@@ -287,5 +288,7 @@ mod tests {
         assert_eq!(retry.wait(0, StatusCode::BAD_REQUEST, None), None);
         assert_eq!(status_error(ProviderKind::Groq, StatusCode::UNAUTHORIZED), ProviderError::NotConfigured(ProviderKind::Groq));
         assert_eq!(status_error(ProviderKind::Groq, busy), ProviderError::Unavailable);
+        assert_eq!(status_error(ProviderKind::Anthropic, StatusCode::BAD_REQUEST), ProviderError::Invalid);
+        assert_eq!(status_error(ProviderKind::Anthropic, StatusCode::PAYLOAD_TOO_LARGE), ProviderError::Invalid);
     }
 }

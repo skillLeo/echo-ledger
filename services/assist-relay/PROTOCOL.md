@@ -161,7 +161,8 @@ token stays valid until it expires.
 
 One picture of the window the person picked (their own editor or browser, or the meeting window showing the other
 side's shared screen) and a question about it. The relay answers with `suggestion_start` (`kind: "screen_help"`),
-one `screen_answer`, and `suggestion_end`; no `token` messages.
+`say_delta` messages (the spoken part, sentence by sentence, as it is written), one `screen_answer`, and
+`suggestion_end`; no `token` messages.
 
 ```json
 {"type": "screen_help", "seq": 15, "question": "Can you add an optional phone number to the signup?",
@@ -178,7 +179,7 @@ one `screen_answer`, and `suggestion_end`; no `token` messages.
   question is about the screen and the picture changed). On Light (mode `fast`) an `auto` picture is refused with
   `error frame_skipped`: Light sends a picture only when tapped.
 - `frame`: optional (a `write` question needs none). JPEG or PNG, base64 (a `data:` URL prefix is accepted); the
-  bytes decide the type and the size, `width`/`height` are the app's own record. At most 1.4 MB decoded and 8,000 px
+  bytes decide the type and the size, so `media_type` may be left out; `width`/`height` are the app's own record. At most 1.4 MB decoded and 8,000 px
   a side; scale to 1,280 px wide or less (the plan's CA-C1) and JPEG quality about 80, which is usually 100–300 KB.
   `source` is the window's name (at most 200 characters; the model reads it, no log does). `screen_of`: `me`
   (default) | `other` (the meeting window with their shared screen): it decides how the next step is said ("Let me
@@ -187,14 +188,21 @@ one `screen_answer`, and `suggestion_end`; no `token` messages.
   requests less than 1 s apart get `error rate_limited` (`retry: true`). `cancel` with its `suggestion_id` (or none)
   stops it (`suggestion_end` `cancelled`). It never touches the suggestion on the card, and works while suggestions
   are paused.
-- **Looks.** A request with a new picture is one look; the same picture again (byte for byte) is not. A session may
-  send `looks_per_session` (relay.toml: Free 5, Pro 60, Business 200); a token with `screen_looks_left` (the month's
-  count, from the server) lowers it. At the limit: `error screen_help_limit` (`retry: false`); questions without a
-  picture still work.
+- **Looks.** A new picture that gets an answer is one look; the same picture as the last look (byte for byte) is a
+  repeat and not counted; a picture whose answer fails (or is cancelled or superseded) gives its look back. Looks
+  are kept in the session's ledger, so they survive a reconnect, also after the 120 s grace. The token's
+  `screen_looks_left` (the month's count, from the server) counts down from that token's first arrival, as the
+  budget does: going back to an earlier token gives no looks back. A session also stays within
+  `looks_per_session` (relay.toml: Free 5, Pro 60, Business 200). At the limit: `error screen_help_limit`
+  (`retry: false`). **A token without `screen_looks_left`** (a server that doesn't count looks yet) gets no picture
+  taken: `error screen_help_unavailable` (`retry: false`). Questions without a picture work either way.
 - **Models.** Standard and Best (`balanced`, `deep`, `max`): Claude Sonnet 5.5, Claude Haiku 5.5 as its fallback.
   Light (`fast`: Free, Practice, or a budget stepped down): Claude Haiku 5.5. Only models the token allows.
 - **The model reads** the picture (first), the brief, the call's last 30 seconds, the session's screen memory (the
   names of files and functions seen in earlier looks, kept in memory until the session ends) and the question.
+- **Errors from the model.** The fallback model gets the same request after an error, a refusal or a timeout, but
+  not after the provider refused the request itself as invalid (400, 404, 413, 422: the fallback would get the
+  same); that is `provider_unavailable` with `retry: false` and costs nothing.
 - **Privacy.** The picture is held in memory for the one request: never stored, never logged (the log line has its
   byte size and pixel size), never posted to the server. The question and the window name are never logged either,
   and no `screen_answer` text is posted to the server.
@@ -312,6 +320,22 @@ used up). The steps are `max` → `deep` → `balanced` → `fast` → `captions
 suggestions but keeps the connection, the transcript and the context, so suggestions resume when a new token brings
 budget. Captions never stop.
 
+### `say_delta`
+
+```json
+{"type": "say_delta", "seq": 30, "suggestion_id": "1f3a-9", "text": "I'd add an optional ⟦phone⟧ rule to the ⟦validation⟧.", "reset": false}
+```
+
+The Say tab's next finished sentence, while the model still writes the code, so the first words show early. Append
+`text` with a space before it. `reset: true`: the fallback model took over, so clear the sentences shown so far first.
+The sentences are cleaned as `screen_answer.say` is (plain, at most 3 key words in all, no filler, nothing invented);
+`screen_answer.say` then **replaces** them: it adds the next step and the caveat and may differ a little. Sent only
+from models whose words may be shown before the end: Claude Haiku 5.5 (Light, and Standard's fallback). Claude
+Sonnet 5.5 and Opus 5.5 are held until complete (`hold_until_complete`: a refusal can come at the very end and is
+never shown), so on Standard and Best the card gets `screen_answer` whole, unless relay.toml's
+`[screen_help] stream_held_models` is turned on. A failure after `say_delta` ends with `error` and its
+`suggestion_id`: clear the card.
+
 ### `screen_answer`
 
 ```json
@@ -324,13 +348,14 @@ budget. Captions never stop.
  "code": [{"language": "php", "code": "'phone' => ['nullable', 'string', 'max:20'], …",
            "file_hint": "app/Http/Controllers/UserController.php", "note": "Validate and save the phone."}, …],
  "open_next": null, "scroll_down": false,
- "estimate": {"min_minutes": 30, "max_minutes": 60}, "looks_left": 59}
+ "estimate": {"min_minutes": 30, "max_minutes": 60}, "truncated": false, "looks_left": 59}
 ```
 
 - `intent`: `explain` | `change` | `write` (never `auto`).
 - `say`: the Say tab. Natural spoken style: plain sentences in the first person, no markdown, no code, 2 to 4 key
-  words marked `⟦ ⟧` (tint them; Copy drops the marks). The relay makes it so whatever the model wrote (bold becomes
-  a key word, list markers and code ticks go, "the store() method" becomes "the store method") and adds its own
+  words marked `⟦ ⟧` (tint them; Copy drops the marks), always in pairs and never nested. The relay makes it so
+  whatever the model wrote (bold becomes a key word, headings, list markers, italics and code ticks go, wrapped
+  lines join, "the store() method" becomes "the store method"; a next-step line leaves the model 3) and adds its own
   lines at the end: the next step ("Let me open ⟦routes/web.php⟧ first." / "Can you open ⟦routes/web.php⟧?" / "Let
   me scroll down a little.") and, for a change with code, the caveat with the time by the change's size (all files'
   non-empty lines: 20 or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours").
@@ -343,7 +368,10 @@ budget. Captions never stop.
 - `open_next` / `scroll_down`: the next step the Say tab asks for (the picture showed a repo home, a file list or
   not enough; or the answer is further down). The next look picks it up.
 - `estimate`: a change's time for exact, tested code after the call, or `null`.
-- `looks_left`: pictures still allowed (this session, and this month when the token carries the count).
+- `truncated`: the answer reached its output limit (500 tokens to explain, 1,500 to change or write), so the last code
+  block may be incomplete; the card says so ("The code may be cut off: ask again for the rest").
+- `looks_left`: pictures still allowed (this session and this month), or `null` when the token carries no month count
+  (no picture is taken then).
 - **Nothing invented.** The model is told to use only what it can read in the picture, the question, the call, the
   brief and the screen memory. Without a picture, a file name the answer gives that none of those name (and that its
   plan doesn't mark new) is dropped from `say`, `where`, `plan`, `code[].file_hint` and `open_next`.
@@ -394,7 +422,7 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged | no | Show the message; take a new picture |
 | `frame_skipped` | `screen_help` with `trigger: auto` on Light | no | Nothing, or "Tap Look at screen" |
 | `screen_help_limit` | A new picture past the plan's looks | no | Show the line; questions without the screen still work |
-| `screen_help_unavailable` | No vision model the token allows | no | Hide Look at screen |
+| `screen_help_unavailable` | No vision model the token allows, or (with a picture) a token without `screen_looks_left` | no | Hide Look at screen; text questions still work when only the picture was refused |
 | `nothing_to_answer` | `screen_help` with no question, no line to answer and no picture | no | Nothing |
 | `not_practice` | `practice_next` in a live session | no | Nothing |
 | `practice_busy` | `practice_next` while the last question is still being written | yes | Wait for `practice_question` |
@@ -487,12 +515,19 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
 7. **The contract**: `practice_next`, `practice_question`, `practice_done`, the error codes `not_practice` and
    `practice_busy`, and the usage kinds above.
 
-8. **Screen help** (plan CA-A10, CA-C6): the usage records of screen help have `trigger` `screen_look` (a picture
-   went to the model: one look, count it toward the month) or `screen_text` (no picture), and `kind` `screen_help`
-   once the catalog's `usage_kinds` lists it (until then `help_now`, so nothing is refused). Count the month's looks
-   per user from them (defaults Free 5, Pro 60, Business 200, as admin fields) and put what is left in the token as
-   `screen_looks_left`. Each look's cost is in its usage record (`cost_usd`) and in the relay's log line
-   (`event: screen_help`, with `plan`, `frame_bytes`, `width`, `height`, `cost_micros`), for the admin metrics.
+8. **Screen help** (plan CA-A10, CA-C6): the usage records of screen help have `trigger` `screen_look` (a new
+   picture), `screen_repeat` (the same picture as the last look) or `screen_text` (no picture), and `kind`
+   `screen_help` once the catalog's `usage_kinds` lists it (until then `help_now`, so nothing is refused). **A look is
+   a `screen_look` record with `outcome: "done"`**; count the month's looks per user from those (defaults Free 5,
+   Pro 60, Business 200, as admin fields) and put what is left in every token as `screen_looks_left`. Every record
+   carries its cost (`cost_usd`), and the relay's log line (`event: screen_help`, with `plan`, `trigger`,
+   `frame_bytes`, `width`, `height`, `cost_micros`) gives the admin metrics the real spend per look and plan.
+
+   **Deploy order.** (1) The relay, any time: without `screen_looks_left` in the token it takes no picture
+   (`screen_help_unavailable`), and text questions work. (2) The server (feat/screen-help-web): it counts looks,
+   mints `screen_looks_left` and lists `screen_help` in `usage_kinds`; from then on pictures are taken. (3) The apps
+   (Look at screen, `say_delta`, `screen_answer`), after both: an app that meets a relay or server without them sees
+   `screen_help_unavailable` and hides Look at screen.
 
 ## The budget gate
 

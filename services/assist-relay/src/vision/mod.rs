@@ -154,7 +154,8 @@ impl fmt::Debug for ScreenHelpRequest {
 /// The picture as the app sends it.
 #[derive(Clone, Deserialize)]
 pub struct FrameData {
-    /// `image/jpeg` or `image/png` (the bytes decide when they disagree).
+    /// `image/jpeg` or `image/png` (the bytes decide, so it may be left out).
+    #[serde(default)]
     pub media_type: String,
     /// Base64 (standard alphabet; a `data:` URL prefix is accepted).
     pub data: String,
@@ -227,6 +228,9 @@ pub struct ScreenAnswer {
     pub scroll_down: bool,
     /// A change's time for exact, tested code after the call (also said in `say`).
     pub estimate: Option<Estimate>,
+    /// The answer reached its output limit, so the code may be incomplete (the card says so).
+    #[serde(default)]
+    pub truncated: bool,
     /// Screen-help pictures still allowed (this session, and this month when the token carries the count).
     pub looks_left: Option<u32>,
 }
@@ -242,6 +246,21 @@ impl fmt::Debug for ScreenAnswer {
             .field("estimate", &self.estimate)
             .field("looks_left", &self.looks_left)
             .finish()
+    }
+}
+
+/// `say_delta` (relay -> app): the next finished sentence of the Say tab, before `screen_answer`. `reset`: the earlier
+/// ones are gone (the fallback model took over), clear them first.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SayDelta {
+    pub suggestion_id: String,
+    pub text: String,
+    pub reset: bool,
+}
+
+impl fmt::Debug for SayDelta {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SayDelta").field("suggestion_id", &self.suggestion_id).field("text", &Len(&self.text)).field("reset", &self.reset).finish()
     }
 }
 
@@ -379,6 +398,10 @@ pub struct ScreenHelpConfig {
     /// The call's last seconds the model reads (by the turns' start times), and at most this many turns.
     pub transcript_secs: u64,
     pub recent_turns: usize,
+    /// Send the spoken part sentence by sentence (`say_delta`) from models held until complete too (Claude Sonnet 5.5
+    /// and Opus 5.5, `hold_until_complete`). Off: their refusal can come at the very end, and a refusal is never shown.
+    #[serde(default)]
+    pub stream_held_models: bool,
 }
 
 impl Default for ScreenHelpConfig {
@@ -396,6 +419,7 @@ impl Default for ScreenHelpConfig {
             min_gap_ms: 1000,
             transcript_secs: 30,
             recent_turns: 8,
+            stream_held_models: false,
         }
     }
 }
@@ -667,8 +691,9 @@ fn plan_item(line: &str) -> Option<PlanItem> {
     (!file.is_empty()).then(|| PlanItem { file: file.to_owned(), change: if change.is_empty() { "edit".to_owned() } else { change.to_owned() } })
 }
 
-/// Reads the labelled shape. A block's code runs from `CODE:` to `END CODE` (or the next `FILE:`). An answer with no
-/// labels at all is taken as the spoken part, with its fenced blocks as code.
+/// Reads the labelled shape. A block's code runs from `CODE:` to `END CODE`, or to a bare `FILE:` at the start of a
+/// line (a model that forgot `END CODE`); a comment such as `# File: app.py` or `-- File: report.sql` is code. An
+/// answer with no labels at all is taken as the spoken part, with its fenced blocks as code.
 pub fn parse(text: &str) -> Parsed {
     let mut parsed = Parsed::default();
     let mut current: Option<Label> = None;
@@ -699,14 +724,14 @@ pub fn parse(text: &str) -> Parsed {
                 current = None;
                 continue;
             }
-            match label_of(line) {
-                Some((Label::File, rest)) if !line.starts_with(' ') => {
+            match line.strip_prefix("FILE:") {
+                Some(rest) => {
                     in_code = false;
                     flush(&mut parsed, &mut block, &mut code_lines);
                     block.file = none_to_empty(rest);
                     current = Some(Label::File);
                 }
-                _ => code_lines.push(line),
+                None => code_lines.push(line),
             }
             continue;
         }
@@ -869,39 +894,134 @@ fn bold_to_marks(line: &str) -> String {
     out
 }
 
-/// The spoken part as plain sentences: list markers, headings and code ticks go, bold becomes a ⟦key word⟧, each line
-/// ends as a sentence, and everything joins into one paragraph. "the store() method" becomes "the store method".
+/// `*italic*` as plain words: a `*` that opens a word and one that closes it. Any other `*` ("5 * 3", "*.php") stays.
+fn strip_italics(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let opens = |i: usize| {
+        chars[i] == '*'
+            && i.checked_sub(1).is_none_or(|j| !chars[j].is_alphanumeric())
+            && chars.get(i + 1).is_some_and(|c| c.is_alphanumeric() || *c == '\u{27E6}')
+    };
+    let closes = |i: usize| {
+        chars[i] == '*'
+            && i.checked_sub(1).is_some_and(|j| chars[j].is_alphanumeric() || matches!(chars[j], '\u{27E7}' | '.' | ',' | '?' | '!'))
+            && chars.get(i + 1).is_none_or(|c| !c.is_alphanumeric())
+    };
+    let mut drop = vec![false; chars.len()];
+    let mut open: Option<usize> = None;
+    for i in 0..chars.len() {
+        match open {
+            Some(at) if closes(i) => {
+                drop[at] = true;
+                drop[i] = true;
+                open = None;
+            }
+            None if opens(i) => open = Some(i),
+            _ => {}
+        }
+    }
+    chars.iter().zip(drop).filter(|(_, d)| !d).map(|(c, _)| *c).collect()
+}
+
+/// Key-word marks made well formed: a mark inside a mark (`**⟦x⟧**` becomes ⟦⟦x⟧⟧) collapses into one, an empty
+/// mark and an unpaired ⟦ or ⟧ go.
+pub fn fix_marks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut depth = 0usize;
+    let mut open_at: Option<usize> = None;
+    for c in text.chars() {
+        match c {
+            '\u{27E6}' => {
+                if depth == 0 {
+                    open_at = Some(out.len());
+                    out.push(c);
+                }
+                depth += 1;
+            }
+            '\u{27E7}' => match depth {
+                0 => {}
+                1 => {
+                    depth = 0;
+                    match open_at.take() {
+                        // An empty mark: nothing to tint.
+                        Some(at) if out.len() == at + '\u{27E6}'.len_utf8() => {
+                            out.truncate(at);
+                        }
+                        _ => out.push(c),
+                    }
+                }
+                _ => depth -= 1,
+            },
+            _ => out.push(c),
+        }
+    }
+    if depth > 0
+        && let Some(at) = open_at
+    {
+        out.remove(at);
+    }
+    out
+}
+
+/// A line that starts a sentence of its own: a heading or a list item. Returns the line without its marker.
+fn structural(line: &str) -> Option<&str> {
+    if let Some(rest) = line.strip_prefix('#') {
+        return Some(rest.trim_start_matches('#').trim_start());
+    }
+    for marker in ["- ", "* ", "\u{2022} ", "> "] {
+        if let Some(rest) = line.strip_prefix(marker) {
+            return Some(rest.trim_start());
+        }
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if (1..3).contains(&digits) {
+        let rest = &line[digits..];
+        return rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")).map(str::trim_start);
+    }
+    None
+}
+
+/// The spoken part as plain sentences: headings, list markers, code ticks and italics go, bold becomes a ⟦key word⟧,
+/// a heading or a list item ends as a sentence while wrapped lines join, and everything is one paragraph. "the
+/// store() method" becomes "the store method".
 pub fn spoken(text: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let flush = |current: &mut String, parts: &mut Vec<String>| {
+        let mut sentence = std::mem::take(current).trim().to_owned();
+        if sentence.is_empty() {
+            return;
+        }
+        if !sentence.ends_with(['.', '?', '!', ':', ',']) {
+            sentence.push('.');
+        }
+        parts.push(sentence);
+    };
     for line in text.lines() {
-        let mut line = line.trim();
-        line = line.trim_start_matches('#').trim_start();
-        for marker in ["- ", "* ", "\u{2022} ", "> "] {
-            if let Some(rest) = line.strip_prefix(marker) {
-                line = rest.trim_start();
-            }
-        }
-        let digits = line.chars().take_while(char::is_ascii_digit).count();
-        if digits > 0 && digits < 3 {
-            let rest = &line[digits..];
-            if let Some(rest) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
-                line = rest.trim_start();
-            }
-        }
-        if let Some(rest) = line.strip_prefix("Say:").or_else(|| line.strip_prefix("SAY:")) {
-            line = rest.trim_start();
-        }
-        let mut cleaned = bold_to_marks(line).replace(['`', '*'], "").replace("()", "");
-        cleaned = cleaned.trim().to_owned();
-        if cleaned.is_empty() {
+        let line = line.trim();
+        if line.is_empty() {
+            flush(&mut current, &mut parts);
             continue;
         }
-        if !cleaned.ends_with(['.', '?', '!', ':', ',']) {
-            cleaned.push('.');
+        let (line, own) = match structural(line) {
+            Some(rest) => (rest, true),
+            None => (line, false),
+        };
+        let line = line.strip_prefix("Say:").or_else(|| line.strip_prefix("SAY:")).map_or(line, str::trim_start);
+        let cleaned = strip_italics(&bold_to_marks(line)).replace('`', "").replace("()", "");
+        if own {
+            flush(&mut current, &mut parts);
         }
-        parts.push(cleaned);
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(cleaned.trim());
+        if own {
+            flush(&mut current, &mut parts);
+        }
     }
-    parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" ")
+    flush(&mut current, &mut parts);
+    fix_marks(&parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Keeps the first `most` ⟦key words⟧; later marks are dropped, their words kept.
@@ -966,8 +1086,16 @@ const CODE_EXTENSIONS: [&str; 52] = [
 ];
 
 /// Names that end like a file but are products ("Node.js", "Next.js").
-const NOT_FILES: [&str; 14] =
-    ["node", "next", "vue", "nuxt", "express", "react", "angular", "three", "d3", "chart", "socket", "ember", "backbone", "deno"];
+const NOT_FILES: [&str; 19] = [
+    "node", "next", "vue", "nuxt", "express", "react", "angular", "three", "d3", "chart", "socket", "ember", "backbone", "deno",
+    "alpine", "inertia", "day", "moment", "nest",
+];
+
+/// Folders a project path usually starts with: "src/components" is a path, "client-side/server-side" is not.
+const PATH_ROOTS: [&str; 24] = [
+    "app", "src", "lib", "routes", "database", "resources", "public", "config", "tests", "test", "components", "pages",
+    "includes", "assets", "sql", "scripts", "bootstrap", "storage", "views", "api", "server", "client", "packages", "docs",
+];
 
 /// The file names and paths in a text: words with a code file's extension or a path with a slash (never a URL).
 pub fn file_names(text: &str) -> Vec<String> {
@@ -983,11 +1111,14 @@ pub fn file_names(text: &str) -> Vec<String> {
         let extension = word.rsplit_once('.').filter(|(stem, ext)| {
             !stem.is_empty() && !stem.ends_with('/') && CODE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
         });
+        let parts: Vec<&str> = word.split('/').filter(|part| !part.is_empty()).collect();
+        let first = parts.first().map(|p| p.trim_start_matches('.').to_ascii_lowercase()).unwrap_or_default();
+        // A project path: three or more parts, or a known first folder, or a folder ending in "/".
         let is_path = word.contains('/')
-            && word.split('/').filter(|part| !part.is_empty()).count() >= 2
-            && word.chars().any(char::is_alphabetic)
             && !word.contains("//")
-            && !word.chars().all(|c| c.is_alphabetic() || c == '/');
+            && !parts.is_empty()
+            && word.chars().any(char::is_alphabetic)
+            && (parts.len() >= 3 || (parts.len() == 2 && PATH_ROOTS.contains(&first.as_str())) || (parts.len() == 1 && word.ends_with('/') && PATH_ROOTS.contains(&first.as_str())));
         let product = extension.is_some_and(|(stem, _)| !word.contains('/') && NOT_FILES.contains(&stem.to_ascii_lowercase().as_str()));
         if (extension.is_some() || is_path) && !product {
             names.push(word.to_owned());
@@ -1053,6 +1184,8 @@ pub struct AnswerBody {
     pub estimate: Option<Estimate>,
     /// What the model read on the screen, for the session's screen memory (names only).
     pub seen: Option<String>,
+    /// The answer reached its output limit: the code may be cut.
+    pub truncated: bool,
 }
 
 impl AnswerBody {
@@ -1067,22 +1200,49 @@ impl AnswerBody {
             open_next: self.open_next,
             scroll_down: self.scroll_down,
             estimate: self.estimate,
+            truncated: self.truncated,
             looks_left,
         }
     }
 }
 
+/// Whether a name may be used: with a picture any (the relay can't check what the model read), without one only a name
+/// in `sources` or in `new_files` (what the answer marks new).
+fn known(name: &str, sources: Option<&str>, new_files: &[String]) -> bool {
+    sources.is_none_or(|sources| name_in(name, sources)) || new_files.iter().any(|new| name_in(name, new))
+}
+
+fn invented(text: &str, sources: Option<&str>, new_files: &[String]) -> bool {
+    file_names(text).iter().any(|name| !known(name, sources, new_files))
+}
+
+/// The files an answer marks new: its plan's `new` lines, and for new code (`write`) every block's file.
+fn new_files(parsed: &Parsed, intent: Intent) -> Vec<String> {
+    let planned = parsed.plan.iter().filter(|item| item.change.to_lowercase().contains("new")).map(|item| item.file.clone());
+    let written = parsed.blocks.iter().filter(|_| intent == Intent::Write).map(|block| block.file.trim().to_owned());
+    planned.chain(written).filter(|f| !f.is_empty()).collect()
+}
+
+/// The model's spoken sentences as the card may show them: plain, none of the relay's own lines or fillers, no file
+/// name nothing shows, at most the kind's count.
+fn model_sentences(say: &str, intent: Intent, sources: Option<&str>, new_files: &[String]) -> Vec<String> {
+    let limit = match intent {
+        Intent::Auto | Intent::Explain => EXPLAIN_SENTENCES,
+        Intent::Change => CHANGE_SENTENCES,
+        Intent::Write => WRITE_SENTENCES,
+    };
+    sentences(&spoken(say)).into_iter().filter(|s| !is_dropped_sentence(s) && !invented(s, sources, new_files)).take(limit).collect()
+}
+
 /// The model's answer made safe to show and say.
 ///
 /// `sources` is the question, the call, the brief and the screen memory when there was no picture: a file name the
-/// model gives that is not in them (and that its plan doesn't mark new) is dropped. With a picture the relay can't
+/// model gives that is not in them (and that the answer doesn't mark new) is dropped. With a picture the relay can't
 /// check what the model read; the rules and the eval's lint guard it. `screen_of` decides how the next step is said.
 /// `None` when nothing usable is left.
 pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: ScreenOf) -> Option<AnswerBody> {
-    let new_files: Vec<&str> =
-        parsed.plan.iter().filter(|item| item.change.to_lowercase().contains("new")).map(|item| item.file.as_str()).collect();
-    let known = |name: &str| sources.is_none_or(|sources| name_in(name, sources)) || new_files.iter().any(|new| name_in(name, new));
-    let invented = |text: &str| file_names(text).iter().any(|name| !known(name));
+    let new_files = new_files(&parsed, intent);
+    let invented = |text: &str| invented(text, sources, &new_files);
 
     let plan: Vec<PlanItem> = parsed.plan.iter().filter(|item| !invented(&item.file)).take(MAX_BLOCKS).cloned().collect();
     let where_ = Some(spoken(&parsed.where_).replace(['\u{27E6}', '\u{27E7}'], "")).filter(|w| !w.is_empty() && !invented(w));
@@ -1091,14 +1251,7 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
         Next::Scroll => (None, true),
         _ => (None, false),
     };
-
-    let limit = match intent {
-        Intent::Auto | Intent::Explain => EXPLAIN_SENTENCES,
-        Intent::Change => CHANGE_SENTENCES,
-        Intent::Write => WRITE_SENTENCES,
-    };
-    let mut kept: Vec<String> =
-        sentences(&spoken(&parsed.say)).into_iter().filter(|s| !is_dropped_sentence(s) && !invented(s)).take(limit).collect();
+    let mut kept = model_sentences(&parsed.say, intent, sources, &new_files);
 
     let code: Vec<CodeBlock> = parsed
         .blocks
@@ -1116,9 +1269,11 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
         .collect();
 
     if kept.is_empty() && !code.is_empty() {
-        kept.push("Here's how I'd ⟦write⟧ it.".to_owned());
+        kept.push("Here's how I'd \u{27E6}write\u{27E7} it.".to_owned());
     }
-    let mut say = cap_marks(&kept.join(" "), MAX_KEY_WORDS);
+    // The relay's next-step line marks its file: the model keeps one key word fewer.
+    let model_marks = if open_next.is_some() { MAX_KEY_WORDS - 1 } else { MAX_KEY_WORDS };
+    let mut say = cap_marks(&kept.join(" "), model_marks);
     let mut add = |line: String| {
         if !say.is_empty() {
             say.push(' ');
@@ -1139,7 +1294,6 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
     if let Some(estimate) = estimate {
         add(estimate.caveat());
     }
-    let say = cap_marks(&say, MAX_KEY_WORDS);
     if say.trim().is_empty() {
         return None;
     }
@@ -1147,7 +1301,86 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
         (intent == Intent::Change).then(|| code.iter().find_map(|block| block.file_hint.clone()).map(|f| format!("In {f}."))).flatten()
     });
     let seen = Some(parsed.seen.chars().take(MEMORY_CHARS).collect::<String>()).filter(|s| !s.trim().is_empty());
-    Some(AnswerBody { intent, say, where_, plan, code, open_next, scroll_down, estimate, seen })
+    Some(AnswerBody { intent, say, where_, plan, code, open_next, scroll_down, estimate, seen, truncated: false })
+}
+
+/// The spoken part while the model writes it: each finished sentence of SAY, cleaned as `finish` cleans it, so the
+/// card can show the first words before the code is written. `screen_answer.say` replaces them at the end (it adds
+/// the next step and the caveat, and may differ a little).
+#[derive(Debug, Clone)]
+pub struct SayStream {
+    raw: String,
+    intent: Intent,
+    sources: Option<String>,
+    /// Sentences of SAY looked at so far, and those sent.
+    seen: usize,
+    sent: usize,
+    marks: usize,
+    done: bool,
+}
+
+impl SayStream {
+    pub fn new(intent: Intent, sources: Option<String>) -> Self {
+        SayStream { raw: String::new(), intent, sources, seen: 0, sent: 0, marks: 0, done: false }
+    }
+
+    /// The SAY text so far, and whether it is finished (the next label began).
+    fn say_so_far(&self) -> Option<(String, bool)> {
+        let mut say = String::new();
+        let mut inside = false;
+        for line in self.raw.split_inclusive('\n') {
+            match label_of(line.trim_end()) {
+                Some((Label::Say, rest)) if !inside => {
+                    inside = true;
+                    say.push_str(rest);
+                    if line.ends_with('\n') {
+                        say.push('\n');
+                    }
+                }
+                // The next label (its colon is written): SAY is finished.
+                Some(_) if inside => return Some((say, true)),
+                _ if inside => say.push_str(line),
+                _ => {}
+            }
+        }
+        inside.then_some((say, false))
+    }
+
+    /// Adds the model's next words; the sentences that are now finished, each ready to show.
+    pub fn push(&mut self, piece: &str) -> Vec<String> {
+        if self.done {
+            return Vec::new();
+        }
+        self.raw.push_str(piece);
+        let Some((say, finished)) = self.say_so_far() else {
+            return Vec::new();
+        };
+        self.done = finished;
+        let mut all = sentences(&spoken(&say));
+        if !finished {
+            // The last one may still be growing.
+            all.pop();
+        }
+        let limit = match self.intent {
+            Intent::Auto | Intent::Explain => EXPLAIN_SENTENCES,
+            Intent::Change => CHANGE_SENTENCES,
+            Intent::Write => WRITE_SENTENCES,
+        };
+        let mut out = Vec::new();
+        for sentence in all.into_iter().skip(self.seen) {
+            self.seen += 1;
+            // Files the answer marks new come later: without a picture, a sentence naming any file waits for the end.
+            if self.sent >= limit || is_dropped_sentence(&sentence) || invented(&sentence, self.sources.as_deref(), &[]) {
+                continue;
+            }
+            let room = (MAX_KEY_WORDS - 1).saturating_sub(self.marks);
+            let sentence = cap_marks(&sentence, room);
+            self.marks += key_words(&sentence).len();
+            self.sent += 1;
+            out.push(sentence);
+        }
+        out
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1155,17 +1388,22 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A screen-help call's result, as a background call's (`background::TaskRun`), with the model's time to its first
-/// words.
+/// words and whether the answer reached its output limit (the code may be cut).
 #[derive(Debug, Clone)]
 pub struct VisionRun {
     pub result: Result<TaskOutcome, ProviderError>,
     pub abandoned: Vec<(String, ProviderKind, Usage)>,
     pub first_token: Option<Duration>,
+    pub truncated: bool,
 }
 
 /// One screen-help call, whole: each model in turn until one answers. The first words must come within the model's
-/// first-token timeout plus `first_token_extra`, the whole answer within `answer_timeout_secs`. An attempt that fails
-/// after its request was taken is counted as abandoned (estimated: the text and the picture as input).
+/// first-token timeout plus `first_token_extra`, the whole answer within `answer_timeout_secs`. `on_text` gets each
+/// attempt's words as they come (the attempt's number from 0, its model, the words).
+///
+/// An attempt that fails after its request was taken is counted as abandoned (estimated: the text and the picture as
+/// input). A request the provider turned away unprocessed (no key, rate limited, invalid) costs nothing; an invalid
+/// one is not tried on the next model either, which would get the same request.
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     providers: Arc<Providers>,
@@ -1176,6 +1414,7 @@ pub async fn run(
     image_tokens: u32,
     question: String,
     max_output_tokens: u32,
+    mut on_text: impl FnMut(usize, &str, &str) + Send,
 ) -> VisionRun {
     let screen = &config.screen_help;
     let timeout = Duration::from_secs(screen.answer_timeout_secs);
@@ -1207,6 +1446,7 @@ pub async fn run(
                     Ok(Some(Err(error))) => return Err(error),
                     Ok(Some(Ok(StreamEvent::Text(piece)))) => {
                         first_token.get_or_insert_with(|| started.elapsed());
+                        on_text(attempt, model, &piece);
                         text.push_str(&piece);
                         wait = timeout;
                     }
@@ -1220,19 +1460,24 @@ pub async fn run(
         match collected {
             Ok(()) => {
                 let estimated = usage.is_none() || !abandoned.is_empty();
+                // The provider counted as many output tokens as it was allowed: the answer was cut there.
+                let truncated = usage.is_some_and(|u| u.output_tokens >= max_output_tokens);
                 let usage = usage.unwrap_or_else(estimate);
                 let outcome = TaskOutcome { model: model.clone(), provider: spec.provider, text, usage, fallback_used: attempt > 0, estimated };
-                return VisionRun { result: Ok(outcome), abandoned, first_token };
+                return VisionRun { result: Ok(outcome), abandoned, first_token, truncated };
             }
             Err(error) => {
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited) {
+                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid) {
                     abandoned.push((model.clone(), spec.provider, usage.unwrap_or_else(estimate)));
                 }
                 last = error;
+                if error == ProviderError::Invalid {
+                    break;
+                }
             }
         }
     }
-    VisionRun { result: Err(last), abandoned, first_token: None }
+    VisionRun { result: Err(last), abandoned, first_token: None, truncated: false }
 }
 
 #[cfg(test)]

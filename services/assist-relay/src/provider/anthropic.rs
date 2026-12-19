@@ -230,6 +230,7 @@ fn error_of(kind: &str) -> ProviderError {
         "rate_limit_error" => ProviderError::RateLimited,
         "overloaded_error" | "api_error" => ProviderError::Unavailable,
         "authentication_error" | "permission_error" => ProviderError::NotConfigured(ProviderKind::Anthropic),
+        "invalid_request_error" | "not_found_error" | "request_too_large" => ProviderError::Invalid,
         _ => ProviderError::Protocol,
     }
 }

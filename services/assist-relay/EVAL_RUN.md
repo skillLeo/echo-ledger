@@ -77,8 +77,9 @@ from Pakistan added.
 
 Ten "explain this page" cases and twenty coding tasks, each with a made-up picture of an editor or a shared screen.
 Every answer is checked: what to say is plain speech with key words, the code is in the code part, nothing names a
-file the picture doesn't show, a change carries the honest time line, and the code is run through PHP, Node, Python
-or SQLite where that is cheap (on the VPS, missing tools are skipped).
+file the picture doesn't show, a change carries the honest time line, and the code goes through a cheap sandbox:
+PHP, JavaScript and Python are **syntax-checked only** (`php -l`, `node --check`, Python's parser; nothing is run),
+and SQL is run by `sqlite3 -safe` on the case's tables in memory. Missing tools are skipped.
 
 ```
 cd ~/echoledger/services/assist-relay

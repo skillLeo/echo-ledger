@@ -1,7 +1,12 @@
-//! Screen help in a session (src/vision): one answer at a time, explicit only (the app's `screen_help`), its pictures
-//! counted against the plan's looks (the same picture again is not a new look), its worst case held from the budget
-//! until it is charged. The picture goes into the request and nowhere else: when the request ends it is gone. What
-//! the model read on screen (names only) is kept as a short screen memory until the session ends.
+//! Screen help in a session (src/vision): one answer at a time, explicit only (the app's `screen_help`), its worst
+//! case held from the budget until it is charged. The picture goes into the request and nowhere else: when the request
+//! ends it is gone.
+//!
+//! Looks are counted in the session's ledger (src/registry.rs), so they outlive a reconnect, even after the grace
+//! period: a look is a new picture that got an answer (the same picture again is a repeat, a failed answer gives its
+//! look back), and the token's `screen_looks_left` counts down from that token's first arrival. Without the claim (a
+//! server that doesn't count looks yet) no picture is taken. What the model read on screen (names only) is kept as a
+//! short screen memory until the session ends.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,34 +17,21 @@ use tokio::time::Instant;
 
 use super::{Engine, Feed, Why, deliver, plain_error, retryable};
 use crate::budget::{allowed_modes, bound_micros, cost_micros, micros_to_usd};
-use crate::domain::{Channel, Mode, ProviderKind};
+use crate::domain::{Channel, Mode, Plan, ProviderKind};
 use crate::internal::{Report, UsageRecord};
 use crate::protocol::{EndStatus, ErrorMessage, Latency, ServerMessage, SuggestionEnd, SuggestionKind, SuggestionStart, UsageReport};
 use crate::provider::{ImageInput, ProviderError, Usage};
 use crate::telemetry::SessionEvent;
 use crate::time::{iso8601, ms, unix_now};
-use crate::vision::{self, FrameInfo, Intent, ScreenHelpRequest, ScreenOf, Trigger, VisionRun, image};
+use crate::vision::{self, FrameInfo, Intent, SayDelta, SayStream, ScreenHelpRequest, ScreenOf, Trigger, VisionRun, image};
 
-/// The session's screen help: the answer being written, and the pictures sent.
+/// The session's screen help: the answer being written, and what was seen on screen.
 #[derive(Debug, Default)]
 pub(super) struct ScreenState {
     active: Option<ScreenActive>,
-    /// Pictures sent to a model in this session.
-    looks: u32,
-    /// `looks` when the current token arrived: its `screen_looks_left` counts down from there.
-    looks_at_token: u32,
     last_at: Option<Instant>,
-    /// The last look's picture, as a hash: the same picture again is not counted as a new look.
-    last_frame: Option<[u8; 32]>,
     /// What the model read on screen in this session (files, functions, pages), newest last.
     memory: Vec<String>,
-}
-
-impl ScreenState {
-    /// A new token: its count of looks left starts now.
-    pub(super) fn token_changed(&mut self) {
-        self.looks_at_token = self.looks;
-    }
 }
 
 /// The picture's numbers, for the log and the usage record.
@@ -48,6 +40,27 @@ struct FrameSize {
     bytes: usize,
     width: u32,
     height: u32,
+}
+
+/// What the picture is to the look count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// No picture.
+    None,
+    /// A picture not sent just before: one look, counted when it gets an answer.
+    New([u8; 32]),
+    /// The same picture as the last look.
+    Repeat,
+}
+
+impl Look {
+    fn trigger(self) -> &'static str {
+        match self {
+            Look::None => "screen_text",
+            Look::New(_) => "screen_look",
+            Look::Repeat => "screen_repeat",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -64,33 +77,57 @@ struct ScreenActive {
     /// The request's input tokens, about (text and picture): what a cancelled request is charged.
     input_estimate: u32,
     frame: Option<FrameSize>,
+    look: Look,
     /// Without a picture: the question, the call, the brief and the screen memory, which a file name must come from.
     sources: Option<String>,
     screen_of: ScreenOf,
+    /// The attempt whose sentences the card shows (`say_delta`), and whether any were sent.
+    say_attempt: usize,
+    said: bool,
 }
 
-/// Sends the session a failure when the task ends without its result (it panicked).
+/// Sends the session a failure when the task ends without its result (it panicked), with the request's estimate: it
+/// may have been taken.
 struct ScreenGuard {
     feed: mpsc::Sender<Feed>,
     id: Option<String>,
+    model: String,
+    provider: ProviderKind,
+    input_estimate: u32,
 }
 
 impl Drop for ScreenGuard {
     fn drop(&mut self) {
         if let Some(id) = self.id.take() {
-            let run = VisionRun { result: Err(ProviderError::Unavailable), abandoned: Vec::new(), first_token: None };
+            let spent = Usage { input_tokens: self.input_estimate, ..Usage::default() };
+            let run = VisionRun {
+                result: Err(ProviderError::Unavailable),
+                abandoned: vec![(self.model.clone(), self.provider, spent)],
+                first_token: None,
+                truncated: false,
+            };
             deliver(&self.feed, Feed::Screen { id, run });
         }
     }
 }
 
+fn plan_name(plan: Plan) -> &'static str {
+    match plan {
+        Plan::Free => "free",
+        Plan::Pro => "pro",
+        Plan::Ultra => "ultra",
+    }
+}
+
 impl Engine {
-    /// Pictures this session may still send: the plan's per-session looks, and the token's month count when it has one.
+    /// New pictures this session may still send: the plan's per-session looks and the token's month count, both
+    /// counted from the ledger. `None`: the token carries no month count, so no picture is taken.
     fn looks_left(&self) -> Option<u32> {
         let config = self.config();
-        let per_session = config.screen_help.looks_per_session.get(self.claims.plan).saturating_sub(self.screen.looks);
-        let by_token = self.claims.screen_looks_left.map(|left| left.saturating_sub(self.screen.looks.saturating_sub(self.screen.looks_at_token)));
-        Some(by_token.map_or(per_session, |left| left.min(per_session)))
+        let left = self.claims.screen_looks_left?;
+        let per_session = config.screen_help.looks_per_session.get(self.claims.plan).saturating_sub(self.ledger.looks);
+        let by_token = left.saturating_sub(self.ledger.looks.saturating_sub(self.ledger.look_base));
+        Some(by_token.min(per_session))
     }
 
     /// The models that may answer, best first: Standard and Best ask `models`, Light (Fast) `light_models`.
@@ -98,7 +135,6 @@ impl Engine {
     fn screen_models(&self, mode: Mode) -> Vec<String> {
         let config = self.config();
         let screen = &config.screen_help;
-        let plan = &screen.models;
         let usable = |list: &[String]| -> Vec<String> {
             let mut models: Vec<String> = Vec::new();
             for model in list {
@@ -110,7 +146,7 @@ impl Engine {
             models
         };
         // A light session stays light; the other list only when its own has no model the token allows.
-        let (first, second) = if mode == Mode::Fast { (&screen.light_models, plan) } else { (plan, &screen.light_models) };
+        let (first, second) = if mode == Mode::Fast { (&screen.light_models, &screen.models) } else { (&screen.models, &screen.light_models) };
         let models = usable(first);
         if models.is_empty() { usable(second) } else { models }
     }
@@ -146,17 +182,32 @@ impl Engine {
             Some(Ok(frame)) => Some(frame),
             None => None,
         };
-        let digest: Option<[u8; 32]> = frame.as_ref().map(|f| {
-            use sha2::Digest as _;
-            sha2::Sha256::digest(f.base64.as_bytes()).into()
-        });
-        let new_look = digest.is_some() && digest != self.screen.last_frame;
-        if new_look && self.looks_left() == Some(0) {
-            self.error(ErrorMessage::new(
-                "screen_help_limit",
-                "You've used the screen help looks this plan gives for now. Questions without the screen still work.",
-            ));
-            return;
+        let look = match &frame {
+            None => Look::None,
+            Some(frame) => {
+                use sha2::Digest as _;
+                let digest: [u8; 32] = sha2::Sha256::digest(frame.base64.as_bytes()).into();
+                if self.ledger.last_frame == Some(digest) { Look::Repeat } else { Look::New(digest) }
+            }
+        };
+        if let Look::New(_) = look {
+            match self.looks_left() {
+                None => {
+                    self.error(ErrorMessage::new(
+                        "screen_help_unavailable",
+                        "Screen help with the screen isn't switched on for this account yet. Questions without the screen still work.",
+                    ));
+                    return;
+                }
+                Some(0) => {
+                    self.error(ErrorMessage::new(
+                        "screen_help_limit",
+                        "You've used the screen help looks this plan gives for now. Questions without the screen still work.",
+                    ));
+                    return;
+                }
+                Some(_) => {}
+            }
         }
         // The question: the app's, or the line it names, or the other side's latest line.
         let named = request.turn_id.as_deref().and_then(|id| self.transcript.find(id));
@@ -176,6 +227,8 @@ impl Engine {
             self.error(ErrorMessage::new("screen_help_unavailable", "Screen help isn't available on this plan."));
             return;
         }
+        // One answer about the screen at a time: a newer question takes its place, and its hold is released first.
+        self.screen_stop(EndStatus::Superseded);
         let intent = vision::classify(request.intent, &question, frame.is_some());
         let lines = vision::last_seconds(self.transcript.latest(), screen.transcript_secs, screen.recent_turns);
         let screen_of = request.frame.as_ref().map_or(ScreenOf::Me, |data| data.screen_of);
@@ -208,17 +261,9 @@ impl Engine {
             self.error(ErrorMessage::new("budget_exhausted", "Not enough budget is free for screen help right now. Try again in a moment.").retry());
             return;
         }
-        // One answer about the screen at a time: a newer question takes its place.
-        self.screen_stop(EndStatus::Superseded);
         let id = self.next_id();
         self.suggestions += 1;
         self.screen.last_at = Some(at);
-        if new_look {
-            self.screen.looks += 1;
-        }
-        if digest.is_some() {
-            self.screen.last_frame = digest;
-        }
         let model = models[0].clone();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
         self.emit(ServerMessage::SuggestionStart(SuggestionStart {
@@ -238,9 +283,28 @@ impl Engine {
         let input_estimate = context.tokens().saturating_add(image_tokens);
         let (providers, feed) = (self.deps.providers.clone(), self.feed_tx.clone());
         let task_id = id.clone();
+        let stream_sources = sources.clone();
         let task = tokio::spawn(async move {
-            let mut guard = ScreenGuard { feed: feed.clone(), id: Some(task_id.clone()) };
-            let run = vision::run(providers, config, models, context, image, image_tokens, question, max_output_tokens).await;
+            let mut guard = ScreenGuard { feed: feed.clone(), id: Some(task_id.clone()), model: models[0].clone(), provider, input_estimate };
+            // The spoken part sentence by sentence, from models whose words may be shown before the end (a model held
+            // until complete may still refuse at the end, and a refusal is never shown), unless the settings allow it.
+            let mut say: Option<(usize, SayStream)> = None;
+            let on_text = |attempt: usize, model: &str, piece: &str| {
+                let held = config.model(model).is_some_and(|spec| spec.hold_until_complete);
+                if held && !config.screen_help.stream_held_models {
+                    return;
+                }
+                if say.as_ref().is_none_or(|(a, _)| *a != attempt) {
+                    say = Some((attempt, SayStream::new(intent, stream_sources.clone())));
+                }
+                if let Some((_, stream)) = say.as_mut() {
+                    for text in stream.push(piece) {
+                        // Best effort: a full channel drops a sentence, which screen_answer brings anyway.
+                        let _ = feed.try_send(Feed::ScreenSay { id: task_id.clone(), attempt, text });
+                    }
+                }
+            };
+            let run = vision::run(providers, config.clone(), models, context, image, image_tokens, question, max_output_tokens, on_text).await;
             guard.id = None;
             let _ = feed.send(Feed::Screen { id: task_id, run }).await;
         });
@@ -255,9 +319,25 @@ impl Engine {
             task,
             input_estimate,
             frame: size,
+            look,
             sources,
             screen_of,
+            say_attempt: 0,
+            said: false,
         });
+    }
+
+    /// A finished sentence of the spoken part: on to the card.
+    pub(super) fn on_screen_say(&mut self, id: &str, attempt: usize, text: String) {
+        let Some(active) = self.screen.active.as_mut().filter(|active| active.id == id) else {
+            return;
+        };
+        // Another model's answer: the card's sentences so far are gone.
+        let reset = attempt != active.say_attempt && active.said;
+        active.say_attempt = attempt;
+        active.said = true;
+        let suggestion_id = active.id.clone();
+        self.emit(ServerMessage::SayDelta(SayDelta { suggestion_id, text, reset }));
     }
 
     /// The answer arrived (or every model failed).
@@ -288,6 +368,7 @@ impl Engine {
         let outcome = match run.result {
             Ok(outcome) => outcome,
             Err(error) => {
+                // No answer: the look is not counted.
                 let report = usage_report(usage, cost, true);
                 let model = run.abandoned.last().map_or(active.model.clone(), |(model, _, _)| model.clone());
                 let message = ErrorMessage::new(error.code(), plain_error(error)).for_suggestion(&active.id);
@@ -302,11 +383,18 @@ impl Engine {
         let report = usage_report(super::add_usage(usage, outcome.usage), cost.saturating_add(one), estimated || outcome.estimated);
         match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of) {
             Some(mut body) => {
+                // An answer: a new picture is now one look.
+                if let Look::New(digest) = active.look {
+                    self.ledger.looks = self.ledger.looks.saturating_add(1);
+                    self.ledger.last_frame = Some(digest);
+                    self.save_ledger();
+                }
                 if let Some(seen) = body.seen.take() {
                     self.screen.memory.push(seen);
                     let excess = self.screen.memory.len().saturating_sub(vision::MEMORY_ENTRIES);
                     self.screen.memory.drain(..excess);
                 }
+                body.truncated = run.truncated;
                 latency.end_of_turn_to_first_token_ms = Some(ms(now.saturating_duration_since(active.t0)));
                 let looks_left = self.looks_left();
                 self.emit(ServerMessage::ScreenAnswer(body.into_answer(active.id.clone(), looks_left)));
@@ -330,7 +418,7 @@ impl Engine {
     }
 
     /// Stops the answer being written (`cancel` with its id or none, a newer question, the connection going), and
-    /// charges its estimate: the request may have been taken.
+    /// charges its estimate: the request may have been taken. Its look is not counted.
     pub(super) fn screen_stop(&mut self, status: EndStatus) {
         let Some(active) = self.screen.active.take() else {
             return;
@@ -376,6 +464,8 @@ impl Engine {
     ) {
         let config = self.config();
         let provider = config.model(model).map_or(active.provider, |spec| spec.provider);
+        // The server counts a month's looks from `screen_look` records with outcome `done`.
+        let trigger = active.look.trigger();
         self.deps.reports.report(Report::Usage(UsageRecord {
             suggestion_id: active.id.clone(),
             session_id: self.session_id.clone(),
@@ -383,8 +473,7 @@ impl Engine {
             provider,
             mode: active.mode,
             kind: config.usage_kind(SuggestionKind::ScreenHelp),
-            // A look (a picture went to the model) or a question without one: the server counts the looks.
-            trigger: if active.frame.is_some() { "screen_look" } else { "screen_text" },
+            trigger,
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&usage),
@@ -397,12 +486,9 @@ impl Engine {
         self.deps.telemetry.event(&SessionEvent::ScreenHelp {
             session: self.session_id.clone(),
             suggestion: active.id.clone(),
-            plan: match self.claims.plan {
-                crate::domain::Plan::Free => "free",
-                crate::domain::Plan::Pro => "pro",
-                crate::domain::Plan::Ultra => "ultra",
-            },
+            plan: plan_name(self.claims.plan),
             intent: active.intent.as_str(),
+            trigger,
             model: model.to_owned(),
             frame_bytes: size.bytes,
             width: size.width,

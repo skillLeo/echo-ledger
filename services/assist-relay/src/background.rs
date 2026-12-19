@@ -328,7 +328,7 @@ pub async fn run(
                 return TaskRun { result: Ok(outcome), abandoned };
             }
             Err(error) => {
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited) {
+                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid) {
                     let spent = usage.unwrap_or(Usage { input_tokens: context.tokens(), output_tokens: estimate_tokens(&text), ..Usage::default() });
                     abandoned.push((model.clone(), spec.provider, spent));
                 }

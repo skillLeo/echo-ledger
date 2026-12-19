@@ -193,8 +193,14 @@ pub fn lint(answer: &ScreenAnswer, expect: &Expectation) -> BTreeSet<Problem> {
     {
         problems.insert(Problem::Language);
     }
-    let new_files: Vec<&str> =
-        answer.plan.iter().filter(|p| p.change.to_lowercase().contains("new")).map(|p| p.file.as_str()).collect();
+    // New files: the plan's `new` lines, and for new code every block's file.
+    let new_files: Vec<&str> = answer
+        .plan
+        .iter()
+        .filter(|p| p.change.to_lowercase().contains("new"))
+        .map(|p| p.file.as_str())
+        .chain(answer.code.iter().filter(|_| answer.intent == Intent::Write).filter_map(|c| c.file_hint.as_deref()))
+        .collect();
     let allowed = format!("{}\n{}", expect.allowed_files.join("\n"), new_files.join("\n"));
     let named = std::iter::once(say)
         .chain(answer.where_.as_deref())
@@ -269,6 +275,7 @@ mod tests {
             open_next: None,
             scroll_down: false,
             estimate: None,
+            truncated: false,
             looks_left: None,
         }
     }
