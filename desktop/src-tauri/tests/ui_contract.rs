@@ -180,7 +180,7 @@ fn site_rules_serialise_with_the_members_the_ui_declares() {
     assert_eq!(
         v,
         json!({"id": "builtin.meet", "app": "google_meet", "host": "meet.google.com", "titlePrefix": "Meet - ",
-               "titleContains": "Google Meet", "titleEquals": Value::Null, "priority": 30, "enabled": true})
+               "titleContains": "Google Meet", "titleEquals": Value::Null, "priority": 30, "enabled": true, "label": Value::Null})
     );
     let back: desktop_lib::detect::sites::SiteRule = serde_json::from_value(v).unwrap();
     assert_eq!(back, rule);
@@ -211,4 +211,27 @@ fn the_server_channel_names_are_me_and_client() {
         ("Me", "Client")
     );
     assert_eq!((Channel::Mic.index(), Channel::System.index()), (0, 1));
+}
+
+#[test]
+fn the_record_prompt_s_payload_has_exactly_the_members_the_ui_declares() {
+    use desktop_lib::detect::decide::TreeAudio;
+    use desktop_lib::detect::{ask_payload, chip_subject, hosts_only, web_calls::CallSites};
+    let tab = TreeAudio {
+        root_pid: 7,
+        name: "com.google.Chrome".into(),
+        pfn: None,
+        capture_active: true,
+        render_active: true,
+        titles: Vec::new(),
+        urls: hosts_only(&["https://meet.google.com/abc".to_string()]),
+    };
+    let chip = chip_subject(&tab, None, &CallSites::fallback());
+    let prep = ("p1".to_string(), "Mehran Foods call".to_string());
+    let v = serde_json::to_value(ask_payload("a1", &tab.name, &chip, true, true, Some(&prep))).unwrap();
+    let mut keys: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, interface_members(&ipc_ts(), "AskPayload"));
+    assert_eq!(v["prep"], json!({"id": "p1", "title": "Mehran Foods call"}));
+    assert_eq!((v["app"].as_str(), v["product"].as_str(), v["site"].as_str()), (Some("Google Chrome"), Some("Google Meet"), Some("meet.google.com")));
 }

@@ -61,6 +61,7 @@ fn customised() -> Settings {
         assist_thinking: Some("more".into()),
         caption_offset: Some(PillPosition { x: 40, y: -160 }),
         caption_place: Some(crate::overlay::place::WindowPlace { x: -1_480, y: 700, w: 520.0, h: 96.0 }),
+        caption_place_share_line: true,
         assist_card_place: Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }),
         dictation_place: Some(crate::overlay::place::WindowPlace { x: 600, y: 32, w: 320.0, h: 52.0 }),
         ask_unknown_apps: true,
@@ -73,8 +74,10 @@ fn customised() -> Settings {
             title_equals: None,
             priority: 100,
             enabled: true,
+            label: Some("Notes".into()),
         }],
         browser_automation: true,
+        browser_automation_asked: true,
         auto_record_apps: HashMap::from([("zoom".to_string(), false)]),
         caption_style: CaptionStyle {
             size: CaptionSize::Large,
@@ -214,9 +217,11 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "autoRecordApps",
             "autostart",
             "browserAutomation",
+            "browserAutomationAsked",
             "captionLines",
             "captionOffset",
             "captionPlace",
+            "captionPlaceShareLine",
             "captionStyle",
             "captionsOnRecord",
             "cardHintSeen",
@@ -273,7 +278,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 74, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, and the recording reminder (PR-H07)");
+    assert_eq!(keys.len(), 76, "section 4.7 of the IPC contract, the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, and the recording reminder (PR-H07)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -289,6 +294,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
     assert_eq!(v["pillPosition"], json!({"x": -1_520, "y": 64}));
     assert_eq!(v["siteRules"][0]["titleContains"], "Private notes");
     assert!(v["siteRules"][0]["titleEquals"].is_null());
+    assert_eq!(v["siteRules"][0]["label"], "Notes");
     assert_eq!(v["overlayCorner"], "top_left");
     assert_eq!(v["shortcuts"]["voice_note"], "Ctrl+Alt+V");
     assert_eq!(
@@ -664,7 +670,10 @@ fn site_rules_that_do_not_parse_are_dropped_one_by_one() {
             "titlePrefix": null, "titleContains": null, "titleEquals": null, "priority": 900, "enabled": true}]
     }));
     assert_eq!(s.site_rules.len(), 1);
-    assert_eq!(serde_json::to_value(&s.site_rules[0]).unwrap(), good);
+    // A rule written before rules had a label reads as it was, with none.
+    let mut written = good.clone();
+    written["label"] = serde_json::Value::Null;
+    assert_eq!(serde_json::to_value(&s.site_rules[0]).unwrap(), written);
     assert_eq!(s.server_url.as_deref(), Some("https://ledger.example.com"));
     assert!(Settings::from_value(json!({"siteRules": {"not": "a list"}})).site_rules.is_empty());
 }

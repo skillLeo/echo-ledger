@@ -120,5 +120,9 @@ async fn a_tech_check_with_a_real_ask_goes_to_the_model() {
     s.send(final_turn("o-1", "other", "Can you see my screen? Explain this code.")).await;
     let seen = s.until("suggestion_end").await;
     assert_ne!(seen[0]["model"], "instant", "{seen:?}");
-    assert!(answers_asked(&h) >= 1, "the model answers the ask (and, for a hard one, the upgrade model too)");
+    // "Can you see it?" asks about something on the call, not the screen share: the model answers it too.
+    s.send(final_turn("o-2", "other", "Can you see it?")).await;
+    let seen = s.until("suggestion_end").await;
+    assert_ne!(seen.iter().find(|m| m["type"] == "suggestion_start").unwrap()["model"], "instant", "{seen:?}");
+    assert!(answers_asked(&h) >= 2, "the model answers both (and, for a hard one, the upgrade model too)");
 }

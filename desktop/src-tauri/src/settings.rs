@@ -385,6 +385,9 @@ pub struct Settings {
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
     /// or in `overlay_corner` with no pill, at the size the caption settings give.
     pub caption_place: Option<crate::overlay::place::WindowPlace>,
+    /// `caption_place` already holds the captions' screen-share line (`ca_privacy_v2`): a place saved before grew by it
+    /// once (`privacy::flag_changed`), so its lines keep their room.
+    pub caption_place_share_line: bool,
     /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
     pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
     /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
@@ -392,6 +395,9 @@ pub struct Settings {
     pub dictation_place: Option<crate::overlay::place::WindowPlace>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
+    /// macOS: the Automation permission was asked once, as the "Record?" prompt first named a browser (CA-A6); never
+    /// asked again by itself (Settings › Read browser tab addresses still turns it on).
+    pub browser_automation_asked: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
     pub caption_style: CaptionStyle,
     /// Microphone to record (Windows endpoint id / macOS device UID); none follows the system default. A device
@@ -494,9 +500,11 @@ impl Default for Settings {
             assist_thinking: None,
             caption_offset: None,
             caption_place: None,
+            caption_place_share_line: false,
             assist_card_place: None,
             dictation_place: None,
             browser_automation: false,
+            browser_automation_asked: false,
             caption_style: CaptionStyle::default(),
             input_device: None,
             far_side_warning: true,

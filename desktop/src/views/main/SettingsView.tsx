@@ -55,6 +55,8 @@ export interface SettingsContext {
   urdu?: boolean;
   /** The account's call rules are on (contract 2.0.0-w, the call_rules flag). */
   callRules?: boolean;
+  /** Every window private in calls with its own switch (CA-A4, the ca_privacy_v2 flag). */
+  privacyV2?: boolean;
 }
 
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
@@ -71,6 +73,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.zoom && !ctx.zoom) return false;
     if (r?.urdu && !ctx.urdu) return false;
     if (r?.callRules && !ctx.callRules) return false;
+    if (r?.privacyV2 && !ctx.privacyV2) return false;
     switch (entry.id) {
       case "key":
       case "key.saved":

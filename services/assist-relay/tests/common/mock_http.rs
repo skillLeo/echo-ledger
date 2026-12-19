@@ -22,7 +22,8 @@ pub const GEMINI_FLASH: &str = "/gemini/v1beta/models/gemini-3.8-flash:streamGen
 #[derive(Debug, Clone)]
 pub enum Reply {
     /// The fixture's events: the first after `first`, then one every `gap`. With `cut_after`, the connection drops
-    /// after that many events.
+    /// after that many events. An event with a `: after <n>ms` comment line comes that long after the one before it
+    /// (a model thinking for seconds before its first word).
     Sse { fixture: &'static str, first: Duration, gap: Duration, cut_after: Option<usize> },
     Status { code: u16, retry_after: Option<&'static str> },
 }
@@ -96,7 +97,8 @@ async fn answer(shared: Shared, uri: Uri, headers: HeaderMap, body: Bytes) -> Re
             }
             let body = stream::iter(events.into_iter().enumerate())
                 .then(move |(i, event)| async move {
-                    tokio::time::sleep(if i == 0 { first } else { gap }).await;
+                    let pause = event.lines().find_map(|line| line.strip_prefix(": after ")?.strip_suffix("ms")?.parse().ok()).map(Duration::from_millis);
+                    tokio::time::sleep(pause.unwrap_or(if i == 0 { first } else { gap })).await;
                     Ok::<Bytes, std::io::Error>(Bytes::from(event))
                 })
                 // The drop comes a little after the last event, so that event reaches the client first.

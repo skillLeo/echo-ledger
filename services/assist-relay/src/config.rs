@@ -54,6 +54,9 @@ pub struct RelayConfig {
     /// Screen help (src/vision): its models per plan, its limits.
     #[serde(default)]
     pub screen_help: crate::vision::ScreenHelpConfig,
+    /// Which model each kind of request runs on (routes, not modes): the live answers and rewrites, and Go deeper.
+    #[serde(default)]
+    pub routes: RoutesConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -206,6 +209,41 @@ pub struct BudgetConfig {
     /// How long a question the budget gate held may still start once budget frees up (milliseconds).
     #[serde(default = "default_hold_max_ms")]
     pub hold_max_ms: u64,
+    /// When the month's live minutes run out during a call, Light answers go on until the call ends, for at most this
+    /// many minutes.
+    #[serde(default = "default_grace_minutes")]
+    pub grace_minutes: u64,
+    /// Live answers in a row that failed on every model before the time counts as an outage (not charged).
+    #[serde(default = "default_outage_after_failures")]
+    pub outage_after_failures: u32,
+    /// The most uncharged time one outage gives back, and one session in all.
+    #[serde(default = "default_uncharged_per_outage_secs")]
+    pub uncharged_per_outage_secs: u64,
+    #[serde(default = "default_uncharged_per_session_secs")]
+    pub uncharged_per_session_secs: u64,
+    /// A first-word timeout counts toward an outage only when the request's context is at most this many tokens.
+    #[serde(default = "default_outage_timeout_max_tokens")]
+    pub outage_timeout_max_tokens: u32,
+}
+
+fn default_grace_minutes() -> u64 {
+    10
+}
+
+fn default_outage_after_failures() -> u32 {
+    2
+}
+
+fn default_uncharged_per_outage_secs() -> u64 {
+    600
+}
+
+fn default_uncharged_per_session_secs() -> u64 {
+    1800
+}
+
+fn default_outage_timeout_max_tokens() -> u32 {
+    30_000
 }
 
 impl BudgetConfig {
@@ -309,6 +347,107 @@ pub struct ModePlan {
 pub struct UpgradeConfig {
     pub min_words: usize,
     pub phrases: Vec<String>,
+    /// The automatic Balanced upgrade (a hard question also goes to the mode's upgrade model). Off by default: Go
+    /// deeper is asked for instead. When on, its answer comes as `better_ready`, never replacing the card's text.
+    #[serde(default)]
+    pub automatic: bool,
+}
+
+/// One route: the model a kind of request runs on, its fallback, its pinned options and its longest answer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub model: String,
+    #[serde(default)]
+    pub fallback: Option<String>,
+    /// On top of the model's own `options` (effort, thinking, `fallbacks`, `cache_ttl`), and pinned: no setting the app
+    /// sends changes them, so the provider cache stays valid for the whole session.
+    #[serde(default)]
+    pub options: toml::Table,
+    /// Go deeper: the most tokens it may write, within `[answers] deeper`. The answer route writes within each kind's
+    /// own cap (`[answers]`); its value here is not used.
+    pub max_output_tokens: u32,
+    /// The longest wait for the first words; the model's own when absent.
+    #[serde(default)]
+    pub first_token_timeout_ms: Option<u64>,
+    /// Stream the answer even from a model held until complete (`hold_until_complete`): its provider continues a
+    /// refused answer on a fallback model in the same stream.
+    #[serde(default)]
+    pub stream: bool,
+    /// Room for thinking on top of the visible answer (adaptive thinking counts toward `max_tokens`): the request asks
+    /// for the visible cap plus this, and the budget holds both.
+    #[serde(default)]
+    pub thinking_tokens: u32,
+}
+
+/// `[routes]`: answers, help now and every rewrite on one fast model; Go deeper on the plan's heavier model.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoutesConfig {
+    pub answer: Route,
+    /// Go deeper on Standard, and on Best (the person chose Best, and the plan and the token have it).
+    pub deeper_standard: Route,
+    pub deeper_best: Route,
+    /// Ask the answer's fallback too when the model has sent nothing after this long, and keep whichever speaks first
+    /// (0: never).
+    pub hedge_after_ms: u64,
+    /// Go deeper at most this often.
+    pub deeper_gap_ms: u64,
+    /// While connected and quiet, refresh the answer model's cached prefix after this long (its cache lives 5 minutes).
+    pub idle_refresh_secs: u64,
+    /// Once Go deeper was used, refresh its model's cached prefix after this long (its prefix is cached for an hour).
+    pub deeper_refresh_secs: u64,
+}
+
+impl Default for RoutesConfig {
+    fn default() -> Self {
+        let deeper = |model: &str| Route {
+            model: model.to_owned(),
+            fallback: None,
+            options: [
+                ("effort".to_owned(), toml::Value::String("medium".into())),
+                ("thinking".to_owned(), toml::Value::String("adaptive".into())),
+                ("fallbacks".to_owned(), toml::Value::String("default".into())),
+                ("cache_ttl".to_owned(), toml::Value::String("1h".into())),
+            ]
+            .into_iter()
+            .collect(),
+            max_output_tokens: 1500,
+            first_token_timeout_ms: Some(6000),
+            stream: true,
+            thinking_tokens: 2048,
+        };
+        RoutesConfig {
+            answer: Route {
+                model: "claude-haiku-5-5".into(),
+                fallback: Some("openai/gpt-oss-120b".into()),
+                options: toml::Table::new(),
+                max_output_tokens: 300,
+                first_token_timeout_ms: None,
+                stream: false,
+                thinking_tokens: 0,
+            },
+            deeper_standard: deeper("claude-sonnet-5-5"),
+            deeper_best: deeper("claude-opus-5-5"),
+            hedge_after_ms: 1200,
+            deeper_gap_ms: 5000,
+            idle_refresh_secs: 270,
+            deeper_refresh_secs: 3000,
+        }
+    }
+}
+
+impl Route {
+    /// The request options: the model's own, with the route's on top.
+    pub fn options_with(&self, spec: &ModelSpec) -> toml::Table {
+        let mut options = spec.options.clone();
+        options.extend(self.options.iter().map(|(k, v)| (k.clone(), v.clone())));
+        options
+    }
+
+    pub fn first_token_timeout(&self, spec: &ModelSpec) -> Duration {
+        self.first_token_timeout_ms.map_or_else(|| spec.first_token_timeout(), Duration::from_millis)
+    }
 }
 
 /// USD per million tokens. A token count times one of these is micro-dollars.
@@ -391,6 +530,9 @@ pub struct Catalog {
     /// The usage kinds the server takes (since 1.9.0-s).
     #[serde(default)]
     pub usage_kinds: Option<Vec<String>>,
+    /// The routes (answer, Go deeper); without them the relay's own stay.
+    #[serde(default)]
+    pub routes: Option<RoutesConfig>,
 }
 
 /// A name from the server, shortened and limited to plain characters before it goes in a log line.
@@ -492,6 +634,9 @@ impl RelayConfig {
         }
         if let Some(modes) = catalog.modes {
             next.modes = modes;
+        }
+        if let Some(routes) = catalog.routes {
+            next.routes = routes;
         }
         next.usage_kinds = catalog.usage_kinds;
         next.validate()?;

@@ -26,15 +26,16 @@ import { OnboardingView } from "./OnboardingView";
 import { OtherSideBanner, PermissionLossNotice } from "./Permissions";
 import { AfterCallNotice } from "./AfterCallNotice";
 import { ShareDefaultNotice } from "./ShareDefaultNotice";
+import { MainShareLine, MainShareToggle } from "../../components/MainShareStrip";
 import { AlertIcon } from "../../components/Icons";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../lib/theme";
 import { SignInView } from "./SignInView";
 import { RestartToUpdate, UpdateBanner } from "./UpdateSettings";
 import { MenuBar } from "../../v2/actions/useMenuBar";
 import { CoreWords } from "../../lib/coreWords";
-import { listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
+import { assistantMenuState, listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
-import { registerAction } from "../../v2/actions/registry";
+import { registerAction, setAssistantNames } from "../../v2/actions/registry";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
@@ -351,6 +352,8 @@ export default function MainApp() {
   const [askProject, setAskProject] = useState<{ id: string | null; seq: number; question?: string }>({ id: null, seq: 0 });
   // The title row's search asks for a place (Ask about "…", UX-20).
   const [placeRequest, setPlaceRequest] = useState<{ place: NavPlace; seq: number } | null>(null);
+  /** Practice an Interview… from a menu: counted, so each pick opens the practice on the assistant's page. */
+  const [coachPractice, setCoachPractice] = useState(0);
   const [livePart, setLivePart] = useState<LivePart>("overview");
   const [filtersRequest, setFiltersRequest] = useState<{ seq: number } | null>(null);
   const [libraryItems, setLibraryItems] = useState<{ items: readonly LibraryItem[]; read: ReadonlySet<string> } | null>(null);
@@ -454,7 +457,11 @@ export default function MainApp() {
     paused: !!status?.paused, captionsShown: !!status?.captionsLive, pillShown: !!status?.recording && !status.pillHidden,
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
     screensOn: !!status?.recording && !!status.screensOn, captureScreenShortcut: privacyNow.captureScreenShortcut,
+    // The Call menu's assistant items follow what it is doing (V23-01), with its name as ca_names says.
+    ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,
   } });
+  // Every menu made from the catalogue (⌘K, right-click menus) says the assistant's name as the flag does.
+  useEffect(() => setAssistantNames(ui.flags.ca_names), [ui.flags.ca_names]);
   useEffect(() => {
     let alive = true;
     let expiry = 0;
@@ -664,6 +671,12 @@ export default function MainApp() {
         // A storage notification or the pill's Free up space (STO-C): the sheet over the page that is open.
         if ((nav?.view as string) === "free-up") {
           openFreeUp();
+          return;
+        }
+        // The menus' Call Assistant and Practice an Interview…: the assistant's page, its practice open.
+        if (nav?.view === "coach") {
+          setPlaceRequest((r) => ({ place: "coach", seq: (r?.seq ?? 0) + 1 }));
+          if (nav.section === "practice") setCoachPractice((n) => n + 1);
           return;
         }
         if (!nav || !TABS.includes(nav.view)) return;
@@ -1255,7 +1268,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, privacyV2: ui.flags.ca_privacy_v2 });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
@@ -1568,7 +1581,7 @@ export default function MainApp() {
               projectsError: projects === null ? projectsError : null,
               layoutFor: liveViews ?? lastViews,
               // The status items: Restart to update, then the zoom's chip while it isn't 100% (UX-07).
-              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}</>,
+              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle /></>,
               placeRequest,
               onPlace: openNavPlace,
               libraryCount: libraryCounts?.needs || undefined,
@@ -1640,6 +1653,7 @@ export default function MainApp() {
                   setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,
               },
             }}
+            meEnd={ui.flags["ui_v2.library"] ? undefined : <MainShareToggle />}
             footStart={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
                 <LibraryFootV2 trashCurrent={tab === "library" && libraryScope.kind === "trash"} onTrash={() => openScope({ kind: "trash" })} />
@@ -1677,11 +1691,13 @@ export default function MainApp() {
             coach={ui.flags["ui_v2.live"] && assistOffered ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
                 <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                  recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} />
+                  recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} practiceRequest={coachPractice} />
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>
             <section ref={contentRef} className={`content page-${tab}`}>{page}</section>
+            {/* CA-A4: the main window's line, a footer under the page (it never covers it). */}
+            <MainShareLine />
           </ShellV2>
         </Suspense>
         {overlays}
@@ -1710,6 +1726,7 @@ export default function MainApp() {
           {banners}
           {page}
         </main>
+        <MainShareLine />
       </div>
       {overlays}
     </div>

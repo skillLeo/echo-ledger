@@ -57,6 +57,9 @@ abstract class AppTest {
         com.echoledger.mobile.net.StorageWatch.reset(app)
         // Each test is a new phone: no app icon read on an earlier one (an app installed there) may show on this one.
         com.echoledger.mobile.ui.design.AppIcons.forget()
+        // Each test is a new process for screen-share privacy (CA-A4): every live-words window Private, nothing hidden by
+        // the person, no screen share.
+        com.echoledger.mobile.core.ShareGuard.resetForTest()
         runBlocking { app.resetPersistedState() }
         server = FakeServer()
         // Since v1.6 the sign-in has a default server (production in builds on the owner's Mac): in tests it is the fake.

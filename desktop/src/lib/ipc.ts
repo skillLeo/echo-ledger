@@ -41,7 +41,10 @@ export interface CardStreak {
 export type SkipReason = "too_short" | "no_speech";
 export type TrayState = "idle" | "recording" | "paused" | "uploading" | "attention";
 export type BudgetState = "ok" | "warn" | "reached";
-export type AskAnswer = "record" | "ignore" | "always_ignore";
+/** The "Record?" prompt's answers (detect::ANSWERS): Record, Record + Assistant, Start with Assistant (the prep due), Not
+ *  now (`ignore`), Never for … (`never`; the first look's `always_ignore`), Always record …, and Settings (Not now, Settings
+ *  opened). */
+export type AskAnswer = "record" | "record_assist" | "assist" | "ignore" | "always_ignore" | "never" | "always_record" | "settings";
 export type MicDecision = "auto_record" | "recording" | "ignored" | "ask" | "off";
 export type IgnoreReason = "dictation" | "unknown_site" | "unknown_app" | "never_record" | "auto_off" | "app_off" | "call_rule";
 export type CaptionSize = "small" | "medium" | "large";
@@ -107,6 +110,8 @@ export interface AppStatus {
   storage?: StorageSpace | null;
   /** Recordings kept on this computer because the storage was full, and their size. */
   storageHeld?: StorageHeld;
+  /** What the assistant is doing, as the menus say it (assist/stop.rs): the Call menu follows it (menuState.ts). */
+  assistant?: "off" | "call" | "armed" | "listening" | "card_hidden" | "practice" | "reconnecting" | "reconnecting_card_hidden" | "no_minutes";
 }
 
 /** `config.app_update`: this version is below the server's minimum; `refused`: its other requests are refused. */
@@ -583,7 +588,7 @@ export interface Settings {
   recordingReminder: boolean; // "Let them know you're recording" by the pill when a call starts recording (on by default)
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
-  mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
+  mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when (since 2.1 only a hide made before is honoured)
   shareNotice: boolean; // the one-time notice after the v2.0 update
   oldWindowsSharing: OldWindowsSharing; // Windows before build 19041
   shareOneWindow: boolean; // "I share one window or a tab" (macOS)
@@ -616,10 +621,12 @@ export interface Settings {
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   captionOffset: PillPosition | null; // the same for the captions
+  captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
+  browserAutomationAsked: boolean; // macOS: Automation was asked once, as the "Record?" prompt first named a browser (CA-A6)
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
   inputDevice: string | null;
@@ -1724,6 +1731,8 @@ export interface SiteRule {
   titleEquals: string | null;
   priority: number;
   enabled: boolean;
+  /** What Settings calls a rule "Always ignore" made: the app's name ("WhatsApp") or the calling site's ("Slack"). */
+  label?: string | null;
 }
 
 /** Physical desktop pixels of the recording pill's top-left corner. */
@@ -2038,16 +2047,39 @@ export interface SkippedItem {
   expiresAt: string;
 }
 
-/** The unknown-app chip: `name` is the process, `site` the browser host when known, `seconds` how long it stays. */
+/** The "Record?" chip: an app using the microphone that isn't recorded by itself. Names and a host only, never a page's
+ * title or address (lib/micChip.ts words it). */
 export interface AskPayload {
   id: string;
+  /** The process (bundle id or file name): never shown. */
   name: string;
+  /** The app as people know it ("Google Chrome", "Slack"); null when nothing names it. */
+  app: string | null;
+  /** A web browser: the chip names its tab's site, and the browser under it. */
+  browser: boolean;
+  /** The browser tab's site by its host ("claude.ai"); null when it can't be told. */
   site: string | null;
+  /** A web calling site's product ("Google Meet"); null for any other site. */
+  product: string | null;
+  /** The `source_app` whose mark the prompt draws ("slack"); null draws a globe or a microphone. */
+  mark: string | null;
+  /** Whether a rule can be kept for it (Always record, Never for): a site that can be told, or an app of its own. */
+  canRule: boolean;
+  /** An AI chat or voice site: "Never for" comes first. */
+  ai: boolean;
+  /** The second look (ca_mic_prompt_v2): at the top right, Record + Assistant, 12 s that count as Not now. */
+  v2: boolean;
+  /** Whether the Assistant can start with it (Live Assist on). */
+  assist: boolean;
+  /** A prep armed for now: "Your prep “<title>” is ready", Start with Assistant. */
+  prep: { id: string; title: string } | null;
+  /** How long it stays when nobody answers. */
   seconds: number;
 }
 
 export interface NavigatePayload {
-  view: "library" | "record" | "settings";
+  /** "coach": the assistant's page (the menus' Call Assistant and Practice an Interview…, section "practice"). */
+  view: "library" | "record" | "settings" | "coach";
   pendingId: string | null;
   rename: boolean;
   /** A recording to open (an OS notification was clicked, B18). */
@@ -2140,15 +2172,28 @@ export interface MainShareHide {
 export type HideFor =
   | { kind: "call_ends" } | { kind: "minutes15" } | { kind: "hour1" } | { kind: "tomorrow" } | { kind: "until_off" } | { kind: "until_quit" }
   | { kind: "custom"; minutes: number };
-/** The two windows hidden from screen shares unless the person shows them, each on its own. */
-export type PinnedWindow = "card" | "captions";
+/** The four windows with their own screen-share toggle (since 2.1, Rust `privacy::share::Pinned`). */
+export type PinnedWindow = "main" | "pill" | "captions" | "card";
 /** What the system reads back for that window: never only the saved choice. */
 export type WindowShareState = "hidden" | "shown" | "black_box" | "could_not_hide" | "not_open";
+/** The quiet line under the window (Rust `privacy::share::ShareLine`): green, amber or red, never more than is known. */
+export type ShareLineKind = "private" | "not_checked" | "may_show" | "black_box" | "remote_desktop" | "could_not_hide" | "visible";
 export interface WindowShareView {
   which: PinnedWindow;
-  /** The person showed it in screen shares from its own badge (until it closes; never saved). */
+  /** In screen shares now: the person's choice on its toggle, else the default (hidden during calls). */
   shown: boolean;
+  /** A call, a recording or Live Assist is on. */
+  inCall: boolean;
+  /** The person made a choice on its toggle (until the window closes or a call starts or ends); false: its default. */
+  chosen: boolean;
+  /** The window offers its own toggle (the pill's and the main window's with `ca_privacy_v2`). */
+  toggle: boolean;
+  /** `ca_privacy_v2` is on: the line at the window's foot and its frame show (CA-A4); off, the windows look as before. */
+  v2: boolean;
   state: WindowShareState;
+  line: ShareLineKind;
+  /** The line's English words (the window says them through t()). */
+  lineWords: string;
   badge: string;
   switchLabel: string;
 }
@@ -2171,8 +2216,13 @@ export interface PrivacyStatus {
   mainHiddenUntil?: string | null;
   /** A call is detected: "Until this call ends" is offered. */
   callDetected?: boolean;
+  /** The four windows in screen shares now (their toggles, or the default: hidden during calls). */
+  showMain?: boolean;
+  showPill?: boolean;
   showCard?: boolean;
   showCaptions?: boolean;
+  /** A call, a recording or Live Assist is on. */
+  inCall?: boolean;
   /** Which whole-screen share that is, counted in this run: the notice closed in one share shows again in the next. */
   shareNumber: number;
   /** The share's sharing bar is on screen: "Show EchoLedger windows" is not offered (they come back when it ends). */
@@ -2227,6 +2277,8 @@ export interface EventPayloads {
   "aftercall:state": AfterCallState;
   "ask:show": AskPayload;
   "ask:hide": null;
+  /** Whether anything holds the "Record?" prompt now (the pointer over it, its menu, the Automation dialog): the core's. */
+  "ask:held": boolean;
   "uploads:changed": UploadItem[];
   "main:navigate": NavigatePayload;
   "recording:marked": MarkPayload;
@@ -2376,6 +2428,8 @@ export const api = {
   /** "Hide EchoLedger windows" (`hidden`) or "Show EchoLedger windows". */
   privacySetHidden: (hidden: boolean) => invoke<void>("privacy_set_hidden", { hidden }),
   privacyOpenCheck: () => invoke<void>("privacy_open_check"),
+  /** CA-A5 (the Live Assist card only): whether this session's card shows the Mac tip, true once per session. */
+  privacyShareTipOnce: (session: string) => invoke<boolean>("privacy_share_tip_once", { session }),
   privacyDiagnostics: () => invoke<string>("privacy_diagnostics"),
   /** The floating windows to the display that isn't the main one (so the main one can be shared). */
   privacyMoveToOtherDisplay: () => invoke<void>("privacy_move_to_other_display"),
@@ -2723,6 +2777,8 @@ export const api = {
   uploadRetry: (id: string) => invoke<void>("upload_retry", { id }),
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
+  /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
+  askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
   markMoment: (tag: string | null = null, note: string | null = null) => invoke<MarkPayload>("mark_moment", { tag, note }),
   tagLastMark: (tag: string | null, note: string | null = null) => invoke<void>("tag_last_mark", { tag, note }),
   undoMark: () => invoke<void>("undo_mark"),

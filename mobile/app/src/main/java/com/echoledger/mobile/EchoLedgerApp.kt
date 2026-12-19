@@ -2,8 +2,6 @@ package com.echoledger.mobile
 
 import android.app.Application
 import android.content.Context
-import com.echoledger.mobile.core.ShareGuard
-import com.echoledger.mobile.core.ShareGuardMemory
 import com.echoledger.mobile.data.LibraryRepository
 import com.echoledger.mobile.data.RecordingCipher
 import com.echoledger.mobile.data.RecordingStore
@@ -26,9 +24,8 @@ class EchoLedgerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Screen-share privacy first (a small preference file, not the settings store): a floating window or the Quick
-        // Settings tile that comes up next already knows the setting (the person's Hide lasts the session only).
-        ShareGuard.restore(ShareGuardMemory(this))
+        // Screen-share privacy needs nothing here: every live-words window starts Private in each process and each call
+        // (core.ShareGuard), and the person's Hide lasts the session only.
         // The person's design (classic or the new one), before any screen, overlay or notice asks the flags.
         com.echoledger.mobile.ui.v2.shell.DesignChoice.load(this)
         // The language of the last settings seen, for the first words before the settings store answers.
@@ -115,11 +112,9 @@ class AppGraph(val context: Context) {
     private val lookRefresh = Dispatchers.Default.limitedParallelism(1)
 
     val settings: SettingsStore by lazy {
-        // Every saved change of Hide EchoLedger's live words reaches the floating windows and ShareGuard's memory at once.
         SettingsStore(context, secretCipher, latestSettings) { saved ->
             // The language spoken now, kept for the next cold start (AppLook.lastKnown).
             com.echoledger.mobile.ui.v2.shell.AppLook.keep(context, com.echoledger.mobile.ui.v2.shell.AppLook.choice(saved))
-            ShareGuard.setHideLive(saved.hideLiveWords)
             // The capture journal keeps the choices that decide whether a call should be recorded, as they change.
             com.echoledger.mobile.recording.CallJournal.choices(context, com.echoledger.mobile.recording.CallJournal.choicesOf(saved))
             // The app language or text size changed (or this process saves for the first time): what Android draws for

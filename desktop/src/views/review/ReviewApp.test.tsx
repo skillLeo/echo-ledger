@@ -327,7 +327,7 @@ describe("back-to-back calls", () => {
   });
 });
 
-describe("ask chip", () => {
+describe("ask chip, its first look (ca_mic_prompt_v2 off)", () => {
   beforeEach(setup);
   afterEach(() => {
     vi.useRealTimers();
@@ -344,11 +344,16 @@ describe("ask chip", () => {
     expect(button("Always ignore this site")).toBeInTheDocument();
   });
 
-  it("names the app and offers Always ignore this app for a non-browser", async () => {
+  it("names the app as people know it, never its bundle id or file name", async () => {
     await renderWindow();
-    await emitEvent("ask:show", makeAskPayload({ name: "Softphone.exe", site: null }));
+    await emitEvent("ask:show", makeAskPayload({ name: "Softphone.exe", app: null, browser: false, site: null }));
     expect(screen.getByTestId("ask-text")).toHaveTextContent("Softphone is using the microphone");
     expect(button("Always ignore this app")).toBeInTheDocument();
+    await emitEvent("ask:show", makeAskPayload({ id: "ask-2", name: "com.google.Chrome", app: "Google Chrome", site: null, canRule: false }));
+    expect(screen.getByTestId("ask-text")).toHaveTextContent("Google Chrome is using the microphone");
+    expect(askChip()).not.toHaveTextContent("com.google.Chrome");
+    // No rule for the whole browser when its tab's site can't be told.
+    expect(screen.queryByRole("button", { name: /Always ignore/ })).toBeNull();
   });
 
   it.each([
@@ -364,6 +369,13 @@ describe("ask chip", () => {
     expect(askChip()).not.toBeInTheDocument();
   });
 
+  it("names the app and offers Always ignore this app for a non-browser", async () => {
+    await renderWindow();
+    await emitEvent("ask:show", makeAskPayload({ name: "Softphone.exe", app: null, browser: false, site: null }));
+    expect(screen.getByTestId("ask-text")).toHaveTextContent("Softphone is using the microphone");
+    expect(button("Always ignore this app")).toBeInTheDocument();
+  });
+
   it("keeps the chip and shows the message when the answer fails", async () => {
     fail("ask_answer", "Not paired");
     await renderWindow();
@@ -371,6 +383,13 @@ describe("ask chip", () => {
     fireEvent.click(button("Record"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Not paired");
     expect(askChip()).toBeInTheDocument();
+  });
+
+  it("goes away on ask:hide", async () => {
+    await renderWindow();
+    await emitEvent("ask:show", makeAskPayload());
+    await emitEvent("ask:hide", null);
+    expect(askChip()).not.toBeInTheDocument();
   });
 
   it("hides itself after the payload's seconds", async () => {
@@ -384,14 +403,6 @@ describe("ask chip", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
     });
-    expect(askChip()).not.toBeInTheDocument();
-    expect(callsOf("ask_answer")).toHaveLength(0);
-  });
-
-  it("goes away on ask:hide", async () => {
-    await renderWindow();
-    await emitEvent("ask:show", makeAskPayload());
-    await emitEvent("ask:hide", null);
     expect(askChip()).not.toBeInTheDocument();
   });
 

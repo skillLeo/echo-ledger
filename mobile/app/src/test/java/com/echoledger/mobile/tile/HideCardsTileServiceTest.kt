@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.echoledger.mobile.core.ShareGuard
-import com.echoledger.mobile.core.ShareGuardMemory
 import com.echoledger.mobile.testsupport.AppTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,26 +82,30 @@ class HideCardsTileServiceTest : AppTest() {
         assertTrue("the tap after the dot hides them again", ShareGuard.hiddenByUser.value)
     }
 
+    /**
+     * The owner's decision (2026-12-19): a screen share never hides the windows from the person, so only the tile and the
+     * dot do, during a share too.
+     */
     @Test
-    @org.robolectric.annotation.Config(sdk = [35]) // Android reports shares from 15 on, where the switch starts on
-    fun `a tap while Android reports a screen share hides the windows, and the next one only gives back the choice`() {
+    @org.robolectric.annotation.Config(sdk = [35]) // Android reports shares from 15 on
+    fun `during a screen share the windows stay shown to the person until the tile hides them`() {
         ShareGuard.setShared(true)
-        assertFalse(ShareGuard.textVisible.value)
+        assertTrue("hidden from the share, shown on the phone", ShareGuard.textVisible.value)
         val tile = bind()
         tile.onClick()
         tile.shows(Tile.STATE_ACTIVE, "Hidden")
+        assertFalse(ShareGuard.textVisible.value)
         tile.onClick()
         tile.shows(Tile.STATE_INACTIVE, "Shown")
-        assertFalse("still a dot until the screen share ends", ShareGuard.textVisible.value)
+        assertTrue("shown again at once, the share still running", ShareGuard.textVisible.value)
         ShareGuard.setShared(false)
         assertTrue(ShareGuard.textVisible.value)
     }
 
-    /** Hide lasts the session (review of v1.8.1): after a restart the tile reads Shown, and the setting is still kept. */
+    /** Hide lasts the session (review of v1.8.1): after a restart the tile reads Shown, and every window is Private again. */
     @Test
     fun `after a new process the tile shows Shown, because Hide lasts the session only`() {
-        ShareGuard.restore(ShareGuardMemory(app))
-        ShareGuard.setHideLive(false)
+        ShareGuard.setCaptureHidden(com.echoledger.mobile.core.LiveWindow.CAPTIONS, false)
         bind().apply {
             onStartListening()
             onClick()
@@ -110,13 +113,12 @@ class HideCardsTileServiceTest : AppTest() {
         assertTrue(ShareGuard.hiddenByUser.value)
 
         ShareGuard.resetForTest() // the process ends (a cached kill, a crash, an update)
-        ShareGuard.restore(ShareGuardMemory(app)) // EchoLedgerApp of the next process
 
         val tile = bind()
         tile.onStartListening()
         tile.shows(Tile.STATE_INACTIVE, "Shown")
         assertTrue(ShareGuard.textVisible.value)
-        assertEquals("the setting outlives the process", false, ShareGuard.hideLive.value)
+        assertEquals("a new process starts every window Private", com.echoledger.mobile.core.LiveWindow.ALL, ShareGuard.captureHidden.value)
         tile.onClick()
         tile.shows(Tile.STATE_ACTIVE, "Hidden")
     }

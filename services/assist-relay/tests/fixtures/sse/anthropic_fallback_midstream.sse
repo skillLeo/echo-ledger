@@ -1,0 +1,36 @@
+: Written by hand from the documented Messages API streaming format with server-side fallback (refusals-and-fallback,
+: "Streaming"): Sonnet writes, declines mid-output, a fallback block marks the handoff, and the fallback model continues
+: on the same stream. usage.iterations in the last message_delta lists both attempts (not a recording).
+
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_fixture_6","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":42,"cache_creation_input_tokens":0,"cache_read_input_tokens":1830,"output_tokens":1}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The longer answer starts here"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"fallback","from":{"model":"claude-sonnet-5-5"},"to":{"model":"claude-opus-4-8"},"trigger":{"type":"refusal","category":"cyber"}}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: content_block_start
+data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" and goes on to the end."}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":2}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":40,"output_tokens":9,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":42,"cache_read_input_tokens":1830,"output_tokens":5},{"type":"fallback_message","model":"claude-opus-4-8","input_tokens":40,"cache_read_input_tokens":0,"output_tokens":9}]}}
+
+event: message_stop
+data: {"type":"message_stop"}

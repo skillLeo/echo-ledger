@@ -104,14 +104,18 @@ export function secondsLeft(deadlineAt: string | null, now: number): number | nu
   return Math.max(0, (deadline - now) / 1000);
 }
 
-/** Who the ask chip names: the browser site when the core knows it (browsers only), else the process name. */
+/**
+ * Who the ask chip (its first look) names: the browser's site when the core knows it, else the app as people know it,
+ * never its bundle id or file name (CA-A6).
+ */
 export function askSubject(ask: AskPayload): string {
-  return ask.site?.trim() || processName(ask.name);
+  return (ask.browser ? ask.product?.trim() || ask.site?.trim() : null) || ask.app?.trim() || processName(ask.name);
 }
 
-/** The core sends `site` only for browsers, so a site means "this site" and its absence "this app". */
-export function alwaysIgnoreLabel(ask: AskPayload): string {
-  return ask.site ? "Always ignore this site" : "Always ignore this app";
+/** A site means "this site" and its absence "this app"; a browser's tab whose site can't be told has no such rule. */
+export function alwaysIgnoreLabel(ask: AskPayload): string | null {
+  if (ask.canRule === false) return null;
+  return ask.browser && ask.site ? "Always ignore this site" : ask.browser ? null : "Always ignore this app";
 }
 
 /** How long the ask chip stays: the payload's `seconds`, 8 when missing or invalid. */

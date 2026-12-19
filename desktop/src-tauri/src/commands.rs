@@ -71,6 +71,8 @@ pub struct AppStatus {
     pub storage: Option<crate::storage::StorageSpace>,
     /// The recordings kept on this computer because the storage is full: how many, and their size.
     pub storage_held: crate::storage::HeldSummary,
+    /// What the assistant is doing, as the menus say it (`assist::stop`): the menu bar's Call menu follows it.
+    pub assistant: crate::assist::stop::Assistant,
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -117,6 +119,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
         hidden,
         translate: crate::translate::is_running(),
         storage: crate::storage::tray_line(storage.as_ref()),
+        assistant: crate::assist::stop::said(),
+        names: crate::assist::stop::names(app),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -163,6 +167,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
         storage,
         storage_held: crate::storage::held_summary(&queue),
+        assistant: switches.assistant,
     }
 }
 
@@ -1372,22 +1377,55 @@ pub async fn mic_last_not_recorded(app: AppHandle) -> Option<crate::detect::NotR
     app.state::<AppState>().detect.last_not_recorded()
 }
 
-/// Payload of `ask:show`: the unknown-app chip (A1.5).
+/// Payload of `ask:show`: the "Record?" prompt (A1.5, CA-A6). Names and a host only: never a page's title or address.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AskPayload {
     pub id: String,
+    /// The process (bundle id or image name), never shown.
     pub name: String,
+    /// The app as people know it ("Google Chrome", "Slack"); None when nothing names it.
+    pub app: Option<String>,
+    /// A web browser: the prompt names its tab's site, and the browser under it.
+    pub browser: bool,
+    /// The browser's tab's site, by its host ("claude.ai"; a known site's domain); None when it can't be told.
     pub site: Option<String>,
+    /// A web calling site's product name ("Google Meet"); None names it by its host.
+    pub product: Option<String>,
+    /// The `source_app` whose mark the prompt draws ("slack", "google_meet"); None draws a neutral one.
+    pub mark: Option<String>,
+    /// Whether a rule can be kept for it (Always record, Never for): a site that can be told, or an app of its own.
+    pub can_rule: bool,
+    /// An AI chat or voice site: "Never for" comes first.
+    pub ai: bool,
+    /// The second look (`ca_mic_prompt_v2`): at the top right, Record + Assistant, 12 s that count as Not now.
+    pub v2: bool,
+    /// Whether the Assistant can start with it (Live Assist on).
+    pub assist: bool,
+    /// A prep armed for now: "Your prep '<title>' is ready", Start with Assistant.
+    pub prep: Option<PromptPrep>,
     pub seconds: u64,
 }
 
-/// The unknown-app chip's answer: `record`, `ignore` or `always_ignore`.
+/// A prep the prompt offers to start the Assistant with.
+#[derive(Clone, Debug, Serialize)]
+pub struct PromptPrep {
+    pub id: String,
+    pub title: String,
+}
+
+/// The "Record?" prompt's answer (`detect::ANSWERS`).
 #[tauri::command]
 pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult<()> {
     crate::start_log::by(crate::start_log::StartedBy::Chip, crate::detect::answer_ask(&app, &id, &answer)).await?;
     crate::actions::emit_status(&app);
     Ok(())
+}
+
+/// The pointer over the unknown-app chip or its menu (`over`), or gone from it: the chip stays while it is there.
+#[tauri::command]
+pub fn ask_hold(app: AppHandle, id: String, over: bool) {
+    crate::detect::hold_ask(&app, &id, over);
 }
 
 /// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).
@@ -4621,42 +4659,54 @@ pub fn privacy_main_show(app: AppHandle, window: WebviewWindow) -> AppResult<cra
     Ok(crate::privacy::check::status(&app))
 }
 
-/// The card's or the captions' badge: the window's real state, read back from the system. A window asks about itself;
-/// the main window names the one it means.
+/// One of the four windows' toggle and line: the window's real state, read back from the system. A window asks about
+/// itself; the main window asks about itself or names the one it means (Settings).
 #[tauri::command]
 pub async fn privacy_window_share(app: AppHandle, window: WebviewWindow, which: Option<crate::privacy::share::Pinned>) -> AppResult<crate::privacy::WindowShareView> {
     let which = pinned_for(window.label(), which)?;
     Ok(crate::privacy::window_share_now(&app, which).await)
 }
 
-/// The card's or the captions' own switch: "Show this card in screen shares" or hide it again. Showing comes only from
-/// that window's own badge; the main window, naming it, may only hide it again. No other window and no other setting.
+/// One of the four windows' toggle: shown in or hidden from screen shares, kept until the person changes it. From that
+/// window itself, or from the main window (its own toggle, Settings). No other window.
 #[tauri::command]
 pub async fn privacy_window_share_set(app: AppHandle, window: WebviewWindow, which: Option<crate::privacy::share::Pinned>, shown: bool) -> AppResult<crate::privacy::WindowShareView> {
-    let which = pinned_for_set(window.label(), which, shown)?;
+    let which = pinned_for_set(window.label(), which, shown, crate::privacy::privacy_v2(&app))?;
     crate::privacy::set_shown_in_shares(&app, which, shown)?;
     Ok(crate::privacy::window_share_now(&app, which).await)
 }
 
-/// Which window a per-window switch is about (pure): the card or the captions about themselves; the main window must name
-/// one; any other window, or a window naming another, is refused.
+/// Which window a per-window toggle is about (pure): a window with a toggle about itself; the main window about itself or
+/// the one it names (Settings); any other window, or a window naming another, is refused.
 pub fn pinned_for(label: &str, which: Option<crate::privacy::share::Pinned>) -> AppResult<crate::privacy::share::Pinned> {
-    match (crate::privacy::share::Pinned::of_label(label), which) {
+    use crate::privacy::share::Pinned;
+    match (Pinned::of_label(label), which) {
+        (Some(Pinned::Main), asked) => Ok(asked.unwrap_or(Pinned::Main)),
         (Some(own), None) => Ok(own),
         (Some(own), Some(asked)) if own == asked => Ok(own),
-        (None, Some(asked)) if label == crate::lifecycle::MAIN => Ok(asked),
         _ => Err(AppError::msg("Only that window, or EchoLedger's main window, can change this.")),
     }
 }
 
-/// Which window a per-window switch changes (pure): as [`pinned_for`], and showing only from that window itself. The
-/// main window may hide the card or the captions again, never show them.
-pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>, shown: bool) -> AppResult<crate::privacy::share::Pinned> {
+/// Which window a per-window toggle changes (pure): as [`pinned_for`], and showing only from that window itself unless
+/// `v2` (`ca_privacy_v2`: Settings has the same switches as the windows). Without it the main window may hide the card
+/// or the captions again, never show them.
+pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>, shown: bool, v2: bool) -> AppResult<crate::privacy::share::Pinned> {
     let pinned = pinned_for(label, which)?;
-    if shown && crate::privacy::share::Pinned::of_label(label) != Some(pinned) {
+    if shown && !v2 && crate::privacy::share::Pinned::of_label(label) != Some(pinned) {
         return Err(AppError::msg("Show it in screen shares from its own badge, on that window."));
     }
     Ok(pinned)
+}
+
+/// CA-A5: whether the card shows the Mac tip for this Live Assist session (true once per session, whichever card window
+/// asks). Only the card itself.
+#[tauri::command]
+pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: String) -> AppResult<bool> {
+    if window.label() != crate::privacy::ASSIST {
+        return Err(AppError::msg("Only the Live Assist card can ask this."));
+    }
+    Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
 }
 
 /// The one-time notice ("EchoLedger now shows in screen shares unless you hide it.") was closed. Only the main window.
