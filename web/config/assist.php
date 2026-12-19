@@ -13,17 +13,18 @@ return [
     // Plan key => what Live Assist gives it. `claim`: the plan the relay token names (free, pro, ultra). `live_modes`:
     // the modes of a live session, the most capable last. `seconds` and `cents`: the month's live assist time and model
     // budget (US cents). `practice`: Practice's own allowance (since 1.9.0-h), counted apart from the live one: Practice
-    // sessions, their questions, facts, summary and report are billed to it.
+    // sessions, their questions, facts, summary and report are billed to it. `screen_looks`: screen help's pictures a
+    // month per person (plan CA-A10: Free 5, Pro 60, Business 200), the relay token's `screen_looks_left`.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.
-        'free' => ['claim' => 'free', 'live_modes' => ['fast'], 'seconds' => 15 * 60, 'cents' => 25, 'practice' => ['seconds' => 30 * 60, 'cents' => 100]],
+        'free' => ['claim' => 'free', 'live_modes' => ['fast'], 'seconds' => 15 * 60, 'cents' => 25, 'practice' => ['seconds' => 30 * 60, 'cents' => 100], 'screen_looks' => 5],
         // The owner's decision of 2026-12-16 (before it, Pro had $15 live and $5 Practice, Business 10 hours and $60):
         // Pro 5 hours of live Live Assist with $3 of model budget and $1 for Practice; Business 3 hours and $3 per person
         // and $1 for Practice. Each plan's own values in Admin › Plans win over these (AssistPlans::config).
-        'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100]],
-        'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100]],
-        'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000]],
+        'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100], 'screen_looks' => 60],
+        'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100], 'screen_looks' => 200],
+        'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000], 'screen_looks' => 200],
     ],
 
     // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
@@ -131,8 +132,9 @@ return [
     ],
 
     // The usage kinds the relay reports (1.9.0-h): a suggestion's (`suggestion`, or the relay's own kind of it) and its
-    // background calls. `report` is the server's own: the post-call report (L7).
-    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'upgrade', 'practice_question', 'facts', 'summary', 'report', 'ask'],
+    // background calls. `report` is the server's own: the post-call report (L7). `screen_help`: a screen answer (plan
+    // CA-C2), its `trigger` `screen_look` when a picture went to the model (one look of the month) or `screen_text`.
+    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'upgrade', 'practice_question', 'facts', 'summary', 'report', 'ask', 'screen_help'],
 
     // The post-call report (L7): the model that writes its words (from the catalog above, for its price), how much of the
     // transcript it reads, and the coaching numbers' settings.

@@ -34,6 +34,9 @@ final class AssistPlans
      */
     public const NO_LIMIT_SECONDS = 10 * 365 * 24 * 3600;
 
+    /** The usage `trigger` of a screen help answer a picture went into: one look (services/assist-relay/PROTOCOL.md). */
+    public const SCREEN_LOOK = 'screen_look';
+
     /** @var array<int, bool> whether each person asked about is the server's super admin (one query per person). */
     private array $noLimit = [];
 
@@ -51,7 +54,7 @@ final class AssistPlans
     /**
      * The workspace's plan for Live Assist.
      *
-     * @return array{key: string, claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}}
+     * @return array{key: string, claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int}
      */
     public function for(int $workspaceId): array
     {
@@ -160,6 +163,45 @@ final class AssistPlans
         return ['limit' => $allowance, 'used' => max(0, $allowance - $left), 'resets_at' => $this->resetsAt()->toAtomString()];
     }
 
+    /**
+     * Screen help's looks [$userId] took this month (plan CA-A10): the relay's usage records with `trigger` `screen_look`
+     * (a picture went to the model), in every workspace and every session, deleted ones and Practice too. A question
+     * without a picture (`screen_text`) is no look.
+     */
+    public function screenLooksUsed(int $userId): int
+    {
+        return AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
+            ->where('trigger', self::SCREEN_LOOK)->count();
+    }
+
+    /**
+     * Screen help's looks [$userId] has left this month on [$workspaceId]'s plan, never below 0; null for the super admin,
+     * who has no limit (hasNoLimit()). The relay token's `screen_looks_left`.
+     */
+    public function screenLooksLeft(int $workspaceId, int $userId): ?int
+    {
+        if ($this->hasNoLimit($userId)) {
+            return null;
+        }
+
+        return max(0, $this->for($workspaceId)['screen_looks'] - $this->screenLooksUsed($userId));
+    }
+
+    /**
+     * The month's screen help looks, what [$userId] used of them (never above the limit) and when they start again: GET
+     * /api/me/entitlements' `limits.screen_looks` and the console's meter. The super admin's limit is null (no limit),
+     * with the looks really taken.
+     *
+     * @return array{limit: int|null, used: int, resets_at: string}
+     */
+    public function screenMeter(int $workspaceId, int $userId): array
+    {
+        $used = $this->screenLooksUsed($userId);
+        $limit = $this->hasNoLimit($userId) ? null : $this->for($workspaceId)['screen_looks'];
+
+        return ['limit' => $limit, 'used' => $limit === null ? $used : min($limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
+    }
+
     /** Seconds [$userId]'s live sessions, or Practice's, ran this month. */
     private function secondsUsed(int $userId, bool $practice): int
     {
@@ -252,7 +294,7 @@ final class AssistPlans
     /**
      * The Live Assist values of one plan key; a plan the file does not name gets Free's.
      *
-     * @return array{claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}}
+     * @return array{claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int}
      */
     public static function config(string $planKey, ?Plan $row = null): array
     {
@@ -272,6 +314,8 @@ final class AssistPlans
                 'seconds' => $minutes($row?->practice_minutes, (int) ($plan['practice']['seconds'] ?? 0)),
                 'cents' => $cents($row?->practice_usd, (int) ($plan['practice']['cents'] ?? 0)),
             ],
+            // Since CA-A10: screen help's looks a month per person; the plan's own (Admin › Plans) wins.
+            'screen_looks' => $row?->screen_looks !== null ? max(0, $row->screen_looks) : max(0, (int) ($plan['screen_looks'] ?? 0)),
         ];
     }
 
