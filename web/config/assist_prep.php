@@ -21,6 +21,12 @@ return [
     // The same on every plan.
     'file_mb' => 20,
     'photo_mb' => 10,
+    // Files in one box (a section), within the plan's files per prep.
+    'files_per_box' => 5,
+    // A PDF's pages are counted and split by qpdf (docs/DEPLOY_VPS.md); without it PDFs are refused (pdf_pages_unknown).
+    'qpdf' => env('ASSIST_QPDF_BINARY', 'qpdf'),
+    // A longer PDF is read this many pages at a time, so each answer stays within `max_output_tokens.read`.
+    'pdf_part_pages' => 10,
     // A photo's long edge is scaled to this before it is read, to cap its tokens.
     'photo_edge_px' => 1568,
     // A photo of more pixels than this (about 40 MP) is refused from its header, before it is decoded.
@@ -37,10 +43,9 @@ return [
     // What the live assistant reads of a prep.
     'pack_chars' => 20000,
 
-    // The tiers a person picks for Get ready ("Go deeper and Get ready use") and the model of each. A Best Get ready
-    // counts as `best_weight` Get readys.
+    // The tiers a person picks for Get ready ("Go deeper and Get ready use") and the model of each. Each costs the
+    // month's budget what its model costs.
     'tiers' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
-    'best_weight' => 2.5,
     // The tiers each plan may use, and its default. Free runs Light whatever is asked.
     'plan_tiers' => [
         'free' => ['tiers' => ['light'], 'default' => 'light'],
@@ -62,4 +67,8 @@ return [
     // Get ready's own queue and connection (config/queue.php `assist-prep`), never the default one, whose single
     // worker also runs 900 s jobs.
     'queue' => 'assist-prep',
+    // At most this much waits on it per person: one build, and files being read (429 prep_busy).
+    'queued' => ['builds' => 1, 'reads' => 3],
+    // Requests a minute per person (named limiters in AppServiceProvider: assist-prep-build, assist-prep-upload).
+    'per_minute' => ['build' => 12, 'upload' => 30],
 ];

@@ -50,6 +50,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $delete_after
  * @property int $corrections_used
  * @property int $voice_notes_added voice notes ever added (deleting one gives none back)
+ * @property int $items_version counts every change to the bubbles and to my_name
+ * @property int|null $prep_items_version the items_version the preparation was built from
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -82,7 +84,7 @@ final class AssistPrep extends Model
     ];
 
     /** @var array<string, mixed> the columns' defaults, for a prep not read back from the database */
-    protected $attributes = ['prep_status' => 'none', 'use_project' => true, 'keep' => false, 'corrections_used' => 0, 'voice_notes_added' => 0];
+    protected $attributes = ['prep_status' => 'none', 'use_project' => true, 'keep' => false, 'corrections_used' => 0, 'voice_notes_added' => 0, 'items_version' => 0];
 
     protected static function booted(): void
     {
@@ -91,6 +93,12 @@ final class AssistPrep extends Model
         self::saving(function (AssistPrep $prep): void {
             $from = $prep->scheduled_at ?? now();
             $prep->delete_after = $prep->keep ? null : $from->copy()->addDays((int) config('assist_prep.retention_days', 180));
+        });
+        // The name Me introduces themself with is part of what a preparation is built from.
+        self::updated(function (AssistPrep $prep): void {
+            if ($prep->wasChanged('my_name')) {
+                self::query()->withoutGlobalScopes()->whereKey($prep->id)->increment('items_version');
+            }
         });
     }
 
@@ -110,6 +118,8 @@ final class AssistPrep extends Model
             'keep' => 'boolean',
             'corrections_used' => 'integer',
             'voice_notes_added' => 'integer',
+            'items_version' => 'integer',
+            'prep_items_version' => 'integer',
         ];
     }
 
@@ -134,16 +144,17 @@ final class AssistPrep extends Model
     }
 
     /**
-     * Where Get ready stands: as stored, but `stale` when a ready preparation's bubbles changed since it was built, and
-     * `reading` while a bubble is still being read and nothing is being built.
+     * Where Get ready stands (`none`, `building`, `ready`, `stale`, `failed`): as stored, but `stale` when a bubble was
+     * added, changed or deleted after a ready preparation was built. (A bubble being read has its own `reading`.)
      */
-    public function prepState(?string $inputHash = null): string
+    public function prepState(): string
     {
-        if ($this->prep_status === 'ready' && $inputHash !== null && $this->prep_input_hash !== $inputHash) {
+        $status = $this->prep_status ?? 'none';
+        if ($status === 'ready' && $this->prep_items_version !== null && $this->prep_items_version !== $this->items_version) {
             return 'stale';
         }
 
-        return $this->prep_status ?? 'none';
+        return $status;
     }
 
     /** An armed prep whose wait is over reads as cancelled. */

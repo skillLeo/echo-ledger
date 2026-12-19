@@ -8,6 +8,7 @@ use App\Services\Assist\PrepVoice;
 use Illuminate\Http\UploadedFile;
 
 require_once __DIR__.'/assist_helpers.php';
+require_once __DIR__.'/../../../Support/pdf_fixture.php';
 
 /*
  * Get ready's fakes (V23-14): a model that reads files and builds preparations from scripted answers, and a voice-note
@@ -34,6 +35,9 @@ final class FakePrepAi implements AssistPrepAi
 
     public bool $fail = false;
 
+    /** Runs while a build waits on the model (a test's way to change things meanwhile). */
+    public ?Closure $duringBuild = null;
+
     public function pdfText(string $pdf, string $name): array
     {
         $this->calls[] = ['call' => 'pdf', 'model' => 'claude-haiku-5-5', 'input' => $name];
@@ -58,6 +62,7 @@ final class FakePrepAi implements AssistPrepAi
     public function build(array $input, string $model): array
     {
         $this->calls[] = ['call' => 'build', 'model' => $model, 'input' => $input];
+        $this->duringBuild?->__invoke();
         if ($this->buildSeconds > 0) {
             test()->travel($this->buildSeconds)->seconds();
         }
@@ -96,16 +101,22 @@ final class FakePrepVoice extends PrepVoice
 
     public function __construct() {}
 
-    protected function hear(string $path, ?string $language): array
+    /** Called before each note is heard (a test's way to add another note "at the same time"). */
+    public ?Closure $whileHearing = null;
+
+    protected function hear(string $wav, float $seconds, ?string $language): array
     {
-        $this->paths[] = $path;
+        $this->paths[] = $wav;
+        $this->whileHearing?->__invoke();
 
         return ['text' => $this->heard, 'language' => $this->language, 'billed_ms' => 42_000, 'engine' => 'soniox'];
     }
 
-    protected function seconds(string $path): float
+    protected function decode(string $path, string $wav, int $maxSeconds): float
     {
-        return str_contains((string) file_get_contents($path), 'LONG') ? 400.0 : 60.0;
+        file_put_contents($wav, 'decoded');
+
+        return str_contains((string) file_get_contents($path), 'LONG') ? (float) $maxSeconds : 60.0;
     }
 }
 
@@ -125,12 +136,18 @@ function fakePrepVoice(): FakePrepVoice
     return $fake;
 }
 
-/** A small valid PDF of [$pages] pages. */
+/** A small valid PDF of [$pages] pages (its pages are counted by qpdf; the test is skipped without it). */
 function prepPdf(int $pages = 1): UploadedFile
 {
-    $objects = str_repeat("<< /Type /Page /Parent 2 0 R >>\n", $pages);
+    requireQpdf();
 
-    return UploadedFile::fake()->createWithContent('cv.pdf', "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count {$pages} >> endobj\n{$objects}%%EOF");
+    return UploadedFile::fake()->createWithContent('cv.pdf', pdfFixture($pages));
+}
+
+/** A voice note's upload: an m4a's first bytes, then [$rest] (`LONG` makes the fake engine hear a note too long). */
+function prepAudio(string $name = 'note.m4a', string $rest = 'audio'): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, "\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".$rest);
 }
 
 /** A small photo (a real PNG). */

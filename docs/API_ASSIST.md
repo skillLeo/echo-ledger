@@ -174,26 +174,36 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```
   Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
   `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
-  `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` | `failed` (`error`: `file_unreadable`,
-  `too_many_pages`, `budget_exhausted`); `language`: `en` | `ur` | `roman_ur` | `mixed`. `prep.status`: `none` |
-  `building` | `ready` | `stale` (the bubbles changed since it was built) | `failed` (`error`: `prep_unavailable`,
-  `prep_not_set_up`); `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The
-  apps poll `GET` every 2 s while a bubble is `reading` or the prep is `building`.
+  `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` (a PDF or photo waiting for the prep
+  queue) | `failed` (`error`: `file_unreadable`, `pdf_pages_unknown`, `limit_reached`, `budget_exhausted`); `language`:
+  `en` | `ur` | `roman_ur` | `mixed`. `prep.status`: `none` | `building` | `ready` | `stale` (a bubble, or `my_name`,
+  changed since it was built) | `failed` (`error`: `prep_unavailable`, `prep_not_set_up`, `budget_exhausted`);
+  `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The apps poll `GET` every
+  2 s while a bubble is `reading` or the prep is `building`.
+- At most one Get ready is built per person at a time and three files wait to be read (`429 prep_busy`, `limit`:
+  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice and
+  saved-CV uploads to 30 (`429`). Every model call (each read, digest, build and correction) checks the month's prep
+  budget just before it is made.
 - `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
 - `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text, Markdown,
-  or a photo (JPEG, PNG, WebP). Word and text are read at once; a PDF (its pages as images plus text, so scanned and
-  Urdu PDFs work) or a photo (scaled to a 1,568 px long edge) is `reading` until the prep queue read it. A long document
-  also gets a short digest, which Get ready reads instead. The original is encrypted on disk and counts toward storage.
-  `422 file_type_not_supported`, `422 file_too_large` (`limit`, `value` in MB), `422 pdf_pages_unknown` (a PDF whose page
-  tree can't be read: the count is never guessed), `422 photo_too_large` (more than about 40 MP, from its header),
-  `403 limit_reached` (`limit`: `files` or `pages`, checked against the real page count), `402 budget_exhausted` (the
-  reading would cross the month's prep budget, checked before any model call), `507 storage_full`.
+  or a photo (JPEG, PNG, WebP), at most 5 files per section. The file's first bytes must fit its type (`%PDF-`, a Word
+  zip, a picture, UTF-8 text). Word and text are read before anything is stored; a PDF (its pages as images plus text,
+  so scanned and Urdu PDFs work; read 10 pages at a time) or a photo (on white, scaled to a 1,568 px long edge) is
+  `reading` until the prep queue read it. A PDF's pages are counted by the server (qpdf), never by the model. A long
+  document also gets a short digest on the prep queue, which Get ready reads instead. The original is encrypted on disk
+  and counts toward storage. `422 file_type_not_supported` (also a file that isn't what its name says), `422
+  file_too_large` (`limit`, `value` in MB), `422 file_unreadable` (a Word or text file with no words to read), `422
+  pdf_pages_unknown` (a PDF whose pages can't be counted, such as an encrypted one: the count is never guessed), `422
+  photo_too_large` (more than about 40 MP, from its header), `403 limit_reached` (`limit`: `files`, `files_per_box` or
+  `pages`, checked against the real page count), `402 budget_exhausted` (the reading would cross the month's prep
+  budget, checked before any model call), `429 prep_busy`, `507 storage_full`.
 - `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}` (at most 3 minutes) → `201` item with its words,
   in the request. The audio is deleted when the request ends; its minutes count as transcription minutes.
-  Voice notes are counted as they are added (deleting one gives none back): `voice_notes` per prep and
-  `voice_notes_month` per person in all preps, both checked before the engine is asked.
-  `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`, `voice_notes_month`), `403 budget_exceeded` (the plan's
-  minutes), `503 voice_not_set_up`.
+  The audio must be an audio file (m4a, mp3, AAC, ogg or opus, webm, wav, flac, AMR). Voice notes are counted as they
+  are added: one of `voice_notes` per prep and one of `voice_notes_month` per person in all preps are taken together,
+  atomically, after the note is decoded and just before the engine is asked; deleting a note or a prep gives none back.
+  `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`,
+  `voice_notes_month`), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`.
 - `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
   words (replacing the CV later never changes an old prep).
 - `PATCH /api/assist/preps/{id}/items/{item}` `{"text"}` (fix a transcript; the item becomes `edited`) | `{"section"}` |
@@ -207,19 +217,22 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   likely questions with first-person spoken answers (one out-of-scope bridge), stories, a 60-second intro, questions to
   ask and at most 3 `missing_info` questions; a client or boss call's asked, done, not_done (status, and reason and date
   only when given), an opening of at most 60 words (no "left" part when nothing is left), likely questions and what to
-  ask. Contact details are left out; a prepared answer with a number the person never gave is dropped. It also fills
+  ask. Contact details are left out; anything with a number or a name the person never gave is dropped (a field left
+  empty, a prepared answer or row removed), the opening cut at a sentence end. A Best Get ready costs the budget
+  what its model costs. `409 prep_building` while this prep is being built. It also fills
   the empty brief fields (title, counterpart, company, goals, done, not done, to discuss), so today's apps use it.
   `prep.pack` (at most 20,000 characters) is what the live assistant reads.
 - `POST /api/assist/preps/{id}/correct` `{"text"}` ("Something wrong? Tell me") → `202`: on Light, from the prep
   budget, 5 per Get ready; the sixth answers `429 corrections_used` (the apps say "Press Get ready again");
-  `409 prep_not_ready` before the first Get ready.
+  `409 prep_not_ready` before the first Get ready, `409 prep_building` while one is being built.
 - `POST /api/assist/preps/{id}/answers/{n}` `{"text"}` → `200` prep: answer `n` in the person's own words, kept as
   "Your words" (`own: true`) through later builds.
-- `POST /api/assist/preps/{id}/copy` → `201` the new prep with the bubbles' words (not their originals), not prepared
-  ("Use again for the next round").
+- `POST /api/assist/preps/{id}/copy` → `201` the new prep with the read bubbles' words (not their originals, nor
+  bubbles still being read or failed), not prepared ("Use again for the next round").
 - `GET /api/assist/library` · `POST /api/assist/library` multipart `{file}` → `201` · `DELETE /api/assist/library/{id}`:
   the saved CVs ("My documents"), `{"id", "kind": "cv", "name", "mime", "size_bytes", "pages", "language", "status",
-  "error", "created_at"}`; `403 limit_reached` (`saved_cvs`).
+  "error", "created_at"}`; `403 limit_reached` (`saved_cvs`). A saved CV is the person's: deleting the workspace it was
+  saved in keeps it.
 - Usage kinds `prep_read`, `prep_build`, `prep_update`, with `assist_prep_id` and no session.
 - Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
   last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.

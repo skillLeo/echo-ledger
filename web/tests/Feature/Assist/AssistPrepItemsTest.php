@@ -118,12 +118,12 @@ it('counts files and voice notes per prep against the plan', function () {
     [$api, $id] = prepApi($this, 'free');
     for ($i = 0; $i < 3; $i++) {
         $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'extra', 'file' => UploadedFile::fake()->createWithContent("n{$i}.txt", 'notes')], ['Accept' => 'application/json'])->assertCreated();
-        $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent("v{$i}.m4a", 'audio')], ['Accept' => 'application/json'])->assertCreated();
+        $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => prepAudio("v{$i}.m4a", 'audio')], ['Accept' => 'application/json'])->assertCreated();
     }
 
     $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'extra', 'file' => UploadedFile::fake()->createWithContent('n4.txt', 'notes')], ['Accept' => 'application/json'])
         ->assertStatus(403)->assertJsonPath('code', 'limit_reached')->assertJsonPath('limit', 'files');
-    $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent('v4.m4a', 'audio')], ['Accept' => 'application/json'])
+    $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => prepAudio('v4.m4a', 'audio')], ['Accept' => 'application/json'])
         ->assertStatus(403)->assertJsonPath('limit', 'voice_notes');
 });
 
@@ -131,7 +131,7 @@ it('turns a voice note into its words, deletes the audio when the request ends, 
     $voice = fakePrepVoice();
     [$api, $id, $device] = prepApi($this);
 
-    $item = $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent('note.m4a', 'audio bytes')], ['Accept' => 'application/json'])
+    $item = $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => prepAudio('note.m4a', 'audio bytes')], ['Accept' => 'application/json'])
         ->assertCreated()->json();
 
     expect($item)->toMatchArray(['kind' => 'voice', 'status' => 'ready', 'language' => 'roman_ur', 'duration_ms' => 60000]);
@@ -141,7 +141,7 @@ it('turns a voice note into its words, deletes the audio when the request ends, 
     $row = UsageLedgerEntry::query()->withoutGlobalScopes()->where('report_id', 'prep-voice/'.$item['id'])->sole();
     expect($row->use_case)->toBe('voice_note')->and($row->billed_ms)->toBe(42000)->and($row->user_id)->toBe($device->user_id);
 
-    $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent('long.m4a', 'LONG audio')], ['Accept' => 'application/json'])
+    $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => prepAudio('long.m4a', 'LONG audio')], ['Accept' => 'application/json'])
         ->assertStatus(422)->assertJsonPath('code', 'voice_too_long');
     expect(collect($voice->paths)->every(fn (string $p): bool => ! file_exists($p)))->toBeTrue();
 });
@@ -241,7 +241,7 @@ it('makes a digest only within the prep budget, from at most the input cap', fun
 it('counts voice notes as they are added, so deleting one never gives another, per prep and per month', function () {
     $voice = fakePrepVoice();
     [$api, $id] = prepApi($this, 'free');
-    $add = fn (string $prep) => $api->post("/api/assist/preps/{$prep}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent('v.m4a', 'audio')], ['Accept' => 'application/json']);
+    $add = fn (string $prep) => $api->post("/api/assist/preps/{$prep}/items/voice", ['section' => 'extra', 'audio' => prepAudio('v.m4a', 'audio')], ['Accept' => 'application/json']);
     for ($i = 0; $i < 3; $i++) {
         $item = $add($id)->assertCreated()->json('id');
         $api->deleteJson("/api/assist/preps/{$id}/items/{$item}")->assertNoContent();

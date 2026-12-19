@@ -69,7 +69,10 @@ final class StorageMeter
             ->selectRaw('COALESCE(SUM(CASE WHEN s.deleted_at IS NULL THEN COALESCE(c.stored_bytes, c.bytes, 0) ELSE 0 END), 0) AS live')
             ->selectRaw('COALESCE(SUM(CASE WHEN s.deleted_at IS NULL THEN 0 ELSE COALESCE(c.stored_bytes, c.bytes, 0) END), 0) AS trash')
             ->first();
-        $files = (int) DB::table('client_files')->where('user_id', $userId)->sum('size_bytes');
+        // Project files, and since 1.9.0-t Get ready's stored originals (prep files and saved CVs).
+        $files = (int) DB::table('client_files')->where('user_id', $userId)->sum('size_bytes')
+            + (int) DB::table('assist_prep_items')->where('user_id', $userId)->whereNotNull('path')->sum('size_bytes')
+            + (int) DB::table('assist_library_files')->where('user_id', $userId)->whereNotNull('path')->sum('size_bytes');
 
         $parts = [
             'audio' => (int) ($audio->live ?? 0),

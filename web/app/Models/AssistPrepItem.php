@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
+use App\Services\Storage\StorageMeter;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -57,6 +58,28 @@ final class AssistPrepItem extends Model
     {
         return ['text' => 'encrypted', 'digest' => 'encrypted', 'edited' => 'boolean', 'tokens' => 'integer', 'position' => 'integer',
             'size_bytes' => 'integer', 'pages' => 'integer', 'duration_ms' => 'integer'];
+    }
+
+    protected static function booted(): void
+    {
+        // A bubble added, changed or deleted makes a built preparation stale; a stored original counts toward storage.
+        $changed = function (AssistPrepItem $item): void {
+            AssistPrep::query()->withoutGlobalScopes()->whereKey($item->assist_prep_id)->increment('items_version');
+        };
+        self::saved(function (AssistPrepItem $item) use ($changed): void {
+            if ($item->wasChanged(['text', 'section', 'status']) || $item->wasRecentlyCreated) {
+                $changed($item);
+            }
+            if ($item->path !== null && ($item->wasRecentlyCreated || $item->wasChanged(['path', 'size_bytes']))) {
+                app(StorageMeter::class)->refresh($item->user_id);
+            }
+        });
+        self::deleted(function (AssistPrepItem $item) use ($changed): void {
+            $changed($item);
+            if ($item->path !== null) {
+                app(StorageMeter::class)->refresh($item->user_id);
+            }
+        });
     }
 
     /** @return BelongsTo<AssistPrep, $this> */

@@ -31,7 +31,7 @@ final class AssistRecords
         // Since 1.9.0-t (Get ready): its bubbles and their originals, the preparation and the pack too.
         app(AssistPrepWork::class)->eraseItems($prep);
         $prep->forceFill([...array_fill_keys(AssistPrep::TEXT_FIELDS, null), 'my_name' => null, 'prep_result' => null, 'prep_pack' => null,
-            'prep_input_hash' => null])->save();
+            'prep_input_hash' => null, 'prep_status' => 'none'])->save();
         $prep->documents()->detach();
         $prep->delete();
     }

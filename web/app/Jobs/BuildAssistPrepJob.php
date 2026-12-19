@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Models\AssistPrep;
+use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\AssistPrepWork;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -34,7 +35,8 @@ final class BuildAssistPrepJob implements ShouldQueue
 
     public function handle(AssistPrepWork $work): void
     {
-        $prep = AssistPrep::query()->withoutGlobalScopes()->find($this->prepId);
+        // Without the workspace scope only (no request here); a deleted prep stays out.
+        $prep = AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->find($this->prepId);
         if (! $prep instanceof AssistPrep || $prep->prep_status !== 'building') {
             return;
         }
@@ -43,7 +45,7 @@ final class BuildAssistPrepJob implements ShouldQueue
 
     public function failed(?Throwable $e): void
     {
-        AssistPrep::query()->withoutGlobalScopes()->whereKey($this->prepId)->where('prep_status', 'building')
+        AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($this->prepId)->where('prep_status', 'building')
             ->update(['prep_status' => 'failed', 'prep_error' => 'prep_unavailable']);
     }
 }

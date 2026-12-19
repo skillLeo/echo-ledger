@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Exceptions\ApiError;
+use App\Models\AssistPrep;
 use App\Models\AssistUsage;
-use App\Models\UsageLedgerEntry;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Get ready's limits (V23-14): one source, config/assist_prep.php, read per plan. Every prep payload and GET
@@ -130,7 +131,7 @@ final class PrepLimits
         return new ApiError(403, 'limit_reached', 'This limit is reached.', [
             'limit' => $key,
             'value' => $value,
-            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => self::planLimits($plan)[$key] > $value),
+            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => (self::planLimits($plan)[$key] ?? 0) > $value),
         ]);
     }
 
@@ -185,13 +186,45 @@ final class PrepLimits
     }
 
     /**
-     * The voice notes [$userId] added this month, in every prep: their usage rows (`prep-voice/…`), which a deleted
-     * note or prep keeps.
+     * The voice notes [$userId] added this month, in every prep (assist_prep_voice_counts): counted when one is
+     * reserved, never lowered by a delete.
      */
     public function voiceNotesThisMonth(int $userId): int
     {
-        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $userId)->where('report_id', 'like', 'prep-voice/%')
-            ->where('occurred_at', '>=', $this->monthStart())->count();
+        return (int) DB::table('assist_prep_voice_counts')->where('user_id', $userId)->where('month', $this->month())->value('count');
+    }
+
+    /**
+     * Takes one voice note of [$prep]'s limits before the engine is asked: one of the prep's and one of its person's
+     * month, each by a conditional update (`… WHERE count < limit`), so two notes added at once can't both take the
+     * last one. `403 limit_reached` when either is used up (then neither is taken). Always counted, also without
+     * limits; nothing is given back (a deleted note, a failed transcription).
+     */
+    public function reserveVoiceNote(AssistPrep $prep): void
+    {
+        $unlimited = $this->assist->hasNoLimit($prep->user_id);
+        $limits = $this->for($prep->workspace_id, $prep->user_id);
+        $month = $this->month();
+        DB::transaction(function () use ($prep, $unlimited, $limits, $month): void {
+            DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $prep->user_id, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
+            $mine = DB::table('assist_prep_voice_counts')->where('user_id', $prep->user_id)->where('month', $month)
+                ->when(! $unlimited, fn ($q) => $q->where('count', '<', $limits['voice_notes_month']));
+            if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
+                throw $this->reached('voice_notes_month', $limits['voice_notes_month']);
+            }
+            $taken = AssistPrep::query()->withoutGlobalScopes()->whereKey($prep->id)
+                ->when(! $unlimited, fn ($q) => $q->where('voice_notes_added', '<', $limits['voice_notes']))
+                ->toBase()->increment('voice_notes_added');
+            if ($taken === 0) {
+                throw $this->reached('voice_notes', $limits['voice_notes']);
+            }
+        });
+    }
+
+    /** This month in the display time zone, as `YYYY-MM`. */
+    private function month(): string
+    {
+        return Carbon::now($this->settings->displayTimezone())->format('Y-m');
     }
 
     private function monthStart(): Carbon

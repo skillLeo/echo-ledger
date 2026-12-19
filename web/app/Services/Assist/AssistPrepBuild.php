@@ -141,7 +141,11 @@ final class AssistPrepBuild
         ];
     }
 
-    /** The bubbles a preparation is built from, as one hash: it changes when they change (the result is then stale). */
+    /**
+     * The bubbles a preparation is built from, as one hash (kept with the preparation as `prep_input_hash`).
+     *
+     * @param  iterable<AssistPrepItem>  $items
+     */
     public static function inputHash(iterable $items, ?string $myName = null): string
     {
         $parts = [(string) $myName];
@@ -175,21 +179,28 @@ final class AssistPrepBuild
 
     /**
      * The model's answer as it is kept: every field trimmed and capped, contact details taken out, and nothing with a
-     * number the person never gave (a prepared answer with one is dropped, a spoken field with one left empty). Answers
-     * Me wrote stay Me's ("own").
+     * number or a name the person never gave (a prepared answer or a row with one is dropped, a field with one left
+     * empty). A name is a capitalised word inside a sentence (in a company's or a person's field, every capitalised
+     * word); it is known when the person's own words hold it. Answers Me wrote stay Me's ("own").
      *
      * @param  array<string, mixed>  $data
-     * @param  array<string, mixed>  $input  what the model was given (its parts are the known numbers)
+     * @param  array<string, mixed>  $input  what the model was given (its parts, Me's name: the known numbers and names)
      * @param  list<array{q: string, answer: string}>  $ownAnswers
+     * @param  string  $also  more of the person's own words (a correction)
      * @return array<string, mixed>
      */
-    public static function clean(array $data, array $input, array $ownAnswers = []): array
+    public static function clean(array $data, array $input, array $ownAnswers = [], string $also = ''): array
     {
-        $known = self::numbersIn(implode("\n", array_map(fn (array $p): string => (string) $p['text'], (array) ($input['parts'] ?? [])))
-            ."\n".implode("\n", array_map(fn (array $a): string => $a['answer'], $ownAnswers)));
+        $source = implode("\n", array_map(fn (array $p): string => (string) $p['text'], (array) ($input['parts'] ?? [])))
+            ."\n".implode("\n", array_map(fn (array $a): string => $a['q'].' '.$a['answer'], $ownAnswers))
+            ."\n".($input['my_name'] ?? '')."\n".$also;
+        $known = self::numbersIn($source);
+        $knownWords = mb_strtolower(self::normalDigits($source));
         $text = fn (mixed $v, int $max): string => mb_substr(self::withoutContacts(trim(is_string($v) ? $v : '')), 0, $max);
-        $grounded = fn (string $v): bool => array_diff(self::numbersIn($v), $known) === [];
+        $grounded = fn (string $v, bool $allNames = false): bool => array_diff(self::numbersIn($v), $known) === []
+            && array_filter(self::namesIn($v, $allNames), fn (string $name): bool => ! str_contains($knownWords, mb_strtolower($name))) === [];
         $spoken = fn (mixed $v, int $max): string => ($t = $text($v, $max)) !== '' && $grounded($t) ? $t : '';
+        $name = fn (mixed $v, int $max): string => ($t = $text($v, $max)) !== '' && $grounded($t, true) ? $t : '';
         $list = fn (mixed $v, int $count, int $max): array => array_values(array_slice(array_filter(
             array_map(fn (mixed $x): string => $text($x, $max), is_array($v) ? $v : []),
             fn (string $x): bool => $x !== '' && $grounded($x),
@@ -203,7 +214,8 @@ final class AssistPrepBuild
 
                 return $out;
             }, is_array($v) ? $v : []),
-            fn (array $row): bool => trim(implode('', $row)) !== '' && $grounded(implode(' ', $row)),
+            // Each field on its own: a name is told by where it stands in its own sentence.
+            fn (array $row): bool => trim(implode('', $row)) !== '' && array_filter($row, fn (string $field): bool => ! $grounded($field)) === [],
         ), 0, $count));
 
         $own = [];
@@ -215,20 +227,16 @@ final class AssistPrepBuild
             $mine = $own[mb_strtolower($question['q'])] ?? null;
             $questions[] = $mine !== null ? [...$question, 'answer' => $mine, 'own' => true] : [...$question, 'own' => false];
         }
-        $opening = $spoken($data['opening'] ?? '', 600);
-        $words = preg_split('/\s+/u', $opening, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        if (count($words) > 60) {
-            $opening = implode(' ', array_slice($words, 0, 60));
-        }
+        $opening = self::cutAtSentence($spoken($data['opening'] ?? '', 600), 60);
 
         return [
-            'summary' => $text($data['summary'] ?? '', 1200),
-            'summary_en' => $text($data['summary_en'] ?? '', 1200),
-            'title' => $text($data['title'] ?? '', 200),
-            'counterpart' => $text($data['counterpart'] ?? '', 200),
-            'company' => $text($data['company'] ?? '', 200),
-            'role' => $text($data['role'] ?? '', 300),
-            'project' => $text($data['project'] ?? '', 300),
+            'summary' => $spoken($data['summary'] ?? '', 1200),
+            'summary_en' => $spoken($data['summary_en'] ?? '', 1200),
+            'title' => $spoken($data['title'] ?? '', 200),
+            'counterpart' => $name($data['counterpart'] ?? '', 200),
+            'company' => $name($data['company'] ?? '', 200),
+            'role' => $spoken($data['role'] ?? '', 300),
+            'project' => $spoken($data['project'] ?? '', 300),
             'scope' => $list($data['scope'] ?? [], 12, 200),
             'out_of_scope' => $list($data['out_of_scope'] ?? [], 8, 200),
             'strengths' => $rows($data['strengths'] ?? [], 8, ['text', 'evidence'], 400),
@@ -301,7 +309,11 @@ final class AssistPrepBuild
         return mb_substr($text, 0, $max);
     }
 
-    /** The old brief fields from the preparation, so today's apps and the relay read it at once (empty ones only). */
+    /**
+     * The old brief fields from the preparation, so today's apps and the relay read it at once (empty ones only).
+     *
+     * @param  array<string, mixed>  $result
+     */
     public static function writeBack(AssistPrep $prep, array $result): void
     {
         $fill = function (string $field, string $value) use ($prep): void {
@@ -319,13 +331,68 @@ final class AssistPrepBuild
     }
 
     /**
-     * The numbers in a text, as plain values ("450,000" and "450000" are one; "25%" is 25; "4.50" is 4.5).
+     * [$text] cut to at most [$words] words, ending at the last sentence end within them (all of them when none ends
+     * there).
+     */
+    public static function cutAtSentence(string $text, int $words): string
+    {
+        $all = preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count($all) <= $words) {
+            return trim($text);
+        }
+        $cut = implode(' ', array_slice($all, 0, $words));
+        if (preg_match('/^.*[.!?\x{06D4}](?=\s|$)/us', $cut, $m) === 1 && trim($m[0]) !== '') {
+            return trim($m[0]);
+        }
+
+        return $cut;
+    }
+
+    /** Capitalised words the person may not have given are checked; these are everyday words, not names. */
+    private const EVERYDAY_CAPITALS = ['english', 'urdu', 'roman', 'arabic', 'hindi', 'punjabi', 'monday', 'tuesday', 'wednesday',
+        'thursday', 'friday', 'saturday', 'sunday', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+        'september', 'october', 'november', 'december', 'i\'m', 'i\'ve', 'i\'d', 'i\'ll', 'your', 'you', 'thanks', 'hi', 'hello', 'okay'];
+
+    /**
+     * The names in a text: capitalised words (not all capitals) after the first word of each sentence, or every one
+     * when [$all] (a field that is a name). A possessive "'s" is dropped.
+     *
+     * @return list<string>
+     */
+    public static function namesIn(string $text, bool $all = false): array
+    {
+        $names = [];
+        foreach (preg_split('/(?<=[.!?:;\x{06D4}])\s+|\n+/u', $text) ?: [] as $sentence) {
+            $words = preg_split('/[^\p{L}\p{N}\'’-]+/u', $sentence, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            foreach ($all ? $words : array_slice($words, 1) as $word) {
+                $word = (string) preg_replace('/[\'’]s$/u', '', trim($word, "'’-"));
+                if (mb_strlen($word) >= 3 && preg_match('/^\p{Lu}\p{Ll}/u', $word) === 1 && ! in_array(mb_strtolower($word), self::EVERYDAY_CAPITALS, true)) {
+                    $names[] = $word;
+                }
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /** [$text] with Urdu and Arabic digits (and their separators) as 0-9, "." and ",". */
+    public static function normalDigits(string $text): string
+    {
+        return strtr($text, [
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            '٫' => '.', '٬' => ',',
+        ]);
+    }
+
+    /**
+     * The numbers in a text, as plain values ("450,000" and "450000" are one; "25%" is 25; "4.50" is 4.5; "۲۵" is 25).
      *
      * @return list<string>
      */
     public static function numbersIn(string $text): array
     {
-        preg_match_all('/\d+(?:[.,]\d+)*/u', $text, $m);
+        preg_match_all('/\d+(?:[.,]\d+)*/u', self::normalDigits($text), $m);
         $plain = function (string $n): string {
             $n = str_replace(',', '', $n);
 
