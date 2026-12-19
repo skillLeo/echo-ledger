@@ -332,7 +332,13 @@ mod server_text_tests {
     #[test]
     fn only_live_assist_s_sentences_follow_the_window_s_language() {
         // Pages match other sentences by their English words (src/lib/improve.ts): those stay English.
-        assert!(super::TRANSLATED_CODES.iter().all(|c| super::code_text(c).is_some()));
+        // Each one is a core line with its Urdu, so an Urdu window says it in Urdu.
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        for code in super::TRANSLATED_CODES {
+            let sentence = super::code_text(code).unwrap_or_else(|| panic!("{code} has a sentence"));
+            assert!(crate::words::known().iter().any(|k| k == sentence), "in src/i18n/coreWords.json: {sentence}");
+            assert!(catalogue.get(sentence).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "Urdu, no Latin word: {sentence}");
+        }
         assert!(!super::TRANSLATED_CODES.contains(&"busy") && !super::TRANSLATED_CODES.contains(&"needs_transcription_key"));
         assert_eq!(server(409, "x", Some("busy")).to_string(), "The transcript is being improved. Try again when it is done.");
     }

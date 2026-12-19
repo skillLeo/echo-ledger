@@ -408,11 +408,13 @@ pub async fn start_automatic(app: &AppHandle, client_ref: String) -> AppResult<O
     }
 }
 
-/// A refusal an automatic start says nothing of (pure): another start under way, or a session of this person already
-/// on this computer (the server's `session_active` naming this device).
+/// A refusal an automatic start says nothing of (pure): another start under way, a session of this person already on
+/// this computer (the server's `session_active` naming this device), or the call ended before it could start.
 pub fn quiet_for_automatic(e: &AppError) -> bool {
     match e {
         AppError::Coded { code, detail } if code == "session_active" => detail["here"] == true,
+        // The call ended before the start could begin: nothing to say about a call that is over.
+        AppError::Message(text) if text == OFFER_GONE => true,
         other => other.code() == Some(STILL_STARTING),
     }
 }
@@ -1427,6 +1429,7 @@ mod tests {
         assert!(quiet_for_automatic(&AppError::coded("session_active", here)), "the person's own start got there: no notice");
         assert!(!quiet_for_automatic(&AppError::coded("session_active", elsewhere)), "another device: said as before");
         assert!(quiet_for_automatic(&still_starting()));
+        assert!(quiet_for_automatic(&AppError::msg(OFFER_GONE)), "the call is over: no notice that Live Assist isn't helping");
         let used_up = AppError::Server { status: 402, message: "x".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
         assert!(!quiet_for_automatic(&used_up), "the month's time is said once");
     }
