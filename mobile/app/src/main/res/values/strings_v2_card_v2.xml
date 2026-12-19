@@ -27,4 +27,12 @@
     <string name="cv2_writing">Writing a suggestion</string>
     <string name="cv2_no_reply">No reply needed</string>
     <string name="cv2_copied">Copied</string>
+    <!-- One line inside the card for each chip and Help me now (V23-09's lines, D3's chips): on first use and long-press. -->
+    <string name="cv2_help_shorter">Shorter: the same answer in fewer words.</string>
+    <string name="cv2_help_detail">More detail: adds one example or step.</string>
+    <string name="cv2_help_deeper">Go deeper: a fuller answer from a stronger model.</string>
+    <string name="cv2_help_now">Help me now: an answer to the last thing they said.</string>
+    <string name="cv2_show_help">Show what it does</string>
+    <string name="cv2_open">Open</string>
+    <string name="cv2_closed">Closed</string>
 </resources>

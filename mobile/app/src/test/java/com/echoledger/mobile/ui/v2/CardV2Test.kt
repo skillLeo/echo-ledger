@@ -3,10 +3,14 @@ package com.echoledger.mobile.ui.v2
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
@@ -29,7 +33,16 @@ import org.junit.Test
 class CardV2Test : ScreenTest() {
     private fun answered(rewrites: List<String>?, text: String, meetingType: MeetingType? = null) = AssistCard.reduce(
         listOf(
-            AssistMessage.Ready("s1", LiveMode.Balanced, emptyList(), false, meetingType, rewrites = rewrites, keyWords = true),
+            AssistMessage.Ready(
+                "s1",
+                LiveMode.Balanced,
+                emptyList(),
+                false,
+                meetingType,
+                hintLevel = HintLevel.Natural,
+                rewrites = rewrites,
+                keyWords = true
+            ),
             AssistMessage.Turn("t1", other = true, text = "Can you hold the rate at 4,200?", final = true),
             AssistMessage.SuggestionStart(
                 "g1",
@@ -116,19 +129,61 @@ class CardV2Test : ScreenTest() {
         val state = answered(listOf("shorter"), "Yes, ⟦4,200⟧ holds.")
         show { V2AssistCardV2(state, {}, { sent += it }, {}, { copied += it }, { hints += it }) }
         compose.onNodeWithContentDescription("More").performClick()
-        listOf("New answer", "Style ›", "Explain the question in ›", "Copy answer", "Copy recording notice").forEach {
+        listOf("New answer", "Style", "Explain the question in", "Copy answer", "Copy recording notice").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithText("Copy answer").performClick()
         assertEquals(listOf("Yes, 4,200 holds."), copied)
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Style ›").performClick()
+        compose.onNodeWithText("Style").performClick()
+        compose.onNode(hasText("Natural") and isSelected()).assertExists()
         compose.onNodeWithText("Key words only").performClick()
         assertEquals(listOf(HintLevel.Keywords), hints)
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Explain the question in ›").performClick()
+        compose.onNodeWithText("Explain the question in").performClick()
         compose.onNodeWithText("Roman Urdu").performClick()
         assertEquals(listOf(SendKind.TranslateRomanUrdu), sent)
+    }
+
+    /** V23-09's lines, inside the card: every chip's on first use (until one is pressed), and the one held. */
+    @Test
+    fun `each chip and Help me now says what it does on first use and when held`() {
+        var seen = 0
+        val state = answered(listOf("shorter", "detailed", "deeper"), "Yes, ⟦4,200⟧ holds.")
+        show { V2AssistCardV2(state, {}, {}, {}, {}, {}, firstUse = true, onHelpSeen = { seen++ }) }
+        listOf(
+            "Shorter: the same answer in fewer words.",
+            "More detail: adds one example or step.",
+            "Go deeper: a fuller answer from a stronger model.",
+            "Help me now: an answer to the last thing they said."
+        ).forEach { compose.onNodeWithText(it).assertExists() }
+        compose.onNodeWithText("Go deeper").performTouchInput { longClick() }
+        compose.onNodeWithText("Go deeper: a fuller answer from a stronger model.").assertExists()
+        compose.onAllNodesWithText("Shorter: the same answer in fewer words.").assertCountEquals(0)
+        compose.onNodeWithText("Shorter").performClick()
+        assertEquals("pressed: first use is over", 1, seen)
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onAllNodesWithText("Help me now: an answer to the last thing they said.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `after the first use the lines wait for a long-press`() {
+        show { V2AssistCardV2(answered(listOf("shorter"), "Yes."), {}, {}, {}, {}, {}) }
+        compose.onAllNodesWithText("Shorter: the same answer in fewer words.").assertCountEquals(0)
+        compose.onNodeWithText("Help me now").performTouchInput { longClick() }
+        compose.onNodeWithText("Help me now: an answer to the last thing they said.").assertExists()
+    }
+
+    /** The marks never reach the old card: the session that asked for them draws card v2, and the old parser drops them. */
+    @Test
+    fun `a marked session never shows its marks, with the flag off too`() {
+        val marked = answered(listOf("shorter"), "Yes, ⟦4,200⟧ holds.")
+        assertEquals("Yes, 4,200 holds.", com.echoledger.mobile.ui.v2.assist.SuggestionText.parse("Yes, ⟦4,200⟧ holds.").first)
+        show {
+            com.echoledger.mobile.ui.v2.assist.V2AssistCard(marked, true, {}, {}, {})
+        }
+        compose.onAllNodesWithText("⟦", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Yes, 4,200 holds.", substring = true).assertExists()
     }
 
     @Test

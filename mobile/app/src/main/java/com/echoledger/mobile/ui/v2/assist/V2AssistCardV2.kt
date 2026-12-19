@@ -2,7 +2,9 @@ package com.echoledger.mobile.ui.v2.assist
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -40,7 +43,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -85,10 +90,27 @@ fun V2AssistCardV2(
     onFeedback: (suspend (AiFeedback.Report) -> AiFeedback.Outcome)? = null,
     onReporting: (Boolean) -> Unit = {},
     closeReport: Int = 0,
-    share: ShareCapture? = null
+    share: ShareCapture? = null,
+    /** The card's first use on this phone: each chip's line shows until one is pressed ([onHelpSeen]). */
+    firstUse: Boolean = false,
+    onHelpSeen: () -> Unit = {}
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
-        CardV2Body(state, onExpand, onSend, onCopyConsent, onCopyAnswer, onHint, modifier, onFeedback, onReporting, closeReport, share)
+        CardV2Body(
+            state,
+            onExpand,
+            onSend,
+            onCopyConsent,
+            onCopyAnswer,
+            onHint,
+            modifier,
+            onFeedback,
+            onReporting,
+            closeReport,
+            share,
+            firstUse,
+            onHelpSeen
+        )
     }
 }
 
@@ -104,9 +126,21 @@ private fun CardV2Body(
     onFeedback: (suspend (AiFeedback.Report) -> AiFeedback.Outcome)?,
     onReporting: (Boolean) -> Unit,
     closeReport: Int,
-    share: ShareCapture?
+    share: ShareCapture?,
+    firstUse: Boolean,
+    onHelpSeen: () -> Unit
 ) {
     val c = EchoV2.colors
+    // One line inside the card for each chip and Help me now: all of them on first use (until one is pressed), and
+    // the one held on a long-press, for a few seconds. Never a tooltip (tooltips show in screen shares).
+    var allHelp by remember { mutableStateOf(firstUse) }
+    var held by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(held) {
+        if (held != null) {
+            delay(CardV2.HELP_MS)
+            held = null
+        }
+    }
     val shape = RoundedCornerShape(EchoTokens.Component.cardRadius)
     // A rewrite tapped waits for the relay's answer (its start or an error), at most 1.5 s, so a double tap sends one.
     var pendingAt by remember(state.sessionId) { mutableStateOf<Int?>(null) }
@@ -124,6 +158,10 @@ private fun CardV2Body(
     val older = state.suggestions.filter { it.id != state.shownId && it.text.isNotBlank() && it.status == SuggestionStatus.Done }.reversed()
     val send = { kind: SendKind ->
         if (kind.rewrite) pendingAt = state.replies
+        if (allHelp) {
+            allHelp = false
+            onHelpSeen()
+        }
         onSend(kind)
     }
     Surface(
@@ -146,8 +184,7 @@ private fun CardV2Body(
                     .heightIn(max = if (large) EchoTokens.Space.s64 * 6 else EchoTokens.Space.s64 * 4)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
-                    .testTag(CARD_V2_ANSWER_TAG)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
+                    .testTag(CARD_V2_ANSWER_TAG),
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
             ) {
                 state.modeChange?.let { change -> modeNote(change)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) } }
@@ -167,7 +204,8 @@ private fun CardV2Body(
 
                     state.captionsOnly -> Unit
 
-                    s != null && s.text.isNotBlank() -> Answer(s.text)
+                    // Only the answer is a live region: TalkBack says a new answer, never the notes around it.
+                    s != null && s.text.isNotBlank() -> Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Answer(s.text) }
 
                     writing -> Text(stringResource(R.string.cv2_writing), style = EchoV2.type.meta, color = c.textSecondary)
 
@@ -193,15 +231,23 @@ private fun CardV2Body(
                 }
                 if (older.isNotEmpty()) {
                     val words = stringResource(R.string.cv2_earlier, older.size)
-                    Text(
-                        (if (earlier) "▾ " else "▸ ") + words,
-                        style = EchoV2.type.label,
-                        color = c.textSecondary,
-                        modifier = Modifier
+                    val foldState = stringResource(if (earlier) R.string.cv2_open else R.string.cv2_closed)
+                    Row(
+                        Modifier
                             .clickable(role = Role.Button) { earlier = !earlier }
                             .padding(vertical = EchoTokens.Space.s8)
-                            .semantics { contentDescription = words }
-                    )
+                            .semantics(mergeDescendants = true) { stateDescription = foldState },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // The arrow points along the reading direction (it mirrors in Urdu), down while open.
+                        Icon(
+                            if (earlier) EchoIcons.Expand else EchoIcons.Unfold,
+                            null,
+                            Modifier.size(EchoTokens.Icon.sm),
+                            tint = c.textSecondary
+                        )
+                        Text(words, style = EchoV2.type.label, color = c.textSecondary)
+                    }
                     if (earlier) {
                         older.forEach { o ->
                             Text(
@@ -214,21 +260,57 @@ private fun CardV2Body(
                 }
             }
             if (!state.captionsOnly && !state.ended) {
-                FlowRow(
-                    Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    // Only the rewrites this relay takes (its ready.rewrites); each waits for an answer.
-                    if (chips.shorter) Chip(stringResource(R.string.v2_assist_shorter), hasAnswer) { send(SendKind.Shorter) }
-                    if (chips.detailed) Chip(stringResource(R.string.cv2_more_detail), hasAnswer) { send(SendKind.Detailed) }
-                    if (chips.deeper) Chip(stringResource(R.string.cv2_go_deeper), hasAnswer) { send(SendKind.Deeper) }
-                    EchoButton(
+                // The chips wrap on a narrow phone; Help me now keeps its own slot at the end, in every state.
+                Row(Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        // Only the rewrites this relay takes (its ready.rewrites); each waits for an answer.
+                        if (chips.shorter) {
+                            CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, { held = R.string.cv2_help_shorter }) {
+                                send(SendKind.Shorter)
+                            }
+                        }
+                        if (chips.detailed) {
+                            CardChip(stringResource(R.string.cv2_more_detail), hasAnswer, { held = R.string.cv2_help_detail }) {
+                                send(SendKind.Detailed)
+                            }
+                        }
+                        if (chips.deeper) {
+                            CardChip(stringResource(R.string.cv2_go_deeper), hasAnswer, { held = R.string.cv2_help_deeper }) {
+                                send(SendKind.Deeper)
+                            }
+                        }
+                    }
+                    CardChip(
                         stringResource(R.string.v2_assist_help_now),
-                        { send(SendKind.HelpNow) },
-                        kind = EchoButtonKind.Primary,
+                        enabled = true,
+                        onLongClick = { held = R.string.cv2_help_now },
+                        primary = true,
                         modifier = Modifier.testTag(CARD_V2_HELP_TAG)
+                    ) { send(SendKind.HelpNow) }
+                }
+                val lines = when {
+                    held != null -> listOf(held!!)
+
+                    allHelp -> listOfNotNull(
+                        R.string.cv2_help_shorter.takeIf { chips.shorter },
+                        R.string.cv2_help_detail.takeIf { chips.detailed },
+                        R.string.cv2_help_deeper.takeIf { chips.deeper },
+                        R.string.cv2_help_now
                     )
+
+                    else -> emptyList()
+                }
+                if (lines.isNotEmpty()) {
+                    Column(
+                        Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4).testTag(CARD_V2_CHIP_HELP_TAG),
+                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
+                    ) {
+                        lines.forEach { Text(stringResource(it), style = EchoV2.type.meta, color = c.textSecondary) }
+                    }
                 }
             }
             if (share != null) {
@@ -284,8 +366,16 @@ private fun Header(
                         CardV2.STYLES.forEach { (level, words) ->
                             val chosen = state.hintLevel == level
                             DropdownMenuItem(
-                                text = { Text((if (chosen) "✓ " else "") + stringResource(words)) },
-                                onClick = { pick { onHint(level) } }
+                                text = { Text(stringResource(words)) },
+                                onClick = { pick { onHint(level) } },
+                                leadingIcon = {
+                                    if (chosen) {
+                                        Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md))
+                                    } else {
+                                        Box(Modifier.size(EchoTokens.Icon.md))
+                                    }
+                                },
+                                modifier = Modifier.semantics { selected = chosen }
                             )
                         }
                     }
@@ -308,12 +398,14 @@ private fun Header(
                             onClick = { pick { send(SendKind.Regenerate) } }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.cv2_style) + " ›") },
+                            text = { Text(stringResource(R.string.cv2_style)) },
+                            trailingIcon = { Icon(EchoIcons.Next, null, Modifier.size(EchoTokens.Icon.md)) },
                             enabled = live,
                             onClick = { menu = "style" }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.cv2_explain) + " ›") },
+                            text = { Text(stringResource(R.string.cv2_explain)) },
+                            trailingIcon = { Icon(EchoIcons.Next, null, Modifier.size(EchoTokens.Icon.md)) },
                             enabled = live && state.turns.isNotEmpty(),
                             onClick = { menu = "explain" }
                         )
@@ -342,9 +434,53 @@ private fun Header(
     }
 }
 
+/**
+ * A chip (or, [primary], Help me now): a press does it, a long-press shows its one line inside the card (TalkBack offers
+ * it as "Show what it does").
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Chip(words: String, enabled: Boolean, onClick: () -> Unit) {
-    EchoButton(words, onClick, kind = EchoButtonKind.Secondary, enabled = enabled)
+private fun CardChip(
+    words: String,
+    enabled: Boolean,
+    onLongClick: () -> Unit,
+    primary: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = EchoV2.colors
+    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    Box(
+        modifier
+            .heightIn(min = EchoTokens.Layout.controlTouchMin)
+            .clip(shape)
+            .then(
+                if (primary) {
+                    Modifier.background(if (enabled) c.accent else c.bgSubtle, shape)
+                } else {
+                    Modifier.border(EchoTokens.Border.hairline, c.borderDefault, shape)
+                }
+            )
+            .combinedClickable(
+                enabled = enabled,
+                role = Role.Button,
+                onLongClickLabel = stringResource(R.string.cv2_show_help),
+                onLongClick = onLongClick,
+                onClick = onClick
+            )
+            .padding(horizontal = EchoTokens.Space.s16),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            words,
+            style = EchoV2.type.label,
+            color = when {
+                !enabled -> c.textDisabled
+                primary -> c.textOnAccent
+                else -> c.textPrimary
+            }
+        )
+    }
 }
 
 /** The whole answer: every line said, then key points, "Say next" and the language line, each in its own direction. */
@@ -405,6 +541,13 @@ private fun problemLine(state: CardState): String? = state.problem?.let { proble
 object CardV2 {
     /** How long a tapped rewrite waits for the relay's answer before the chips open again. */
     const val REWRITE_WAIT_MS = 1_500L
+
+    /** How long a held chip's line stays. */
+    const val HELP_MS = 4_000L
+
+    /** Where the phone keeps that the chips' lines were seen (first use). */
+    const val PREFS = "card_v2"
+    const val HELP_SEEN = "help_seen"
 
     /** Card v2's three styles, as the relay names them: Professional is the full answer. */
     val STYLES: List<Pair<HintLevel, Int>> = listOf(
@@ -469,3 +612,4 @@ object CardV2 {
 const val CARD_V2_TAG = "assist-card-v2"
 const val CARD_V2_ANSWER_TAG = "assist-card-v2-answer"
 const val CARD_V2_HELP_TAG = "assist-card-v2-help"
+const val CARD_V2_CHIP_HELP_TAG = "assist-card-v2-chip-help"

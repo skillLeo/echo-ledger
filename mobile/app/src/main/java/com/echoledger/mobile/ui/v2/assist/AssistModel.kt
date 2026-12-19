@@ -534,7 +534,9 @@ object SuggestionText {
         val bullets = mutableListOf<String>()
         var sayNext: String? = null
         var language: Pair<String, String>? = null
-        for (line in text.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
+        // A relay's key-word marks never reach this card (card v2 tints them; here they are only taken off).
+        val plain = text.replace("⟦", "").replace("⟧", "")
+        for (line in plain.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
             val lang = LANGUAGE.matchEntire(line)
             when {
                 lang != null -> language = lang.groupValues[1] to lang.groupValues[2]

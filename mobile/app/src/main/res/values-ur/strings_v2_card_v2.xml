@@ -27,4 +27,12 @@
     <string name="cv2_writing">تجویز لکھی جا رہی ہے</string>
     <string name="cv2_no_reply">جواب کی ضرورت نہیں</string>
     <string name="cv2_copied">کاپی ہو گیا</string>
+    <!-- One line inside the card for each chip and Help me now (V23-09's lines, D3's chips): on first use and long-press. -->
+    <string name="cv2_help_shorter">مختصر: وہی جواب کم الفاظ میں۔</string>
+    <string name="cv2_help_detail">مزید تفصیل: ایک مثال یا ایک قدم شامل کرتا ہے۔</string>
+    <string name="cv2_help_deeper">گہرائی میں: ایک مضبوط ماڈل سے زیادہ مکمل جواب۔</string>
+    <string name="cv2_help_now">ابھی مدد کریں: انہوں نے آخر میں جو کہا اس کا جواب۔</string>
+    <string name="cv2_show_help">یہ کیا کرتا ہے دکھائیں</string>
+    <string name="cv2_open">کھلا</string>
+    <string name="cv2_closed">بند</string>
 </resources>

@@ -67,12 +67,12 @@ class CardV2ShotsTest : ScreenTest() {
         )
     )
 
-    private fun shots(name: String, state: CardState, language: EchoLanguage, suffix: String) {
+    private fun shots(name: String, state: CardState, language: EchoLanguage, suffix: String, firstUse: Boolean = false) {
         show {
             Box(Modifier.fillMaxSize().background(backdrop)) {
                 Box(Modifier.testTag("shot").width(411.dp).padding(12.dp)) {
                     EchoV2Theme(darkTheme = true, language = language) {
-                        V2AssistCardV2(state, {}, {}, {}, {}, {}, share = ShareCapture(hidden = true) {})
+                        V2AssistCardV2(state, {}, {}, {}, {}, {}, share = ShareCapture(hidden = true) {}, firstUse = firstUse)
                     }
                 }
             }
@@ -105,6 +105,26 @@ class CardV2ShotsTest : ScreenTest() {
         ),
         EchoLanguage.Urdu,
         "-ur"
+    )
+
+    /** The card's first use: each chip's one line under the chips. */
+    @Test
+    fun firstUse() = shots(
+        "first-use",
+        answered("Can you hold the rate at 4,200?", "Yes, ⟦4,200⟧ holds if payment stays at 45 days."),
+        EchoLanguage.English,
+        "-en",
+        firstUse = true
+    )
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun firstUseUrdu() = shots(
+        "first-use",
+        answered("کیا آپ 4,200 کا ریٹ رکھ سکتے ہیں؟", "جی، ⟦4,200⟧ کا ریٹ برقرار ہے۔"),
+        EchoLanguage.Urdu,
+        "-ur",
+        firstUse = true
     )
 
     @Test

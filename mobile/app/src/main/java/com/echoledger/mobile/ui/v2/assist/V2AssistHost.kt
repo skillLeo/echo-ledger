@@ -42,7 +42,12 @@ fun V2AssistHost(
     val context = LocalContext.current
     val consent = stringResource(R.string.v2_assist_consent)
     val copied = stringResource(R.string.cv2_copied)
-    if (cardV2 && expanded) {
+    // Card v2's chip lines show on its first use on this phone, until a chip or Help me now is pressed.
+    val prefs = remember(context) { context.getSharedPreferences(CardV2.PREFS, Context.MODE_PRIVATE) }
+    val helpSeen = remember(prefs) { prefs.getBoolean(CardV2.HELP_SEEN, false) }
+    // Per session: card v2 with its flag, and for a session whose answers come with key-word marks (asked under the
+    // flag), so the marks never reach the old card.
+    if ((cardV2 || state.keyWords) && expanded) {
         V2AssistCardV2(
             state = state,
             onExpand = { expanded = it },
@@ -60,7 +65,9 @@ fun V2AssistHost(
             onFeedback = { adapter.answerFeedback(it) },
             onReporting = onReporting,
             closeReport = closeReport,
-            share = share
+            share = share,
+            firstUse = !helpSeen,
+            onHelpSeen = { prefs.edit().putBoolean(CardV2.HELP_SEEN, true).apply() }
         )
         return
     }
