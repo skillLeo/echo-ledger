@@ -745,12 +745,24 @@ describe('after the call (V23-30)', function () {
             ->and($report['practice_again'])->toBe([['index' => 3, 'question' => 'When can you start?'], ['index' => 2, 'question' => 'What salary do you expect?']]);
     });
 
-    it('matches a question asked in other words to its prepared one, but not a different question', function () {
-        expect(PrepCoverage::score('Tell me how big your route was.', 'How big was your route?'))->toBeGreaterThanOrEqual(0.6)
-            ->and(PrepCoverage::score('What did you sell last year?', 'What did you sell in 2025?'))->toBeLessThan(0.6)
-            ->and(PrepCoverage::score('So, tell me about yourself.', 'Tell me about yourself.'))->toBe(1.0)
-            ->and(PrepCoverage::score('Why?', 'Why this job?'))->toBe(0.0)
+    it('counts a prepared question as the relay matches it (the shared vectors), once however often it is asked', function () {
+        $prepared = [['q' => 'How big was your route?', 'answer' => 'About 40 shops.'], ['q' => 'Tell me about yourself.', 'answer' => "I'm Ayesha."],
+            ['q' => 'What did you sell in 2025?', 'answer' => '900 cartons a month.']];
+
+        expect(PrepCoverage::of($prepared, ['Tell me how big your route was.', 'So, tell me about yourself.', 'Tell me about yourself again?', 'What did you sell last year?', 'Why?'], []))
+            ->toBe(['came_up' => 2, 'total' => 3, 'questions' => ['How big was your route?', 'Tell me about yourself.']])
             ->and(PrepCoverage::of([], ['x'], []))->toBeNull();
+        // The relay's shared vectors (services/assist-relay/eval/prep/match.json): each asked question counts its match, or none.
+        $vectors = json_decode((string) file_get_contents(dirname(__DIR__, 4).'/services/assist-relay/eval/prep/match.json'), true, 512, JSON_THROW_ON_ERROR);
+        $checked = 0;
+        foreach ($vectors['sets'] as $set) {
+            $questions = array_map(fn (string $q): array => ['q' => $q, 'answer' => ''], $set['prepared']);
+            foreach ($set['asked'] as [$asked, $expected]) {
+                expect(PrepCoverage::of($questions, [$asked], [])['questions'])->toBe($expected === null ? [] : [$set['prepared'][$expected]], $asked);
+                $checked++;
+            }
+        }
+        expect($checked)->toBeGreaterThanOrEqual(25);
     });
 
     it('asks the model for the follow-up only in its own words, never for the person\'s new promises', function () {
