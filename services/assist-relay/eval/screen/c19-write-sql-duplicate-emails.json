@@ -1,0 +1,22 @@
+{
+  "id": "c19-write-sql-duplicate-emails",
+  "title": "Write: find duplicate emails",
+  "set": "coding",
+  "question": "Can you write SQL to find users who signed up twice with the same email?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "The users table has id, name and email.",
+      "start_ms": 700000
+    }
+  ],
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "sql"
+  },
+  "sandbox": {
+    "sql_setup": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT);\nINSERT INTO users VALUES (1, 'A', 'a@example.com'), (2, 'B', 'A@example.com');"
+  },
+  "reference": "SAY: I'd group users by their ⟦email⟧ in lower case and keep the groups with more than one. It also lists their ⟦ids⟧, so you can merge them.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: sql\nNOTE: emails used more than once\nCODE:\nSELECT lower(email) AS email, COUNT(*) AS accounts, group_concat(id) AS ids\nFROM users\nGROUP BY lower(email)\nHAVING COUNT(*) > 1\nORDER BY accounts DESC;\nEND CODE"
+}

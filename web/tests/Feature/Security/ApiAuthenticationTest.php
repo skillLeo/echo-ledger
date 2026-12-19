@@ -27,6 +27,8 @@ function secDeviceGuardedRoutes(): array
         // Since v1.8.1: screen-share privacy.
         'POST diagnostics/share-checks' => ['POST', '/api/diagnostics/share-checks', 'config:read'],
         'GET config/share-bars' => ['GET', '/api/config/share-bars', 'config:read'],
+        // CA-A6: the web calling sites.
+        'GET config/call-sites' => ['GET', '/api/config/call-sites', 'config:read'],
         'GET config' => ['GET', '/api/config', 'config:read'],
         'GET me/entitlements' => ['GET', '/api/me/entitlements', 'config:read'],
         'GET v1/plan-change' => ['GET', '/api/v1/plan-change', 'config:read'],
@@ -299,8 +301,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
     // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
-    // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback.
-    expect($guarded)->toBe(209);
+    // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
+    // CA-A6: the web calling sites.
+    expect($guarded)->toBe(210);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

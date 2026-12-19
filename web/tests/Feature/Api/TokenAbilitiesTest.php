@@ -39,6 +39,7 @@ function abilityRoutes(): array
         'missed recording' => ['POST', '/api/devices/missed-recordings', 'config:read'],
         'share check result' => ['POST', '/api/diagnostics/share-checks', 'config:read'],
         'sharing-bar patterns' => ['GET', '/api/config/share-bars', 'config:read'],
+        'web calling sites' => ['GET', '/api/config/call-sites', 'config:read'],
         'clients' => ['GET', '/api/clients', 'library:read'],
         'stt token' => ['POST', '/api/stt/token', 'stt:token'],
         'a refused live session' => ['POST', '/api/v1/stt/refusals', 'stt:token'],
