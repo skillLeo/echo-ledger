@@ -43,14 +43,14 @@ class ScreenShareSettingTest : ScreenTest() {
         openPrivacy()
         compose.onNodeWithContentDescription(block).performScrollTo().assertIsOff()
         compose.onNodeWithText(
-            "Off: you can take screenshots of the app, except screens that show keys or recovery codes. " +
-                "On: EchoLedger's own screens can't be captured and are hidden in Recents.",
+            "Off: you can take screenshots of the app, except screens that show keys or recovery codes. On: " +
+                "EchoLedger's own screens can't be captured and are hidden in Recents.",
             useUnmergedTree = true
         ).assertExists()
         compose.onNodeWithText(
-            "In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and screenshots " +
-                "keep working. Each window has its own switch to make it Visible until it closes or the call ends. The " +
-                "recording pill and the after-call card always show.",
+            "In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and " +
+                "recordings, and screenshots keep working. Each window has its own switch to make it Visible until " +
+                "it closes or the call ends. The recording pill and the after-call card always show.",
             useUnmergedTree = true
         ).assertExists()
         listOf("During screen sharing", "Private (black box)", "On this Android version", "Hide EchoLedger's live words").forEach {
@@ -62,9 +62,10 @@ class ScreenShareSettingTest : ScreenTest() {
     fun `on Android 14 the note says Private windows block screenshots`() {
         openPrivacy()
         compose.onNodeWithText(
-            "In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and screenshots " +
-                "are blocked while they are open. Each window has its own switch to make it Visible until it closes or the " +
-                "call ends. The recording pill and the after-call card always show.",
+            "In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and " +
+                "recordings, and screenshots are blocked while they are open. Each window has its own switch to make " +
+                "it Visible until it closes or the call ends. The recording pill and the after-call card always " +
+                "show.",
             useUnmergedTree = true
         ).assertExists()
     }

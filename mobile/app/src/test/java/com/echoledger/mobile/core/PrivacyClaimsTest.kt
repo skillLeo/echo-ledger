@@ -26,11 +26,18 @@ class PrivacyClaimsTest {
                 .map { "${file.parentFile.name}/${it.groupValues[1]}" to it.groupValues[2] }.toList()
         }.toMap()
 
+    /**
+     * The one exception is the owner's own wording for a Private window's line (docs/PLAN_CALL_ASSISTANT.md CA-A4 and D10,
+     * 2026-12-19), word for word, under the window it describes; no other sentence may say it.
+     */
+    private val ownersLine = "values/share_private_line" to "Private · only you can see this"
+
     @Test
     fun noPhoneStringClaimsOnlyThePersonSeesItOrThatItIsInvisible() {
         val all = strings()
         assertTrue("the phone's strings were found", all.size > 500)
-        val claims = all.filter { (_, text) -> forbidden.any { it.containsMatchIn(text) } }.keys
+        assertEquals("the exception is exactly the plan's line", ownersLine.second, all[ownersLine.first])
+        val claims = all.filter { (key, text) -> key != ownersLine.first && forbidden.any { it.containsMatchIn(text) } }.keys
         assertEquals(emptySet<String>(), claims)
     }
 

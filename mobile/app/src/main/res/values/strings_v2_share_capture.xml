@@ -11,7 +11,7 @@
     <string name="share_switch">Hide this window from screen shares</string>
     <string name="share_settings_title">Screen shares and recordings</string>
     <!-- Android 15 and later: a Private window is left out only while a share or recording runs. -->
-    <string name="share_settings_note">In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
+    <string name="share_settings_note">In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
     <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
-    <string name="share_settings_note_old">In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
+    <string name="share_settings_note_old">In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
 </resources>

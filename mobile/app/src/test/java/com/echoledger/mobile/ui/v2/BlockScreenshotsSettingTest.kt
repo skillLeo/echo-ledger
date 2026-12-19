@@ -44,12 +44,12 @@ class BlockScreenshotsSettingTest : ScreenTest() {
     private val help = "Off: you can take screenshots of the app, except screens that show keys or recovery codes. " +
         "On: EchoLedger's own screens can't be captured and are hidden in Recents."
     private val title = "Screen shares and recordings"
-    private val note = "In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and " +
-        "screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The " +
-        "recording pill and the after-call card always show."
-    private val noteOld = "In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and " +
-        "screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or " +
-        "the call ends. The recording pill and the after-call card always show."
+    private val note = "In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares " +
+        "and recordings, and screenshots keep working. Each window has its own switch to make it Visible until it closes " +
+        "or the call ends. The recording pill and the after-call card always show."
+    private val noteOld = "In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares " +
+        "and recordings, and screenshots are blocked while they are open. Each window has its own switch to make it " +
+        "Visible until it closes or the call ends. The recording pill and the after-call card always show."
 
     private fun showPage() = show {
         val settings by vm.settings.collectAsState()
