@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
@@ -112,6 +111,8 @@ import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material.icons.outlined.Headset
+import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathData
@@ -209,7 +210,12 @@ object EchoIcons {
     val NotImportant: ImageVector by lazy { slashed(Icons.Outlined.StarOutline, "NotImportant") }
     val Dictation: ImageVector get() = Icons.Outlined.KeyboardVoice
     val Translate: ImageVector get() = Icons.Outlined.Translate
-    val Assist: ImageVector get() = Icons.Outlined.AutoAwesome
+
+    /** Call Assistant, its tab and its buttons (D1): a headset, outlined; never a sparkle on an assistant surface. */
+    val Assist: ImageVector get() = Icons.Outlined.Headset
+
+    /** The Interviews choice of the first-day question: a briefcase. */
+    val Interviews: ImageVector get() = Icons.Outlined.BusinessCenter
 
     /** An AI answer's thumbs (the chosen one in the accent, on its soft circle) and Report this answer. */
     val GoodAnswer: ImageVector get() = Icons.Outlined.ThumbUp

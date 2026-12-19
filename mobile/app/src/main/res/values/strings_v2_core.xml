@@ -3,7 +3,7 @@
 <resources>
     <string name="v2_home">Home</string>
     <string name="v2_library">Library</string>
-    <string name="v2_live">Live</string>
+    <string name="v2_live">Assistant</string>
     <string name="v2_ask">Ask</string>
     <string name="v2_recordings">Recordings</string>
     <string name="v2_search_recordings">Search recordings</string>

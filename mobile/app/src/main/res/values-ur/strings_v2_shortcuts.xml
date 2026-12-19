@@ -6,11 +6,11 @@
     <string name="shortcut_record_long">نئی ریکارڈنگ شروع کریں</string>
     <string name="shortcut_voice_note">وائس نوٹ</string>
     <string name="shortcut_voice_note_long">وائس نوٹ ریکارڈ کریں</string>
-    <string name="shortcut_assist">اسسٹ</string>
-    <string name="shortcut_assist_long">لائیو اسسٹ شروع کریں</string>
+    <string name="shortcut_assist">اسسٹنٹ</string>
+    <string name="shortcut_assist_long">کال اسسٹنٹ شروع کریں</string>
     <string name="shortcut_search">تلاش</string>
     <string name="shortcut_search_long">ریکارڈنگز تلاش کریں</string>
-    <string name="shortcut_assist_off">لائیو اسسٹ آپ کے لیے آن نہیں ہے</string>
+    <string name="shortcut_assist_off">کال اسسٹنٹ آپ کے لیے آن نہیں ہے</string>
 
     <string name="v2_tile_offer_title">ریکارڈ ٹائل شامل کریں؟</string>
     <string name="v2_tile_offer_body">EchoLedger کھولے بغیر فوری ترتیبات سے ریکارڈنگ شروع اور بند کریں۔</string>
