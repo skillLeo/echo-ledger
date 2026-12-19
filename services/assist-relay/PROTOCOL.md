@@ -1,7 +1,7 @@
 # Live Assist relay protocol (protocol 1)
 
 The messages between an app and the relay in `services/assist-relay`, in detail. They follow the Live Assist contract
-**1.9.0-j** (docs/API_ASSIST.md), which wins where the two differ. Field names are snake_case, every error has a
+**1.9.0-t** (docs/API_ASSIST.md), which wins where the two differ. Field names are snake_case, every error has a
 machine-readable `code` and a plain-words `message`, durations are milliseconds and timestamps ISO-8601 UTC
 (`2026-11-16T09:15:00+00:00`).
 
@@ -74,7 +74,8 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 {"type": "context_update", "seq": 2,
  "brief": {"meeting_type": "interview", "title": "Backend role", "counterpart": "Sara", "company": "Acme",
            "goals": "…", "done": "…", "not_done": "…", "to_discuss": "…", "instructions": "…"},
- "settings": {"mode": "balanced", "hint_level": "outline", "language_help": "urdu", "assist": "on", "thinking": "less"},
+ "settings": {"mode": "balanced", "hint_level": "natural", "language_help": "urdu", "assist": "on", "thinking": "less",
+              "answer_language": "english", "key_words": "marked"},
  "documents": [{"id": "01JD…", "title": "CV", "text": "…"}],
  "memory": "…",
  "facts": [{"id": "f1", "text": "Budget: 5,000 USD (minute 2)"}],
@@ -85,9 +86,15 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   for `brief`.
 - `settings.mode`: `fast` | `balanced` | `deep` | `max` (default `balanced`). The relay runs the most capable allowed
   mode at or below it and sends `mode_changed` when that changes. `hint_level`: `keywords` | `outline` | `full` |
-  `natural` (default: the meeting type's). `natural` is the card's "Humanize answers": one short spoken paragraph, at
-  most 45 words, first person, no bullets or bold. Since pack 1.1.1 that is a promise: a list, bold, a heading or
-  "Say next:" the model still wrote is made plain sentences before any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
+  `natural` (default: the meeting type's, `natural` for every meeting type since pack 1.2.0). `natural` is the
+  natural style (the card's Natural, "Humanize answers" before): what Me can say out loud as it is, starting with the
+  point, 2 to 4 short sentences of 8 to 14 words, simple English with contractions, at most 45 words, 2 to 4 key words
+  marked `⟦like this⟧`, no question back (but one to clarify an unclear question, or in a client or boss call to agree
+  a date or a yes), no filler opener, no stock phrases, nothing the brief, the documents or the call don't say
+  (missing experience is bridged: "I haven't used X in production, but I've used Y, which is similar"; a question
+  outside a loaded job description starts "That's a bit outside what this role lists, but"). Since pack 1.1.1 the
+  paragraph is a promise: a list, bold, a heading or "Say next:" the model still wrote is made plain sentences before
+  any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
   language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default) |
   `medium` | `more`, still accepted from older apps and told back with `thinking` (below), but **live answers never
   think** (since contract 1.9.0-t): every level sends the model's plain options (Haiku and Sonnet with thinking off at
@@ -96,6 +103,12 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   one-sentence rewrites 120, Shorter 120, More detail 350, Go deeper 900, Explain in Urdu 200; 80 more when language
   help is on, 60 more for a Roman Urdu answer. `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
+  `answer_language` (since 1.9.0-t): `english` (default; `en`) | `roman_urdu` | `urdu` (`ur`) | `arabic` (`ar`): the
+  language of the whole answer, the rewrites too, with tech words in English (Explain in Urdu stays its own helper).
+  `key_words` (since 1.9.0-t): `plain` (default) | `marked`. With `marked` the key words reach the app as
+  `⟦key words⟧` in the `token` text, for the card to tint them; with `plain` (every app before 1.9.0-t) the relay
+  takes the marks out as the words stream, so an older card reads plain sentences. `suggestion_end` lists the key
+  words either way.
 - Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
   running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
   wins).
@@ -129,11 +142,31 @@ The speech engine's text for one turn. The partials and the final of one turn sh
 
 `{"type": "help_now", "seq": 9}` or with `"turn_id": "o-12"`: a suggestion now, for the latest turns (or that one).
 
-### `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `translate`
+### `regenerate`, `shorter`, `detailed`, `deeper`, `formal`, `simpler`, `humanize`, `translate`
 
-The card's Regenerate row: Shorter (`shorter`), Detailed (`detailed`, the first line and at most 4 bullets with the
-reason or an example, at most 70 words), Professional (`formal`), Humanize (`humanize`, the natural style) and Explain
-in Urdu (`translate` with `urdu`).
+The card's chips and its ⋯ menu. In the natural style (the default):
+
+| Message | The card's name | What comes back | Output cap |
+|---|---|---|---|
+| `regenerate` | New answer | A different natural answer, at most 45 words | 120 tokens |
+| `shorter` | Shorter | 1 or 2 short sentences, at most 20 words, 2 or 3 key words | 120 |
+| `detailed` | More detail | 4 to 6 spoken sentences, at most 90 words, one concrete example | 350 |
+| `deeper` | Go deeper | From the brief, the documents and the project memory, how and why, at most 160 words; code after a line `Code:` when it helps. A stronger model where the plan allows (below); it may take a few seconds | 900 |
+| `formal` | Professional tone | The same facts in a professional tone, still spoken, at most 45 words | 120 |
+| `simpler` | Simple English | Short common words, sentences of at most 12 words, at most 45 words | 120 |
+| `humanize` | (older apps) Humanize | The natural style | 120 |
+| `translate` | Explain in Urdu | For Me to read, not to say: as before (below) | 200 |
+
+At the classic levels (`keywords`, `outline`, `full`) `regenerate`, `shorter`, `detailed` and `formal` keep their
+shapes (Shorter: the first line, at most 12 words, and at most one bullet; Detailed: the first line and at most 4
+bullets with the reason or an example, at most 70 words); `deeper`, `simpler` and `humanize` are the natural style at
+every level. Each rewrite is in the session's `answer_language`. `deeper` and `simpler` go only to a relay whose
+`ready.rewrites` lists them (an older relay answers an unknown type with `error bad_message`).
+
+**Go deeper's model:** in Fast or Balanced, the Deep mode's model when the token allows Deep (Ultra), else the
+mode's upgrade model when the token allows it (Pro in Balanced), with the mode's own model as its fallback; in Deep
+and Max the mode's own model; with no stronger model allowed, the mode's model with Go deeper's room. A model held
+until complete (`hold_until_complete`) shows the whole answer at once.
 
 ```json
 {"type": "shorter", "seq": 10, "suggestion_id": "1f3a-7"}
@@ -185,7 +218,9 @@ The first message on every connection.
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
-`requested_mode` is `balanced` until `context_update.settings.mode` says otherwise.
+`requested_mode` is `balanced` until `context_update.settings.mode` says otherwise. Since 1.9.0-t, `rewrites` lists
+the rewrite messages this relay takes (`["regenerate", "shorter", "detailed", "deeper", "formal", "simpler",
+"humanize", "translate"]`) and `key_words: true` says it marks key words for an app that asks.
 
 ### `token_refreshed`
 
@@ -199,8 +234,7 @@ The first message on every connection.
 ```
 
 - `kind`: `answer` (the other person's words) | `help_now` | `regenerate` | `shorter` | `formal` | `detailed` |
-  `humanize` | `translate` |
-  `upgrade`.
+  `deeper` | `simpler` | `humanize` | `translate` | `upgrade`.
 - `speculative`: started on a partial, before the end of the turn.
 - `draft`: Balanced also sent this hard question to the upgrade model; an `upgrade` may replace it.
 - `replaces`: the suggestion this one takes the place of on the card (a rewrite, an upgrade, or the fallback model
@@ -210,9 +244,11 @@ The first message on every connection.
 
 ### `token`
 
-`{"type": "token", "seq": 22, "suggestion_id": "1f3a-7", "text": "Yes, I "}`: the next piece of the answer, in
-order; append it. The answer follows the output contract: a first line of at most 25 words, at most 3 bullets with
-the key words in `**bold**`, an optional `Say next:` line, and the language line when language help is on.
+`{"type": "token", "seq": 22, "suggestion_id": "1f3a-7", "text": "I use the "}`: the next piece of the answer, in
+order; append it. In the natural style the answer is one spoken paragraph with its key words marked `⟦like this⟧`
+(the marks only for an app that set `key_words: marked`), then the language line when language help is on. At the
+classic levels it follows the output contract: a first line of at most 20 words, at most 2 bullets with the key words
+in `**bold**`, an optional `Say next:` line, and the language line.
 
 ### `suggestion_end`
 
@@ -232,6 +268,17 @@ the key words in `**bold**`, an optional `Say next:` line, and the language line
 - `latency` counts from the "end of turn": when the relay read the message that started the suggestion.
   `request_to_first_token_ms` is the model's share; `relay_overhead_ms` the rest. Stages never reached are `null`.
 - `usage.estimated`: the provider sent no counts (cancelled early), so these are the relay's estimate.
+- Since 1.9.0-t, a suggestion that ends `done` (an upgrade too) also carries the answer as a whole: `text`, its words
+  without the key-word marks (what Copy copies; for `deeper`, the spoken part), `key_words`, the marked words in
+  order (`["scheduler", "queued jobs"]`; empty when none were marked), and for `deeper` with code, `code` (the lines
+  after `Code:`, fence marks taken off). Older apps ignore them.
+
+```json
+{"type": "suggestion_end", "seq": 31, "suggestion_id": "1f3a-9", "status": "done", "model": "claude-haiku-5-5",
+ "latency": {…}, "usage": {…},
+ "text": "I use Laravel's scheduler for timed jobs, like a nightly report. Slow API calls go into queued jobs.",
+ "key_words": ["scheduler", "queued jobs"]}
+```
 
 ### `skip`
 

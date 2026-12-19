@@ -4,6 +4,8 @@
 
 mod common;
 
+use assist_relay::marks::unmarked;
+
 use std::time::Duration;
 
 use assist_relay::auth::BudgetClaim;
@@ -83,7 +85,7 @@ async fn more_words_within_700_ms_cancel_a_speculative_start_and_the_next_pause_
     assert!(of_type(&rest, "suggestion_start").is_empty(), "{rest:?}");
     let done = rest.last().unwrap();
     assert_eq!((done["suggestion_id"].as_str(), done["status"].as_str()), (Some(restart_id.as_str()), Some("done")));
-    assert_eq!(text_of(&rest, &restart_id), mock_reply(Purpose::Answer, "What is your notice period and when could you start"));
+    assert_eq!(text_of(&rest, &restart_id), unmarked(&mock_reply(Purpose::Answer, "What is your notice period and when could you start")));
     assert_eq!(MockStats::get(&h.stats.requests), 2);
 }
 
@@ -98,6 +100,7 @@ async fn after_700_ms_a_speculative_suggestion_stands_and_a_different_final_repl
     assert_eq!(first.last().unwrap()["status"], "done");
 
     // Well past the window, more words cancel nothing.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     s.send(partial("o-2", "Do you know Rust and Kotlin and Swift", 0)).await;
     assert!(s.next_within(Duration::from_millis(100)).await.is_none());
 
@@ -158,7 +161,7 @@ async fn a_final_question_streams_word_by_word_with_latency_and_usage() {
     let id = start["suggestion_id"].as_str().unwrap();
     let tokens = of_type(&seen, "token");
     assert!(tokens.len() > 10, "streamed in pieces");
-    assert_eq!(text_of(&seen, id), mock_reply(Purpose::Answer, QUESTION));
+    assert_eq!(text_of(&seen, id), unmarked(&mock_reply(Purpose::Answer, QUESTION)));
     let end = seen.last().unwrap();
     assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("claude-haiku-5-5")));
     let latency = &end["latency"];
@@ -187,7 +190,7 @@ async fn a_hard_question_in_balanced_gets_a_draft_then_the_upgrade() {
     assert_eq!(start["replaces"], draft_id.as_str());
     let tokens = of_type(&upgrade, "token");
     assert_eq!(tokens.len(), 1, "the upgrade arrives whole");
-    assert_eq!(tokens[0]["text"], mock_reply(Purpose::Answer, HARD));
+    assert_eq!(tokens[0]["text"], unmarked(&mock_reply(Purpose::Answer, HARD)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -234,7 +237,8 @@ async fn a_model_that_breaks_mid_answer_is_replaced_by_the_fallback_model() {
     let first = &of_type(&seen, "suggestion_start")[0];
     let broken = first["suggestion_id"].as_str().unwrap();
     assert_eq!(first["model"], "claude-haiku-5-5");
-    assert_eq!(text_of(&seen, broken), "Yes, I can ", "three words reached the card");
+    // The plain filter of the natural style (the default) holds a space until the next word comes.
+    assert_eq!(text_of(&seen, broken), "Yes, I can", "three words reached the card");
     let end = seen.last().unwrap();
     assert_eq!((end["suggestion_id"].as_str(), end["status"].as_str()), (Some(broken), Some("superseded")));
 
@@ -279,7 +283,7 @@ async fn a_draft_replaced_mid_answer_keeps_its_upgrade() {
     let start = &upgrade[0];
     assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("upgrade"), Some("claude-sonnet-5-5")));
     assert_eq!(start["replaces"], fallback_id.as_str(), "it replaces the fallback's answer");
-    assert_eq!(text_of(&upgrade, start["suggestion_id"].as_str().unwrap()), mock_reply(Purpose::Answer, HARD));
+    assert_eq!(text_of(&upgrade, start["suggestion_id"].as_str().unwrap()), unmarked(&mock_reply(Purpose::Answer, HARD)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -618,7 +622,7 @@ async fn rewrites_replace_the_card_and_cancel_stops_a_suggestion() {
         let id = seen[0]["suggestion_id"].as_str().unwrap();
         assert_eq!(seen[0]["kind"], kind);
         assert!(seen[0]["replaces"].is_string());
-        assert_eq!(text_of(&seen, id), mock_reply(purpose, QUESTION), "{kind}");
+        assert_eq!(text_of(&seen, id), unmarked(&mock_reply(purpose, QUESTION)), "{kind}");
     }
 
     s.send(final_turn("o-13", "other", "And how do you handle pressure at work?")).await;
@@ -648,7 +652,7 @@ async fn usage_and_shown_texts_are_reported_for_the_server() {
     assert!(usage[0].tokens.output > 0 && usage[0].cost_usd > 0.0);
     assert_eq!(usage[1].suggestion_id, skipped[0]["suggestion_id"].as_str().unwrap());
     assert_eq!(texts.len(), 1, "only shown suggestions have a text");
-    assert_eq!(texts[0].text, mock_reply(Purpose::Answer, QUESTION));
+    assert_eq!(texts[0].text, unmarked(&mock_reply(Purpose::Answer, QUESTION)));
     assert_eq!(texts[0].turn_id.as_deref(), Some("o-14"));
 }
 

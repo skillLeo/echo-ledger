@@ -307,7 +307,8 @@ async fn a_refusal_after_streamed_words_is_never_shown_and_the_fallback_answers(
     assert_eq!(of_type(&seen, "suggestion_start").len(), 1, "one suggestion: nothing was shown, so no replacement");
     let end = seen.last().unwrap();
     assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("claude-haiku-5-5")));
-    assert_eq!(text_of(&seen, end["suggestion_id"].as_str().unwrap()), "One month, and I can start in March.\n- **Notice**: one month");
+    // The natural style, the default, made the bullet a plain sentence.
+    assert_eq!(text_of(&seen, end["suggestion_id"].as_str().unwrap()), "One month, and I can start in March. Notice: one month");
     let sent = server.requests(ANTHROPIC);
     assert_eq!((sent[0].body["model"].as_str(), sent[1].body["model"].as_str()), (Some("claude-sonnet-5-5"), Some("claude-haiku-5-5")));
     // The refused answer is not reported as shown text.

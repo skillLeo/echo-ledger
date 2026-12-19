@@ -46,10 +46,10 @@ final class PromptBuilder
     private const REWRITE_REGENERATE = 'Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.';
 
     /** The natural style: a different suggestion in the same one spoken paragraph. */
-    private const REWRITE_REGENERATE_NATURAL = 'Language: English. Write a different suggestion in the natural style: one short spoken paragraph of plain sentences, at most 45 words, first person, with contractions. No bullets, no bold, no headings, no lists.';
+    private const REWRITE_REGENERATE_NATURAL = 'Language: English. Write a different answer in the natural style: start with the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No bullets, no bold, no headings, no lists.';
 
     /** Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now. */
-    private const NATURAL_NOW = ' (one spoken paragraph of plain sentences: no bullets, no bold, no headings, no lists)';
+    private const NATURAL_NOW = ' (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)';
 
     private const REWRITE_SHORTER = 'Language: English. Only a first line of at most 12 words, and at most one bullet.';
 
@@ -57,7 +57,7 @@ final class PromptBuilder
 
     private const REWRITE_DETAILED = 'Language: English. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.';
 
-    private const REWRITE_HUMANIZE = 'Language: English. The natural style: one short spoken paragraph of at most 45 words, first person, with contractions. Open with a light thinking-aloud start such as "Hmm, yeah, so…" or "Right, I\'d say…", and use at most 2 fillers in all, never one in every sentence. Sound like a calm, competent professional thinking it through. No bullets, no bold, no lists.';
+    private const REWRITE_HUMANIZE = 'Language: English. Rewrite it in the natural style. Start with the point: 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No filler opener, no bullets, no bold, no lists.';
 
     private const REWRITE_TRANSLATE = 'Language: {language}, then English. First one or two simple lines in {language} that start with "{language}:" and explain the previous suggestion; then one line that starts with "Say:" and gives the English words to say.';
 

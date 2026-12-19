@@ -39,10 +39,11 @@ it('knows the natural style as a hint level with its own short rules, and every 
     expect($pack->systemRules())->toContain('- natural: one short spoken paragraph')
         ->toContain('at most 45 words')
         ->toContain('At most 35 words in all')
-        ->toContain('Never write "Great question",')
-        ->toContain('"Certainly", "As an AI", "In conclusion", "delve", "leverage" or "Furthermore".')
-        ->toContain('Plain sentences')
-        ->toContain('only, in one paragraph; the language line, when it is on, goes on its own last line.');
+        ->toContain('Start with the point.')
+        ->toContain('Never write "Great question", "Certainly", "As an AI", "delve", "leverage", "Furthermore" or "In conclusion".')
+        ->toContain('Plain sentences in one paragraph')
+        ->toContain('The language line, when it is on, goes on its own last line.')
+        ->not->toContain('Hmm, yeah, so');
     expect($pack->render('interview', ['hint_level' => 'natural', 'language_help' => 'off', 'question' => 'Why this role?']))
         ->toContain('Hint level: natural');
 });
@@ -51,6 +52,8 @@ it('answers in the natural style once the card switches to it, from the next ans
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]])
         ->on('claude-haiku-5-5', ['Hmm, so one month.', ['usage' => [300, 0, 0, 5]]]);
     [$api, $id] = httpSession($this);
+    // Natural is every meeting type's default since pack 1.2.0: the card picked another style first.
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
     assistLive($api, $id, CONTROLS_QUESTION);
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'natural']]);
     assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
@@ -63,6 +66,7 @@ it('rewrites the answer on the card as Detailed or Humanize, as the relay words 
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month. Flexible.', ['usage' => [300, 0, 0, 10]]])
         ->on('claude-haiku-5-5', ['Rewritten.', ['usage' => [320, 0, 0, 5]]]);
     [$api, $id] = httpSession($this);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
     $first = assistLive($api, $id, CONTROLS_QUESTION)[0]['data']['suggestion_id'];
 
     $events = assistLive($api, $id, ['type' => $type]);
@@ -75,7 +79,7 @@ it('rewrites the answer on the card as Detailed or Humanize, as the relay words 
     expect(str_replace("\\\n", '', $relay))->toContain(str_replace('"', '\\"', $needle));
 })->with([
     'detailed' => ['detailed', 'then at most 4 bullets with the key words in **bold**'],
-    'humanize' => ['humanize', 'The natural style: one short spoken paragraph of at most 45 words'],
+    'humanize' => ['humanize', 'Rewrite it in the natural style. Start with the point: 2 to 4 short spoken sentences, at most 45 words'],
 ]);
 
 it('keeps a used Detailed or Humanize as the suggestion\'s action', function (string $action) {
@@ -263,12 +267,12 @@ it('asks for the natural style first, in every meeting type, with the relay\'s w
     expect(strpos($rules, 'At hint level natural this shape does not apply'))->toBeLessThan(strpos($rules, '1. The first line'));
     $now = $pack->render($meeting, ['hint_level' => 'natural', 'language_help' => 'off', 'question' => 'Why this role?']);
     $now = substr($now, (int) strrpos($now, '## Now'));
-    expect(strpos($now, 'At hint level natural, answer the question below in one short spoken paragraph'))->toBeLessThan((int) strpos($now, 'at most 2 bullets'));
+    expect(strpos($now, 'At hint level natural, answer the question below in the natural style'))->toBeLessThan((int) strpos($now, 'at most 2 bullets'));
     // The pack is the relay's, file for file.
     foreach (glob(base_path('../services/assist-relay/pack/*')) ?: [] as $file) {
         expect(file_get_contents(resource_path('prompts/assist/'.basename($file))))->toBe(file_get_contents($file));
     }
     $relay = str_replace("\\\n", '', (string) file_get_contents(base_path('../services/assist-relay/src/context.rs')));
-    expect($relay)->toContain('" (one spoken paragraph of plain sentences: no bullets, no bold, no headings, no lists)"')
-        ->toContain('Write a different suggestion in the natural style: one short spoken paragraph of plain sentences, at most 45 words, first person, with contractions. No bullets, no bold, no headings, no lists.');
+    expect($relay)->toContain('" (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)"')
+        ->toContain('Write a different answer in the natural style: start with the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No bullets, no bold, no headings, no lists.');
 })->with(['interview', 'boss', 'existing_client', 'new_client', 'general']);

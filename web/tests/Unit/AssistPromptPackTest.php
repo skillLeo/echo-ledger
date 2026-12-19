@@ -87,9 +87,10 @@ it('carries the output contract in every template', function (string $type) {
     }
     // And again right before the question, in the template's own words: the natural style first.
     $raw = $pack->raw($type);
-    expect($raw)->toContain('At hint level natural, answer the question below in one short spoken paragraph of plain sentences, at most 45 words,')
-        ->toContain('with no bullets, no **bold**, no headings and no "Say next:". At every other level, answer it in the shape of the')
-        ->toContain('output contract: a first line of at most 20 words in simple English, at most 2 bullets with the key words in **bold**,')
+    expect($raw)->toContain('At hint level natural, answer the question below in the natural style: start with the point, 2 to 4 short spoken')
+        ->toContain('sentences, at most 45 words, 2 to 4 key words in ⟦ ⟧, no question back, one paragraph of plain sentences with no')
+        ->toContain('bullets, no **bold**, no headings and no "Say next:". At every other level, answer it in the shape of the output')
+        ->toContain('contract: a first line of at most 20 words in simple English, at most 2 bullets with the key words in **bold**,')
         ->toContain('at most 35 words in all, and an optional "Say next:" line.')
         ->toContain('Or output exactly SKIP.');
     expect(strpos($raw, 'At hint level natural'))->toBeLessThan((int) strpos($raw, 'at most 2 bullets'));
@@ -123,12 +124,12 @@ it('skips when Them only tells Me something that needs no answer', function () {
     expect(assistPack()->systemRules())->toContain('or only tells Me'."\n".'something that needs no answer (an update, a remark, "let me note that")');
 });
 
-it('reminds an interview to check that AI help is allowed (outline by default), and the other meetings of the consent line', function () {
+it('reminds an interview to check that AI help is allowed (natural by default), and the other meetings of the consent line', function () {
     $pack = assistPack();
     $consent = (string) $pack->manifest()['consent_line'];
 
     expect($pack->reminder('interview'))->toBe('Some interviews don\'t allow AI help. Check the rules.')
-        ->and($pack->defaultHintLevel('interview'))->toBe('outline')
+        ->and($pack->defaultHintLevel('interview'))->toBe('natural')
         ->and($pack->raw('interview'))->toContain('"Some interviews don\'t allow AI help. Check the rules."')
         ->and($consent)->toBe('Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?')
         // The contract's own words (docs/API_ASSIST.md, since revision 1.9.0-b), wherever its lines break.
@@ -136,7 +137,7 @@ it('reminds an interview to check that AI help is allowed (outline by default), 
     foreach (['boss', 'existing_client', 'new_client', 'general'] as $type) {
         expect($pack->reminder($type))->toBe($consent, $type)
             ->and($pack->raw($type))->toContain('"'.$consent.'"')
-            ->and($pack->defaultHintLevel($type))->toBe('full');
+            ->and($pack->defaultHintLevel($type))->toBe('natural');
     }
 });
 
@@ -172,7 +173,7 @@ it('fills every block for a question, says (none) for an empty one, and never re
         ->and($prompt)->toContain('Say {{question}} to nobody.')
         ->and(substr_count($prompt, 'Why do you want to leave your current job?'))->toBe(1)
         ->and($prompt)->toContain("## Documents\nFiles Me attached")->toContain(PromptPack::NONE)
-        ->toContain('Hint level: outline')->toContain('Language help: off')
+        ->toContain('Hint level: natural')->toContain('Language help: off')
         ->and(strpos($prompt, '- Me: three years at Daraz.'))->toBeLessThan((int) strpos($prompt, 'Them: Thanks for joining.'))
         ->and(strpos($prompt, 'Them: Thanks for joining.'))->toBeLessThan((int) strpos($prompt, 'Why do you want to leave'));
 

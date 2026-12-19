@@ -450,9 +450,10 @@ impl RelayConfig {
     }
 
     /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,
-    /// `humanize`) a server that hasn't said it takes them would refuse, so it is still billed whatever the deploy order.
+    /// `humanize`) or 1.9.0-t (`deeper`, `simpler`) a server that hasn't said it takes them would refuse, so it is
+    /// still billed whatever the deploy order.
     pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
-        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize);
+        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::Deeper | SuggestionKind::Simpler);
         let taken = self.usage_kinds.as_ref().is_some_and(|kinds| kinds.iter().any(|k| k == kind.as_str()));
         if new && !taken { SuggestionKind::Regenerate } else { kind }
     }

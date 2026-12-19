@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Limits;
-use crate::domain::{AssistState, Channel, EffectiveMode, HintLevel, LanguageHelp, MeetingType, Mode, Thinking};
+use crate::domain::{AnswerLanguage, AssistState, Channel, EffectiveMode, HintLevel, KeyWords, LanguageHelp, MeetingType, Mode, Thinking};
 
 /// The protocol version in `ready`. A breaking change bumps it and the URL path.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -53,8 +53,12 @@ pub enum ClientMessage {
     Formal(Rewrite),
     /// The whole answer again, with the reasons or an example (the card's Detailed).
     Detailed(Rewrite),
-    /// The whole answer again as one short spoken paragraph (the card's Humanize).
+    /// The whole answer again as one short spoken paragraph (the card's Humanize, from older apps).
     Humanize(Rewrite),
+    /// Go deeper: longer, from the prep's context, on a stronger model where the plan allows (since 1.9.0-t).
+    Deeper(Rewrite),
+    /// Simple English (since 1.9.0-t).
+    Simpler(Rewrite),
     Translate(TranslateRequest),
     Cancel(CancelRequest),
     TokenRefresh(TokenRefresh),
@@ -78,6 +82,8 @@ impl ClientMessage {
             ClientMessage::Formal(_) => "formal",
             ClientMessage::Detailed(_) => "detailed",
             ClientMessage::Humanize(_) => "humanize",
+            ClientMessage::Deeper(_) => "deeper",
+            ClientMessage::Simpler(_) => "simpler",
             ClientMessage::Translate(_) => "translate",
             ClientMessage::Cancel(_) => "cancel",
             ClientMessage::TokenRefresh(_) => "token_refresh",
@@ -101,7 +107,9 @@ impl ClientMessage {
             | ClientMessage::Shorter(rewrite)
             | ClientMessage::Formal(rewrite)
             | ClientMessage::Detailed(rewrite)
-            | ClientMessage::Humanize(rewrite) => {
+            | ClientMessage::Humanize(rewrite)
+            | ClientMessage::Deeper(rewrite)
+            | ClientMessage::Simpler(rewrite) => {
                 rewrite.suggestion_id.as_deref().map_or(Ok(()), check_id)
             }
             ClientMessage::Translate(translate) => {
@@ -250,9 +258,15 @@ pub struct SettingsUpdate {
     pub language_help: Option<LanguageHelp>,
     #[serde(default, deserialize_with = "lenient")]
     pub assist: Option<AssistState>,
-    /// From the next suggestion on; the relay answers with `thinking`.
+    /// Taken and told back with `thinking`; live answers never think, whatever the level.
     #[serde(default, deserialize_with = "lenient")]
     pub thinking: Option<Thinking>,
+    /// The language Me answers in (since 1.9.0-t; English when never sent).
+    #[serde(default, deserialize_with = "lenient")]
+    pub answer_language: Option<AnswerLanguage>,
+    /// `marked`: key words reach the app as `⟦key words⟧` (since 1.9.0-t; `plain`, the marks taken out, when never sent).
+    #[serde(default, deserialize_with = "lenient")]
+    pub key_words: Option<KeyWords>,
 }
 
 /// A setting's value, or none when it is missing, null or one this relay does not know.
@@ -436,7 +450,14 @@ pub struct Ready {
     pub practice: bool,
     pub limits: ReadyLimits,
     pub thinking: ThinkingInfo,
+    /// The rewrites this relay takes (since 1.9.0-t): a card shows a button only when its rewrite is listed.
+    pub rewrites: Vec<&'static str>,
+    /// This relay marks key words `⟦like this⟧` for an app that asks (`settings.key_words: marked`; since 1.9.0-t).
+    pub key_words: bool,
 }
+
+/// Every rewrite the relay takes, in the card's order.
+pub const REWRITES: [&str; 8] = ["regenerate", "shorter", "detailed", "deeper", "formal", "simpler", "humanize", "translate"];
 
 /// The thinking level in use and, for each level, the expected time from the end of the question to the first words
 /// on the card for the mode's model: the median of the relay's latest answers at that level, or the settings' estimate
@@ -475,6 +496,8 @@ pub enum SuggestionKind {
     Formal,
     Detailed,
     Humanize,
+    Deeper,
+    Simpler,
     Translate,
     /// The balanced mode's better answer, replacing the draft.
     Upgrade,
@@ -494,6 +517,8 @@ impl SuggestionKind {
             SuggestionKind::Formal => "formal",
             SuggestionKind::Detailed => "detailed",
             SuggestionKind::Humanize => "humanize",
+            SuggestionKind::Deeper => "deeper",
+            SuggestionKind::Simpler => "simpler",
             SuggestionKind::Translate => "translate",
             SuggestionKind::Upgrade => "upgrade",
             SuggestionKind::PracticeQuestion => "practice_question",
@@ -570,6 +595,38 @@ pub struct SuggestionEnd {
     pub model: String,
     pub latency: Latency,
     pub usage: UsageReport,
+    /// A suggestion that ended `done`: the answer as a whole (since 1.9.0-t).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Box<AnswerParts>>,
+}
+
+/// The whole answer of a finished suggestion, beside the streamed tokens: its words without the key-word marks (what
+/// Copy copies; Go deeper's spoken part), its key words, and Go deeper's code.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct AnswerParts {
+    pub text: String,
+    pub key_words: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl AnswerParts {
+    /// From the model's words as the relay kept them (marks in); `code` splits off Go deeper's code.
+    pub fn of(text: &str, code: bool) -> Self {
+        let key_words = crate::marks::key_words(text);
+        let (spoken, code) = if code { crate::marks::split_code(text) } else { (text.trim().to_owned(), None) };
+        AnswerParts { text: crate::marks::unmarked(&spoken), key_words, code }
+    }
+}
+
+impl fmt::Debug for AnswerParts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AnswerParts")
+            .field("text", &Len(&self.text))
+            .field("key_words", &self.key_words.len())
+            .field("code", &self.code.as_deref().map(Len))
+            .finish()
+    }
 }
 
 /// No reply is needed: the model answered SKIP. Ends the suggestion; no tokens were sent.

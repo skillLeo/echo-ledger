@@ -4,6 +4,8 @@
 
 mod common;
 
+use assist_relay::marks::unmarked;
+
 use assist_relay::config::RelayConfig;
 use assist_relay::context::{CallContext, ContextBuilder, RewriteKind, SegmentKind, Task, Transcript};
 use assist_relay::domain::{HintLevel, MeetingType, ProviderKind};
@@ -38,7 +40,7 @@ fn the_natural_style_is_a_hint_level_with_its_own_rules() {
     let now = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
     assert!(now.contains("Hint level: natural"), "{now}");
     let rules = Pack::built_in().system_rules().to_owned();
-    for needed in ["- natural: one short spoken paragraph", "at most 45 words", "2 fillers in all", "No bullets, no", "\"Great question\"", "\"Furthermore\""] {
+    for needed in ["- natural: one short spoken paragraph", "at most 45 words", "Start with the point.", "no lists, no bold", "\"Great question\"", "\"Furthermore\""] {
         assert!(rules.contains(needed), "system rules lack {needed:?}");
     }
 }
@@ -57,11 +59,15 @@ fn every_style_is_short_enough_to_read_in_about_five_seconds() {
 
 #[test]
 fn detailed_and_humanize_rewrite_the_whole_answer_in_their_own_shape() {
-    let call = CallContext::default();
-    let detailed = now_block(&call, Task::Rewrite { kind: RewriteKind::Detailed, question: QUESTION, previous: "One month." });
+    // At a classic level, More detail keeps its bullets.
+    let full = CallContext { hint_level: Some(HintLevel::Full), ..CallContext::default() };
+    let detailed = now_block(&full, Task::Rewrite { kind: RewriteKind::Detailed, question: QUESTION, previous: "One month." });
     assert!(detailed.contains("do not output SKIP") && detailed.contains("at most 4 bullets") && detailed.contains("At most 70 words"), "{detailed}");
-    let humanize = now_block(&call, Task::Rewrite { kind: RewriteKind::Humanize, question: QUESTION, previous: "One month." });
-    assert!(humanize.contains("one short spoken paragraph") && humanize.contains("No bullets, no bold"), "{humanize}");
+    // In the natural style, the default, it is spoken sentences.
+    let natural = now_block(&CallContext::default(), Task::Rewrite { kind: RewriteKind::Detailed, question: QUESTION, previous: "One month." });
+    assert!(natural.contains("4 to 6 spoken sentences") && !natural.contains("bullets with"), "{natural}");
+    let humanize = now_block(&full, Task::Rewrite { kind: RewriteKind::Humanize, question: QUESTION, previous: "One month." });
+    assert!(humanize.contains("the natural style") && humanize.contains("No filler opener, no bullets, no bold"), "{humanize}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -82,7 +88,7 @@ async fn detailed_and_humanize_replace_the_card() {
         let id = seen[0]["suggestion_id"].as_str().unwrap();
         assert_eq!(seen[0]["kind"], kind);
         assert!(seen[0]["replaces"].is_string(), "{kind} replaces the answer on the card");
-        assert_eq!(text_of(&seen, id), mock_reply(purpose, QUESTION), "{kind}");
+        assert_eq!(text_of(&seen, id), unmarked(&mock_reply(purpose, QUESTION)), "{kind}");
     }
 }
 
@@ -374,10 +380,11 @@ async fn the_other_levels_keep_their_bullets() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_humanize_rewrite_is_plain_at_every_level_and_detailed_keeps_its_bullets() {
+async fn the_humanize_rewrite_is_plain_at_every_level_and_detailed_keeps_its_bullets_at_a_classic_level() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-plain-humanize"));
     assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"hint_level": "full"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
     for (message, expected) in [(json!({"type": "humanize"}), MADE_PLAIN), (json!({"type": "detailed"}), MARKDOWN)] {
@@ -410,8 +417,8 @@ fn the_natural_style_is_asked_for_first_in_every_meeting_type_and_mode() {
             );
             assert!(context.plain, "{meeting:?}");
             let now = &context.segments.iter().find(|s| s.kind == SegmentKind::Now).unwrap().text;
-            let paragraph = now.find("Hint level: natural (one spoken paragraph of plain sentences: no bullets, no bold").expect(now);
-            let natural = now.find("At hint level natural, answer the question below in one short spoken paragraph").expect(now);
+            let paragraph = now.find("Hint level: natural (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold").expect(now);
+            let natural = now.find("At hint level natural, answer the question below in the natural style").expect(now);
             assert!(paragraph < natural && natural < now.find("at most 2 bullets").unwrap(), "{meeting:?}: {now}");
             call.hint_level = Some(HintLevel::Full);
             let full = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });

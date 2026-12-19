@@ -585,7 +585,7 @@ class SuggestionEngine
             'suggestion_id' => $shell->id, 'turn_id' => $run->origin->turnId, 'kind' => 'upgrade', 'mode' => $run->mode, 'model' => $shell->model,
             'speculative' => false, 'draft' => false, 'replaces' => $run->id,
         ]);
-        $stream->send('token', ['suggestion_id' => $shell->id, 'text' => $shell->text]);
+        $stream->send('token', ['suggestion_id' => $shell->id, 'text' => Text::unmarked($shell->text)]);
         $shell->firstSentAt = microtime(true);
         $stream->send('suggestion_end', [
             'suggestion_id' => $shell->id, 'status' => 'done', 'model' => $shell->model, 'latency' => $this->latency($shell), 'usage' => $this->usageReport($shell),
@@ -618,6 +618,8 @@ class SuggestionEngine
 
     private function sendText(AssistSession $session, Run $run, EventStream $stream, string $text): void
     {
+        // The natural style marks its key words ⟦like this⟧ (pack 1.2.0); the apps get the words without the marks.
+        $text = Text::unmarked($text);
         if ($text === '') {
             return;
         }
@@ -756,7 +758,7 @@ class SuggestionEngine
         try {
             AssistSuggestion::query()->updateOrCreate(
                 ['assist_session_id' => $session->id, 'suggestion_id' => $run->id],
-                ['turn_id' => $run->origin->turnId, 'kind' => $kind, 'mode' => $run->mode, 'model' => $run->model, 'replaces' => $replaces, 'text' => $run->text, 'shown_at' => now()],
+                ['turn_id' => $run->origin->turnId, 'kind' => $kind, 'mode' => $run->mode, 'model' => $run->model, 'replaces' => $replaces, 'text' => Text::unmarked($run->text), 'shown_at' => now()],
             );
             MakeAssistReportJob::stale($session);
         } catch (\Throwable $e) {

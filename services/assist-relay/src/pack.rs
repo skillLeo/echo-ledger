@@ -3,7 +3,7 @@
 //! changes first and the question last; the relay fills them as the server's renderer does (an empty block is
 //! `(none)`) and cuts the result into cacheable segments at the blocks.
 //!
-//! The relay carries a copy of pack 1.1.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
+//! The relay carries a copy of pack 1.2.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
 //! folder of the same shape, and the server's own copy replaces it once the internal endpoint for it exists.
 
 use std::collections::{BTreeMap, HashMap};
@@ -89,7 +89,7 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// The copy built into the relay (pack 1.1.0). Checked by the tests, so it cannot fail in a release.
+    /// The copy built into the relay (pack 1.2.0). Checked by the tests, so it cannot fail in a release.
     pub fn built_in() -> Self {
         let files: HashMap<&str, &str> = BUILT_IN.into_iter().collect();
         Self::from_files(|name| files.get(name).map(|text| (*text).to_owned()).ok_or_else(|| missing(name)))
@@ -215,10 +215,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_built_in_pack_is_1_1_0_for_contract_1_9_0_f() {
+    fn the_built_in_pack_is_1_2_0_for_contract_1_9_0_t() {
         let pack = Pack::built_in();
-        assert_eq!(pack.version, "1.1.3");
-        assert_eq!(pack.contract, "1.9.0-f");
+        assert_eq!(pack.version, "1.2.0");
+        assert_eq!(pack.contract, "1.9.0-t");
         assert_eq!(
             pack.consent_line,
             "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?"
@@ -226,11 +226,12 @@ mod tests {
         assert_eq!(pack.language_prefix(LanguageHelp::Urdu), Some("Urdu:"));
         assert_eq!(pack.language_prefix(LanguageHelp::RomanUrdu), Some("Roman Urdu:"));
         assert_eq!(pack.language_prefix(LanguageHelp::Arabic), Some("Arabic:"));
-        assert_eq!(pack.template(MeetingType::Interview).default_hint_level, HintLevel::Outline);
-        assert_eq!(pack.template(MeetingType::Boss).default_hint_level, HintLevel::Full);
+        for meeting in MEETINGS {
+            assert_eq!(pack.template(meeting).default_hint_level, HintLevel::Natural, "{meeting:?}: the natural style is every meeting's default");
+        }
         assert_eq!(pack.template(MeetingType::Interview).reminder, "Some interviews don't allow AI help. Check the rules.");
         assert_eq!(pack.template(MeetingType::General).reminder, pack.consent_line);
-        for rule in ["At most 20 words", "at most 2 bullets", "At most 35 words in all", "- natural:", "**bold**", "Say next:", "exactly SKIP", "Never invent"] {
+        for rule in ["At most 20 words", "at most 2 bullets", "At most 35 words in all", "- natural:", "## Natural answers", "⟦", "**bold**", "Say next:", "exactly SKIP", "Never invent"] {
             assert!(pack.system_rules().contains(rule), "{rule}");
         }
     }

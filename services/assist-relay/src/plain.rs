@@ -21,12 +21,13 @@ const ENDS: [char; 11] = ['.', '!', '?', '…', ':', ';', ',', '؟', '۔', '،',
 /// A sentence ends here: the next one starts with a capital.
 const TERMINAL: [char; 6] = ['.', '!', '?', '…', '؟', '۔'];
 
-/// Whether a suggestion's words must be one plain paragraph: the natural style, and the Humanize rewrite. Detailed
-/// (bullets asked for) and Translate (lines in two languages) keep their own shape.
+/// Whether a suggestion's words must be one plain paragraph: the natural style and its rewrites, and Simple English and
+/// Humanize at every level. Go deeper (a code block may follow its spoken part) and Explain in Urdu (lines in two
+/// languages) keep their own lines; the classic styles keep their bullets.
 pub fn applies(task: &Task<'_>, hint: HintLevel) -> bool {
     match task {
-        Task::Rewrite { kind: RewriteKind::Humanize, .. } => true,
-        Task::Rewrite { kind: RewriteKind::Detailed | RewriteKind::Translate(_), .. } => false,
+        Task::Rewrite { kind: RewriteKind::Humanize | RewriteKind::Simpler, .. } => true,
+        Task::Rewrite { kind: RewriteKind::Deeper | RewriteKind::Translate(_), .. } => false,
         _ => hint == HintLevel::Natural,
     }
 }
@@ -470,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_applies_to_the_natural_style_and_the_humanize_rewrite_only() {
+    fn the_rule_applies_to_the_natural_style_and_its_rewrites() {
         let answer = Task::Answer { turn_id: None, text: "q", partial: false };
         assert!(applies(&answer, HintLevel::Natural));
         for level in [HintLevel::Keywords, HintLevel::Outline, HintLevel::Full] {
@@ -479,7 +480,10 @@ mod tests {
         let rewrite = |kind| Task::Rewrite { kind, question: "q", previous: "p" };
         assert!(applies(&rewrite(RewriteKind::Humanize), HintLevel::Full));
         assert!(applies(&rewrite(RewriteKind::Regenerate), HintLevel::Natural));
-        assert!(!applies(&rewrite(RewriteKind::Detailed), HintLevel::Natural), "Detailed asks for bullets");
+        assert!(applies(&rewrite(RewriteKind::Detailed), HintLevel::Natural), "More detail is spoken sentences too");
+        assert!(!applies(&rewrite(RewriteKind::Detailed), HintLevel::Outline), "a classic style keeps its bullets");
+        assert!(!applies(&rewrite(RewriteKind::Deeper), HintLevel::Natural), "Go deeper may end with code");
+        assert!(applies(&rewrite(RewriteKind::Simpler), HintLevel::Full));
         assert!(!applies(&rewrite(RewriteKind::Shorter), HintLevel::Full));
     }
 }

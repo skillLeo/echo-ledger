@@ -23,7 +23,7 @@ use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
 use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{Channel, EffectiveMode, LanguageHelp, Mode, ProviderKind, Thinking};
+use crate::domain::{AnswerLanguage, Channel, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
@@ -139,6 +139,8 @@ impl Origin {
                 RewriteKind::Formal => Trigger::Formal,
                 RewriteKind::Detailed => Trigger::Detailed,
                 RewriteKind::Humanize => Trigger::Humanize,
+                RewriteKind::Deeper => Trigger::Deeper,
+                RewriteKind::Simpler => Trigger::Simpler,
                 RewriteKind::Translate(_) => Trigger::Translate,
             },
         }
@@ -154,6 +156,8 @@ impl Origin {
                 RewriteKind::Formal => SuggestionKind::Formal,
                 RewriteKind::Detailed => SuggestionKind::Detailed,
                 RewriteKind::Humanize => SuggestionKind::Humanize,
+                RewriteKind::Deeper => SuggestionKind::Deeper,
+                RewriteKind::Simpler => SuggestionKind::Simpler,
                 RewriteKind::Translate(_) => SuggestionKind::Translate,
             },
         }
@@ -169,6 +173,8 @@ impl Origin {
                 RewriteKind::Formal => Purpose::Formal,
                 RewriteKind::Detailed => Purpose::Detailed,
                 RewriteKind::Humanize => Purpose::Humanize,
+                RewriteKind::Deeper => Purpose::Deeper,
+                RewriteKind::Simpler => Purpose::Simpler,
                 RewriteKind::Translate(_) => Purpose::Translate,
             },
         }
@@ -422,8 +428,10 @@ pub(crate) struct Engine {
     fixed: Option<Fixed>,
     requested: Mode,
     effective: EffectiveMode,
-    /// The card's thinking level, from the next request on.
+    /// The thinking level the card shows (told back; live answers never think).
     thinking: Thinking,
+    /// Whether the app takes key words marked `⟦like this⟧`; otherwise the marks are taken out of what it is sent.
+    key_words: KeyWords,
     /// When the last rewrite was asked for (`REWRITE_GAP`).
     last_rewrite_at: Option<Instant>,
     paused: bool,
@@ -510,6 +518,7 @@ impl Engine {
             requested: Mode::Balanced,
             effective: EffectiveMode::CaptionsOnly,
             thinking: Thinking::default(),
+            key_words: KeyWords::default(),
             last_rewrite_at: None,
             paused: false,
             spent: ledger.spent,
@@ -634,6 +643,8 @@ impl Engine {
                 messages_per_second: config.limits.messages_per_second,
             },
             thinking: self.thinking_info(),
+            rewrites: crate::protocol::REWRITES.to_vec(),
+            key_words: true,
         };
         self.emit(ServerMessage::Ready(ready));
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
@@ -771,6 +782,8 @@ impl Engine {
             ClientMessage::Formal(rewrite) => self.on_rewrite(RewriteKind::Formal, rewrite.suggestion_id, at),
             ClientMessage::Detailed(rewrite) => self.on_rewrite(RewriteKind::Detailed, rewrite.suggestion_id, at),
             ClientMessage::Humanize(rewrite) => self.on_rewrite(RewriteKind::Humanize, rewrite.suggestion_id, at),
+            ClientMessage::Deeper(rewrite) => self.on_rewrite(RewriteKind::Deeper, rewrite.suggestion_id, at),
+            ClientMessage::Simpler(rewrite) => self.on_rewrite(RewriteKind::Simpler, rewrite.suggestion_id, at),
             ClientMessage::Translate(translate) => {
                 self.on_rewrite(RewriteKind::Translate(translate.language), translate.suggestion_id, at);
             }
@@ -822,6 +835,12 @@ impl Engine {
             }
             if let Some(language) = settings.language_help {
                 self.call.language_help = language;
+            }
+            if let Some(language) = settings.answer_language {
+                self.call.answer_language = language;
+            }
+            if let Some(key_words) = settings.key_words {
+                self.key_words = key_words;
             }
             if let Some(assist) = settings.assist {
                 self.set_paused(assist == crate::domain::AssistState::Paused);
@@ -1055,7 +1074,11 @@ impl Engine {
         let mut chosen = None;
         for candidate in std::iter::once(mode).chain(cheaper) {
             let plan = config.modes.get(candidate);
-            if !self.model_allowed(&plan.primary) {
+            let (primary, fallback) = match origin {
+                Origin::Rewrite { kind: RewriteKind::Deeper, .. } => self.deeper_models(candidate),
+                _ => (plan.primary.clone(), plan.fallback.clone().filter(|model| self.model_allowed(model))),
+            };
+            if !self.model_allowed(&primary) {
                 continue;
             }
             let context = Arc::new(builder.build(&self.call, &self.transcript, origin.task(), plan.transcript));
@@ -1064,22 +1087,21 @@ impl Engine {
                     && self.model_allowed(model)
                     && self.is_hard(origin.question())
             });
-            let fallback = plan.fallback.clone().filter(|model| self.model_allowed(model));
             let output = self.answer_tokens(&origin);
-            let base = self.worst_case(&plan.primary, fallback.as_deref(), &context, output);
+            let base = self.worst_case(&primary, fallback.as_deref(), &context, output);
             let with_upgrade = base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, output)));
             let free = self.remaining();
             if with_upgrade <= free {
-                chosen = Some((candidate, plan.clone(), context, upgrade, fallback));
+                chosen = Some((candidate, primary, context, upgrade, fallback));
                 break;
             }
             if base <= free {
                 // No room for the upgrade beside the draft: the draft alone, in this mode.
-                chosen = Some((candidate, plan.clone(), context, None, fallback));
+                chosen = Some((candidate, primary, context, None, fallback));
                 break;
             }
         }
-        let Some((mode, plan, context, upgrade, fallback)) = chosen else {
+        let Some((mode, primary, context, upgrade, fallback)) = chosen else {
             if origin.explicit() {
                 // The person asked: they hear why and may ask again.
                 self.error(ErrorMessage::new("budget_exhausted", "Not enough budget is free for a suggestion right now. Try again in a moment.").retry());
@@ -1097,7 +1119,7 @@ impl Engine {
             turn_id: origin.turn_id().map(str::to_owned),
             kind: origin.kind(),
             mode,
-            model: plan.primary.clone(),
+            model: primary.clone(),
             speculative: matches!(origin, Origin::Speculative { .. }),
             draft: upgrade.is_some(),
             replaces,
@@ -1106,10 +1128,31 @@ impl Engine {
             self.spec = Some(Speculation { turn_id: turn_id.clone(), text: text.clone(), started: t0, suggestion_id: id.clone() });
         }
         let upgrade_id = upgrade.as_ref().map(|_| self.next_id());
-        self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, plan.primary.clone(), fallback, context.clone(), t0, upgrade_id.clone());
+        self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, primary, fallback, context.clone(), t0, upgrade_id.clone());
         if let (Some(model), Some(upgrade_id)) = (upgrade, upgrade_id) {
             self.suggestions += 1;
             self.launch(upgrade_id, Visibility::Upgrade, origin, mode, model, None, context, t0, Some(id));
+        }
+    }
+
+    /// Go deeper's model and its fallback in `mode`: a stronger model where the plan allows (the Deep mode's model when
+    /// the token allows Deep, else this mode's upgrade model), the mode's own model in Deep and Max; the mode's model
+    /// is then the fallback. Without a stronger model, the mode's model and its fallback, with more room to write.
+    fn deeper_models(&self, mode: Mode) -> (String, Option<String>) {
+        let config = self.config();
+        let plan = config.modes.get(mode);
+        let deep_allowed = allowed_modes(&config, &self.claims).contains(&Mode::Deep);
+        let stronger = if mode >= Mode::Deep {
+            None
+        } else {
+            [deep_allowed.then(|| config.modes.get(Mode::Deep).primary.clone()), plan.upgrade.clone()]
+                .into_iter()
+                .flatten()
+                .find(|model| model != &plan.primary && self.model_allowed(model))
+        };
+        match stronger {
+            Some(model) => (model, Some(plan.primary.clone()).filter(|m| self.model_allowed(m))),
+            None => (plan.primary.clone(), plan.fallback.clone().filter(|m| self.model_allowed(m))),
         }
     }
 
@@ -1266,7 +1309,9 @@ impl Engine {
         self.send_text(id, release);
     }
 
+    /// Sends the next words to the app: with the key-word marks only to an app that asked for them.
     fn send_text(&mut self, id: &str, text: String) {
+        let text = self.for_app(text);
         if text.is_empty() {
             return;
         }
@@ -1434,6 +1479,14 @@ impl Engine {
         }
     }
 
+    /// What the app is sent of a suggestion's words: the key-word marks only when it asked for them.
+    fn for_app(&self, text: String) -> String {
+        match self.key_words {
+            KeyWords::Marked => text,
+            KeyWords::Plain => crate::marks::unmarked(&text),
+        }
+    }
+
     /// The most tokens an answer may write: its kind's cap (`[answers]`), with room for the language-help line on an
     /// answer or help now (the rewrites have no such line; Explain in Urdu is its own cap).
     fn answer_tokens(&self, origin: &Origin) -> u32 {
@@ -1441,11 +1494,13 @@ impl Engine {
         let base = match origin {
             Origin::Rewrite { kind: RewriteKind::Shorter, .. } => answers.shorter,
             Origin::Rewrite { kind: RewriteKind::Detailed, .. } => answers.detailed,
+            Origin::Rewrite { kind: RewriteKind::Deeper, .. } => answers.deeper,
             Origin::Rewrite { kind: RewriteKind::Translate(_), .. } => answers.translate,
             _ => answers.natural,
         };
         let line = !matches!(origin, Origin::Rewrite { .. }) && self.call.language_help != LanguageHelp::Off;
-        base.saturating_add(if line { answers.language_line } else { 0 })
+        let roman = self.call.answer_language == AnswerLanguage::RomanUrdu && !matches!(origin, Origin::Rewrite { kind: RewriteKind::Translate(_), .. });
+        base.saturating_add(if line { answers.language_line } else { 0 }).saturating_add(if roman { answers.roman_urdu } else { 0 })
     }
 
     /// How long `model` may take to its first token: its own timeout, whatever thinking level the card shows.
@@ -1487,6 +1542,7 @@ impl Engine {
                     model: active.model.clone(),
                     latency,
                     usage: report,
+                    answer: Some(Box::new(answer_parts(&active))),
                 }));
                 self.remember(&active);
                 (Outcome::Done, None)
@@ -1508,6 +1564,7 @@ impl Engine {
                     model: active.model.clone(),
                     latency,
                     usage: report,
+                    answer: None,
                 }));
                 (if superseded { Outcome::Superseded } else { Outcome::Cancelled }, None)
             }
@@ -1560,7 +1617,8 @@ impl Engine {
             draft: false,
             replaces: Some(draft),
         }));
-        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: upgrade.id.clone(), text: upgrade.text.clone() }));
+        let whole = self.for_app(upgrade.text.clone());
+        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: upgrade.id.clone(), text: whole }));
         let mut shown = upgrade;
         shown.first_sent_at = Some(Instant::now());
         let latency = shown.latency(now);
@@ -1570,6 +1628,7 @@ impl Engine {
             model: shown.model.clone(),
             latency,
             usage: report,
+            answer: Some(Box::new(answer_parts(&shown))),
         }));
         self.remember(&shown);
         self.report_text(&shown, shown.linked.clone());
@@ -1609,7 +1668,8 @@ impl Engine {
             mode: active.mode,
             model: active.model.clone(),
             replaces,
-            text: active.text.clone(),
+            // The words as the card shows them, without the key-word marks.
+            text: crate::marks::unmarked(&active.text),
             at: iso8601(unix_now()),
         }));
     }
@@ -2229,6 +2289,12 @@ impl Engine {
         self.deps.telemetry.event(&SessionEvent::Warmed { session: self.session_id.clone(), model, cost_micros: cost, error });
         self.evaluate_mode(Why::Spend);
     }
+}
+
+/// A finished suggestion's answer as a whole, for `suggestion_end`.
+fn answer_parts(active: &Active) -> crate::protocol::AnswerParts {
+    let deeper = matches!(active.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. });
+    crate::protocol::AnswerParts::of(&active.text, deeper)
 }
 
 fn add_usage(a: Usage, b: Usage) -> Usage {
