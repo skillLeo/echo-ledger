@@ -15,6 +15,8 @@ import { useKeptLanguage } from "../../i18n/language";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
+import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
+import { ScreenHelpMenuItem, useScreenHelp } from "./screenHelp/useScreenHelp";
 import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
@@ -95,6 +97,7 @@ export default function AssistApp() {
   // to the card, never one look to another.
   const [ui, , readFor] = useUiFlags(true, "assist", false);
   const [state, dispatch, local] = useAssistCard(fixture);
+  const screenHelp = useScreenHelp(state.ended ? null : state.sessionId, ui.flags);
   const [now, setNow] = useState(() => Date.now());
   const concealed = useConcealed();
   // Hidden with its × (or by the core): off the screen at once, its clicks going through; the core showing the card
@@ -156,6 +159,8 @@ export default function AssistApp() {
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
       <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />}
+        screenHelp={screenHelp.shown ? <ScreenHelpPanel {...screenHelp.props} /> : null}
+        moreItems={screenHelp.shown && !screenHelp.props.locked ? <ScreenHelpMenuItem on={screenHelp.props.state.on} onToggle={screenHelp.toggle} /> : null}
         actions={{
           onSend: (kind: SendKind) => run(() => assist.send(kind)),
           onMode: (mode: AssistMode) => run(() => assist.set({ mode })),

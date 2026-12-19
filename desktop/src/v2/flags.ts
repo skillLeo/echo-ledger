@@ -31,6 +31,8 @@ export const UI_FLAG_NAMES = [
   "v21_aftercall_card",
   // UX-17: the Library's preview pane (a row opens beside the list from 1280 px). Off until the owner approves it.
   "v21_preview_pane",
+  // Call Assistant screen help (CA-C1, CA-C2) and its project folder (CA-C4): off until the owner turns them on.
+  "ca_screen_help", "ca_project_folder",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

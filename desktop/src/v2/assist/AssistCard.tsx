@@ -114,12 +114,16 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, actions }: {
+export function AssistCard({ state, hint, muted, badge, screenHelp, moreItems, actions }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
   /** The privacy badge (the window's last share check). */
   badge?: ReactNode;
+  /** Screen help's panel (screenHelp/ScreenHelpPanel), under the answer's actions. */
+  screenHelp?: ReactNode;
+  /** More items of other parts of the card (Screen help on or off). */
+  moreItems?: ReactNode;
   actions: AssistCardActions;
 }) {
   const lang = useLanguage();
@@ -219,7 +223,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
-        {actions.onResetPlace && (
+        {(actions.onResetPlace || moreItems) && (
           <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)} />
         )}
@@ -230,9 +234,10 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
           title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
-      {menuOpen && actions.onResetPlace && (
+      {menuOpen && (actions.onResetPlace || moreItems) && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
-          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>
+          {moreItems}
+          {actions.onResetPlace && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>}
         </div>
       )}
       {/* Minimised: its bar alone, and a question about a running session, which waits for an answer. */}
@@ -307,6 +312,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
         </div>
       )}
 
+      {screenHelp}
       {state.captions.length > 0 && (
         <ol className="el-assist__captions" aria-label={t("Captions")}>
           {state.captions.map((c) => (
