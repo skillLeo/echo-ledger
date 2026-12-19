@@ -2196,6 +2196,10 @@ export interface WindowShareView {
   lineWords: string;
   badge: string;
   switchLabel: string;
+  /** Why it is private when the person didn't choose it there (V23-11): the account's switch, or a screen picture. */
+  reason?: "account" | "shield" | null;
+  /** The reason's English words ("Set for your account"); the window says them through t(). */
+  reasonWords?: string | null;
 }
 
 export interface PrivacyStatus {
@@ -2428,6 +2432,8 @@ export const api = {
   /** "Hide EchoLedger windows" (`hidden`) or "Show EchoLedger windows". */
   privacySetHidden: (hidden: boolean) => invoke<void>("privacy_set_hidden", { hidden }),
   privacyOpenCheck: () => invoke<void>("privacy_open_check"),
+  /** Settings › Screen-share privacy at the account's switch (a window's "Set for your account · Change"). */
+  privacyOpenShareSettings: () => invoke<void>("privacy_open_share_settings"),
   /** CA-A5 (the Live Assist card only): whether this session's card shows the Mac tip, true once per session. */
   privacyShareTipOnce: (session: string) => invoke<boolean>("privacy_share_tip_once", { session }),
   privacyDiagnostics: () => invoke<string>("privacy_diagnostics"),

@@ -39,6 +39,32 @@ line each window says, and the manual checks for the device slot, with their res
 **Decision record:** 2026-12-19, owner: everything private in calls by default; the pill and the main window get their
 own toggle; replaces I-02.
 
+### The account's switch and a window you showed (V23-11)
+
+- **During calls, keep EchoLedger windows private** (Settings › Screen-share privacy, shown as "Private during calls";
+  the account's `hide_live_words`, on by default) decides the four windows' default **during calls only**: on, all
+  four are private; off, all four are shown. Outside calls it hides nothing (the main window shows either way; the pill,
+  the captions and the card only exist in calls). Live Translate follows the same switch.
+- A call keeps the switch **as it was when the call started** (`Privacy::call_private`): a sync in the middle of a call
+  never changes a window. A change applies from the next call.
+- A window the person showed or hid on itself (its switch, Settings' row or the tray's **Show in Screen Shares ›**,
+  one state) keeps that choice until it closes or, for a shown one, until the call ends. A sync never touches it.
+- **The reason is visible.** A window the account's default made private says "Set for your account · Change" on its
+  own line (Change opens Settings at the switch) and on its Settings row; on Windows, while screen moments keep every
+  EchoLedger window out of a whole-screen picture, the line says "Hidden while a screen picture is taken".
+- The tray (with `ca_privacy_v2`): **Show in Screen Shares ›** lists the four windows, ticked while shown, a closed one
+  greyed, then "Unticked windows are private". The main window's timed hide moved to Settings ("Hide main window for a
+  while"). Hide EchoLedger Windows Now stays.
+
+**Decision record:** 2026-12-20: a per-window choice made on this computer wins until that call ends; the account's
+default applies only when a new call starts, and only during calls; outside calls nothing is hidden by it. The window
+words stay CA-A5's ("Private · only you can see this", "Visible · others can see this in screen shares and recordings"):
+the owner's plan wins over V23-11's draft wording.
+
+**Owner's captions report (R2): fixed.** Cause: a sync of the account's switch turned this computer's choice back to
+hidden on every sync, so captions the person showed were hidden again. Now a window you show stays shown, and a window
+hidden by the account's default says so.
+
 ### The line (CA-A4): never more than EchoLedger knows
 
 Each window with a toggle says one line at its foot (Settings beside its row), from `privacy::share::share_line`:

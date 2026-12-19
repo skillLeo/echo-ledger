@@ -290,7 +290,51 @@ struct MenuShape {
     assistant: crate::assist::stop::Assistant,
     /// The assistant's new name, "Call Assistant" (`ca_names`); "Live Assist" without it.
     names: bool,
+    /// With `ca_privacy_v2`: the four windows in screen shares now (V23-11), in the menu's order, each shown or not and
+    /// open or not; "Show in Screen Shares ›" replaces the main window's timed hide (now in Settings). None: as before.
+    share_windows: Option<Vec<ShareWindow>>,
 }
+
+/// One of the four windows as "Show in Screen Shares ›" lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShareWindow {
+    pub which: crate::privacy::share::Pinned,
+    /// In screen shares now (ticked).
+    pub shown: bool,
+    /// Open now; a closed one is greyed.
+    pub open: bool,
+}
+
+/// "Show in Screen Shares ›"'s items' ids, one per window.
+pub const SHARE_SHOW_IDS: [(crate::privacy::share::Pinned, &str); 4] = [
+    (crate::privacy::share::Pinned::Main, "share_show_main"),
+    (crate::privacy::share::Pinned::Pill, "share_show_pill"),
+    (crate::privacy::share::Pinned::Captions, "share_show_captions"),
+    (crate::privacy::share::Pinned::Card, "share_show_card"),
+];
+
+/// The window a "Show in Screen Shares ›" item is for (pure).
+pub fn share_show_window(id: &str) -> Option<crate::privacy::share::Pinned> {
+    SHARE_SHOW_IDS.iter().find(|(_, i)| *i == id).map(|(w, _)| *w)
+}
+
+/// A window's name in "Show in Screen Shares ›" (pure): a Mac's Title Case or Windows' sentence case.
+pub fn share_window_words(which: crate::privacy::share::Pinned, macos: bool) -> &'static str {
+    use crate::privacy::share::Pinned;
+    match (which, macos) {
+        (Pinned::Main, true) => "Main Window",
+        (Pinned::Main, false) => "Main window",
+        (Pinned::Pill, true) => "Recording Controls",
+        (Pinned::Pill, false) => "Recording controls",
+        (Pinned::Captions, _) => "Captions",
+        (Pinned::Card, true) => "Assistant Card",
+        (Pinned::Card, false) => "Assistant card",
+    }
+}
+
+/// The submenu's title, Windows' and a Mac's, and its greyed line.
+pub const SHOW_IN_SHARES_TITLE: (&str, &str) = ("Show in screen shares", "Show in Screen Shares");
+pub const UNTICKED_PRIVATE: &str = "Unticked windows are private";
 
 /// The main window in screen shares, as the tray says it (v2.0).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -484,8 +528,23 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
         entries.push(Entry::Separator);
         entries.push(Entry::Item { id: "auto", label: w("Auto-record Calls & Meetings", "Auto-record calls & meetings"), enabled: !shape.auto_locked, checked: Some(shape.auto) });
     }
-    // Hide from Screen Shares ›: the one set every menu has (native_menu::hide_from_shares); while hidden, what for.
-    if let Some(share) = &shape.main_share {
+    // With ca_privacy_v2 (V23-11): Show in Screen Shares ›, the four windows ticked while shown (a closed one greyed),
+    // and what an unticked one is; the main window's timed hide is in Settings.
+    if let Some(windows) = &shape.share_windows {
+        let (title_win, title_mac) = SHOW_IN_SHARES_TITLE;
+        let mut items: Vec<Entry> = windows
+            .iter()
+            .filter_map(|w| {
+                let id = SHARE_SHOW_IDS.iter().find(|(which, _)| *which == w.which)?.1;
+                let label = crate::assist::stop::named(share_window_words(w.which, macos), shape.names);
+                Some(Entry::Item { id, label: tr(&label), enabled: w.open, checked: Some(w.shown) })
+            })
+            .collect();
+        items.push(Entry::Separator);
+        items.push(greyed("share_unticked", tr(UNTICKED_PRIVATE)));
+        entries.push(Entry::Submenu { label: tr(if macos { title_mac } else { title_win }), items });
+    } else if let Some(share) = &shape.main_share {
+        // Hide from Screen Shares ›: the one set every menu has (native_menu::hide_from_shares); while hidden, what for.
         let (title_win, title_mac) = crate::native_menu::HIDE_FROM_SHARES_TITLE;
         let hiding = matches!(share, MainShare::Hidden(_));
         if let MainShare::Hidden(line) = share {
@@ -559,7 +618,12 @@ fn build_menu(app: &AppHandle, shape: &MenuShape) -> tauri::Result<(Menu<tauri::
                 let submenu = tauri::menu::Submenu::new(app, label, true)?;
                 for entry in items {
                     match entry {
-                        Entry::Item { id, label, enabled, .. } => submenu.append(&MenuItem::with_id(app, id, label, enabled, None::<&str>)?)?,
+                        Entry::Item { id, label, enabled, checked: Some(checked) } => {
+                            submenu.append(&CheckMenuItem::with_id(app, id, label, enabled, checked, None::<&str>)?)?
+                        }
+                        Entry::Item { id, label, enabled, checked: None } => {
+                            submenu.append(&MenuItem::with_id(app, id, label, enabled, None::<&str>)?)?
+                        }
                         Entry::Separator => submenu.append(&PredefinedMenuItem::separator(app)?)?,
                         Entry::Submenu { .. } => {}
                     }
@@ -642,6 +706,12 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                     "hide_windows" => {
                         crate::privacy::set_hidden(&app, crate::privacy::HideReason::Person, true);
                         Ok(())
+                    }
+                    // Show in Screen Shares ›: the window's own switch, the same state (V23-11).
+                    id if share_show_window(id).is_some() => {
+                        let which = share_show_window(id).unwrap_or(crate::privacy::share::Pinned::Main);
+                        let shown = crate::privacy::choice_now(&app).shown(which);
+                        crate::privacy::set_shown_in_shares(&app, which, !shown)
                     }
                     "show_windows" => {
                         crate::privacy::show_windows(&app);
@@ -734,6 +804,8 @@ pub struct Switches {
     /// What the assistant is doing, and whether it has its new name (`ca_names`).
     pub assistant: crate::assist::stop::Assistant,
     pub names: bool,
+    /// The four windows in screen shares now, with `ca_privacy_v2` ([`ShareWindow`]); none without it.
+    pub share_windows: Option<Vec<ShareWindow>>,
 }
 
 /// While Live Translate runs, whatever its window shows (hidden, or every EchoLedger window off the screen): the tray
@@ -762,6 +834,7 @@ pub fn update(app: &AppHandle, generation: u64, state: TrayState, paused: bool, 
         storage: switches.storage,
         assistant: switches.assistant,
         names: switches.names,
+        share_windows: switches.share_windows,
     };
     // The tray is drawn on the main thread and never waited for: a sync command there (Hide EchoLedger windows, a setting)
     // refreshes the status while other threads (the safety net, uploads) do too, so nobody holds the tray's locks while
@@ -1057,7 +1130,7 @@ pub(crate) mod tests {
 
     #[test]
     fn recording_says_its_state_and_time_with_stop_pause_and_the_review_queue() {
-        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false };
+        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false, share_windows: None };
         let labels = labels(&shape);
         assert_eq!(labels[0], "Paused", "its time comes once a second (tick)");
         assert!(!labels.contains(&"Fix…".to_string()), "while recording the first line is the recording's");
@@ -1235,6 +1308,65 @@ pub(crate) mod tests {
         // The tray reads what the menus were last told (worked out off the main thread), and its name flag.
         let commands = include_str!("commands.rs");
         assert!(commands.contains("assistant: crate::assist::stop::said(),") && commands.contains("names: crate::assist::stop::names(app),"));
+    }
+
+    #[test]
+    fn with_the_flag_show_in_screen_shares_ticks_the_shown_windows_and_greys_the_closed_ones() {
+        use crate::privacy::share::Pinned;
+        let windows = vec![
+            ShareWindow { which: Pinned::Main, shown: false, open: true },
+            ShareWindow { which: Pinned::Pill, shown: false, open: true },
+            ShareWindow { which: Pinned::Captions, shown: true, open: true },
+            ShareWindow { which: Pinned::Card, shown: false, open: false },
+        ];
+        let shape = MenuShape { recording: true, main_share: Some(MainShare::Shown), share_windows: Some(windows), names: true, ..MenuShape::default() };
+        for (macos, title, words) in [
+            (true, "Show in Screen Shares", ["Main Window", "Recording Controls", "Captions", "Assistant Card"]),
+            (false, "Show in screen shares", ["Main window", "Recording controls", "Captions", "Assistant card"]),
+        ] {
+            let entries = menu_entries_for(&shape, macos);
+            let Some(Entry::Submenu { label, items }) = entries.iter().find(|e| matches!(e, Entry::Submenu { .. })) else { panic!("the submenu") };
+            assert_eq!(label, title);
+            let lines: Vec<(String, bool, Option<bool>)> = items
+                .iter()
+                .filter_map(|e| match e { Entry::Item { label, enabled, checked, .. } => Some((label.clone(), *enabled, *checked)), _ => None })
+                .collect();
+            assert_eq!(
+                lines,
+                [
+                    (words[0].to_string(), true, Some(false)),
+                    (words[1].to_string(), true, Some(false)),
+                    (words[2].to_string(), true, Some(true)),
+                    (words[3].to_string(), false, Some(false)),
+                    ("Unticked windows are private".to_string(), false, None),
+                ]
+            );
+            // The timed hide is Settings' now; Hide EchoLedger Windows Now stays.
+            assert!(!all_labels(&entries).iter().any(|l| l.contains("For 15")));
+            assert!(all_labels(&entries).iter().any(|l| l.starts_with("Hide EchoLedger")));
+        }
+        // Without ca_names the card is still the Live Assist card.
+        let old = menu_entries_for(&MenuShape { names: false, ..shape.clone() }, false);
+        assert!(all_labels(&old).contains(&"Live Assist card".to_string()));
+        // A pick flips that window through its own switch (the same state as the window's toggle and Settings).
+        for (which, id) in SHARE_SHOW_IDS {
+            assert_eq!(share_show_window(id), Some(which));
+        }
+        let code = include_str!("tray.rs");
+        let pick = &code[code.find("id if share_show_window(id).is_some() => {").unwrap()..];
+        assert!(pick[..pick.find("\n                    }").unwrap()].contains("crate::privacy::set_shown_in_shares(&app, which, !shown)"));
+        // Every word is one the window translates.
+        let known = crate::words::known();
+        for macos in [true, false] {
+            for names in [true, false] {
+                for label in all_labels(&menu_entries_for(&MenuShape { names, ..shape.clone() }, macos)) {
+                    if label.starts_with("Recording") || label.starts_with("Paused") { continue; }
+                    assert!(known.contains(&label), "{label:?}");
+                }
+            }
+        }
+        // Without the flag, Hide from Screen Shares › as before.
+        assert!(all_labels(&menu_entries_for(&MenuShape { main_share: Some(MainShare::Shown), ..MenuShape::default() }, true)).iter().any(|l| l == "Hide from Screen Shares"));
     }
 
     #[test]
@@ -1604,6 +1736,21 @@ pub(crate) mod tests {
             .map(|(_, title, _)| serde_json::json!({"kind": "item", "label": crate::taskbar::jump_title(title, true), "enabled": true}))
             .collect();
         menus.insert("jumplist-windows".into(), jump.into());
+        // V23-11: Show in Screen Shares › with the card private, the captions shown, the main window closed.
+        use crate::privacy::share::Pinned;
+        let windows = vec![
+            ShareWindow { which: Pinned::Main, shown: false, open: false },
+            ShareWindow { which: Pinned::Pill, shown: false, open: true },
+            ShareWindow { which: Pinned::Captions, shown: true, open: true },
+            ShareWindow { which: Pinned::Card, shown: false, open: true },
+        ];
+        for (platform, macos) in [("mac", true), ("windows", false)] {
+            let shape = MenuShape { recording: true, names: true, share_windows: Some(windows.clone()), ..MenuShape::default() };
+            let Some(Entry::Submenu { label, items }) = menu_entries_for(&shape, macos).into_iter().find(|e| matches!(e, Entry::Submenu { .. })) else { continue };
+            let mut lines = vec![serde_json::json!({"kind": "title", "label": label})];
+            lines.extend(tray(items));
+            menus.insert(format!("share-submenu-{platform}"), lines.into());
+        }
         std::fs::write(out, serde_json::to_string_pretty(&menus).unwrap()).unwrap();
     }
 

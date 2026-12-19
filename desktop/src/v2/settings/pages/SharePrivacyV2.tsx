@@ -63,7 +63,10 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
       <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow })}</bdi></p>}>
         {privacyV2 ? (
           <>
-            {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} />)}
+            {/* V23-11: the account's switch first; it decides the four windows' default during calls only. */}
+            <SwitchSetting id="share_privacy.calls" on={settings.hideFromSharing !== "off"} onChange={(on) => void patch({ hideFromSharing: on ? "all" : "off" })} metaLines={2} />
+            {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} accountPrivate={settings.hideFromSharing !== "off"} />)}
+            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
             <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
             <ListRow compact anchor={ALWAYS_SHOWN.dictation.id} title={setting(ALWAYS_SHOWN.dictation.id).title} meta={t(ALWAYS_SHOWN.dictation.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
           </>
@@ -75,8 +78,12 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
             <LegacyPinnedRow which="captions" />
           </>
         )}
-        <SelectSetting<ShareHiding> id="share_privacy.hiding" value={settings.hideFromSharing === "off" ? "off" : "all"} onChange={(v) => void patch({ hideFromSharing: v })}
-          meta={t(LIVE_TRANSLATE_SUBTITLE[settings.hideFromSharing === "off" ? "shown" : "hidden"])} />
+        {/* With the flag Live Translate follows the account's switch above (one setting), so it has no row of its own. */}
+        {!privacyV2 && (
+          <SelectSetting<ShareHiding> id="share_privacy.hiding" value={settings.hideFromSharing === "off" ? "off" : "all"} onChange={(v) => void patch({ hideFromSharing: v })}
+            meta={t(LIVE_TRANSLATE_SUBTITLE[settings.hideFromSharing === "off" ? "shown" : "hidden"])} />
+        )}
+        {privacyV2 && <LearnMoreRow />}
       </Group>
       <Group footer={lines.length ? (
         <div className="el-privacy-lines" role="status">
@@ -153,13 +160,26 @@ function LegacyPinnedRow({ which }: { which: PinnedWindow }) {
 
 /** With `ca_privacy_v2` (CA-A4): one of the four windows, its name, the line (what screen shares and recordings see of it
  * now) and its switch, the same as on the window. The main window outside a call says when it is private by itself. */
-function WindowShareRow({ which }: { which: PinnedWindow }) {
+/** Learn more: what private does and doesn't change, opened in place. */
+function LearnMoreRow() {
+  const [open, setOpen] = useState(false);
+  const learn = setting("share_privacy.learn");
+  return (
+    <>
+      <ListRow compact anchor="share_privacy.learn" title={learn.title} expanded={open} chevron onClick={() => setOpen((o) => !o)} />
+      {open && <li className="el-row el-row--compact el-row--note" data-testid="share-learn-more"><p className="el-secondary">{learn.description}</p></li>}
+    </>
+  );
+}
+
+function WindowShareRow({ which, accountPrivate = true }: { which: PinnedWindow; accountPrivate?: boolean }) {
   const { view, toggle, problem } = useShareToggle(which);
   const anchor = SHARE_ANCHOR[which];
+  // The row's own line: its state in colour, and why when the person didn't choose it (Change is the switch above).
   const meta = problem ?? (view ? (
     <>
-      <ShareLine view={view} />
-      {which === "main" && !view.inCall && !view.chosen && <span className="el-caption el-secondary">{t(MAIN_DURING_CALLS)}</span>}
+      <ShareLine view={view} hideChange />
+      {which === "main" && accountPrivate && !view.inCall && !view.chosen && <span className="el-caption el-secondary">{t(MAIN_DURING_CALLS)}</span>}
     </>
   ) : undefined);
   return (

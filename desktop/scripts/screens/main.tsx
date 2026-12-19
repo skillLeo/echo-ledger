@@ -741,7 +741,16 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (!params.get("share")) return null;
     const shown = params.get("share") === "visible";
     const name = (which as string | null) ?? (screen.startsWith("controls-assist") ? "card" : screen.startsWith("controls") ? "captions" : "main");
+    // V23-11: "share=account": private by the account's switch (the reason line); the captions shown by the person.
+    const account = params.get("share") === "account";
+    if (account && name === "captions" && screen.startsWith("settings")) {
+      return {
+        which: name, shown: true, inCall: true, chosen: true, toggle: true, v2: true, state: "shown", line: "visible",
+        lineWords: "Visible · others can see this in screen shares and recordings", badge: "Shown in screen shares", switchLabel: "Hide this window from screen shares",
+      };
+    }
     return {
+      ...(account ? { reason: "account", reasonWords: "Set for your account" } : {}),
       which: name, shown, inCall: true, chosen: shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
       line: shown ? "visible" : "private",
       lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",

@@ -199,14 +199,28 @@ export function ShareToggle({ view, onToggle, compact = false, testId = "share-t
 
 /** The quiet line at the foot of the window: what screen shares and recordings see of it now, in the window's language
  * (CA-A4's words, from the core). A Mac never checked has the button that runs Share Check. */
-export function ShareLine({ view, className = "" }: { view: WindowShareView; className?: string }) {
+export function ShareLine({ view, className = "", hideChange = false }: { view: WindowShareView; className?: string; hideChange?: boolean }) {
   const tone = lineTone(view.line);
   return (
     <p className={`share-line share-line--${tone} ${className}`.trim()} data-testid="share-line" role="status">
       <span className="share-line-dot" aria-hidden="true" />
-      <span>{t(view.lineWords)}</span>
+      {/* With a reason the line says it short ("Private · Set for your account · Change"), so it fits the captions' line. */}
+      <span>{view.reasonWords && view.line === "private" ? t("Private") : t(view.lineWords)}</span>
       {view.line === "not_checked" && (
         <button type="button" className="share-line-action" data-hit onClick={() => void api.privacyOpenCheck().catch(() => undefined)}>{t("Run Share Check")}</button>
+      )}
+      {/* V23-11: why it is private when the person didn't choose it here: the account's switch (with Change, which
+          opens Settings at it), or a screen picture being taken. */}
+      {view.reasonWords && (
+        <span className="share-line-reason" data-testid="share-line-reason">
+          <span aria-hidden="true"> · </span>{t(view.reasonWords)}
+          {view.reason === "account" && !hideChange && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button type="button" className="share-line-action" data-hit onClick={() => void api.privacyOpenShareSettings().catch(() => undefined)}>{t("Change")}</button>
+            </>
+          )}
+        </span>
       )}
     </p>
   );

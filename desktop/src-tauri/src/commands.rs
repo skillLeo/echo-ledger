@@ -121,6 +121,13 @@ pub fn status(app: &AppHandle) -> AppStatus {
         storage: crate::storage::tray_line(storage.as_ref()),
         assistant: crate::assist::stop::said(),
         names: crate::assist::stop::names(app),
+        share_windows: crate::privacy::privacy_v2(app).then(|| {
+            let choice = crate::privacy::choice_now(app);
+            crate::privacy::share::Pinned::ALL
+                .into_iter()
+                .map(|which| crate::tray::ShareWindow { which, shown: choice.shown(which), open: app.get_webview_window(which.label()).is_some() })
+                .collect()
+        }),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -4633,6 +4640,12 @@ pub fn privacy_hide_again(app: AppHandle, window: WebviewWindow) -> AppResult<()
 #[tauri::command]
 pub fn privacy_open_check(app: AppHandle) {
     crate::actions::open_settings(&app, "share_privacy.check");
+}
+
+/// A window's "Set for your account · Change" (V23-11): Settings › Screen-share privacy, at the account's switch.
+#[tauri::command]
+pub fn privacy_open_share_settings(app: AppHandle) {
+    crate::actions::open_settings(&app, "share_privacy.calls");
 }
 
 /// "Copy diagnostics" on the privacy page: the text to copy (nothing is sent). Only the main window.

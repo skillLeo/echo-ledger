@@ -710,6 +710,7 @@ pub fn run() {
             commands::privacy_hide_again,
             commands::privacy_set_hidden,
             commands::privacy_open_check,
+            commands::privacy_open_share_settings,
             commands::privacy_diagnostics,
             commands::privacy_move_to_other_display,
             commands::privacy_main_hide,

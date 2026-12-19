@@ -246,10 +246,10 @@ export function PageLoading() {
   return <Loading label={t("Loading settings")}><Card><div className="el-group__rows"><SkeletonRow end={false} /><SkeletonRow end={false} /><SkeletonRow end={false} /></div></Card></Loading>;
 }
 
-export function SwitchSetting({ id, on, onChange, disabled, hint }: { id: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean; hint?: ReactNode }) {
+export function SwitchSetting({ id, on, onChange, disabled, hint, metaLines }: { id: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean; hint?: ReactNode; metaLines?: 1 | 2 }) {
   const s = setting(id);
   return (
-    <ListRow compact anchor={id} title={s.title} meta={hint === undefined ? s.description : hint ?? undefined}
+    <ListRow compact anchor={id} title={s.title} meta={hint === undefined ? s.description : hint ?? undefined} metaLines={metaLines}
       control={<Toggle label={s.title} hideLabel checked={on} disabled={disabled} onChange={onChange} />} />
   );
 }

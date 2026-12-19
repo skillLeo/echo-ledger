@@ -1087,4 +1087,55 @@ mod tests {
         assert_eq!(offers.counts.len(), OFFER_COUNTS);
         assert_eq!(offers.counts[0].0, "name:person 50", "the oldest went first");
     }
+
+    /// V23-11 (R2): what the four windows are after the account's answer arrives, in a call or not.
+    fn after_sync(privacy: &crate::privacy::Privacy, local: &Settings, account_private: bool, in_call: bool) -> crate::privacy::Choice {
+        let account = AccountPrefs { hint_seen: false, always_offered: false, streak: None, hide_live_words: account_private };
+        let merged = merge(local, &account, &Outbox::default());
+        let settings = Settings { hide_from_sharing: merged.hiding, ..local.clone() };
+        let private = privacy.call_private(settings.hide_from_sharing != ShareHiding::Off, in_call);
+        crate::privacy::Choice::of(&settings, false, 0, in_call, private, privacy.own_choices(), true)
+    }
+
+    #[test]
+    fn a_window_shown_during_a_call_stays_shown_after_a_sync_of_the_account_s_switch() {
+        use crate::privacy::share::Pinned;
+        let privacy = crate::privacy::Privacy::new();
+        // The call started with the account's switch on: every window private.
+        privacy.note_call_private(Some(true));
+        let local = Settings { hide_from_sharing: ShareHiding::All, ..Settings::default() };
+        assert!(!after_sync(&privacy, &local, true, true).show_captions);
+        // The person shows the captions; the account's answer (still on) arrives: they stay shown.
+        privacy.set_own(Pinned::Captions, Some(true));
+        let choice = after_sync(&privacy, &local, true, true);
+        assert!(choice.show_captions, "a window the person showed stays shown");
+        assert!(!choice.show_card && choice.main_hidden, "the others stay as the call started");
+        // A sync in the middle of a call that turns the switch off changes nothing either.
+        let choice = after_sync(&privacy, &local, false, true);
+        assert!(!choice.show_card && choice.main_hidden && choice.show_captions);
+    }
+
+    #[test]
+    fn a_new_call_starts_with_the_account_s_default_and_outside_calls_it_hides_nothing() {
+        let privacy = crate::privacy::Privacy::new();
+        let local = Settings::default();
+        // The switch off for the account: the next call starts with every window shown.
+        privacy.note_call_private(Some(false));
+        let choice = after_sync(&privacy, &local, false, true);
+        assert!(choice.show_card && choice.show_captions && choice.show_pill && !choice.main_hidden);
+        // On again, then a new call: private from its start.
+        privacy.note_call_private(Some(true));
+        let choice = after_sync(&privacy, &local, true, true);
+        assert!(!choice.show_card && !choice.show_captions && !choice.show_pill && choice.main_hidden);
+        // Outside calls the account's switch hides nothing (the main window shows, on or off).
+        privacy.note_call_private(None);
+        for on in [true, false] {
+            assert!(!after_sync(&privacy, &local, on, false).main_hidden);
+        }
+        // The core notes the switch when a call starts and forgets it when it ends.
+        let code = include_str!("privacy/mod.rs");
+        let calls = &code[code.find("pub fn calls_changed<").unwrap()..];
+        assert!(calls[..calls.find("\n}\n").unwrap()].contains("privacy.note_call_private(in_call.then_some(account));"));
+    }
+
 }

@@ -288,26 +288,62 @@ impl Pinned {
         }
     }
 
-    /// Whether the window is in screen shares when the person made no choice on it (pure): during a call, a recording or
-    /// Live Assist (`in_call`) none of the four is; outside one the main window is. The pill, the captions and the card
-    /// belong to calls: hidden by default whenever they are open, so a call that just ended never shows them.
-    pub fn shown_by_default(self, in_call: bool) -> bool {
+    /// Whether the window is in screen shares when the person made no choice on it (pure). During a call, a recording or
+    /// Live Assist (`in_call`) the account's "During calls, keep EchoLedger windows private" (`private`, as it was when
+    /// the call started) decides for all four: private, none is; off, all are. Outside a call the account decides nothing:
+    /// the main window is shown, and the pill, the captions and the card, which belong to calls, stay hidden whenever they
+    /// are open, so a call that just ended never shows them.
+    pub fn shown_by_default(self, in_call: bool, private: bool) -> bool {
         match self {
-            Pinned::Main => !in_call,
-            Pinned::Pill | Pinned::Captions | Pinned::Card => false,
+            Pinned::Main => !(in_call && private),
+            Pinned::Pill | Pinned::Captions | Pinned::Card => in_call && !private,
         }
     }
 
     /// Whether the window is in screen shares now (pure): the person's choice on it, else the default.
-    pub fn shown(self, own: Option<bool>, in_call: bool) -> bool {
-        own.unwrap_or(self.shown_by_default(in_call))
+    pub fn shown(self, own: Option<bool>, in_call: bool, private: bool) -> bool {
+        own.unwrap_or(self.shown_by_default(in_call, private))
     }
 }
 
 /// What is kept when the person turns a window's toggle to `shown` (pure): nothing when that is the default now (so the
 /// default decides again), else their choice, until that window closes (a Visible one also until a call starts or ends).
-pub fn choice_to_keep(which: Pinned, shown: bool, in_call: bool) -> Option<bool> {
-    (shown != which.shown_by_default(in_call)).then_some(shown)
+pub fn choice_to_keep(which: Pinned, shown: bool, in_call: bool, private: bool) -> Option<bool> {
+    (shown != which.shown_by_default(in_call, private)).then_some(shown)
+}
+
+/// Why a window is private when the person didn't choose it there: the account's "During calls, keep EchoLedger windows
+/// private", or (Windows) screen moments keeping every EchoLedger window out of a whole-screen picture for a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareReason {
+    Account,
+    Shield,
+}
+
+impl ShareReason {
+    /// What the window's own line and its Settings row say (the account's with Change, which opens Settings).
+    pub fn words(self) -> &'static str {
+        match self {
+            ShareReason::Account => "Set for your account",
+            ShareReason::Shield => "Hidden while a screen picture is taken",
+        }
+    }
+}
+
+/// The reason a window shows (pure): the shield while it holds, else the account's default when it hid a window the
+/// person made no choice on during a call (`ca_privacy_v2` only); none for a window that is shown or that they chose.
+pub fn share_reason(v2: bool, shielded: bool, shown: bool, chosen: bool, in_call: bool, private: bool) -> Option<ShareReason> {
+    if !v2 {
+        return None;
+    }
+    if shielded {
+        Some(ShareReason::Shield)
+    } else if !shown && !chosen && in_call && private {
+        Some(ShareReason::Account)
+    } else {
+        None
+    }
 }
 
 /// How far hiding a window goes on this computer, as far as EchoLedger can tell (pure, from what it detects and
@@ -674,28 +710,65 @@ mod tests {
     #[test]
     fn during_a_call_every_window_is_hidden_by_default_and_the_main_window_is_shown_outside_one() {
         for which in Pinned::ALL {
-            assert!(!which.shown_by_default(true), "{which:?}: hidden during a call, a recording or Live Assist");
-            assert!(!which.shown(None, true));
+            assert!(!which.shown_by_default(true, true), "{which:?}: hidden during a call, a recording or Live Assist");
+            assert!(!which.shown(None, true, true));
         }
-        assert!(Pinned::Main.shown_by_default(false), "outside a call the main window is shown");
+        assert!(Pinned::Main.shown_by_default(false, true), "outside a call the main window is shown");
         for which in [Pinned::Pill, Pinned::Captions, Pinned::Card] {
-            assert!(!which.shown_by_default(false), "{which:?} belongs to calls: hidden by default whenever it is open");
+            assert!(!which.shown_by_default(false, true), "{which:?} belongs to calls: hidden by default whenever it is open");
         }
         // The person's choice wins, during a call and outside one.
-        assert!(Pinned::Card.shown(Some(true), true) && !Pinned::Main.shown(Some(false), false));
+        assert!(Pinned::Card.shown(Some(true), true, true) && !Pinned::Main.shown(Some(false), false, true));
+    }
+
+    #[test]
+    fn the_account_s_switch_decides_only_during_calls() {
+        // Off for the account: in a call every window shows unless the person hides it there.
+        for which in Pinned::ALL {
+            assert!(which.shown_by_default(true, false), "{which:?}");
+            assert!(!which.shown(Some(false), true, false));
+        }
+        // Outside calls the account hides nothing: the main window shows either way; the call windows stay as before.
+        for private in [true, false] {
+            assert!(Pinned::Main.shown_by_default(false, private));
+            for which in [Pinned::Pill, Pinned::Captions, Pinned::Card] {
+                assert!(!which.shown_by_default(false, private), "{which:?}");
+            }
+        }
+        // A choice that is the default under the account's switch isn't kept.
+        assert_eq!(choice_to_keep(Pinned::Captions, true, true, false), None);
+        assert_eq!(choice_to_keep(Pinned::Captions, false, true, false), Some(false));
+    }
+
+    #[test]
+    fn a_window_says_why_it_is_private_when_the_person_did_not_choose_it() {
+        use super::ShareReason as R;
+        // The account's default hid it in a call.
+        assert_eq!(share_reason(true, false, false, false, true, true), Some(R::Account));
+        assert_eq!(R::Account.words(), "Set for your account");
+        // The person's own choice, a shown window, outside a call, or the account's switch off: no reason line.
+        assert_eq!(share_reason(true, false, false, true, true, true), None);
+        assert_eq!(share_reason(true, false, true, false, true, true), None);
+        assert_eq!(share_reason(true, false, false, false, false, true), None);
+        assert_eq!(share_reason(true, false, false, false, true, false), None);
+        // Screen moments' shield, whatever else.
+        assert_eq!(share_reason(true, true, true, true, false, false), Some(R::Shield));
+        assert_eq!(R::Shield.words(), "Hidden while a screen picture is taken");
+        // Without ca_privacy_v2 the windows look as before.
+        assert_eq!(share_reason(false, true, false, false, true, true), None);
     }
 
     #[test]
     fn a_choice_is_kept_until_changed_and_a_choice_that_is_the_default_is_not_kept() {
         // During a call: showing a window is a choice; hiding it again is the default, so nothing is kept.
         for which in Pinned::ALL {
-            assert_eq!(choice_to_keep(which, true, true), Some(true), "{which:?}");
-            assert_eq!(choice_to_keep(which, false, true), None, "{which:?}");
+            assert_eq!(choice_to_keep(which, true, true, true), Some(true), "{which:?}");
+            assert_eq!(choice_to_keep(which, false, true, true), None, "{which:?}");
         }
         // Outside a call: hiding the main window is a choice; showing it again is the default (so the next call hides it).
-        assert_eq!(choice_to_keep(Pinned::Main, false, false), Some(false));
-        assert_eq!(choice_to_keep(Pinned::Main, true, false), None);
-        assert_eq!(choice_to_keep(Pinned::Card, true, false), Some(true));
+        assert_eq!(choice_to_keep(Pinned::Main, false, false, true), Some(false));
+        assert_eq!(choice_to_keep(Pinned::Main, true, false, true), None);
+        assert_eq!(choice_to_keep(Pinned::Card, true, false, true), Some(true));
     }
 
     #[test]
