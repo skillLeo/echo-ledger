@@ -9,7 +9,7 @@ import { skipShorterThan } from "../../../lib/pending";
 import { decisionText, lastNotRecordedLine, micTone, micUserName, sameMicApp } from "../../../lib/explainer";
 import { useWindowShown } from "../../../lib/visibility";
 import { sourceAppLabel } from "../../../lib/format";
-import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleFromInput, rulePattern, withBuiltinEnabled } from "../../../lib/sites";
+import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleDetail, ruleFromInput, ruleName, rulePattern, withBuiltinEnabled } from "../../../lib/sites";
 import { AUTO_RECORD_APPS, appRecords } from "../../../views/main/CaptureSettings";
 import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, REMINDER_OPTIONS, REMINDER_WORDS, afterEachCallOf, afterEachCallPatch } from "../../../lib/callChoice";
 import { ACCOUNT_DEFAULTS, CALL_ACTIONS, RULE_SOURCES, accountAfterCall, cleanName, accountAfterEachCall, accountAskWhen, actionWords, confirmContactDontRecord, ruleLine, ruleProblem, ruleSubject, startNotes, useCallRules, useOffersReset } from "../../../lib/callRules";
@@ -187,10 +187,14 @@ export function CallSitesPageV2({ rules, onSave }: { rules: SiteRule[]; onSave: 
         control={<Toggle label={isNeverRule(rule) ? t("Never record :pattern", { pattern }) : t("Record calls on :pattern", { pattern })} hideLabel checked={on} onChange={() => void onSave(withBuiltinEnabled(rules, rule, !on))} />} />
     );
   };
-  const userRow = (rule: SiteRule) => (
-    <ListRow key={rule.id} compact iconStyle="plain" icon={icon(rule)} title={<span dir="ltr">{rulePattern(rule)}</span>} meta={isNeverRule(rule) ? undefined : sourceAppLabel(rule.app)}
-      control={<Button size="sm" variant="quiet" aria-label={t("Remove :name", { name: rulePattern(rule) })} onClick={() => void onSave(rules.filter((r) => r.id !== rule.id))}>{t("Remove")}</Button>} />
-  );
+  // The person's own rules and those the "Record?" prompt kept (Always record, Never for), each by its site or app's name.
+  const userRow = (rule: SiteRule) => {
+    const meta = [ruleDetail(rule), isNeverRule(rule) ? null : sourceAppLabel(rule.app)].filter(Boolean).join(" · ") || undefined;
+    return (
+      <ListRow key={rule.id} compact iconStyle="plain" icon={icon(rule)} title={<span dir="auto">{ruleName(rule)}</span>} meta={meta}
+        control={<Button size="sm" variant="quiet" aria-label={t("Remove :name", { name: ruleName(rule) })} onClick={() => void onSave(rules.filter((r) => r.id !== rule.id))}>{t("Remove")}</Button>} />
+    );
+  };
   return (
     <>
       <section className="el-group" aria-label={t("Record calls on")}>

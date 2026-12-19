@@ -24,7 +24,7 @@ import { BLUETOOTH_NOTE, bluetoothMic } from "../../lib/microphone";
 import { sourceAppLabel } from "../../lib/format";
 import { decisionText, lastNotRecordedLine, micTone, micUserName, sameMicApp } from "../../lib/explainer";
 import { useWindowShown } from "../../lib/visibility";
-import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleFromInput, rulePattern, withBuiltinEnabled } from "../../lib/sites";
+import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleDetail, ruleFromInput, ruleName, rulePattern, withBuiltinEnabled } from "../../lib/sites";
 import { skipShorterThan } from "../../lib/pending";
 import { CALL_APPS, setting } from "../../lib/settingsRegistry";
 import { SourceAppIcon } from "../../components/Icons";
@@ -231,8 +231,9 @@ export function CallSitesPage({ rules, onSave }: { rules: SiteRule[]; onSave: (r
     );
   };
   const userRow = (rule: SiteRule) => (
-    <EntityRow key={rule.id} leading={<SourceAppIcon app={isNeverRule(rule) ? undefined : rule.app} size={18} />} title={rulePattern(rule)} sub={isNeverRule(rule) ? undefined : sourceAppLabel(rule.app, "en")}>
-      <button type="button" className="btn ghost compact" aria-label={`Remove ${rulePattern(rule)}`} onClick={() => void onSave(rules.filter((r) => r.id !== rule.id))}>Remove</button>
+    <EntityRow key={rule.id} leading={<SourceAppIcon app={isNeverRule(rule) ? undefined : rule.app} size={18} />} title={ruleName(rule)}
+      sub={[ruleDetail(rule), isNeverRule(rule) ? null : sourceAppLabel(rule.app, "en")].filter(Boolean).join(" · ") || undefined}>
+      <button type="button" className="btn ghost compact" aria-label={`Remove ${ruleName(rule)}`} onClick={() => void onSave(rules.filter((r) => r.id !== rule.id))}>Remove</button>
     </EntityRow>
   );
   return (

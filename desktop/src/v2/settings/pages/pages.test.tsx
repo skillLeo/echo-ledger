@@ -247,6 +247,28 @@ describe("Calls & meetings v2", () => {
   });
 });
 
+describe("Calls by site: the rules the Record? prompt kept (CA-A6)", () => {
+  it("lists each site and app by its name, never a bundle id, each removable", async () => {
+    const never = (id: string, o: Partial<Settings["siteRules"][number]>) => ({ id, app: "never", host: null, titlePrefix: null, titleContains: null, titleEquals: null, priority: 100, enabled: true, ...o });
+    respond("get_settings", {
+      ...SETTINGS,
+      siteRules: [
+        never("r1", { app: "google_meet", host: "meet.google.com", priority: 50, label: "Google Meet" }),
+        never("r2", { host: "rooms.example.org" }),
+        never("r3", { titleEquals: "net.whatsapp.WhatsApp", label: "WhatsApp" }),
+        never("r4", { titleEquals: "com.zoiper.zoiper5" }),
+      ],
+    });
+    await show("calls.sites");
+    const page = document.body.textContent ?? "";
+    for (const name of ["Google Meet", "rooms.example.org", "WhatsApp", "Zoiper5"]) expect(page).toContain(name);
+    expect(page).not.toMatch(/net\.whatsapp|com\.zoiper/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove WhatsApp" }));
+    await act(flushAsync);
+    expect(patches()[0].siteRules?.map((r) => r.id)).toEqual(["r1", "r2", "r4"]);
+  });
+});
+
 describe("Transcription & language v2", () => {
   it("Language: one choice, saved at once, automatic as null", async () => {
     await show("transcription.language");

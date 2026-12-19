@@ -865,3 +865,20 @@ Replace `<server>` with the console's address.
 | SEC-8 | As a member, not an owner or admin, with Live Translate's budget used up: press **Continue this month**. | Refused, with a message to ask an owner. An owner can continue, up to twice the budget. |
 | SEC-9 | Fail the console sign-in six times for one email, then enter the right password. | Refused for about 15 minutes, in plain words. |
 | SEC-10 | **Sign out everywhere** with the console open in a second browser. | The second browser goes to the sign-in page on its next click. |
+
+### Desktop: the "Record?" prompt's second look (CA-A6, interface flag `ca_mic_prompt_v2`; Mac and Windows)
+
+With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
+never-record list (Settings › Calls & meetings › Websites), so voice in them is silently never recorded and the prompt
+never shows for them while those switches are on. To see the prompt for an AI site, switch its rule off there.
+
+| # | Check | Expected |
+|---|---|---|
+| MIC-1 | Meet in Chrome, a meeting app not set to record by itself (its switch off) or a new Meet link. | Its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. |
+| MIC-2 | Zoom web in Edge (Windows). | "**Zoom** is using your microphone", "in Microsoft Edge · …": read from the address bar. |
+| MIC-3 | Teams web in Safari (Mac). | "**Microsoft Teams** …", "in Safari · …", or recorded by itself by the built-in Teams rule. |
+| MIC-4 | claude.ai voice with its never-record switch off. | "**claude.ai** …" with **Never for claude.ai** first. |
+| MIC-5 | Any other site with a call (a Jitsi room on your own server). | Its host only, never the path. |
+| MIC-6 | Two browser windows on two other sites, both open. | "A website in Google Chrome is using your microphone"; no Always / Never in ⌄. |
+| MIC-7 | Mac, first time: macOS asks for Automation with "To tell which website is using your mic…"; choose Don't Allow. | The prompt stays while the dialog is open, then says "A website in Google Chrome…". Never asked again. |
+| MIC-8 | Hover the prompt for 30 s, then move away; press Enter or Esc while the pointer is over it (after moving onto it). | It stays while the pointer is over it, then goes after what it had left. Enter is its main button, Esc Not now. Enter typed in another app while it appears answers nothing. |

@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use desktop_lib::overlay::{ASSIST, DICTATION, OVERLAY, PILL, REVIEW, WINDOWS};
+use desktop_lib::overlay::{ASSIST, DICTATION, MIC_PROMPT, OVERLAY, PILL, REVIEW, WINDOWS};
 
 fn manifest_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -104,20 +104,20 @@ fn capabilities_name_only_windows_that_exist() {
         for window in capability["windows"].as_array().unwrap() {
             let label = window.as_str().unwrap();
             assert!(
-                configured.contains(&label) || [OVERLAY, DICTATION, PILL, REVIEW, ASSIST].contains(&label),
+                configured.contains(&label) || [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT].contains(&label),
                 "{file} grants permissions to unknown window `{label}`"
             );
         }
     }
-    assert_eq!(WINDOWS, [OVERLAY, DICTATION, PILL, REVIEW, ASSIST]);
-    assert_eq!((PILL, REVIEW, ASSIST), ("pill", "review", "assist"), "the labels the views and the IPC contract use");
+    assert_eq!(WINDOWS, [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT]);
+    assert_eq!((PILL, REVIEW, ASSIST, MIC_PROMPT), ("pill", "review", "assist", "mic-prompt"), "the labels the views and the IPC contract use");
 }
 
 #[test]
 fn the_control_windows_get_no_more_than_events_and_dragging() {
     let controls = json("capabilities/controls.json");
     assert_eq!(controls["identifier"], "controls");
-    assert_eq!(controls["windows"], serde_json::json!([PILL, REVIEW, ASSIST]), "the Live Assist card drags like the pill");
+    assert_eq!(controls["windows"], serde_json::json!([PILL, REVIEW, ASSIST, MIC_PROMPT]), "the Live Assist card drags like the pill; the Record? prompt hears events");
     assert_eq!(controls["platforms"], serde_json::json!(["windows", "macOS"]));
     assert_eq!(
         controls["permissions"],
@@ -223,6 +223,8 @@ fn macos_declares_the_microphone_and_audio_capture_purposes() {
     ] {
         assert!(info.contains(key), "Info.plist lacks {key}");
     }
+    // CA-A6: the one-line reason macOS shows as it asks for Automation, the first time a browser takes the microphone.
+    assert!(info.contains("<string>To tell which website is using your mic (like Google Meet), EchoLedger reads the address of the open tab. Only the address, only when a browser uses the mic.</string>"));
     // A signed build has the hardened runtime, which refuses what these do not allow: the microphone, and the Apple events
     // osascript sends for "Read browser tab addresses" (without it the switch silently reads nothing).
     let entitlements = std::fs::read_to_string(manifest_dir().join("Entitlements.plist")).unwrap();

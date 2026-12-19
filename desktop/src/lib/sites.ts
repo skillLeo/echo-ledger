@@ -2,6 +2,7 @@
 // `Settings.siteRules` holds only the user's rules, and a user rule with a built-in's id replaces that built-in,
 // which is how a built-in is switched off.
 import type { SiteRule } from "./ipc";
+import { appName } from "./appNames";
 
 /** `app` of a never-record rule. */
 export const NEVER = "never";
@@ -65,6 +66,23 @@ export function customRules(userRules: readonly SiteRule[]): SiteRule[] {
 /** What a rule matches, for display: its address, else its title text (an app ignored from the chip is a name). */
 export function rulePattern(rule: SiteRule): string {
   return rule.host || rule.titleContains || rule.titleEquals || rule.titlePrefix || "";
+}
+
+/**
+ * What a rule is called in Settings: the name the "Record?" prompt gave it (a calling site's product, an app's name),
+ * else an app's name for a rule kept by its identity (never its bundle id or file name), else its address or title text.
+ */
+export function ruleName(rule: SiteRule): string {
+  const label = rule.label?.trim();
+  if (label) return label;
+  if (!rule.host && rule.titleEquals && !rule.titleContains && !rule.titlePrefix) return appName(rule.titleEquals);
+  return rulePattern(rule);
+}
+
+/** The quieter line under a rule's name: its site's host when the name is a product's ("Slack" · slack.com). */
+export function ruleDetail(rule: SiteRule): string | null {
+  const label = rule.label?.trim();
+  return label && rule.host && label.toLowerCase() !== rule.host.toLowerCase() ? rule.host : null;
 }
 
 /** `https://Meet.Example.test:443/room` → `meet.example.test`; null when the text is not an address. */
