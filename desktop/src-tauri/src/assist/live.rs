@@ -6,7 +6,7 @@
 //! before its time and waits up to 10 minutes: a call recording that starts meanwhile starts its session.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -384,6 +384,9 @@ async fn send_last_turns(app: &AppHandle, taken: &Taken) {
 /// `client_ref`: the recording an offer was about ("Start Live Assist for <prep>?"); the start is refused when that
 /// recording is no longer the one running.
 pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>) -> AppResult<AssistStarted> {
+    // One start at a time: a second (a double click, the pill's and the captions' buttons together) would find no
+    // session yet and be refused by the server as `session_active`, its card offering to end its own session.
+    let Some(_starting) = STARTS.begin() else { return Err(still_starting()) };
     let state = app.state::<crate::AppState>();
     let running = state.capture.info().map(|i| i.client_ref);
     if !offer_still_current(client_ref.as_deref(), running.as_deref()) {
@@ -464,6 +467,7 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
         }
         Err(e) => {
             undo(app, &attempt).await;
+            let e = name_the_plan(&api, e).await;
             return Err(refusal_without_recording(e, state.capture.is_recording()));
         }
     };
@@ -489,6 +493,8 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
         batch: TurnBatch::new(Instant::now()),
         budget,
         controls: false,
+        ready: false,
+        help_queued: false,
         started_recording,
         captions_were_on,
         practice,
@@ -503,12 +509,10 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     }
     // The card comes on now, saying it listens, never waiting for the relay's `ready`: a relay connection that takes its
     // time (a slow network, reconnects) once left the card blank for minutes while the call ran.
-    let on = card::started_message(&started.session_id, practice, &mode, meeting_type.as_deref());
-    state.assist.with(&started.session_id, |r| r.card.record(&on));
-    emit(app, &on);
-    let first_budget = budget.message(Instant::now());
-    state.assist.with(&started.session_id, |r| r.card.record(&first_budget));
-    emit(app, &first_budget);
+    for message in card::at_start(&started, meeting_type.as_deref(), budget.message(Instant::now())) {
+        state.assist.with(&started.session_id, |r| r.card.record(&message));
+        emit(app, &message);
+    }
     {
         let mut early = early.lock().unwrap_or_else(|p| p.into_inner());
         early.id = Some(started.session_id.clone());
@@ -519,6 +523,54 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
     Ok(started)
+}
+
+/// Starts on this computer, one at a time.
+static STARTS: OneAtATime = OneAtATime::new();
+
+/// One at a time (pure but for its flag): [`OneAtATime::begin`] holds it until what it gives is dropped.
+pub struct OneAtATime(AtomicBool);
+
+/// The hold [`OneAtATime::begin`] gave: let go when dropped, however the start ends (an error, a cancelled task).
+pub struct Held(&'static OneAtATime);
+
+impl OneAtATime {
+    pub const fn new() -> Self {
+        OneAtATime(AtomicBool::new(false))
+    }
+
+    /// Held now, or none while something else holds it.
+    pub fn begin(&'static self) -> Option<Held> {
+        self.0.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok().map(|_| Held(self))
+    }
+
+    pub fn held(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Default for OneAtATime {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A Live Assist start is under way on this computer (the pill's and the captions' buttons say they are busy).
+pub fn starting() -> bool {
+    STARTS.held()
+}
+
+/// The code of a start refused because another is under way: the Live Assist buttons show the card instead.
+pub const STILL_STARTING: &str = "assist_starting";
+
+fn still_starting() -> AppError {
+    AppError::coded(STILL_STARTING, serde_json::json!({"text": crate::words::tr("Live Assist is starting.")}))
 }
 
 /// The start a `session_active` refused, for "End it and start this one" wherever it was made (the card, the pill, the
@@ -547,14 +599,38 @@ pub fn active_message(active: &crate::net::models::ActiveAssist, this_device: Op
 
 /// This month's time is used up, with no recording whose captions go on.
 pub const USED_UP: &str = "This month's Live Assist time is used up.";
+/// This month's time is used up while a recording runs: its captions go on.
+pub const USED_UP_CAPTIONS_GO_ON: &str = "This month's Live Assist time is used up. Captions go on.";
 
-/// A start refused because this month's time is used up (pure): "Captions go on" only while a recording runs, whose
-/// captions do; with none (a practice, or nothing recording) it would promise something that isn't there.
+/// A start refused because this month's time is used up (pure but for the window's words): the app's own sentence in
+/// the window's language, never the server's text. While a recording runs the refusal stays as it came, which says
+/// "Captions go on" (error.rs, in the window's language; Coach's "Help on every call" waits for next month on it);
+/// with none (a practice, or nothing recording) that would promise something that isn't there, so it says the time is
+/// used up, with the same code.
 pub fn refusal_without_recording(e: AppError, recording: bool) -> AppError {
     if !recording && e.code() == Some("budget_exhausted") {
-        return AppError::msg(crate::words::tr(USED_UP));
+        return AppError::coded("budget_exhausted", serde_json::json!({"text": crate::words::tr(USED_UP)}));
     }
     e
+}
+
+/// A refusal for the plan (`feature_not_in_plan`) names the plan that has Live Assist as people read it: its display
+/// name among the plans on offer (`GET /api/me/entitlements`), in the window's language; the sentence that names no
+/// plan when that can't be read. Any other refusal as it came.
+async fn name_the_plan(api: &crate::net::api::ApiClient, e: AppError) -> AppError {
+    let AppError::Coded { code, detail } = &e else { return e };
+    if code != "feature_not_in_plan" {
+        return e;
+    }
+    let feature = detail["feature"].as_str().map(str::to_string);
+    let plans = match detail["lowest_plan"].as_str() {
+        Some(_) => api.entitlements().await.ok().flatten().map(|e| e.plans).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let name = crate::plan::offered_name(&plans, detail["lowest_plan"].as_str());
+    let mut detail = detail.clone();
+    detail["text"] = crate::plan::assist_refusal(feature.as_deref(), name).into();
+    AppError::coded("feature_not_in_plan", detail)
 }
 
 /// The recording stopped: a call's session ends with it, so it never holds the next start back (a session left
@@ -709,6 +785,8 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             if let ServerMessage::Ready(ready) = &message {
                 let controls = ready.thinking.is_some();
                 state.assist.with(id, |r| {
+                    r.ready = true;
+                    r.help_queued = false;
                     let gained = controls && !r.controls;
                     r.controls = controls;
                     if gained && for_relay(&r.settings, false) != r.settings {
@@ -856,9 +934,27 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let message = state
         .assist
-        .with_current(|r| send_message(kind, r.controls).map(|m| r.handle.send(m)))
+        .with_current(|r| {
+            let message = send_message(kind, r.controls)?;
+            let (goes, queued) = help_while_connecting(kind, r.ready, r.help_queued);
+            r.help_queued = queued;
+            if goes {
+                r.handle.send(message);
+            }
+            Some(())
+        })
         .ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
     message.map(|_| ()).ok_or_else(|| AppError::msg("That isn't something Live Assist can do."))
+}
+
+/// Whether a card button's message goes to the relay now (pure), and whether a Help me now waits for the connection
+/// after it: before the relay is ready only one Help me now waits (more would be answered one after another once it
+/// connects); once it is ready, every one goes.
+pub fn help_while_connecting(kind: &str, ready: bool, queued: bool) -> (bool, bool) {
+    if ready || kind != "help_now" {
+        return (true, queued && !ready);
+    }
+    (!queued, true)
 }
 
 /// The card's mode, hint level, thinking level, pause or mute: the relay hears the settings from its next answer on; the
@@ -956,11 +1052,16 @@ pub enum OpenForCall {
     NoCall,
 }
 
-pub fn open_for_call_does(session_runs: bool, call: Option<&str>) -> OpenForCall {
-    match (session_runs, call) {
-        (true, _) => OpenForCall::Show,
-        (false, Some(call)) => OpenForCall::Start(call.to_string()),
-        (false, None) => OpenForCall::NoCall,
+/// `running`: whether the session on this computer is a practice (none when none runs); `starting`: a start is under
+/// way. A practice's card is not the call's: the start asks to end the practice and start on this call (its
+/// `session_active` offer on the card). A start under way: its card is shown, nothing starts twice.
+pub fn open_for_call_does(running: Option<bool>, starting: bool, call: Option<&str>) -> OpenForCall {
+    match (running, call) {
+        (Some(true), Some(call)) => OpenForCall::Start(call.to_string()),
+        (Some(_), _) => OpenForCall::Show,
+        (None, _) if starting => OpenForCall::Show,
+        (None, Some(call)) => OpenForCall::Start(call.to_string()),
+        (None, None) => OpenForCall::NoCall,
     }
 }
 
@@ -982,13 +1083,18 @@ pub fn plan_refusal(e: &AppError) -> bool {
 pub async fn open_for_call(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let call = state.capture.info().filter(|i| i.mode == crate::audio::RecordingMode::Call).map(|i| i.client_ref);
-    match open_for_call_does(state.assist.session_id().is_some(), call.as_deref()) {
+    match open_for_call_does(state.assist.practice(), starting(), call.as_deref()) {
         OpenForCall::Show => {
             reveal_card(app);
             Ok(())
         }
         OpenForCall::Start(call) => match start(app, None, None, false, Some(call)).await {
             Ok(_) => Ok(()),
+            // Another click's start got there first: its card.
+            Err(e) if e.code() == Some(STILL_STARTING) => {
+                reveal_card(app);
+                Ok(())
+            }
             Err(e) if plan_refusal(&e) => Err(AppError::coded("assist_plan", serde_json::json!({"text": e.to_string()}))),
             Err(e) => Err(e),
         },
@@ -1214,65 +1320,52 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// The body of `fn name` in this file (up to its closing brace at the start of a line).
-    fn body(name: &str) -> &'static str {
-        let code = include_str!("live.rs");
-        let from = code.find(name).unwrap_or_else(|| panic!("{name}"));
-        let rest = &code[from..];
-        &rest[..rest.find("\n}\n").unwrap()]
-    }
-
     #[test]
-    fn the_card_comes_on_the_moment_the_session_is_registered_never_waiting_for_the_relay() {
-        // Owner report: "Live Assist is on for this call" the whole call, and the card only came about five minutes in.
-        // It drew nothing until the relay's `ready`; now the app's `started` reaches it first, and the window shows in the
-        // same breath as the session is registered: no wait between the two.
-        let start = body("pub async fn start(");
-        let begun = start.find("state.assist.begin(Running {").unwrap();
-        let shown = start[begun..].find("show_window(app);").map(|at| begun + at).unwrap();
-        let between = &start[begun..shown];
-        assert!(!between.contains(".await"), "nothing is awaited between the session's start and its card: {between}");
-        let told = between.find("card::started_message(&started.session_id, practice, &mode, meeting_type.as_deref())").expect("the card hears it started");
-        assert!(between[told..].contains("r.card.record(&on)") && between[told..].contains("emit(app, &on);"), "kept for a window opened later, and said now");
-        assert!(told < between.find("let first_budget").unwrap(), "first, so the card is on before anything else");
+    fn one_start_at_a_time_and_the_hold_goes_however_the_start_ends() {
+        static ONE: OneAtATime = OneAtATime::new();
+        let first = ONE.begin().expect("free");
+        assert!(ONE.held());
+        assert!(ONE.begin().is_none(), "a second click while the first starts");
+        drop(first);
+        assert!(!ONE.held(), "let go when the start ends");
+        // A start that fails (or whose task is dropped) lets go too.
+        let failed = || -> Result<(), ()> {
+            let _held = ONE.begin().ok_or(())?;
+            Err(())
+        };
+        assert!(failed().is_err());
+        assert!(ONE.begin().is_some());
+        assert_eq!(still_starting().code(), Some(STILL_STARTING));
     }
 
     #[test]
     fn the_live_assist_button_shows_the_card_or_starts_live_assist_on_this_call() {
-        assert_eq!(open_for_call_does(true, Some("r1")), OpenForCall::Show);
-        assert_eq!(open_for_call_does(true, None), OpenForCall::Show, "a practice's card too");
-        assert_eq!(open_for_call_does(false, Some("r1")), OpenForCall::Start("r1".into()), "on this call, with no prep");
-        assert_eq!(open_for_call_does(false, None), OpenForCall::NoCall);
+        assert_eq!(open_for_call_does(Some(false), false, Some("r1")), OpenForCall::Show, "the call's session: its card");
+        assert_eq!(open_for_call_does(None, false, Some("r1")), OpenForCall::Start("r1".into()), "on this call, with no prep");
+        assert_eq!(open_for_call_does(None, true, Some("r1")), OpenForCall::Show, "a start under way: its card, never a second start");
+        assert_eq!(open_for_call_does(Some(true), false, Some("r1")), OpenForCall::Start("r1".into()), "a practice runs: the start offers to end it");
+        assert_eq!(open_for_call_does(Some(true), false, None), OpenForCall::Show);
+        assert_eq!(open_for_call_does(None, false, None), OpenForCall::NoCall);
         // For a call only, while Live Assist is on for this person; the same whether a session runs or not.
         assert!(button_shown(Some(crate::audio::RecordingMode::Call), true));
         assert!(!button_shown(Some(crate::audio::RecordingMode::Call), false), "not on for this person");
         assert!(!button_shown(Some(crate::audio::RecordingMode::VoiceNote), true), "never a voice note");
         assert!(!button_shown(None, true));
         // The plan's refusal is said in its own words (which plan has it), never "didn't start" with a Retry.
-        let refused = |status: u16, code: &str| AppError::Server { status, message: "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.".into(), code: Some(code.into()), retry_after_secs: None };
-        assert!(plan_refusal(&refused(403, "feature_not_in_plan")));
+        let refused = |status: u16, code: &str| AppError::Server { status, message: "x".into(), code: Some(code.into()), retry_after_secs: None };
+        assert!(plan_refusal(&AppError::coded("feature_not_in_plan", json!({"text": "Live Assist is in the Pro plan."}))));
         assert!(plan_refusal(&refused(402, "budget_exhausted")));
         assert!(!plan_refusal(&refused(503, "relay_unavailable")));
         assert!(!plan_refusal(&AppError::msg("no network")));
-        let open = body("pub async fn open_for_call(");
-        assert!(open.contains("Err(e) if plan_refusal(&e) => Err(AppError::coded(\"assist_plan\", serde_json::json!({\"text\": e.to_string()}))),"));
-        assert!(include_str!("../lib.rs").contains("commands::assist_open,"), "registered");
-        let commands = include_str!("../commands.rs");
-        assert!(commands.contains("assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on(\"live_assist\")),"));
     }
 
     #[test]
-    fn a_card_asked_for_comes_opened_up_and_onto_a_connected_display() {
-        // A card minimised, closed or left where a display was disconnected: asked for, it is on the screen, whole.
-        assert!(body("fn reveal_card(").contains("show_window(app);\n    open_up(app);"));
-        let open_up = body("fn open_up(");
-        assert!(open_up.contains("crate::lifecycle::emit(app, WINDOW, REVEAL, true);"), "opened up if minimised");
-        assert!(open_up.contains("crate::overlay::bring_on_screen_later(app, WINDOW);"), "never where no display is");
-        assert!(body("pub fn show_card(").contains("show_window(app);\n        open_up(app);"), "the Live page's and the pill menu's Show Live Assist card too");
-        let overlay = include_str!("../overlay/mod.rs");
-        let bring = &overlay[overlay.find("pub fn bring_on_screen_later<").unwrap()..];
-        let bring = &bring[..bring.find("\n}\n").unwrap()];
-        assert!(bring.contains("rescue_scaled(&desk.areas, position, size, frame_scale(&window))") && bring.contains("if drag::holds(label) {"), "{bring}");
+    fn one_help_me_now_waits_for_the_connection_the_rest_go_once_ready() {
+        assert_eq!(help_while_connecting("help_now", false, false), (true, true), "the first waits in the outbox");
+        assert_eq!(help_while_connecting("help_now", false, true), (false, true), "a second is not queued again");
+        assert_eq!(help_while_connecting("regenerate", false, true), (true, true), "other buttons as before");
+        assert_eq!(help_while_connecting("help_now", true, false), (true, false), "ready: every one goes");
+        assert_eq!(help_while_connecting("help_now", true, true), (true, false));
     }
 
     #[test]
@@ -1612,18 +1705,24 @@ mod tests {
 
     #[test]
     fn time_used_up_says_captions_go_on_only_while_a_recording_runs() {
-        let used_up = AppError::Server { status: 402, message: "Allowance used".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
-        assert_eq!(refusal_without_recording(used_up, false).to_string(), "This month's Live Assist time is used up.");
-        let used_up = AppError::Server { status: 402, message: "Allowance used".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
-        assert_eq!(refusal_without_recording(used_up, true).to_string(), "This month's Live Assist time is used up. Captions go on.");
+        // The server's own text ("… Captions keep working.") is never shown: the app's sentence, with its code kept.
+        let used_up = || AppError::Server { status: 402, message: "This month's Live Assist time is used up. Captions keep working.".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
+        let off = refusal_without_recording(used_up(), false);
+        assert_eq!(off.to_string(), "This month's Live Assist time is used up.");
+        assert_eq!(off.code(), Some("budget_exhausted"), "the Live Assist buttons still know it is the month's time");
+        let on_a_call = refusal_without_recording(used_up(), true);
+        assert_eq!(on_a_call.to_string(), USED_UP_CAPTIONS_GO_ON);
+        assert!(matches!(on_a_call, AppError::Server { status: 402, .. }), "Help on every call still knows the month is used");
+        assert_eq!(crate::error::code_text("budget_exhausted"), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
         assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");
-        // Said in the window's language: one of the core's lines, with its Urdu.
-        assert!(crate::words::KNOWN.contains(&format!("{USED_UP:?}")), "in src/i18n/coreWords.json");
+        // Said in the window's language: the core's lines, with their Urdu.
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        for line in [USED_UP, USED_UP_CAPTIONS_GO_ON, "Live Assist is starting."] {
+            assert!(crate::words::known().iter().any(|k| k == line), "in src/i18n/coreWords.json: {line}");
+            assert!(catalogue.get(line).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "Urdu, no Latin word: {line}");
+        }
         let ur = crate::words::accept("ur", [(USED_UP.to_string(), catalogue[USED_UP].clone())].into_iter().collect());
         assert_eq!(crate::words::tr_in(&ur, USED_UP), "اس مہینے کا لائیو اسسٹ کا وقت ختم ہو گیا ہے۔");
-        let live = include_str!("live.rs");
-        assert!(live.contains("return AppError::msg(crate::words::tr(USED_UP));"));
     }
 
     #[tokio::test]

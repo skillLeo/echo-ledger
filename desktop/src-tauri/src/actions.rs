@@ -790,6 +790,10 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
             return;
         }
         if let Err(e) = crate::assist::live::start(&app, None, None, false, Some(client_ref)).await {
+            // The person started it themselves meanwhile (the pill's or the captions' Live Assist): nothing to say.
+            if e.code() == Some(crate::assist::live::STILL_STARTING) {
+                return;
+            }
             eprintln!("[echoledger] Live Assist on an automatic call: {e}");
             let first = state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).refused(&e, &month);
             if first {

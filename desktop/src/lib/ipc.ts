@@ -1856,6 +1856,8 @@ export interface RecordingState {
   assistButton?: boolean;
   /** A Live Assist session runs on this computer: the button shows its card (else it starts one on this call). */
   assistRunning?: boolean;
+  /** A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes. */
+  assistStarting?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }

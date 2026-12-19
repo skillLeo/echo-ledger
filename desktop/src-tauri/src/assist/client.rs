@@ -134,9 +134,10 @@ pub struct Policy {
     pub refresh_early: Duration,
     /// The pause before trying a failed refresh again.
     pub refresh_retry: Duration,
-    /// How long one connection may take to open (TCP, TLS and the upgrade) before it counts as failed and the next try
-    /// waits its pause: a relay or a network that takes the connection and never answers once held the session with no
-    /// `ready` (and no card) for minutes.
+    /// How long the first connection may take to open (TCP, TLS and the upgrade) before it counts as failed and the next
+    /// try waits its pause; the second try gets twice as long, every later one three times ([`Policy::connect_limit`]):
+    /// a relay or a network that takes the connection and never answers once held the session with no `ready` for
+    /// minutes, and a slow network still gets room to connect.
     pub connect_within: Duration,
 }
 
@@ -157,6 +158,11 @@ impl Policy {
     pub fn pause(&self, attempt: u32) -> Duration {
         let index = (attempt.max(1) as usize - 1).min(self.backoff.len().saturating_sub(1));
         self.backoff.get(index).copied().unwrap_or(Duration::from_secs(1))
+    }
+
+    /// How long connection try `attempt` (0 the first, then each reconnect) may take to open (pure): 10, 20, then 30 s.
+    pub fn connect_limit(&self, attempt: u32) -> Duration {
+        self.connect_within * (attempt.min(2) + 1)
     }
 
     /// How long from now until the token should be refreshed (pure); zero when that time has passed.
@@ -361,7 +367,7 @@ impl Session {
                 return EndReason::Closed;
             }
             let mut refresh_first = false;
-            match connect_within(&self.grant, self.policy.connect_within).await {
+            match connect_within(&self.grant, self.policy.connect_limit(attempt)).await {
                 Ok(socket) => match self.serve(socket).await {
                     Outcome::Stopped => return EndReason::Closed,
                     Outcome::TokenRejected => return EndReason::TokenRejected,
@@ -542,6 +548,15 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_try_gets_10_then_20_then_30_seconds() {
+        let policy = Policy::default();
+        let limits: Vec<u64> = (0..5).map(|attempt| policy.connect_limit(attempt).as_secs()).collect();
+        assert_eq!(limits, [10, 20, 30, 30, 30]);
+        // The first two tries and their pauses end well inside the relay's resume grace.
+        assert!(policy.connect_limit(0) + policy.pause(1) + policy.connect_limit(1) < policy.give_up_after);
+    }
+
+    #[test]
     fn the_pauses_grow_and_the_refresh_comes_two_minutes_early() {
         let policy = Policy::default();
         assert_eq!(policy.pause(1), Duration::from_millis(250));
@@ -595,8 +610,6 @@ mod tests {
         let tried = connect_within(&grant, Duration::from_millis(300)).await;
         assert!(matches!(tried, Err(ConnectError::Other(_))), "{:?}", tried.err());
         assert!(started.elapsed() < Duration::from_secs(2), "given up after its limit: {:?}", started.elapsed());
-        assert!(Policy::default().connect_within <= Duration::from_secs(10), "a try never holds the session for long");
-        assert!(include_str!("client.rs").contains("match connect_within(&self.grant, self.policy.connect_within).await {"), "every try has the limit");
         held.abort();
     }
 

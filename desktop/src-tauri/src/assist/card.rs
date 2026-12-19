@@ -103,8 +103,15 @@ pub fn hearing_message() -> Value {
 /// The session is registered on this computer: the card comes on at once with it, before the relay's `ready` (which
 /// waits for the relay connection, however long that takes), and says it listens until the call says something. The
 /// relay's `ready` for the same session fills in the rest (its modes, its thinking waits).
-pub fn started_message(session_id: &str, practice: bool, mode: &str, meeting_type: Option<&str>) -> Value {
-    json!({"type": "started", "session_id": session_id, "practice": practice, "mode": mode, "meeting_type": meeting_type})
+pub fn started_message(started: &super::session::AssistStarted, meeting_type: Option<&str>) -> Value {
+    json!({"type": "started", "session_id": started.session_id, "practice": started.practice, "mode": started.mode, "allowed_modes": started.allowed_modes, "meeting_type": meeting_type})
+}
+
+/// What the card hears the moment its session is registered, in order: that it started (with the mode the server chose,
+/// which a plan may hold below the one asked for: Free's Fast, or Captions only when the time is used up), then the
+/// assist time left.
+pub fn at_start(started: &super::session::AssistStarted, meeting_type: Option<&str>, budget: Value) -> [Value; 2] {
+    [started_message(started, meeting_type), budget]
 }
 
 /// A caption line on the card.
@@ -427,9 +434,14 @@ mod tests {
     fn the_card_hears_its_session_started_before_the_relay_is_ready() {
         // Owner report: "Live Assist is on for this call" for minutes with no card, which drew nothing until the relay's
         // `ready`. The app says the session started, so the card is on from the start.
-        let started = started_message("as-1", false, "balanced", Some("interview"));
-        assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "balanced", "meeting_type": "interview"}));
-        assert_eq!(started_message("as-2", true, "fast", None)["meeting_type"], Value::Null);
+        // Free asked for Balanced and got Fast: the card says the mode the server chose.
+        let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
+        let [started, budget] = at_start(&free, Some("interview"), budget_message(Some(900), Some(900)));
+        assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview"}));
+        assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
+        let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
+        assert_eq!(started_message(&used_up, None)["mode"], "captions_only");
+        assert_eq!(started_message(&used_up, None)["meeting_type"], Value::Null);
         // A window opened later reads it back first, before the relay has said anything.
         let mut card = Card::new(None, None);
         card.record(&started);

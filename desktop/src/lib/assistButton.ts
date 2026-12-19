@@ -8,12 +8,14 @@ export const ASSIST_DIDNT_START = "Live Assist didn't start";
 /**
  * What the button says after a failed click (pure): the plan's or the month's own sentence when they don't give Live
  * Assist (`assist_plan`: which plan has it, nothing to retry); nothing when the card asks about a session already running
- * on another device (`session_active`: the card is on the screen with the question); else "Live Assist didn't start",
+ * (`session_active`: the card is on the screen with the question) or another click's start is under way
+ * (`assist_starting`); else "Live Assist didn't start",
  * with Retry.
  */
 export function assistButtonFailure(e: unknown): { line: string; retry: boolean } | null {
   const code = (e as { code?: unknown } | null)?.code;
-  if (code === "session_active" || (typeof e === "string" && /session_active/.test(e))) return null;
+  // Another click's start is under way: its card comes; nothing failed.
+  if (code === "session_active" || code === "assist_starting" || (typeof e === "string" && /session_active/.test(e))) return null;
   if (code === "assist_plan") return { line: errorMessage(e), retry: false };
   return { line: ASSIST_DIDNT_START, retry: true };
 }

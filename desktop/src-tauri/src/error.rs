@@ -153,8 +153,9 @@ fn server_text(status: u16, message: &str, code: Option<&str>, retry_after_secs:
     if code == Some("rate_limited") {
         return format!("The server is busy.{}", retry_hint(retry_after_secs));
     }
+    // The app's own sentence, in the window's language where the core has its line (src/i18n/coreWords.json).
     if let Some(text) = code.and_then(code_text) {
-        return text.to_string();
+        return crate::words::tr(text);
     }
     if code == Some("too_many_attempts") {
         let wait = retry_after_secs.map(crate::account::wait_text).unwrap_or_else(|| "a few minutes".into());

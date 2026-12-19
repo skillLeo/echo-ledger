@@ -698,6 +698,8 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         batch: TurnBatch::new(std::time::Instant::now()),
         budget: Budget { left_at_start: None, total: None, started: std::time::Instant::now() },
         controls: true,
+        ready: true,
+        help_queued: false,
         started_recording: None,
         captions_were_on: true,
         practice: false,

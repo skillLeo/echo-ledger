@@ -1659,6 +1659,8 @@ pub struct RecordingState {
     pub assist_button: bool,
     /// A Live Assist session runs on this computer (the button shows its card; else it starts one on this call).
     pub assist_running: bool,
+    /// A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes.
+    pub assist_starting: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1721,6 +1723,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
             && crate::ui_flags::cached(&state).is_on("live_assist"),
         assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
         assist_running: info.is_some() && state.assist.session_id().is_some(),
+        assist_starting: info.is_some() && crate::assist::live::starting(),
     }
 }
 
