@@ -104,6 +104,18 @@ impl Watchdog {
     }
 }
 
+/// A recording that started by itself and has had no sound at all this long (its devices deliver nothing) is stopped.
+/// Far longer than a headset that reconnects or a device that takes a moment to start.
+pub const AUTO_NO_SOUND_STOP_MS: u64 = 2 * 60 * 1_000;
+
+/// Whether the running recording ends now for want of any sound (pure): one that started by itself (`by_itself`: auto
+/// mode or the watchdog, not the "Record?" chip) whose recorder has had no audio at all, silence included, for
+/// [`AUTO_NO_SOUND_STOP_MS`]. `no_sound_ms` is none when nothing records, it is paused, or its sound is not watched. A
+/// recording the person started keeps going: its pill says no sound comes in, and Stop is theirs.
+pub fn ends_for_no_sound(by_itself: bool, no_sound_ms: Option<u64>) -> bool {
+    by_itself && no_sound_ms.is_some_and(|ms| ms >= AUTO_NO_SOUND_STOP_MS)
+}
+
 /// What the after-call check says: a title, why, and how to fix it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,6 +210,19 @@ mod tests {
     use super::*;
 
     const ALLOWED: Permissions = Permissions { microphone: Access::Allowed, system_audio: Access::Allowed, screen: Access::Allowed };
+
+    #[test]
+    fn a_recording_started_by_itself_that_hears_nothing_at_all_ends_by_itself() {
+        // The Mac whose capture handed over nothing: a recording that started by itself ran 46 minutes saying
+        // "No sound coming in", until someone stopped it.
+        assert!(ends_for_no_sound(true, Some(46 * 60_000)), "never kept going for 46 minutes");
+        assert!(ends_for_no_sound(true, Some(AUTO_NO_SOUND_STOP_MS)));
+        assert!(!ends_for_no_sound(true, Some(AUTO_NO_SOUND_STOP_MS - 1)), "a moment without sound is no reason");
+        assert!(!ends_for_no_sound(true, None), "nothing records, it is paused, or its sound is not watched");
+        assert!(!ends_for_no_sound(false, Some(46 * 60_000)), "one the person started is theirs to stop: the pill says no sound comes in");
+        // A headset that reconnects, or a device that takes a while to start, is a few seconds of nothing.
+        assert!(AUTO_NO_SOUND_STOP_MS >= 10 * crate::audio::devices::NO_SOUND_AFTER.as_millis() as u64);
+    }
 
     #[test]
     fn record_now_records_the_meeting_on_screen_else_the_people_in_the_room() {

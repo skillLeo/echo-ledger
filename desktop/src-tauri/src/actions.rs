@@ -2431,6 +2431,18 @@ fn start_ticker(app: &AppHandle) {
                 end_after_problem(&app).await;
                 continue;
             }
+            // A recording that started by itself and has had no sound at all for 2 minutes ends: auto mode never keeps a
+            // recording of nothing going (it says "Nothing was recorded" as Stop does).
+            let silent = state.capture.no_sound_for(Instant::now()).map(|(ms, _)| ms);
+            if let Some(info) = state.capture.info()
+                && crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent)
+            {
+                eprintln!("[echoledger] a recording that started by itself has had no sound for {} s: it stops", silent.unwrap_or(0) / 1_000);
+                if let Err(e) = stop_recording(&app, true).await {
+                    eprintln!("[echoledger] stopping a recording with no sound: {e}");
+                }
+                continue;
+            }
             ticks = ticks.wrapping_add(1);
             // The menu bar icon's time and its menu's status line (FIX-11).
             crate::tray::tick(&app);
@@ -3743,6 +3755,15 @@ mod pill_tests {
     fn body<'a>(code: &'a str, start: &str) -> &'a str {
         let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
         &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn a_recording_started_by_itself_that_hears_nothing_at_all_is_stopped_by_the_ticker() {
+        let ticker = body(code(), "fn start_ticker(");
+        let check = ticker.find("crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent)").expect("looked at every second");
+        let stop = ticker[check..].find("stop_recording(&app, true).await").expect("stopped as auto mode stops a call");
+        assert!(ticker[check..check + stop].contains("eprintln!("), "the log says why");
+        assert!(ticker.find("state.capture.recorder_stopped()").unwrap() < check, "a writer that stopped by itself is kept first");
     }
 
     #[test]
