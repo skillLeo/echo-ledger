@@ -3,11 +3,15 @@
 //! EchoLedger (the microphone, `me`) never triggers a suggestion: only their finished turns go out, as context, never
 //! their partials.
 //!
-//! Partials and the final of one turn share `turn_id` (`o-1`, `o-2`… and `m-1`…); a final closes the turn. The speech
-//! engines say nothing about silence, so a partial's `silence_ms` is an approximation: how long its words have not
-//! changed (0 when they just did, more when the same words come again). It grows only when a partial repeats, which
-//! the engines do every few hundred milliseconds while someone pauses; a real silence measure from the audio can
-//! replace it later.
+//! Partials and the final of one turn share `turn_id` (`o-1`, `o-2`… and `m-1`…); a final closes the turn.
+//!
+//! V23-25, speed: a partial's `silence_ms` is real silence, how long the other side's audio has been quiet ([`Speech`],
+//! from the channels' levels about every 50 ms: below about -36 dBFS, `stt::stream::voiced`'s level). Before any level
+//! was heard it is the old approximation (how long the partial's words have not changed). After a question-like
+//! partial, once the other side has been quiet [`SpeechConfig::early_start_ms`] (150-250 ms), the partial goes again
+//! with that silence ([`TurnFeeder::early_start`]): the relay starts drafting then, and cancels on its own if they go on
+//! within 700 ms. [`Speech`] also says when the person speaks (`me_speaking`, no words), counting only speech the other
+//! side's sound can't explain: with speakers the microphone hears the other side too.
 
 use std::time::Instant;
 
@@ -45,13 +49,142 @@ struct Open {
     number: u32,
     /// The words of the turn's last partial, and when they last changed.
     words: Option<(String, Instant)>,
+    /// The early start went for this turn already (its partial sent again after a real pause).
+    early_sent: bool,
 }
 
-/// Turns of one Live Assist session, per side.
+/// The speed rules' numbers (V23-25), each tunable.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpeechConfig {
+    /// A channel is speech at this RMS level (0-1) and above: about -36 dBFS, `stt::stream::voiced`'s 500 of 32 768.
+    pub voice_rms: f32,
+    /// The other side quiet this long after a question-like partial: it goes again, so the relay starts drafting.
+    pub early_start_ms: u64,
+    /// With speakers, the microphone counts as the person only this much louder than the system sound (dB).
+    pub me_louder_db: f32,
+    /// The person counts as speaking this long after their speech ends.
+    pub me_hold_ms: u64,
+    /// While the person speaks, `me_speaking {on}` is said again this often (the relay holds one about 4 s).
+    pub me_refresh_ms: u64,
+}
+
+impl Default for SpeechConfig {
+    fn default() -> Self {
+        SpeechConfig { voice_rms: 500.0 / 32_768.0, early_start_ms: 200, me_louder_db: 6.0, me_hold_ms: 400, me_refresh_ms: 2_000 }
+    }
+}
+
+/// What the levels say about who speaks (pure; fed about every 50 ms during a session).
+#[derive(Clone, Debug, Default)]
+pub struct Speech {
+    pub config: SpeechConfig,
+    /// The other side's last voiced moment, and the same on the wall clock (for `e2e_ms`).
+    other_voiced: Option<Instant>,
+    other_voiced_wall_ms: Option<u64>,
+    /// Any level was heard: real silence is known (else the partials' old approximation stands).
+    heard: bool,
+    /// The person speaks (as last said), their last speech, and when `on` was last said.
+    me_on: bool,
+    me_last: Option<Instant>,
+    me_said: Option<Instant>,
+}
+
+/// dB of an RMS level (0-1); very quiet is very low.
+fn db(rms: f32) -> f32 {
+    20.0 * rms.max(1e-6).log10()
+}
+
+impl Speech {
+    /// One look at both channels' levels (RMS 0-1, none for a channel that captured nothing) at `now` (and `wall_ms`, the
+    /// wall clock). `headphones`: the output is a headset or earbuds, so the microphone hears only the person. Returns
+    /// `me_speaking`'s message when it is due: a change, or a refresh while on.
+    pub fn hear(&mut self, now: Instant, wall_ms: u64, mic: Option<f32>, system: Option<f32>, headphones: bool) -> Option<bool> {
+        let voice = self.config.voice_rms;
+        self.heard |= mic.is_some() || system.is_some();
+        if system.is_some_and(|s| s >= voice) {
+            self.other_voiced = Some(now);
+            self.other_voiced_wall_ms = Some(wall_ms);
+        }
+        if self.me_speaks(mic, system, headphones) {
+            self.me_last = Some(now);
+        }
+        let speaking = self.me_last.is_some_and(|at| now.saturating_duration_since(at).as_millis() as u64 <= self.config.me_hold_ms);
+        if speaking != self.me_on {
+            self.me_on = speaking;
+            self.me_said = Some(now);
+            return Some(speaking);
+        }
+        if speaking && self.me_said.is_none_or(|at| now.saturating_duration_since(at).as_millis() as u64 >= self.config.me_refresh_ms) {
+            self.me_said = Some(now);
+            return Some(true);
+        }
+        None
+    }
+
+    /// Whether this look is the person speaking (pure): their microphone voiced, and with speakers louder than the other
+    /// side's sound by [`SpeechConfig::me_louder_db`] (the microphone hears the other side through the speakers too).
+    pub fn me_speaks(&self, mic: Option<f32>, system: Option<f32>, headphones: bool) -> bool {
+        let Some(mic) = mic.filter(|m| *m >= self.config.voice_rms) else { return false };
+        if headphones {
+            return true;
+        }
+        match system {
+            Some(system) if system >= self.config.voice_rms / 4.0 => db(mic) - db(system) >= self.config.me_louder_db,
+            _ => true,
+        }
+    }
+
+    /// How long the other side has been quiet at `now`: none before any level was heard.
+    pub fn other_silence_ms(&self, now: Instant) -> Option<u64> {
+        if !self.heard {
+            return None;
+        }
+        Some(self.other_voiced.map_or(u64::MAX / 2, |at| now.saturating_duration_since(at).as_millis() as u64))
+    }
+
+    /// The other side's last voiced moment on the wall clock (ms): `e2e_ms` counts from it to the first word painted.
+    pub fn other_voiced_wall_ms(&self) -> Option<u64> {
+        self.other_voiced_wall_ms
+    }
+
+    /// The person speaks now (as last said).
+    pub fn me_on(&self) -> bool {
+        self.me_on
+    }
+}
+
+/// End to end (V23-25): from the other side's last voiced moment to the first word painted, both on the wall clock;
+/// none when either is unknown, the paint came first, or it is more than a minute (another question's).
+pub fn e2e_ms(other_voiced_wall_ms: Option<u64>, painted_wall_ms: Option<u64>) -> Option<u64> {
+    let (voiced, painted) = (other_voiced_wall_ms?, painted_wall_ms?);
+    painted.checked_sub(voiced).filter(|ms| *ms <= 60_000)
+}
+
+/// Words that start a question in the languages people speak on calls (English, Roman Urdu), for the early start.
+const QUESTION_STARTS: [&str; 30] = [
+    "what", "why", "how", "when", "where", "who", "which", "whose", "can", "could", "would", "will", "do", "does", "did", "are",
+    "is", "have", "has", "should", "tell", "describe", "explain", "walk", "kya", "kaise", "kyun", "kab", "kahan", "kaun",
+];
+
+/// Whether partial words look like a question (pure): a question mark, or a question word first. The relay decides;
+/// this only keeps the early start from going for every pause.
+pub fn question_like(text: &str) -> bool {
+    let text = text.trim();
+    if text.contains('?') || text.contains('؟') {
+        return true;
+    }
+    let first = text.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    QUESTION_STARTS.contains(&first.as_str()) || text.starts_with("کیا") || text.starts_with("کیسے") || text.starts_with("کیوں")
+}
+
+/// Turns of one Live Assist session, per side, and who speaks.
 #[derive(Default)]
 pub struct TurnFeeder {
     me: Open,
     other: Open,
+    pub speech: Speech,
+    /// The relay takes `me_speaking` (its `ready.features` lists it): until then it is never sent.
+    pub me_speaking: bool,
 }
 
 fn side(channel: AudioChannel) -> Channel {
@@ -79,6 +212,35 @@ impl TurnFeeder {
         self.hear_partial(channel, text, now).relay
     }
 
+    /// The early start (pure but for the turn it marks): the other side's open turn looks like a question and they have
+    /// been quiet [`SpeechConfig::early_start_ms`] by the levels: its partial goes again with that silence, once a turn.
+    pub fn early_start(&mut self, now: Instant) -> Option<ClientMessage> {
+        let silence_ms = self.speech.other_silence_ms(now)?;
+        let wait = self.speech.config.early_start_ms;
+        let open = &mut self.other;
+        let (text, _) = open.words.as_ref()?;
+        if open.early_sent || silence_ms < wait || !question_like(text) {
+            return None;
+        }
+        open.early_sent = true;
+        let turn_id = Self::turn_id(Channel::Other, open.number);
+        let silence_ms = silence_ms.min(60_000);
+        Some(ClientMessage::TurnPartial(Turn { turn_id, channel: Channel::Other, text: text.clone(), language: None, start_ms: None, end_ms: None, silence_ms: Some(silence_ms) }))
+    }
+
+    /// One look at the levels (about every 50 ms): `me_speaking` when it is due (only to a relay that takes it), and the
+    /// early start's partial when a question-like turn paused long enough.
+    pub fn tick(&mut self, now: Instant, wall_ms: u64, mic: Option<f32>, system: Option<f32>, headphones: bool) -> Vec<ClientMessage> {
+        let mut out = Vec::new();
+        if let Some(on) = self.speech.hear(now, wall_ms, mic, system, headphones)
+            && self.me_speaking
+        {
+            out.push(ClientMessage::MeSpeaking { on });
+        }
+        out.extend(self.early_start(now));
+        out
+    }
+
     /// A partial for the relay (the other person's only) and for the card (both sides).
     pub fn hear_partial(&mut self, channel: AudioChannel, text: &str, now: Instant) -> Heard {
         let channel = side(channel);
@@ -86,17 +248,21 @@ impl TurnFeeder {
         if text.is_empty() {
             return Heard::default();
         }
+        // Real silence once levels are heard (the other side's only: the microphone's partials never go out).
+        let real = if channel == Channel::Other { self.speech.other_silence_ms(now) } else { None };
         let open = self.open(channel);
         if open.words.is_none() {
             open.number += 1;
         }
-        let silence_ms = match &open.words {
+        let approximation = match &open.words {
             Some((words, since)) if words == text => now.saturating_duration_since(*since).as_millis() as u64,
             _ => {
                 open.words = Some((text.to_string(), now));
+                open.early_sent = false;
                 0
             }
         };
+        let silence_ms = real.unwrap_or(approximation);
         let turn_id = Self::turn_id(channel, open.number);
         let card = CardTurn { turn_id: turn_id.clone(), channel, text: text.to_string(), is_final: false, start_ms: None, end_ms: None };
         // The microphone never triggers a suggestion: its partials stay on the card.
@@ -121,6 +287,7 @@ impl TurnFeeder {
         }
         let turn_id = Self::turn_id(channel, open.number);
         open.words = None;
+        open.early_sent = false;
         if text.is_empty() {
             return Heard::default();
         }
@@ -191,4 +358,119 @@ mod tests {
         assert!(feeder.partial(AudioChannel::System, "  ", Instant::now()).is_none());
         assert!(feeder.finished(AudioChannel::System, "", 0, 0).is_none());
     }
+
+    /// A level fixture (tests/fixtures/levels): its frames (ms, microphone RMS, system RMS) and whether headphones.
+    fn fixture(name: &str) -> (serde_json::Value, Vec<(u64, f32, f32)>) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/levels").join(name);
+        let value: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let frames = value["frames"].as_array().unwrap().iter().map(|f| (f[0].as_u64().unwrap(), f[1].as_f64().unwrap() as f32, f[2].as_f64().unwrap() as f32)).collect();
+        (value, frames)
+    }
+
+    /// Plays a fixture into a feeder that takes `me_speaking`: every message with the ms it went at.
+    fn play(feeder: &mut TurnFeeder, name: &str, t0: Instant, mut at: impl FnMut(&mut TurnFeeder, u64)) -> Vec<(u64, ClientMessage)> {
+        let (value, frames) = fixture(name);
+        let headphones = value["headphones"].as_bool().unwrap();
+        let mut out = Vec::new();
+        for (ms, mic, system) in frames {
+            at(feeder, ms);
+            for m in feeder.tick(t0 + Duration::from_millis(ms), 1_000_000 + ms, Some(mic), Some(system), headphones) {
+                out.push((ms, m));
+            }
+        }
+        out
+    }
+
+    fn me_speaking(sent: &[(u64, ClientMessage)]) -> Vec<(u64, bool)> {
+        sent.iter().filter_map(|(ms, m)| match m {
+            ClientMessage::MeSpeaking { on } => Some((*ms, *on)),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn with_speakers_the_other_side_in_the_microphone_never_counts_as_the_person() {
+        let mut feeder = TurnFeeder { me_speaking: true, ..TurnFeeder::default() };
+        let sent = play(&mut feeder, "speakers_other_talking.json", Instant::now(), |_, _| {});
+        assert_eq!(me_speaking(&sent), [], "me_speaking stays off");
+        assert!(!feeder.speech.me_on());
+    }
+
+    #[test]
+    fn with_speakers_the_person_talking_over_a_quiet_other_side_turns_on_within_300_ms() {
+        let mut feeder = TurnFeeder { me_speaking: true, ..TurnFeeder::default() };
+        let sent = me_speaking(&play(&mut feeder, "speakers_me_over_quiet_other.json", Instant::now(), |_, _| {}));
+        let (at, on) = sent[0];
+        assert!(on && (1_000..=1_300).contains(&at), "on at {at} ms");
+        // Refreshed while it goes on (the relay holds one about 4 s).
+        assert!(sent.iter().filter(|(_, on)| *on).count() >= 1);
+    }
+
+    #[test]
+    fn with_headphones_the_person_talking_turns_on_within_300_ms_and_off_after_the_hold() {
+        let mut feeder = TurnFeeder { me_speaking: true, ..TurnFeeder::default() };
+        let sent = me_speaking(&play(&mut feeder, "headphones_me_talking.json", Instant::now(), |_, _| {}));
+        let (at, on) = sent[0];
+        assert!(on && (1_000..=1_300).contains(&at), "on at {at} ms, the other side's sound in the ears never mattering");
+        // Ends 400 ms after their speech stops.
+        let mut quiet = TurnFeeder { me_speaking: true, ..TurnFeeder::default() };
+        let t0 = Instant::now();
+        assert_eq!(quiet.speech.hear(t0, 0, Some(0.05), Some(0.0), true), Some(true));
+        assert_eq!(quiet.speech.hear(t0 + Duration::from_millis(300), 300, Some(0.0), Some(0.0), true), None, "held");
+        assert_eq!(quiet.speech.hear(t0 + Duration::from_millis(450), 450, Some(0.0), Some(0.0), true), Some(false));
+        // Never sent to a relay that doesn't take it.
+        let mut older = TurnFeeder::default();
+        assert!(me_speaking(&play(&mut older, "headphones_me_talking.json", Instant::now(), |_, _| {})).is_empty());
+    }
+
+    #[test]
+    fn the_early_start_fires_on_a_real_pause_after_a_question_and_once() {
+        let mut feeder = TurnFeeder::default();
+        let t0 = Instant::now();
+        let sent = play(&mut feeder, "other_pauses_after_question.json", t0, |f, ms| {
+            if ms == 1_400 {
+                // A question-like partial while they still speak: the levels' silence then (one look ago at most).
+                let first = f.partial(AudioChannel::System, "so what is your notice period", t0 + Duration::from_millis(ms));
+                assert!(matches!(first, Some(ClientMessage::TurnPartial(Turn { silence_ms: Some(s), .. })) if s <= 100));
+            }
+        });
+        let partials: Vec<(u64, u64)> = sent.iter().filter_map(|(ms, m)| match m {
+            ClientMessage::TurnPartial(t) => Some((*ms, t.silence_ms.unwrap())),
+            _ => None,
+        }).collect();
+        // Quiet from 1500 ms: the partial goes again 150-250 ms into the pause, with that silence, once.
+        assert_eq!(partials.len(), 1, "{partials:?}");
+        let (at, silence) = partials[0];
+        assert!((1_650..=1_750).contains(&at) && (150..=250).contains(&silence), "{at} ms, silence {silence}");
+        // A partial that arrives during the pause carries the real silence, not the words' age.
+        let later = feeder.partial(AudioChannel::System, "so what is your notice period please", t0 + Duration::from_millis(1_800));
+        assert!(matches!(later, Some(ClientMessage::TurnPartial(Turn { silence_ms: Some(s), .. })) if s >= 250));
+    }
+
+    #[test]
+    fn a_pause_after_words_that_are_no_question_starts_nothing() {
+        let mut feeder = TurnFeeder::default();
+        let t0 = Instant::now();
+        let sent = play(&mut feeder, "other_pauses_after_question.json", t0, |f, ms| {
+            if ms == 1_400 {
+                let _ = f.partial(AudioChannel::System, "okay that sounds good", t0 + Duration::from_millis(ms));
+            }
+        });
+        assert!(sent.iter().all(|(_, m)| !matches!(m, ClientMessage::TurnPartial(_))));
+        assert!(question_like("What is your notice period") && question_like("aap kaise hain") && question_like("notice period?") && !question_like("okay great"));
+    }
+
+    #[test]
+    fn end_to_end_counts_from_the_other_side_s_last_voiced_moment_to_the_first_word_painted() {
+        assert_eq!(e2e_ms(Some(10_000), Some(11_150)), Some(1_150));
+        assert_eq!(e2e_ms(None, Some(11_150)), None);
+        assert_eq!(e2e_ms(Some(10_000), Some(9_000)), None, "painted before: another question's");
+        assert_eq!(e2e_ms(Some(10_000), Some(80_000)), None, "more than a minute: not this answer's");
+        let mut speech = Speech::default();
+        let t0 = Instant::now();
+        speech.hear(t0, 5_000, Some(0.0), Some(0.05), false);
+        speech.hear(t0 + Duration::from_millis(50), 5_050, Some(0.0), Some(0.0), false);
+        assert_eq!(speech.other_voiced_wall_ms(), Some(5_000));
+    }
+
 }

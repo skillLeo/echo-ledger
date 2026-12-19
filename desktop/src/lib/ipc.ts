@@ -2848,7 +2848,8 @@ export const api = {
   assistSet: (settings: AssistCardSettings) => invoke<AssistSnapshot>("assist_set", { settings }),
   assistFeedback: (suggestionId: string, action: "used" | "dismissed") => invoke<void>("assist_feedback", { suggestionId, action }),
   /** The card drew a suggestion's first text `renderMs` after its `suggestion_start` (contract 1.9.0-n "shown"). */
-  assistShown: (suggestionId: string, renderMs: number) => invoke<void>("assist_shown", { suggestionId, renderMs }),
+  /** `paintedAtMs`: the first word painted, on the wall clock (V23-25's e2e_ms). */
+  assistShown: (suggestionId: string, renderMs: number, paintedAtMs?: number) => invoke<void>("assist_shown", { suggestionId, renderMs, paintedAtMs: paintedAtMs ?? null }),
   /** Hides the card; the session goes on. */
   assistCardHide: () => invoke<void>("assist_card_hide"),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */

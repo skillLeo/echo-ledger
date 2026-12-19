@@ -3987,8 +3987,8 @@ pub async fn assist_feedback(app: AppHandle, suggestion_id: String, action: Stri
 
 /// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (`POST …/action` `shown`).
 #[tauri::command]
-pub async fn assist_shown(app: AppHandle, suggestion_id: String, render_ms: u64) -> AppResult<()> {
-    crate::assist::live::shown(&app, &suggestion_id, render_ms).await
+pub async fn assist_shown(app: AppHandle, suggestion_id: String, render_ms: u64, painted_at_ms: Option<u64>) -> AppResult<()> {
+    crate::assist::live::shown(&app, &suggestion_id, render_ms, painted_at_ms).await
 }
 
 /// The card hides: a call's session goes on; a practice's ends.

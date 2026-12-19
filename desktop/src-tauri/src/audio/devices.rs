@@ -43,6 +43,21 @@ pub const NO_COMPUTER_SOUND: &str = "No computer sound: recording your voice onl
 /// The few words the closed pill has room for (its name's place); the whole line on hover and for screen readers.
 pub const NO_SOUND_SHORT: &str = "No sound coming in";
 
+/// Words in a microphone's name that mean a headset or earbuds (the sound goes to the ears, not the room).
+const HEADSET_NAMES: [&str; 7] = ["headset", "headphone", "earphone", "earbud", "airpods", "buds", "hands-free"];
+
+/// Whether headphones are in use (pure on the microphone in use, V23-25): a Bluetooth headset or earbuds, or a name that
+/// says headset or headphones. Then the microphone hears only the person, not the other side through speakers.
+pub fn headphones_in_use(mic: Option<&crate::audio::platform::InputDevice>) -> bool {
+    mic.is_some_and(|m| m.bluetooth || HEADSET_NAMES.iter().any(|w| m.name.to_lowercase().contains(w)))
+}
+
+/// [`headphones_in_use`] for the microphone a recording opens now.
+pub fn headphones_now() -> bool {
+    let devices = crate::audio::platform::input_devices();
+    headphones_in_use(crate::audio::platform::mic_in_use(&devices, crate::audio::platform::preferred_mic().as_deref()))
+}
+
 /// The line for a recording that has had no audio at all for `silent_ms` (pure): none before [`NO_SOUND_AFTER`].
 pub fn no_sound_line(silent_ms: u64, mic: bool) -> Option<&'static str> {
     (silent_ms >= NO_SOUND_AFTER.as_millis() as u64).then_some(if mic { NO_SOUND_MIC } else { NO_SOUND_COMPUTER })

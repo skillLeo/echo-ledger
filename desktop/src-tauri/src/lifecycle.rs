@@ -321,6 +321,18 @@ pub fn keep_dictation_warm(app: &AppHandle, bound: bool) {
     if bound { show(app, DICTATION, WARM) } else { hide(app, DICTATION, WARM) }
 }
 
+/// Keeps the Live Assist card built for its whole session (V23-25): hidden with its × or the pill, it comes back with
+/// one event instead of a second's build, and its first answer paints at once. Let go when the session ends. Kept
+/// built it is never seen unless something asks for it (`overlay::seen_now`).
+pub fn keep_card_warm(app: &AppHandle, session: bool) {
+    if session { show(app, crate::privacy::ASSIST, WARM) } else { hide(app, crate::privacy::ASSIST, WARM) }
+}
+
+/// Whether `keep_card_warm` should change (pure): a session started or ended since the last look.
+pub fn card_warm_change(warm: bool, session: bool) -> Option<bool> {
+    (warm != session).then_some(session)
+}
+
 /// Opens the main window for the person: shown at once when it exists, else built (and shown when its page is ready).
 /// Every open they ask for comes here (the tray's Open, the app opened again from the Dock, Finder, Launchpad or
 /// Spotlight, a second launch, a clicked notification, a tray or toast action), so here "Hide EchoLedger windows" ends,
