@@ -54,6 +54,8 @@ pub fn screen_error_sentence(code: &str, retry: bool) -> &'static str {
         "frame_skipped" => "Press Look at screen to send the window.",
         "screen_help_limit" => "No screen looks are left on your plan. Questions without the screen still work.",
         "nothing_to_answer" => "Ask a question or pick a window first.",
+        "deeper_used_up" => "You've used this call's Go deeper looks. Plain looks still work.",
+        "project_too_large" => "The pinned files are too large. Unpin some, then try again.",
         "rate_limited" => "Still looking at the last one.",
         "budget_exhausted" if retry => "Live Assist is busy. Try again in a moment.",
         "budget_exhausted" => "This month's Live Assist time is used up.",
@@ -478,6 +480,8 @@ mod tests {
             ("screen_help_limit", "No screen looks are left on your plan. Questions without the screen still work."),
             ("screen_help_unavailable", "Screen help isn't available yet."),
             ("nothing_to_answer", "Ask a question or pick a window first."),
+            ("deeper_used_up", "You've used this call's Go deeper looks. Plain looks still work."),
+            ("project_too_large", "The pinned files are too large. Unpin some, then try again."),
             ("bad_message", "Screen help isn't available yet."),
             ("provider_timeout", "Screen help couldn't answer this time. Try again."),
         ] {

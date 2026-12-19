@@ -52,6 +52,8 @@ pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 /// The picked window is found again among the system's windows this often while sampling.
 pub const RELIST_EVERY: Duration = Duration::from_secs(5);
+/// "They asked about the screen" shows this long.
+pub const NUDGE_FOR: Duration = Duration::from_secs(20);
 /// A question is cut here.
 pub const MAX_QUESTION: usize = 4_000;
 /// The edits of this many answers are kept for Apply.
@@ -245,8 +247,9 @@ pub struct Helper {
     done: Vec<Done>,
     looks_left: Option<u32>,
     notice: Option<String>,
-    /// The other side asked about the screen and the window changed: the panel asks the person to press Look at screen.
-    nudge: bool,
+    /// The other side asked about the screen and the window changed: the panel asks the person to press Look at screen,
+    /// for [`NUDGE_FOR`] or until another window is picked.
+    nudge_at: Option<Instant>,
     hotkey: Option<String>,
     /// The sampling thread runs for this call.
     running: bool,
@@ -355,7 +358,7 @@ pub fn new_files(answer: &ScreenAnswer) -> Vec<Edit> {
 }
 
 /// The screen help errors the relay sends before its `suggestion_start` (about the request itself).
-const REQUEST_ERRORS: [&str; 8] = ["frame_invalid", "frame_skipped", "screen_help_limit", "screen_help_unavailable", "nothing_to_answer", "rate_limited", "budget_exhausted", "bad_message"];
+const REQUEST_ERRORS: [&str; 10] = ["deeper_used_up", "project_too_large", "frame_invalid", "frame_skipped", "screen_help_limit", "screen_help_unavailable", "nothing_to_answer", "rate_limited", "budget_exhausted", "bad_message"];
 
 /// Where a relay message goes.
 #[derive(Debug, PartialEq)]
@@ -421,6 +424,7 @@ impl Helper {
 
     pub fn pick(&mut self, picked: Picked) {
         self.window = Some(picked);
+        self.nudge_at = None;
         self.latest = None;
         self.last_sent = None;
         self.notice = None;
@@ -443,7 +447,7 @@ impl Helper {
         }
         self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now });
         self.notice = None;
-        self.nudge = false;
+        self.nudge_at = None;
         Ok(())
     }
 
@@ -612,7 +616,7 @@ impl Helper {
             },
             looks_left: self.looks_left.filter(|n| *n <= FEW_LOOKS),
             notice: self.notice.clone(),
-            nudge: self.nudge,
+            nudge: self.nudge_at.is_some_and(|at| at.elapsed() < NUDGE_FOR),
             system_picker: cfg!(target_os = "macos"),
             hotkey: self.hotkey.clone(),
             permission,
@@ -926,6 +930,10 @@ pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
         current(app).with_folder();
     }
     let message = request(question, frame, seen.as_ref(), &names, project);
+    // The connection may have dropped while the window was captured: nothing waits for the next one.
+    if !current(app).connected {
+        return fail(RECONNECTING);
+    }
     if !handle.send(ClientMessage::ScreenHelp(Box::new(message))) {
         return fail(NOT_RUNNING);
     }
@@ -959,12 +967,18 @@ pub fn heard(app: &AppHandle, channel: crate::audio::types::Channel, text: &str)
         let mut h = current(app);
         let nudge = h.is_on() && h.window().is_some() && !h.is_busy() && h.available() && h.changed();
         if nudge {
-            h.nudge = true;
+            h.nudge_at = Some(Instant::now());
         }
         nudge
     };
     if nudged {
         emit_state(app);
+        // The line goes by itself after a while.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(NUDGE_FOR + Duration::from_millis(100)).await;
+            emit_state(&app);
+        });
     }
 }
 
@@ -1558,10 +1572,16 @@ mod tests {
         let source = include_str!("screen_help.rs");
         let heard = &source[source.find("pub fn heard(").unwrap()..];
         let heard = &heard[..heard.find("\n}\n").unwrap()];
-        assert!(!heard.contains("look(") && heard.contains("h.nudge = true"), "{heard}");
+        assert!(!heard.contains("look(") && heard.contains("h.nudge_at = Some(Instant::now())"), "{heard}");
         let mut h = on_helper();
-        h.nudge = true;
+        h.nudge_at = Some(Instant::now());
         assert!(h.state(true).nudge);
+        h.nudge_at = Instant::now().checked_sub(NUDGE_FOR + Duration::from_secs(1));
+        assert!(!h.state(true).nudge, "gone after about 20 s");
+        h.nudge_at = Some(Instant::now());
+        h.pick(Picked { kind: Kind::Window, id: 9, title: "x".into(), app: "Code".into() });
+        assert!(!h.state(true).nudge, "another window: gone");
+        h.nudge_at = Some(Instant::now());
         h.begin(Instant::now()).unwrap();
         assert!(!h.state(true).nudge, "a press answers the nudge");
     }

@@ -253,7 +253,7 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
                       <button type="button" className="el-sh__hit" aria-pressed={pinned} onClick={() => actions.onPin(h.path, !pinned)}>
                         <span dir="ltr" className="el-sh__hit-path">{h.path}{h.line ? `:${h.line}` : ""}</span>
                         {h.text && <span dir="ltr" className="el-caption el-sh__hit-text">{h.text}</span>}
-                        {pinned && <span className="el-caption">{t("Goes with your next question")}</span>}
+                        {pinned && <span className="el-caption">{t("Goes with your next question and uses one Go deeper")}</span>}
                       </button>
                     </li>
                   );

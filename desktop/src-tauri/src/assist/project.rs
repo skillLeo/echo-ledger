@@ -248,58 +248,126 @@ fn write_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Creates a new file `full` (inside `root`) with `text`: its folders made and checked, then the file opened with
-/// `create_new` on its own name (never an existing file or a link: someone else's file made meanwhile stays theirs).
+/// Creates a new file `full` (inside `root`) with `text`: its folders made and checked, then the file created on its
+/// own name relative to a checked handle ([`open_new_checked`]): never an existing file or a link, never outside.
 fn create_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     let cant = || "The project folder can't be written.".to_string();
     ensure_dir(root, full.parent().ok_or_else(cant)?)?;
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    let mut file = match options.open(full) {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err("A new file already exists, so nothing was written.".to_string()),
-        Err(_) => return Err(cant()),
-    };
+    let mut file = open_new_checked(root, full)?;
     if file.write_all(text.as_bytes()).and_then(|_| file.sync_all()).is_err() {
         drop(file);
-        let _ = fs::remove_file(full);
+        let _ = remove_safely(root, full);
         return Err(cant());
     }
     Ok(())
 }
 
-/// Removes the plain file `full` (inside `root`): the folder it is in opened first and its real place checked to be
-/// inside `root` (macOS: through the open handle, `F_GETPATH`), then the file removed by name relative to that handle,
-/// so a folder swapped for a link meanwhile is never followed.
+/// The folder `parent` (inside `root`) opened, never through a link, and its real place read from the open handle and
+/// checked to be inside `root` (macOS `F_GETPATH`).
+#[cfg(target_os = "macos")]
+fn checked_dir(root: &Path, parent: &Path) -> Result<fs::File, String> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    let outside = || "A file is outside the project folder, so nothing was written.".to_string();
+    let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(parent).map_err(|_| outside())?;
+    let mut buf = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
+    if unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+        return Err(outside());
+    }
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    if !PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])).starts_with(root) {
+        return Err(outside());
+    }
+    Ok(dir)
+}
+
+/// The real place of an open file (Windows: `GetFinalPathNameByHandleW`, the `\\?\` form `canonicalize` gives too).
+#[cfg(windows)]
+fn final_path(file: &fs::File) -> Option<PathBuf> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_NAME_NORMALIZED, GetFinalPathNameByHandleW};
+    let mut buf = vec![0u16; 32_768];
+    // SAFETY: the handle is the open file's; the call writes at most `buf.len()` units.
+    let n = unsafe { GetFinalPathNameByHandleW(HANDLE(file.as_raw_handle()), &mut buf, FILE_NAME_NORMALIZED) } as usize;
+    (n > 0 && n < buf.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+}
+
+/// Removes the file an open handle (opened with DELETE access) names (Windows), whatever its name has become.
+#[cfg(windows)]
+fn delete_by_handle(file: &fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle};
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: `info` lives for the call; the handle is the open file's.
+    unsafe { SetFileInformationByHandle(HANDLE(file.as_raw_handle()), FileDispositionInfo, (&info as *const FILE_DISPOSITION_INFO).cast(), std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32) }.is_ok()
+}
+
+#[cfg(windows)]
+const GENERIC_WRITE: u32 = 0x4000_0000;
+#[cfg(windows)]
+const DELETE_ACCESS: u32 = 0x0001_0000;
+#[cfg(windows)]
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+/// Opens the new file `full` (inside `root`) for writing: created on its own name (an existing name, a link included,
+/// refuses), relative to a checked folder handle on macOS (`openat` with `O_EXCL | O_NOFOLLOW`), and on Windows checked
+/// through its own handle after creating it (removed again by that handle when it isn't inside `root`).
+fn open_new_checked(root: &Path, full: &Path) -> Result<fs::File, String> {
+    let exists = || "A new file already exists, so nothing was written.".to_string();
+    let cant = || "The project folder can't be written.".to_string();
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::ffi::OsStrExt;
+        let dir = checked_dir(root, full.parent().ok_or_else(cant)?)?;
+        let name = std::ffi::CString::new(full.file_name().ok_or_else(cant)?.as_bytes()).map_err(|_| cant())?;
+        // SAFETY: a new file named `name` inside the open folder, never following a link; the fd is owned by the File.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o644 as libc::c_uint) };
+        if fd < 0 {
+            return Err(if std::io::Error::last_os_error().raw_os_error() == Some(libc::EEXIST) { exists() } else { cant() });
+        }
+        Ok(unsafe { fs::File::from_raw_fd(fd) })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = match fs::OpenOptions::new().create_new(true).write(true).access_mode(GENERIC_WRITE | DELETE_ACCESS).custom_flags(OPEN_REPARSE_POINT).open(full) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(exists()),
+            Err(_) => return Err(cant()),
+        };
+        if !final_path(&file).is_some_and(|real| real.starts_with(root)) {
+            delete_by_handle(&file);
+            return Err("A file is outside the project folder, so nothing was written.".to_string());
+        }
+        Ok(file)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = root;
+        fs::OpenOptions::new().write(true).create_new(true).open(full).map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { exists() } else { cant() })
+    }
+}
+
+/// Removes the plain file `full` (inside `root`), never through a link or a folder swapped meanwhile: on macOS by name
+/// relative to a checked folder handle (`unlinkat`), on Windows through the file's own handle once its real place was
+/// checked.
 fn remove_safely(root: &Path, full: &Path) -> Result<(), String> {
     let cant = || "The project folder can't be written.".to_string();
     let changed = || "A file has changed since, so nothing was undone.".to_string();
     let parent = full.parent().ok_or_else(cant)?;
-    let name = full.file_name().ok_or_else(cant)?;
     existing_dir(root, parent)?;
     #[cfg(target_os = "macos")]
     {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::OpenOptionsExt;
-        let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(parent).map_err(|_| changed())?;
-        let mut buf = vec![0u8; libc::PATH_MAX as usize];
-        // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
-        if unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
-            return Err(changed());
-        }
-        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
-        let real = PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end]));
-        if !real.starts_with(root) {
-            return Err(changed());
-        }
-        let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| cant())?;
+        let dir = checked_dir(root, parent).map_err(|_| changed())?;
+        let name = std::ffi::CString::new(full.file_name().ok_or_else(cant)?.as_bytes()).map_err(|_| cant())?;
         // SAFETY: a plain stat of `name` inside the open folder, not following a link.
         let mut stat: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstatat(dir.as_raw_fd(), name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW) } != 0 || stat.st_mode & libc::S_IFMT != libc::S_IFREG {
@@ -311,14 +379,19 @@ fn remove_safely(root: &Path, full: &Path) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
-        let _ = name;
-        if !fs::symlink_metadata(full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = fs::OpenOptions::new().access_mode(DELETE_ACCESS).custom_flags(OPEN_REPARSE_POINT).open(full).map_err(|_| changed())?;
+        let plain = file.metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+        if !plain || !final_path(&file).is_some_and(|real| real.starts_with(root)) {
             return Err(changed());
         }
-        let real = fs::canonicalize(parent).map_err(|_| changed())?;
-        if !real.starts_with(root) {
+        if delete_by_handle(&file) { Ok(()) } else { Err(cant()) }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        if !fs::symlink_metadata(full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
             return Err(changed());
         }
         fs::remove_file(full).map_err(|_| cant())

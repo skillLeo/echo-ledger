@@ -325,7 +325,8 @@ describe("the screen help panel", () => {
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "No screen looks are left on your plan. Questions without the screen still work.", "Ask a question or pick a window first.",
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
-      "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
+      "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "You've used this call's Go deeper looks. Plain looks still work.",
+      "The pinned files are too large. Unpin some, then try again.", "Goes with your next question and uses one Go deeper", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);
