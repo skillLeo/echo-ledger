@@ -151,6 +151,9 @@ pub enum StreamEvent {
     /// The model is thinking (adaptive thinking on Go deeper): never shown, but it keeps the wait for the first words
     /// alive.
     Thinking,
+    /// With the provider's server-side fallback, each attempt's model and counts, after the final `Usage` (which adds
+    /// them up): each is billed at its own model's price.
+    Attempts(Vec<(String, Usage)>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

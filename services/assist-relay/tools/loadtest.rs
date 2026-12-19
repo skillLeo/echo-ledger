@@ -143,6 +143,7 @@ fn token(signer: &TokenSigner, session: &str) -> String {
         screen_looks_left: None,
         tiers: None,
         deeper_left: None,
+        grace_left_secs: None,
         features: None,
         iat: now,
         exp: now + 900,

@@ -302,6 +302,10 @@ async fn go_deeper_while_the_next_answer_streams_is_told_to_retry_and_works_once
     s.send(json!({"type": "go_deeper"})).await;
     let refused = s.until("error").await.pop().unwrap();
     assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("nothing_to_rewrite"), Some(true)), "{refused}");
+    // Naming the older question changes nothing: the card shows the newer one.
+    s.send(json!({"type": "go_deeper", "turn_id": "o-1"})).await;
+    let refused = s.until("error").await.pop().unwrap();
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("nothing_to_rewrite"), Some(true)), "{refused}");
     let ended = s.until("suggestion_end").await.pop().unwrap();
     assert_eq!((ended["suggestion_id"].as_str(), ended["status"].as_str()), (Some(second.as_str()), Some("done")));
     // A refusal is not a Go deeper: the next tap starts at once, on the card's current answer.

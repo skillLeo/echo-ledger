@@ -57,6 +57,9 @@ pub mod close {
 const ME_SPEAKING_TTL: Duration = Duration::from_secs(4);
 
 /// What this relay can do beyond protocol 1, in `ready.features`.
+/// The charged live time a session needs before the month's minutes running out gives it a grace.
+const GRACE_AFTER: Duration = Duration::from_secs(60);
+
 const FEATURES: [&str; 4] = ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits"];
 
 /// A model's warm-up key among the reservations.
@@ -300,6 +303,8 @@ struct Active {
     hedge: Option<String>,
     /// The hedge was asked and gave no answer (it failed, or neither spoke in time): its model was tried too.
     hedge_spent: bool,
+    /// The provider's server-side fallback answered: each attempt's model and counts, each priced by its own model.
+    attempts: Option<Vec<(String, Usage)>>,
 }
 
 impl Active {
@@ -767,9 +772,14 @@ impl Engine {
         }
         self.claims = claims;
         self.token_deadline = Some(deadline_for(self.claims.exp));
+        // A token without the project folder drops the project memory a token before it allowed.
+        if !self.call.memory.is_empty() && !self.has_feature("project_folder") {
+            self.call.memory.clear();
+            self.fixed = None;
+        }
         if self.time_left().is_zero() {
-            // A call already in its grace keeps it; otherwise no live minutes, no suggestions.
-            self.assist_used_up = self.grace_until.is_none();
+            // A call in its grace keeps it; otherwise (no grace, or it is over) no live minutes, no suggestions.
+            self.assist_used_up = !self.in_grace();
         } else {
             self.assist_used_up = false;
             self.grace_until = None;
@@ -943,8 +953,13 @@ impl Engine {
         if let Some(memory) = update.memory
             && memory.0 != self.call.memory
         {
-            self.call.memory = memory.0;
-            fixed_changed = true;
+            // The project memory is the project folder's: a plan without it gets none (the rest of the update applies).
+            if memory.0.trim().is_empty() || self.has_feature("project_folder") {
+                self.call.memory = memory.0;
+                fixed_changed = true;
+            } else {
+                self.feature_locked("project_folder");
+            }
         }
         if let Some(facts) = update.facts {
             self.call.facts = facts;
@@ -1199,10 +1214,15 @@ impl Engine {
             self.error(ErrorMessage::new("rate_limited", "One Go deeper at a time: try again in a moment.").retry());
             return;
         }
-        // The card's answer to go deeper on: the one named, the one for that turn, or the card's current answer. A newer
-        // answer still being written is not there yet: ask again in a moment.
+        if self.in_grace() {
+            // The grace after the month's live minutes is for Light answers only.
+            self.error(ErrorMessage::new("deeper_unavailable_in_grace", "Go deeper is off until your live minutes are topped up. Answers go on."));
+            return;
+        }
+        // The card's answer to go deeper on: the one named, the one for that turn, or the card's current answer. While
+        // a newer answer is still being written, the card shows that one, so neither the latest finished answer nor an
+        // older turn is taken: ask again in a moment.
         if suggestion_id.is_none()
-            && turn_id.is_none()
             && self.active.values().any(|a| a.visibility == Visibility::Shown && !matches!(a.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. }))
         {
             self.error(ErrorMessage::new("nothing_to_rewrite", "The answer is still being written: try again in a moment.").retry());
@@ -1252,6 +1272,13 @@ impl Engine {
                 self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("deeper_used_up", tier.as_str())));
                 return;
             }
+        }
+        // The session's own cap (`deeper_per_session`, kept in the ledger across reconnects), shared with screen help's
+        // Go deeper, with or without the month's count. A screen Go deeper in flight holds its place.
+        let per_session = *self.config().screen_help.deeper_per_session.get(self.claims.plan);
+        if tier != DeeperTier::Light && self.ledger.deepers.saturating_add(u32::from(self.screen_units_held() > 0)) >= per_session {
+            self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("deeper_used_up", tier.as_str())));
+            return;
         }
         self.deeper_tier = tier;
         let origin = Origin::Rewrite { kind: RewriteKind::Deeper, turn_id: target.turn_id, question: target.question, previous: target.text };
@@ -1545,6 +1572,7 @@ impl Engine {
             counted: false,
             hedge: None,
             hedge_spent: false,
+            attempts: None,
         };
         self.active.insert(id, active);
     }
@@ -1762,6 +1790,11 @@ impl Engine {
                     }
                     // Never forwarded by the attempt (it keeps the wait alive there).
                     Item::Event(StreamEvent::Thinking) => {}
+                    Item::Event(StreamEvent::Attempts(attempts)) => {
+                        if let Some(active) = self.active.get_mut(&id) {
+                            active.attempts = Some(attempts);
+                        }
+                    }
                     Item::Error(error) => self.on_attempt_error(&id, error),
                     Item::End => self.on_attempt_end(&id),
                     Item::HedgeStarted { model } => {
@@ -1873,9 +1906,11 @@ impl Engine {
                 units = active.deeper_units;
             }
         }
-        // A Go deeper's first words are on the card: it counts against the month's Go deeper, whatever happens next.
+        // A Go deeper's first words are on the card: it counts against the month's Go deeper and the session's cap,
+        // whatever happens next.
         if units > 0 {
             self.ledger.deeper_units = self.ledger.deeper_units.saturating_add(units);
+            self.ledger.deepers = self.ledger.deepers.saturating_add(1);
             self.save_ledger();
         }
         // Words reached the card: the models answer again, so an outage (if any) is over.
@@ -1883,11 +1918,19 @@ impl Engine {
     }
 
     /// Go deeper units (tenths) the current token still allows: its `deeper_left` less what this session counted since
-    /// it arrived. None: not counted (no claim).
+    /// it arrived, less the units held by Go deepers in flight (the card's and screen help's), so two started together
+    /// can't both pass on the last unit. A hold ends when its answer counts (then it is in the ledger) or when it is
+    /// cancelled or fails before counting (then it is given back). None: not counted (no claim).
     fn deeper_units_left(&self) -> Option<i64> {
         let left = self.claims.deeper_left?;
         let used = i64::from(self.ledger.deeper_units.saturating_sub(self.ledger.deeper_base));
-        Some((left * 10.0).round() as i64 - used)
+        let held = self.active.values().filter(|a| !a.counted).map(|a| i64::from(a.deeper_units)).sum::<i64>() + i64::from(self.screen_units_held());
+        Some((left * 10.0).round() as i64 - used - held)
+    }
+
+    /// The card's Go deepers in flight that haven't counted yet (each holds its place against the session's cap).
+    fn card_deepers_held(&self) -> u32 {
+        u32::try_from(self.active.values().filter(|a| a.deeper_units > 0 && !a.counted).count()).unwrap_or(u32::MAX)
     }
 
     /// Whether the plan gives a Go deeper tier: the token's `tiers` when it has them, otherwise the plan's modes.
@@ -1924,7 +1967,13 @@ impl Engine {
     /// about (a model not configured for a mode it asked for, a refusal, a request turned away as invalid or rate
     /// limited) never do. `outage_after_failures` such answers in a row start the outage, from the first one's start.
     fn note_failure(&mut self, active: &Active, error: ProviderError) {
-        let ours = matches!(error, ProviderError::Unavailable | ProviderError::Timeout | ProviderError::Protocol);
+        // A timeout on a very large context may be the context's doing (a client can send a big one): not ours then.
+        let small = active.context.tokens() <= self.config().budget.outage_timeout_max_tokens;
+        let ours = match error {
+            ProviderError::Unavailable | ProviderError::Protocol => true,
+            ProviderError::Timeout => small,
+            _ => false,
+        };
         let every_model = active.fallback.is_none() && (active.fallback_used || active.hedge_spent);
         let live = active.visibility == Visibility::Shown && active.lane.route == RouteKind::Answer && !matches!(active.origin, Origin::Rewrite { .. });
         if !(ours && every_model && live) {
@@ -2379,7 +2428,7 @@ impl Engine {
             trigger: trigger.as_str(),
             deeper: active.deeper_units > 0,
             deeper_units: if active.counted { f64::from(active.deeper_units) / 10.0 } else { 0.0 },
-            grace: self.grace_until.is_some(),
+            grace: self.in_grace(),
             outcome: outcome.as_str(),
             fallback: active.fallback_used,
             tokens: UsageRecord::tokens_of(&usage),
@@ -2459,7 +2508,12 @@ impl Engine {
         self.reserved.remove(&active.id);
         self.retry_due = true;
         let (usage, estimated) = active.usage();
-        let cost = self.config().model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
+        let config = self.config();
+        let cost = match &active.attempts {
+            // Server-side fallback: every attempt billed at its own model's price.
+            Some(attempts) if active.usage_complete => attempts.iter().fold(0u64, |sum, (model, usage)| sum.saturating_add(priced(&config, model, usage))),
+            _ => config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage)),
+        };
         self.add_spend(cost, &active.model);
         // Abandoned attempts were charged when they were given up; the report counts them too.
         let (usage, cost, estimated) = match active.abandoned {
@@ -2559,7 +2613,7 @@ impl Engine {
         let fixed = self.fixed();
         let config = self.config();
         let mut allowed = allowed_modes(&config, &self.claims);
-        if self.grace_until.is_some() {
+        if self.in_grace() {
             // The grace after the month's live minutes: Light answers only, told as the assist time's change.
             allowed.retain(|m| *m == Mode::Fast);
             let reserve = config.budget.reserve_suggestions;
@@ -2629,13 +2683,28 @@ impl Engine {
         Some(self.grace_until.unwrap_or_else(|| Instant::now() + self.time_left()))
     }
 
-    /// The month's live minutes ran out. During a call that never cuts it: Light answers go on for `grace_minutes`;
-    /// when that is over too (or there is no grace), suggestions stop with the code `live_minutes_used` and captions
-    /// continue.
+    /// Whether the grace after the month's live minutes is running now.
+    fn in_grace(&self) -> bool {
+        !self.assist_used_up && self.grace_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    /// The month's live minutes ran out. During a call that never cuts it: Light answers go on for `grace_minutes`
+    /// (or the token's `grace_left_secs`, if less); when that is over too (or there is no grace), suggestions stop with
+    /// the code `live_minutes_used` and captions continue. The grace comes at most once per session, and only to a
+    /// call that had at least `GRACE_AFTER` of charged live time in this session (not to one that connects with
+    /// seconds left).
     fn on_assist_time_up(&mut self) {
-        let grace = Duration::from_secs(self.config().budget.grace_minutes.saturating_mul(60));
+        let mut grace = Duration::from_secs(self.config().budget.grace_minutes.saturating_mul(60));
+        if let Some(left) = self.claims.grace_left_secs {
+            grace = grace.min(Duration::from_secs(left));
+        }
+        let earned = self.charged_time() >= GRACE_AFTER;
         match self.grace_until {
-            None if !grace.is_zero() && self.conn.is_some() => self.grace_until = Some(Instant::now() + grace),
+            None if !grace.is_zero() && self.conn.is_some() && earned && !self.ledger.grace_used => {
+                self.grace_until = Some(Instant::now() + grace);
+                self.ledger.grace_used = true;
+                self.save_ledger();
+            }
             Some(until) if Instant::now() < until => return,
             _ => {
                 self.assist_used_up = true;
@@ -2931,7 +3000,7 @@ impl Engine {
             trigger: kind.trigger(),
             deeper: false,
             deeper_units: 0.0,
-            grace: self.grace_until.is_some(),
+            grace: self.in_grace(),
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&report),
@@ -3099,6 +3168,15 @@ fn add_usage(a: Usage, b: Usage) -> Usage {
 fn deadline_for(exp: i64) -> Instant {
     let left = exp.saturating_add(crate::auth::LEEWAY_SECS).saturating_sub(unix_now()).max(0);
     Instant::now() + Duration::from_secs(left.unsigned_abs())
+}
+
+/// What `usage` costs on `model`; a model this relay doesn't know (a provider's fallback model) is priced as the most
+/// expensive model it knows, so it is never under-charged.
+fn priced(config: &RelayConfig, model: &str, usage: &Usage) -> u64 {
+    match config.model(model) {
+        Some(spec) => cost_micros(spec, usage),
+        None => config.models.values().map(|spec| cost_micros(spec, usage)).max().unwrap_or(0),
+    }
 }
 
 /// A Go deeper tier's units in tenths: Standard 1, Best 2.5, the fast model none.

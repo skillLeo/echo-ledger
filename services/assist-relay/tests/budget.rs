@@ -177,25 +177,113 @@ async fn live_minutes_running_out_mid_call_keep_light_answers_for_the_grace_then
     config.budget.grace_minutes = 2;
     let h = harness(config);
     let mut token = claims("s-grace");
-    token.budget.seconds_left = 30;
+    token.budget.seconds_left = 90;
     let started = Instant::now();
-    let mut s = h.connect(token);
+    let mut s = h.connect(token.clone());
     ready(&mut s).await;
-    let changed = s.next_within(Duration::from_secs(40)).await.expect("the minutes ran out");
+    s.send(final_turn("o-0", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    assert!(h.reports.reports().iter().all(|r| !matches!(r, Report::Usage(u) if u.grace)), "not in the grace yet");
+    let changed = s.next_within(Duration::from_secs(100)).await.expect("the minutes ran out");
     assert_eq!((changed["type"].as_str(), changed["to"].as_str(), changed["reason"].as_str()), (Some("mode_changed"), Some("fast"), Some("assist_time")));
     // Light answers go on, marked as the grace's for the server.
-    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.send(final_turn("o-1", "other", "When could you start?")).await;
     let end = s.until("suggestion_end").await;
     assert_eq!((end[0]["model"].as_str(), end.last().unwrap()["status"].as_str()), (Some("claude-haiku-5-5"), Some("done")));
-    let graced = h.reports.reports().iter().any(|r| matches!(r, Report::Usage(u) if u.grace));
-    assert!(graced, "the usage record says it was in the grace");
+    let graced = h.reports.reports().iter().filter(|r| matches!(r, Report::Usage(u) if u.grace)).count();
+    assert_eq!(graced, 1, "the usage record says it was in the grace");
+    // Go deeper is not part of the grace, on the card or on the screen.
+    s.send(json!({"type": "go_deeper"})).await;
+    let refused = s.next().await;
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("deeper_unavailable_in_grace"), Some(false)), "{refused}");
+    s.send(screen_deeper("What does this controller do?")).await;
+    assert_eq!(s.next().await["code"], "deeper_unavailable_in_grace");
     // Then the grace is over: the code, and captions only.
     let notice = s.next_within(Duration::from_secs(150)).await.expect("the grace ended");
     assert_eq!(notice, json!({"type": "notice", "code": "live_minutes_used"}));
     let elapsed = started.elapsed();
-    assert!((Duration::from_secs(148)..Duration::from_secs(155)).contains(&elapsed), "30 s, then 2 minutes of grace: {elapsed:?}");
+    assert!((Duration::from_secs(208)..Duration::from_secs(215)).contains(&elapsed), "90 s, then 2 minutes of grace: {elapsed:?}");
     let off = s.next().await;
     assert_eq!((off["to"].as_str(), off["reason"].as_str()), (Some("captions_only"), Some("assist_time")));
+
+    // Once per session: more minutes, used up again, and no second grace.
+    token.budget.seconds_left = 30;
+    token.jti = Some("jti-grace-2".into());
+    s.send(json!({"type": "token_refresh", "token": sign(&token)})).await;
+    s.until("token_refreshed").await;
+    let mut seen = Vec::new();
+    loop {
+        let message = s.next_within(Duration::from_secs(60)).await.expect("the new minutes ran out");
+        let done = message["type"] == "notice";
+        seen.push(message);
+        if done {
+            break;
+        }
+    }
+    assert_eq!(seen.last().unwrap()["code"], "live_minutes_used", "{seen:?}");
+    assert!(seen.iter().all(|m| m["to"] != "fast"), "no second grace: {seen:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_grace_without_a_minute_of_live_time_in_this_session_and_the_token_caps_it() {
+    // A fresh session with 1 s left: no grace at all.
+    let h = harness(quiet_config());
+    let mut token = claims("s-grace-fresh");
+    token.budget.seconds_left = 1;
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    assert_eq!(s.next_within(Duration::from_secs(5)).await.unwrap(), json!({"type": "notice", "code": "live_minutes_used"}));
+    assert_eq!(s.next().await["to"], "captions_only");
+
+    // The token's grace_left_secs (30 s) is less than the relay's 10 minutes.
+    let h = harness(quiet_config());
+    let mut token = claims("s-grace-claim");
+    token.budget.seconds_left = 70;
+    token.grace_left_secs = Some(30);
+    let started = Instant::now();
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    assert_eq!(s.next_within(Duration::from_secs(80)).await.unwrap()["to"], "fast");
+    assert_eq!(s.next().await["type"], "thinking", "the fast model's waits");
+    assert_eq!(s.next_within(Duration::from_secs(60)).await.unwrap()["code"], "live_minutes_used");
+    let elapsed = started.elapsed().as_secs();
+    assert!((100..103).contains(&elapsed), "70 s, then 30 s of grace: {elapsed}");
+
+    // None left this month: no grace.
+    let h = harness(quiet_config());
+    let mut token = claims("s-grace-none");
+    token.budget.seconds_left = 70;
+    token.grace_left_secs = Some(0);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    assert_eq!(s.next_within(Duration::from_secs(80)).await.unwrap()["code"], "live_minutes_used");
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_month_count_the_card_s_go_deeper_still_counts_against_the_session_cap_across_a_reconnect() {
+    let mut config = quiet_config();
+    config.screen_help.deeper_per_session.ultra = 1;
+    let h = harness(config);
+    let token = claims("s-deeper-session-cap");
+    assert!(token.deeper_left.is_none());
+    let mut s = h.connect(token.clone());
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    assert_eq!(s.until("suggestion_end").await.pop().unwrap()["status"], "done");
+    drop(s);
+    // Past the 120 s grace: a new session on the same ledger.
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "deeper"})).await;
+    let hint = s.next().await;
+    assert_eq!((hint["type"].as_str(), hint["code"].as_str()), (Some("upgrade_hint"), Some("deeper_used_up")), "the deeper rewrite too: {hint}");
+    s.send(screen_deeper("What does this controller do?")).await;
+    assert_eq!(s.next().await["code"], "deeper_used_up", "and screen help's Go deeper");
 }
 
 /// Two answers in a row that fail on Haiku and on its fallback, gpt-oss.
@@ -263,6 +351,18 @@ async fn errors_a_client_can_bring_about_and_single_failures_are_never_an_outage
     s.until("suggestion_end").await;
     assert!(uncharged(&h).is_empty());
 
+    // Timeouts on a context above the size cap: maybe the context's doing, not an outage.
+    let mut config = quiet_config();
+    config.budget.outage_timeout_max_tokens = 100;
+    let h = harness(config);
+    let mut s = h.connect(claims("s-big-timeout"));
+    ready(&mut s).await;
+    two_outage_failures(&h, &mut s, "o", ProviderError::Timeout).await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    s.send(final_turn("o-ok", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    assert!(uncharged(&h).is_empty());
+
     // Without a fallback to try, not every model failed.
     let mut config = quiet_config();
     config.routes.answer.fallback = None;
@@ -306,4 +406,86 @@ async fn an_outage_ends_on_a_mode_change_or_a_cancel_and_is_capped_per_outage_an
     s.send(final_turn("c-ok", "other", QUESTION)).await;
     s.until("suggestion_end").await;
     assert_eq!(uncharged(&h).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_project_memory_needs_the_project_folder() {
+    let h = harness(quiet_config());
+    let mut token = claims("s-memory-locked");
+    token.features = Some(vec!["screen_help".into()]);
+    let mut s = h.connect(token.clone());
+    ready(&mut s).await;
+    s.send(json!({"type": "context_update", "memory": "PROJECT-MEMORY-NOTE", "settings": {"mode": "fast"}})).await;
+    let seen = s.drain(Duration::from_millis(200)).await;
+    assert!(seen.contains(&json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard", "feature": "project_folder"})), "{seen:?}");
+    let refused = of_type(&seen, "error");
+    assert_eq!((refused[0]["code"].as_str(), refused[0]["retry"].as_bool()), (Some("tier_locked"), Some(false)));
+    assert!(of_type(&seen, "mode_changed").iter().any(|m| m["to"] == "fast"), "the rest of the update applies: {seen:?}");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    let memory_sent = |h: &Harness| h.mock(ProviderKind::Anthropic).contexts().iter().any(|c| c.contains("PROJECT-MEMORY-NOTE"));
+    assert!(!memory_sent(&h), "the memory never reaches the model");
+
+    // With the folder, the memory is used; a refreshed token without it drops the memory.
+    let h = harness(quiet_config());
+    let mut token = claims("s-memory-open");
+    token.features = Some(vec!["screen_help".into(), "project_folder".into()]);
+    let mut s = h.connect(token.clone());
+    ready(&mut s).await;
+    s.send(json!({"type": "context_update", "memory": "PROJECT-MEMORY-NOTE"})).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    assert!(memory_sent(&h));
+    token.features = Some(vec!["screen_help".into()]);
+    token.jti = Some("jti-memory-2".into());
+    s.send(json!({"type": "token_refresh", "token": sign(&token)})).await;
+    s.until("token_refreshed").await;
+    let before = h.mock(ProviderKind::Anthropic).contexts().len();
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    s.until("suggestion_end").await;
+    assert!(h.mock(ProviderKind::Anthropic).contexts()[before..].iter().all(|c| !c.contains("PROJECT-MEMORY-NOTE")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_go_deepers_started_together_on_the_last_unit_get_one_and_a_cancel_gives_it_back() {
+    let mut config = quiet_config();
+    // Slow enough that both are in flight before either shows a word.
+    config.models.get_mut("claude-sonnet-5-5").unwrap().mock.first_token_ms = 3000;
+    let h = harness(config);
+    let mut token = claims("s-units-race");
+    token.deeper_left = Some(1.0);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    // The card's Go deeper starts and holds the unit; screen help's Go deeper right after is refused.
+    s.send(json!({"type": "go_deeper"})).await;
+    let start = s.next().await;
+    assert_eq!(start["kind"], "deeper");
+    s.send(screen_deeper("What does this controller do?")).await;
+    let refused = s.next().await;
+    assert_eq!((refused["type"].as_str(), refused["code"].as_str()), (Some("error"), Some("deeper_used_up")), "{refused}");
+    // Cancelled before its first word: the unit is given back, and screen help's Go deeper runs.
+    s.send(json!({"type": "cancel", "suggestion_id": start["suggestion_id"]})).await;
+    assert_eq!(s.until("suggestion_end").await.pop().unwrap()["status"], "cancelled");
+    s.send(screen_deeper("What does this controller do?")).await;
+    let seen = screen_answer(&mut s).await;
+    assert_eq!(seen.last().unwrap()["status"], "done", "{seen:?}");
+    assert_eq!(units(&h), [0.0, 1.0], "the cancelled one counted nothing");
+
+    // The other way round: a screen Go deeper in flight holds the unit against the card's.
+    let mut config = quiet_config();
+    config.models.get_mut("claude-sonnet-5-5").unwrap().mock.first_token_ms = 3000;
+    let h = harness(config);
+    let mut token = claims("s-units-race-screen");
+    token.deeper_left = Some(1.0);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(screen_deeper("What does this controller do?")).await;
+    assert_eq!(s.next().await["kind"], "screen_help");
+    s.send(json!({"type": "go_deeper"})).await;
+    assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "deeper_used_up", "tier": "standard"}));
 }

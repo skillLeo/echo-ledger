@@ -59,6 +59,8 @@ pub struct Ledger {
     pub deeper_bases: BTreeMap<TokenKey, u32>,
     /// Time lost to our own failures (a provider outage, the relay restarting): not charged as assist time.
     pub uncharged: Duration,
+    /// The grace after the month's live minutes was given in this session (at most once).
+    pub grace_used: bool,
 }
 
 impl Ledger {

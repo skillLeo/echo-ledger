@@ -52,6 +52,7 @@ pub fn claims(session: &str) -> Claims {
         screen_looks_left: Some(1000),
         tiers: None,
         deeper_left: None,
+        grace_left_secs: None,
         features: None,
         iat: now,
         exp: now + 600,

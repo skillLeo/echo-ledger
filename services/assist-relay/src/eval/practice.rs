@@ -206,6 +206,7 @@ pub async fn run_case(
         screen_looks_left: None,
         tiers: None,
         deeper_left: None,
+        grace_left_secs: None,
         features: None,
         iat: now,
         exp: now + 900,

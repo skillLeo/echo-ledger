@@ -58,6 +58,10 @@ pub struct Claims {
     /// (the super admin, or a server before these claims).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deeper_left: Option<f64>,
+    /// Grace seconds the person has left this month after the live minutes ran out; absent: the relay's own
+    /// `grace_minutes`, once per session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_left_secs: Option<u64>,
     /// The plan's features (`screen_help`, `project_folder`); absent: all of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<String>>,
@@ -333,6 +337,7 @@ mod tests {
             screen_looks_left: None,
             tiers: None,
             deeper_left: None,
+            grace_left_secs: None,
             features: None,
             iat: NOW - 10,
             exp: NOW + 600,

@@ -49,6 +49,9 @@ grace_minutes = 10
 outage_after_failures = 2
 uncharged_per_outage_secs = 600
 uncharged_per_session_secs = 1800
+# A first-word timeout counts toward an outage only with a context of at most this many tokens (a huge one may be slow
+# by itself).
+outage_timeout_max_tokens = 30000
 
 [session]
 # A session survives a dropped connection this long; a reconnect with a valid token resumes it.

@@ -221,6 +221,9 @@ pub struct BudgetConfig {
     pub uncharged_per_outage_secs: u64,
     #[serde(default = "default_uncharged_per_session_secs")]
     pub uncharged_per_session_secs: u64,
+    /// A first-word timeout counts toward an outage only when the request's context is at most this many tokens.
+    #[serde(default = "default_outage_timeout_max_tokens")]
+    pub outage_timeout_max_tokens: u32,
 }
 
 fn default_grace_minutes() -> u64 {
@@ -237,6 +240,10 @@ fn default_uncharged_per_outage_secs() -> u64 {
 
 fn default_uncharged_per_session_secs() -> u64 {
     1800
+}
+
+fn default_outage_timeout_max_tokens() -> u32 {
+    30_000
 }
 
 impl BudgetConfig {

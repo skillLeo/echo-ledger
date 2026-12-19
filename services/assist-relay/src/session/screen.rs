@@ -145,6 +145,11 @@ impl Engine {
         Some(by_token.min(per_session))
     }
 
+    /// The Go deeper units the screen answer in flight holds until it counts (0 once counted, or with none running).
+    pub(super) fn screen_units_held(&self) -> u32 {
+        self.screen.active.as_ref().filter(|active| active.deeper && !active.counted).map_or(0, |active| active.units)
+    }
+
     /// The models that may answer, best first: every plain look asks `models` (Claude Haiku 5.5), on every plan; a
     /// screen Go deeper asks `deeper_models` (Standard) or `best_models` (Best: the person chose mode `deep` or `max`).
     /// Anthropic vision models the token allows only. A Go deeper on a plan without one (Free) gets none; with
@@ -216,6 +221,11 @@ impl Engine {
         }
         // Project files always go deeper.
         let deeper = request.deeper || project.is_some();
+        if deeper && self.in_grace() {
+            // The grace after the month's live minutes is for Light answers only; plain looks go on.
+            self.error(ErrorMessage::new("deeper_unavailable_in_grace", "Go deeper is off until your live minutes are topped up. Plain looks still work."));
+            return;
+        }
         let frame = match request.frame.as_ref().map(|frame| image::decode(frame, &screen)) {
             Some(Err(reason)) => {
                 self.error(ErrorMessage::new("frame_invalid", reason));
@@ -269,7 +279,8 @@ impl Engine {
             self.error(ErrorMessage::new("screen_help_unavailable", "Screen help isn't available on this plan."));
             return;
         }
-        if deeper && self.ledger.deepers >= *screen.deeper_per_session.get(self.claims.plan) {
+        // The session's cap, shared with the card's Go deeper (one in flight holds its place).
+        if deeper && self.ledger.deepers.saturating_add(self.card_deepers_held()) >= *screen.deeper_per_session.get(self.claims.plan) {
             // Plain looks go on; this session's Go deeper is used up.
             self.error(ErrorMessage::new("deeper_used_up", "This session's Go deeper is used up. Plain looks still work."));
             return;
@@ -287,7 +298,8 @@ impl Engine {
                 DeeperTier::Light
             }
         };
-        if let Some(left) = self.deeper_units_left() {
+        // The screen answer in flight is superseded below, which gives back its hold (if it hasn't counted yet).
+        if let Some(left) = self.deeper_units_left().map(|left| left + i64::from(self.screen_units_held())) {
             if tier_of(&models[0]) == DeeperTier::Best && left < deeper_units(DeeperTier::Best) {
                 let standard = self.screen_models(deeper, false);
                 if !standard.is_empty() {
@@ -658,7 +670,7 @@ impl Engine {
             trigger,
             deeper: active.deeper,
             deeper_units: if active.deeper && active.counted { f64::from(active.units) / 10.0 } else { 0.0 },
-            grace: self.grace_until.is_some(),
+            grace: self.in_grace(),
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&usage),
