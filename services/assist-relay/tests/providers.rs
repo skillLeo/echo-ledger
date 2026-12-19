@@ -67,7 +67,7 @@ async fn collect(providers: &Providers, kind: ProviderKind, model: &str) -> (Str
         match item {
             Ok(StreamEvent::Text(piece)) => text.push_str(&piece),
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_)) => {}
+            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
             Err(e) => error = Some(e),
         }
     }
@@ -326,6 +326,18 @@ async fn go_deeper_streams_on_sonnet_and_continues_through_the_server_side_fallb
     });
     assert!(expected > as_sonnet, "the test tells the two apart");
     assert_eq!(end["usage"]["cost_usd"].as_f64(), Some(assist_relay::budget::micros_to_usd(expected)), "{end}");
+    // The handover was a refusal: its usage record counts it by category, with the Go deeper route.
+    let record = h
+        .reports
+        .reports()
+        .into_iter()
+        .filter_map(|r| match r {
+            assist_relay::internal::Report::Usage(u) => Some(u),
+            _ => None,
+        })
+        .find(|u| u.route == "go_deeper")
+        .expect("the Go deeper record");
+    assert_eq!((record.outcome, record.refusal.as_deref()), ("done", Some("cyber")));
     let sent = &server.requests(ANTHROPIC)[1];
     assert_eq!(sent.body["fallbacks"], "default");
     assert_eq!(sent.headers["anthropic-beta"], "server-side-fallback-2026-07-01");

@@ -290,8 +290,30 @@ struct MessageStart {
 enum ContentBlock {
     Thinking,
     RedactedThinking,
+    /// Server-side fallback: the model handed over to another, and why (`trigger`).
+    Fallback {
+        #[serde(default)]
+        trigger: Option<FallbackTrigger>,
+    },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+struct FallbackTrigger {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    category: Option<String>,
+}
+
+/// A refusal's category for the counts: lower-case letters, digits and underscores, at most 32 characters, as the
+/// provider names them (`cyber`); anything else is `unspecified`.
+pub fn refusal_category(category: Option<&str>) -> String {
+    match category {
+        Some(c) if !c.is_empty() && c.len() <= 32 && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') => c.to_owned(),
+        _ => "unspecified".to_owned(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -365,7 +387,11 @@ impl Decoder for AnthropicDecoder {
             ApiEvent::Ping if self.thinking => out.items.push(Ok(StreamEvent::Thinking)),
             ApiEvent::ContentBlockStop => self.thinking = false,
             ApiEvent::Ping => {}
-            ApiEvent::ContentBlockStart { content_block: ContentBlock::Other } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
+            // A refusal handed over to the fallback model: counted by its category (numbers only).
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Fallback { trigger: Some(trigger) } } if trigger.kind == "refusal" => {
+                out.items.push(Ok(StreamEvent::Refusal(refusal_category(trigger.category.as_deref()))));
+            }
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Other | ContentBlock::Fallback { .. } } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
             ApiEvent::MessageDelta { delta, usage } => {
                 if let Some(attempts) = usage.as_ref().and_then(DeltaUsage::attempts) {
                     self.attempts = Some(attempts);
@@ -579,7 +605,9 @@ mod tests {
         let marker = decoder.decode(event(
             r#"{"type":"content_block_start","index":1,"content_block":{"type":"fallback","from":{"model":"claude-sonnet-5-5"},"to":{"model":"claude-opus-4-8"},"trigger":{"type":"refusal","category":"cyber"}}}"#,
         ));
-        assert!(marker.items.is_empty() && !marker.finished, "the handoff is no error");
+        assert_eq!(marker.items, vec![Ok(StreamEvent::Refusal("cyber".into()))], "the handoff is no error, only counted");
+        assert!(!marker.finished);
+        assert_eq!(refusal_category(Some("Self Harm!")), "unspecified", "only the provider's plain codes");
         let more = decoder.decode(event(r#"{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"and the rest."}}"#));
         assert_eq!(more.items, vec![Ok(StreamEvent::Text("and the rest.".into()))]);
         decoder.decode(event(

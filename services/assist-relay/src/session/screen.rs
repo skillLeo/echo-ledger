@@ -95,6 +95,8 @@ struct ScreenActive {
     output_estimate: Arc<AtomicU32>,
     /// A screen Go deeper (counted as one Go deeper).
     deeper: bool,
+    /// A model refused on the way (its words were replaced, or the next model answered).
+    refused: bool,
     /// Its Go deeper units in tenths (Standard 10, Best 25), from the month's shared count once its words are shown.
     units: u32,
     /// The project files sent, to check the answer's edits against (in memory until the answer, never logged).
@@ -427,6 +429,7 @@ impl Engine {
             counted: false,
             output_estimate,
             deeper,
+            refused: false,
             units,
             project,
         });
@@ -477,6 +480,9 @@ impl Engine {
     /// A model refused after its words reached the card: they are replaced at once by a calm line (the fallback's
     /// words, if it answers, replace that in turn), and the refusal is counted in the log.
     pub(super) fn on_screen_refused(&mut self, id: &str, model: &str) {
+        if let Some(active) = self.screen.active.as_mut().filter(|active| active.id == id) {
+            active.refused = true;
+        }
         let Some(active) = self.screen.active.as_mut().filter(|active| active.id == id && active.said) else {
             return;
         };
@@ -668,6 +674,9 @@ impl Engine {
             mode: active.mode,
             kind: config.usage_kind(SuggestionKind::ScreenHelp),
             trigger,
+            route: if active.deeper { "screen_go_deeper" } else { "screen" },
+            error,
+            refusal: active.refused.then(|| crate::provider::anthropic::refusal_category(None)),
             deeper: active.deeper,
             deeper_units: if active.deeper && active.counted { f64::from(active.units) / 10.0 } else { 0.0 },
             grace: self.in_grace(),
