@@ -147,6 +147,16 @@ pub fn due(store: &Store, os_build: &str, app_version: &str, now: DateTime<Utc>)
 }
 
 /// This system's version as the server gets it: "27.3 (26C5035r)" on a Mac, "10.0.26100" on Windows.
+/// What the last Share Check on this system and app version measured (docs/capture-matrix.md "The line"): passed, failed
+/// (it saw EchoLedger's test window in the capture), or none (never ran, or could not measure).
+pub fn last_check_passed(data_dir: &Path) -> Option<bool> {
+    Store::load(data_dir).last_for(&os_build(), app_version()).and_then(|r| match r.result {
+        Outcome::Pass => Some(true),
+        Outcome::Fail => Some(false),
+        Outcome::Error => None,
+    })
+}
+
 pub fn os_build() -> String {
     #[cfg(target_os = "macos")]
     {
@@ -861,9 +871,14 @@ pub struct PrivacyStatus {
     pub main_hidden_until: Option<String>,
     /// A call is detected: "Until this call ends" is offered.
     pub call_detected: bool,
-    /// The person showed the Live Assist card / the captions in screen shares, on that window.
+    /// The four windows in screen shares now (their toggles, or the default: hidden during a call, a recording or Live
+    /// Assist; outside one the main window is shown).
+    pub show_main: bool,
+    pub show_pill: bool,
     pub show_card: bool,
     pub show_captions: bool,
+    /// A call, a recording or Live Assist is on.
+    pub in_call: bool,
     /// Which share that is, counted in this run: the notice closed in one share shows again in the next.
     pub share_number: u64,
     /// The share's sharing bar is on screen: "Show EchoLedger windows" is not offered (they come back when it ends).
@@ -960,8 +975,11 @@ pub fn status(app: &AppHandle) -> PrivacyStatus {
         main_hide: settings.main_share_hide.filter(|_| choice.main_hidden),
         main_hidden_until: settings.main_share_hide.filter(|_| choice.main_hidden).map(|h| super::share::until_words(&h, chrono::Local::now())),
         call_detected: super::call_detected(app),
+        show_main: !choice.main_hidden,
+        show_pill: choice.show_pill,
         show_card: choice.show_card,
         show_captions: choice.show_captions,
+        in_call: choice.in_call,
         share_number: privacy.share_number(),
         bar_on_screen: privacy.bar_holds(),
         share,

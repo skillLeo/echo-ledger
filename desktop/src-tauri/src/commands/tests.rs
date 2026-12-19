@@ -510,30 +510,40 @@ fn the_design_switch_refuses_an_unknown_design_before_anything_is_sent() {
 #[test]
 fn a_per_window_share_switch_is_changed_only_by_its_own_window_or_the_main_window() {
     use crate::privacy::share::Pinned;
-    let (card, captions) = (crate::privacy::ASSIST, crate::overlay::OVERLAY);
+    let (card, captions, pill) = (crate::privacy::ASSIST, crate::overlay::OVERLAY, crate::overlay::PILL);
     assert_eq!(pinned_for(card, None).unwrap(), Pinned::Card, "the card about itself");
     assert_eq!(pinned_for(captions, None).unwrap(), Pinned::Captions);
+    assert_eq!(pinned_for(pill, None).unwrap(), Pinned::Pill, "the pill about itself");
     assert_eq!(pinned_for(card, Some(Pinned::Card)).unwrap(), Pinned::Card);
     assert!(pinned_for(card, Some(Pinned::Captions)).is_err(), "the card never changes the captions");
     assert!(pinned_for(captions, Some(Pinned::Card)).is_err());
-    assert_eq!(pinned_for(crate::lifecycle::MAIN, Some(Pinned::Captions)).unwrap(), Pinned::Captions, "Settings names the window");
-    assert!(pinned_for(crate::lifecycle::MAIN, None).is_err(), "the main window must say which");
-    for other in [crate::overlay::PILL, crate::overlay::DICTATION, crate::translate::WINDOW, crate::privacy::CHECK_TEST] {
+    // The pill's More › Hide from screen shares › lists the four, as the tray does.
+    for which in Pinned::ALL {
+        assert_eq!(pinned_for(pill, Some(which)).unwrap(), which, "the pill names {which:?}");
+    }
+    // The main window: its own toggle, and Settings naming any of the four.
+    assert_eq!(pinned_for(crate::lifecycle::MAIN, None).unwrap(), Pinned::Main);
+    for which in Pinned::ALL {
+        assert_eq!(pinned_for(crate::lifecycle::MAIN, Some(which)).unwrap(), which, "Settings names {which:?}");
+    }
+    for other in [crate::overlay::REVIEW, crate::overlay::DICTATION, crate::translate::WINDOW, crate::privacy::CHECK_TEST] {
         assert!(pinned_for(other, Some(Pinned::Card)).is_err() && pinned_for(other, None).is_err(), "{other}");
     }
 }
 
 #[test]
-fn only_the_card_or_the_captions_themselves_show_them_and_the_main_window_may_only_hide_them() {
+fn settings_has_the_same_toggles_as_the_windows_both_ways() {
     use crate::privacy::share::Pinned;
     let main = crate::lifecycle::MAIN;
-    // The main window naming the card (or the captions) with shown: true is refused.
-    for which in [Pinned::Card, Pinned::Captions] {
-        assert!(pinned_for_set(main, Some(which), true).is_err(), "{which:?}: never shown from the main window");
-        assert_eq!(pinned_for_set(main, Some(which), false).unwrap(), which, "{which:?}: hidden again from Settings");
+    // Since 2.1 Settings lists all four with the same toggles: shown or hidden, from the main window.
+    for which in Pinned::ALL {
+        for shown in [true, false] {
+            assert_eq!(pinned_for_set(main, Some(which), shown).unwrap(), which, "{which:?} shown {shown}");
+        }
     }
-    assert_eq!(pinned_for_set(crate::privacy::ASSIST, None, true).unwrap(), Pinned::Card, "the card's own badge");
-    assert_eq!(pinned_for_set(crate::overlay::OVERLAY, None, true).unwrap(), Pinned::Captions, "the captions' own badge");
+    assert_eq!(pinned_for_set(crate::privacy::ASSIST, None, true).unwrap(), Pinned::Card, "the card's own toggle");
+    assert_eq!(pinned_for_set(crate::overlay::OVERLAY, None, true).unwrap(), Pinned::Captions, "the captions' own toggle");
+    assert_eq!(pinned_for_set(crate::overlay::PILL, None, false).unwrap(), Pinned::Pill, "the pill's own toggle");
     assert!(pinned_for_set(crate::privacy::ASSIST, Some(Pinned::Captions), true).is_err());
     assert!(include_str!("../commands.rs").contains("let which = pinned_for_set(window.label(), which, shown)?;"), "the command uses the rule");
 }

@@ -672,6 +672,8 @@ fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo) {
     let by_itself = state.auto_started.load(Ordering::SeqCst) && by != crate::start_log::StartedBy::Chip;
     crate::start_log::note(&state.data_dir, &crate::start_log::start_line(by, kind, &info.source_app, by_itself, &info.client_ref));
     state.session_link.lock().unwrap_or_else(|p| p.into_inner()).start(&info.client_ref);
+    // A recording is a call for the four windows' screen-share default: hidden at once, before its windows come.
+    crate::privacy::calls_changed(app);
     state.pill_hidden.store(false, Ordering::SeqCst);
     state.captions_on_resume.store(false, Ordering::SeqCst);
     *state.device_status.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();

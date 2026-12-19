@@ -218,17 +218,18 @@ fn the_default_style_keeps_the_v1_overlay_sizes() {
     for lines in [2, 3, 5, 4] {
         assert_eq!(caption_overlay_size_for(lines, CaptionSize::Medium, CaptionWidth::Normal), caption_overlay_size(lines));
     }
-    assert_eq!(caption_overlay_size(2), (460.0, 118.0));
-    assert_eq!(caption_overlay_size(3), (460.0, 146.0));
-    assert_eq!(caption_overlay_size(5), (460.0, 202.0));
+    // Since 2.1 each is 18 px taller: the screen-share line at the captions' foot.
+    assert_eq!(caption_overlay_size(2), (460.0, 136.0));
+    assert_eq!(caption_overlay_size(3), (460.0, 164.0));
+    assert_eq!(caption_overlay_size(5), (460.0, 220.0));
 }
 
 #[test]
 fn width_and_text_size_change_the_overlay() {
     assert_eq!(caption_overlay_size_for(3, CaptionSize::Medium, CaptionWidth::Narrow).0, 380.0);
     assert_eq!(caption_overlay_size_for(3, CaptionSize::Medium, CaptionWidth::Wide).0, 640.0);
-    assert_eq!(caption_overlay_size_for(3, CaptionSize::Large, CaptionWidth::Normal).1, 167.0);
-    assert_eq!(caption_overlay_size_for(3, CaptionSize::Small, CaptionWidth::Normal).1, 133.0);
+    assert_eq!(caption_overlay_size_for(3, CaptionSize::Large, CaptionWidth::Normal).1, 185.0);
+    assert_eq!(caption_overlay_size_for(3, CaptionSize::Small, CaptionWidth::Normal).1, 151.0);
     assert!(caption_overlay_size_for(5, CaptionSize::Large, CaptionWidth::Wide).1 > caption_overlay_size(5).1);
 }
 

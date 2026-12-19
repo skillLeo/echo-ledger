@@ -654,6 +654,7 @@ pub fn run() {
             privacy::check::spawn_auto(handle.clone());
             // The main window shows in screen shares again by itself when its hide is over (v2.0).
             privacy::spawn_main_hide_timer(handle.clone());
+            privacy::spawn_call_watch(handle.clone());
             // Newer sharing-bar patterns, when the server has them: in a task of their own, once a day.
             privacy::bars::spawn_refresh(handle.clone());
 

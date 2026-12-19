@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 19] = [
+pub const KNOWN: [&str; 20] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -45,6 +45,8 @@ pub const KNOWN: [&str; 19] = [
     "v21_aftercall_card",
     // UX-17 (PLAN_V2_1_POLISH): the Library's preview pane, a row opening beside the list from 1280 px.
     "v21_preview_pane",
+    // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle (privacy::share).
+    "ca_privacy_v2",
 ];
 
 /// The event the window hears when the cached flags change.
