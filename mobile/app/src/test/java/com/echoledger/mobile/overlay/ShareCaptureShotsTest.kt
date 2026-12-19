@@ -128,6 +128,40 @@ class ShareCaptureShotsTest : ScreenTest() {
         }
     }
 
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun pillUrdu() = bothWays("pill", suffix = "-ur") {
+        EchoV2Theme(darkTheme = true, language = EchoLanguage.Urdu) {
+            com.echoledger.mobile.ui.v2.live.V2RecordingPill(
+                com.echoledger.mobile.recording.PillState(
+                    elapsedMs = 100_000,
+                    paused = true,
+                    mode = com.echoledger.mobile.recording.PillState.Mode.MENU
+                ),
+                0L,
+                title = "عمر · WhatsApp",
+                onEvent = {},
+                share = ShareCapture(hidden) {}
+            )
+        }
+    }
+
+    /** The classic design's open pill: the same switch in its header, the line at its bottom, the outline. */
+    @Test
+    fun classicPill() = bothWays("classic-pill") {
+        PillToolbar(
+            com.echoledger.mobile.recording.PillState(elapsedMs = 100_000, mode = com.echoledger.mobile.recording.PillState.Mode.MENU),
+            share = ShareCapture(hidden) {}
+        )
+    }
+
+    /** Android 15 and later: Private says it is not yet checked on this phone, quietly (until M1 and M2 pass). */
+    @Test
+    @Config(sdk = [35])
+    fun captionsAndroid15() = bothWays("captions-android15") {
+        CaptionPanelBody(CaptionFeed(english), "EN", CaptionStyle(), 300.dp, false, { _, _ -> }, {}, {}, share = ShareCapture(hidden) {})
+    }
+
     /** Live Translate's box over a game, with its toolbar open, hidden and then shown (the toolbar's own switch). */
     @Test
     fun liveTranslate() {

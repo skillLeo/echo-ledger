@@ -525,11 +525,14 @@ class ControlPill internal constructor(
                 }
                 return
             }
+            // The classic design's pill has the same Private or Visible switch (D2, CA-A4).
+            val pillPrivate = LiveWindow.PILL in ShareGuard.captureHidden.collectAsState().value
+            val share = ShareCapture(pillPrivate) { ShareGuard.toggleCapture(LiveWindow.PILL) }
             when (s.mode) {
                 PillState.Mode.HIDDEN -> Unit
-                PillState.Mode.DOT -> PillDot(s, onOpen = { onEvent(PillEvent.Tap) })
-                PillState.Mode.PILL -> PillView(s, tap, onEvent)
-                PillState.Mode.MENU -> PillToolbar(s, header = tap, onEvent = onEvent)
+                PillState.Mode.DOT -> PillDot(s, onOpen = { onEvent(PillEvent.Tap) }, share = share)
+                PillState.Mode.PILL -> PillView(s, tap, onEvent, share = share)
+                PillState.Mode.MENU -> PillToolbar(s, header = tap, onEvent = onEvent, share = share)
             }
         }
     }

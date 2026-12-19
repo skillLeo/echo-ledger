@@ -141,7 +141,7 @@ class ShareCaptureOverlaysTest : ScreenTest() {
             CaptionPanelBody(CaptionFeed(), "EN", CaptionStyle(), 300.dp, false, { _, _ ->
             }, {}, {}, share = ShareCapture(hidden = true) {})
         }
-        compose.onNodeWithText("Not checked on this phone · Run Share Check").assertExists()
+        compose.onNodeWithText("Private · not yet checked on this phone").assertExists()
         compose.onAllNodesWithText(hiddenLine).assertCountEquals(0)
     }
 
@@ -169,6 +169,29 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         compose.onNodeWithText(shownLine).assertExists()
         compose.mainClock.advanceTimeBy(2_100)
         compose.onAllNodesWithText(shownLine).assertCountEquals(0)
+    }
+
+    /** The classic design's pill has the same switch (D2, CA-A4): a real pill window, its toolbar open. */
+    @Test
+    fun `the classic pill's toolbar has the switch, and it turns only the pill's choice`() {
+        val controls = ControlPill(
+            app,
+            MutableStateFlow(PillState(elapsedMs = 61_000, paused = true, mode = PillState.Mode.MENU)),
+            {},
+            { _, _, _ -> },
+            "right",
+            0.2f,
+            v2 = false,
+            recording = { true }
+        )
+        controls.show()
+        closers += { controls.hide() }
+        assertTrue("Private: Android 14 carries the flag", secure(FloatingWindow.RECORDING_CONTROLS))
+        assertTrue(hiddenLine in texts(FloatingWindow.RECORDING_CONTROLS))
+        switchIn(FloatingWindow.RECORDING_CONTROLS).config[SemanticsActions.OnClick].action?.invoke()
+        pumpUntil("Visible") { shownLine in texts(FloatingWindow.RECORDING_CONTROLS) }
+        assertFalse(secure(FloatingWindow.RECORDING_CONTROLS))
+        assertEquals(LiveWindow.ALL - LiveWindow.PILL, ShareGuard.captureHidden.value)
     }
 
     @Test
@@ -243,7 +266,7 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         nodes(FloatingWindow.ASSIST_CARD).first { it.config.contains(SemanticsActions.OnClick) }
             .config[SemanticsActions.OnClick].action?.invoke()
         // Android 15: the Private line says it is not checked on this phone yet (M1, M2).
-        pumpUntil("its bar") { "Not checked on this phone · Run Share Check" in texts(FloatingWindow.ASSIST_CARD) }
+        pumpUntil("its bar") { "Private · not yet checked on this phone" in texts(FloatingWindow.ASSIST_CARD) }
         assertEquals(ToggleableState.On, switchIn(FloatingWindow.ASSIST_CARD).config[SemanticsProperties.ToggleableState])
 
         switchIn(FloatingWindow.ASSIST_CARD).config[SemanticsActions.OnClick].action?.invoke()

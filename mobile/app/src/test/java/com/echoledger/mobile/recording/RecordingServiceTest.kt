@@ -1217,8 +1217,13 @@ class RecordingServiceTest : AppTest() {
         val pillWindow = pills().single()
         recordFor(1_500)
 
+        com.echoledger.mobile.core.ShareGuard.setCaptureHidden(com.echoledger.mobile.core.LiveWindow.PILL, false)
         helper.listener!!.onCallStarted("com.whatsapp")
         pumpUntil("the call to take over the pill") { RecordingService.pillState.value.source == "whatsapp" }
+        assertTrue(
+            "the same pill window, yet the call starts Private (CA-A4)",
+            com.echoledger.mobile.core.ShareGuard.hides(com.echoledger.mobile.core.LiveWindow.PILL)
+        )
 
         val call = RecordingService.pillState.value
         assertEquals(PillState.Notice.VOICE_NOTE_SAVED, call.notice)

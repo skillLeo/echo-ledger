@@ -1286,7 +1286,8 @@ class RecordingService : LifecycleService() {
         // The recording's call ended: the pill's and the captions' choices end with it, and the next call starts Private
         // (CA-A4, D2).
         com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.CAPTIONS)
-        if (!keepPill) com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.PILL)
+        // A voice note that becomes a call keeps its pill window, yet the call starts Private like any other.
+        com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.PILL)
         if (keepPill) {
             pill?.avoid(null)
         } else {

@@ -49,6 +49,9 @@ object ShareCaptureColors {
     val private: Color = EchoTokens.Dark.successDefault
     val visible: Color = EchoTokens.Dark.warningDefault
 
+    /** Private where it is not yet measured (Android 15+): said quietly, never in the private colour. */
+    val unchecked: Color = EchoTokens.Dark.textSecondary
+
     /** How strongly the border shows the colour: a thin, quiet line, so the words stay what the eye reads. */
     const val BORDER_ALPHA = 0.7f
 }
@@ -105,7 +108,8 @@ fun ShareCaptureButton(
 
 /**
  * The line at a window's bottom: "Private · only you can see this" in green (from Android 15, until measured there,
- * "Not checked on this phone · Run Share Check"; [com.echoledger.mobile.core.ShareGuard.privateClaimChecked]), or
+ * "Private · not yet checked on this phone" in a muted colour; [com.echoledger.mobile.core.ShareGuard.privateClaimChecked]),
+ * or
  * "Visible · others can see this…" in the warning colour.
  */
 @Composable
@@ -114,17 +118,23 @@ fun ShareCaptureLine(
     modifier: Modifier = Modifier,
     style: TextStyle = EchoV2.type.meta,
     privateColor: Color = ShareCaptureColors.private,
-    visibleColor: Color = ShareCaptureColors.visible
+    visibleColor: Color = ShareCaptureColors.visible,
+    uncheckedColor: Color = ShareCaptureColors.unchecked
 ) {
+    val checked = com.echoledger.mobile.core.ShareGuard.privateClaimChecked()
     val words = when {
         !hidden -> R.string.share_visible_line
-        com.echoledger.mobile.core.ShareGuard.privateClaimChecked() -> R.string.share_private_line
+        checked -> R.string.share_private_line
         else -> R.string.share_not_checked_line
     }
     Text(
         stringResource(words),
         style = style,
-        color = if (hidden) privateColor else visibleColor,
+        color = when {
+            !hidden -> visibleColor
+            checked -> privateColor
+            else -> uncheckedColor
+        },
         modifier = modifier
     )
 }

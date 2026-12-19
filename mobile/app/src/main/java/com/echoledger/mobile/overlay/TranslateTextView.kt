@@ -183,7 +183,13 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
             }
             status.typeface = (if (rtlApp()) naskh else inter) ?: Typeface.DEFAULT
             status.textSize = STATUS_SP * scaled
-            status.color = colour
+            // Private where it is not yet measured (Android 15+) is said quietly, never in the private colour.
+            val checked = com.echoledger.mobile.core.ShareGuard.privateClaimChecked()
+            status.color = when {
+                !hidden || checked -> colour
+                onLight -> LIGHT_UNCHECKED
+                else -> DARK_UNCHECKED
+            }
             statusStroke.typeface = status.typeface
             statusStroke.textSize = status.textSize
             statusStroke.strokeWidth = 2 * density
@@ -316,6 +322,8 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         private val DARK_VISIBLE = Color.rgb(0xFD, 0xB0, 0x22)
         private val LIGHT_PRIVATE = Color.rgb(0x0E, 0x76, 0x54)
         private val LIGHT_VISIBLE = Color.rgb(0xB5, 0x47, 0x08)
+        private val DARK_UNCHECKED = Color.rgb(0xA1, 0xA1, 0xA6)
+        private val LIGHT_UNCHECKED = Color.rgb(0x5C, 0x5C, 0x58)
         private const val BORDER_ALPHA = 0.7f
         private const val DOT_MS = 300L
 
