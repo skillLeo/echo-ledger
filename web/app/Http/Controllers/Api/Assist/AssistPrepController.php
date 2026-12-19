@@ -7,12 +7,15 @@ namespace App\Http\Controllers\Api\Assist;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\AssistPrep;
+use App\Models\AssistPrepItem;
 use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\Device;
 use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\AssistDefaults;
+use App\Services\Assist\AssistPrepBuild;
 use App\Services\Assist\AssistRecords;
+use App\Services\Assist\PrepLimits;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +33,7 @@ final class AssistPrepController extends Controller
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate(['status' => ['sometimes', 'nullable', Rule::in(AssistPrep::STATUSES)]]);
-        $preps = $this->query($request)->with('documents')->orderByDesc('scheduled_at')->orderByDesc('created_at')->limit(200)->get();
+        $preps = $this->query($request)->with(['documents', 'items'])->orderByDesc('scheduled_at')->orderByDesc('created_at')->limit(200)->get();
         $status = $data['status'] ?? null;
 
         return response()->json(['data' => $preps
@@ -58,13 +61,13 @@ final class AssistPrepController extends Controller
         $this->fill($request, $prep, $data);
         $prep->save();
 
-        return response()->json(self::payload($prep->load('documents')), 201);
+        return response()->json(self::payload($prep->load(['documents', 'items'])), 201);
     }
 
     /** GET /api/assist/preps/{id} */
     public function show(Request $request, string $id): JsonResponse
     {
-        return response()->json(self::payload($this->find($request, $id)->load('documents'), withText: true));
+        return response()->json(self::payload($this->find($request, $id)->load(['documents', 'items']), withText: true));
     }
 
     /** PATCH /api/assist/preps/{id} */
@@ -140,6 +143,8 @@ final class AssistPrepController extends Controller
     /** @return array<string, mixed> a prep as the apps read it */
     public static function payload(AssistPrep $prep, bool $withText = false): array
     {
+        $items = $prep->relationLoaded('items') ? $prep->items : $prep->items()->get();
+
         return [
             'id' => $prep->id,
             'meeting_type' => $prep->meeting_type,
@@ -163,6 +168,25 @@ final class AssistPrepController extends Controller
                 'file_id' => $f->id, 'name' => $f->name, 'tokens' => (int) $f->getRelationValue('pivot')?->getAttribute('tokens'),
                 ...($withText ? ['text' => (string) $f->text] : []),
             ])->values()->all(),
+            // Since 1.9.0-t (Get ready, V23-14): the bubbles (their text on the single read only), how Me introduces
+            // themself, retention, the preparation (its result and pack on the single read only) and the limits.
+            'my_name' => $prep->my_name,
+            'use_project' => $prep->use_project,
+            'keep' => $prep->keep,
+            'delete_after' => $prep->delete_after?->toAtomString(),
+            'items' => $items->map(fn (AssistPrepItem $i): array => AssistPrepItemController::item($i, $withText))->values()->all(),
+            'prep' => [
+                'status' => $prep->prepState(AssistPrepBuild::inputHash($items, $prep->my_name)),
+                'tier' => $prep->prep_tier,
+                'model' => $prep->prep_model,
+                'built_at' => $prep->prep_built_at?->toAtomString(),
+                'error' => $prep->prep_error,
+                'notice' => $prep->prep_notice,
+                'corrections_used' => $prep->corrections_used,
+                'corrections_left' => max(0, (int) config('assist_prep.corrections', 5) - $prep->corrections_used),
+                ...($withText ? ['result' => $prep->prep_result, 'pack' => $prep->prep_pack] : []),
+            ],
+            'limits' => app(PrepLimits::class)->for($prep->workspace_id, $prep->user_id),
             'created_at' => $prep->created_at?->toAtomString(),
             'updated_at' => $prep->updated_at?->toAtomString(),
         ];
@@ -182,6 +206,9 @@ final class AssistPrepController extends Controller
             'language_help' => ['sometimes', Rule::in(AssistPrep::LANGUAGE_HELP)],
             'scheduled_at' => ['sometimes', 'nullable', 'date'],
             'status' => ['sometimes', Rule::in(AssistPrep::STATUSES)],
+            'my_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'use_project' => ['sometimes', 'boolean'],
+            'keep' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -192,6 +219,15 @@ final class AssistPrepController extends Controller
             if (array_key_exists($field, $data)) {
                 $value = is_string($data[$field]) ? trim($data[$field]) : null;
                 $prep->setAttribute($field, $value === '' ? null : $value);
+            }
+        }
+        if (array_key_exists('my_name', $data)) {
+            $name = is_string($data['my_name']) ? trim($data['my_name']) : '';
+            $prep->my_name = $name === '' ? null : $name;
+        }
+        foreach (['use_project', 'keep'] as $flag) {
+            if (array_key_exists($flag, $data)) {
+                $prep->setAttribute($flag, (bool) $data[$flag]);
             }
         }
         if (array_key_exists('scheduled_at', $data)) {

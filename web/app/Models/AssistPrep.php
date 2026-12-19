@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -34,6 +35,20 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $scheduled_at
  * @property Carbon|null $armed_until
  * @property string $status
+ * @property string|null $my_name how Me introduces themself (Get ready)
+ * @property bool $use_project
+ * @property string $prep_status `none`, `reading`, `building`, `ready`, `stale` or `failed` (see prepState())
+ * @property string|null $prep_tier `light`, `standard` or `best`
+ * @property array<string, mixed>|null $prep_result the preparation (BuildAssistPrep::clean())
+ * @property string|null $prep_pack what the live assistant reads, at most 20,000 characters
+ * @property string|null $prep_model
+ * @property Carbon|null $prep_built_at
+ * @property string|null $prep_error a code
+ * @property string|null $prep_notice a code (prep_light_to_save)
+ * @property string|null $prep_input_hash the bubbles the preparation was built from
+ * @property bool $keep
+ * @property Carbon|null $delete_after
+ * @property int $corrections_used
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -62,8 +77,21 @@ final class AssistPrep extends Model
 
     protected $fillable = [
         'workspace_id', 'user_id', 'client_id', 'meeting_type', 'title', 'counterpart', 'company', 'goals', 'done', 'not_done',
-        'to_discuss', 'instructions', 'hint_level', 'mode', 'language_help', 'scheduled_at', 'armed_until', 'status',
+        'to_discuss', 'instructions', 'hint_level', 'mode', 'language_help', 'scheduled_at', 'armed_until', 'status', 'my_name', 'use_project', 'keep',
     ];
+
+    /** @var array<string, mixed> the columns' defaults, for a prep not read back from the database */
+    protected $attributes = ['prep_status' => 'none', 'use_project' => true, 'keep' => false, 'corrections_used' => 0];
+
+    protected static function booted(): void
+    {
+        // Retention (config assist_prep.retention_days): after the meeting, or after the last change without one; Keep
+        // holds it.
+        self::saving(function (AssistPrep $prep): void {
+            $from = $prep->scheduled_at ?? now();
+            $prep->delete_after = $prep->keep ? null : $from->copy()->addDays((int) config('assist_prep.retention_days', 180));
+        });
+    }
 
     /** @return array<string, string> */
     protected function casts(): array
@@ -72,6 +100,14 @@ final class AssistPrep extends Model
             ...array_fill_keys(self::TEXT_FIELDS, 'encrypted'),
             'scheduled_at' => 'datetime',
             'armed_until' => 'datetime',
+            'my_name' => 'encrypted',
+            'prep_result' => 'encrypted:array',
+            'prep_pack' => 'encrypted',
+            'prep_built_at' => 'datetime',
+            'delete_after' => 'datetime',
+            'use_project' => 'boolean',
+            'keep' => 'boolean',
+            'corrections_used' => 'integer',
         ];
     }
 
@@ -85,6 +121,27 @@ final class AssistPrep extends Model
     public function documents(): BelongsToMany
     {
         return $this->belongsToMany(ClientFile::class, 'assist_prep_documents', 'assist_prep_id', 'client_file_id')->withPivot('tokens')->withTimestamps();
+    }
+
+    /** @return HasMany<AssistPrepItem, $this> its bubbles, in the composer's order: by section, then position */
+    public function items(): HasMany
+    {
+        $order = collect(AssistPrepItem::SECTIONS)->map(fn (string $section, int $i): string => "WHEN '{$section}' THEN {$i}")->implode(' ');
+
+        return $this->hasMany(AssistPrepItem::class, 'assist_prep_id')->orderByRaw("CASE section {$order} ELSE 99 END")->orderBy('position')->orderBy('created_at');
+    }
+
+    /**
+     * Where Get ready stands: as stored, but `stale` when a ready preparation's bubbles changed since it was built, and
+     * `reading` while a bubble is still being read and nothing is being built.
+     */
+    public function prepState(?string $inputHash = null): string
+    {
+        if ($this->prep_status === 'ready' && $inputHash !== null && $this->prep_input_hash !== $inputHash) {
+            return 'stale';
+        }
+
+        return $this->prep_status ?? 'none';
     }
 
     /** An armed prep whose wait is over reads as cancelled. */

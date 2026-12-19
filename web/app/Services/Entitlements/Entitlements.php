@@ -13,6 +13,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\PrepLimits;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
@@ -323,6 +324,8 @@ final class Entitlements
                 // Since CA-A10: screen help's looks this month (pictures sent to the Live Assist model), their use and when
                 // they start again; `limit: null` for the super admin (no limit).
                 'screen_looks' => $meters['screen_looks'],
+                // Since 1.9.0-t (Get ready, V23-14): the prep limits, the same as every prep payload's `limits`.
+                'prep' => app(PrepLimits::class)->for($workspaceId, $user->id),
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),

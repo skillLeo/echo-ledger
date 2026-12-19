@@ -143,7 +143,7 @@ Errors added by Live Assist:
    "scheduled_at": "2026-12-01T10:00:00Z", "status": "draft"}
   ```
   `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general`; `hint_level`: `keywords` |
-  `outline` | `full` | `natural` (interview defaults to `outline`); `mode`: `fast` | `balanced` | `deep` | `max` (refused per
+  `outline` | `full` | `natural` (`natural` by default for every meeting type since pack 1.2.0); `mode`: `fast` | `balanced` | `deep` | `max` (refused per
   plan at start, not at save); `language_help`: `off` | `urdu` | `roman_urdu` | `arabic`; `status`: `draft` |
   `scheduled` | `armed` | `done` | `cancelled`. Text fields at most 4,000 characters each. Soft deleted. A prep created without `mode`, `hint_level` or
   `language_help` takes the person's Live Assist settings for that meeting type (Live Assist → Settings).
@@ -152,6 +152,74 @@ Errors added by Live Assist:
   text only on this single read, never in lists), and the app sends them in its first `context_update`; `DELETE /api/assist/preps/{id}/documents/{fileId}`.
 - `POST /api/assist/preps/{id}/arm` → `200 {"armed_until": "…"}`: a scheduled prep is armed 2 minutes early and waits
   up to 10 minutes for the meeting; then it is cancelled.
+
+#### Get ready (since 1.9.0-t)
+
+The person gives raw material in any language (typed text, files, photos, voice notes, the saved CV), in the composer's
+sections, and the server prepares the assistant from it. Writes need `sessions:write`, reads `library:read`; another
+person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (the apps word them), never sentences.
+
+- A prep also has `my_name` (how Me introduces themself), `use_project` (a client meeting reads its project's brief
+  and memory, default true), `keep` (holds it past retention), `delete_after`, `items` and `prep`, and `limits` (below):
+  ```json
+  {"my_name": "Ayesha", "use_project": true, "keep": false, "delete_after": "2027-06-30T10:00:00+00:00",
+   "items": [{"id": "01J…", "section": "cv", "kind": "file", "name": "cv.pdf", "mime": "application/pdf",
+              "size_bytes": 81234, "pages": 2, "duration_ms": null, "library_file_id": null, "language": "en",
+              "status": "ready", "error": null, "edited": false, "position": 0, "text": "…"}],
+   "prep": {"status": "ready", "tier": "standard", "model": "claude-sonnet-5-5", "built_at": "…", "error": null,
+            "notice": null, "corrections_used": 1, "corrections_left": 4, "result": {…}, "pack": "## Your preparation…"},
+   "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "corrections": 5, "file_mb": 20,
+              "photo_mb": 10, "voice_seconds": 180, "item_chars": 20000, "tiers": ["light", "standard"],
+              "default_tier": "standard"}}
+  ```
+  Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
+  `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
+  `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` | `failed` (`error`: `file_unreadable`,
+  `too_many_pages`, `budget_exhausted`); `language`: `en` | `ur` | `roman_ur` | `mixed`. `prep.status`: `none` |
+  `building` | `ready` | `stale` (the bubbles changed since it was built) | `failed` (`error`: `prep_unavailable`,
+  `prep_not_set_up`); `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The
+  apps poll `GET` every 2 s while a bubble is `reading` or the prep is `building`.
+- `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
+- `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text, Markdown,
+  or a photo (JPEG, PNG, WebP). Word and text are read at once; a PDF (its pages as images plus text, so scanned and
+  Urdu PDFs work) or a photo (scaled to a 1,568 px long edge) is `reading` until the prep queue read it. A long document
+  also gets a short digest, which Get ready reads instead. The original is encrypted on disk and counts toward storage.
+  `422 file_type_not_supported`, `422 file_too_large` (`limit`, `value` in MB), `403 limit_reached` (`limit`: `files` or
+  `pages`), `507 storage_full`.
+- `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}` (at most 3 minutes) → `201` item with its words,
+  in the request. The audio is deleted when the request ends; its minutes count as transcription minutes.
+  `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`), `403 budget_exceeded` (the plan's
+  minutes), `503 voice_not_set_up`.
+- `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
+  words (replacing the CV later never changes an old prep).
+- `PATCH /api/assist/preps/{id}/items/{item}` `{"text"}` (fix a transcript; the item becomes `edited`) | `{"section"}` |
+  `{"position"}`; `DELETE /api/assist/preps/{id}/items/{item}` (with its original).
+- `POST /api/assist/preps/{id}/prepare` `{"tier"?: "light" | "standard" | "best"}` → `202` prep: Get ready, on the server's
+  own `assist-prep` queue. Tiers per plan (`limits.tiers`, `limits.default_tier`): Free Light only (any tier asked runs
+  Light), Pro Light or Standard (default Standard), Business and Personal also Best; a tier above the plan answers
+  `403 feature_not_in_plan` (`feature`: `prep_best` or `prep_standard`, `lowest_plan`). From 90 % of the month's prep
+  budget it runs on Light (`notice: prep_light_to_save`); past it, `402 budget_exhausted`. A new Get ready starts the
+  corrections again. The result: an interview's role, scope and out_of_scope, strengths with evidence, gaps, about 10
+  likely questions with first-person spoken answers (one out-of-scope bridge), stories, a 60-second intro, questions to
+  ask and at most 3 `missing_info` questions; a client or boss call's asked, done, not_done (status, and reason and date
+  only when given), an opening of at most 60 words (no "left" part when nothing is left), likely questions and what to
+  ask. Contact details are left out; a prepared answer with a number the person never gave is dropped. It also fills
+  the empty brief fields (title, counterpart, company, goals, done, not done, to discuss), so today's apps use it.
+  `prep.pack` (at most 20,000 characters) is what the live assistant reads.
+- `POST /api/assist/preps/{id}/correct` `{"text"}` ("Something wrong? Tell me") → `202`: on Light, from the prep
+  budget, 5 per Get ready; the sixth answers `429 corrections_used` (the apps say "Press Get ready again");
+  `409 prep_not_ready` before the first Get ready.
+- `POST /api/assist/preps/{id}/answers/{n}` `{"text"}` → `200` prep: answer `n` in the person's own words, kept as
+  "Your words" (`own: true`) through later builds.
+- `POST /api/assist/preps/{id}/copy` → `201` the new prep with the bubbles' words (not their originals), not prepared
+  ("Use again for the next round").
+- `GET /api/assist/library` · `POST /api/assist/library` multipart `{file}` → `201` · `DELETE /api/assist/library/{id}`:
+  the saved CVs ("My documents"), `{"id", "kind": "cv", "name", "mime", "size_bytes", "pages", "language", "status",
+  "error", "created_at"}`; `403 limit_reached` (`saved_cvs`).
+- Usage kinds `prep_read`, `prep_build`, `prep_update`, with `assist_prep_id` and no session.
+- Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
+  last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.
+- The same `limits` are in `GET /api/me/entitlements` as `limits.prep`; the apps read them from there or the prep.
 
 ### Sessions
 - `POST /api/assist/sessions` — start (also "Start now" from a prep):

@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Assist\AssistPrepAi;
+use App\Services\Assist\AssistPrepFailed;
+use App\Services\Assist\PrepVoice;
+use Illuminate\Http\UploadedFile;
+
+require_once __DIR__.'/assist_helpers.php';
+
+/*
+ * Get ready's fakes (V23-14): a model that reads files and builds preparations from scripted answers, and a voice-note
+ * engine. Nothing leaves the process.
+ */
+
+/** A fake preparation model; what it was asked is in ->calls. */
+final class FakePrepAi implements AssistPrepAi
+{
+    /** @var list<array{call: string, model: string, input: mixed}> */
+    public array $calls = [];
+
+    /** @var list<array<string, mixed>> */
+    public array $builds = [];
+
+    public string $pageText = "=== Page 1 ===\nAyesha Khan. Sales executive, 2 years at Qureshi Textiles, Faisalabad. About 40 shops on one route.";
+
+    public string $imageText = 'Ayesha Khan. Sales, 2 years at Qureshi Textiles. Route sales up 25% in 2025.';
+
+    public int $pages = 1;
+
+    /** Seconds each build takes (the clock moves). */
+    public int $buildSeconds = 0;
+
+    public bool $fail = false;
+
+    public function pdfText(string $pdf, string $name): array
+    {
+        $this->calls[] = ['call' => 'pdf', 'model' => 'claude-haiku-5-5', 'input' => $name];
+
+        return ['text' => $this->pageText, 'pages' => $this->pages, 'model' => 'claude-haiku-5-5', 'tokens' => self::tokens(2000, 300)];
+    }
+
+    public function imageText(string $bytes, string $mime, string $name): array
+    {
+        $this->calls[] = ['call' => 'image', 'model' => 'claude-haiku-5-5', 'input' => [$mime, strlen($bytes)]];
+
+        return ['text' => $this->imageText, 'model' => 'claude-haiku-5-5', 'tokens' => self::tokens(1600, 200)];
+    }
+
+    public function digest(string $text): array
+    {
+        $this->calls[] = ['call' => 'digest', 'model' => 'claude-haiku-5-5', 'input' => mb_strlen($text)];
+
+        return ['text' => 'Digest: '.mb_substr($text, 0, 200), 'model' => 'claude-haiku-5-5', 'tokens' => self::tokens(9000, 600)];
+    }
+
+    public function build(array $input, string $model): array
+    {
+        $this->calls[] = ['call' => 'build', 'model' => $model, 'input' => $input];
+        if ($this->buildSeconds > 0) {
+            test()->travel($this->buildSeconds)->seconds();
+        }
+        if ($this->fail) {
+            throw new AssistPrepFailed('unavailable', ['model' => $model, 'tokens' => self::tokens(100, 0)]);
+        }
+        $data = array_shift($this->builds) ?? ($input['meeting'] === 'interview' ? prepInterviewResult() : prepClientResult());
+
+        return ['data' => $data, 'model' => $model, 'tokens' => self::tokens(10000, 2500)];
+    }
+
+    public function correct(array $result, string $correction, array $input, string $model): array
+    {
+        $this->calls[] = ['call' => 'correct', 'model' => $model, 'input' => $correction];
+        $result['summary'] = 'Corrected: '.$correction;
+
+        return ['data' => $result, 'model' => $model, 'tokens' => self::tokens(6000, 1000)];
+    }
+
+    /** @return array{input: int, cached: int, written: int, output: int} */
+    public static function tokens(int $in, int $out): array
+    {
+        return ['input' => $in, 'cached' => 0, 'written' => 0, 'output' => $out];
+    }
+}
+
+/** A fake voice-note engine: the words it "hears", and the temp paths it was given. */
+final class FakePrepVoice extends PrepVoice
+{
+    public string $heard = 'Main ne Qureshi Textiles mein 2 saal sales ki. Notice period ek mahina hai.';
+
+    public string $language = 'roman_ur';
+
+    /** @var list<string> */
+    public array $paths = [];
+
+    public function __construct() {}
+
+    protected function hear(string $path, ?string $language): array
+    {
+        $this->paths[] = $path;
+
+        return ['text' => $this->heard, 'language' => $this->language, 'billed_ms' => 42_000, 'engine' => 'soniox'];
+    }
+
+    protected function seconds(string $path): float
+    {
+        return str_contains((string) file_get_contents($path), 'LONG') ? 400.0 : 60.0;
+    }
+}
+
+function fakePrepAi(): FakePrepAi
+{
+    $fake = new FakePrepAi;
+    app()->instance(AssistPrepAi::class, $fake);
+
+    return $fake;
+}
+
+function fakePrepVoice(): FakePrepVoice
+{
+    $fake = new FakePrepVoice;
+    app()->instance(PrepVoice::class, $fake);
+
+    return $fake;
+}
+
+/** A small valid PDF of [$pages] pages. */
+function prepPdf(int $pages = 1): UploadedFile
+{
+    $objects = str_repeat("<< /Type /Page /Parent 2 0 R >>\n", $pages);
+
+    return UploadedFile::fake()->createWithContent('cv.pdf', "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count {$pages} >> endobj\n{$objects}%%EOF");
+}
+
+/** A small photo (a real PNG). */
+function prepPhoto(): UploadedFile
+{
+    return UploadedFile::fake()->image('cv-photo.png', 2000, 1200);
+}
+
+/** @return array<string, mixed> what the fake model builds for an interview */
+function prepInterviewResult(): array
+{
+    return [
+        'summary' => 'Interview for Sales Executive at Mehran Foods. You have 2 years of route sales.',
+        'summary_en' => 'Interview for Sales Executive at Mehran Foods.',
+        'title' => 'Sales Executive at Mehran Foods', 'counterpart' => '', 'company' => 'Mehran Foods',
+        'role' => 'Sales Executive at Mehran Foods, Faisalabad', 'project' => '',
+        'scope' => ['field sales to shops', 'monthly targets'], 'out_of_scope' => ['accounting'],
+        'strengths' => [['text' => 'Route sales', 'evidence' => 'About 40 shops on one route']],
+        'gaps' => ['No FMCG experience'],
+        'questions' => [
+            ['q' => 'Tell me about yourself.', 'why' => 'The opener.', 'answer' => "I'm Ayesha. For two years I've sold textiles to about 40 shops in Faisalabad.", 'type' => 'intro'],
+            ['q' => 'How big was your route?', 'why' => 'Scale.', 'answer' => 'About 40 shops on one route.', 'type' => 'duty'],
+            ['q' => 'What did you sell last year?', 'why' => 'Results.', 'answer' => 'I sold 900 cartons a month.', 'type' => 'duty'],
+            ['q' => 'Have you used SAP?', 'why' => 'Outside the role.', 'answer' => "That's a bit outside this role, but here's how I'd approach it. I haven't used SAP yet.", 'type' => 'out_of_scope'],
+        ],
+        'stories' => [['title' => 'Route growth', 'situation' => 'A slow route.', 'action' => 'I visited every shop weekly.', 'result' => 'Sales went up 25% in 2025.']],
+        'intro' => "I'm Ayesha. I've sold textiles to about 40 shops for two years.",
+        'opening' => '', 'asked' => [], 'done' => [], 'not_done' => [],
+        'ask_them' => ['Which areas would I cover?'],
+        'missing_info' => [['key' => 'notice', 'question' => 'What is your notice period?'], ['key' => 'salary', 'question' => 'What salary do you expect?'], ['key' => 'x', 'question' => 'A third?'], ['key' => 'y', 'question' => 'A fourth?']],
+    ];
+}
+
+/** @return array<string, mixed> what the fake model builds for a client meeting with nothing left */
+function prepClientResult(): array
+{
+    return [
+        'summary' => 'Weekly call about the order portal.', 'summary_en' => 'Weekly call about the order portal.',
+        'title' => 'Order portal weekly', 'counterpart' => 'Nadia', 'company' => 'Mehran Foods', 'role' => '', 'project' => 'The order portal',
+        'scope' => [], 'out_of_scope' => [], 'strengths' => [], 'gaps' => [],
+        'questions' => [['q' => 'When is payments live?', 'why' => 'They wait for it.', 'answer' => "It's done and live now.", 'type' => 'status']],
+        'stories' => [], 'intro' => '',
+        'opening' => "Hi everyone, I'm Hassam. Quick update on the order portal: everything we agreed is done, login, the product list and payments. Call me on 0300 1234567 or hassam@example.com.",
+        'asked' => ['Login', 'Product list', 'Payments'], 'done' => ['Login', 'Product list', 'Payments'], 'not_done' => [],
+        'ask_them' => ['Can we demo payments today?'], 'missing_info' => [],
+    ];
+}

@@ -157,6 +157,23 @@
             "limit": 200,
             "used": 0,
             "resets_at": "2027-01-01T00:00:00+00:00"
+        },
+        "prep": {
+            "files": 10,
+            "pages": 60,
+            "voice_notes": 10,
+            "saved_cvs": 3,
+            "corrections": 5,
+            "file_mb": 20,
+            "photo_mb": 10,
+            "voice_seconds": 180,
+            "item_chars": 20000,
+            "tiers": [
+                "light",
+                "standard",
+                "best"
+            ],
+            "default_tier": "standard"
         }
     },
     "engines": [

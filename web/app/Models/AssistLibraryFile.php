@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToWorkspace;
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
+
+/**
+ * A saved CV ("My documents", docs/API_ASSIST.md "Preps"): kept until the person deletes it, copied into a prep as a
+ * bubble (so replacing it later never changes an old prep). Its text is encrypted; the original is encrypted on disk.
+ *
+ * @property string $id
+ * @property int $workspace_id
+ * @property int $user_id
+ * @property string $kind
+ * @property string $name
+ * @property string $mime
+ * @property int $size_bytes
+ * @property int|null $pages
+ * @property string|null $path
+ * @property string|null $text
+ * @property string|null $language
+ * @property string $status
+ * @property string|null $error
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
+final class AssistLibraryFile extends Model
+{
+    use BelongsToWorkspace, HasUlids;
+
+    protected $fillable = ['workspace_id', 'user_id', 'kind', 'name', 'mime', 'size_bytes', 'pages', 'path', 'text', 'language', 'status', 'error'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['text' => 'encrypted', 'size_bytes' => 'integer', 'pages' => 'integer'];
+    }
+}

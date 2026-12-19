@@ -25,6 +25,13 @@ Schedule::command('queue:work assist-reports --queue=assist-reports --stop-when-
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
 
+// Since 1.9.0-t (V23-14): Get ready on its own queue, so a prep never waits behind the default worker's long jobs.
+Schedule::command('queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=2 --timeout=180')
+    ->everyMinute()
+    ->withoutOverlapping(10)
+    ->runInBackground()
+    ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
+
 // Since 2.1 (AIX-01): For AI exports of large recordings on their own queue, one at a time (a PDF can take minutes).
 Schedule::command('queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900')
     ->everyMinute()
@@ -75,6 +82,8 @@ Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30)
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);
 Schedule::command('echoledger:prune-exports')->hourly()->withoutOverlapping(30);
 Schedule::command('model:prune')->daily()->withoutOverlapping(60);
+// Since 1.9.0-t (V23-14): preps 180 days past their meeting, with their items and files, unless kept.
+Schedule::command('assist:prune-preps')->dailyAt('03:30')->timezone('Asia/Karachi')->withoutOverlapping(60);
 // PR-H08: ratings and reports of AI answers go 90 days after they were sent (the Privacy Policy says so). The general
 // line above prunes them too; this line names the model so they still go if that line is ever limited to other models.
 Schedule::command('model:prune', ['--model' => [AiFeedback::class]])->dailyAt('04:15')->withoutOverlapping(30);

@@ -28,8 +28,10 @@ use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
+use App\Services\Assist\AssistPrepAi;
 use App\Services\Assist\AssistReportAi;
 use App\Services\Assist\ClaudeAssistAskAi;
+use App\Services\Assist\ClaudeAssistPrepAi;
 use App\Services\Assist\ClaudeAssistReportAi;
 use App\Services\Assist\Http\Ai\LiveModels;
 use App\Services\Assist\Http\Ai\ModelGateway;
@@ -39,6 +41,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
+use App\Services\Documents\DocumentReader;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
@@ -140,6 +143,9 @@ class AppServiceProvider extends ServiceProvider
         // Client workspaces (v1.4) ask Claude through one interface; tests swap in a fake.
         $this->app->bind(ClientAi::class, ClaudeClientAi::class);
         $this->app->bind(AssistReportAi::class, ClaudeAssistReportAi::class);
+        // Get ready (V23-14): its model calls, and the shared document reader reads PDFs and photos through them.
+        $this->app->bind(AssistPrepAi::class, ClaudeAssistPrepAi::class);
+        $this->app->bind(DocumentReader::class, fn ($app) => $app->make(AssistPrepAi::class));
         $this->app->bind(AssistAskAi::class, ClaudeAssistAskAi::class);
         // Live Assist's HTTP mode (1.9.0-q): its models, and the prompt pack its requests are made from.
         $this->app->bind(ModelGateway::class, LiveModels::class);

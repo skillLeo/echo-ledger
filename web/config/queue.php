@@ -110,6 +110,21 @@ return [
             'after_commit' => false,
         ],
 
+        // Since 1.9.0-t (V23-14): Get ready (reading prep files and building the preparation) on its own queue, so a
+        // prep is ready in seconds even while the default worker runs a 900 s job. A build may take up to 180 s
+        // (BuildAssistPrepJob::$timeout): this connection gives it back only after 240 s. Its own worker
+        // (routes/console.php); on a VPS a supervisor worker is the later upgrade.
+        'assist-prep' => [
+            ...match (env('QUEUE_CONNECTION', 'database')) {
+                'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],
+                'sync' => ['driver' => 'sync'],
+                default => ['driver' => 'database', 'connection' => env('DB_QUEUE_CONNECTION'), 'table' => env('DB_QUEUE_TABLE', 'jobs')],
+            },
+            'queue' => 'assist-prep',
+            'retry_after' => 240,
+            'after_commit' => false,
+        ],
+
         // Since 2.1 (AIX-01): For AI exports of large recordings on their own queue, so a long PDF never holds up
         // transcription. A job may take up to 900 s (MakeAiExportJob::$timeout): this connection gives it back only after
         // 960 s, so one is never made twice. Same driver as the default connection; its own worker (web/DEPLOY.md).
