@@ -1654,6 +1654,14 @@ pub struct RecordingState {
     /// A call records, Live Assist is on for this person and no session runs: More offers "Get help on this call",
     /// which starts Live Assist on this recording with no prep.
     pub assist_help: bool,
+    /// A call records and Live Assist is on for this person: the pill and the captions show their Live Assist button for
+    /// the whole call (`assist_open`), the same place and words whether a session runs or not.
+    pub assist_button: bool,
+    /// A call's Live Assist session runs on this computer (the button shows its card; else, a practice's included, it
+    /// starts one on this call).
+    pub assist_running: bool,
+    /// A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes.
+    pub assist_starting: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1714,6 +1722,9 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         assist_help: info.as_ref().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call)
             && state.assist.session_id().is_none()
             && crate::ui_flags::cached(&state).is_on("live_assist"),
+        assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
+        assist_running: info.is_some() && state.assist.practice() == Some(false),
+        assist_starting: info.is_some() && crate::assist::live::starting(),
     }
 }
 
@@ -4058,6 +4069,13 @@ pub fn screen_help_plans(app: AppHandle) {
 #[tauri::command]
 pub fn assist_card_show(app: AppHandle) {
     crate::assist::live::show_card(&app);
+}
+
+/// The Live Assist button on the pill and on the captions, during a call: the running session's card comes on the
+/// screen, or Live Assist starts on this call and its card opens (`assist_plan` when the plan doesn't give it).
+#[tauri::command]
+pub async fn assist_open(app: AppHandle) -> AppResult<()> {
+    crate::assist::live::open_for_call(&app).await
 }
 
 /// The card's state for a window opened mid-session (with the prep's `meeting_type`); `null` when none runs.

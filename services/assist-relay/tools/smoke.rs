@@ -144,7 +144,7 @@ async fn run(o: Options, config: RelayConfig, spec: assist_relay::config::ModelS
         Task::Answer { turn_id: Some("o-1"), text: &o.question, partial: false },
         TranscriptScope::Full,
     ));
-    let max_output_tokens = config.modes.fast.max_output_tokens;
+    let max_output_tokens = config.answers.natural;
     let request = |purpose: Purpose| CompletionRequest {
         model: o.model.clone(),
         context: context.clone(),
@@ -152,6 +152,7 @@ async fn run(o: Options, config: RelayConfig, spec: assist_relay::config::ModelS
         options: spec.options.clone(),
         purpose,
         question: o.question.clone(),
+        image: None,
     };
 
     if o.warm {

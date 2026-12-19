@@ -30,8 +30,9 @@ beforeEach(function () {
 
 it('starts from Balanced, the meeting type\'s own hint level and no language help, and keeps only known values', function () {
     $device = assistPerson('pro');
-    expect(AssistDefaults::for($device->user, 'interview'))->toBe(['mode' => 'balanced', 'hint_level' => 'outline', 'language_help' => 'off'])
-        ->and(AssistDefaults::for(null, 'boss')['hint_level'])->toBe('full');
+    // Natural is every meeting type's own hint level since pack 1.2.0.
+    expect(AssistDefaults::for($device->user, 'interview'))->toBe(['mode' => 'balanced', 'hint_level' => 'natural', 'language_help' => 'off'])
+        ->and(AssistDefaults::for(null, 'boss')['hint_level'])->toBe('natural');
 
     AssistDefaults::save($device->user, ['boss' => ['mode' => 'deep', 'hint_level' => 'keywords', 'language_help' => 'klingon'], 'nope' => ['mode' => 'fast']]);
     expect($device->user->fresh()->assist_settings)->toBe(['types' => ['interview' => [], 'boss' => ['mode' => 'deep', 'hint_level' => 'keywords'],
@@ -44,12 +45,12 @@ it('saves the defaults on the page, and a new prep starts with them, in the cons
     $this->actingAs($device->user->fresh(), 'web');
     $this->get(AssistSettings::getUrl())->assertOk()->assertSee('Live Assist settings')->assertSee('set in the desktop app');
 
-    Livewire::test(AssistSettings::class)->assertSet('data.interview.hint_level', 'outline')
+    Livewire::test(AssistSettings::class)->assertSet('data.interview.hint_level', 'natural')
         ->set('data.interview.mode', 'fast')->set('data.interview.language_help', 'roman_urdu')->set('data.boss.hint_level', 'keywords')
         ->call('save')->assertHasNoErrors()->assertNotified('Live Assist settings saved');
 
     $this->api(Fx::token($device))->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->assertCreated()
-        ->assertJsonPath('mode', 'fast')->assertJsonPath('hint_level', 'outline')->assertJsonPath('language_help', 'roman_urdu');
+        ->assertJsonPath('mode', 'fast')->assertJsonPath('hint_level', 'natural')->assertJsonPath('language_help', 'roman_urdu');
     // What the app names wins.
     $this->api(Fx::token($device))->postJson('/api/assist/preps', ['meeting_type' => 'interview', 'mode' => 'deep'])->assertJsonPath('mode', 'deep');
 

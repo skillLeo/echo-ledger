@@ -59,6 +59,10 @@ pub struct Running {
     /// The relay takes the answer controls of 1.9.0-s (`natural`, `thinking`, `detailed`, `humanize`): its `ready`
     /// carried `thinking`. Until then they are never sent (an older relay refuses the whole frame).
     pub controls: bool,
+    /// The relay has said `ready` on this session (until then what the card sends waits in the connection's outbox).
+    pub ready: bool,
+    /// A Help me now waits for the relay to be ready: another one before then is not queued again.
+    pub help_queued: bool,
     /// The recording this session started (its `client_ref`); none when the person's own recording was running.
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.

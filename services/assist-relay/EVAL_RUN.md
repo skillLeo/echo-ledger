@@ -20,8 +20,8 @@ target/release/assist-relay-eval --live --yes --judge --out ~/eval-balanced.md; 
 unset ANTHROPIC_API_KEY GROQ_API_KEY
 ```
 
-The first command is free and uses no key: it checks the set itself. It must print `10 transcripts and 3 practice
-cases: …` and then `CI-OK`. If it doesn't, stop there.
+The first command is free and uses no key: it checks the set itself. It must print `16 transcripts, 3 practice
+cases and 40 golden questions in English and Roman Urdu: …` and then `CI-OK`. If it doesn't, stop there.
 
 The live run answers every transcript in Balanced, then has a second model (the judge) check each answer for invented
 facts. It sends a few hundred small requests, one after another, so give it time; check each provider's usage page
@@ -34,7 +34,8 @@ afterwards for the cost. It writes its report to `~/eval-balanced.md`.
 | `exit code 3` | No verdict: the judge didn't run. Run it again with `--judge` exactly as above. |
 | `exit code 2` | Nothing was scored: a typing mistake in the command, or the set didn't load. Copy the command again; if it repeats, send the screen. |
 
-Also look at the report's **Practice questions** table. A pass is `0` in both "Inventing" columns for every case.
+Also look at the report's **Golden questions (natural style)** table: each rule's pass rate over the 80 answers
+(40 questions in English and in Roman Urdu), and every answer that broke one. Then the **Practice questions** table. A pass is `0` in both "Inventing" columns for every case.
 Any other number is a question the practice mode made up something for; send the report either way.
 
 If the report ends with "Turns that got no suggestion or an error" and they say `provider_not_configured`, a key was
@@ -72,3 +73,27 @@ curl -o /dev/null -s -w 'connect %{time_connect}s\n' https://<relay host>/health
 
 L9 is signed off when the eval passes (exit code 0, practice columns at 0) and every latency row passes with the trip
 from Pakistan added.
+
+## 3. The screen-help golden sets
+
+Ten "explain this page" cases and twenty coding tasks, each with a made-up picture of an editor or a shared screen.
+Every answer is checked: what to say is plain speech with key words, the code is in the code part, nothing names a
+file the picture doesn't show, a change carries the honest time line, and the code goes through a cheap sandbox:
+PHP, JavaScript and Python are **syntax-checked only** (`php -l`, `node --check`, Python's parser; nothing is run),
+and SQL is run by `sqlite3 -safe` on the case's tables in memory. Missing tools are skipped.
+
+```
+cd ~/echoledger/services/assist-relay
+target/release/assist-relay-screen-eval --ci && echo CI-OK
+read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+target/release/assist-relay-screen-eval --live --yes --out ~/screen-standard.md; echo "exit code $?"
+target/release/assist-relay-screen-eval --live --yes --deeper --out ~/screen-deeper.md; echo "exit code $?"
+unset ANTHROPIC_API_KEY
+```
+
+The first command is free: it must print `30 screen-help cases: …` and then `CI-OK`. Each live run sends 30
+requests with pictures (plain looks on Standard: Claude Sonnet 5.5; `--deeper`: the screen Go deeper, also on Claude
+Sonnet 5.5, with its own counter). `exit code 0` means every case
+passed; `1` means some failed (the report's table says which and why); `2` means nothing ran. The report also has the
+median time to the answer (the plan's target on Standard: 4 s or less) and the mean cost of one look.
+

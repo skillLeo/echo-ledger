@@ -103,10 +103,18 @@ export default function AssistApp() {
   // Hidden with its × (or by the core): off the screen at once, its clicks going through; the core showing the card
   // again (a session, an offer, the pill's Show Live Assist card) brings it back.
   const [hidden, setHidden] = useState(false);
+  // Asked for by the person (the pill's or the captions' Live Assist button, Show Live Assist card): it opens up too.
+  const [reveal, setReveal] = useState(0);
   useEffect(() => {
-    const un = listen<boolean>("assist:visibility", (e) => setHidden(!e.payload));
+    const subscriptions = [
+      listen<boolean>("assist:visibility", (e) => setHidden(!e.payload)),
+      listen<boolean>("assist:reveal", () => {
+        setHidden(false);
+        setReveal((n) => n + 1);
+      }),
+    ];
     return () => {
-      void un.then((f) => f()).catch(() => undefined);
+      subscriptions.forEach((un) => void un.then((f) => f()).catch(() => undefined));
     };
   }, []);
   // live_assist alone: the card is the same in classic and the new design (classic reaches it from its Record page).
@@ -150,6 +158,13 @@ export default function AssistApp() {
     setHidden(true);
     run(() => assist.hideCard());
   };
+  // Help me now before the relay is ready waits for it, once: the card says so until it connects.
+  const [helpWaiting, setHelpWaiting] = useState(false);
+  // A new session (or none) starts with nothing waiting; the one waiting goes once the relay is ready.
+  useEffect(() => setHelpWaiting(false), [state.sessionId]);
+  useEffect(() => {
+    if (state.connected) setHelpWaiting(false);
+  }, [state.connected]);
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
   // Esc over the card hides it, as its × does (PILL-06).
   useEscape(showing, onHide);
@@ -158,11 +173,17 @@ export default function AssistApp() {
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />}
+      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting}
         screenHelp={screenHelp.shown ? <ScreenHelpPanel {...screenHelp.props} /> : null}
         moreItems={screenHelp.shown && !screenHelp.props.locked ? <ScreenHelpMenuItem on={screenHelp.props.state.on} onToggle={screenHelp.toggle} /> : null}
         actions={{
-          onSend: (kind: SendKind) => run(() => assist.send(kind)),
+          onSend: (kind: SendKind) => {
+            if (kind === "help_now" && state.sessionId && !state.connected) {
+              if (helpWaiting) return;
+              setHelpWaiting(true);
+            }
+            run(() => assist.send(kind));
+          },
           onMode: (mode: AssistMode) => run(() => assist.set({ mode })),
           onHint: (level: HintLevel) => { local.setHint(level); run(() => assist.set({ hint_level: level })); },
           onThinking: (level: Thinking) => { dispatch({ type: "thinking_chosen", level }); run(() => assist.set({ thinking: level })); },

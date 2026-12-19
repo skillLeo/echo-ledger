@@ -14,6 +14,9 @@ export {
   LucideTriangleAlertIcon as WarningIcon,
   LucideInfoIcon as InfoIcon,
   LucideMicIcon as MicIcon,
+  // The pill's short statuses: the other side not heard, the microphone to check.
+  LucideVolumeXIcon as SoundOffIcon,
+  LucideMicOffIcon as MicOffIcon,
   LucidePhoneIcon as PhoneIcon,
   LucideCaptionsIcon as CaptionsIcon,
   LucideLanguagesIcon as LanguagesIcon,

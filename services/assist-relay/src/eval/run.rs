@@ -82,7 +82,7 @@ pub struct Runner {
     pub upgrade_wait: Duration,
 }
 
-fn state(config: &RelayConfig, providers: Providers) -> AppState {
+pub(crate) fn state(config: &RelayConfig, providers: Providers) -> AppState {
     let secret: String = (0..4).map(|i| format!("{:016x}", std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), i))).collect();
     crate::app_state(crate::Parts {
         config: Arc::new(Shared::new(config.clone())),
@@ -148,6 +148,7 @@ impl Runner {
             models: self.config.models.keys().cloned().collect(),
             budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
             practice: false,
+            screen_looks_left: None,
             iat: now,
             exp: now + 900,
             jti: Some(format!("eval-{}", case.id)),

@@ -842,6 +842,7 @@ pub fn run() {
             commands::screen_help_apply,
             commands::screen_help_undo,
             commands::screen_help_plans,
+            commands::assist_open,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,

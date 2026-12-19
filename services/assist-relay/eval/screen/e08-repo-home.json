@@ -1,0 +1,24 @@
+{
+  "id": "e08-repo-home",
+  "title": "A repo's home page: open routes/web.php first",
+  "set": "explain",
+  "question": "Can you show us how this project is organised?",
+  "frame": {
+    "file": "frames/09-repo-home.png",
+    "source": "shop-admin - git.example.com"
+  },
+  "visible_files": [
+    "routes/web.php",
+    "app/Http/Controllers",
+    "composer.json",
+    "README.md"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "none",
+    "next": {
+      "open": "routes/web.php"
+    }
+  },
+  "reference": "SAY: This is the ⟦shop-admin⟧ repo, a ⟦Laravel⟧ app. The admin screens are in the controllers folder, and the README says every page is listed in the routes file.\nWHERE: NONE\nNEXT: OPEN routes/web.php\nSEEN: the repo home, README.md\nPLAN: NONE"
+}

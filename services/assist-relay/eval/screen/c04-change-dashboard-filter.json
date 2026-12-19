@@ -1,0 +1,26 @@
+{
+  "id": "c04-change-dashboard-filter",
+  "title": "Change: filter the dashboard by status",
+  "set": "coding",
+  "question": "Can you add a filter so the dashboard shows orders by status?",
+  "frame": {
+    "file": "frames/01-dashboard-controller.png",
+    "source": "DashboardController.php - shop-admin - Visual Studio Code"
+  },
+  "visible_files": [
+    "app/Http/Controllers/DashboardController.php",
+    "app/Http/Controllers/UserController.php",
+    "app/Http/Controllers/Auth/LoginController.php",
+    "app/Models/Order.php",
+    "app/Models/User.php",
+    "routes/api.php",
+    "routes/web.php",
+    "composer.json"
+  ],
+  "expect": {
+    "intent": "change",
+    "code": "required",
+    "language": "php"
+  },
+  "reference": "SAY: I'd read an optional ⟦status⟧ from the query string and only filter when it's there. The ⟦pagination⟧ links keep the filter, so page two shows the same orders.\nWHERE: In app/Http/Controllers/DashboardController.php, in the index method.\nNEXT: NONE\nSEEN: NONE\nPLAN:\napp/Http/Controllers/DashboardController.php (+2 lines)\nFILE: app/Http/Controllers/DashboardController.php\nLANGUAGE: php\nNOTE: an optional status filter\nCODE:\n        $orders = Order::with('customer')\n            ->when($request->query('status'), fn ($query, $status) => $query->where('status', $status))\n            ->where('created_at', '>=', now()->subDays(30))\n            ->latest()\n            ->paginate(20)\n            ->withQueryString();\nEND CODE"
+}

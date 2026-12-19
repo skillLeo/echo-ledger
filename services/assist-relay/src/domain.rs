@@ -166,6 +166,41 @@ impl LanguageHelp {
     }
 }
 
+/// The language Me answers in (the session's setting): the whole answer, rewrites too, with tech words in English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerLanguage {
+    #[default]
+    #[serde(alias = "en")]
+    English,
+    RomanUrdu,
+    #[serde(alias = "ur")]
+    Urdu,
+    #[serde(alias = "ar")]
+    Arabic,
+}
+
+impl AnswerLanguage {
+    pub fn label(self) -> &'static str {
+        match self {
+            AnswerLanguage::English => "English",
+            AnswerLanguage::RomanUrdu => "Roman Urdu",
+            AnswerLanguage::Urdu => "Urdu",
+            AnswerLanguage::Arabic => "Arabic",
+        }
+    }
+}
+
+/// Whether a suggestion's key words reach the app marked `⟦like this⟧` (an app that tints them asks for it) or with the
+/// marks taken out (older apps, the default).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyWords {
+    #[default]
+    Plain,
+    Marked,
+}
+
 /// Suggestions are made, or paused by me (captions and the transcript keep going either way).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

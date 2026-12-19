@@ -1,7 +1,7 @@
 # Live Assist relay protocol (protocol 1)
 
 The messages between an app and the relay in `services/assist-relay`, in detail. They follow the Live Assist contract
-**1.9.0-j** (docs/API_ASSIST.md), which wins where the two differ. Field names are snake_case, every error has a
+**1.9.0-t** (docs/API_ASSIST.md), which wins where the two differ. Field names are snake_case, every error has a
 machine-readable `code` and a plain-words `message`, durations are milliseconds and timestamps ISO-8601 UTC
 (`2026-11-16T09:15:00+00:00`).
 
@@ -57,7 +57,8 @@ A compact JWS, HS256 only (`alg: none`, other algorithms and `crit` headers are 
 Ultra every mode; a Practice session, `practice: true`, gets `fast` on every plan, Free included, within its allowance),
 `modes` (allowed), `models` (allowed ids: primary, fallback and upgrade models alike), `budget.seconds_left` and
 `budget.cents_left` (what is left when the server mints the token; the relay counts down from the token's first
-arrival), `practice`, `iat`, `exp` (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
+arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
+(`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
 
 **Tokens over a session.** The relay remembers where each token (by `iat` and `jti`) first arrived. A reconnect or a
 refresh with a token seen before continues where that token was: going back and forth between tokens never restores
@@ -74,7 +75,8 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 {"type": "context_update", "seq": 2,
  "brief": {"meeting_type": "interview", "title": "Backend role", "counterpart": "Sara", "company": "Acme",
            "goals": "…", "done": "…", "not_done": "…", "to_discuss": "…", "instructions": "…"},
- "settings": {"mode": "balanced", "hint_level": "outline", "language_help": "urdu", "assist": "on", "thinking": "less"},
+ "settings": {"mode": "balanced", "hint_level": "natural", "language_help": "urdu", "assist": "on", "thinking": "less",
+              "answer_language": "english", "key_words": "marked"},
  "documents": [{"id": "01JD…", "title": "CV", "text": "…"}],
  "memory": "…",
  "facts": [{"id": "f1", "text": "Budget: 5,000 USD (minute 2)"}],
@@ -85,13 +87,29 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   for `brief`.
 - `settings.mode`: `fast` | `balanced` | `deep` | `max` (default `balanced`). The relay runs the most capable allowed
   mode at or below it and sends `mode_changed` when that changes. `hint_level`: `keywords` | `outline` | `full` |
-  `natural` (default: the meeting type's). `natural` is the card's "Humanize answers": one short spoken paragraph, at
-  most 45 words, first person, no bullets or bold. Since pack 1.1.1 that is a promise: a list, bold, a heading or
-  "Say next:" the model still wrote is made plain sentences before any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
-  language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default, the
-  models' plain options, the fastest) | `medium` | `more`; each model maps a level to its own request options (relay.toml
-  `thinking`). The relay answers a `thinking` setting with `thinking` (below). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
+  `natural` (default: the meeting type's, `natural` for every meeting type since pack 1.2.0). `natural` is the
+  natural style (the card's Natural, "Humanize answers" before): what Me can say out loud as it is, starting with the
+  point, 2 to 4 short sentences of 8 to 14 words, simple English with contractions, at most 45 words, 2 to 4 key words
+  marked `⟦like this⟧`, no question back (but one to clarify an unclear question, or in a client or boss call to agree
+  a date or a yes), no filler opener, no stock phrases, nothing the brief, the documents or the call don't say
+  (missing experience is bridged: "I haven't used X in production, but I've used Y, which is similar"; a question
+  outside a loaded job description starts "That's a bit outside what this role lists, but"). Since pack 1.1.1 the
+  paragraph is a promise: a list, bold, a heading or "Say next:" the model still wrote is made plain sentences before
+  any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
+  language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default) |
+  `medium` | `more`, still accepted from older apps and told back with `thinking` (below), but **live answers never
+  think** (since contract 1.9.0-t): every level sends the model's plain options (Haiku and Sonnet with thinking off at
+  effort low, Opus at effort low, gpt-oss at its lowest reasoning effort), with no more time to the first word and no
+  more output. Each kind of answer writes at most so many tokens (relay.toml `[answers]`): an answer, help now and the
+  one-sentence rewrites 120, Shorter 120, More detail 350, Go deeper 900, Explain in Urdu 200; 80 more when language
+  help is on, 60 more for a Roman Urdu answer, 150 more for an answer in Urdu or Arabic script (rewrites too). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
+  `answer_language` (since 1.9.0-t): `english` (default; `en`) | `roman_urdu` | `urdu` (`ur`) | `arabic` (`ar`): the
+  language of the whole answer, the rewrites too, with tech words in English (Explain in Urdu stays its own helper).
+  `key_words` (since 1.9.0-t): `plain` (default) | `marked`. With `marked` the key words reach the app as
+  `⟦key words⟧` in the `token` text, for the card to tint them; with `plain` (every app before 1.9.0-t) the relay
+  takes the marks out as the words stream, so an older card reads plain sentences. `suggestion_end` lists the key
+  words either way.
 - Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
   running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
   wins).
@@ -125,11 +143,32 @@ The speech engine's text for one turn. The partials and the final of one turn sh
 
 `{"type": "help_now", "seq": 9}` or with `"turn_id": "o-12"`: a suggestion now, for the latest turns (or that one).
 
-### `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `translate`
+### `regenerate`, `shorter`, `detailed`, `deeper`, `formal`, `simpler`, `humanize`, `translate`
 
-The card's Regenerate row: Shorter (`shorter`), Detailed (`detailed`, the first line and at most 4 bullets with the
-reason or an example, at most 70 words), Professional (`formal`), Humanize (`humanize`, the natural style) and Explain
-in Urdu (`translate` with `urdu`).
+The card's chips and its ⋯ menu. In the natural style (the default):
+
+| Message | The card's name | What comes back | Output cap |
+|---|---|---|---|
+| `regenerate` | New answer | A different natural answer, at most 45 words | 120 tokens |
+| `shorter` | Shorter | 1 or 2 short sentences, at most 20 words, 2 or 3 key words | 120 |
+| `detailed` | More detail | 4 to 6 spoken sentences, at most 90 words, one concrete example | 350 |
+| `deeper` | Go deeper | From the brief, the documents and the project memory, how and why, at most 160 words; code after a line `Code:` when it helps. A stronger model where the plan allows (below); it may take a few seconds | 900 |
+| `formal` | Professional tone | The same facts in a professional tone, still spoken, at most 45 words | 120 |
+| `simpler` | Simple English | Short common words, sentences of at most 12 words, at most 45 words | 120 |
+| `humanize` | (older apps) Humanize | The natural style | 120 |
+| `translate` | Explain in Urdu | For Me to read, not to say: as before (below) | 200 |
+
+At the classic levels (`keywords`, `outline`, `full`) `regenerate`, `shorter`, `detailed` and `formal` keep their
+shapes (Shorter: the first line, at most 12 words, and at most one bullet; Detailed: the first line and at most 4
+bullets with the reason or an example, at most 70 words); `deeper`, `simpler` and `humanize` are the natural style at
+every level. Each rewrite is in the session's `answer_language`. `deeper` and `simpler` go only to a relay whose
+`ready.rewrites` lists them (an older relay answers an unknown type with `error bad_message`).
+
+**Go deeper's model:** in Fast or Balanced, the Deep mode's model when the token allows Deep (Ultra), else the
+mode's upgrade model when the token allows it (Pro in Balanced), with the mode's own model as its fallback; in Deep
+and Max the mode's own model; with no stronger model allowed, the mode's model with Go deeper's room. When the budget free
+doesn't cover the stronger model at its worst, the mode's own model answers. A model held
+until complete (`hold_until_complete`) shows the whole answer at once.
 
 ```json
 {"type": "shorter", "seq": 10, "suggestion_id": "1f3a-7"}
@@ -156,6 +195,80 @@ early). The new token must name the same session and user and not be older than 
 Failure: `error token_refresh_rejected` (`retry: false`, `fatal: false`, `in_reply_to` the refresh's `seq`); the old
 token stays valid until it expires.
 
+### `screen_help`
+
+One picture of the window the person picked (their own editor or browser, or the meeting window showing the other
+side's shared screen) and a question about it. The relay answers with `suggestion_start` (`kind: "screen_help"`),
+`say_delta` messages (the spoken part, sentence by sentence, as it is written), one `screen_answer`, and
+`suggestion_end`; no `token` messages.
+
+```json
+{"type": "screen_help", "seq": 15, "question": "Can you add an optional phone number to the signup?",
+ "turn_id": "o-12", "intent": "auto", "trigger": "tap", "deeper": false,
+ "project": {"connected": true, "files": [{"path": "app/Http/Controllers/UserController.php", "text": "<?php …"}]},
+ "frame": {"media_type": "image/jpeg", "data": "<base64>", "width": 1280, "height": 800,
+           "source": "UserController.php - shop-admin - Visual Studio Code", "screen_of": "me"}}
+```
+
+- `question`: optional. Absent or empty: the line `turn_id` names, else the other side's latest line, else "explain
+  what's on the screen". With neither a question nor a frame: `error nothing_to_answer`.
+- `intent`: `auto` (default; the relay decides from the words) | `explain` | `change` | `write`. A change needs a
+  picture of the code; without one it is new code (`write`).
+- `trigger`: `tap` (default: the person tapped Look at screen or Help me now). One picture per press: a picture with
+  `trigger: auto` is refused with `error frame_skipped` on every plan. Apps never send `auto`.
+- `deeper`: optional, default `false`. `true` asks again (usually with the same picture) on the plan's Go deeper
+  model; it counts as one Go deeper once its words are shown (the usage record has `deeper: true`; the server counts
+  only records with `outcome` `done` or `partial` against `deeper_left`, Best counting 2.5). A plan without Go deeper
+  (Free): `error screen_help_unavailable`. A session also stays within `deeper_per_session` (relay.toml: Free 0,
+  Pro 10, Business 20), kept in the session's ledger like looks (so a reconnect or another token doesn't reset it);
+  at the limit: `error deeper_used_up` (`retry: false`), and plain looks go on.
+- `project`: optional. Files from the person's project folder (read-only copies): `files` [{`path`, `text`}], at most
+  8 files and 48 KB (49,152 bytes) of text in all, paths of at most 300 characters; more is `error
+  project_too_large`. A request with files runs on the Go deeper route and counts as one Go deeper. Only when
+  `connected` is `true` (the folder is connected with Apply) may the answer carry `edits`. File text is never logged
+  or stored, like pictures.
+- `frame`: optional (a `write` question needs none). JPEG or PNG, base64 (a `data:` URL prefix is accepted); the
+  bytes decide the type and the size, so `media_type` may be left out; `width`/`height` are the app's own record. At most 1.4 MB decoded and 8,000 px
+  a side; scale to 1,280 px wide or less (the plan's CA-C1) and JPEG quality about 80, which is usually 100–300 KB.
+  `source` is the window's name (at most 200 characters; the model reads it, no log does). `screen_of`: `me`
+  (default) | `other` (the meeting window with their shared screen): it decides how the next step is said ("Let me
+  open routes/web.php first." or "Can you open routes/web.php?").
+- One screen answer at a time: a newer `screen_help` ends the one being written (`suggestion_end` `superseded`), and
+  requests less than 1 s apart get `error rate_limited` (`retry: true`). `cancel` with its `suggestion_id` (or none)
+  stops it (`suggestion_end` `cancelled`). It never touches the suggestion on the card, and works while suggestions
+  are paused.
+- **Looks.** A new picture is one look as soon as its first words reach the card (`say_delta`) or its answer
+  arrives; cancelling or superseding it after that keeps the look counted. A picture whose answer fails, or is
+  cancelled or superseded, before any words were shown gives its look back. The same picture as the last look (byte
+  for byte) is a repeat and not counted. Looks
+  are kept in the session's ledger, so they survive a reconnect, also after the 120 s grace. The token's
+  `screen_looks_left` (the month's count, from the server) counts down from that token's first arrival, as the
+  budget does: going back to an earlier token gives no looks back. A session also stays within
+  `looks_per_session` (relay.toml: Free 5, Pro 60, Business 200). At the limit: `error screen_help_limit`
+  (`retry: false`). **A token without `screen_looks_left`** (a server that doesn't count looks yet) gets no picture
+  taken: `error screen_help_unavailable` (`retry: false`). Questions without a picture work either way.
+- **Models** (the owner's plan, CA-C2). Plain looks: Claude Sonnet 5.5 on Standard and Best, with Claude Haiku 5.5 as
+  its fallback; Claude Haiku 5.5 on Light (`fast`: Free, Practice, or a budget stepped down). A screen Go deeper
+  (`deeper: true`, or project files) runs on the plan's Go deeper model: Claude Sonnet 5.5 on Standard, Claude Opus
+  5.5 when the person chose Best (mode `deep` or `max`) and the plan has it, with Claude Haiku 5.5 as the fallback.
+  Only models the token allows.
+- **Size.** The largest message (a 1.4 MB picture as base64, about 1.87 MB, a 1,000-character question, a
+  200-character window name and 48 KB of project files) is about 1.92 MB: under `max_message_bytes` (2,097,152), so
+  no separate limit is needed.
+- **The model reads** the picture (first), the brief, the call's last 30 seconds, the session's screen memory (the
+  names of files and functions seen in earlier looks, kept in memory until the session ends) and the question.
+- **Errors from the model.** The fallback model gets the same request after an error, a refusal or a timeout, but
+  not after the provider refused the picture (413, or a 400 about the image: the fallback would get the same
+  picture); that is `error frame_invalid` with `retry: false` and costs nothing. Another invalid request (404, other
+  400s) costs nothing and moves on to the fallback model.
+- **Privacy.** The picture and any project files are held in memory for the one request: never stored, never logged
+  (the log line has the picture's byte size and pixel size), never posted to the server. The question and the window name are never logged either,
+  and no `screen_answer` text is posted to the server.
+- **Budget.** Its worst case (both models, no cache, a picture at its most tokens, the longest answer: 500 tokens to
+  explain, 1,500 to change or write) is held from the budget while it runs, like a suggestion's; when it doesn't fit,
+  the cheaper model alone; when that doesn't either, `error budget_exhausted` (`retry: true`). In `captions_only`:
+  `error budget_exhausted` (`retry: false`).
+
 ### `practice_next` (practice sessions)
 
 `{"type": "practice_next", "seq": 14}`: in a session whose token has `practice: true`, the next practice question.
@@ -181,7 +294,9 @@ The first message on every connection.
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
-`requested_mode` is `balanced` until `context_update.settings.mode` says otherwise.
+`requested_mode` is `balanced` until `context_update.settings.mode` says otherwise. Since 1.9.0-t, `rewrites` lists
+the rewrite messages this relay takes (`["regenerate", "shorter", "detailed", "deeper", "formal", "simpler",
+"humanize", "translate"]`) and `key_words: true` says it marks key words for an app that asks.
 
 ### `token_refreshed`
 
@@ -195,8 +310,8 @@ The first message on every connection.
 ```
 
 - `kind`: `answer` (the other person's words) | `help_now` | `regenerate` | `shorter` | `formal` | `detailed` |
-  `humanize` | `translate` |
-  `upgrade`.
+  `deeper` | `simpler` | `humanize` | `translate` | `upgrade` | `screen_help` (its words come in `screen_answer`, not
+  `token`).
 - `speculative`: started on a partial, before the end of the turn.
 - `draft`: Balanced also sent this hard question to the upgrade model; an `upgrade` may replace it.
 - `replaces`: the suggestion this one takes the place of on the card (a rewrite, an upgrade, or the fallback model
@@ -206,9 +321,11 @@ The first message on every connection.
 
 ### `token`
 
-`{"type": "token", "seq": 22, "suggestion_id": "1f3a-7", "text": "Yes, I "}`: the next piece of the answer, in
-order; append it. The answer follows the output contract: a first line of at most 25 words, at most 3 bullets with
-the key words in `**bold**`, an optional `Say next:` line, and the language line when language help is on.
+`{"type": "token", "seq": 22, "suggestion_id": "1f3a-7", "text": "I use the "}`: the next piece of the answer, in
+order; append it. In the natural style the answer is one spoken paragraph with its key words marked `⟦like this⟧`
+(the marks only for an app that set `key_words: marked`), then the language line when language help is on. At the
+classic levels it follows the output contract: a first line of at most 20 words, at most 2 bullets with the key words
+in `**bold**`, an optional `Say next:` line, and the language line.
 
 ### `suggestion_end`
 
@@ -228,6 +345,18 @@ the key words in `**bold**`, an optional `Say next:` line, and the language line
 - `latency` counts from the "end of turn": when the relay read the message that started the suggestion.
   `request_to_first_token_ms` is the model's share; `relay_overhead_ms` the rest. Stages never reached are `null`.
 - `usage.estimated`: the provider sent no counts (cancelled early), so these are the relay's estimate.
+- Since 1.9.0-t, a suggestion that ends `done` (an upgrade too; not `screen_help`, whose words come in
+  `screen_answer`) also carries the answer as a whole: `text`, its words
+  without the key-word marks (what Copy copies; for `deeper`, the spoken part), `key_words`, the marked words in
+  order (`["scheduler", "queued jobs"]`; empty when none were marked), and for `deeper` with code, `code` (the lines
+  after `Code:`, fence marks taken off). Older apps ignore them.
+
+```json
+{"type": "suggestion_end", "seq": 31, "suggestion_id": "1f3a-9", "status": "done", "model": "claude-haiku-5-5",
+ "latency": {…}, "usage": {…},
+ "text": "I use Laravel's scheduler for timed jobs, like a nightly report. Slow API calls go into queued jobs.",
+ "key_words": ["scheduler", "queued jobs"]}
+```
 
 ### `skip`
 
@@ -245,12 +374,12 @@ back while they could still be `SKIP`), and a draft's upgrade is dropped.
  "first_words_ms": {"less": 640, "medium": 1500, "more": 3000, "measured": false}}
 ```
 
-The thinking level in use and each level's expected wait for the first words with the mode's model, for the card's
-"~0.8 s": the median of the relay's latest 50 answers of that model at that level (from the request to the first
-words on the card, every session counted), once there are 5; the settings' estimate before that (`measured: false`
-while any level is an estimate; a first word that never came counts at its timeout). Medium and More give each model
-more time to its first token and the mode more output tokens (relay.toml `[thinking] room`). Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another
-model); once when both change together.
+The thinking level the card shows and the expected wait for the first words with the mode's model, for the card's
+"~0.8 s": the median of the relay's latest 50 answers of that model (from the request to the first words on the card,
+every session counted), once there are 5; the settings' estimate before that (`measured: false`; a first word that
+never came counts at its timeout). Since live answers never think, `less`, `medium` and `more` carry the same wait.
+Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another model); once when both change
+together.
 
 ### `mode_changed`
 
@@ -265,6 +394,78 @@ brought budget back; also when the plan caps how far the mode rises) | `assist_t
 used up). The steps are `max` → `deep` → `balanced` → `fast` → `captions_only`. In `captions_only` the relay makes no
 suggestions but keeps the connection, the transcript and the context, so suggestions resume when a new token brings
 budget. Captions never stop.
+
+### `say_delta`
+
+```json
+{"type": "say_delta", "seq": 30, "suggestion_id": "1f3a-9", "text": "I'd add an optional ⟦phone⟧ rule to the ⟦validation⟧.", "reset": false}
+```
+
+The Say tab's next finished sentence, while the model still writes the code, so the first words show early. Append
+`text` with a space before it. `reset: true`: the fallback model took over, so clear the sentences shown so far first.
+The sentences are cleaned as `screen_answer.say` is (plain, at most 3 key words in all, no filler, nothing invented);
+`screen_answer.say` then **replaces** them: it adds the next step and the caveat and may differ a little. Sent only
+from every model, Claude Sonnet 5.5 and Opus 5.5 included (plan CA-A8: a hold never holds back the first words;
+relay.toml's `[screen_help] stream_held_models = false` turns that off for them). **A refusal after words were
+shown** replaces them at once: `say_delta` with `reset: true` and the calm line "Let me take a closer look at that
+and come back to it." (the relay logs `event: screen_refused` with the session's count). The fallback model's first
+sentence then comes with `reset: true` and replaces the calm line; if the fallback refuses too, `screen_answer`
+carries the calm line as `say` (the look counted when the first words were shown). Any other failure after `say_delta` ends with `error` and its
+`suggestion_id`: clear the card.
+
+### `screen_answer`
+
+```json
+{"type": "screen_answer", "seq": 31, "suggestion_id": "1f3a-9", "intent": "change",
+ "say": "I'd add an optional ⟦phone⟧ rule to the ⟦validation⟧ and save it with the user. The users table needs a nullable phone column too, so I'd add a small ⟦migration⟧. I've written this without going through the whole project. The logic is right. To make it exact and tested, I'd need about 30 to 60 minutes after the call.",
+ "where": "In app/Http/Controllers/UserController.php, in the store method.",
+ "plan": [{"file": "app/Http/Controllers/UserController.php", "change": "+2 lines"},
+          {"file": "app/Models/User.php", "change": "+1 line"},
+          {"file": "database/migrations/2026_12_19_000000_add_phone_to_users_table.php", "change": "new"}],
+ "code": [{"language": "php", "code": "'phone' => ['nullable', 'string', 'max:20'], …",
+           "file_hint": "app/Http/Controllers/UserController.php", "note": "Validate and save the phone."}, …],
+ "open_next": null, "scroll_down": false,
+ "estimate": {"min_minutes": 30, "max_minutes": 60}, "truncated": false, "looks_left": 59,
+ "edits": [{"path": "app/Http/Controllers/UserController.php", "find": "            'email' => …,",
+            "replace": "            'email' => …,\n            'phone' => ['nullable', 'string', 'max:20'],"}]}
+```
+
+- `intent`: `explain` | `change` | `write` (never `auto`).
+- `say`: the Say tab. Natural spoken style: plain sentences in the first person, no markdown, no code, 2 to 4 key
+  words marked `⟦ ⟧` (tint them; Copy drops the marks), always in pairs and never nested. The relay makes it so
+  whatever the model wrote (bold becomes a key word, headings, list markers, italics and code ticks go, wrapped
+  lines join, "the store() method" becomes "the store method"; a next-step line leaves the model 3) and adds its own
+  lines at the end: the next step ("Let me open ⟦routes/web.php⟧ first." / "Can you open ⟦routes/web.php⟧?" / "Let
+  me scroll down a little.") and, for **every** change answer, the closing sentence "The logic is right. To make it
+  exact and tested, I'd need about <time> after the call.", after "I've written this without going through the
+  whole project." when it wrote code or edits. The time is by the change's size (the non-empty lines of every code
+  block and edit): 20 or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours". The apps show it as sent. Key-word marks are only ever in `say`: never in `where`, `plan`, `code` or
+  `edits`.
+- `where`: where a change goes, or `null`. `plan`: a change's (or several new files') files first, each with
+  `change` `new`, `+N lines` or `edit`; `[]` otherwise.
+- `code`: the Code tab, one block per file (at most 6), each with Copy: `language` (lower case; `text` when unknown),
+  `code` (plain, no fences), `file_hint` (the file it belongs in, or `null` for a snippet), `note` (one short line,
+  or `null`). Explaining, it is the key lines copied from the screen with short notes as comments. `[]` when there is
+  no code.
+- `open_next` / `scroll_down`: the next step the Say tab asks for (the picture showed a repo home, a file list or
+  not enough; or the answer is further down). The next look picks it up.
+- `estimate`: a change's time after the call, the same minutes as the closing sentence (`{15, 30}`, `{30, 60}`,
+  `{60, 120}`); `null` for anything but a change.
+- `edits`: only when the request's `project.connected` was `true` (absent otherwise): [{`path`, `find`, `replace`}],
+  applied only when the person taps Apply. For a file of the request's project, `find` is text that file has exactly
+  once; for a new file, `find` is empty and the path is relative and plain (never `..`, a leading `/` or `./`, `\`,
+  `:` or `~`). Any other edit the model wrote is dropped. **The app still checks every edit itself:** it refuses an
+  edit with an empty `find` when that file already exists, and never writes outside the connected folder (resolve the
+  path inside it and refuse anything that leaves it).
+- `truncated`: the answer reached its output limit (500 tokens to explain, 1,500 to change or write), so the last code
+  block may be incomplete; the card says so ("The code may be cut off: ask again for the rest").
+- `looks_left`: pictures still allowed (this session and this month), or `null` when the token carries no month count
+  (no picture is taken then).
+- **Nothing invented.** The model is told to use only what it can read in the picture, the question, the call, the
+  brief and the screen memory. Without a picture, a file name the answer gives that none of those name (and that its
+  plan doesn't mark new) is dropped from `say`, `where`, `plan`, `code[].file_hint` and `open_next`.
+- A screen answer that fails ends with `error` and its `suggestion_id`, as a suggestion does (the fallback model is
+  tried first). An answer with nothing usable in it is `provider_unavailable` with `retry: true`.
 
 ### `practice_question` and `practice_done`
 
@@ -307,6 +508,13 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `provider_not_configured` | The model's provider has no key on the server. Message: "Live Assist is not set up on the server yet. Ask your admin." (no vendor name) | no | Show the message |
 | `provider_unavailable`, `provider_timeout` | The model failed, after the fallback model if any | yes | Show the message; help now may work |
 | `model_declined` | The model declined, after the fallback model if any | no | Show the message |
+| `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged. Also (with the `suggestion_id`) when the model provider refused the picture | no | Show the message; take a new picture |
+| `frame_skipped` | `screen_help` with `trigger: auto` on Light | no | Nothing, or "Tap Look at screen" |
+| `screen_help_limit` | A new picture past the plan's looks | no | Show the line; questions without the screen still work |
+| `deeper_used_up` | `screen_help` with `deeper: true` or project files past `deeper_per_session` | no | Show the line; plain looks still work |
+| `project_too_large` | `screen_help.project` above 8 files or 48 KB | no | Send fewer files |
+| `screen_help_unavailable` | No vision model the token allows, or (with a picture) a token without `screen_looks_left` | no | Hide Look at screen; text questions still work when only the picture was refused |
+| `nothing_to_answer` | `screen_help` with no question, no line to answer and no picture | no | Nothing |
 | `not_practice` | `practice_next` in a live session | no | Nothing |
 | `practice_busy` | `practice_next` while the last question is still being written | yes | Wait for `practice_question` |
 | `token_refresh_rejected` | `token_refresh` with a bad, expired, older or other token | no | Get a new token from the server |
@@ -322,6 +530,16 @@ error answers. `fatal: true` means the relay closes the connection next.
 - **End of turn:** a `turn_final` from `other` starts a suggestion unless the speculative one already answers the same
   words (at most one word in ten changed); when the words changed, it is superseded. Short replies that need no
   answer ("okay", "theek hai", "تمام") start nothing.
+- **Tech checks** (since 1.9.0-t): "Can you hear me?" and "Can you see my screen?" (also with a greeting or "now",
+  in Roman Urdu and Urdu: "meri awaz aa rahi hai?") are answered at once with no model call: a suggestion with
+  `model: "instant"`, one `token` ("Yes, I can hear you clearly." / "Yes, I can see it.", in the answer language),
+  and `suggestion_end` `done` with zero usage. Nothing is billed or reported for it. Its partial starts nothing early.
+- **Small talk** (since 1.9.0-t): "hello", "hi everyone", "good morning", "one second", "give me a sec", "hold on",
+  "let me share my screen", "assalam o alaikum", "ek minute" and the like start nothing and ask no model. A longer
+  sentence that only starts that way ("Hello, can you tell me about yourself?") is answered as usual.
+- **Repeats** (since 1.9.0-t): the same question again from the other side (another turn, at most a word in ten
+  changed) within `repeat_window_ms` (20 s) of the last answered one starts nothing while that answer is on the card
+  or still being written. Asked again later, or after the first answer was cancelled or failed, it is answered.
 - **Never** from `me`. A suggestion in flight is superseded by the next one: one answer on the card at a time.
 - **Balanced upgrade:** a hard question (14+ words, or "why", "explain", "walk me through"…) also goes to the upgrade
   model. When it finishes, it replaces the draft (`kind: upgrade`, `replaces: <draft id>`, the whole text in one
@@ -397,6 +615,21 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    Claude Sonnet 5.5 and Opus 5.5), and the Fast mode's models, which the relay's own calls use.
 7. **The contract**: `practice_next`, `practice_question`, `practice_done`, the error codes `not_practice` and
    `practice_busy`, and the usage kinds above.
+
+8. **Screen help** (plan CA-A10, CA-C6): the usage records of screen help have `trigger` `screen_look` (a new
+   picture), `screen_repeat` (the same picture as the last look) or `screen_text` (no picture), and `kind`
+   `screen_help` once the catalog's `usage_kinds` lists it (until then `help_now`, so nothing is refused). **A look is
+   a `screen_look` record with `outcome` `done` or `partial`** (`partial`: words were shown, then it was cancelled,
+   superseded, failed or refused); count the month's looks per user from those (defaults Free 5,
+   Pro 60, Business 200, as admin fields) and put what is left in every token as `screen_looks_left`. Every record
+   carries its cost (`cost_usd`), and the relay's log line (`event: screen_help`, with `plan`, `trigger`,
+   `frame_bytes`, `width`, `height`, `cost_micros`) gives the admin metrics the real spend per look and plan.
+
+   **Deploy order.** (1) The relay, any time: without `screen_looks_left` in the token it takes no picture
+   (`screen_help_unavailable`), and text questions work. (2) The server (feat/screen-help-web): it counts looks,
+   mints `screen_looks_left` and lists `screen_help` in `usage_kinds`; from then on pictures are taken. (3) The apps
+   (Look at screen, `say_delta`, `screen_answer`), after both: an app that meets a relay or server without them sees
+   `screen_help_unavailable` and hides Look at screen.
 
 ## The budget gate
 

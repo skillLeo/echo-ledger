@@ -37,6 +37,8 @@ const ASSIST_QUESTION = ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' =
 it('streams a suggestion for the other side\'s question with the relay\'s payloads', function () {
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['Yes, ', 'one month.', ['usage' => [300, 4000, 0, 31]]]);
     [$api, $id] = httpSession($this);
+    // A classic style, so the model's words reach the app as they come (the natural style, the default, makes them plain).
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
@@ -298,7 +300,8 @@ it('ends the suggestion on the card as superseded, before the new one starts, an
         ->and($started['suggestion_id'])->not->toBe($outer[0]['data']['suggestion_id']);
     // The first stream wrote only what it had before the card was taken, and said nothing about its end.
     expect(assistNames($outer))->toBe(['suggestion_start', 'token', 'end'])
-        ->and($outer[1]['data']['text'])->toBe('I promise delivery ');
+        // The natural style (the default) holds a space until the next word comes.
+        ->and($outer[1]['data']['text'])->toBe('I promise delivery');
     $rows = AssistUsage::query()->where('assist_session_id', $id)->orderBy('id')->get();
     expect($rows->pluck('outcome')->sort()->values()->all())->toBe(['done', 'superseded'])
         // The writer settled for real: nothing was sent to it by the provider, so its own estimate.

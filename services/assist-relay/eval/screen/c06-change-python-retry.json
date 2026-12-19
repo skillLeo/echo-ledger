@@ -1,0 +1,22 @@
+{
+  "id": "c06-change-python-retry",
+  "title": "Change: retry when the API fails",
+  "set": "coding",
+  "question": "Can you make it retry when the API fails?",
+  "frame": {
+    "file": "frames/08-sync-orders.png",
+    "source": "sync_orders.py - order-sync - Visual Studio Code"
+  },
+  "visible_files": [
+    "sync_orders.py",
+    "requirements.txt",
+    "orders.csv"
+  ],
+  "expect": {
+    "intent": "change",
+    "code": "required",
+    "language": "python"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd wrap the post in a small ⟦retry⟧ loop with a growing wait. After three failed tries it raises the ⟦error⟧, so real problems still show.\nWHERE: In sync_orders.py, the push function.\nNEXT: NONE\nSEEN: NONE\nPLAN:\nsync_orders.py (+9 lines)\nFILE: sync_orders.py\nLANGUAGE: python\nNOTE: three tries with a growing wait\nCODE:\nimport time\n\n\ndef push(order, tries=3):\n    for attempt in range(1, tries + 1):\n        try:\n            response = requests.post(\n                API_URL,\n                json={\"ref\": order[\"ref\"], \"total\": float(order[\"total\"])},\n                headers={\"Authorization\": f\"Bearer {TOKEN}\"},\n                timeout=10,\n            )\n            response.raise_for_status()\n            return\n        except requests.RequestException:\n            if attempt == tries:\n                raise\n            time.sleep(2 ** attempt)\nEND CODE"
+}

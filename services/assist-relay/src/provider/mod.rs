@@ -57,12 +57,16 @@ pub enum Purpose {
     Formal,
     Detailed,
     Humanize,
+    Deeper,
+    Simpler,
     Translate,
     Warm,
     /// The relay's own calls: a practice question, new facts, the running summary.
     PracticeQuestion,
     Facts,
     Summary,
+    /// Screen help: a picture of one window and a question (src/vision).
+    ScreenHelp,
 }
 
 impl fmt::Debug for Purpose {
@@ -75,11 +79,14 @@ impl fmt::Debug for Purpose {
             Purpose::Formal => "Formal",
             Purpose::Detailed => "Detailed",
             Purpose::Humanize => "Humanize",
+            Purpose::Deeper => "Deeper",
+            Purpose::Simpler => "Simpler",
             Purpose::Translate => "Translate",
             Purpose::Warm => "Warm",
             Purpose::PracticeQuestion => "PracticeQuestion",
             Purpose::Facts => "Facts",
             Purpose::Summary => "Summary",
+            Purpose::ScreenHelp => "ScreenHelp",
         };
         f.write_str(name)
     }
@@ -95,6 +102,23 @@ pub struct CompletionRequest {
     pub purpose: Purpose,
     /// The words being answered (empty for help now).
     pub question: String,
+    /// Screen help's picture of one window, sent before the text (Anthropic only; other providers never get one).
+    pub image: Option<Arc<ImageInput>>,
+}
+
+/// A picture for the model: its media type and its bytes in base64, as the app sent them. Held in memory for the one
+/// request only; `Debug` shows its size, never its bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ImageInput {
+    /// `image/jpeg` or `image/png`.
+    pub media_type: &'static str,
+    pub base64: String,
+}
+
+impl fmt::Debug for ImageInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImageInput").field("media_type", &self.media_type).field("base64_bytes", &self.base64.len()).finish()
+    }
 }
 
 impl fmt::Debug for CompletionRequest {
@@ -103,6 +127,7 @@ impl fmt::Debug for CompletionRequest {
             .field("model", &self.model)
             .field("tokens", &self.context.tokens())
             .field("purpose", &self.purpose)
+            .field("image", &self.image)
             .finish()
     }
 }
@@ -129,6 +154,13 @@ pub enum ProviderError {
     Declined,
     #[error("the model provider sent something unexpected")]
     Protocol,
+    /// The provider refused the request itself (400, 404, 413, 422): not processed, so not billed, and the same request
+    /// to another model of that provider would be refused too.
+    #[error("the model provider refused the request as invalid")]
+    Invalid,
+    /// The provider refused the request's picture (413, or a 400 about the image): no other model would take it.
+    #[error("the model provider refused the picture")]
+    ImageRejected,
 }
 
 impl ProviderError {
@@ -136,7 +168,7 @@ impl ProviderError {
     pub fn code(self) -> &'static str {
         match self {
             ProviderError::NotConfigured(_) => "provider_not_configured",
-            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => "provider_unavailable",
+            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Invalid | ProviderError::ImageRejected => "provider_unavailable",
             ProviderError::Timeout => "provider_timeout",
             ProviderError::Declined => "model_declined",
         }

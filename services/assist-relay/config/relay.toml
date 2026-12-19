@@ -14,6 +14,9 @@
 min_silence_ms = 128
 # More speech within this window after a speculative start cancels it and waits for the next pause.
 restart_window_ms = 700
+# The other side saying the same question again within this window (a broken line, a repeat) keeps the answer on the
+# card: no second answer.
+repeat_window_ms = 20000
 
 [context]
 # Older transcript is cut into blocks of about this many tokens; a full block never changes, so it stays cached.
@@ -75,15 +78,65 @@ summary_every_secs = 300
 max_output_tokens = 400
 
 [thinking]
-# The card's Less / Medium / More. Each model's `thinking` table says what changes at Medium and More; Less is its plain
-# `options`. The card shows each level's expected wait for the first words: the median of the relay's latest `window`
-# answers of the mode's model at that level, once there are `min_samples`, and these estimates before that.
-first_words_ms = { less = 800, medium = 1500, more = 3000 }
+# Older apps still send the card's Less / Medium / More. Live answers never think (no extended thinking, no
+# reasoning): every level runs each model's plain `options`, with no more time to the first word and no more output.
+# The card hears one expected wait for every level: the median of the relay's latest `window` answers of the mode's
+# model, once there are `min_samples`, and this estimate before that.
+first_words_ms = { less = 800 }
 min_samples = 5
 window = 50
-# Thinking first means a later first word and more output (a reasoning model's thinking is output): at Medium and More
-# each model's first-token timeout and the mode's output tokens grow by this much, and so does the budget held back.
-room = { medium = { first_token_ms = 4000, output_tokens = 1024 }, more = { first_token_ms = 12000, output_tokens = 4096 } }
+
+[answers]
+# The most tokens a live answer may write (max_tokens), by what was asked: an answer (also help now, New answer,
+# Professional tone, Simple English, Humanize), Shorter, More detail, Go deeper, and Explain in Urdu. The language-help
+# line, a Roman Urdu answer and an answer in Urdu or Arabic script (about a token a letter) get room of their own on
+# top, rewrites included, so they are never cut off.
+natural = 120
+shorter = 120
+detailed = 350
+deeper = 900
+translate = 200
+language_line = 80
+roman_urdu = 60
+urdu_script = 150
+
+[screen_help]
+# Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Plain looks run on `models` on
+# Standard and Best (Claude Sonnet 5.5) and on `light_models` on Light (Claude Haiku 5.5: Free, Practice, or a budget
+# stepped down). A screen Go deeper (deeper: true, or a request with project files) runs on the plan's Go deeper model:
+# `deeper_models` on Standard, `best_models` when the person chose Best and the plan has it. The first model the token
+# allows answers, the next is its fallback. Anthropic vision models only.
+models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
+light_models = ["claude-haiku-5-5"]
+deeper_models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
+best_models = ["claude-opus-5-5", "claude-haiku-5-5"]
+# Screen Go deeper answers per session and plan (Business is ultra), counted once their words are shown.
+deeper_per_session = { free = 0, pro = 10, ultra = 20 }
+# Files from a connected project folder in one request, at most: 8 files and 48 KB of text.
+max_project_files = 8
+max_project_bytes = 49152
+# Pictures per session and plan (Business is ultra), when the token carries no month count (screen_looks_left). The
+# month's defaults are the same numbers, counted by the server from the usage records (trigger screen_look).
+looks_per_session = { free = 5, pro = 60, ultra = 200 }
+# The longest answer per kind: a short spoken explanation with key lines, or a change or new code across a few files.
+max_output_tokens = { explain = 500, change = 1500, write = 1500 }
+# A picture: at most this many bytes decoded (its base64 fits in one 2 MiB message), 8,000 px a side, and this many
+# input tokens in the budget's worst case.
+max_frame_bytes = 1400000
+max_frame_edge = 8000
+image_tokens_max = 4800
+# Reading a picture takes longer: added to each model's first-token timeout. The whole answer within answer_timeout_secs.
+first_token_extra_ms = 3000
+answer_timeout_secs = 45
+# Requests closer together than this get rate_limited.
+min_gap_ms = 1000
+# The call's last seconds the model reads with the picture (at most recent_turns turns).
+transcript_secs = 30
+recent_turns = 8
+# The spoken part is sent sentence by sentence (say_delta) before the code is written, also from models held until
+# complete (Sonnet, Opus): a hold never holds back the first words (plan CA-A8). A refusal at the end replaces what was
+# shown at once with a calm line. false: those models answer whole.
+stream_held_models = true
 
 # Mode -> model. Each plan's modes come from the assist token; Max is Ultra only.
 [modes.fast]
@@ -123,9 +176,9 @@ phrases = [
   "لماذا", "كيف", "اشرح",
 ]
 
-# Models. `options` go to the provider as they are: thinking stays off where the model allows it (Opus 5.5 cannot turn
-# it off, so it runs at the lowest effort). `thinking` raises the effort at the card's Medium and More; thinking stays
-# off on Haiku and Sonnet, which allow that at effort high or below. `mock` is the latency of the mocked model (RELAY_PROVIDERS=mock).
+# Models. `options` go to the provider as they are, for every live answer: thinking stays off where the model allows it
+# (Opus 5.5 cannot turn it off, so it runs at the lowest effort; gpt-oss always reasons a little, at its lowest effort).
+# `mock` is the latency of the mocked model (RELAY_PROVIDERS=mock).
 
 # Anthropic API reference, checked 2026-11 (section in brackets); src/provider/anthropic.rs has the full list.
 # No model sets temperature, top_p or top_k: from anthropic-version 2026-10-21 they are a 400 [Versioning], and the
@@ -139,7 +192,6 @@ first_token_timeout_ms = 2500
 price = { input = 0.10, cache_write = 0.125, cache_read = 0.01, output = 0.50 }
 long_context = { above_tokens = 100000, input = 0.50, cache_write = 0.625, cache_read = 0.05, output = 2.50 }
 options = { effort = "low", thinking = "disabled" }
-thinking = { medium = { effort = "medium" }, more = { effort = "high" } }
 mock = { first_token_ms = 350, token_ms = 12 }
 
 # [Effort] Sonnet 5.5 defaults to high. [Extended thinking] disabled is a 400; between_tools turns thinking off, at
@@ -152,7 +204,6 @@ hold_until_complete = true
 first_token_timeout_ms = 4000
 price = { input = 2.00, cache_write = 2.50, cache_read = 0.10, output = 10.00 }
 options = { effort = "low", thinking = "between_tools" }
-thinking = { medium = { effort = "medium" }, more = { effort = "high" } }
 mock = { first_token_ms = 700, token_ms = 18 }
 
 # [Effort] Opus 5.5 defaults to medium. [Extended thinking] it can't turn thinking off at any effort (a 400), so it has
@@ -165,7 +216,6 @@ hold_until_complete = true
 first_token_timeout_ms = 6000
 price = { input = 4.00, cache_write = 5.00, cache_read = 0.20, output = 20.00 }
 options = { effort = "low" }
-thinking = { medium = { effort = "medium" }, more = { effort = "high" } }
 mock = { first_token_ms = 1100, token_ms = 25 }
 
 [models."openai/gpt-oss-120b"]
@@ -173,7 +223,6 @@ provider = "groq"
 first_token_timeout_ms = 2000
 price = { input = 0.15, cache_write = 0.15, cache_read = 0.15, output = 0.60 }
 options = { reasoning_effort = "low" }
-thinking = { medium = { reasoning_effort = "medium" }, more = { reasoning_effort = "high" } }
 mock = { first_token_ms = 200, token_ms = 4 }
 
 # Not in any mode yet: measured first (L9 latency benchmark), then added to the map.
@@ -191,5 +240,4 @@ first_token_timeout_ms = 2500
 # The price from 1 January 2027 (until then it is half), so the guard never underestimates.
 price = { input = 1.50, cache_write = 1.50, cache_read = 0.15, output = 7.50 }
 options = { thinking_budget = 0 }
-thinking = { medium = { thinking_budget = 512 }, more = { thinking_budget = 2048 } }
 mock = { first_token_ms = 450, token_ms = 10 }

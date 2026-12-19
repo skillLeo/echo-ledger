@@ -55,8 +55,11 @@ final class ShareBarsController extends Controller
         return '"'.substr(hash('sha256', $raw), 0, 32).'"';
     }
 
-    /** If-None-Match compares weakly (RFC 9110 13.1.2): `*`, or any listed tag with or without `W/`. */
-    private static function matches(?string $header, string $etag): bool
+    /**
+     * If-None-Match compares weakly (RFC 9110 13.1.2): `*`, or any listed tag with or without `W/`. Also
+     * GET /api/config/call-sites' (CallSitesController).
+     */
+    public static function matches(?string $header, string $etag): bool
     {
         if ($header === null || trim($header) === '') {
             return false;

@@ -70,6 +70,8 @@ pub fn status_error(kind: ProviderKind, status: StatusCode) -> ProviderError {
         // A missing or revoked key: the key in Admin -> API Credentials needs fixing.
         401 | 403 => ProviderError::NotConfigured(kind),
         429 => ProviderError::RateLimited,
+        413 => ProviderError::ImageRejected,
+        400 | 404 | 422 => ProviderError::Invalid,
         500..=599 => ProviderError::Unavailable,
         _ => ProviderError::Protocol,
     }
@@ -87,6 +89,11 @@ pub async fn send(kind: ProviderKind, retry: Retry, build: impl Fn() -> RequestB
     loop {
         let (status, after) = match build().send().await {
             Ok(response) if response.status().is_success() => return Ok(response),
+            // A 400 about the picture: no other model would take it either.
+            Ok(response) if response.status() == StatusCode::BAD_REQUEST => {
+                let body = response.bytes().await.unwrap_or_default();
+                return Err(if about_image(&body) { ProviderError::ImageRejected } else { ProviderError::Invalid });
+            }
             Ok(response) => (response.status(), retry_after(&response)),
             Err(_) => (StatusCode::SERVICE_UNAVAILABLE, None),
         };
@@ -98,6 +105,15 @@ pub async fn send(kind: ProviderKind, retry: Retry, build: impl Fn() -> RequestB
             None => return Err(status_error(kind, status)),
         }
     }
+}
+
+/// Whether a 400's body is about the request's picture: Anthropic's `{"type": "error", "error": {"type":
+/// "invalid_request_error", "message": "…image…"}}`. Only the error's message is read, never the rest of the body.
+pub fn about_image(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| value.pointer("/error/message").and_then(|m| m.as_str()).map(|m| m.to_lowercase().contains("image")))
+        .unwrap_or(false)
 }
 
 /// One server-sent event.
@@ -287,5 +303,11 @@ mod tests {
         assert_eq!(retry.wait(0, StatusCode::BAD_REQUEST, None), None);
         assert_eq!(status_error(ProviderKind::Groq, StatusCode::UNAUTHORIZED), ProviderError::NotConfigured(ProviderKind::Groq));
         assert_eq!(status_error(ProviderKind::Groq, busy), ProviderError::Unavailable);
+        assert_eq!(status_error(ProviderKind::Anthropic, StatusCode::BAD_REQUEST), ProviderError::Invalid);
+        assert_eq!(status_error(ProviderKind::Anthropic, StatusCode::PAYLOAD_TOO_LARGE), ProviderError::ImageRejected);
+        assert_eq!(status_error(ProviderKind::Anthropic, StatusCode::NOT_FOUND), ProviderError::Invalid);
+        assert!(about_image(br#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.0.content.0.image.source: image exceeds 5 MB"}}"#));
+        assert!(!about_image(br#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: too large"},"note":"image"}"#), "only the error's message");
+        assert!(!about_image(b"<html>image</html>"));
     }
 }

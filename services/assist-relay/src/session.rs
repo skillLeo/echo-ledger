@@ -23,7 +23,7 @@ use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
 use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{Channel, EffectiveMode, LanguageHelp, Mode, ProviderKind, Thinking};
+use crate::domain::{AnswerLanguage, Channel, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
@@ -37,8 +37,10 @@ use crate::registry::{Ledger, Registry};
 use crate::plain::Plain;
 use crate::skip::{GateEnd, SkipGate, is_skip};
 use crate::telemetry::{Outcome, SessionEvent, SuggestionRecord, TelemetrySink, Trigger};
-use crate::text::{estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, upper_tokens, words};
+use crate::text::{SmallTalk, estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, small_talk, upper_tokens, words};
 use crate::time::{iso8601, ms, unix_now};
+
+mod screen;
 
 /// WebSocket close codes the relay uses.
 pub mod close {
@@ -68,12 +70,6 @@ const HISTORY: usize = 20;
 /// or while one is still being written, the press is answered `rate_limited` with `retry`.
 const REWRITE_GAP: Duration = Duration::from_millis(1500);
 
-/// What one attempt may write: its output tokens (with its level's room) and the thinking level its answer started at.
-#[derive(Clone, Copy)]
-struct Ask {
-    max_output_tokens: u32,
-    thinking: Thinking,
-}
 /// The question and task lines, for estimates before the request is built.
 const QUESTION_TOKENS: u32 = 80;
 
@@ -145,6 +141,8 @@ impl Origin {
                 RewriteKind::Formal => Trigger::Formal,
                 RewriteKind::Detailed => Trigger::Detailed,
                 RewriteKind::Humanize => Trigger::Humanize,
+                RewriteKind::Deeper => Trigger::Deeper,
+                RewriteKind::Simpler => Trigger::Simpler,
                 RewriteKind::Translate(_) => Trigger::Translate,
             },
         }
@@ -160,6 +158,8 @@ impl Origin {
                 RewriteKind::Formal => SuggestionKind::Formal,
                 RewriteKind::Detailed => SuggestionKind::Detailed,
                 RewriteKind::Humanize => SuggestionKind::Humanize,
+                RewriteKind::Deeper => SuggestionKind::Deeper,
+                RewriteKind::Simpler => SuggestionKind::Simpler,
                 RewriteKind::Translate(_) => SuggestionKind::Translate,
             },
         }
@@ -175,6 +175,8 @@ impl Origin {
                 RewriteKind::Formal => Purpose::Formal,
                 RewriteKind::Detailed => Purpose::Detailed,
                 RewriteKind::Humanize => Purpose::Humanize,
+                RewriteKind::Deeper => Purpose::Deeper,
+                RewriteKind::Simpler => Purpose::Simpler,
                 RewriteKind::Translate(_) => Purpose::Translate,
             },
         }
@@ -224,8 +226,8 @@ struct Active {
     mode: Mode,
     model: String,
     provider: ProviderKind,
-    /// The thinking level it was asked at, for the latency book.
-    thinking: Thinking,
+    /// The most tokens it may write (its kind's cap): the fallback gets the same.
+    max_output_tokens: u32,
     fallback: Option<String>,
     fallback_used: bool,
     attempt: u32,
@@ -319,6 +321,9 @@ enum Feed {
     Stream { id: String, attempt: u32, at: Instant, item: Item },
     Warmed { model: String, result: Result<Usage, ProviderError> },
     Task { kind: TaskKind, run: TaskRun },
+    Screen { id: String, run: crate::vision::VisionRun },
+    ScreenSay { id: String, attempt: usize, text: String },
+    ScreenRefused { id: String, model: String },
 }
 
 /// A guard's last word to its session, from a destructor: at once when the channel has room, otherwise from a task
@@ -428,8 +433,13 @@ pub(crate) struct Engine {
     fixed: Option<Fixed>,
     requested: Mode,
     effective: EffectiveMode,
-    /// The card's thinking level, from the next request on.
+    /// The thinking level the card shows (told back; live answers never think).
     thinking: Thinking,
+    /// Whether the app takes key words marked `⟦like this⟧`; otherwise the marks are taken out of what it is sent.
+    key_words: KeyWords,
+    /// The other side's last question that got an answer: its words, when, its turn and its suggestion. The same
+    /// words again within `repeat_window_ms` keep that answer on the card.
+    last_answered: Option<(String, Instant, String, String)>,
     /// When the last rewrite was asked for (`REWRITE_GAP`).
     last_rewrite_at: Option<Instant>,
     paused: bool,
@@ -473,6 +483,8 @@ pub(crate) struct Engine {
     summary_busy: bool,
     /// The running summary is written again from this moment.
     summary_due: Instant,
+    /// Screen help (session/screen.rs).
+    screen: screen::ScreenState,
 }
 
 async fn next_inbound(conn: &mut Option<Attached>) -> Option<Inbound> {
@@ -516,6 +528,8 @@ impl Engine {
             requested: Mode::Balanced,
             effective: EffectiveMode::CaptionsOnly,
             thinking: Thinking::default(),
+            key_words: KeyWords::default(),
+            last_answered: None,
             last_rewrite_at: None,
             paused: false,
             spent: ledger.spent,
@@ -545,6 +559,7 @@ impl Engine {
             summary_lines: LineBuffer::default(),
             summary_busy: false,
             summary_due: Instant::now() + summary_every,
+            screen: screen::ScreenState::default(),
         }
     }
 
@@ -640,6 +655,8 @@ impl Engine {
                 messages_per_second: config.limits.messages_per_second,
             },
             thinking: self.thinking_info(),
+            rewrites: crate::protocol::REWRITES.to_vec(),
+            key_words: true,
         };
         self.emit(ServerMessage::Ready(ready));
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
@@ -777,12 +794,15 @@ impl Engine {
             ClientMessage::Formal(rewrite) => self.on_rewrite(RewriteKind::Formal, rewrite.suggestion_id, at),
             ClientMessage::Detailed(rewrite) => self.on_rewrite(RewriteKind::Detailed, rewrite.suggestion_id, at),
             ClientMessage::Humanize(rewrite) => self.on_rewrite(RewriteKind::Humanize, rewrite.suggestion_id, at),
+            ClientMessage::Deeper(rewrite) => self.on_rewrite(RewriteKind::Deeper, rewrite.suggestion_id, at),
+            ClientMessage::Simpler(rewrite) => self.on_rewrite(RewriteKind::Simpler, rewrite.suggestion_id, at),
             ClientMessage::Translate(translate) => {
                 self.on_rewrite(RewriteKind::Translate(translate.language), translate.suggestion_id, at);
             }
             ClientMessage::Cancel(cancel) => self.on_cancel(cancel.suggestion_id),
             ClientMessage::TokenRefresh(refresh) => self.on_token_refresh(&refresh.token),
             ClientMessage::PracticeNext(_) => self.on_practice_next(),
+            ClientMessage::ScreenHelp(request) => self.on_screen_help(request, at),
         }
         self.replying_to = None;
     }
@@ -829,12 +849,18 @@ impl Engine {
             if let Some(language) = settings.language_help {
                 self.call.language_help = language;
             }
+            if let Some(language) = settings.answer_language {
+                self.call.answer_language = language;
+            }
+            if let Some(key_words) = settings.key_words {
+                self.key_words = key_words;
+            }
             if let Some(assist) = settings.assist {
                 self.set_paused(assist == crate::domain::AssistState::Paused);
             }
             if let Some(level) = settings.thinking {
-                // From the next request on; a request already running keeps its level. The level changes the
-                // request's options, never the cached text.
+                // Older apps still send it: kept and told back, and it changes nothing in a request (live answers
+                // never think).
                 self.thinking = level;
             }
             let mode_before = self.effective;
@@ -906,7 +932,12 @@ impl Engine {
             return;
         }
         let silence = turn.silence_ms.unwrap_or(0);
-        if silence >= config.speculative.min_silence_ms && looks_like_question(&turn.text) && !is_backchannel(&turn.text) {
+        if silence >= config.speculative.min_silence_ms
+            && looks_like_question(&turn.text)
+            && !is_backchannel(&turn.text)
+            && small_talk(&turn.text).is_none()
+            && !self.repeats(&turn.turn_id, &turn.text, at)
+        {
             self.start(Origin::Speculative { turn_id: turn.turn_id, text: turn.text }, at, None);
         }
     }
@@ -943,8 +974,69 @@ impl Engine {
         } else if is_backchannel(&text) {
             return;
         }
-        if self.suggestions_on() {
-            self.start(Origin::Final { turn_id: turn.turn_id, text }, at, replaces);
+        if !self.suggestions_on() || self.repeats(&turn.turn_id, &text, at) {
+            return;
+        }
+        match small_talk(&text) {
+            // A tech check: answered at once, with no model.
+            Some(kind @ (SmallTalk::HearMe | SmallTalk::SeeScreen)) => self.instant(turn.turn_id, text, kind, at),
+            // "Hello", "one second": nothing to answer.
+            Some(SmallTalk::Other) => {}
+            None => self.start(Origin::Final { turn_id: turn.turn_id, text }, at, replaces),
+        }
+    }
+
+    /// Whether the other side's words repeat the last question that got an answer (another turn, within
+    /// `repeat_window_ms`, at most a word in ten changed) while that answer is still on the card or being written.
+    fn repeats(&self, turn_id: &str, text: &str, at: Instant) -> bool {
+        let window = Duration::from_millis(self.config().speculative.repeat_window_ms);
+        self.last_answered.as_ref().is_some_and(|(said, when, turn, id)| {
+            turn != turn_id
+                && at.saturating_duration_since(*when) <= window
+                && same_question(said, text)
+                && (self.active.contains_key(id) || self.history.iter().any(|h| &h.id == id))
+        })
+    }
+
+    /// The relay's own reply to a tech check ("Can you hear me?"), in the answer language: one suggestion with no model
+    /// call, no cost and no report, kept for the rewrites like any other.
+    fn instant(&mut self, turn_id: String, question: String, kind: SmallTalk, at: Instant) {
+        let Some(mode) = self.effective.mode() else { return };
+        let text = instant_reply(kind, self.call.answer_language).to_owned();
+        for id in self.shown_ids() {
+            self.finish_shown(&id, Finish::Superseded);
+        }
+        let id = self.next_id();
+        self.emit(ServerMessage::SuggestionStart(SuggestionStart {
+            suggestion_id: id.clone(),
+            turn_id: Some(turn_id.clone()),
+            kind: SuggestionKind::Answer,
+            mode,
+            model: INSTANT.to_owned(),
+            speculative: false,
+            draft: false,
+            replaces: None,
+        }));
+        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: id.clone(), text: text.clone() }));
+        let shown = ms(at.elapsed());
+        self.emit(ServerMessage::SuggestionEnd(SuggestionEnd {
+            suggestion_id: id.clone(),
+            status: EndStatus::Done,
+            model: INSTANT.to_owned(),
+            latency: Latency {
+                end_of_turn_to_request_ms: 0.0,
+                request_to_first_token_ms: None,
+                end_of_turn_to_first_token_ms: Some(shown),
+                relay_overhead_ms: Some(shown),
+                total_ms: shown,
+            },
+            usage: UsageReport::default(),
+            answer: Some(Box::new(crate::protocol::AnswerParts::of(&text, false))),
+        }));
+        self.last_answered = Some((question.clone(), at, turn_id.clone(), id.clone()));
+        self.history.push_back(Finished { id, turn_id: Some(turn_id), question, text });
+        while self.history.len() > HISTORY {
+            self.history.pop_front();
         }
     }
 
@@ -981,6 +1073,7 @@ impl Engine {
     }
 
     fn on_cancel(&mut self, suggestion_id: Option<String>) {
+        self.screen_cancel(suggestion_id.as_deref());
         let ids = match suggestion_id {
             Some(id) => vec![id],
             None => self.shown_ids(),
@@ -1059,9 +1152,23 @@ impl Engine {
         // without mode_changed (it passes as the reservations are released); if none fits, it is refused for now.
         let cheaper = allowed_modes(&config, &self.claims).into_iter().filter(|m| *m < mode);
         let mut chosen = None;
+        // Each mode's models in turn; Go deeper tries its stronger model first, then the mode's own when the budget
+        // free doesn't cover the stronger one.
+        let mut tries: Vec<(Mode, String, Option<String>)> = Vec::new();
         for candidate in std::iter::once(mode).chain(cheaper) {
             let plan = config.modes.get(candidate);
-            if !self.model_allowed(&plan.primary) {
+            let own = (plan.primary.clone(), plan.fallback.clone().filter(|model| self.model_allowed(model)));
+            if let Origin::Rewrite { kind: RewriteKind::Deeper, .. } = origin {
+                let deeper = self.deeper_models(candidate);
+                if deeper.0 != own.0 {
+                    tries.push((candidate, deeper.0, deeper.1));
+                }
+            }
+            tries.push((candidate, own.0, own.1));
+        }
+        for (candidate, primary, fallback) in tries {
+            let plan = config.modes.get(candidate);
+            if !self.model_allowed(&primary) {
                 continue;
             }
             let context = Arc::new(builder.build(&self.call, &self.transcript, origin.task(), plan.transcript));
@@ -1070,22 +1177,21 @@ impl Engine {
                     && self.model_allowed(model)
                     && self.is_hard(origin.question())
             });
-            let fallback = plan.fallback.clone().filter(|model| self.model_allowed(model));
-            let output = self.output_room(plan.max_output_tokens, self.thinking);
-            let base = self.worst_case(&plan.primary, fallback.as_deref(), &context, output);
+            let output = self.answer_tokens(&origin);
+            let base = self.worst_case(&primary, fallback.as_deref(), &context, output);
             let with_upgrade = base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, output)));
             let free = self.remaining();
             if with_upgrade <= free {
-                chosen = Some((candidate, plan.clone(), context, upgrade, fallback));
+                chosen = Some((candidate, primary, context, upgrade, fallback));
                 break;
             }
             if base <= free {
                 // No room for the upgrade beside the draft: the draft alone, in this mode.
-                chosen = Some((candidate, plan.clone(), context, None, fallback));
+                chosen = Some((candidate, primary, context, None, fallback));
                 break;
             }
         }
-        let Some((mode, plan, context, upgrade, fallback)) = chosen else {
+        let Some((mode, primary, context, upgrade, fallback)) = chosen else {
             if origin.explicit() {
                 // The person asked: they hear why and may ask again.
                 self.error(ErrorMessage::new("budget_exhausted", "Not enough budget is free for a suggestion right now. Try again in a moment.").retry());
@@ -1103,7 +1209,7 @@ impl Engine {
             turn_id: origin.turn_id().map(str::to_owned),
             kind: origin.kind(),
             mode,
-            model: plan.primary.clone(),
+            model: primary.clone(),
             speculative: matches!(origin, Origin::Speculative { .. }),
             draft: upgrade.is_some(),
             replaces,
@@ -1111,11 +1217,35 @@ impl Engine {
         if let Origin::Speculative { turn_id, text } = &origin {
             self.spec = Some(Speculation { turn_id: turn_id.clone(), text: text.clone(), started: t0, suggestion_id: id.clone() });
         }
+        if let Origin::Speculative { turn_id, text } | Origin::Final { turn_id, text } = &origin {
+            self.last_answered = Some((text.clone(), t0, turn_id.clone(), id.clone()));
+        }
         let upgrade_id = upgrade.as_ref().map(|_| self.next_id());
-        self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, plan.primary.clone(), fallback, context.clone(), t0, upgrade_id.clone());
+        self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, primary, fallback, context.clone(), t0, upgrade_id.clone());
         if let (Some(model), Some(upgrade_id)) = (upgrade, upgrade_id) {
             self.suggestions += 1;
             self.launch(upgrade_id, Visibility::Upgrade, origin, mode, model, None, context, t0, Some(id));
+        }
+    }
+
+    /// Go deeper's model and its fallback in `mode`: a stronger model where the plan allows (the Deep mode's model when
+    /// the token allows Deep, else this mode's upgrade model), the mode's own model in Deep and Max; the mode's model
+    /// is then the fallback. Without a stronger model, the mode's model and its fallback, with more room to write.
+    fn deeper_models(&self, mode: Mode) -> (String, Option<String>) {
+        let config = self.config();
+        let plan = config.modes.get(mode);
+        let deep_allowed = allowed_modes(&config, &self.claims).contains(&Mode::Deep);
+        let stronger = if mode >= Mode::Deep {
+            None
+        } else {
+            [deep_allowed.then(|| config.modes.get(Mode::Deep).primary.clone()), plan.upgrade.clone()]
+                .into_iter()
+                .flatten()
+                .find(|model| model != &plan.primary && self.model_allowed(model))
+        };
+        match stronger {
+            Some(model) => (model, Some(plan.primary.clone()).filter(|m| self.model_allowed(m))),
+            None => (plan.primary.clone(), plan.fallback.clone().filter(|m| self.model_allowed(m))),
         }
     }
 
@@ -1134,11 +1264,11 @@ impl Engine {
     ) {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
-        let max_output_tokens = self.output_room(config.modes.get(mode).max_output_tokens, self.thinking);
+        let max_output_tokens = self.answer_tokens(&origin);
         // Held back from the budget until the suggestion is charged (charge() releases it).
         let worst = self.worst_case(&model, fallback.as_deref(), &context, max_output_tokens);
         self.reserved.insert(id.clone(), worst);
-        let task = self.spawn_attempt(&id, 1, &model, &context, Ask { max_output_tokens, thinking: self.thinking }, &origin);
+        let task = self.spawn_attempt(&id, 1, &model, &context, max_output_tokens, &origin);
         let active = Active {
             id: id.clone(),
             visibility,
@@ -1146,7 +1276,7 @@ impl Engine {
             mode,
             model,
             provider,
-            thinking: self.thinking,
+            max_output_tokens,
             fallback,
             fallback_used: false,
             attempt: 1,
@@ -1169,19 +1299,20 @@ impl Engine {
     }
 
     /// Streams one attempt in its own task. Aborting the task drops the provider stream, which cancels the request.
-    fn spawn_attempt(&self, id: &str, attempt: u32, model: &str, context: &Arc<Context>, ask: Ask, origin: &Origin) -> JoinHandle<()> {
-        let Ask { max_output_tokens, thinking } = ask;
+    /// Every live answer runs the model's plain options: no extended thinking, no reasoning beyond the model's least.
+    fn spawn_attempt(&self, id: &str, attempt: u32, model: &str, context: &Arc<Context>, max_output_tokens: u32, origin: &Origin) -> JoinHandle<()> {
         let config = self.config();
         let spec = config.model(model);
         let provider = self.deps.providers.get(spec.map_or(ProviderKind::Anthropic, |s| s.provider));
-        let first_token_timeout = self.first_token_timeout(model, thinking);
+        let first_token_timeout = self.first_token_timeout(model);
         let request = CompletionRequest {
             model: model.to_owned(),
             context: context.clone(),
             max_output_tokens,
-            options: spec.map(|s| s.options_for(thinking)).unwrap_or_default(),
+            options: spec.map(|s| s.options.clone()).unwrap_or_default(),
             purpose: origin.purpose(),
             question: origin.question().to_owned(),
+            image: None,
         };
         let feed = self.feed_tx.clone();
         let id = id.to_owned();
@@ -1222,6 +1353,9 @@ impl Engine {
         match feed {
             Feed::Warmed { model, result } => self.on_warmed(model, result),
             Feed::Task { kind, run } => self.on_task(kind, run),
+            Feed::Screen { id, run } => self.on_screen_result(&id, run),
+            Feed::ScreenSay { id, attempt, text } => self.on_screen_say(&id, attempt, text),
+            Feed::ScreenRefused { id, model } => self.on_screen_refused(&id, &model),
             Feed::Stream { id, attempt, at, item } => {
                 if self.active.get(&id).is_none_or(|active| active.attempt != attempt) {
                     return;
@@ -1272,7 +1406,9 @@ impl Engine {
         self.send_text(id, release);
     }
 
+    /// Sends the next words to the app: with the key-word marks only to an app that asked for them.
     fn send_text(&mut self, id: &str, text: String) {
+        let text = self.for_app(text);
         if text.is_empty() {
             return;
         }
@@ -1286,12 +1422,12 @@ impl Engine {
         let Some(active) = self.active.get(id) else {
             return;
         };
-        // A model that never wrote its first word in time counts in its level's median at the time it was given, so
-        // the card's wait doesn't look better than it is.
+        // A model that never wrote its first word in time counts in the median at the time it was given, so the card's
+        // wait doesn't look better than it is.
         if matches!(error, ProviderError::Timeout) && active.visibility == Visibility::Shown && !active.fallback_used && active.first_sent_at.is_none() {
-            let ms = u64::try_from(self.first_token_timeout(&active.model, active.thinking).as_millis()).unwrap_or(u64::MAX);
-            let (model, level) = (active.model.clone(), active.thinking);
-            self.deps.latency.record(&model, level, ms, self.config().thinking.window);
+            let ms = u64::try_from(self.first_token_timeout(&active.model).as_millis()).unwrap_or(u64::MAX);
+            let model = active.model.clone();
+            self.deps.latency.record(&model, Thinking::Less, ms, self.config().thinking.window);
         }
         let Some(active) = self.active.get(id) else {
             return;
@@ -1308,16 +1444,15 @@ impl Engine {
             // unprocessed (rate limited, or no key): that bills nothing.
             let config = self.config();
             let abandoned = match error {
-                ProviderError::NotConfigured(_) | ProviderError::RateLimited => None,
+                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected => None,
                 _ => {
                     let (usage, _) = active.usage();
                     Some((usage, config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage))))
                 }
             };
             let attempt = active.attempt + 1;
-            // The fallback answers at the level its answer started with, within what was held back for it.
-            let max_output_tokens = self.output_room(config.modes.get(active.mode).max_output_tokens, active.thinking);
-            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, Ask { max_output_tokens, thinking: active.thinking }, &active.origin);
+            // The fallback writes within the same cap, as held back for it.
+            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, active.max_output_tokens, &active.origin);
             let provider = config.model(&fallback).map_or(active.provider, |spec| spec.provider);
             if let Some(active) = self.active.get_mut(id) {
                 active.task.abort();
@@ -1441,19 +1576,44 @@ impl Engine {
         }
     }
 
-    /// A mode's output tokens with a thinking level's extra room.
-    fn output_room(&self, max_output_tokens: u32, level: Thinking) -> u32 {
-        max_output_tokens.saturating_add(self.config().thinking.room(level).output_tokens)
+    /// What the app is sent of a suggestion's words: the key-word marks only when it asked for them.
+    fn for_app(&self, text: String) -> String {
+        match self.key_words {
+            KeyWords::Marked => text,
+            KeyWords::Plain => crate::marks::unmarked(&text),
+        }
     }
 
-    /// How long `model` may take to its first token at the thinking level in use.
-    fn first_token_timeout(&self, model: &str, level: Thinking) -> Duration {
-        let config = self.config();
-        let base = config.model(model).map_or(Duration::from_secs(5), |s| s.first_token_timeout());
-        base + Duration::from_millis(config.thinking.room(level).first_token_ms)
+    /// The most tokens an answer may write: its kind's cap (`[answers]`), with room for the language-help line on an
+    /// answer or help now (the rewrites have no such line; Explain in Urdu is its own cap).
+    fn answer_tokens(&self, origin: &Origin) -> u32 {
+        let answers = self.config().answers;
+        let base = match origin {
+            Origin::Rewrite { kind: RewriteKind::Shorter, .. } => answers.shorter,
+            Origin::Rewrite { kind: RewriteKind::Detailed, .. } => answers.detailed,
+            Origin::Rewrite { kind: RewriteKind::Deeper, .. } => answers.deeper,
+            Origin::Rewrite { kind: RewriteKind::Translate(_), .. } => answers.translate,
+            _ => answers.natural,
+        };
+        let line = !matches!(origin, Origin::Rewrite { .. }) && self.call.language_help != LanguageHelp::Off;
+        // The answer language's room, for answers and rewrites alike (Explain in Urdu has its own cap): Roman Urdu is
+        // longer than English, and Urdu and Arabic script cost about a token a letter.
+        let language = match self.call.answer_language {
+            _ if matches!(origin, Origin::Rewrite { kind: RewriteKind::Translate(_), .. }) => 0,
+            AnswerLanguage::English => 0,
+            AnswerLanguage::RomanUrdu => answers.roman_urdu,
+            AnswerLanguage::Urdu | AnswerLanguage::Arabic => answers.urdu_script,
+        };
+        base.saturating_add(if line { answers.language_line } else { 0 }).saturating_add(language)
     }
 
-    /// The thinking level in use, and each level's expected wait for the first words with the mode's model.
+    /// How long `model` may take to its first token: its own timeout, whatever thinking level the card shows.
+    fn first_token_timeout(&self, model: &str) -> Duration {
+        self.config().model(model).map_or(Duration::from_secs(5), |s| s.first_token_timeout())
+    }
+
+    /// The thinking level the card shows, and the expected wait for the first words with the mode's model (the same for
+    /// every level: live answers never think).
     fn thinking_info(&self) -> ThinkingInfo {
         let config = self.config();
         let mode = self.effective.mode().unwrap_or(self.requested);
@@ -1473,7 +1633,7 @@ impl Engine {
             // The wait the card showed, from the request to the first words on it.
             if let Some(first) = active.first_sent_at {
                 let ms = u64::try_from(first.saturating_duration_since(active.requested_at).as_millis()).unwrap_or(u64::MAX);
-                self.deps.latency.record(&active.model, active.thinking, ms, self.config().thinking.window);
+                self.deps.latency.record(&active.model, Thinking::Less, ms, self.config().thinking.window);
             }
         }
         let latency = active.latency(now);
@@ -1486,6 +1646,7 @@ impl Engine {
                     model: active.model.clone(),
                     latency,
                     usage: report,
+                    answer: Some(Box::new(answer_parts(&active))),
                 }));
                 self.remember(&active);
                 (Outcome::Done, None)
@@ -1507,6 +1668,7 @@ impl Engine {
                     model: active.model.clone(),
                     latency,
                     usage: report,
+                    answer: None,
                 }));
                 (if superseded { Outcome::Superseded } else { Outcome::Cancelled }, None)
             }
@@ -1559,7 +1721,8 @@ impl Engine {
             draft: false,
             replaces: Some(draft),
         }));
-        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: upgrade.id.clone(), text: upgrade.text.clone() }));
+        let whole = self.for_app(upgrade.text.clone());
+        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: upgrade.id.clone(), text: whole }));
         let mut shown = upgrade;
         shown.first_sent_at = Some(Instant::now());
         let latency = shown.latency(now);
@@ -1569,6 +1732,7 @@ impl Engine {
             model: shown.model.clone(),
             latency,
             usage: report,
+            answer: Some(Box::new(answer_parts(&shown))),
         }));
         self.remember(&shown);
         self.report_text(&shown, shown.linked.clone());
@@ -1588,6 +1752,7 @@ impl Engine {
 
     /// Stops every suggestion (the connection went, or a new one took over).
     fn cancel_all(&mut self) {
+        self.screen_stop(EndStatus::Cancelled);
         for id in self.shown_ids() {
             self.finish_shown(&id, Finish::Cancelled);
         }
@@ -1608,7 +1773,8 @@ impl Engine {
             mode: active.mode,
             model: active.model.clone(),
             replaces,
-            text: active.text.clone(),
+            // The words as the card shows them, without the key-word marks.
+            text: crate::marks::unmarked(&active.text),
             at: iso8601(unix_now()),
         }));
     }
@@ -1648,6 +1814,7 @@ impl Engine {
             mode: active.mode,
             kind: self.config().usage_kind(kind),
             trigger: trigger.as_str(),
+            deeper: false,
             outcome: outcome.as_str(),
             fallback: active.fallback_used,
             tokens: UsageRecord::tokens_of(&usage),
@@ -1677,10 +1844,12 @@ impl Engine {
 
     /// Adds what a request cost to the session's spend (kept by the registry across reconnects).
     /// One suggestion's worst case in `mode` with the session's context as it is: the primary and the fallback, no
-    /// cache, the mode's longest answer (the upgrade is not counted: without room, a draft runs without it).
+    /// cache, an answer's longest (`[answers]`; the upgrade is not counted: without room, a draft runs without it).
     fn mode_worst(&self, mode: Mode, fixed: Fixed) -> u64 {
         let config = self.config();
         let plan = config.modes.get(mode);
+        // The longest automatic answer (an answer to Them's words, with its language line).
+        let output = self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() });
         // Upper bounds throughout, as the gate counts them (`text::upper_tokens`).
         let fixed = fixed.upper;
         let ledger: u32 =
@@ -1693,7 +1862,7 @@ impl Engine {
         };
         std::iter::once(plan.primary.as_str())
             .chain(plan.fallback.as_deref())
-            .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, plan.max_output_tokens)))
+            .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, output)))
             .fold(0u64, u64::saturating_add)
     }
 
@@ -2140,6 +2309,7 @@ impl Engine {
             mode: Mode::Fast,
             kind: suggestion_kind,
             trigger: kind.trigger(),
+            deeper: false,
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&report),
@@ -2188,9 +2358,10 @@ impl Engine {
             model: model.clone(),
             context: Arc::new(context),
             max_output_tokens: 0,
-            options: spec.options_for(self.thinking),
+            options: spec.options.clone(),
             purpose: Purpose::Warm,
             question: String::new(),
+            image: None,
         };
         // The warm-up spends too (a cache write): it starts only when its worst case fits what is free, and holds it.
         let tokens = request.context.upper_tokens();
@@ -2217,7 +2388,9 @@ impl Engine {
         self.retry_due = true;
         let (cost, error) = match result {
             Ok(usage) => (self.config().model(&model).map_or(0, |spec| cost_micros(spec, &usage)), None),
-            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited)) => (0, Some(error.code())),
+            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected)) => {
+                (0, Some(error.code()))
+            }
             Err(error) => (estimate, Some(error.code())),
         };
         if cost > 0 {
@@ -2226,6 +2399,29 @@ impl Engine {
         self.deps.telemetry.event(&SessionEvent::Warmed { session: self.session_id.clone(), model, cost_micros: cost, error });
         self.evaluate_mode(Why::Spend);
     }
+}
+
+/// The model name of the relay's own replies to tech checks.
+pub const INSTANT: &str = "instant";
+
+/// The relay's reply to a tech check, in the answer language.
+fn instant_reply(kind: SmallTalk, language: AnswerLanguage) -> &'static str {
+    match (kind, language) {
+        (SmallTalk::SeeScreen, AnswerLanguage::English) => "Yes, I can see it.",
+        (SmallTalk::SeeScreen, AnswerLanguage::RomanUrdu) => "Ji haan, screen nazar aa rahi hai.",
+        (SmallTalk::SeeScreen, AnswerLanguage::Urdu) => "جی ہاں، اسکرین نظر آ رہی ہے۔",
+        (SmallTalk::SeeScreen, AnswerLanguage::Arabic) => "نعم، أرى الشاشة.",
+        (_, AnswerLanguage::English) => "Yes, I can hear you clearly.",
+        (_, AnswerLanguage::RomanUrdu) => "Ji haan, aawaz bilkul saaf aa rahi hai.",
+        (_, AnswerLanguage::Urdu) => "جی ہاں، آواز بالکل صاف آ رہی ہے۔",
+        (_, AnswerLanguage::Arabic) => "نعم، أسمعك بوضوح.",
+    }
+}
+
+/// A finished suggestion's answer as a whole, for `suggestion_end`.
+fn answer_parts(active: &Active) -> crate::protocol::AnswerParts {
+    let deeper = matches!(active.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. });
+    crate::protocol::AnswerParts::of(&active.text, deeper)
 }
 
 fn add_usage(a: Usage, b: Usage) -> Usage {
@@ -2255,6 +2451,8 @@ fn plain_error(error: ProviderError) -> String {
         ProviderError::NotConfigured(_) => "Live Assist is not set up on the server yet. Ask your admin.".to_owned(),
         ProviderError::Timeout => "The model did not answer in time. Try again.".to_owned(),
         ProviderError::Declined => "The model declined to answer this one.".to_owned(),
+        ProviderError::Invalid => "The model couldn't take this request.".to_owned(),
+        ProviderError::ImageRejected => "The model couldn't read the screen picture. Take a new one.".to_owned(),
         ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => {
             "The model is not available right now. Try again in a moment.".to_owned()
         }
