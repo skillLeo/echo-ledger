@@ -292,6 +292,7 @@ async fn measure(config: &RelayConfig, providers: &Providers, result: &mut Model
         options: spec.options.clone(),
         purpose,
         question: question.to_owned(),
+        image: None,
     };
     println!("{}: cold request", result.model);
     result.cold = Some(ask(providers, spec.provider, request(QUESTIONS[0], Purpose::Answer)).await);

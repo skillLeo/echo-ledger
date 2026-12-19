@@ -929,6 +929,33 @@ button.el-step__head { cursor: pointer; }
 .el-pill__controls { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
+/* A call's Live Assist button, after the face: its sparkle in the accent and its name, a quiet chip as tall as the pill's
+   buttons. It never shrinks (the name gives way first) and keeps one width for the whole call. */
+.el-pill__assist {
+  flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4);
+  block-size: var(--el-component-pill-button); padding-inline: var(--el-space-8) var(--el-space-12);
+  border: 0; border-radius: var(--el-radius-full); background: var(--el-role-accent-soft); color: var(--el-role-accent-text);
+  font: inherit; font-weight: var(--el-component-pill-text-weight); white-space: nowrap; cursor: pointer;
+}
+.el-pill__assist:hover { filter: brightness(0.96); }
+.el-pill__assist > svg { flex: none; inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+/* Beside a call's Live Assist button the name and the short statuses share one place (one grid cell), the widest
+   setting it, so the face keeps its width whatever it says. A status is whole, never cut: its icon and its word. */
+.el-pill__slot { display: inline-grid; flex: none; min-inline-size: 0; }
+.el-pill__slot > * { grid-area: 1 / 1; justify-self: start; align-self: center; }
+.el-pill__sizer { visibility: hidden; }
+.el-pill__status { display: inline-flex; align-items: center; gap: var(--el-space-4); white-space: nowrap; }
+.el-pill__status > svg { flex: none; inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-pill__status > span:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
+.el-pill__slot > .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); }
+/* A failed control's short row under the pill: one line, cut with an ellipsis, Retry beside it, inside the closed window. */
+.el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
+.el-pill-problem .el-pill-warning__text:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
+/* Starting: the same chip, its sparkle breathing (still under Reduce motion); a click does nothing meanwhile. */
+.el-pill__assist--busy { cursor: progress; }
+.el-pill__assist--busy > svg { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .el-pill__assist--busy > svg { animation: none; } }
+.el-pill__assist > span:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
    app's font; it slides in over 200 ms and its 8 s line is the only animation; both stop under Reduce motion. */
 .el-aftercall-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-8); inline-size: 100%; min-inline-size: 0; box-sizing: border-box; padding: var(--el-space-8); }
@@ -1260,6 +1287,9 @@ button.el-step__head { cursor: pointer; }
   border-radius: var(--el-component-pill-menu-radius);
 }
 .el-pill-menu__item { min-block-size: var(--el-component-pill-menu-item-height); color: var(--el-role-hud-text); }
+.el-pill__assist { background: var(--el-role-hud-hover); color: var(--el-role-hud-text); }
+.el-pill__assist:hover { background: var(--el-role-hud-pressed); filter: none; }
+.el-pill__assist > svg { color: var(--el-role-hud-accent); }
 .el-pill-menu__item:hover { background: var(--el-role-hud-hover); }
 .el-pill-menu__item:active { background: var(--el-role-hud-pressed); }
 .el-pill-menu__item[aria-checked="true"] { color: var(--el-role-hud-text); font-weight: inherit; }
@@ -1335,6 +1365,10 @@ button.el-step__head { cursor: pointer; }
   margin: 0;
   font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight);
 }
+/* Nothing heard yet: it says it listens, a soft accent dot breathing beside the words (still under Reduce motion). */
+.el-assist__listening { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
+.el-assist__listening-dot { inline-size: var(--el-component-status-dot-size); block-size: var(--el-component-status-dot-size); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); flex: none; animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .el-assist__listening-dot { animation: none; } }
 .el-assist__bullets { margin: 0; padding-inline-start: var(--el-space-20); list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }

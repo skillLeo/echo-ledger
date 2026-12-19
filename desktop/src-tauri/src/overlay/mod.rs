@@ -1019,6 +1019,29 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Moves `label` onto a connected display now if less than half of it shows on any (the screen check does it only every
+/// few seconds, and only while something of ours takes the pointer): a window the person asked for (the Live Assist card
+/// from the pill) never comes back where no display is. One being dragged is left to the person. On a blocking thread,
+/// as it waits for the main thread.
+pub fn bring_on_screen_later<R: Runtime>(app: &AppHandle<R>, label: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(RESTACK_AFTER).await;
+        tauri::async_runtime::spawn_blocking(move || {
+            if drag::holds(label) {
+                return;
+            }
+            let Some(window) = app.get_webview_window(label) else { return };
+            let (Some(desk), Some((position, size))) = (Desk::read(&window), frame_of(&window)) else { return };
+            if let Some(at) = rescue_scaled(&desk.areas, position, size, frame_scale(&window)) {
+                eprintln!("[echoledger] the {label} window was asked for off screen at {position:?}: moved back to {at:?}");
+                put(&window, at);
+                restack_later(&app);
+            }
+        });
+    });
+}
+
 /// Moves overlays back on screen after a display went away or moved. Asked about every few seconds while one is built.
 fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
     let Some(first) = RESCUED.iter().find_map(|label| app.get_webview_window(label)) else { return };

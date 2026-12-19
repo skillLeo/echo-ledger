@@ -50,6 +50,7 @@ mod tests {
             options: toml::Table::new(),
             purpose: Purpose::Answer,
             question: String::new(),
+            image: None,
         };
         let first = provider.stream(request.clone()).next().await;
         assert_eq!(first, Some(Err(ProviderError::NotConfigured(ProviderKind::Anthropic))));

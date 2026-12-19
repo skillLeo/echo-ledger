@@ -828,6 +828,7 @@ pub fn run() {
             commands::assist_shown,
             commands::assist_card_hide,
             commands::assist_card_show,
+            commands::assist_open,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,

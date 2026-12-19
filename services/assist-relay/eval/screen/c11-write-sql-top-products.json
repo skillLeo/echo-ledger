@@ -1,0 +1,22 @@
+{
+  "id": "c11-write-sql-top-products",
+  "title": "Write: the top 5 products by revenue",
+  "set": "coding",
+  "question": "Can you write a query for our top five products by revenue?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Sales are in order_items with product_id, quantity and unit_price.",
+      "start_ms": 500000
+    }
+  ],
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "sql"
+  },
+  "sandbox": {
+    "sql_setup": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, product_id INTEGER, quantity INTEGER, unit_price REAL);\nINSERT INTO products VALUES (1, 'Runner');\nINSERT INTO order_items VALUES (1, 1, 1, 2, 20);"
+  },
+  "reference": "SAY: I'd multiply ⟦quantity⟧ by unit price for each sale and add it up per product. Then I'd sort by that ⟦revenue⟧ and keep the top five.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: sql\nNOTE: revenue per product, top five\nCODE:\nSELECT p.id, p.name, SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN products p ON p.id = oi.product_id\nGROUP BY p.id, p.name\nORDER BY revenue DESC\nLIMIT 5;\nEND CODE"
+}

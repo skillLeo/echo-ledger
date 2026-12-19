@@ -145,7 +145,8 @@ const planParam = params.get("plan");
 // main window opened during a whole-screen share), "settings-share-bar-mac" (the windows off while the sharing bar is on
 // screen: no Show, and when they come back). D-264: "&translate=editing" is Live Translate unlocked to move it (Done),
 // "&translate=hidden" hidden (the pill); "controls-assist" is the Live Assist card's window (560 x 440) playing its
-// development session (with "&assistfixture=1").
+// development session (with "&assistfixture=1"); "controls-assist-listening" the card the moment Live Assist turns on,
+// nothing heard yet; "&assist=on|running" puts the Live Assist button on a call's pill and captions.
 const share = screen.includes("share");
 const shareResult = screen.includes("-fail") ? "fail" : screen.includes("-error") ? "error" : "pass";
 /** A desktop as a capture would show it: a page, its text, the green control, and the test window where it leaked. */
@@ -710,6 +711,9 @@ const commands: Record<string, (args: Args) => unknown> = {
     // `&screensauto=off` (MOM-01b): "Capture slides automatically" turned off for this meeting's app.
     screensAuto: params.get("screensauto") === "off" ? false : undefined,
     defaultChoice: "transcribe",
+    // `&assist=on|running`: Live Assist is on for the person during this call, so the pill and the captions show their
+    // Live Assist button (`running`: a session runs and the button shows its card).
+    ...(params.get("assist") ? { assistButton: true, assistRunning: params.get("assist") === "running" } : {}),
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.
@@ -881,6 +885,25 @@ async function render() {
     document.documentElement.dataset.window = "assist";
     document.body.style.background = "#3b4250";
     root.render(<AssistApp />);
+    return;
+  }
+  if (screen === "controls-assist-listening") {
+    // The card's window the moment Live Assist turns on for a call, before the relay is ready and with nothing heard:
+    // it says it listens and connects, Help me now ready. "&ready=1": the relay is ready. "&lang=ur": the card in Urdu.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void emit("assist:visibility", true);
+      void emit("assist:message", { type: "started", session_id: "as-1", practice: false, mode: "balanced", meeting_type: null });
+      void emit("assist:message", { type: "budget", seconds_left: 3600, seconds_total: 7200 });
+      if (params.get("ready") === "1") {
+        void emit("assist:message", { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false });
+      }
+    }, 600);
     return;
   }
   if (screen === "controls-assist-active") {

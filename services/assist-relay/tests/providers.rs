@@ -55,6 +55,7 @@ fn request(model: &str) -> CompletionRequest {
         options: config.model(model).unwrap().options.clone(),
         purpose: Purpose::Answer,
         question: QUESTION.into(),
+        image: None,
     }
 }
 

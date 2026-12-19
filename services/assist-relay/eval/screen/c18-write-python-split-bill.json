@@ -1,0 +1,13 @@
+{
+  "id": "c18-write-python-split-bill",
+  "title": "Write: split a bill fairly in Python",
+  "set": "coding",
+  "question": "Write a Python function that splits a bill between people, with the extra paisa going to the first ones.",
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "python"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd work in ⟦paisa⟧ so nothing gets lost to rounding. Everyone pays the same share, and the few left over go one each to the ⟦first people⟧.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: python\nNOTE: shares in paisa that add up exactly\nCODE:\ndef split_bill(total_paisa, people):\n    if people <= 0:\n        raise ValueError(\"people must be at least 1\")\n    share, extra = divmod(total_paisa, people)\n    return [share + 1 if i < extra else share for i in range(people)]\nEND CODE"
+}
