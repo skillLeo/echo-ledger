@@ -1,9 +1,10 @@
-//! Screen-share visibility per window. Since 2.1 four windows each have their own show/hide toggle ([`Pinned`]): the main
-//! window, the recording controls (the pill), the captions and the Live Assist card. During a call, a recording or Live
-//! Assist all four are hidden from screen shares, screenshots and recordings by default; outside one the main window
-//! is shown (the pill, the captions and the card belong to calls, so they are always hidden by default). The person's
-//! choice on a window is kept until they change it ([`choice_to_keep`]). Pure: the clock, the call and the system's
-//! answers come in, so every rule is tested with a fake clock and a fake platform layer.
+//! Screen-share visibility per window. With `ca_privacy_v2` (CA-A4) four windows each have their own Private switch
+//! ([`Pinned`]): the main window, the recording controls (the pill), the captions and the Live Assist card. During a
+//! call, a recording or Live Assist all four are private by default; outside one the main window is visible (the pill,
+//! the captions and the card belong to calls, so they are always private by default). A choice on a window lasts until
+//! it closes, a Visible one also until a call starts or ends; one that is the default isn't kept ([`choice_to_keep`]).
+//! Pure: the clock, the call and the system's answers come in, so every rule is tested with a fake clock and a fake
+//! platform layer.
 //!
 //! - [`WindowShare`] is what a window's toggle says, read back from the system ([`ShareFlag`]), never only the saved
 //!   choice: a flag the system did not keep says plainly that it could not be hidden. [`ShareLine`] is the quiet line
@@ -304,7 +305,7 @@ impl Pinned {
 }
 
 /// What is kept when the person turns a window's toggle to `shown` (pure): nothing when that is the default now (so the
-/// default decides again, during the next call too), else their choice, until they change it.
+/// default decides again), else their choice, until that window closes (a Visible one also until a call starts or ends).
 pub fn choice_to_keep(which: Pinned, shown: bool, in_call: bool) -> Option<bool> {
     (shown != which.shown_by_default(in_call)).then_some(shown)
 }

@@ -109,6 +109,8 @@ impl Store {
         let mut store = Store::load(data_dir);
         change(&mut store);
         store.save(data_dir);
+        // What a window's line says follows the new result (last_check_passed reads it again).
+        *LAST_CHECK.lock().unwrap_or_else(|p| p.into_inner()) = None;
         store
     }
 
@@ -146,17 +148,27 @@ pub fn due(store: &Store, os_build: &str, app_version: &str, now: DateTime<Utc>)
     }
 }
 
-/// This system's version as the server gets it: "27.3 (26C5035r)" on a Mac, "10.0.26100" on Windows.
 /// What the last Share Check on this system and app version measured (docs/capture-matrix.md "The line"): passed, failed
-/// (it saw EchoLedger's test window in the capture), or none (never ran, or could not measure).
+/// (it saw EchoLedger's test window in the capture), or none (never ran, or could not measure). Read from the file once
+/// and kept ([`LAST_CHECK`]) until the store changes ([`Store::update`]).
 pub fn last_check_passed(data_dir: &Path) -> Option<bool> {
-    Store::load(data_dir).last_for(&os_build(), app_version()).and_then(|r| match r.result {
+    let mut kept = LAST_CHECK.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(known) = *kept {
+        return known;
+    }
+    let known = Store::load(data_dir).last_for(&os_build(), app_version()).and_then(|r| match r.result {
         Outcome::Pass => Some(true),
         Outcome::Fail => Some(false),
         Outcome::Error => None,
-    })
+    });
+    *kept = Some(known);
+    known
 }
 
+/// [`last_check_passed`] as last read; none until read, and again after every change of the store.
+static LAST_CHECK: std::sync::Mutex<Option<Option<bool>>> = std::sync::Mutex::new(None);
+
+/// This system's version as the server gets it: "27.3 (26C5035r)" on a Mac, "10.0.26100" on Windows.
 pub fn os_build() -> String {
     #[cfg(target_os = "macos")]
     {

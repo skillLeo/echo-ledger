@@ -483,12 +483,11 @@ fn the_pill_position_serialises_as_the_settings_file_stores_it() {
 
 #[test]
 fn the_caption_overlay_height_follows_the_visible_lines_setting() {
-    // The lines, the header and (since 2.1) the screen-share line at their foot.
-    assert_eq!(caption_overlay_size(2), (460.0, 136.0));
-    assert_eq!(caption_overlay_size(3), (460.0, 164.0));
-    assert_eq!(caption_overlay_size(5), (460.0, 220.0));
+    assert_eq!(caption_overlay_size(2), (460.0, 118.0));
+    assert_eq!(caption_overlay_size(3), (460.0, 146.0));
+    assert_eq!(caption_overlay_size(5), (460.0, 202.0));
     for other in [0, 1, 4, 6, 255] {
-        assert_eq!(caption_overlay_size(other), (460.0, 164.0), "{other} lines");
+        assert_eq!(caption_overlay_size(other), (460.0, 146.0), "{other} lines");
     }
 }
 

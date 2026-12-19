@@ -4615,28 +4615,42 @@ pub async fn privacy_window_share(app: AppHandle, window: WebviewWindow, which: 
 /// window itself, or from the main window (its own toggle, Settings). No other window.
 #[tauri::command]
 pub async fn privacy_window_share_set(app: AppHandle, window: WebviewWindow, which: Option<crate::privacy::share::Pinned>, shown: bool) -> AppResult<crate::privacy::WindowShareView> {
-    let which = pinned_for_set(window.label(), which, shown)?;
+    let which = pinned_for_set(window.label(), which, shown, crate::privacy::privacy_v2(&app))?;
     crate::privacy::set_shown_in_shares(&app, which, shown)?;
     Ok(crate::privacy::window_share_now(&app, which).await)
 }
 
-/// Which window a per-window toggle is about (pure): a window with a toggle about itself; the main window (Settings lists
-/// all four) and the pill (its More › Hide from screen shares ›, as the tray's) about itself or the one they name; any
-/// other window, or the card or the captions naming another, is refused.
+/// Which window a per-window toggle is about (pure): a window with a toggle about itself; the main window about itself or
+/// the one it names (Settings); any other window, or a window naming another, is refused.
 pub fn pinned_for(label: &str, which: Option<crate::privacy::share::Pinned>) -> AppResult<crate::privacy::share::Pinned> {
     use crate::privacy::share::Pinned;
     match (Pinned::of_label(label), which) {
-        (Some(own @ (Pinned::Main | Pinned::Pill)), asked) => Ok(asked.unwrap_or(own)),
+        (Some(Pinned::Main), asked) => Ok(asked.unwrap_or(Pinned::Main)),
         (Some(own), None) => Ok(own),
         (Some(own), Some(asked)) if own == asked => Ok(own),
         _ => Err(AppError::msg("Only that window, or EchoLedger's main window, can change this.")),
     }
 }
 
-/// Which window a per-window toggle changes (pure): as [`pinned_for`], both ways (since 2.1 Settings has the same toggles
-/// as the windows).
-pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>, _shown: bool) -> AppResult<crate::privacy::share::Pinned> {
-    pinned_for(label, which)
+/// Which window a per-window toggle changes (pure): as [`pinned_for`], and showing only from that window itself unless
+/// `v2` (`ca_privacy_v2`: Settings has the same switches as the windows). Without it the main window may hide the card
+/// or the captions again, never show them.
+pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>, shown: bool, v2: bool) -> AppResult<crate::privacy::share::Pinned> {
+    let pinned = pinned_for(label, which)?;
+    if shown && !v2 && crate::privacy::share::Pinned::of_label(label) != Some(pinned) {
+        return Err(AppError::msg("Show it in screen shares from its own badge, on that window."));
+    }
+    Ok(pinned)
+}
+
+/// CA-A5: whether the card shows the Mac tip for this Live Assist session (true once per session, whichever card window
+/// asks). Only the card itself.
+#[tauri::command]
+pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: String) -> AppResult<bool> {
+    if window.label() != crate::privacy::ASSIST {
+        return Err(AppError::msg("Only the Live Assist card can ask this."));
+    }
+    Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
 }
 
 /// The one-time notice ("EchoLedger now shows in screen shares unless you hide it.") was closed. Only the main window.

@@ -70,11 +70,12 @@ pub fn owned_windows(all: &[TopLevel], root: isize, pid: u32) -> Vec<isize> {
     found
 }
 
-/// Gives the windows `root` owns the same affinity (`wanted`), as [`owned_windows`] finds them now; returns those whose
-/// affinity did not read back as set (logged by the caller, never their contents).
-pub fn apply_owned(system: &dyn Affinity, root: isize, wanted: u32) -> Vec<isize> {
-    let (all, pid) = system.top_levels();
-    owned_windows(&all, root, pid).into_iter().filter(|hwnd| apply(system, *hwnd, wanted) != Readback::Held).collect()
+/// Gives the windows `root` owns the same affinity (`wanted`), as [`owned_windows`] finds them in `all` (the top-level
+/// windows listed once for the pass, `pid` this process); EchoLedger's own registered windows (`ours`) keep the flag
+/// the policy gives them and are never set from here. Returns those whose affinity did not read back as set (logged by
+/// the caller once, never their contents).
+pub fn apply_owned(system: &dyn Affinity, all: &[TopLevel], pid: u32, root: isize, wanted: u32, ours: &[isize]) -> Vec<isize> {
+    owned_windows(all, root, pid).into_iter().filter(|hwnd| !ours.contains(hwnd)).filter(|hwnd| apply(system, *hwnd, wanted) != Readback::Held).collect()
 }
 
 /// Whether this machine can keep a window's capture flag (pure): Windows 10 version 2004 or later ([`EXCLUDE_BUILD`]), in
@@ -586,19 +587,29 @@ mod tests {
             fn top_levels(&self) -> (Vec<TopLevel>, u32) { (self.all.clone(), 100) }
         }
         let listed = Listed { fake: FakeWindows { build: Some(22_631), stuck: vec![3], ..FakeWindows::default() }, all: all.to_vec() };
-        assert_eq!(apply_owned(&listed, 1, WDA_EXCLUDEFROMCAPTURE), [3], "the sub-menu did not keep it");
+        let (listed_all, pid) = listed.top_levels();
+        assert_eq!(apply_owned(&listed, &listed_all, pid, 1, WDA_EXCLUDEFROMCAPTURE, &[]), [3], "the sub-menu did not keep it");
         assert_eq!(listed.fake.get(2), Some(WDA_EXCLUDEFROMCAPTURE));
         assert_eq!(listed.fake.get(4), None, "another process's window is never touched");
+        // EchoLedger's own registered windows keep the flag the policy gives them, even when owned.
+        let mine = Listed { fake: FakeWindows { build: Some(22_631), ..FakeWindows::default() }, all: all.to_vec() };
+        let (mine_all, _) = mine.top_levels();
+        assert!(apply_owned(&mine, &mine_all, ours, 1, WDA_EXCLUDEFROMCAPTURE, &[2]).is_empty());
+        assert_eq!(mine.fake.get(2), None, "registered: left to the policy");
+        assert_eq!(mine.fake.get(3), Some(WDA_EXCLUDEFROMCAPTURE), "what it owns still follows");
         // An older build: the same call gives the owned windows a black box, as their owner has.
         let old = Listed { fake: FakeWindows { build: Some(18_363), ..FakeWindows::default() }, all: all.to_vec() };
-        assert_eq!(apply_owned(&old, 1, WDA_MONITOR), Vec::<isize>::new());
+        assert_eq!(apply_owned(&old, &all, ours, 1, WDA_MONITOR, &[]), Vec::<isize>::new());
         assert_eq!(old.fake.get(2), Some(WDA_MONITOR));
-        // Wired: every set of a window's flag sets its owned windows too, and the 5 s check catches ones that came later.
+        // Wired: every set of a window's flag sets its owned windows too, and the 5 s check catches ones that came later,
+        // the top-level windows listed once for the pass; the log line is said once.
         let code = include_str!("mod.rs");
         let set = &code[code.find("fn set_and_read_back<").unwrap()..];
-        assert!(set[..set.find("\n}\n").unwrap()].contains("win::apply_owned(&win::System, hwnd, wanted)"));
+        let set = &set[..set.find("\n}\n").unwrap()];
+        assert!(set.contains("win::apply_owned(&win::System, &all, pid, hwnd, wanted, &ours)") && set.contains("diag::has("));
         let watch = &code[code.find("pub fn spawn_recheck(").unwrap()..];
-        assert!(watch[..watch.find("\n}\n").unwrap()].contains("win::apply_owned(&win::System, w.hwnd, wanted)"));
+        let watch = &watch[..watch.find("\n}\n").unwrap()];
+        assert!(watch.contains("let (all, pid) = win::System.top_levels();") && watch.contains("win::apply_owned(&win::System, &all, pid, w.hwnd, wanted, &ours)"));
     }
 
 }

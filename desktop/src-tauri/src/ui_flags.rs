@@ -159,6 +159,8 @@ pub fn announce(app: &AppHandle) {
     if let Some(flags) = state.ui_announced.changed(flags) {
         // The main window's own title row on Windows follows its flag at once (wintitle.rs).
         crate::wintitle::follow(app, &flags);
+        // CA-A4: every window's screen-share policy follows `ca_privacy_v2` at once.
+        crate::privacy::flag_changed(app, flags.is_on("ca_privacy_v2"));
         // Turned on: the scheduled preps get their arming timers.
         if crate::assist::enabled(&flags) {
             crate::assist::live::rearm(app);

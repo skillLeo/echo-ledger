@@ -1045,11 +1045,10 @@ impl Center for System {
 
     #[cfg(target_os = "macos")]
     fn show(&self, _number: u64, n: &Outgoing, answered: Answered) {
-        // CA-A5: none during a whole-screen share EchoLedger can't exclude its windows from.
-        if crate::privacy::notifications_held(&self.app) {
-            return answered(None);
-        }
-        answered(mac::show(&self.app, n));
+        // CA-A5: none during a whole-screen share EchoLedger can't exclude its windows from: it waits, and shows once
+        // the share is over.
+        let (app, n) = (self.app.clone(), n.clone());
+        crate::privacy::after_share(&self.app.clone(), move || answered(mac::show(&app, &n)));
     }
 
     #[cfg(windows)]

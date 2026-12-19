@@ -385,6 +385,9 @@ pub struct Settings {
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
     /// or in `overlay_corner` with no pill, at the size the caption settings give.
     pub caption_place: Option<crate::overlay::place::WindowPlace>,
+    /// `caption_place` already holds the captions' screen-share line (`ca_privacy_v2`): a place saved before grew by it
+    /// once (`privacy::flag_changed`), so its lines keep their room.
+    pub caption_place_share_line: bool,
     /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
     pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
     /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
@@ -494,6 +497,7 @@ impl Default for Settings {
             assist_thinking: None,
             caption_offset: None,
             caption_place: None,
+            caption_place_share_line: false,
             assist_card_place: None,
             dictation_place: None,
             browser_automation: false,

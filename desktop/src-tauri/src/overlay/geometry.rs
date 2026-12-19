@@ -494,15 +494,14 @@ pub fn grown_origin(pos: (i32, i32), old_h: u32, new_h: u32, up: bool) -> (i32, 
     if up { (pos.0, pos.1 - (new_h as i32 - old_h as i32)) } else { pos }
 }
 
-/// Caption overlay size (logical px) for the "visible lines" setting: 2 → 136, 3 → 164, 5 → 220 high, 460 wide.
+/// Caption overlay size (logical px) for the "visible lines" setting: 2 → 118, 3 → 146, 5 → 202 high, 460 wide.
 /// Any other value is treated as 3 (the default).
 pub fn caption_overlay_size(lines: u8) -> (f64, f64) {
     caption_overlay_size_for(lines, CaptionSize::Medium, CaptionWidth::Normal)
 }
 
 /// Caption overlay size for lines, text size and width (B4). Width: narrow 380, normal 460, wide 640. The text
-/// part of the height scales with the text size (small 0.85, large 1.25); the 80 px of chrome stays: the header, the
-/// padding and (since 2.1) the screen-share line at the captions' foot ([`CAPTIONS_SHARE_LINE_PX`]).
+/// part of the height scales with the text size (small 0.85, large 1.25); the 62 px of chrome stays.
 pub fn caption_overlay_size_for(lines: u8, size: CaptionSize, width: CaptionWidth) -> (f64, f64) {
     let text = match lines {
         2 => 56.0,
@@ -519,10 +518,11 @@ pub fn caption_overlay_size_for(lines: u8, size: CaptionSize, width: CaptionWidt
         CaptionWidth::Normal => 460.0,
         CaptionWidth::Wide => 640.0,
     };
-    (wide, (62.0 + CAPTIONS_SHARE_LINE_PX + text * scale_f(scale)).round())
+    (wide, (62.0 + text * scale_f(scale)).round())
 }
 
-/// The captions' screen-share line at their foot (since 2.1): its 16 px line and the gap above it.
+/// With `ca_privacy_v2`, the captions' screen-share line at their foot: its 16 px line and the gap above it. The window
+/// is this much taller then (`privacy::caption_line_px`), and a place the person saved before grows by it once.
 pub const CAPTIONS_SHARE_LINE_PX: f64 = 18.0;
 
 fn scale_f(scale: f64) -> f64 {

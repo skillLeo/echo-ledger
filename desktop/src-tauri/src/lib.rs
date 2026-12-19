@@ -716,6 +716,7 @@ pub fn run() {
             commands::privacy_window_share,
             commands::privacy_window_share_set,
             commands::share_notice_dismiss,
+            commands::privacy_share_tip_once,
             commands::translate_apps,
             commands::translate_status,
             commands::live_translate_status,

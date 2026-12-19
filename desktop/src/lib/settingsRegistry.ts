@@ -233,21 +233,20 @@ export const SETTINGS: readonly SettingEntry[] = [
   // Screen-share privacy (since v1.8.1; it replaces Captions › "Show during screen share").
   { id: "share_privacy", title: "Screen-share privacy", page: null, root: "App", kind: "page",
     keywords: ["privacy", "screen sharing", "screen share", "hide from screen sharing", "presentation", "private notes", "zoom", "teams", "meet"], ru: ["screen share", "chupao"], ur: ["اسکرین شیئر"] },
-  // Since 2.1 four windows have their own toggle, the same as on the window: hidden from screen shares during a call,
-  // a recording or Live Assist unless shown, the choice kept until changed. Live Translate follows its setting below.
+  // Since v2.0 each window has its own: the main window shown unless hidden for a while, the Live Assist card and the
+  // captions hidden unless shown on that window; the other floating windows follow "Other floating windows".
   { id: "share_privacy.main", title: "Main window", page: "share_privacy", kind: "info",
-    keywords: ["hide from screen shares", "show in screen shares", "main window", "during calls", "screenshots", "recordings"], ru: ["main window chupao"], ur: ["مین ونڈو"] },
-  { id: "share_privacy.pill", title: "Recording controls", page: "share_privacy", kind: "info", aliases: ["Pill"],
-    keywords: ["pill", "recording controls", "hide from screen shares", "show in screen shares", "screenshots"], ru: ["controls chupao"], ur: ["کنٹرولز"] },
-  { id: "share_privacy.captions", title: "Captions", page: "share_privacy", kind: "info",
-    keywords: ["captions in screen share", "show captions in screen shares", "hide captions from screen shares"], ru: ["captions dikhao"], ur: ["کیپشن"] },
+    keywords: ["hide from screen shares", "show in screen shares", "main window", "hide for", "until this call ends"], ru: ["main window chupao"], ur: ["مین ونڈو"] },
   { id: "share_privacy.card", title: "Live Assist card", page: "share_privacy", kind: "info",
-    keywords: ["assist card", "answer card", "show this card in screen shares", "hide this card from screen shares"], ru: ["card dikhao"], ur: ["کارڈ"] },
-  // The windows that always show in screen shares and screenshots: the after-call card (it comes after the call) and the
-  // dictation box (decision 8's exception: the person's own words, typed into an app that is in the share anyway).
-  { id: "share_privacy.always", title: "After-call card", page: "share_privacy", kind: "info",
-    aliases: ["Recording controls & after-call card"],
-    keywords: ["always shown", "screenshots", "screen recording", "after-call card"], ru: ["hamesha dikhe"], ur: ["ہمیشہ دکھائی دے"] },
+    keywords: ["assist card", "answer card", "show this card in screen shares"], ru: ["card dikhao"], ur: ["کارڈ"] },
+  { id: "share_privacy.captions", title: "Captions", page: "share_privacy", kind: "info",
+    keywords: ["captions in screen share", "show captions in screen shares"], ru: ["captions dikhao"], ur: ["کیپشن"] },
+  // Since 2.0.14 (FIX-01) the setting covers Live Translate only: the recording controls, the after-call card and the
+  // dictation box always show; the captions and the Live Assist card are shown only from their own window.
+  // FIX-01: the windows that always show in screen shares and screenshots (the dictation box is decision 8's exception).
+  { id: "share_privacy.always", title: "Recording controls", page: "share_privacy", kind: "info",
+    aliases: ["Recording controls & after-call card", "After-call card"],
+    keywords: ["always shown", "screenshots", "screen recording"], ru: ["hamesha dikhe"], ur: ["ہمیشہ دکھائی دے"] },
   { id: "share_privacy.dictation", title: "Dictation box", page: "share_privacy", kind: "info",
     keywords: ["always shown", "dictation", "your own words", "screenshots"], ru: ["dictation hamesha dikhe"], ur: ["ڈکٹیشن"] },
   { id: "share_privacy.hiding", title: "Live Translate", page: "share_privacy", kind: "choice", resettable: true,
