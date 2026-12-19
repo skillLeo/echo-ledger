@@ -2833,5 +2833,7 @@
     "e.g. Login done. Payments 70%. Waiting for the API keys.": "مثلاً لاگ اِن ہو گیا۔ پیمنٹس 70%۔ API کیز کا انتظار ہے۔",
     "Your notes": "آپ کے نوٹس",
     "Standard": "اسٹینڈرڈ",
-    "Best": "بہترین"
+    "Best": "بہترین",
+    "Too many at once. Wait a minute, then try again.": "ایک ساتھ بہت زیادہ۔ ایک منٹ رکیں، پھر دوبارہ کوشش کریں۔",
+    "This prep takes :n typed messages. Attach the rest as a file.": "اس تیاری میں :n لکھے ہوئے پیغام آ سکتے ہیں۔ باقی فائل کے طور پر لگائیں۔"
 }

@@ -581,7 +581,7 @@ reaches it). It is the same prep the computer and phone apps use.
 
 - a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
   you agreed, the next date and what you need from them), with **Copy**, **Open WhatsApp** and **Open email**. Read it
-  before you send it; a line with a number or a name that was not said in the call is left out;
+  before you send it; a line with a number, an amount, a name or a date that was not said in the call is left out;
 - an interview or Practice: **Practice the 3 hardest questions again** (the ones you missed first, then the weak ones);
 - both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
   words into a new prep for the next interview or call.

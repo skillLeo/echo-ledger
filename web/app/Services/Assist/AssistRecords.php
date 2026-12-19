@@ -72,12 +72,12 @@ final class AssistRecords
             $language = self::LANGUAGE_HELP[$report['summary_translation']['language'] ?? ''] ?? 'Translated';
             $out = [...$out, '## Summary ('.$language.')', '', self::paragraphs((string) ($report['summary_translation']['text'] ?? '')), ''];
         }
-        // Since V23-30: the follow-up message, the questions to practise again and what came up from the prep.
+        // Since V23-30: the follow-up message, the questions to practice again and what came up from the prep.
         if (is_array($report['follow_up'] ?? null)) {
             $out = [...$out, '## Follow-up message', '', self::paragraphs((string) ($report['follow_up']['message'] ?? '')), ''];
         }
         if (($report['practice_again'] ?? []) !== []) {
-            $out = [...$out, '## Practise again', '', ...array_map(fn (mixed $q): string => '- '.$one(is_array($q) ? ($q['question'] ?? '') : ''), (array) $report['practice_again']), ''];
+            $out = [...$out, '## Practice again', '', ...array_map(fn (mixed $q): string => '- '.$one(is_array($q) ? ($q['question'] ?? '') : ''), (array) $report['practice_again']), ''];
         }
         if (is_array($report['prep_coverage'] ?? null)) {
             $out = [...$out, '## From my prep', '', sprintf('%d of %d questions came up.', (int) ($report['prep_coverage']['came_up'] ?? 0), (int) ($report['prep_coverage']['total'] ?? 0)),

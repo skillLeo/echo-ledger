@@ -337,9 +337,12 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
     WhatsApp (`https://wa.me/?text=…`) and Open email (`mailto:?subject=…&body=…`). It holds only what the call said:
     a sentence with a number or a name that is not in the transcript, the facts, the summary or the prep's own fields
     (title, counterpart, company, `my_name`) is left out, as is such a line of `shown`, `agreed` or `needed` and such a
-    `next_date` (then `""`); with nothing grounded left it is `null`. Written in the same report call (no extra charge
+    `next_date` (then `""`); with nothing grounded left it is `null`. A name is also a capitalised first word that is not
+    a usual opener (Hi, Thanks, We, I, Please, Could…); amounts count in digits or in words ("two", "teen", and a scale
+    word such as "thousand" or "lakh" only as said); a day, a month or a relative date ("tomorrow", "next week", "end of
+    the month", "kal", "agle hafte") must have been said; every word of `next_date` must be in the transcript. Written in the same report call (no extra charge
     beyond its tokens, from the session's report budget).
-  - `practice_again`: an interview's or Practice's questions to practise again, at most 3, `[{"index", "question"}]`
+  - `practice_again`: an interview's or Practice's questions to practice again, at most 3, `[{"index", "question"}]`
     (`index` as in `qa`): missed first, then weak, then those with no verdict; a good answer never; `[]` otherwise.
   - `prep_id`: the session's prep while it exists (for `POST /api/assist/preps/{id}/copy`, "Use again for the next
     round"), else `null`.

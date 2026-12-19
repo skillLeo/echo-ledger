@@ -410,6 +410,34 @@ describe('Get ready in the console (V23-30)', function () {
         expect($copy->items()->pluck('text')->all())->toBe(['Two years of sales.'])->and($copy->status)->toBe('draft');
     });
 
+    it('holds typed messages to a few a minute per person and a cap per prep, in plain words', function () {
+        config(['assist_prep.per_minute.send' => 3, 'assist_prep.text_items' => 2]);
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id]);
+
+        $page->set('drafts.job', 'One')->call('send', 'job')->set('drafts.job', 'Two')->call('send', 'job')
+            ->set('drafts.job', 'Three')->call('send', 'job')->assertNotified('This prep takes 2 typed messages. Attach the rest as a file.')
+            ->assertSet('drafts.job', 'Three');
+        expect($prep->items()->count())->toBe(2);
+        // The fourth try in the minute: too many, whatever the cap.
+        $page->call('send', 'job')->assertNotified('Too many at once. Wait a minute, then try again.');
+        expect($prep->items()->count())->toBe(2);
+    });
+
+    it('words a file the upload refused as the prep does, and lets an upload reach the prep\'s own limit', function () {
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        $mb = (int) config('assist_prep.file_mb');
+
+        // The console's upload rule takes a file as large as a prep's (PrepLimits), so the prep's own check words it.
+        expect(collect(config('livewire.temporary_file_upload.rules'))->first(fn ($r) => is_string($r) && str_starts_with($r, 'max:')))
+            ->toBe('max:'.max($mb, (int) config('assist_prep.photo_mb')) * 1024);
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+            ->call('_uploadErrored', 'uploads.cv', json_encode(['errors' => ['files.0' => ['The files.0 field must not be greater than 20480 kilobytes.']]]), false)
+            ->assertNotified("This file is too large. The most is {$mb} MB.")->assertHasNoErrors();
+    });
+
     it('opens a prep from the list on its Get ready page', function () {
         $device = assistPerson('pro');
         $prep = consolePrep($device);

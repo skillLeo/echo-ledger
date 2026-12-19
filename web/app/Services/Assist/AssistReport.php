@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\DB;
  *   Practice): the summary (and in the prep's language when it asked for language help), mistakes against the facts
  *   ledger, promises, action items (added to the prep's project memory after a live call) and a follow-up email;
  * - after the call (V23-30, plan CA-B7): a client or boss call's follow-up message (FollowUpDraft: only what the call
- *   said), an interview's or Practice's three hardest questions to practise again, and how many of the prepared
+ *   said), an interview's or Practice's three hardest questions to practice again, and how many of the prepared
  *   questions came up (PrepCoverage) with the prep's id for "Use again for the next round".
  *
  * Without the model (not set up, the allowance spent, or it failed) the report still has the table, the coaching
@@ -88,7 +88,7 @@ final class AssistReport
             'action_items' => $words['action_items'],
             'memory_added' => $memory,
             'follow_up_email' => $words['follow_up_email'],
-            // Since V23-30: the follow-up message, the questions to practise again and what came up from the prep.
+            // Since V23-30: the follow-up message, the questions to practice again and what came up from the prep.
             'follow_up' => FollowUpDraft::wanted($prep instanceof AssistPrep ? $prep : null, $session->practice) ? $words['follow_up'] : null,
             'practice_again' => self::practiceAgain($qa, $session->practice || ($prep instanceof AssistPrep && $prep->meeting_type === 'interview')),
             'prep_id' => $ownPrep?->id,
@@ -456,7 +456,7 @@ final class AssistReport
             'action_items' => $list($data['action_items'] ?? [], 8, 300),
             // Practice has no one to write to, whatever the model wrote.
             'follow_up_email' => ! $practice && $text($email['body'] ?? '', 4000) !== '' ? ['subject' => $text($email['subject'] ?? '', 200), 'body' => $text($email['body'], 4000)] : null,
-            'follow_up' => ($input['follow_up_wanted'] ?? false) ? FollowUpDraft::clean($data['follow_up'] ?? null, self::callWords($input)) : null,
+            'follow_up' => ($input['follow_up_wanted'] ?? false) ? FollowUpDraft::clean($data['follow_up'] ?? null, self::callWords($input), self::saidWords($input)) : null,
         ];
     }
 
@@ -470,11 +470,19 @@ final class AssistReport
     {
         $meeting = array_filter((array) ($input['meeting'] ?? []), 'is_string');
 
-        // A line's clock ("[12:30] Them: …") is not something said: its numbers never ground a draft.
-        $lines = array_map(fn (mixed $line): string => (string) preg_replace('/^\[\d+:\d\d\] /', '', (string) $line), (array) ($input['transcript'] ?? []));
-
-        return implode("\n", [...$lines, ...array_map('strval', (array) ($input['facts'] ?? [])),
+        return implode("\n", [self::saidWords($input), ...array_map('strval', (array) ($input['facts'] ?? [])),
             (string) ($input['running_summary'] ?? ''), ...array_values($meeting)]);
+    }
+
+    /**
+     * What was said in the call: the transcript's lines without their clocks ("[12:30] Them: …" is not something
+     * said, so its numbers never ground a draft).
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private static function saidWords(array $input): string
+    {
+        return implode("\n", array_map(fn (mixed $line): string => (string) preg_replace('/^\[\d+:\d\d\] (?:Me|Them): /', '', (string) $line), (array) ($input['transcript'] ?? [])));
     }
 
     /** @return array<string, mixed> the model's part when there is none */

@@ -25,6 +25,7 @@ use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -176,6 +177,15 @@ class AssistPrepPage extends Page
 
             return;
         }
+        if (! $this->withinMinute('send')) {
+            return;
+        }
+        $cap = (int) config('assist_prep.text_items', 50);
+        if ($this->prep()->items()->where('kind', 'text')->count() >= $cap) {
+            Notification::make()->title(__('This prep takes :n typed messages. Attach the rest as a file.', ['n' => $cap]))->danger()->send();
+
+            return;
+        }
         if ($this->run(fn () => app(AssistPrepWork::class)->addText($this->prep(), $section, $text))) {
             $this->drafts[$section] = '';
         }
@@ -190,12 +200,40 @@ class AssistPrepPage extends Page
             return;
         }
         try {
-            if (self::canChange() && $this->isBox($key)) {
+            if (self::canChange() && $this->isBox($key) && $this->withinMinute('upload')) {
                 $this->run(fn () => app(AssistPrepWork::class)->addFile($this->prep(), $key, $upload));
             }
         } finally {
             $upload->delete();
         }
+    }
+
+    /**
+     * An upload Livewire's own rule refused (larger than the console takes): worded as the prep words a file too large,
+     * with the prep's own limit, instead of the rule's message. (Livewire's own signature, untyped.)
+     *
+     * @param  string  $name
+     * @param  string|null  $errorsInJson
+     * @param  bool  $isMultiple
+     */
+    public function _uploadErrored($name, $errorsInJson, $isMultiple): void
+    {
+        $this->dispatch('upload:errored', name: $name)->self();
+        Notification::make()->title(self::problem('file_too_large', ['value' => $this->limits()['file_mb']]))->danger()->send();
+    }
+
+    /** Whether one more request of [$kind] fits this minute's per-person limit (`assist_prep.per_minute`); a notice when not. */
+    private function withinMinute(string $kind): bool
+    {
+        $key = 'assist-prep-console-'.$kind.':'.self::personId();
+        if (RateLimiter::tooManyAttempts($key, (int) config('assist_prep.per_minute.'.$kind, 30))) {
+            Notification::make()->title(__('Too many at once. Wait a minute, then try again.'))->danger()->send();
+
+            return false;
+        }
+        RateLimiter::hit($key, 60);
+
+        return true;
     }
 
     /** The saved CV, as a bubble of About you. */
@@ -252,6 +290,9 @@ class AssistPrepPage extends Page
             $prep->save();
         }
         $tier = array_key_exists($this->tier, self::TIERS) ? $this->tier : null;
+        if (! $this->withinMinute('build')) {
+            return;
+        }
         $this->run(fn () => app(AssistPrepWork::class)->prepare($prep->refresh(), $tier));
     }
 
@@ -259,7 +300,7 @@ class AssistPrepPage extends Page
     public function correct(): void
     {
         $text = trim(mb_substr($this->correction, 0, 2000));
-        if (! self::canChange() || $text === '') {
+        if (! self::canChange() || $text === '' || ! $this->withinMinute('build')) {
             return;
         }
         if ($this->run(fn () => app(AssistPrepWork::class)->correct($this->prep(), $text))) {

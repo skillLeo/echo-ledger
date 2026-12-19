@@ -20,6 +20,7 @@ use App\Services\Assist\AssistReport;
 use App\Services\Assist\AssistReportAi;
 use App\Services\Assist\AssistReportFailed;
 use App\Services\Assist\ClaudeAssistReportAi;
+use App\Services\Assist\FollowUpDraft;
 use App\Services\Assist\PrepCoverage;
 use App\Services\CredentialVault;
 use GuzzleHttp\Exception\ConnectException;
@@ -702,7 +703,38 @@ describe('after the call (V23-30)', function () {
         expect($api->getJson("/api/assist/sessions/{$id}/report")->json('follow_up'))->toBeNull();
     });
 
-    it('gives an interview no follow-up message but the three hardest questions to practise, and counts the prepared questions that came up', function () {
+    it('leaves out a day, a month or a relative date the call never named, a made-up name at a sentence\'s start, and an amount in words', function () use ($clientTurns) {
+        // What the call said: the payments page, Monday 12 January, the API keys from Bilal, the test link today.
+        $source = implode("\n", array_column($clientTurns, 'text'))."\nNadia\nHassam";
+        $draft = FollowUpDraft::clean(['message' => implode("\n", [
+            'Hi Nadia,',
+            "Thanks for the call. I'll send the test link on Friday.",
+            'We agreed to go live on Monday 12 January.',
+            "I'll have the report ready by tomorrow. Agle hafte we can review it.",
+            'Zubair will check the payments page.',
+            'The price stays at four hundred thousand rupees.',
+            'I showed you the payments page.',
+            'Hassam',
+        ]), 'shown' => ['The payments page', 'Kamran\'s report'], 'agreed' => ['Live by the end of the month', 'Live on Monday 12 January'],
+            'next_date' => 'Friday 12 January', 'needed' => ['The API keys from Bilal']], $source);
+
+        expect($draft)->toBe([
+            'message' => "Hi Nadia,\nThanks for the call.\nWe agreed to go live on Monday 12 January.\n\nI showed you the payments page.\nHassam",
+            'shown' => ['The payments page'],
+            'agreed' => ['Live on Monday 12 January'],
+            'next_date' => '',
+            'needed' => ['The API keys from Bilal'],
+        ]);
+        // The next date as it was said in the call is kept; with Roman Urdu said, Roman Urdu dates are known.
+        expect(FollowUpDraft::clean(['message' => 'Thanks for the call. See you on Monday 12 January.', 'next_date' => 'Monday 12 January'], $source)['next_date'])->toBe('Monday 12 January')
+            ->and(FollowUpDraft::clean(['message' => 'Thanks, kal baat karte hain about the keys.', 'next_date' => 'kal'], "Main kal keys bhej dunga.\nthe keys")['message'])
+            ->toBe('Thanks, kal baat karte hain about the keys.')
+            // Two said as a word in the call, written as 2 in the draft (and the other way round): the same amount.
+            ->and(FollowUpDraft::clean(['message' => 'Thanks for the call. I will send two designs and 3 logos.'], "I will send 2 designs and three logos.\nThanks for the call")['message'])
+            ->toBe('Thanks for the call. I will send two designs and 3 logos.');
+    });
+
+    it('gives an interview no follow-up message but the three hardest questions to practice, and counts the prepared questions that came up', function () {
         $ai = fakeAssistReportAi();
         $ai->data = [...$ai->write(['questions' => []])['data'],
             'qa' => [['index' => 1, 'verdict' => 'good', 'better_answer' => ''], ['index' => 2, 'verdict' => 'weak', 'better_answer' => 'About 40 shops.'], ['index' => 3, 'verdict' => 'good', 'better_answer' => '']],
