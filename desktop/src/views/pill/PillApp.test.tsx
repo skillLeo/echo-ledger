@@ -1597,24 +1597,47 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
   });
 
-  it("a plan without Live Assist says the plan's own sentence with no Retry; another device's session is the card's question, no failure", async () => {
+  it("a plan without Live Assist says the plan's own sentence under the pill with no Retry; a session asking on the card is no failure", async () => {
     const sentence = "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.";
     respondWith("assist_open", () => Promise.reject({ code: "assist_plan", text: sentence, message: sentence }));
     fireEvent.click(await shown(call));
     await flushAsync();
     const face = screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary")!;
-    expect(face).toHaveTextContent(sentence);
+    const before = face.textContent;
+    expect(screen.getByTestId("pill-problem")).toHaveTextContent(sentence);
+    expect(face.textContent, "the face as it was: the button stays under the pointer").toBe(before);
     expect(screen.queryByRole("button", { name: "Retry" }), "a press again won't change the plan").toBeNull();
-    respondWith("assist_open", () => Promise.reject({ code: "session_active", text: "Live Assist is already running for you on another device.", message: "x" }));
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
-    await flushAsync();
-    expect(face).not.toHaveTextContent(sentence);
-    expect(face).not.toHaveTextContent("Live Assist didn't start");
-    // Anything else: it didn't start, and Retry tries again.
+    // Its row has the window's room.
+    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+    for (const code of ["session_active", "assist_starting"]) {
+      respondWith("assist_open", () => Promise.reject({ code, text: "x", message: "x" }));
+      fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+      await flushAsync();
+      expect(screen.queryByTestId("pill-problem"), code).toBeNull();
+    }
+    // Anything else: it didn't start, and Retry (in its row) tries again.
     fail("assist_open", "relay unavailable");
     fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
     await flushAsync();
-    expect(face).toHaveTextContent("Live Assist didn't start");
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByTestId("pill-problem")).toHaveTextContent("Live Assist didn't start");
+    expect(face.textContent).toBe(before);
+    expect(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("busy while its click is on its way or the captions' start runs: a second click asks the core nothing", async () => {
+    let answer: () => void = () => undefined;
+    respondWith("assist_open", () => new Promise<void>((done) => { answer = done; }));
+    const button = await shown(call);
+    fireEvent.click(button);
+    await flushAsync();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(button);
+    await flushAsync();
+    expect(callsOf("assist_open")).toHaveLength(1);
+    await act(async () => { answer(); });
+    await flushAsync();
+    expect(button).not.toHaveAttribute("aria-busy");
+    await emitEvent("recording:state", { ...call, assistStarting: true });
+    expect(screen.getByRole("button", { name: "Live Assist" })).toHaveAttribute("aria-busy", "true");
   });
 });

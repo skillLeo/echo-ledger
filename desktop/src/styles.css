@@ -730,6 +730,10 @@ button.segment.active { background: var(--accent-soft); }
    tools beside it fade until the pointer comes). It never shrinks; the language chip gives way first. */
 .overlay-assist { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-full); background: var(--glass-hover); color: var(--glass-text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .overlay-assist:hover { background: var(--glass-press); }
+.overlay-assist--busy { cursor: progress; }
+.overlay-assist--busy > svg { animation: overlay-assist-busy 1.5s ease-in-out infinite; }
+@keyframes overlay-assist-busy { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .overlay-assist--busy > svg { animation: none; } }
 .overlay-assist > svg { flex: none; color: #3fb8af; }
 .overlay-head span:lang(ur) { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; line-height: 22px; }
 .overlay-head .overlay-lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

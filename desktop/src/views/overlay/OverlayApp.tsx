@@ -151,7 +151,9 @@ export default function OverlayApp() {
   const [choosing, setChoosing] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
   /** The Live Assist button, during a call while Live Assist is on for the person (`running`: a session runs). */
-  const [assist, setAssist] = useState<{ running: boolean } | null>(null);
+  const [assist, setAssist] = useState<{ running: boolean; starting: boolean } | null>(null);
+  /** This window's click on Live Assist is on its way. */
+  const [assistPending, setAssistPending] = useState(false);
   /** What a click on Live Assist that started nothing says, for a few seconds (the plan's own sentence, or that it
    * didn't start). */
   const [assistError, setAssistError] = useState<string | null>(null);
@@ -228,7 +230,9 @@ export default function OverlayApp() {
       setMissing(state.active ? missingShort(state.missing, state.mode) : null);
       setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
       const offered = !!state.active && state.mode === "call" && !!state.assistButton;
-      setAssist((was) => (!offered ? null : was?.running === !!state.assistRunning ? was : { running: !!state.assistRunning }));
+      setAssist((was) => (!offered ? null
+        : was?.running === !!state.assistRunning && was.starting === !!state.assistStarting ? was
+          : { running: !!state.assistRunning, starting: !!state.assistStarting }));
       if (!state.active) {
         setChoosing(false);
         setLanguageError(null);
@@ -253,13 +257,18 @@ export default function OverlayApp() {
     return () => window.clearTimeout(timer);
   }, [assistError]);
 
+  /** Live Assist is starting (this click, or the pill's): the button says so and a click does nothing. */
+  const assistBusy = assistPending || !!assist?.starting;
   /** Live Assist in one click: the running session's card, or Live Assist started on this call (its card opens). */
   const openAssist = () => {
+    if (assistBusy) return;
     setAssistError(null);
+    setAssistPending(true);
     api.assistOpen().catch((e) => {
       const failed = assistButtonFailure(e);
+      // The plan's sentence comes in the window's language from the core; "didn't start" is the app's own.
       setAssistError(failed ? (failed.retry ? t(failed.line) : failed.line) : null);
-    });
+    }).finally(() => setAssistPending(false));
   };
 
   // Auto-hide: the card fades after the chosen quiet time and comes back with the next caption.
@@ -368,6 +377,7 @@ export default function OverlayApp() {
 
   const partials = Object.entries(state.partial);
   // The header in the main window's language (the captions themselves and who said them stay as the core sends them).
+  const assistTip = assist?.running ? t("Show Live Assist card") : t("Get help on this call");
   const chipWords = language === undefined ? "" : `${t("Captions language")}: ${languageLabel(language)}`;
   const picking = choosing && language !== undefined;
   const compact = !!style?.compact;
@@ -393,7 +403,8 @@ export default function OverlayApp() {
           )}
           {/* Live Assist in one click during a call: the same words for the whole call; its tip says what a click does. */}
           {assist && (
-            <button type="button" className="overlay-assist" data-hit={hit} title={assist.running ? t("Show Live Assist card") : t("Get help on this call")} onClick={openAssist}>
+            <button type="button" className={`overlay-assist${assistBusy ? " overlay-assist--busy" : ""}`} data-hit={hit} title={assistTip} aria-description={assistTip}
+              aria-busy={assistBusy || undefined} aria-disabled={assistBusy || undefined} onClick={openAssist}>
               <SparkleIcon size={13} />
               <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>

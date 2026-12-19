@@ -155,6 +155,11 @@ export default function AssistApp() {
     setHidden(true);
     run(() => assist.hideCard());
   };
+  // Help me now before the relay is ready waits for it, once: the card says so until it connects.
+  const [helpWaiting, setHelpWaiting] = useState(false);
+  useEffect(() => {
+    if (state.connected || !state.sessionId) setHelpWaiting(false);
+  }, [state.connected, state.sessionId]);
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
   // Esc over the card hides it, as its × does (PILL-06).
   useEscape(showing, onHide);
@@ -163,9 +168,15 @@ export default function AssistApp() {
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal}
+      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting}
         actions={{
-          onSend: (kind: SendKind) => run(() => assist.send(kind)),
+          onSend: (kind: SendKind) => {
+            if (kind === "help_now" && state.sessionId && !state.connected) {
+              if (helpWaiting) return;
+              setHelpWaiting(true);
+            }
+            run(() => assist.send(kind));
+          },
           onMode: (mode: AssistMode) => run(() => assist.set({ mode })),
           onHint: (level: HintLevel) => { local.setHint(level); run(() => assist.set({ hint_level: level })); },
           onThinking: (level: Thinking) => { dispatch({ type: "thinking_chosen", level }); run(() => assist.set({ thinking: level })); },

@@ -1000,6 +1000,54 @@ describe("the Live Assist button on the captions", () => {
     }
   });
 
+  it("starting (this click or the pill's): busy, the same words, and a click starts nothing more; its tip is its description", async () => {
+    let answer: () => void = () => undefined;
+    respondWith("assist_open", () => new Promise<void>((done) => { answer = done; }));
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", onCall);
+    const button = screen.getByRole("button", { name: "Live Assist" });
+    expect(button).toHaveAttribute("aria-description", "Get help on this call");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
+    expect(button).toHaveTextContent("Live Assist");
+    expect(callsOf("assist_open"), "a double click starts once").toHaveLength(1);
+    await act(async () => { answer(); });
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
+    // The pill's click under way: the core says so, and this one waits too.
+    await emitEvent("recording:state", { ...onCall, assistStarting: true });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(button);
+    expect(callsOf("assist_open")).toHaveLength(1);
+    // Another click's start got there first: no failure line.
+    await emitEvent("recording:state", onCall);
+    respondWith("assist_open", () => Promise.reject({ code: "assist_starting", text: "Live Assist is starting.", message: "Live Assist is starting." }));
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
+    expect(screen.queryByTestId("caption-assist")).toBeNull();
+  });
+
+  it("a refusal is said in Urdu in an Urdu window: the core's plan sentence as it comes, and the app's own line", async () => {
+    const plan = "لائیو اسسٹ \u2068Pro\u2069 پلان میں شامل ہے۔ اسے مانگنے کے لیے ترتیبات ← اکاؤنٹ ← پلان اور استعمال کھولیں۔";
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      respondWith("assist_open", () => Promise.reject({ code: "assist_plan", text: plan, message: plan }));
+      await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("recording:state", onCall);
+      fireEvent.click(screen.getByRole("button", { name: "لائیو اسسٹ" }));
+      expect(await screen.findByTestId("caption-assist")).toHaveTextContent(plan);
+      fail("assist_open", "relay unavailable");
+      fireEvent.click(screen.getByRole("button", { name: "لائیو اسسٹ" }));
+      await waitFor(() => expect(screen.getByTestId("caption-assist")).toHaveTextContent("لائیو اسسٹ شروع نہیں ہوا"));
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
   it("says it in Urdu, without a Latin word, in the window's own layout", async () => {
     localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
     try {

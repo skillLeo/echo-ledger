@@ -65,6 +65,8 @@ export type PillModel = {
   assistButton?: boolean;
   /** A Live Assist session runs: the button shows its card (else it starts Live Assist on this call). Only its tip changes. */
   assistRunning?: boolean;
+  /** Live Assist is starting (this click, or the captions' button): the button says it is busy and a click does nothing. */
+  assistBusy?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -239,12 +241,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   anchor?: PillAnchor | null;
 }) {
   const [ex, setEx] = useState<Expansion>(() => (defaultOpen ? { ...CLOSED, open: true, menu: true, clicked: true } : CLOSED));
-  /** The pointer is on the Live Assist button: resting there never opens the controls, which would take its place. */
-  const onAssist = useRef(false);
-  const dispatch = (event: ExpansionEvent) => {
-    if (event.type === "enter" && onAssist.current) return;
-    setEx((state) => expansion(state, event));
-  };
+  const dispatch = (event: ExpansionEvent) => setEx((state) => expansion(state, event));
+  /** A call's Live Assist button shows: the controls open on a click only, never on a hover, since they take its place
+   * (a pointer crossing the face to reach it would otherwise find Stop there). */
+  const assistShown = model.call !== false && !!model.assistButton && !model.saving;
+  const clickOnly = useRef(assistShown);
+  clickOnly.current = assistShown;
   /** The controls, and More's menu. */
   const { open, menu: more } = ex;
   /** More's "Hide from screen shares" choices, in place of its list. */
@@ -256,7 +258,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   // The hover before it opens, or the time away before it closes.
   useEffect(() => {
     const wait = timerFor(ex);
-    if (!wait) return;
+    if (!wait || (wait.event.type === "hovered" && clickOnly.current)) return;
     const timer = window.setTimeout(() => setEx((state) => expansion(state, wait.event)), wait.after);
     return () => window.clearTimeout(timer);
   }, [ex]);
@@ -277,7 +279,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     let live = true;
     const subscriptions = [
       listen<boolean>("pill:pointer", (e) => {
-        if (!live || (e.payload && onAssist.current)) return;
+        if (!live) return;
         if (e.payload) void onPrepareRef.current?.();
         setEx((state) => expansion(state, { type: e.payload ? "enter" : "leave" }));
       }),
@@ -416,8 +418,13 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   };
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
   // A problem's line in the window's language (the pill's own lines from the catalogue; the core's come translated).
-  const problemText = model.problem ? t(model.problem.text) : null;
-  const problemWhole = model.problem ? t(model.problem.detail ?? model.problem.text) : null;
+  // With the Live Assist button a problem goes under the pill, like a warning: in the name's place it would widen the
+  // face and take the button from under the pointer.
+  const problemBelow = assistShown && !!model.problem;
+  const problemText = model.problem && !problemBelow ? t(model.problem.text) : null;
+  const problemWhole = model.problem && !problemBelow ? t(model.problem.detail ?? model.problem.text) : null;
+  const belowText = problemBelow && model.problem ? t(model.problem.text) : null;
+  const belowWhole = problemBelow && model.problem ? t(model.problem.detail ?? model.problem.text) : null;
   const retryWord = t("Retry");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
@@ -538,7 +545,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
-        {model.problem?.retry && !model.saving && (
+        {model.problem?.retry && !model.saving && !problemBelow && (
           // Beside the line, never inside the pill's own button, and before it: the pill grows away from its face, so
           // Retry never comes where a click on the face would land. A round button (its name on its tooltip, in the
           // window's language), so it fits beside a call's controls in Urdu too.
@@ -546,7 +553,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         )}
         <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
-          {model.notice && !model.problem && !model.saving ? (
+          {model.notice && !problemText && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
           ) : (
@@ -554,9 +561,9 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
               {model.paused && <span className="el-pill__paused">Paused</span>}
               {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
-              {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
-              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
-              {model.storage && !model.problem && !model.saving && (
+              {!(model.problem?.retry && !model.saving && !problemBelow) && <span className="el-pill__time">{model.elapsed}</span>}
+              <span className={`el-pill__name${problemText && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
+              {model.storage && !problemText && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
               )}
               {/* A kept screen: a camera and the recording's count beside the name for a moment, with the flash (no sound). */}
@@ -570,18 +577,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             Resting on it never opens the controls; opened from the face, they take its place (the face where it was, as
             wide as before, so nothing moves under the pointer), and More offers Live Assist meanwhile. A warning goes
             under the pill, never beside it. */}
-        {call && model.assistButton && !model.saving && !open && (
-          <button type="button" className="el-pill__assist" data-testid="pill-assist" {...assistTipProps} onClick={actions.onAssist}
-            onPointerEnter={(e) => {
-              onAssist.current = true;
-              setEx((state) => expansion(state, { type: "leave" }));
-              assistTipProps.onPointerEnter(e);
-            }}
-            onPointerLeave={(e) => {
-              onAssist.current = false;
-              assistTipProps.onPointerLeave();
-              if (e.currentTarget.closest(".el-pill-stack")?.contains(e.relatedTarget as Node | null)) dispatch({ type: "enter" });
-            }}>
+        {assistShown && !open && (
+          <button type="button" className={`el-pill__assist${model.assistBusy ? " el-pill__assist--busy" : ""}`} data-testid="pill-assist" {...assistTipProps}
+            aria-description={assistTip} aria-busy={model.assistBusy || undefined} aria-disabled={model.assistBusy || undefined}
+            onClick={() => { if (!model.assistBusy) actions.onAssist?.(); }}>
             <Icons.SparkleIcon aria-hidden="true" />
             <span lang={urduText(assistWord) ? "ur" : undefined}>{assistWord}</span>
           </button>
@@ -617,6 +616,18 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             style={tipPlace(tip.box, !!anchor?.up, window.innerWidth)}>{tip.text}</span>
         )}
       </div>
+      {belowText && (
+        // A problem with the Live Assist button on the pill: its own row, whole, Retry under it when a press again helps.
+        <div className="el-pill-warning el-pill-warning--stacked el-pill-problem" data-hit data-material role="alert" data-testid="pill-problem">
+          <span className="el-pill-warning__line">
+            <Icons.WarningIcon />
+            <span className="el-pill-warning__text" dir="auto" lang={urduText(belowText) ? "ur" : undefined} title={belowWhole ?? undefined}>{belowText}</span>
+          </span>
+          {model.problem?.retry && (
+            <span className="el-pill-warning__buttons"><Button size="sm" variant="quiet" onClick={actions.onRetry}>{retryWord}</Button></span>
+          )}
+        </div>
+      )}
       {model.warning && (
         <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit data-material role="alert" data-testid="missing-permission">
           <span className="el-pill-warning__line">

@@ -939,6 +939,10 @@ button.el-step__head { cursor: pointer; }
 }
 .el-pill__assist:hover { filter: brightness(0.96); }
 .el-pill__assist > svg { flex: none; inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+/* Starting: the same chip, its sparkle breathing (still under Reduce motion); a click does nothing meanwhile. */
+.el-pill__assist--busy { cursor: progress; }
+.el-pill__assist--busy > svg { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .el-pill__assist--busy > svg { animation: none; } }
 .el-pill__assist > span:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
    app's font; it slides in over 200 ms and its 8 s line is the only animation; both stop under Reduce motion. */

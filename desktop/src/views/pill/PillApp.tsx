@@ -143,6 +143,8 @@ export default function PillApp() {
   const [error, setError] = useState<string | null>(null);
   /** The new look's failed control: its line, and Retry (none when the line says what to do instead). */
   const [failed, setFailed] = useState<{ line: string; again: () => void; retry?: boolean } | null>(null);
+  /** The Live Assist button's click is on its way: the button says it is busy until the core answers. */
+  const [assistPending, setAssistPending] = useState(false);
   const [mark, setMark] = useState<MarkPayload | null>(null);
   const [markAt, setMarkAt] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -444,7 +446,11 @@ export default function PillApp() {
   const concealed = useConcealed();
   // "Nothing was recorded: …" as the pill closes: two lines fit the closed window; a taller one gets the warning's room
   // (never while EchoLedger is hidden from a screen share).
-  const warning = (shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded))) || (!shown && !concealed && nothing !== null && tall);
+  // With a call's Live Assist button the new look says a problem (a failed control, a lost device, the other side not
+  // heard) in its own row under the pill, so the window makes that row's room.
+  const problemRow = newLook && shown && live?.mode === "call" && !!live.assistButton
+    && (!!failed || !!deviceNote?.warning || (!!farSide && running));
+  const warning = (shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded) || problemRow)) || (!shown && !concealed && nothing !== null && tall);
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */
@@ -480,7 +486,7 @@ export default function PillApp() {
   const tray = menu && shown ? "menu" : banner ? "start" : reminder ? "reminder" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : storage ? "storage" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner || reminder) && !!missing;
-  useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked]);
+  useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked, problemRow, !!failed]);
 
   /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
    * the command once more) and resyncs with the core. */
@@ -705,7 +711,7 @@ export default function PillApp() {
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
-              assistButton: !!live.assistButton, assistRunning: !!live.assistRunning,
+              assistButton: !!live.assistButton, assistRunning: !!live.assistRunning, assistBusy: assistPending || !!live.assistStarting,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
@@ -721,9 +727,12 @@ export default function PillApp() {
               onShowAssist: () => void api.assistCardShow().catch(() => undefined),
               onAssistNow: () => void run("assist", () => api.assistStart(null, null, false, live.recordingId ?? null)),
               // The card asking about a session on another device is no failure; the plan's refusal says its own words.
-              onAssist: () => void run("assist", () => api.assistOpen().catch((e) => {
-                if (assistButtonFailure(e)) throw e;
-              }), (e) => assistButtonFailure(e)?.line ?? FAILED.assist),
+              onAssist: () => {
+                setAssistPending(true);
+                void run("assist", () => api.assistOpen().catch((e) => {
+                  if (assistButtonFailure(e)) throw e;
+                }), (e) => assistButtonFailure(e)?.line ?? FAILED.assist).finally(() => setAssistPending(false));
+              },
             }} />
         </Suspense>
       </div>

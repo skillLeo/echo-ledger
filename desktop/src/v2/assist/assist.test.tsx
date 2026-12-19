@@ -353,13 +353,35 @@ describe("the assist window", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
     await act(flushAsync);
     expect(callsOf("assist_send")).toEqual([{ kind: "help_now" }]);
+    // One waits for the connection: the card says so, and another press queues nothing more.
+    expect(within(card).getByText("Will ask once connected")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Help me now" })).toBeDisabled();
+    fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(callsOf("assist_send")).toHaveLength(1);
     // The relay is ready: it listens; once the call says something, the captions say what it heard.
     await act(() => emitEvent("assist:message", READY));
     expect(within(card).getByText("Listening…")).toBeInTheDocument();
     expect(within(card).queryByText("Connecting to Live Assist…")).toBeNull();
+    expect(within(card).queryByText("Will ask once connected")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(callsOf("assist_send"), "ready: every press goes").toHaveLength(2);
     await act(() => emitEvent("assist:message", { type: "turn", turn_id: "o-1", channel: "other", text: "Hello?", final: true }));
     expect(within(card).queryByText("Listening…")).toBeNull();
     expect(within(card).getByText("Suggestions appear here when they ask you something.")).toBeInTheDocument();
+  });
+
+  it("says the mode the server chose from the start: Free's Fast, or Captions only when the month's time is used", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", { ...STARTED, mode: "fast", allowed_modes: ["fast"] } as unknown as AssistMessage));
+    expect(screen.getByRole("button", { name: "Mode: Fast" })).toBeDisabled();
+    await act(() => emitEvent("assist:message", { type: "ended", reason: "closed", message: null }));
+    await act(() => emitEvent("assist:message", { ...STARTED, session_id: "as-3", mode: "captions_only", allowed_modes: [] } as unknown as AssistMessage));
+    expect(screen.getByRole("button", { name: "Mode: Captions only" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Help me now" }), "no suggestions in Captions only").toBeNull();
   });
 
   it("a window opened before the relay is ready reads the started session back, and the next call's session shows after one ended", async () => {

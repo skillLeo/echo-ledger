@@ -114,12 +114,14 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, actions, reveal = 0 }: {
+export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, helpWaiting = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
   /** Counts the times the person asked for the card (the pill's or the captions' Live Assist button): it opens up. */
   reveal?: number;
+  /** Help me now was pressed before the relay was ready: it asks once connected, and another press waits for that. */
+  helpWaiting?: boolean;
   /** The privacy badge (the window's last share check). */
   badge?: ReactNode;
   actions: AssistCardActions;
@@ -284,7 +286,9 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0 }: {
           <>
             {/* Nothing heard yet: it says it listens, never a blank card; before the relay is ready, that it connects. */}
             {heardNothing && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>}
-            <p className="el-caption">{state.connected ? t("Suggestions appear here when they ask you something.") : t("Connecting to Live Assist…")}</p>
+            <p className="el-caption" role={helpWaiting ? "status" : undefined}>
+              {state.connected ? t("Suggestions appear here when they ask you something.") : helpWaiting ? t("Will ask once connected") : t("Connecting to Live Assist…")}
+            </p>
           </>
         ) : null}
         {error}
@@ -298,7 +302,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0 }: {
 
       {!captionsOnly && (
         <div className="el-assist__actions">
-          <Button size="sm" variant="primary" onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
+          <Button size="sm" variant="primary" disabled={helpWaiting} onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
           {(controls && !moreRewrites ? rewrites.slice(0, IN_ROW) : rewrites).map((r) => (
             <Button key={r.kind} size="sm" disabled={!s || writing} onClick={() => actions.onSend(r.kind)}>{r.words()}</Button>
           ))}

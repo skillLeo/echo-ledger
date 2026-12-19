@@ -186,7 +186,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       if (state.sessionId === m.session_id && !state.ended) return state;
       return {
         ...EMPTY_CARD, thinking: state.thinking,
-        sessionId: m.session_id, practice: m.practice === true, mode: m.mode, meetingType: m.meeting_type ?? null,
+        sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
       };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
