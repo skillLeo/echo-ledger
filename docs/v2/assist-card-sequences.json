@@ -1901,5 +1901,303 @@
         }
       ]
     }
+  ],
+  "prep_about": "Since contract 1.9.0-t (pack 2.1): the prepared answer, the client opening and better_ready, in the same shape as sequences. The server's tests (AssistCardSequencesTest) play them through both transports now; the desktop and phone reducers join them with their prep work, as they learn the prepared and opening kinds and better_ready (until then they read sequences only).",
+  "prep_sequences": [
+    {
+      "name": "The client opening arrives when the session starts, with no question",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "fast",
+            "requested_mode": "fast",
+            "allowed_modes": [
+              "fast"
+            ],
+            "expires_at": "2026-12-20T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": null,
+            "kind": "opening",
+            "speculative": false,
+            "replaces": null,
+            "mode": "fast",
+            "model": "prepared",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "Hi everyone, quick update on the order portal: login, the product list and payments are done."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Hi everyone, quick update on the order portal: login, the product list and payments are done.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "done",
+            "model": "prepared"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Hi everyone, quick update on the order portal: login, the product list and payments are done.",
+            "status": "done",
+            "skipped": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "A prepared answer at once, replaced by the fitted answer within 1.5 s",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "fast",
+            "requested_mode": "fast",
+            "allowed_modes": [
+              "fast"
+            ],
+            "expires_at": "2026-12-20T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "prepared",
+            "speculative": false,
+            "replaces": null,
+            "mode": "fast",
+            "model": "prepared",
+            "draft": true
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "I'm Ayesha. For two years I've sold textiles to about 40 shops in Faisalabad."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "I'm Ayesha. For two years I've sold textiles to about 40 shops in Faisalabad.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "done",
+            "model": "prepared"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "I'm Ayesha. For two years I've sold textiles to about 40 shops in Faisalabad.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "turn_id": "t-1",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": "s-1",
+            "mode": "fast",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "I'm Ayesha. For two years I've sold textiles to about 40 shops in Faisalabad.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 6,
+            "suggestion_id": "s-2",
+            "text": "I did route sales for two years."
+          },
+          "expect": {
+            "shown_id": "s-2",
+            "text": "I did route sales for two years.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 7,
+            "suggestion_id": "s-2",
+            "status": "done",
+            "model": "m"
+          },
+          "expect": {
+            "shown_id": "s-2",
+            "text": "I did route sales for two years.",
+            "status": "done",
+            "skipped": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "A prepared answer on the card longer than 1.5 s stays; the fitted answer comes as better_ready",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "fast",
+            "requested_mode": "fast",
+            "allowed_modes": [
+              "fast"
+            ],
+            "expires_at": "2026-12-20T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "prepared",
+            "speculative": false,
+            "replaces": null,
+            "mode": "fast",
+            "model": "prepared",
+            "draft": true
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "About 40 shops on one route, visited every week."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "About 40 shops on one route, visited every week.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "done",
+            "model": "prepared"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "About 40 shops on one route, visited every week.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "better_ready",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "for_suggestion": "s-1",
+            "text": "About forty shops, every week."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "About 40 shops on one route, visited every week.",
+            "status": "done",
+            "skipped": false
+          }
+        }
+      ]
+    }
   ]
 }

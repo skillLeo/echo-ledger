@@ -64,6 +64,9 @@ final class PromptBuilder
         'greeting' => 'Likely question type: small talk. One short, friendly sentence.',
     ];
 
+    /** With a preparation, the quick answers read it instead of the documents (Go deeper reads both; the relay's). */
+    public const DOCUMENTS_IN_PREP = '(left out of quick answers: Me\'s preparation covers them)';
+
     public const LANGUAGES = ['urdu' => 'Urdu', 'roman_urdu' => 'Roman Urdu', 'arabic' => 'Arabic'];
 
     /** The answer language (settings.answer_language, contract 1.9.0-t) by its name in the prompt; English by default. */
@@ -106,12 +109,19 @@ final class PromptBuilder
         $open = fn (int $i): string => self::splitClose($piece[$i])[1];
         $close = fn (int $i): string => self::splitClose($piece[$i])[0];
         $block = fn (int $i, string $value, string $closing): string => $open($i).self::orNone($value).$closing;
+        // With a preparation, the quick answers read it instead of the documents; Go deeper reads both (the relay's
+        // Reader::Fast and Reader::Deep).
+        $prep = self::prep($call['prep'] ?? null);
+        $documents = self::documents((array) ($call['documents'] ?? []));
+        if ($prep !== '' && trim($documents) !== '' && $origin->kind !== 'deeper') {
+            $documents = self::DOCUMENTS_IN_PREP;
+        }
         $facts = array_map(fn (mixed $f): string => '- '.trim((string) $f), array_filter(array_map('strval', (array) ($call['facts'] ?? [])), fn (string $f): bool => trim($f) !== ''));
         $segments = [
             self::segment('rules', 'system', $piece[0].$this->pack->systemRules(), true),
             self::segment('brief', 'system', $block(1, self::brief($brief), $close(2))),
-            self::segment('prep', 'system', $block(2, self::prep($call['prep'] ?? null), $close(3))),
-            self::segment('documents', 'system', $block(3, self::documents((array) ($call['documents'] ?? [])), $close(4))),
+            self::segment('prep', 'system', $block(2, $prep, $close(3))),
+            self::segment('documents', 'system', $block(3, $documents, $close(4))),
             self::segment('memory', 'system', $block(4, (string) ($call['memory'] ?? ''), $close(5)), true),
         ];
         $blocks = [];
