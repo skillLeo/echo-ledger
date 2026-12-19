@@ -220,7 +220,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         assertEquals(emptyList<String>(), ParityKit.presenceProblems(today, v2, where))
     }
 
-    private enum class PrivacyStep { Open, Understood, Blocked, Shown }
+    private enum class PrivacyStep { Open, Understood, Blocked }
 
     @Test
     fun privacyAndData() {
@@ -245,20 +245,15 @@ class PrivacyPagesParityTest : ScreenTest() {
                     toggle("Block screenshots of EchoLedger")
                     pumpUntil("blocked") { vm.settings.value.blockScreens }
                 }
-
-                PrivacyStep.Shown -> {
-                    toggle("Hide EchoLedger's live words in screen shares")
-                    pumpUntil("live words switched") { vm.settings.value.hideLiveWords != AppSettings().hideLiveWords }
-                }
             }
             compose.waitForIdle()
         }
         val today = ParityKit.shownIn(compose, PrivacyStep.entries, run)
         val d = AppSettings()
         vm.updateSettings {
-            it.copy(consentAcknowledged = d.consentAcknowledged, hideLiveWords = d.hideLiveWords, blockScreens = d.blockScreens)
+            it.copy(consentAcknowledged = d.consentAcknowledged, blockScreens = d.blockScreens)
         }
-        pumpUntil("defaults") { vm.settings.value.hideLiveWords == d.hideLiveWords && !vm.settings.value.blockScreens }
+        pumpUntil("defaults") { vm.settings.value.consentAcknowledged == d.consentAcknowledged && !vm.settings.value.blockScreens }
         page = 1
         compose.waitForIdle()
         val v2 = ParityKit.shownIn(compose, PrivacyStep.entries, run)
@@ -266,8 +261,6 @@ class PrivacyPagesParityTest : ScreenTest() {
             "button: Back" to "button: Back",
             "switch: I understand" to "switch: I understand",
             "switch: Block screenshots of EchoLedger" to "switch: Block screenshots of EchoLedger",
-            "switch: Hide EchoLedger's live words in screen shares" to
-                "switch: Hide EchoLedger's live words in screen shares",
             "button: Export or delete my data" to "button: Export or delete my data"
         )
         val first = { m: Map<String, List<PrivacyStep>> -> m.mapValues { it.value.first() } }

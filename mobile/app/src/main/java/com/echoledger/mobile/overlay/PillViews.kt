@@ -55,14 +55,20 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.ui.design.EchoType
 import com.echoledger.mobile.ui.design.tabular
 import com.echoledger.mobile.ui.reduceMotion
+import com.echoledger.mobile.ui.v2.components.ShareCapture
+import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
+import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
+import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
 
 /** The pill's own palette: it floats over other apps, so it is always dark whatever the app's theme. */
 private val PILL_BG = Color(0xEB111113)
@@ -90,14 +96,28 @@ private fun RecDot(live: Boolean) {
  * a tabular clock.
  */
 @Composable
-internal fun PillView(s: PillState, modifier: Modifier = Modifier, onEvent: (PillEvent) -> Unit = {}) {
+internal fun PillView(
+    s: PillState,
+    modifier: Modifier = Modifier,
+    onEvent: (PillEvent) -> Unit = {},
+    /** In a call (D2): Private or Visible, its outline dashed while Private; the switch is in the open toolbar. */
+    share: ShareCapture? = null
+) {
     val now = System.currentTimeMillis()
     val type = EchoType.Bundled
     Row(
         modifier
             .height(48.dp)
             .background(PILL_BG, CircleShape)
-            .border(1.dp, PILL_LINE, CircleShape)
+            .then(
+                if (share !=
+                    null
+                ) {
+                    Modifier.shareCaptureBorder(share.hidden, CircleShape)
+                } else {
+                    Modifier.border(1.dp, PILL_LINE, CircleShape)
+                }
+            )
             .padding(horizontal = 14.dp)
             .semantics { contentDescription = "Recording ${PillMachine.clock(s.elapsedMs)}. Tap for the controls." },
         verticalAlignment = Alignment.CenterVertically
@@ -136,13 +156,20 @@ internal fun PillView(s: PillState, modifier: Modifier = Modifier, onEvent: (Pil
  * [onOpen]: the recording controls open.
  */
 @Composable
-internal fun PillDot(s: PillState, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
+internal fun PillDot(s: PillState, modifier: Modifier = Modifier, onOpen: () -> Unit = {}, share: ShareCapture? = null) {
+    val shareState = share?.let {
+        androidx.compose.ui.res.stringResource(if (it.hidden) R.string.share_private else R.string.share_visible)
+    }
     Box(
         modifier
             .size(48.dp)
             .clip(CircleShape)
+            .then(if (share != null) Modifier.shareCaptureBorder(share.hidden, CircleShape) else Modifier)
             .clickable(role = Role.Button, onClickLabel = OPEN_CONTROLS, onClick = onOpen)
-            .semantics { contentDescription = if (s.paused) "Recording paused" else "Recording" },
+            .semantics {
+                contentDescription = if (s.paused) "Recording paused" else "Recording"
+                shareState?.let { stateDescription = it }
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.size(20.dp).background(if (s.paused) PILL_MUTED else PILL_REC, CircleShape).border(2.dp, PILL_BG, CircleShape))
@@ -182,14 +209,27 @@ internal const val SHOW_WINDOWS = "Show EchoLedger windows"
  * computer's Stop and delete is; a call's Stop and delete is the last line, under the buttons past a gap and a rule.
  */
 @Composable
-internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Modifier = Modifier, onEvent: (PillEvent) -> Unit = {}) {
+internal fun PillToolbar(
+    s: PillState,
+    modifier: Modifier = Modifier,
+    header: Modifier = Modifier,
+    onEvent: (PillEvent) -> Unit = {},
+    /** In a call (D2, CA-A4): the 🔒 Private or 👁 Visible switch in the header, the line at the bottom, the outline. */
+    share: ShareCapture? = null
+) {
     val type = EchoType.Bundled
     var hint by remember { mutableStateOf<String?>(null) }
     Column(
         modifier
             .width(IntrinsicSize.Max)
             .background(PILL_BG, RoundedCornerShape(22.dp))
-            .border(1.dp, PILL_LINE, RoundedCornerShape(22.dp))
+            .then(
+                if (share != null) {
+                    Modifier.shareCaptureBorder(share.hidden, RoundedCornerShape(22.dp))
+                } else {
+                    Modifier.border(1.dp, PILL_LINE, RoundedCornerShape(22.dp))
+                }
+            )
             .padding(6.dp)
     ) {
         Row(header.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -201,6 +241,7 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
                 color = PILL_TEXT,
                 modifier = Modifier.weight(1f)
             )
+            if (share != null) ShareCaptureButton(share)
             // The chip as it looks, inside a 48 dp touch target.
             Box(
                 Modifier
@@ -284,6 +325,8 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
                 onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
             }
         }
+        // CA-A4: the line at the bottom says who can see the pill.
+        if (share != null) ShareCaptureLine(share.hidden, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }
 }
 
