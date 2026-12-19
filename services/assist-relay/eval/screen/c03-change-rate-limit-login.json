@@ -1,0 +1,26 @@
+{
+  "id": "c03-change-rate-limit-login",
+  "title": "Change: five login tries a minute",
+  "set": "coding",
+  "question": "Can you add rate limiting to this login, five tries a minute?",
+  "frame": {
+    "file": "frames/03-login-controller.png",
+    "source": "LoginController.php - shop-admin - Visual Studio Code"
+  },
+  "visible_files": [
+    "app/Http/Controllers/DashboardController.php",
+    "app/Http/Controllers/UserController.php",
+    "app/Http/Controllers/Auth/LoginController.php",
+    "app/Models/Order.php",
+    "app/Models/User.php",
+    "routes/api.php",
+    "routes/web.php",
+    "composer.json"
+  ],
+  "expect": {
+    "intent": "change",
+    "code": "required",
+    "language": "php"
+  },
+  "reference": "SAY: I'd count failed logins per ⟦email⟧ and IP with Laravel's ⟦RateLimiter⟧. After five tries in a minute it stops and asks them to wait.\nWHERE: In app/Http/Controllers/Auth/LoginController.php, in the store method.\nNEXT: NONE\nSEEN: NONE\nPLAN:\napp/Http/Controllers/Auth/LoginController.php (+12 lines)\nFILE: app/Http/Controllers/Auth/LoginController.php\nLANGUAGE: php\nNOTE: count the failed tries\nCODE:\nuse Illuminate\\Support\\Facades\\RateLimiter;\nuse Illuminate\\Support\\Str;\n\n        $key = Str::lower($request->input('email')).'|'.$request->ip();\n\n        if (RateLimiter::tooManyAttempts($key, 5)) {\n            return back()->withErrors(['email' => 'Too many tries. Please wait a minute.']);\n        }\n\n        if (! Auth::attempt($credentials, $request->boolean('remember'))) {\n            RateLimiter::hit($key, 60);\n            return back()->withErrors(['email' => 'These details do not match.']);\n        }\n\n        RateLimiter::clear($key);\nEND CODE"
+}

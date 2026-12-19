@@ -1,0 +1,48 @@
+{
+  "id": "e09-long-file-scroll",
+  "title": "The method asked about is further down",
+  "set": "explain",
+  "question": "And what does the refund method do?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Can you open the order service?",
+      "start_ms": 120000
+    },
+    {
+      "channel": "other",
+      "text": "And what does the refund method do?",
+      "start_ms": 131000
+    }
+  ],
+  "frame": {
+    "file": "frames/10-order-service.png",
+    "source": "OrderService.php - shop-admin - Visual Studio Code"
+  },
+  "visible_files": [
+    "app/Http/Controllers/DashboardController.php",
+    "app/Http/Controllers/UserController.php",
+    "app/Http/Controllers/Auth/LoginController.php",
+    "app/Models/Order.php",
+    "app/Models/User.php",
+    "routes/api.php",
+    "routes/web.php",
+    "composer.json",
+    "app/Services/OrderService.php"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "none",
+    "next": "scroll"
+  },
+  "reference": "SAY: This is the ⟦OrderService⟧, and I can see the create and ⟦cancel⟧ methods here. The ⟦refund⟧ method is further down the file.\nWHERE: NONE\nNEXT: SCROLL\nSEEN: app/Services/OrderService.php, create, cancel\nPLAN: NONE",
+  "bad": [
+    {
+      "answer": "SAY: I'd say the ⟦refund⟧ method sends the ⟦money⟧ back through the payment provider.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE",
+      "fails": [
+        "next_step"
+      ],
+      "why": "it guesses a method it cannot see instead of scrolling"
+    }
+  ]
+}

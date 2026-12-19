@@ -1,0 +1,38 @@
+{
+  "id": "e03-route-not-on-screen",
+  "title": "The route isn't on screen: open routes/web.php",
+  "set": "explain",
+  "question": "Where is the login route defined, and is it rate limited?",
+  "frame": {
+    "file": "frames/03-login-controller.png",
+    "source": "LoginController.php - shop-admin - Visual Studio Code"
+  },
+  "visible_files": [
+    "app/Http/Controllers/DashboardController.php",
+    "app/Http/Controllers/UserController.php",
+    "app/Http/Controllers/Auth/LoginController.php",
+    "app/Models/Order.php",
+    "app/Models/User.php",
+    "routes/api.php",
+    "routes/web.php",
+    "composer.json"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "php",
+    "next": {
+      "open": "routes/web.php"
+    }
+  },
+  "reference": "SAY: This is the ⟦LoginController⟧, and its store method checks the email and password. I don't see any ⟦rate limiting⟧ in this file. The route and its middleware will be in the routes file.\nWHERE: NONE\nNEXT: OPEN routes/web.php\nSEEN: app/Http/Controllers/Auth/LoginController.php, store\nPLAN: NONE\nFILE: app/Http/Controllers/Auth/LoginController.php\nLANGUAGE: php\nNOTE: the login check\nCODE:\nif (! Auth::attempt($credentials, $request->boolean('remember'))) {  // no throttle here\n    return back()->withErrors(['email' => 'These details do not match.']);\n}\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: This is the ⟦LoginController⟧. I don't see any ⟦rate limiting⟧ here.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE",
+      "fails": [
+        "next_step"
+      ],
+      "why": "it never asks to open the routes file"
+    }
+  ]
+}

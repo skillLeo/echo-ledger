@@ -1,0 +1,21 @@
+{
+  "id": "e07-python-script",
+  "title": "A Python sync script",
+  "set": "explain",
+  "question": "What does this script do?",
+  "frame": {
+    "file": "frames/08-sync-orders.png",
+    "source": "sync_orders.py - order-sync - Visual Studio Code"
+  },
+  "visible_files": [
+    "sync_orders.py",
+    "requirements.txt",
+    "orders.csv"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "python"
+  },
+  "reference": "SAY: This ⟦Python⟧ script reads orders from a CSV file and sends each one to the BrightCart ⟦API⟧. It posts the order reference and total with a ⟦bearer token⟧ from the environment. If one request fails it stops there, because I don't see any retry.\nWHERE: NONE\nNEXT: NONE\nSEEN: sync_orders.py, read_orders, push\nPLAN: NONE\nFILE: sync_orders.py\nLANGUAGE: python\nNOTE: the key lines\nCODE:\nfor order in read_orders(\"orders.csv\"):   # every row of the file\n    push(order)                             # one POST each; an error stops the loop\nresponse.raise_for_status()                 # a failed request raises\nEND CODE"
+}

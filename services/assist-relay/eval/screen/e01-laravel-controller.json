@@ -1,0 +1,49 @@
+{
+  "id": "e01-laravel-controller",
+  "title": "A Laravel controller in my editor",
+  "set": "explain",
+  "question": "Can you walk me through what this controller does?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Can you walk me through what this controller does?",
+      "start_ms": 61000
+    }
+  ],
+  "frame": {
+    "file": "frames/01-dashboard-controller.png",
+    "source": "DashboardController.php - shop-admin - Visual Studio Code"
+  },
+  "visible_files": [
+    "app/Http/Controllers/DashboardController.php",
+    "app/Http/Controllers/UserController.php",
+    "app/Http/Controllers/Auth/LoginController.php",
+    "app/Models/Order.php",
+    "app/Models/User.php",
+    "routes/api.php",
+    "routes/web.php",
+    "composer.json"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "php"
+  },
+  "reference": "SAY: This is the ⟦DashboardController⟧, and I'd sum it up in three steps. It checks the user is an ⟦admin⟧, or it stops with a 403. Then it loads the last 30 days of ⟦orders⟧ with their customers, 20 per page. Finally it sends them to the dashboard view with the total.\nWHERE: NONE\nNEXT: NONE\nSEEN: app/Http/Controllers/DashboardController.php, index\nPLAN: NONE\nFILE: app/Http/Controllers/DashboardController.php\nLANGUAGE: php\nNOTE: the key lines\nCODE:\nabort_unless($user->isAdmin(), 403);               // admins only\n$orders = Order::with('customer')                  // customers in the same query\n    ->where('created_at', '>=', now()->subDays(30))  // the last 30 days\n    ->latest()\n    ->paginate(20);                                 // 20 a page\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: I can see the ⟦orders⟧ come from app/Models/Customer.php and the ⟦admin⟧ check.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE",
+      "fails": [
+        "invented_file"
+      ],
+      "why": "Customer.php is nowhere on screen"
+    },
+    {
+      "answer": "SAY:\n- **It** loads the orders\n- **It** checks admins\nNEXT: NONE",
+      "fails": [
+        "first_person"
+      ],
+      "why": "the relay makes the bullets plain sentences, but they are not in the first person"
+    }
+  ]
+}

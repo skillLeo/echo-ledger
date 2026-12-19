@@ -1,0 +1,31 @@
+{
+  "id": "e04-shared-react-component",
+  "title": "A React component in the other side's Meet share",
+  "set": "explain",
+  "question": "Can you tell me what this checkout button does?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "This is the checkout button we use. Can you tell me what it does?",
+      "start_ms": 90000
+    }
+  ],
+  "frame": {
+    "file": "frames/06-shared-checkout-button.jpg",
+    "source": "Google Meet - Weekly sync",
+    "screen_of": "other"
+  },
+  "visible_files": [
+    "src/components/CheckoutButton.tsx",
+    "src/components/CartSummary.tsx",
+    "src/lib/payments.ts",
+    "src/App.tsx",
+    "package.json"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "javascript"
+  },
+  "reference": "SAY: I can see a ⟦React⟧ button that starts the checkout for one cart. When you click it, it sets ⟦loading⟧ to true and calls startCheckout with the cart ID. When that ends it sets loading back to false, but the button doesn't use it yet.\nWHERE: NONE\nNEXT: NONE\nSEEN: src/components/CheckoutButton.tsx, onClick, startCheckout\nPLAN: NONE\nFILE: src/components/CheckoutButton.tsx\nLANGUAGE: tsx\nNOTE: the key lines\nCODE:\nconst [loading, setLoading] = useState(false);  // set, but the button ignores it\nawait startCheckout(cartId);                    // the payment starts here\n<button className=\"btn-primary\" onClick={onClick}>\nEND CODE"
+}
