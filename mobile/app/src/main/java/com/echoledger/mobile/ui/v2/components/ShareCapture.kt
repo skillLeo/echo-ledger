@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,11 +29,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.echoledger.mobile.R
+import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /**
@@ -64,7 +62,7 @@ fun ShareCaptureButton(
     capture: ShareCapture,
     modifier: Modifier = Modifier,
     /** The state's word, in the window's own type (Urdu in Nastaliq where the window uses it). */
-    textStyle: TextStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+    textStyle: TextStyle = EchoV2.type.caption
 ) {
     val name = stringResource(R.string.share_switch)
     val state = stringResource(if (capture.hidden) R.string.share_private else R.string.share_visible)
@@ -72,7 +70,7 @@ fun ShareCaptureButton(
     Row(
         modifier
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
-            .clip(RoundedCornerShape(50))
+            .clip(CircleShape)
             .toggleable(value = capture.hidden, role = Role.Switch, onValueChange = { capture.onToggle() })
             .semantics {
                 contentDescription = name
@@ -84,10 +82,10 @@ fun ShareCaptureButton(
         Row(
             Modifier
                 .clearAndSetSemantics {}
-                .border(1.dp, colour.copy(alpha = 0.5f), RoundedCornerShape(50))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .border(EchoTokens.Border.hairline, colour.copy(alpha = 0.5f), CircleShape)
+                .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s4),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
         ) {
             Icon(
                 if (capture.hidden) EchoIcons.PrivateWindow else EchoIcons.VisibleWindow,
@@ -110,7 +108,7 @@ fun ShareCaptureButton(
 fun ShareCaptureLine(
     hidden: Boolean,
     modifier: Modifier = Modifier,
-    style: TextStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+    style: TextStyle = EchoV2.type.meta,
     privateColor: Color = ShareCaptureColors.private,
     visibleColor: Color = ShareCaptureColors.visible
 ) {
@@ -142,5 +140,5 @@ fun Modifier.shareCaptureBorder(
     }
 }
 
-private val DASH = 6.dp
-private val GAP = 4.dp
+private val DASH = EchoTokens.Space.s8
+private val GAP = EchoTokens.Space.s4
