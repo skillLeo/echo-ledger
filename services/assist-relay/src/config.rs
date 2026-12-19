@@ -339,6 +339,10 @@ pub struct Route {
     /// refused answer on a fallback model in the same stream.
     #[serde(default)]
     pub stream: bool,
+    /// Room for thinking on top of the visible answer (adaptive thinking counts toward `max_tokens`): the request asks
+    /// for the visible cap plus this, and the budget holds both.
+    #[serde(default)]
+    pub thinking_tokens: u32,
 }
 
 /// `[routes]`: answers, help now and every rewrite on one fast model; Go deeper on the plan's heavier model.
@@ -376,6 +380,7 @@ impl Default for RoutesConfig {
             max_output_tokens: 1500,
             first_token_timeout_ms: Some(6000),
             stream: true,
+            thinking_tokens: 2048,
         };
         RoutesConfig {
             answer: Route {
@@ -385,6 +390,7 @@ impl Default for RoutesConfig {
                 max_output_tokens: 300,
                 first_token_timeout_ms: None,
                 stream: false,
+                thinking_tokens: 0,
             },
             deeper_standard: deeper("claude-sonnet-5-5"),
             deeper_best: deeper("claude-opus-5-5"),

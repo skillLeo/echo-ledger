@@ -183,6 +183,8 @@ fn pricey_output() -> RelayConfig {
     // Go deeper out of the way: these tests are about the fast lane and the background calls beside it.
     config.routes.deeper_standard.max_output_tokens = 0;
     config.routes.deeper_best.max_output_tokens = 0;
+    config.routes.deeper_standard.thinking_tokens = 0;
+    config.routes.deeper_best.thinking_tokens = 0;
     config
 }
 

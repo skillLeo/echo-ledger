@@ -67,6 +67,7 @@ async fn collect(providers: &Providers, kind: ProviderKind, model: &str) -> (Str
         match item {
             Ok(StreamEvent::Text(piece)) => text.push_str(&piece),
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
+            Ok(StreamEvent::Thinking) => {}
             Err(e) => error = Some(e),
         }
     }
@@ -319,6 +320,33 @@ async fn go_deeper_streams_on_sonnet_and_continues_through_the_server_side_fallb
     assert_eq!(sent.body["thinking"], json!({"type": "adaptive"}));
     assert_eq!(sent.body["output_config"], json!({"effort": "medium"}));
     assert_eq!(sent.body["system"][0]["cache_control"], json!({"type": "ephemeral", "ttl": "1h"}));
+}
+
+#[tokio::test]
+async fn go_deeper_thinking_for_more_than_6_s_is_kept_and_asks_for_the_visible_cap_plus_thinking_room() {
+    let server = MockHttp::start().await;
+    server.push(ANTHROPIC, Reply::sse("anthropic_answer.sse"));
+    server.push(ANTHROPIC, Reply::sse("anthropic_thinking_long.sse"));
+    let h = harness_on(RelayConfig::built_in(), live(&server));
+    let mut s = h.connect(claims("s-deeper-thinking"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    let asked = std::time::Instant::now();
+    let seen = s.until("suggestion_end").await;
+    assert!(asked.elapsed() > Duration::from_secs(6), "the thinking took longer than the first-word timeout");
+    let id = seen[0]["suggestion_id"].as_str().unwrap();
+    assert_eq!(text_of(&seen, id), "After some thought, here is the longer answer.", "thinking is never shown");
+    let end = seen.last().unwrap();
+    assert_eq!(end["status"], "done", "the thinking kept the wait alive: {seen:?}");
+    assert!(of_type(&seen, "error").is_empty());
+    assert_eq!(server.requests(ANTHROPIC).len(), 2, "no fallback was asked");
+    let sent = &server.requests(ANTHROPIC)[1];
+    assert_eq!(sent.body["thinking"], json!({"type": "adaptive"}));
+    let config = RelayConfig::built_in();
+    let room = config.routes.deeper_standard.thinking_tokens;
+    assert_eq!(sent.body["max_tokens"].as_u64(), Some(u64::from(config.answers.deeper + room)), "the visible cap plus thinking room");
 }
 
 #[tokio::test]

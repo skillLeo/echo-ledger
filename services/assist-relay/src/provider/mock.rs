@@ -42,6 +42,8 @@ impl MockStats {
 pub enum MockBehavior {
     /// Fail before the first token.
     Fail(ProviderError),
+    /// Fail after this long, with no token sent (a model that gives up while a hedge is racing it).
+    FailAfter(Duration, ProviderError),
     /// Never send a token, so the relay's first-token timeout fires.
     Stall,
     /// Stream this text instead of the usual answer.
@@ -268,6 +270,13 @@ impl Provider for MockProvider {
         let text = match behavior {
             Some(MockBehavior::Fail(error)) => {
                 let delay = first / 4;
+                return stream::once(async move {
+                    tokio::time::sleep(delay).await;
+                    Err(error)
+                })
+                .boxed();
+            }
+            Some(MockBehavior::FailAfter(delay, error)) => {
                 return stream::once(async move {
                     tokio::time::sleep(delay).await;
                     Err(error)

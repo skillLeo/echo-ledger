@@ -146,8 +146,11 @@ impl fmt::Debug for CompletionRequest {
 pub enum StreamEvent {
     /// The next piece of the answer.
     Text(String),
-    /// Token counts, once, usually at the end.
+    /// Token counts: the input side at the start (Anthropic's `message_start`), all of them at the end.
     Usage(Usage),
+    /// The model is thinking (adaptive thinking on Go deeper): never shown, but it keeps the wait for the first words
+    /// alive.
+    Thinking,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

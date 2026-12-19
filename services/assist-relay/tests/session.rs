@@ -378,6 +378,8 @@ fn ladder_config() -> RelayConfig {
     config.routes.answer.max_output_tokens = 40;
     config.routes.deeper_standard.max_output_tokens = 40;
     config.routes.deeper_best.max_output_tokens = 40;
+    config.routes.deeper_standard.thinking_tokens = 0;
+    config.routes.deeper_best.thinking_tokens = 0;
     // Every answer runs on the fast lane: priced so that a few of them spend the budget.
     config.models.get_mut("claude-haiku-5-5").unwrap().price.output = 100.0;
     config.answers.natural = 40;

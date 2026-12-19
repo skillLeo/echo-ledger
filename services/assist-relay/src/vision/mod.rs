@@ -1668,6 +1668,7 @@ pub async fn run(
                         wait = timeout;
                     }
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
+                    Ok(Some(Ok(StreamEvent::Thinking))) => wait = timeout,
                 }
             }
         })
@@ -1686,7 +1687,12 @@ pub async fn run(
             Err(error) => {
                 on_event(RunEvent::Failed(attempt, model, error));
                 if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected) {
-                    abandoned.push((model.clone(), spec.provider, usage.unwrap_or_else(estimate)));
+                    // The input side the provider counted, with the words so far; an estimate when it counted nothing.
+                    let spent = match usage {
+                        Some(counted) => Usage { output_tokens: counted.output_tokens.max(estimate_tokens(&text)), ..counted },
+                        None => estimate(),
+                    };
+                    abandoned.push((model.clone(), spec.provider, spent));
                 }
                 last = error;
                 // The picture itself was refused: the next model would get the same picture. Any other invalid request
