@@ -366,7 +366,7 @@ class LiveAssistUiTest {
         compose.onNodeWithText("Try again in a moment.").assertExists()
         compose.onNodeWithText("budget_exhausted").assertDoesNotExist()
         state = AssistCard.reduce(state, AssistMessage.ModeChanged(LiveMode.Fast, ModeReason.Budget))
-        compose.onNodeWithText("Switched to Fast to stay within your assist hours.").assertExists()
+        compose.onNodeWithText("Switched to Fast to stay within your Call Assistant hours.").assertExists()
     }
 
     @Test

@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * The owner's decision D1 (docs/PLAN_CALL_ASSISTANT.md; V23-03): the feature is "Call Assistant" (کال اسسٹنٹ) everywhere
- * on the phone, its tab "Assistant" (in Urdu the full کال اسسٹنٹ), and its tools sit under "Tools". No string the phone
+ * on the phone, its tab "Assistant" (اسسٹنٹ; the tab's page title is the full name), and its tools sit under "Tools". No string the phone
  * shows still says Live Assist, in English or in Urdu, and no Urdu assistant line uses the Latin "AI".
  */
 class ResourceNameScanTest {
@@ -44,7 +44,7 @@ class ResourceNameScanTest {
         assertEquals("Call Assistant", en["v2_assist_title"])
         assertEquals("کال اسسٹنٹ", ur["v2_assist_title"])
         assertEquals("the tab", "Assistant", en["v2_live"])
-        assertEquals("the tab, in full in Urdu", "کال اسسٹنٹ", ur["v2_live"])
+        assertEquals("the tab", "اسسٹنٹ", ur["v2_live"])
         assertEquals("Assistant", en["v2_livetab_title"])
         assertEquals("کال اسسٹنٹ", ur["v2_livetab_title"])
         assertEquals("Tools", en["v2_livetab_tools_section"])
@@ -54,6 +54,18 @@ class ResourceNameScanTest {
         assertEquals("Call Assistant: %1\$s of %2\$s min left", en["v2_meter_assist"])
         assertEquals("Assistant", en["shortcut_assist"])
         assertEquals("Get ready with Call Assistant", en["v2_fd_check_coach"])
+    }
+
+    /** The short "Assist" and "assist hours" are gone too: the feature has one name. */
+    @Test
+    fun `no string says Assist alone or assist hours`() {
+        val en = strings("values").filter { (_, v) ->
+            Regex("\\bAssist\\b(?!ant)|assist hours", RegexOption.IGNORE_CASE).containsMatchIn(v) &&
+                !v.contains("Live Assist")
+        }
+        assertEquals(emptyMap<String, String>(), en)
+        val ur = strings("values-ur").filter { (_, v) -> Regex("(?<!کال )اسسٹ(?!نٹ)").containsMatchIn(v) && !v.contains("لائیو اسسٹ") }
+        assertEquals(emptyMap<String, String>(), ur)
     }
 
     @Test

@@ -3,7 +3,7 @@
 <resources>
     <string name="v2_home">ہوم</string>
     <string name="v2_library">لائبریری</string>
-    <string name="v2_live">کال اسسٹنٹ</string>
+    <string name="v2_live">اسسٹنٹ</string>
     <string name="v2_ask">پوچھیں</string>
     <string name="v2_recordings">ریکارڈنگز</string>
     <string name="v2_search_recordings">ریکارڈنگز تلاش کریں</string>

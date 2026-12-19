@@ -24,13 +24,13 @@
     <string name="v2_assist_mode_max">زیادہ سے زیادہ</string>
     <string name="v2_assist_mode_captions_only">صرف کیپشنز</string>
     <string name="v2_assist_mode_off_plan">کال اسسٹنٹ آپ کے پلان میں شامل نہیں۔ کیپشنز چلتے رہیں گے۔</string>
-    <string name="v2_assist_mode_off_budget">اس مہینے کے اسسٹ کے گھنٹے ختم ہو گئے۔ اسسٹ رکا ہے؛ کیپشنز چلتے رہیں گے۔</string>
-    <string name="v2_assist_mode_budget">اسسٹ کے گھنٹوں میں رہنے کے لیے %1$s پر منتقل کر دیا۔</string>
+    <string name="v2_assist_mode_off_budget">اس مہینے کے کال اسسٹنٹ کے گھنٹے ختم ہو گئے۔ کال اسسٹنٹ رکا ہے؛ کیپشنز چلتے رہیں گے۔</string>
+    <string name="v2_assist_mode_budget">کال اسسٹنٹ کے گھنٹوں میں رہنے کے لیے %1$s پر منتقل کر دیا۔</string>
     <string name="v2_assist_mode_restored">واپس %1$s پر۔</string>
     <string name="v2_assist_mode_plan">%1$s آپ کے پلان کا بہترین موڈ ہے۔</string>
     <string name="v2_assist_mode_time">%1$s پر منتقل کر دیا: یہ سیشن اپنی وقت کی حد کے قریب ہے۔</string>
     <string name="v2_assist_error_reconnecting">کال اسسٹنٹ سے دوبارہ رابطہ ہو رہا ہے۔ ریکارڈنگ جاری ہے۔</string>
-    <string name="v2_assist_error_session">یہ کال اسسٹنٹ سیشن ختم ہو گیا۔ کال اسسٹنٹ ٹیب سے نیا شروع کریں۔</string>
+    <string name="v2_assist_error_session">یہ کال اسسٹنٹ سیشن ختم ہو گیا۔ اسسٹنٹ ٹیب سے نیا شروع کریں۔</string>
     <string name="v2_assist_error_busy">کال اسسٹنٹ ابھی مصروف ہے۔ دوبارہ کوشش ہو رہی ہے۔</string>
     <string name="v2_assist_error_not_set_up">کال اسسٹنٹ ابھی سرور پر سیٹ اپ نہیں ہوا۔</string>
     <string name="v2_assist_error_slow">اسسٹنٹ نے وقت پر جواب نہیں دیا۔ دوبارہ کوشش کے لیے \'ابھی مدد کریں\' دبائیں۔</string>
@@ -39,7 +39,7 @@
     <string name="v2_assist_error_documents_too_large">یہ دستاویزات بہت بڑی ہیں۔ پہلے والی استعمال ہو رہی ہیں۔</string>
     <string name="v2_assist_error_too_fast">بہت زیادہ درخواستیں۔ تھوڑا رک کر دوبارہ کوشش کریں۔</string>
     <string name="v2_assist_error_bad_message">یہ درخواست نہیں پہنچی۔ دوبارہ کوشش کریں۔</string>
-    <string name="v2_assist_error_budget_off">تجاویز بند ہیں: اس مہینے کے اسسٹ کے گھنٹے ختم ہو گئے۔ کیپشنز چلتے رہیں گے۔</string>
+    <string name="v2_assist_error_budget_off">تجاویز بند ہیں: اس مہینے کے کال اسسٹنٹ کے گھنٹے ختم ہو گئے۔ کیپشنز چلتے رہیں گے۔</string>
     <string name="v2_assist_error_budget_wait">تھوڑی دیر میں دوبارہ کوشش کریں۔</string>
     <string name="v2_assist_error_update_app">کال اسسٹنٹ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔</string>
     <string name="v2_assist_error_cant_connect">کال اسسٹنٹ ابھی رابطہ نہیں کر پا رہا۔ چند منٹ بعد دوبارہ کوشش کریں۔</string>
