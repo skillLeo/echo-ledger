@@ -451,6 +451,24 @@ Captions show what you and the other person say, while you talk.
 
 ### Private notes (since v1.8.1)
 
+**Private in calls (2.1, as it reaches your account).** During a call, a recording or Live Assist, EchoLedger's windows
+are private: the Live Assist card, the captions, the recording controls and the main window are left out of screen
+shares, screenshots and recordings. You still see them as usual.
+
+- Each of those windows has its own **Private** switch: in the card's and the captions' header, a small lock on the
+  recording controls, and at the top right of the main window, next to your picture. Turn it off to show that window
+  (it says **Visible**); turn it on again to make it private. Settings › Screen-share privacy has the same switches.
+- A private window has a dashed border and the line "Private · only you can see this" at its foot. A visible one has
+  a solid border and "Visible · others can see this in screen shares and recordings".
+- Your choice lasts until that window closes or the call ends; the next call starts private again. Outside calls the
+  main window is visible, as any other app.
+- The after-call card and the dictation box always show.
+- On a Mac, if the Share Check has not run yet the line says "Not checked on this Mac" with **Run Share Check**; if it
+  saw EchoLedger in a capture, the line says "Whole-screen shares may show this · share one window or a tab". When you
+  share your whole screen in a meeting app EchoLedger hasn't confirmed, the private windows step off your screen until
+  the share ends, and no EchoLedger notification appears meanwhile; the Live Assist card says so when it comes back.
+- On Windows 10 before version 2004 the line says "Others see a black box here".
+
 EchoLedger hides its windows from screen sharing and checks on this computer whether it works. It tells you what the
 last check saw.
 

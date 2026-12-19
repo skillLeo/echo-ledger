@@ -1,9 +1,85 @@
 # Capture matrix: which EchoLedger windows show in screenshots and screen shares
 
-Since desktop 2.0.14 (PLAN_V2_1_POLISH FIX-01, I-01 and I-02). One policy decides every window; this page is that
-policy, how it is enforced, and the manual checks for the device slot, with their results.
+Since desktop 2.0.14 (PLAN_V2_1_POLISH FIX-01, I-01 and I-02); since 2.1 with CA-A4 and CA-A5 (PLAN_CALL_ASSISTANT)
+behind the `ca_privacy_v2` flag. One policy decides every window; this page is that policy, how it is enforced, the
+line each window says, and the manual checks for the device slot, with their results.
 
-## The policy
+## With `ca_privacy_v2` (CA-A4): everything private in calls
+
+| Window | In a call | Outside a call | Toggle |
+|---|---|---|---|
+| Live Assist card | Private | Private | on the card (its header) |
+| Captions | Private | Private | on the captions (their header) |
+| Recording controls (the pill) | **Private (new)** | **Private (new)** | **on the pill (a small lock, new)** |
+| Main window | **Private (new)** | Visible | **the title row, next to the avatar (new)** |
+| After-call card | Visible | Visible | none |
+| Dictation box | Visible (decision 8) | Visible | none |
+| Live Translate | by `hideFromSharing` | by `hideFromSharing` | Settings |
+
+- "In a call" is any call or meeting recording (any recording), a meeting app's call EchoLedger detects, or a Live
+  Assist session (`privacy::in_call_now`). The core looks every second (`spawn_call_watch`) and at a recording's start,
+  so a recording's windows are private as they come.
+- A choice made on a toggle lasts until that window closes or a call starts or ends; the next call starts private
+  again (`Privacy::forget_own`, `forget_all_own`). A choice that is the default now is not kept (`share::choice_to_keep`).
+  Nothing is saved in the settings file.
+- The toggle is one component, `PrivacyToggle` (`ShareToggle`), on every window and in Settings: a real switch
+  (`role="switch"`, `aria-checked` while private, the label "Hide this window from screen shares"), a lock and "Private"
+  or an eye and "Visible". The window's border is dashed while private and solid while visible. The pill is too small
+  for a line: it has the lock (its border dashed while private) and a tooltip, and its line shows under it for 2 s after
+  a press. The main window says its line at its foot, and has its frame, during a call or while private.
+- Without the flag the table below holds as before, except that the card's and the captions' badges are this switch.
+
+**Decision record:** 2026-12-19, owner: everything private in calls by default; the pill and the main window get their
+own toggle; replaces I-02.
+
+### The line (CA-A4): never more than EchoLedger knows
+
+Each window with a toggle says one line at its foot (Settings beside its row), from `privacy::share::share_line`:
+
+| What EchoLedger knows | Line | Colour |
+|---|---|---|
+| The window is private: its flag read back as set (`NSWindow.sharingType` none, `WDA_EXCLUDEFROMCAPTURE`), or it is off the screen for a whole-screen share (the step-away) | "Private · only you can see this" | green |
+| The window is visible (the person's toggle, or the default outside a call) | "Visible · others can see this in screen shares and recordings" | warning |
+| A Mac whose Share Check never ran on this macOS and app version | "Not checked on this Mac" with [Run Share Check] | warning |
+| The last Share Check here saw the test window in the capture | "Whole-screen shares may show this · share one window or a tab" | warning |
+| Windows before 10 version 2004 (`WDA_MONITOR`) | "Others see a black box here" | warning |
+| A Remote Desktop session | "Visible in Remote Desktop" | warning |
+| It should be private and its flag did not hold | "Couldn't hide this from screen shares" | red |
+
+There is no blanket caution by system version: macOS 15 and later is "Private" like any other system until the Share
+Check on that Mac measures otherwise (Reach `NotChecked` / `MeasuredVisible`, from `check::last_check_passed`). The
+tests: `share::the_line_never_claims_more_than_the_system_keeps`.
+
+### Mac: when hiding can't work (CA-A5)
+
+- The safety net (`privacy/watch.rs`) steps every private window off the screen during a whole-screen share in a
+  meeting app not confirmed to leave it out: the card, the captions, Live Translate, and with the flag the pill and the
+  main window too (the main window comes back if the person opens it, with its notice). A window the person made
+  visible stays. Window and tab shares never trigger it (`watch::should_hide`; its tests).
+- While it holds EchoLedger off the screen, nothing of EchoLedger appears, not even a notification
+  (`privacy::notifications_held`: the notifications and the after-call card's notification wait).
+- Before a share, on a Mac whose Share Check failed or never ran, the card says once per session: "On this Mac, share one
+  window or a tab, not the whole screen. Then only you can see the Assistant." [How] opens Check screen-share privacy
+  (the 3-picture guide is to come) and [Got it]. After a share the card comes back with "Your Assistant was hidden while
+  you shared the whole screen." and [Share one window next time] ([Show on my phone] comes with CA-C5).
+
+### Windows: owned windows and older builds
+
+- `SetWindowDisplayAffinity` is set on each top-level window and read back. Its child windows (WebView2's content
+  among them) are drawn into it and follow it. The windows it owns (a menu, a tooltip, a dialog of this process) are
+  top-level windows of their own: they get the same affinity when it is set and at the 5 s check
+  (`win::owned_windows`, `win::apply_owned`). A window another process made (WebView2's own pop-ups, such as a list's
+  drop-down) can't be set from EchoLedger and may show in a share while it is open.
+- Before build 19041 the call gives `WDA_MONITOR`: a black box ("Others see a black box here"); the card and the captions
+  are a black box at least whatever "On this Windows version" says, and their owned windows get the same.
+
+### Downgrades
+
+Nothing of this is saved, so an older build reads nothing new and a newer build starts from the defaults above.
+
+## Before `ca_privacy_v2` (2.0.14)
+
+### The policy without the flag
 
 Only the windows with **live words** are hidden, with one stated exception: the dictation box (decision 8). Everything
 else shows, in screen shares and in the person's own screenshots and screen recordings.
