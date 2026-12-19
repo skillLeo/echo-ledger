@@ -73,8 +73,8 @@ try {
       await page.mouse.move(5, 1000);
       await page.waitForTimeout(300);
       const open = still ?? closed;
-      // A click that started nothing: its line under the pill (the window grows for it, as the core sizes it, keeping
-      // the pill where it is on the screen), the button where it was in its window.
+      // A click that started nothing: its short row under the pill, inside the closed window (which never grows for it),
+      // the button where it was.
       const inWindow = async () => {
         const [b, w] = [await button.boundingBox(), await frames.nth(0).boundingBox()];
         return b && w ? { x: b.x - w.x, y: b.y - w.y } : null;
@@ -94,7 +94,23 @@ try {
       await page.waitForTimeout(300);
       const after = await inWindow();
       if (!placed || !after || Math.abs(after.x - placed.x) >= 1 || Math.abs(after.y - placed.y) >= 1) problems.push(`${name}: the Live Assist button moved when its click failed (${JSON.stringify(placed)} to ${JSON.stringify(after)})`);
+      const rowFits = await page.getByTestId("pill-problem").evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const room = el.closest(".screens-window").getBoundingClientRect();
+        return box.bottom <= room.bottom + 0.5 && box.left >= room.left && box.right <= room.right && room.height <= 84.5;
+      }).catch(() => false);
+      if (!rowFits) problems.push(`${name}: the failed click's row is not inside the closed 84 px window`);
       await frames.nth(0).screenshot({ path: join(out, `pill-${name}-failed.png`) });
+      // The other side not heard: in the face, held at its width (an ellipsis, the whole line in its tooltip).
+      await page.evaluate(async () => {
+        const state = await window.__TAURI_INTERNALS__.invoke("recording_state");
+        await window.fixtureEmit("recording:state", state);
+      });
+      await page.evaluate(() => window.fixtureEmit("capture:far_side", { silent: true, seconds: 30 }));
+      await page.waitForTimeout(8_500);
+      const heard = await inWindow();
+      if (!heard || Math.abs(heard.x - placed.x) >= 1) problems.push(`${name}: the Live Assist button moved for "Not hearing the other side" (${JSON.stringify(placed)} to ${JSON.stringify(heard)})`);
+      await frames.nth(0).screenshot({ path: join(out, `pill-${name}-not-hearing.png`) });
       // The captions window (560 x 150) with the button in its header.
       const captions = frames.nth(2);
       const inHeader = captions.getByRole("button", { name: word(lang) });
