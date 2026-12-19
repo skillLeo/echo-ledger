@@ -615,6 +615,7 @@ export interface Settings {
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
+  assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card

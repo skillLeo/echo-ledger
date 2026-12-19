@@ -191,6 +191,9 @@ pub fn send_message(kind: &str, controls: bool) -> Option<ClientMessage> {
         "detailed" if controls => ClientMessage::Detailed { suggestion_id: None },
         "humanize" if controls => ClientMessage::Humanize { suggestion_id: None },
         "translate" => ClientMessage::Translate { suggestion_id: None, language: "urdu".into() },
+        // Card v2's ⋯ › Explain the question in Roman Urdu or Arabic.
+        "translate_roman_urdu" => ClientMessage::Translate { suggestion_id: None, language: "roman_urdu".into() },
+        "translate_arabic" => ClientMessage::Translate { suggestion_id: None, language: "arabic".into() },
         "cancel" => ClientMessage::Cancel { suggestion_id: None },
         _ => return None,
     })
@@ -216,6 +219,20 @@ impl Remembered {
         let known = |value: &Option<String>, all: &[&str]| value.clone().filter(|v| all.contains(&v.as_str()));
         Remembered { hint_level: known(&settings.assist_hint_level, &HINT_LEVELS), thinking: known(&settings.assist_thinking, &THINKING) }
     }
+}
+
+/// The card's remembered style for a start (pure), and whether it is set back now: with card v2 the choices kept from
+/// the old card go back to Natural once (thinking to its default), and a call with nothing remembered starts Natural;
+/// without it, as they were.
+pub fn card_style(remembered: Remembered, card_v2: bool, already_reset: bool) -> (Remembered, bool) {
+    if !card_v2 {
+        return (remembered, false);
+    }
+    if !already_reset {
+        return (Remembered { hint_level: Some("natural".into()), thinking: None }, true);
+    }
+    let hint_level = remembered.hint_level.or_else(|| Some("natural".into()));
+    (Remembered { hint_level, ..remembered }, false)
 }
 
 /// The settings as a relay takes them (pure): to one without the answer controls of 1.9.0-s, `natural` goes as `full`
@@ -537,7 +554,17 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let started = AssistStarted::from_answer(&answer);
     let plan = answer.plan.clone().unwrap_or_default();
     let budget = Budget { left_at_start: plan.seconds_left, total: plan.seconds_total, started: Instant::now() };
-    let context = first_context(prep.as_ref(), &mode, &Remembered::of(&state.settings()));
+    // Card v2 (CA-A2): Natural first; the choices kept from the old card go back to Natural once.
+    let card_v2 = flags.is_on("ca_card_v2");
+    let (remembered, reset_now) = card_style(Remembered::of(&state.settings()), card_v2, state.settings().assist_style_reset);
+    if reset_now {
+        let _ = state.update_settings(|s| {
+            s.assist_hint_level = remembered.hint_level.clone();
+            s.assist_thinking = None;
+            s.assist_style_reset = true;
+        });
+    }
+    let context = first_context(prep.as_ref(), &mode, &remembered);
     let settings = context.settings.clone().unwrap_or_default();
     // Before the relay's `ready` says it takes the answer controls: what any relay takes; `ready` sends the rest.
     handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false)), ..context })));
@@ -565,7 +592,14 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     }
     // The card comes on now, saying it listens, never waiting for the relay's `ready`: a relay connection that takes its
     // time (a slow network, reconnects) once left the card blank for minutes while the call ran.
-    for message in card::at_start(&started, meeting_type.as_deref(), budget.message(Instant::now())) {
+    let call = state.capture.info();
+    let caller = call.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref));
+    let named = card::Named {
+        title: prep.as_ref().map(|p| p.title.trim().to_string()).filter(|t| !t.is_empty()).or(caller),
+        source_app: call.filter(|_| !practice).map(|i| i.source_app),
+        started_at: Utc::now(),
+    };
+    for message in card::at_start(&started, meeting_type.as_deref(), &named, budget.message(Instant::now())) {
         state.assist.with(&started.session_id, |r| r.card.record(&message));
         emit(app, &message);
     }
@@ -990,9 +1024,28 @@ where
     done(end().await)
 }
 
+/// Card v2's Go deeper (pure): the latest answer with more detail, thought through at the `more` level for this one
+/// answer, the person's own level back right after it (the relay takes the settings in force when it starts an answer).
+/// None from a relay without the answer controls of 1.9.0-s, which has no thinking levels.
+pub fn deeper_messages(settings: &Settings, controls: bool) -> Option<Vec<ClientMessage>> {
+    if !controls {
+        return None;
+    }
+    let deeper = Settings { thinking: Some("more".into()), ..settings.clone() };
+    let update = |settings: Settings| ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() }));
+    Some(vec![update(deeper), ClientMessage::Detailed { suggestion_id: None }, update(settings.clone())])
+}
+
 /// A button on the card.
 pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    if kind == "deeper" {
+        return state
+            .assist
+            .with_current(|r| deeper_messages(&r.settings, r.controls).map(|messages| messages.into_iter().for_each(|m| { r.handle.send(m); })))
+            .ok_or_else(|| AppError::msg("Live Assist isn't running."))?
+            .ok_or_else(|| AppError::msg("That isn't something Live Assist can do."));
+    }
     let message = state
         .assist
         .with_current(|r| {
@@ -1490,12 +1543,40 @@ mod tests {
     }
 
     #[test]
+    fn go_deeper_is_more_detail_thought_through_at_more_for_that_one_answer() {
+        let mine = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("less".into()) };
+        let sent: Vec<serde_json::Value> = deeper_messages(&mine, true).unwrap().into_iter().map(frame).collect();
+        assert_eq!(sent[0]["type"], "context_update");
+        assert_eq!(sent[0]["settings"]["thinking"], "more", "this answer thinks more");
+        assert_eq!(sent[0]["settings"]["hint_level"], "natural", "in the person's own style");
+        assert_eq!(sent[1], json!({"type": "detailed", "seq": 1}));
+        assert_eq!(sent[2]["settings"]["thinking"], "less", "the person's own level right after");
+        assert!(deeper_messages(&mine, false).is_none(), "a relay without thinking levels: not offered");
+    }
+
+    #[test]
+    fn card_v2_starts_natural_and_sets_the_old_card_s_choices_back_once() {
+        let kept = Remembered { hint_level: Some("outline".into()), thinking: Some("more".into()) };
+        assert_eq!(card_style(kept.clone(), false, false), (kept.clone(), false), "the old card: as it was");
+        let (once, reset) = card_style(kept.clone(), true, false);
+        assert_eq!((once.hint_level.as_deref(), once.thinking.as_deref(), reset), (Some("natural"), None, true), "once, on update");
+        let chosen = Remembered { hint_level: Some("keywords".into()), thinking: None };
+        assert_eq!(card_style(chosen.clone(), true, true), (chosen, false), "a style picked on the new card is kept");
+        let (fresh, _) = card_style(Remembered::default(), true, true);
+        assert_eq!(fresh.hint_level.as_deref(), Some("natural"), "nothing remembered: Natural");
+        assert!(crate::ui_flags::KNOWN.contains(&"ca_card_v2"));
+    }
+
+    #[test]
     fn the_card_s_buttons_become_the_relay_s_messages() {
         assert_eq!(frame(send_message("help_now", true).unwrap()), json!({"type": "help_now", "seq": 1}));
         for kind in ["regenerate", "shorter", "formal", "detailed", "humanize", "cancel"] {
             assert_eq!(frame(send_message(kind, true).unwrap()), json!({"type": kind, "seq": 1}), "the latest suggestion");
         }
         assert_eq!(frame(send_message("translate", false).unwrap())["language"], "urdu", "Explain in Urdu is Urdu, whatever the prep or the app speaks");
+        // Card v2's Explain the question in Roman Urdu or Arabic.
+        assert_eq!(frame(send_message("translate_roman_urdu", false).unwrap())["language"], "roman_urdu");
+        assert_eq!(frame(send_message("translate_arabic", false).unwrap())["language"], "arabic");
         assert!(send_message("token_refresh", true).is_none(), "only the card's buttons");
         // A relay before 1.9.0-s refuses the frame: never sent to it.
         assert!(send_message("detailed", false).is_none() && send_message("humanize", false).is_none());
