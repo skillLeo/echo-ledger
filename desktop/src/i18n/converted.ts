@@ -126,4 +126,7 @@ export const CONVERTED: readonly string[] = [
   "v2/assist/card.ts",
   // UX-12: the small after-call card next to the pill.
   "v2/controls/AfterCallMini.tsx",
+  // CA-A6: the "Record?" prompt's second look and its words.
+  "v2/controls/MicChip.tsx",
+  "lib/micChip.ts",
 ];

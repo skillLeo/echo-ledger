@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::classify::{SourceApp, classify_any, is_browser};
-use super::sites::{SiteRule, SiteVerdict, match_site, never_by_name, site_of};
+use super::sites::{SiteRule, SiteVerdict, app_by_name, match_site, never_by_name, site_of};
 use super::state::{MicUseEvent, MicUseState, MicUseStateMachine};
 
 /// Start window: both signals must hold this long before a recording starts.
@@ -122,7 +122,7 @@ pub fn identify(t: &TreeAudio, user_rules: &[SiteRule]) -> (Option<SourceApp>, O
     if never_by_name(&t.name, user_rules) {
         return (None, None, true);
     }
-    (native_app(t), None, false)
+    (native_app(t).or_else(|| app_by_name(&t.name, user_rules)), None, false)
 }
 
 /// The decision for one tree. Native call apps and recognised sites record only with two-way audio; unknown

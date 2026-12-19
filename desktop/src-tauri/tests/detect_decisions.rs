@@ -11,7 +11,7 @@ use desktop_lib::detect::sites::{
     SiteRule, SiteVerdict, builtin_rules, match_site, parse_osascript_list, strip_browser_suffix, url_host,
 };
 use desktop_lib::detect::state::{MicUseEvent, MicUseState};
-use desktop_lib::detect::{MicUser, explain, never_rule_for};
+use desktop_lib::detect::{MicUser, chip_subject, explain, never_rule_for};
 
 // ---- Builders ----------------------------------------------------------------------------------------------------
 
@@ -50,6 +50,7 @@ fn rule(id: &str, app: &str, contains: Option<&str>, priority: u8, enabled: bool
         title_equals: None,
         priority,
         enabled,
+        label: None,
     }
 }
 
@@ -460,22 +461,28 @@ fn ignore_silences_a_tree_until_it_releases_the_microphone() {
 }
 
 #[test]
-fn always_ignore_builds_a_never_rule_for_the_host_the_title_or_the_app() {
+fn always_ignore_builds_a_never_rule_for_the_site_s_host_or_the_app() {
     let id = || "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e".to_string();
-    let host = never_rule_for(id(), "chrome.exe", true, Some("notes.example.test"), Some("Notes")).unwrap();
+    let rule = |t: &TreeAudio| never_rule_for(id(), &t.name, &chip_subject(t, None, &desktop_lib::detect::web_calls::CallSites::fallback()));
+    let notes = with_urls(chrome(true, &[]), &["notes.example.test"]);
+    let host = rule(&notes).unwrap();
     assert_eq!((host.app.as_str(), host.host.as_deref(), host.title_contains.as_deref(), host.priority, host.enabled), ("never", Some("notes.example.test"), None, 100, true));
-    let title = never_rule_for(id(), "chrome.exe", true, None, Some("Voice memo studio - Google Chrome")).unwrap();
-    assert_eq!((title.host.as_deref(), title.title_contains.as_deref()), (None, Some("Voice memo studio")));
-    let app = never_rule_for(id(), "Discord.exe", false, None, Some("ignored for apps")).unwrap();
-    assert_eq!((app.title_equals.as_deref(), app.title_contains.as_deref()), (Some("Discord.exe"), None));
-    assert_eq!(never_rule_for(id(), "chrome.exe", true, None, Some("  ")), None, "nothing specific to match");
-    assert_eq!(never_rule_for(id(), "a protected process", false, None, None), None, "would match every protected process");
+    // A calling site on Windows, known by its title: kept by its domain, with its name for Settings.
+    let huddle = chrome(true, &["Standup - Acme - Slack - Google Chrome"]);
+    let product = rule(&huddle).unwrap();
+    assert_eq!((product.host.as_deref(), product.title_contains.as_deref(), product.label.as_deref()), (Some("slack.com"), None, Some("Slack")));
+    let app = rule(&tree(8, "Discord.exe", true, &["ignored for apps"])).unwrap();
+    assert_eq!((app.title_equals.as_deref(), app.title_contains.as_deref(), app.label.as_deref()), (Some("Discord.exe"), None, Some("Discord")));
+    // Never a page's title: a tab whose site can't be told keeps nothing (never the whole browser).
+    assert_eq!(rule(&chrome(true, &["Voice memo studio - Google Chrome"])), None, "a title is not a site");
+    assert_eq!(rule(&chrome(true, &["  "])), None, "nothing specific to match");
+    assert_eq!(rule(&tree(9, "a protected process", true, &[])), None, "would match every protected process");
     // The rule it builds really silences that tree.
     assert_eq!(decide(&tree(8, "Discord.exe", true, &[]), &[app], true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
-    assert_eq!(
-        decide(&chrome(true, &["Voice memo studio - Google Chrome"]), &[title], true, true),
-        Verdict::Ignore(IgnoreReason::NeverRecord)
-    );
+    assert_eq!(decide(&notes, std::slice::from_ref(&host), true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
+    assert_eq!(decide(&huddle, &[product], true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
+    // Only that site.
+    assert_eq!(decide(&with_urls(chrome(true, &[]), &["other.example.test"]), &[host], true, true), Verdict::Ask);
 }
 
 // ---- The Record screen explainer (A1.8) ----------------------------------------------------------------------------
