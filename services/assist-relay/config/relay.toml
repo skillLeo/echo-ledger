@@ -89,7 +89,8 @@ window = 50
 [answers]
 # The most tokens a live answer may write (max_tokens), by what was asked: an answer (also help now, New answer,
 # Professional tone, Simple English, Humanize), Shorter, More detail, Go deeper, and Explain in Urdu. The language-help
-# line and a Roman Urdu answer get room of their own on top, so they are never cut off.
+# line, a Roman Urdu answer and an answer in Urdu or Arabic script (about a token a letter) get room of their own on
+# top, rewrites included, so they are never cut off.
 natural = 120
 shorter = 120
 detailed = 350
@@ -97,6 +98,7 @@ deeper = 900
 translate = 200
 language_line = 80
 roman_urdu = 60
+urdu_script = 150
 
 [screen_help]
 # Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Standard and Best (every mode but

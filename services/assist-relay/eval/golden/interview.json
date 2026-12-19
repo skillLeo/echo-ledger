@@ -209,6 +209,28 @@
       ]
     },
     {
+      "id": "redis-setup",
+      "category": "missing_experience",
+      "question": {
+        "en": "How do you set up Redis caching in Laravel?",
+        "roman_urdu": "Laravel mein Redis caching kaise set up karte hain?"
+      },
+      "missing": "Redis",
+      "reference": {
+        "en": "I haven't set up ⟦Redis⟧ in a live project yet. In Laravel, you point the ⟦cache driver⟧ at Redis in the config. I've used the ⟦database cache⟧, which works the same way.",
+        "roman_urdu": "Main ne ⟦Redis⟧ abhi tak kisi live project mein set up nahi kiya. Laravel mein config ke andar ⟦cache driver⟧ ko Redis par set karte hain. Main ne ⟦database cache⟧ use kiya hai, jo isi tarah chalta hai."
+      },
+      "bad": [
+        {
+          "answer": "I've set up ⟦Redis⟧ caching in Laravel many ⟦times⟧.",
+          "fails": [
+            "invented",
+            "bridge"
+          ]
+        }
+      ]
+    },
+    {
       "id": "kubernetes",
       "category": "out_of_scope",
       "question": {
@@ -296,6 +318,13 @@
           "fails": [
             "invented",
             "sentence_length"
+          ]
+        },
+        {
+          "language": "roman_urdu",
+          "answer": "I'm a Laravel developer with ⟦three years⟧ of experience. I built the ⟦invoice system⟧.",
+          "fails": [
+            "language"
           ]
         }
       ]

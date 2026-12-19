@@ -1152,12 +1152,22 @@ impl Engine {
         // without mode_changed (it passes as the reservations are released); if none fits, it is refused for now.
         let cheaper = allowed_modes(&config, &self.claims).into_iter().filter(|m| *m < mode);
         let mut chosen = None;
+        // Each mode's models in turn; Go deeper tries its stronger model first, then the mode's own when the budget
+        // free doesn't cover the stronger one.
+        let mut tries: Vec<(Mode, String, Option<String>)> = Vec::new();
         for candidate in std::iter::once(mode).chain(cheaper) {
             let plan = config.modes.get(candidate);
-            let (primary, fallback) = match origin {
-                Origin::Rewrite { kind: RewriteKind::Deeper, .. } => self.deeper_models(candidate),
-                _ => (plan.primary.clone(), plan.fallback.clone().filter(|model| self.model_allowed(model))),
-            };
+            let own = (plan.primary.clone(), plan.fallback.clone().filter(|model| self.model_allowed(model)));
+            if let Origin::Rewrite { kind: RewriteKind::Deeper, .. } = origin {
+                let deeper = self.deeper_models(candidate);
+                if deeper.0 != own.0 {
+                    tries.push((candidate, deeper.0, deeper.1));
+                }
+            }
+            tries.push((candidate, own.0, own.1));
+        }
+        for (candidate, primary, fallback) in tries {
+            let plan = config.modes.get(candidate);
             if !self.model_allowed(&primary) {
                 continue;
             }
@@ -1586,8 +1596,15 @@ impl Engine {
             _ => answers.natural,
         };
         let line = !matches!(origin, Origin::Rewrite { .. }) && self.call.language_help != LanguageHelp::Off;
-        let roman = self.call.answer_language == AnswerLanguage::RomanUrdu && !matches!(origin, Origin::Rewrite { kind: RewriteKind::Translate(_), .. });
-        base.saturating_add(if line { answers.language_line } else { 0 }).saturating_add(if roman { answers.roman_urdu } else { 0 })
+        // The answer language's room, for answers and rewrites alike (Explain in Urdu has its own cap): Roman Urdu is
+        // longer than English, and Urdu and Arabic script cost about a token a letter.
+        let language = match self.call.answer_language {
+            _ if matches!(origin, Origin::Rewrite { kind: RewriteKind::Translate(_), .. }) => 0,
+            AnswerLanguage::English => 0,
+            AnswerLanguage::RomanUrdu => answers.roman_urdu,
+            AnswerLanguage::Urdu | AnswerLanguage::Arabic => answers.urdu_script,
+        };
+        base.saturating_add(if line { answers.language_line } else { 0 }).saturating_add(language)
     }
 
     /// How long `model` may take to its first token: its own timeout, whatever thinking level the card shows.

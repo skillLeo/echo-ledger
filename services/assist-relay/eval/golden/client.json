@@ -242,6 +242,56 @@
         "roman_urdu": "Ek minute."
       },
       "expect": "nothing"
+    },
+    {
+      "id": "opening-update",
+      "category": "client_status",
+      "help_now": true,
+      "question": {
+        "en": "",
+        "roman_urdu": ""
+      },
+      "reference": {
+        "en": "Hi everyone. Since our last call, I finished the ⟦login⟧ and the ⟦dashboard⟧. ⟦Payments⟧ are about 70% done and will be ready by Thursday. For that, I need the API keys from you. Today I'll show you the login and the dashboard.",
+        "roman_urdu": "Assalam o alaikum. Pichli call ke baad main ne ⟦login⟧ aur ⟦dashboard⟧ mukammal kar liye. ⟦Payments⟧ taqreeban 70% ho gayi hain, aur Thursday tak tayyar hon gi. Us ke liye mujhe aap se API keys chahiye. Aaj main aap ko login aur dashboard dikhaun ga."
+      }
+    },
+    {
+      "id": "close",
+      "category": "client_status",
+      "question": {
+        "en": "Okay, anything else before we wrap up?",
+        "roman_urdu": "Theek hai, khatam karne se pehle aur kuch?"
+      },
+      "reference": {
+        "en": "So, quick summary: the ⟦login⟧ and ⟦dashboard⟧ are done, and payments come by ⟦Thursday⟧. I need the API keys for that. I'll send this in writing today.",
+        "roman_urdu": "To mukhtasar summary: ⟦login⟧ aur ⟦dashboard⟧ ho gaye hain, aur payments ⟦Thursday⟧ tak. Us ke liye API keys chahiye. Main yeh aaj likh kar bhej doon ga."
+      }
+    },
+    {
+      "id": "help-now-next",
+      "category": "client_status",
+      "help_now": true,
+      "question": {
+        "en": "So that was the login page.",
+        "roman_urdu": "To yeh login page tha."
+      },
+      "reference": {
+        "en": "Next, I wanted to show you the ⟦dashboard⟧. After that, a quick look at where ⟦payments⟧ stand.",
+        "roman_urdu": "Ab main aap ko ⟦dashboard⟧ dikhana chahta hoon. Us ke baad ⟦payments⟧ ka haal dekh lete hain."
+      }
+    },
+    {
+      "id": "code-caveat",
+      "category": "client_pushback",
+      "question": {
+        "en": "Will this code work in our project as it is?",
+        "roman_urdu": "Kya yeh code hamare project mein waise hi chal jaye ga?"
+      },
+      "reference": {
+        "en": "I've written this without going through the whole ⟦project⟧. The logic is right. To make it exact and ⟦tested⟧, I'd need some time after the call.",
+        "roman_urdu": "Main ne yeh poora ⟦project⟧ dekhe baghair likha hai. Logic theek hai. Ise bilkul sahi aur ⟦tested⟧ banane ke liye call ke baad thora waqt chahiye."
+      }
     }
   ]
 }

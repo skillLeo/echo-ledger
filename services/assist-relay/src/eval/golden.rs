@@ -105,6 +105,10 @@ pub struct Question {
     pub missing: Option<String>,
     #[serde(default)]
     pub out_of_scope: bool,
+    /// Me presses Help me now instead of Them asking: the question, when there is one, is Me's own last words; with
+    /// none, Me asks before anyone spoke (the opening update).
+    #[serde(default)]
+    pub help_now: bool,
     #[serde(default)]
     pub reference: Option<Texts>,
     #[serde(default)]
@@ -193,7 +197,7 @@ pub fn validate(sets: &[GoldenSet]) -> Vec<String> {
             if !ids.insert(id.clone()) {
                 problems.push(format!("{id}: the id repeats"));
             }
-            if q.question.en.trim().is_empty() || q.question.roman_urdu.trim().is_empty() {
+            if !q.help_now && (q.question.en.trim().is_empty() || q.question.roman_urdu.trim().is_empty()) {
                 problems.push(format!("{id}: the question in both languages"));
             }
             if q.reference.as_ref().is_none_or(|r| r.en.trim().is_empty() || r.roman_urdu.trim().is_empty()) && q.expect != Expect::Nothing {
@@ -364,6 +368,19 @@ impl Runner {
         let said = q.question.get(language.answer_language()).to_owned();
         let turn = |n: u32, text: &str| json!({"type": "turn_final", "turn_id": format!("o-{n}"), "channel": "other", "text": text, "start_ms": n * 10_000, "end_ms": n * 10_000 + 3000});
         let answer = self.scripted_answer(q, language);
+        if q.help_now {
+            if let Some(answer) = &answer {
+                self.script(answer);
+            }
+            if !said.trim().is_empty() {
+                send(json!({"type": "turn_final", "turn_id": "m-1", "channel": "me", "text": said, "start_ms": 10_000, "end_ms": 13_000})).await;
+            }
+            send(json!({"type": "help_now"})).await;
+            return match collect_any(&mut out, self.wait).await {
+                Ok((_, text)) => Output::Answer(text),
+                Err(reason) => Output::Failed(reason),
+            };
+        }
         match (q.expect, q.variant) {
             (Expect::Nothing, _) => {
                 send(turn(1, &said)).await;
@@ -418,6 +435,34 @@ impl Runner {
                     Err(reason) => Output::Failed(reason),
                 }
             }
+        }
+    }
+}
+
+/// The text the next suggestion leaves on the card, whatever turn it answers (help now).
+async fn collect_any(out: &mut mpsc::Receiver<Outbound>, wait: Duration) -> Result<(String, String), String> {
+    let deadline = Instant::now() + wait;
+    loop {
+        let Some(message) = next_message(out, deadline.saturating_duration_since(Instant::now())).await else {
+            return Err("no suggestion".into());
+        };
+        if message["type"] == "suggestion_start" {
+            let turn = message["turn_id"].as_str().unwrap_or_default().to_owned();
+            let mut text = String::new();
+            let id = message["suggestion_id"].clone();
+            let model = message["model"].as_str().unwrap_or_default().to_owned();
+            while let Some(next) = next_message(out, deadline.saturating_duration_since(Instant::now())).await {
+                if next["suggestion_id"] != id {
+                    continue;
+                }
+                match next["type"].as_str() {
+                    Some("token") => text.push_str(next["text"].as_str().unwrap_or_default()),
+                    Some("suggestion_end") if next["status"] == "done" => return Ok((model, text)),
+                    Some(other) => return Err(format!("{other} for {turn}")),
+                    None => {}
+                }
+            }
+            return Err("no end in time".into());
         }
     }
 }

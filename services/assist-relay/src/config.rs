@@ -120,11 +120,18 @@ pub struct AnswersConfig {
     pub language_line: u32,
     /// Added when the answer is in Roman Urdu.
     pub roman_urdu: u32,
+    /// Added when the answer is in Urdu or Arabic script (about a token a letter).
+    #[serde(default = "default_urdu_script")]
+    pub urdu_script: u32,
+}
+
+fn default_urdu_script() -> u32 {
+    150
 }
 
 impl Default for AnswersConfig {
     fn default() -> Self {
-        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, language_line: 80, roman_urdu: 60 }
+        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, language_line: 80, roman_urdu: 60, urdu_script: 150 }
     }
 }
 

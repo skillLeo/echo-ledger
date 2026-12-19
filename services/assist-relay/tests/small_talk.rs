@@ -111,3 +111,14 @@ async fn a_repeat_after_a_failed_answer_is_answered() {
     let seen = s.until("suggestion_end").await;
     assert_eq!(seen.last().unwrap()["status"], "done", "the first was cancelled, so the repeat gets its answer");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_tech_check_with_a_real_ask_goes_to_the_model() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-see-explain"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", "Can you see my screen? Explain this code.")).await;
+    let seen = s.until("suggestion_end").await;
+    assert_ne!(seen[0]["model"], "instant", "{seen:?}");
+    assert!(answers_asked(&h) >= 1, "the model answers the ask (and, for a hard one, the upgrade model too)");
+}

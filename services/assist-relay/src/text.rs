@@ -202,7 +202,7 @@ static HEAR_ME: LazyLock<HashSet<String>> = LazyLock::new(|| {
 
 static SEE_SCREEN: LazyLock<HashSet<String>> = LazyLock::new(|| {
     phrases(&[
-        "can you see my screen", "can you see the screen", "can you see it", "can see my screen", "do you see my screen",
+        "can you see my screen", "can you see the screen", "can see my screen", "do you see my screen",
         "is my screen visible", "is the screen visible", "are you able to see my screen", "you can see my screen",
         "meri screen nazar aa rahi hai", "screen nazar aa rahi hai", "meri screen dikh rahi hai", "screen dikh rahi hai",
         "میری اسکرین نظر آ رہی ہے", "اسکرین نظر آ رہی ہے",
@@ -484,7 +484,8 @@ mod tests {
             assert_eq!(small_talk(text), Some(SmallTalk::Other), "{text}");
         }
         for text in ["Can you hear me explain the design?", "What is your notice period?", "Can you see any risk in this plan?",
-            "Hello, tell me about yourself", "How are you?", "Can you share your screen and walk me through it?", ""] {
+            "Hello, tell me about yourself", "How are you?", "Can you share your screen and walk me through it?",
+            "Can you see it?", "Can you see my screen? Explain this code.", ""] {
             assert_eq!(small_talk(text), None, "{text}");
         }
     }

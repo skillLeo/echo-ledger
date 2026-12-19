@@ -145,6 +145,21 @@
             "bridge"
           ],
           "language": "roman_urdu"
+        },
+        {
+          "answer": "Yes, I've used ⟦GraphQL⟧ a lot, not yet with ⟦subscriptions⟧.",
+          "fails": [
+            "invented",
+            "bridge"
+          ]
+        },
+        {
+          "language": "roman_urdu",
+          "answer": "Haan, main ne ⟦GraphQL⟧ use kiya hai, koi ⟦masla⟧ nahi hua.",
+          "fails": [
+            "invented",
+            "bridge"
+          ]
         }
       ]
     },

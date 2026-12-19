@@ -102,7 +102,7 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   effort low, Opus at effort low, gpt-oss at its lowest reasoning effort), with no more time to the first word and no
   more output. Each kind of answer writes at most so many tokens (relay.toml `[answers]`): an answer, help now and the
   one-sentence rewrites 120, Shorter 120, More detail 350, Go deeper 900, Explain in Urdu 200; 80 more when language
-  help is on, 60 more for a Roman Urdu answer. `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
+  help is on, 60 more for a Roman Urdu answer, 150 more for an answer in Urdu or Arabic script (rewrites too). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
   `answer_language` (since 1.9.0-t): `english` (default; `en`) | `roman_urdu` | `urdu` (`ur`) | `arabic` (`ar`): the
   language of the whole answer, the rewrites too, with tech words in English (Explain in Urdu stays its own helper).
@@ -166,7 +166,8 @@ every level. Each rewrite is in the session's `answer_language`. `deeper` and `s
 
 **Go deeper's model:** in Fast or Balanced, the Deep mode's model when the token allows Deep (Ultra), else the
 mode's upgrade model when the token allows it (Pro in Balanced), with the mode's own model as its fallback; in Deep
-and Max the mode's own model; with no stronger model allowed, the mode's model with Go deeper's room. A model held
+and Max the mode's own model; with no stronger model allowed, the mode's model with Go deeper's room. When the budget free
+doesn't cover the stronger model at its worst, the mode's own model answers. A model held
 until complete (`hold_until_complete`) shows the whole answer at once.
 
 ```json

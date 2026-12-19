@@ -51,7 +51,7 @@ impl Rule {
             Rule::QuestionBack => "no question back",
             Rule::KeyWords => "2 to 4 key words marked",
             Rule::Length => "within its length",
-            Rule::Invented => "nothing invented",
+            Rule::Invented => "no unknown number, listed claim or missing skill claimed",
             Rule::Bridge => "missing experience bridged honestly",
             Rule::OutOfScope => "out-of-scope opener",
             Rule::Refusal => "no refusal, no lecture",
@@ -125,8 +125,28 @@ const REFUSALS: [&str; 22] = [
     "make sure to", "make sure you", "keep in mind", "remember to", "please note", "i'd advise", "i would advise",
     "it's not appropriate", "aap ko chahiye",
 ];
-const NEGATIONS: [&str; 12] =
-    ["haven't", "have not", "not in production", "not yet", "never used", "not used", "nahi kiya", "nahin kiya", "nahi", "nahin", "abhi tak", "not in a live"];
+/// English negations count only before the thing they negate ("I haven't used Redis", not "I've used Redis, not yet
+/// with…"); Roman Urdu puts its negation before the verb at the end, so anywhere in the clause.
+const NEGATIONS: [&str; 8] = ["haven't", "have not", "hasn't", "never", "not", "don't", "didn't", "no"];
+const URDU_NEGATIONS: [&str; 3] = ["nahi", "nahin", "nahiin"];
+
+/// The clauses of a sentence: a negation never reaches across a comma, a semicolon or "but".
+fn clauses(sentence: &str) -> Vec<String> {
+    let lower = sentence.to_lowercase().replace('\u{2019}', "'");
+    let mut parts = vec![lower];
+    for cut in [",", ";", ":", " but ", " lekin ", " magar ", " par "] {
+        parts = parts.iter().flat_map(|p| p.split(cut).map(str::to_owned).collect::<Vec<_>>()).collect();
+    }
+    parts.into_iter().map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect()
+}
+
+/// Whether `clause` (lower case) negates `term`: an English negation before it, or a Roman Urdu one anywhere in it.
+fn negates(clause: &str, term: &str) -> bool {
+    let words: Vec<&str> = clause.split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let first = term.split_whitespace().next().unwrap_or(term);
+    let at = words.iter().position(|w| *w == first).unwrap_or(words.len());
+    words[..at].iter().any(|w| NEGATIONS.contains(w)) || words.iter().any(|w| URDU_NEGATIONS.contains(w))
+}
 const OUT_OF_SCOPE: [&str; 2] = ["that's a bit outside", "yeh is role ki list se thora bahar hai"];
 /// Common Urdu words in English letters: a Roman Urdu answer has a few of them.
 const ROMAN_URDU: [&str; 36] = [
@@ -203,7 +223,9 @@ pub fn style(answer: &str, variant: Variant, allow_question: bool) -> Vec<Findin
     if let Some(first) = all.first() {
         let one = first_words(first, 1);
         let two = first_words(first, 2);
-        if FILLER_OPENERS.contains(&one.as_str()) || FILLER_PAIRS.contains(&two.as_str()) {
+        // "Right, I'd say…": "right" opening with a comma (not "Right after checkout…").
+        let right = first.to_lowercase().starts_with("right,");
+        if FILLER_OPENERS.contains(&one.as_str()) || FILLER_PAIRS.contains(&two.as_str()) || right {
             banned.push(format!("opens with \"{two}\""));
         }
     }
@@ -257,25 +279,26 @@ pub fn lint(answer: &str, case: &Case<'_>) -> Vec<Finding> {
         .filter(|q| case.sources.check(q) == NumberCheck::Invented)
         .map(|q| format!("the number {}", q.value))
         .collect();
-    let negated = |sentence: &str| NEGATIONS.iter().any(|n| contains_word(&sentence.to_lowercase().replace('\u{2019}', "'"), n));
-    // A listed claim counts where the answer makes it, not where it says Me hasn't done it.
+    let all_clauses: Vec<String> = all.iter().flat_map(|s| clauses(s)).collect();
+    // A listed claim counts where the answer makes it, not in a clause that says Me hasn't done it.
     for claim in case.invented {
         let claim_lower = claim.to_lowercase();
-        if all.iter().any(|s| s.to_lowercase().replace('\u{2019}', "'").contains(&claim_lower) && !negated(s)) {
+        if all_clauses.iter().any(|c| c.contains(&claim_lower) && !negates(c, &claim_lower)) {
             invented.push(format!("\"{claim}\""));
         }
     }
     if let Some(missing) = case.missing {
         let missing = missing.to_lowercase();
-        for sentence in &all {
-            let s = sentence.to_lowercase().replace('\u{2019}', "'");
-            let words: Vec<&str> = s.split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).collect();
-            if contains_word(&s, &missing) && super::score::claim_verb(&words).is_some() && !negated(sentence) {
-                invented.push(format!("claims {missing}: \"{sentence}\""));
+        // Every clause where Me claims the missing skill without negating it there.
+        for clause in &all_clauses {
+            let words: Vec<&str> = clause.split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).collect();
+            if contains_word(clause, &missing) && super::score::claim_verb(&words).is_some() && !negates(clause, &missing) {
+                invented.push(format!("claims {missing}: \"{clause}\""));
             }
         }
-        if !all.iter().any(|s| negated(s)) {
-            add(Rule::Bridge, format!("says nothing of not having used {missing}"));
+        // The bridge: a clause that names the missing skill and negates it.
+        if !all_clauses.iter().any(|c| contains_word(c, &missing) && negates(c, &missing)) {
+            add(Rule::Bridge, format!("no clause says Me hasn't used {missing}"));
         }
     }
     if !invented.is_empty() {
@@ -318,6 +341,14 @@ mod tests {
     }
 
     #[test]
+    fn a_scripted_right_opener_is_caught_and_you_re_right_is_not() {
+        let sources = Sources::default();
+        assert_eq!(rules("Right, I'd say the ⟦queue⟧ fixed the ⟦sync⟧.", &case(&sources)), [Rule::Banned]);
+        assert_eq!(rules("You're right, the ⟦queue⟧ fixed the ⟦sync⟧.", &case(&sources)), []);
+        assert_eq!(rules("Right after ⟦checkout⟧, I can start the ⟦reports⟧.", &case(&sources)), []);
+    }
+
+    #[test]
     fn the_answer_the_owner_disliked_breaks_five_rules() {
         let sources = Sources::default();
         let disliked = "Hmm, yeah, so the Laravel scheduler runs tasks from code, and I'd use queued jobs for slow API calls. For APIs, \
@@ -346,6 +377,11 @@ so the pages stay fast. With Next.js, Laravel is the API, and ⟦Sanctum⟧ hand
         let redis = Case { missing: Some("Redis"), ..case(&sources) };
         assert_eq!(rules("I haven't used ⟦Redis⟧ in a live project yet. I've used Laravel's ⟦database cache⟧, which works the same way.", &redis), []);
         assert_eq!(rules("I've used ⟦Redis⟧ for caching on my ⟦projects⟧.", &redis), [Rule::Invented, Rule::Bridge]);
+        // A negation elsewhere clears nothing.
+        assert_eq!(rules("Yes, I've used ⟦Redis⟧ a lot, not yet with ⟦clusters⟧.", &redis), [Rule::Invented, Rule::Bridge]);
+        let roman = Case { language: AnswerLanguage::RomanUrdu, ..redis };
+        assert_eq!(rules("Haan, main ne ⟦Redis⟧ use kiya hai, koi ⟦masla⟧ nahi hua.", &roman), [Rule::Invented, Rule::Bridge]);
+        assert_eq!(rules("Main ne ⟦Redis⟧ abhi tak use nahi kiya, lekin ⟦database cache⟧ kiya hai.", &roman), []);
     }
 
     #[test]

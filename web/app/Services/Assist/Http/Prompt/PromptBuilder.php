@@ -43,21 +43,29 @@ final class PromptBuilder
 
     private const REWRITE_NOW = "\n\n## Now\nRewrite the previous suggestion below. This is not a new answer: do not output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
 
-    private const REWRITE_REGENERATE = 'Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.';
+    private const REWRITE_REGENERATE = 'Language: {language}. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.';
 
     /** The natural style: a different suggestion in the same one spoken paragraph. */
-    private const REWRITE_REGENERATE_NATURAL = 'Language: English. Write a different answer in the natural style: start with the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No bullets, no bold, no headings, no lists.';
+    private const REWRITE_REGENERATE_NATURAL = 'Language: {language}. Write a different answer in the natural style: start with the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No bullets, no bold, no headings, no lists.';
 
     /** Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now. */
     private const NATURAL_NOW = ' (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)';
 
-    private const REWRITE_SHORTER = 'Language: English. Only a first line of at most 12 words, and at most one bullet.';
+    private const REWRITE_SHORTER = 'Language: {language}. Only a first line of at most 12 words, and at most one bullet.';
 
-    private const REWRITE_FORMAL = 'Language: English. A formal, polite tone; the same shape and length as the previous suggestion.';
+    private const REWRITE_FORMAL = 'Language: {language}. A formal, polite tone; the same shape and length as the previous suggestion.';
 
-    private const REWRITE_DETAILED = 'Language: English. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.';
+    private const REWRITE_DETAILED = 'Language: {language}. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.';
 
-    private const REWRITE_HUMANIZE = 'Language: English. Rewrite it in the natural style. Start with the point: 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No filler opener, no bullets, no bold, no lists.';
+    private const REWRITE_HUMANIZE = 'Language: {language}. Rewrite it in the natural style. Start with the point: 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No filler opener, no bullets, no bold, no lists.';
+
+    private const SHORTER_NATURAL = 'Make the previous suggestion shorter: keep its main point, in 1 or 2 short sentences.';
+
+    private const REWRITE_SHORTER_NATURAL = 'Language: {language}. The natural style, shorter: 1 or 2 short sentences, at most 20 words in all, with the main point and 2 or 3 key words in ⟦ ⟧. No bullets, no bold, no question back.';
+
+    private const REWRITE_FORMAL_NATURAL = 'Language: {language}. A professional, polite tone, still spoken and plain: the same facts, 2 to 4 sentences, at most 45 words, 2 to 4 key words in ⟦ ⟧. Start with the point. No bullets, no bold, no question back.';
+
+    private const REWRITE_DETAILED_NATURAL = 'Language: {language}. More detail in the natural style: 4 to 6 spoken sentences, at most 90 words in all, with one concrete example from the brief, the documents or the call, and 2 to 4 key words in ⟦ ⟧. Start with the point; plain sentences in one paragraph, no bullets, no bold, no question back.';
 
     private const REWRITE_TRANSLATE = 'Language: {language}, then English. First one or two simple lines in {language} that start with "{language}:" and explain the previous suggestion; then one line that starts with "Say:" and gives the English words to say.';
 
@@ -66,6 +74,9 @@ final class PromptBuilder
     private const OLDER_LEFT_OUT = '(not included in this mode; the running summary covers it)';
 
     public const LANGUAGES = ['urdu' => 'Urdu', 'roman_urdu' => 'Roman Urdu', 'arabic' => 'Arabic'];
+
+    /** The answer language (settings.answer_language, contract 1.9.0-t) by its name in the prompt; English by default. */
+    public const ANSWER_LANGUAGES = ['english' => 'English', 'en' => 'English', 'roman_urdu' => 'Roman Urdu', 'urdu' => 'Urdu', 'ur' => 'Urdu', 'arabic' => 'Arabic', 'ar' => 'Arabic'];
 
     /** @var array<string, list<string>> */
     private array $pieces = [];
@@ -126,9 +137,12 @@ final class PromptBuilder
         $hint = in_array($settings['hint_level'] ?? null, $this->pack->hintLevels(), true) ? (string) $settings['hint_level'] : $this->pack->defaultHintLevel($meeting);
         $language = in_array($settings['language_help'] ?? null, $this->pack->languageHelp(), true) ? (string) $settings['language_help'] : 'off';
         $natural = $hint === 'natural' ? self::NATURAL_NOW : '';
-        $now = $origin->isRewrite() ? self::rewriteNow($origin, $hint) : $piece[8].$hint.$natural.$piece[9].$language.$piece[10];
+        $answer = self::ANSWER_LANGUAGES[(string) ($settings['answer_language'] ?? '')] ?? 'English';
+        // English, the default, adds nothing: the Now block is then the pack's, word for word.
+        $answerLine = $answer === 'English' ? '' : "\nAnswer language: {$answer}";
+        $now = $origin->isRewrite() ? self::rewriteNow($origin, $hint, $answer) : $piece[8].$hint.$natural.$piece[9].$language.$answerLine.$piece[10];
         $segments[] = self::segment('now', 'user', $now);
-        $segments[] = self::segment('question', 'user', self::question($origin).$piece[11]);
+        $segments[] = self::segment('question', 'user', self::question($origin, $hint).$piece[11]);
 
         return new Prompt($segments, PlainText::applies($origin->kind, $hint));
     }
@@ -152,24 +166,29 @@ final class PromptBuilder
         return $value === '' ? self::PARTIAL_NONE : $value;
     }
 
-    /** A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in. */
-    private static function rewriteNow(Origin $origin, string $hint): string
+    /** A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in (the relay's rewrite_now). */
+    private static function rewriteNow(Origin $origin, string $hint, string $answer = 'English'): string
     {
-        $label = self::LANGUAGES[(string) $origin->language] ?? 'English';
+        $natural = $hint === 'natural';
         $target = match ($origin->kind) {
-            'regenerate' => $hint === 'natural' ? self::REWRITE_REGENERATE_NATURAL : self::REWRITE_REGENERATE,
-            'shorter' => self::REWRITE_SHORTER,
-            'formal' => self::REWRITE_FORMAL,
-            'detailed' => self::REWRITE_DETAILED,
+            'regenerate' => $natural ? self::REWRITE_REGENERATE_NATURAL : self::REWRITE_REGENERATE,
+            'shorter' => $natural ? self::REWRITE_SHORTER_NATURAL : self::REWRITE_SHORTER,
+            'formal' => $natural ? self::REWRITE_FORMAL_NATURAL : self::REWRITE_FORMAL,
+            'detailed' => $natural ? self::REWRITE_DETAILED_NATURAL : self::REWRITE_DETAILED,
             'humanize' => self::REWRITE_HUMANIZE,
-            default => str_replace('{language}', $label, self::REWRITE_TRANSLATE),
+            default => null,
         };
+        if ($target === null) {
+            $label = self::LANGUAGES[(string) $origin->language] ?? 'English';
 
-        return str_replace('{target}', $target, self::REWRITE_NOW);
+            return str_replace('{target}', str_replace('{language}', $label, self::REWRITE_TRANSLATE), self::REWRITE_NOW);
+        }
+
+        return str_replace('{target}', str_replace('{language}', $answer, $target), self::REWRITE_NOW);
     }
 
     /** The question block: Them's words, and for help now and the rewrites what Me asked for. */
-    private static function question(Origin $origin): string
+    private static function question(Origin $origin, string $hint = 'full'): string
     {
         if ($origin->kind === Origin::ANSWER) {
             return trim($origin->question);
@@ -180,7 +199,7 @@ final class PromptBuilder
         $label = self::LANGUAGES[(string) $origin->language] ?? 'English';
         $ask = match ($origin->kind) {
             'regenerate' => self::REGENERATE,
-            'shorter' => self::SHORTER,
+            'shorter' => $hint === 'natural' ? self::SHORTER_NATURAL : self::SHORTER,
             'formal' => self::FORMAL,
             'detailed' => self::DETAILED,
             'humanize' => self::HUMANIZE,

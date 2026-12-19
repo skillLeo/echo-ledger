@@ -471,6 +471,12 @@ mod tests {
     }
 
     #[test]
+    fn a_new_sentence_that_starts_with_a_marked_key_word_gets_its_capital() {
+        assert_eq!(plain("- one month\n- ⟦two⟧ weeks if needed"), "One month. ⟦Two⟧ weeks if needed");
+        assert_eq!(plain("- ⟦queued jobs⟧ for slow calls"), "⟦Queued jobs⟧ for slow calls");
+    }
+
+    #[test]
     fn the_rule_applies_to_the_natural_style_and_its_rewrites() {
         let answer = Task::Answer { turn_id: None, text: "q", partial: false };
         assert!(applies(&answer, HintLevel::Natural));

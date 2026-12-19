@@ -59,7 +59,8 @@ fn the_natural_rules_say_how_a_person_speaks_and_never_script_a_filler() {
         "End on a point, not with a question to Them.",
         "\"Does Thursday work?\"",
         "\"Great question\", \"Certainly\", \"As an AI\", \"delve\", \"leverage\", \"Furthermore\" or \"In conclusion\"",
-        "Never refuse, and never lecture",
+        "Never write a refusal; when a fact is missing, use the honest line (see Honesty).",
+        "Speak in the first person only about what the CV, the brief or the call shows Me did",
         "I haven't used X in production, but I've used Y, which is similar.",
         "That's a bit outside what this role lists, but",
         "## Answer language",
@@ -281,4 +282,47 @@ async fn the_answer_language_reaches_the_prompt_and_gives_a_roman_urdu_answer_ro
     // A value this relay doesn't know is left out; the language stays.
     s.send(json!({"type": "context_update", "settings": {"answer_language": "klingon"}})).await;
     assert!(s.drain(std::time::Duration::from_millis(50)).await.iter().all(|m| m["type"] != "error"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_in_urdu_or_arabic_script_gets_room_for_its_letters_and_so_do_its_rewrites() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-answer-urdu"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"answer_language": "urdu"}})).await;
+    s.send(final_turn("o-1", "other", "آپ کا نوٹس پیریڈ کتنا ہے؟")).await;
+    s.until("suggestion_end").await;
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&270), "120, and 150 for Urdu script (about a token a letter)");
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    s.send(json!({"type": "shorter"})).await;
+    s.until("suggestion_end").await;
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&270), "Shorter in Urdu: 120 and 150");
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    s.send(json!({"type": "detailed"})).await;
+    s.until("suggestion_end").await;
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&500), "More detail in Urdu: 350 and 150");
+    s.send(json!({"type": "context_update", "settings": {"answer_language": "arabic"}})).await;
+    s.send(final_turn("o-2", "other", "متى يمكنك البدء؟")).await;
+    s.until("suggestion_end").await;
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&270), "Arabic script too");
+}
+
+#[tokio::test(start_paused = true)]
+async fn go_deeper_falls_back_to_the_modes_own_model_when_the_stronger_one_doesnt_fit_the_budget() {
+    let mut config = RelayConfig::built_in();
+    // Sonnet so dear that one Go deeper on it can't fit the session's 100 dollars; Haiku's still does. Balanced has no
+    // upgrade here, so its own budget never moves the mode.
+    config.models.get_mut("claude-sonnet-5-5").unwrap().price.output = 1_000_000.0;
+    config.modes.get_mut(assist_relay::domain::Mode::Balanced).upgrade = None;
+    let h = harness(config);
+    let mut s = h.connect(claims("s-deeper-budget"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"mode": "balanced"}})).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    s.send(json!({"type": "deeper"})).await;
+    let seen = s.until("suggestion_end").await;
+    let start = of_type(&seen, "suggestion_start")[0].clone();
+    assert_eq!((start["kind"].as_str(), start["mode"].as_str(), start["model"].as_str()), (Some("deeper"), Some("balanced"), Some("claude-haiku-5-5")), "{seen:?}");
 }
