@@ -4,7 +4,7 @@
 fills a Your preparation block between the brief and the documents; the relay shows a prepared answer at once
 (`kind: "prepared"`), the client opening at the start (`kind: "opening"`), and practice asks the prepared questions
 with `practice_answered` → `practice_feedback`, `practice_retry` and `practice_in_english` (services/assist-relay/
-PROTOCOL.md; HTTP mode follows in V23-20). Usage kinds `practice_feedback` and `practice_english`.
+PROTOCOL.md; HTTP mode the same, below). Usage kinds `practice_feedback` and `practice_english`.
 
 1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
 the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
@@ -490,7 +490,9 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
 
 - **One POST per app message:** `POST {http.live_url}` — `sessions:write`, the device token (no relay token),
   `Accept: text/event-stream`, the body one app message exactly as on the WebSocket (`context_update`, `turn_final`,
-  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`; no `auth`,
+  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`, since
+  1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`; `screen_help` answers `error`
+  `screen_http_unavailable` with no message (the apps hold the words; screen help needs the relay); no `auth`,
   `token_refresh` or `seq` needed). Before the stream starts the usual REST errors apply (`401`, `404`,
   `409 session_ended`, `422`, `429`, `426 app_update_required` on a session whose transport is `relay`).
 - **The answer is a stream** of server-sent events, `200 text/event-stream`, one relay message per event:
@@ -516,7 +518,19 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` (HTTP `429`
   instead). At most 4 streams open per session; a fifth answers `429`.
 - **Practice:** `practice_next` answers `practice_question` and then, in the same stream, the hint for it
-  (unless paused), or `practice_done`.
+  (unless paused), or `practice_done`. Since 1.9.0-t as on the relay: with a preparation, Me's prepared questions in
+  order with no model call, by `settings.practice_level`, and no hint for a prepared question; `practice_answered` →
+  `practice_feedback` (with `prepared_answer` for a prepared question), `practice_retry` → the same `practice_question`
+  with `attempt` 2…, `practice_in_english` → `practice_english`.
+- **Get ready on the call (since 1.9.0-t, pack 2.1):** `context_update.prep` as on the relay (the quick answers read
+  Your preparation instead of the documents). A final `other` turn that matches a prepared question answers, in its
+  stream, Me's prepared answer first (`kind: "prepared"`, `draft: true`, no model call), then the fitted answer: a
+  `suggestion_start` with `replaces` when the prepared one has been on the card for 1.5 s or less and Me hasn't spoken
+  since the question, otherwise `better_ready` (`for_suggestion`: the prepared one) at its end; a `cancel` keeps the
+  prepared answer and drops the fitted one. The matches are the relay's (the same vectors,
+  services/assist-relay/eval/prep/match.json). The client opening comes in the stream of the first `context_update`
+  that has one (`kind: "opening"`, once a session); `help_now` before the other side spoke in an interview answers the
+  prepared `intro`.
 - **Apps:** use the HTTP/2 connection the platform keeps alive (no new TLS handshake per message); keep the card logic
   shared with the relay transport; on a dropped stream, the suggestion it was writing gets no end: clear it as after a
   resumed `ready`.

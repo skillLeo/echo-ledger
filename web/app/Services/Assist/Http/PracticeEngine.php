@@ -12,16 +12,23 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 /**
- * Practice over HTTP mode (docs/API_ASSIST.md "Practice, facts and summary"): `practice_next` makes the AI play Them,
- * one question per message (services/assist-relay/src/session.rs `on_practice_next`). It answers `practice_question`
- * and then, in the same stream, the hint for it (unless suggestions are paused), or `practice_done` after the last
- * question. The question is Them's turn `q-N` and is stored with the call's turns, so the report pairs it with what
- * Me said after it and the hint shown.
+ * Practice over HTTP mode (docs/API_ASSIST.md "Practice, facts and summary"; services/assist-relay/src/session.rs
+ * `on_practice_next`, `on_practice_answered`, `on_practice_retry`): `practice_next` makes the AI play Them, one question
+ * per message, and answers `practice_question` (then, in the same stream, the hint for a question the model wrote,
+ * unless suggestions are paused), or `practice_done` after the last question. The question is Them's turn `q-N` and is
+ * stored with the call's turns, so the report pairs it with what Me said after it and the hint shown.
+ *
+ * With a preparation (pack 2.1) the questions are Me's prepared ones, in order and with no model call, by level
+ * (`settings.practice_level`: gentle, real, tough); a prepared question gets no hint (Me answers first; Me's prepared
+ * answer comes with the feedback). `practice_answered` gives `practice_feedback` with the numbers counted here, never a
+ * score; `practice_retry` asks the same question again; `practice_in_english` gives `practice_english`.
  */
 class PracticeEngine
 {
     /** Tries at one question before practice stops. */
     public const ATTEMPTS = 3;
+
+    public const LEVELS = ['gentle', 'real', 'tough'];
 
     public function __construct(
         private readonly LiveContext $context,
@@ -54,13 +61,104 @@ class PracticeEngine
         }
     }
 
+    /** "Try again": the same question once more, with no model call; the next feedback sees both attempts. */
+    public function retry(AssistSession $session, EventStream $stream): void
+    {
+        $state = $this->state($session);
+        $current = $state['current'];
+        if (! $session->practice || $current === null) {
+            $stream->error('nothing_to_retry', 'There is no practice question to try again yet.');
+
+            return;
+        }
+        $answer = $this->answerSoFar($session, $state);
+        $current['attempt']++;
+        $this->state($session, ['current' => $current, 'earlier' => $answer !== '' ? $answer : $state['earlier']]);
+        $this->store($session, $current['question_id'].'-'.$current['attempt'], $current['text'], false);
+        $stream->send('practice_question', $this->questionMessage($current));
+    }
+
+    /**
+     * `practice_answered` (feedback) or `practice_in_english` ([$english]) on Me's answer to the current question (or
+     * [$questionId]): one model call, billed to Practice; the numbers are counted here.
+     */
+    public function answered(AssistSession $session, ?string $questionId, bool $english, EventStream $stream): void
+    {
+        $state = $this->state($session);
+        $current = $state['current'];
+        if (! $session->practice || $current === null || ($questionId !== null && $questionId !== $current['question_id'])) {
+            $stream->error('not_practice', 'There is no practice question with that id.');
+
+            return;
+        }
+        $turns = $this->answerTurns($session, $state);
+        $answer = trim(implode(' ', array_map(fn (AssistTurn $t): string => $t->text, $turns)));
+        if ($answer === '') {
+            $stream->error('no_answer', 'Answer the question out loud first.');
+
+            return;
+        }
+        $lock = Cache::lock('assist.live.practice.side.'.$session->id, 60);
+        if (! $lock->get()) {
+            $stream->error('practice_busy', 'The feedback is on its way.', true);
+
+            return;
+        }
+        try {
+            $call = $this->context->get($session);
+            $id = 'pf-'.Str::lower((string) Str::ulid());
+            $max = (int) config('assist.practice.feedback_max_output_tokens', 400);
+            $prompt = $english ? Background::english($call, $current['text'], $answer)
+                : Background::feedback($call, ($call['settings']['ui_language'] ?? 'en') === 'ur' ? 'ur' : 'en', $current['text'], $state['earlier'], $answer);
+            try {
+                $result = $this->calls->run($session, $english ? 'practice_english' : 'practice_feedback', $id, $prompt, $max, $stream);
+            } catch (ModelFailure $e) {
+                $stream->error($e->code(), $e->plain(), $e->retryable());
+
+                return;
+            }
+            if ($result === null) {
+                $stream->error('budget_exhausted', 'Practice is off: this session\'s allowance is used up.');
+
+                return;
+            }
+            if ($english) {
+                $text = Background::cleanEnglish($result['text']);
+                $text === null
+                    ? $stream->error('provider_unavailable', 'The model is not available right now. Try again in a moment.', true)
+                    : $stream->send('practice_english', ['question_id' => $current['question_id'], 'text' => Text::unmarked($text)]);
+
+                return;
+            }
+            $feedback = Background::parseFeedback($result['text']);
+            if ($feedback === null) {
+                $stream->error('provider_unavailable', 'The model is not available right now. Try again in a moment.', true);
+
+                return;
+            }
+            $words = count(Text::words(Text::normalize($answer)));
+            $start = $turns[0]->start_ms;
+            $end = (int) max(array_map(fn (AssistTurn $t): int => (int) ($t->end_ms ?? $t->start_ms), $turns));
+            $stream->send('practice_feedback', [
+                'question_id' => $current['question_id'], 'attempt' => $current['attempt'], 'good' => $feedback['good'], 'tip' => $feedback['tip'],
+                'better_answer' => Text::unmarked($feedback['better_answer']), 'english_fix' => $feedback['english_fix'], 'words' => $words,
+                'wpm' => $end >= $start + 1000 ? intdiv($words * 60000, $end - $start) : null, 'fillers' => Prepared::fillers($answer),
+                'prepared_answer' => $current['prepared'] ? $this->preparedAnswer($call, $current['text']) : null,
+            ]);
+        } finally {
+            $lock->release();
+        }
+    }
+
     private function ask(AssistSession $session, EventStream $stream): void
     {
-        $total = (int) config('assist.practice.questions', 8);
+        $call = $this->context->get($session);
+        $state = $this->state($session);
+        $order = $this->order($call);
+        $total = max((int) config('assist.practice.questions', 8), count($order));
         /** @var list<string> $asked */
         $asked = AssistTurn::query()->where('assist_session_id', $session->id)->where('channel', 'other')->where('is_question', true)->orderBy('id')->get()
             ->map(fn (AssistTurn $t): string => $t->text)->all();
-        $state = $this->state($session);
         if (count($asked) >= $total || $state['stopped']) {
             $stream->send('practice_done', ['asked' => count($asked)]);
 
@@ -72,10 +170,32 @@ class PracticeEngine
             return;
         }
         $index = count($asked) + 1;
-        $lines = array_map(Transcript::line(...), $this->transcripts->of($session)->latest());
         $questionId = 'pq-'.Str::lower((string) Str::ulid());
+        $level = in_array($call['settings']['practice_level'] ?? null, self::LEVELS, true) ? $call['settings']['practice_level'] : 'gentle';
+        // Real follows up after every second prepared question, Tough after each, on an answer Me gave; Tough asks one
+        // question outside the role (when the preparation has none) from the third on. Gentle never.
+        $answered = $state['current'] !== null && $this->answerSoFar($session, $state) !== '';
+        $followUp = $answered && ! $state['current']['follow_up'] && match ($level) {
+            'real' => $state['since_follow'] >= 2,
+            'tough' => $state['since_follow'] >= 1,
+            default => false,
+        };
+        $hasOutside = array_filter((array) ($call['prep']['questions'] ?? []), fn (mixed $q): bool => is_array($q) && ($q['type'] ?? '') === 'out_of_scope') !== [];
+        $outside = ! $followUp && $level === 'tough' && ! $hasOutside && ! $state['out_of_scope'] && count($asked) >= 2;
+        if (! $followUp && ! $outside && isset($order[$state['prepared_next']])) {
+            // A prepared question: asked at once, with no model call, and no hint (Me answers first).
+            $text = trim((string) $call['prep']['questions'][$order[$state['prepared_next']]]['q']);
+            $current = ['question_id' => $questionId, 'text' => $text, 'index' => $index, 'total' => $total, 'attempt' => 1, 'prepared' => true, 'follow_up' => false];
+            $this->state($session, ['prepared_next' => $state['prepared_next'] + 1, 'since_follow' => $state['since_follow'] + 1, 'current' => $current, 'earlier' => null]);
+            $this->store($session, $questionId, $text, true);
+            $stream->send('practice_question', $this->questionMessage($current));
+
+            return;
+        }
+        $lines = array_map(Transcript::line(...), $this->transcripts->of($session)->latest());
+        $ask = $followUp ? 'follow_up' : ($outside ? 'out_of_scope' : 'next');
         try {
-            $result = $this->calls->run($session, 'practice_question', $questionId, Background::practice($this->context->get($session), $asked, $lines, $index, $total), (int) config('assist.practice.max_output_tokens', 120), $stream);
+            $result = $this->calls->run($session, 'practice_question', $questionId, Background::practice($call, $asked, $lines, $index, $total, $ask), (int) config('assist.practice.max_output_tokens', 120), $stream);
         } catch (ModelFailure $e) {
             $this->failed($session, $stream, $e->code(), $e->plain(), $e->retryable());
 
@@ -92,15 +212,106 @@ class PracticeEngine
 
             return;
         }
-        $this->state($session, 0);
-        $ms = max(0, (int) round($session->started_at->diffInMilliseconds(now(), true)));
-        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => $questionId, 'channel' => 'other', 'start_ms' => $ms, 'end_ms' => $ms, 'text' => $question, 'language' => 'en', 'is_question' => true]);
-        $turnId = 'q-'.$index;
-        $stream->send('practice_question', ['question_id' => $questionId, 'turn_id' => $turnId, 'index' => $index, 'total' => $total, 'text' => $question]);
+        $current = ['question_id' => $questionId, 'text' => $question, 'index' => $index, 'total' => $total, 'attempt' => 1, 'prepared' => false, 'follow_up' => $followUp];
+        $this->state($session, ['failures' => 0, 'current' => $current, 'earlier' => null, 'since_follow' => $followUp ? 0 : $state['since_follow'],
+            'out_of_scope' => $state['out_of_scope'] || $outside]);
+        $this->store($session, $questionId, $question, true);
+        $stream->send('practice_question', $this->questionMessage($current));
         // A hint for the question, as for any question, unless Me paused suggestions.
-        if (($this->context->get($session)['settings']['assist'] ?? 'on') !== 'paused') {
-            $this->suggestions->hint($session, $turnId, $question, $stream);
+        if (($call['settings']['assist'] ?? 'on') !== 'paused') {
+            $this->suggestions->hint($session, 'q-'.$index, $question, $stream);
         }
+    }
+
+    /**
+     * Me's prepared questions in the order practice asks them (session.rs `practice_order`): Gentle the introduction
+     * first and nothing outside the role, Real in order and nothing outside the role, Tough all of them in order.
+     *
+     * @param  array<string, mixed>  $call
+     * @return list<int>
+     */
+    private function order(array $call): array
+    {
+        $questions = array_values((array) ($call['prep']['questions'] ?? []));
+        $level = in_array($call['settings']['practice_level'] ?? null, self::LEVELS, true) ? $call['settings']['practice_level'] : 'gentle';
+        $order = [];
+        foreach ($questions as $i => $q) {
+            if (is_array($q) && trim((string) ($q['q'] ?? '')) !== '' && ($level === 'tough' || ($q['type'] ?? '') !== 'out_of_scope')) {
+                $order[] = $i;
+            }
+        }
+        if ($level === 'gentle') {
+            foreach ($order as $position => $i) {
+                if (($questions[$i]['type'] ?? '') === 'intro' || Prepared::score('Tell me about yourself', (string) $questions[$i]['q']) >= 0.6) {
+                    array_splice($order, $position, 1);
+                    array_unshift($order, $i);
+                    break;
+                }
+            }
+        }
+
+        return $order;
+    }
+
+    /**
+     * @param  array{question_id: string, text: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current
+     * @return array<string, mixed>
+     */
+    private function questionMessage(array $current): array
+    {
+        $turnId = $current['attempt'] > 1 ? 'q-'.$current['index'].'-'.$current['attempt'] : 'q-'.$current['index'];
+
+        return ['question_id' => $current['question_id'], 'turn_id' => $turnId, 'index' => $current['index'], 'total' => $current['total'], 'text' => $current['text'],
+            'prepared' => $current['prepared'], 'follow_up' => $current['follow_up'], 'attempt' => $current['attempt']];
+    }
+
+    /** Stores a question as Them's turn (a retry is not a new question). */
+    private function store(AssistSession $session, string $ref, string $text, bool $question): void
+    {
+        $ms = max(0, (int) round($session->started_at->diffInMilliseconds(now(), true)));
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => mb_substr($ref, 0, 64), 'channel' => 'other', 'start_ms' => $ms, 'end_ms' => $ms,
+            'text' => $text, 'language' => 'en', 'is_question' => $question]);
+    }
+
+    /**
+     * Me's final turns since the current question (or its retry) was asked.
+     *
+     * @param  array<string, mixed>  $state
+     * @return list<AssistTurn>
+     */
+    private function answerTurns(AssistSession $session, array $state): array
+    {
+        $current = $state['current'];
+        if ($current === null) {
+            return [];
+        }
+        $ref = $current['attempt'] > 1 ? $current['question_id'].'-'.$current['attempt'] : $current['question_id'];
+        $asked = AssistTurn::query()->where('assist_session_id', $session->id)->where('client_ref', $ref)->value('id');
+        if ($asked === null) {
+            return [];
+        }
+
+        return AssistTurn::query()->where('assist_session_id', $session->id)->where('channel', 'me')->where('id', '>', $asked)->orderBy('id')->limit(200)->get()->all();
+    }
+
+    /** @param  array<string, mixed>  $state */
+    private function answerSoFar(AssistSession $session, array $state): string
+    {
+        return trim(implode(' ', array_map(fn (AssistTurn $t): string => $t->text, $this->answerTurns($session, $state))));
+    }
+
+    /** @param  array<string, mixed>  $call */
+    private function preparedAnswer(array $call, string $question): ?string
+    {
+        foreach ((array) ($call['prep']['questions'] ?? []) as $q) {
+            if (is_array($q) && trim((string) ($q['q'] ?? '')) === trim($question)) {
+                $answer = trim((string) ($q['answer'] ?? ''));
+
+                return $answer === '' ? null : Text::unmarked($answer);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -111,25 +322,31 @@ class PracticeEngine
     {
         $failures = $this->state($session)['failures'] + 1;
         $stopped = $failures >= self::ATTEMPTS;
-        $this->state($session, $failures, $stopped);
+        $this->state($session, ['failures' => $failures, 'stopped' => $stopped]);
         $stream->error($code, $message, $stopped ? false : $retry);
     }
 
     /**
-     * Practice's failures at the current question, and whether it has stopped; with [$failures] given, remembers them.
+     * Practice's state: failures at the current question and whether it stopped, the next prepared question, prepared
+     * questions since the last follow-up, whether Tough's question outside the role was asked, the current question and
+     * Me's earlier attempt at it. With [$change], those values are written first.
      *
-     * @return array{failures: int, stopped: bool}
+     * @param  array<string, mixed>|null  $change
+     * @return array{failures: int, stopped: bool, prepared_next: int, since_follow: int, out_of_scope: bool, current: array{question_id: string, text: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}|null, earlier: string|null}
      */
-    private function state(AssistSession $session, ?int $failures = null, bool $stopped = false): array
+    private function state(AssistSession $session, ?array $change = null): array
     {
         $key = 'assist.live.practice.'.$session->id;
-        if ($failures !== null) {
-            Cache::put($key, ['failures' => $failures, 'stopped' => $stopped], LiveState::TTL_SECONDS);
-
-            return ['failures' => $failures, 'stopped' => $stopped];
-        }
         $stored = Cache::get($key);
+        $state = [
+            'failures' => 0, 'stopped' => false, 'prepared_next' => 0, 'since_follow' => 0, 'out_of_scope' => false, 'current' => null, 'earlier' => null,
+            ...(is_array($stored) ? $stored : []),
+        ];
+        if ($change !== null) {
+            $state = [...$state, ...$change];
+            Cache::put($key, $state, LiveState::TTL_SECONDS);
+        }
 
-        return is_array($stored) ? ['failures' => (int) ($stored['failures'] ?? 0), 'stopped' => (bool) ($stored['stopped'] ?? false)] : ['failures' => 0, 'stopped' => false];
+        return $state;
     }
 }
