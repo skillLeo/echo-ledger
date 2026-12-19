@@ -132,10 +132,12 @@ class SuggestionEngine
     public function helpNow(AssistSession $session, ?string $turnId, EventStream $stream): void
     {
         $transcript = $this->transcripts->of($session);
-        // An interview before the other side said anything: Me's prepared introduction, at once (pack 2.1).
+        // An interview before the other side said anything: Me's prepared introduction, at once (pack 2.1), unless
+        // suggestions are paused (as the relay: then help now asks the model as before).
         $call = $this->context->get($session);
         $intro = trim((string) ($call['prep']['intro'] ?? ''));
-        if ($turnId === null && $intro !== '' && ($call['brief']['meeting_type'] ?? null) === 'interview' && $transcript->lastFrom('other') === null) {
+        if ($turnId === null && $intro !== '' && ($call['brief']['meeting_type'] ?? null) === 'interview' && $transcript->lastFrom('other') === null
+            && ($call['settings']['assist'] ?? 'on') !== 'paused') {
             $this->showPrepared($session, 'prepared', null, $intro, false, $stream, microtime(true));
 
             return;

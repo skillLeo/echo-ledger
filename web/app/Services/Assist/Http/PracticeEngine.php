@@ -9,6 +9,7 @@ use App\Models\AssistTurn;
 use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Prompt\Transcript;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
 /**
@@ -71,11 +72,13 @@ class PracticeEngine
 
             return;
         }
-        $answer = $this->answerSoFar($session, $state);
+        $text = $this->questionText($session, $current);
+        // The earlier attempt the next feedback compares with: this one, when Me answered it.
+        $earlier = $this->answerSoFar($session, $current, $current['attempt']) !== '' ? $current['attempt'] : $state['earlier_attempt'];
         $current['attempt']++;
-        $this->state($session, ['current' => $current, 'earlier' => $answer !== '' ? $answer : $state['earlier']]);
-        $this->store($session, $current['question_id'].'-'.$current['attempt'], $current['text'], false);
-        $stream->send('practice_question', $this->questionMessage($current));
+        $this->state($session, ['current' => $current, 'earlier_attempt' => $earlier]);
+        $this->store($session, $current['question_id'].'-'.$current['attempt'], $text, false);
+        $stream->send('practice_question', $this->questionMessage($current, $text));
     }
 
     /**
@@ -91,13 +94,26 @@ class PracticeEngine
 
             return;
         }
-        $turns = $this->answerTurns($session, $state);
+        $turns = $this->answerTurns($session, $current, $current['attempt']);
         $answer = trim(implode(' ', array_map(fn (AssistTurn $t): string => $t->text, $turns)));
         if ($answer === '') {
             $stream->error('no_answer', 'Answer the question out loud first.');
 
             return;
         }
+        // One paid answer per attempt: asked again, the one already given (kept encrypted) comes back.
+        $kept = 'assist.live.practice.reply.'.$session->id.'.'.$current['question_id'].'.'.$current['attempt'].'.'.($english ? 'english' : 'feedback');
+        $stored = Cache::get($kept);
+        if (is_string($stored)) {
+            $reply = json_decode(Crypt::decryptString($stored), true);
+            if (is_array($reply)) {
+                $stream->send($english ? 'practice_english' : 'practice_feedback', $reply);
+
+                return;
+            }
+        }
+        $question = $this->questionText($session, $current);
+        $earlier = $state['earlier_attempt'] !== null ? $this->answerSoFar($session, $current, (int) $state['earlier_attempt']) : '';
         $lock = Cache::lock('assist.live.practice.side.'.$session->id, 60);
         if (! $lock->get()) {
             $stream->error('practice_busy', 'The feedback is on its way.', true);
@@ -108,8 +124,8 @@ class PracticeEngine
             $call = $this->context->get($session);
             $id = 'pf-'.Str::lower((string) Str::ulid());
             $max = (int) config('assist.practice.feedback_max_output_tokens', 400);
-            $prompt = $english ? Background::english($call, $current['text'], $answer)
-                : Background::feedback($call, ($call['settings']['ui_language'] ?? 'en') === 'ur' ? 'ur' : 'en', $current['text'], $state['earlier'], $answer);
+            $prompt = $english ? Background::english($call, $question, $answer)
+                : Background::feedback($call, ($call['settings']['ui_language'] ?? 'en') === 'ur' ? 'ur' : 'en', $question, $earlier !== '' ? $earlier : null, $answer);
             try {
                 $result = $this->calls->run($session, $english ? 'practice_english' : 'practice_feedback', $id, $prompt, $max, $stream);
             } catch (ModelFailure $e) {
@@ -124,9 +140,14 @@ class PracticeEngine
             }
             if ($english) {
                 $text = Background::cleanEnglish($result['text']);
-                $text === null
-                    ? $stream->error('provider_unavailable', 'The model is not available right now. Try again in a moment.', true)
-                    : $stream->send('practice_english', ['question_id' => $current['question_id'], 'text' => Text::unmarked($text)]);
+                if ($text === null) {
+                    $stream->error('provider_unavailable', 'The model is not available right now. Try again in a moment.', true);
+
+                    return;
+                }
+                $reply = ['question_id' => $current['question_id'], 'text' => Text::unmarked($text)];
+                Cache::put($kept, Crypt::encryptString((string) json_encode($reply, JSON_UNESCAPED_UNICODE)), LiveState::TTL_SECONDS);
+                $stream->send('practice_english', $reply);
 
                 return;
             }
@@ -139,12 +160,14 @@ class PracticeEngine
             $words = count(Text::words(Text::normalize($answer)));
             $start = $turns[0]->start_ms;
             $end = (int) max(array_map(fn (AssistTurn $t): int => (int) ($t->end_ms ?? $t->start_ms), $turns));
-            $stream->send('practice_feedback', [
+            $reply = [
                 'question_id' => $current['question_id'], 'attempt' => $current['attempt'], 'good' => $feedback['good'], 'tip' => $feedback['tip'],
                 'better_answer' => Text::unmarked($feedback['better_answer']), 'english_fix' => $feedback['english_fix'], 'words' => $words,
                 'wpm' => $end >= $start + 1000 ? intdiv($words * 60000, $end - $start) : null, 'fillers' => Prepared::fillers($answer),
-                'prepared_answer' => $current['prepared'] ? $this->preparedAnswer($call, $current['text']) : null,
-            ]);
+                'prepared_answer' => $current['prepared'] ? $this->preparedAnswer($call, $question) : null,
+            ];
+            Cache::put($kept, Crypt::encryptString((string) json_encode($reply, JSON_UNESCAPED_UNICODE)), LiveState::TTL_SECONDS);
+            $stream->send('practice_feedback', $reply);
         } finally {
             $lock->release();
         }
@@ -174,7 +197,7 @@ class PracticeEngine
         $level = in_array($call['settings']['practice_level'] ?? null, self::LEVELS, true) ? $call['settings']['practice_level'] : 'gentle';
         // Real follows up after every second prepared question, Tough after each, on an answer Me gave; Tough asks one
         // question outside the role (when the preparation has none) from the third on. Gentle never.
-        $answered = $state['current'] !== null && $this->answerSoFar($session, $state) !== '';
+        $answered = $state['current'] !== null && $this->answerSoFar($session, $state['current'], $state['current']['attempt']) !== '';
         $followUp = $answered && ! $state['current']['follow_up'] && match ($level) {
             'real' => $state['since_follow'] >= 2,
             'tough' => $state['since_follow'] >= 1,
@@ -185,10 +208,10 @@ class PracticeEngine
         if (! $followUp && ! $outside && isset($order[$state['prepared_next']])) {
             // A prepared question: asked at once, with no model call, and no hint (Me answers first).
             $text = trim((string) $call['prep']['questions'][$order[$state['prepared_next']]]['q']);
-            $current = ['question_id' => $questionId, 'text' => $text, 'index' => $index, 'total' => $total, 'attempt' => 1, 'prepared' => true, 'follow_up' => false];
-            $this->state($session, ['prepared_next' => $state['prepared_next'] + 1, 'since_follow' => $state['since_follow'] + 1, 'current' => $current, 'earlier' => null]);
+            $current = ['question_id' => $questionId, 'index' => $index, 'total' => $total, 'attempt' => 1, 'prepared' => true, 'follow_up' => false];
+            $this->state($session, ['prepared_next' => $state['prepared_next'] + 1, 'since_follow' => $state['since_follow'] + 1, 'current' => $current, 'earlier_attempt' => null]);
             $this->store($session, $questionId, $text, true);
-            $stream->send('practice_question', $this->questionMessage($current));
+            $stream->send('practice_question', $this->questionMessage($current, $text));
 
             return;
         }
@@ -212,11 +235,11 @@ class PracticeEngine
 
             return;
         }
-        $current = ['question_id' => $questionId, 'text' => $question, 'index' => $index, 'total' => $total, 'attempt' => 1, 'prepared' => false, 'follow_up' => $followUp];
-        $this->state($session, ['failures' => 0, 'current' => $current, 'earlier' => null, 'since_follow' => $followUp ? 0 : $state['since_follow'],
+        $current = ['question_id' => $questionId, 'index' => $index, 'total' => $total, 'attempt' => 1, 'prepared' => false, 'follow_up' => $followUp];
+        $this->state($session, ['failures' => 0, 'current' => $current, 'earlier_attempt' => null, 'since_follow' => $followUp ? 0 : $state['since_follow'],
             'out_of_scope' => $state['out_of_scope'] || $outside]);
         $this->store($session, $questionId, $question, true);
-        $stream->send('practice_question', $this->questionMessage($current));
+        $stream->send('practice_question', $this->questionMessage($current, $question));
         // A hint for the question, as for any question, unless Me paused suggestions.
         if (($call['settings']['assist'] ?? 'on') !== 'paused') {
             $this->suggestions->hint($session, 'q-'.$index, $question, $stream);
@@ -254,14 +277,14 @@ class PracticeEngine
     }
 
     /**
-     * @param  array{question_id: string, text: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current
+     * @param  array{question_id: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current
      * @return array<string, mixed>
      */
-    private function questionMessage(array $current): array
+    private function questionMessage(array $current, string $text): array
     {
         $turnId = $current['attempt'] > 1 ? 'q-'.$current['index'].'-'.$current['attempt'] : 'q-'.$current['index'];
 
-        return ['question_id' => $current['question_id'], 'turn_id' => $turnId, 'index' => $current['index'], 'total' => $current['total'], 'text' => $current['text'],
+        return ['question_id' => $current['question_id'], 'turn_id' => $turnId, 'index' => $current['index'], 'total' => $current['total'], 'text' => $text,
             'prepared' => $current['prepared'], 'follow_up' => $current['follow_up'], 'attempt' => $current['attempt']];
     }
 
@@ -274,30 +297,50 @@ class PracticeEngine
     }
 
     /**
-     * Me's final turns since the current question (or its retry) was asked.
+     * The client_ref of [$current]'s question turn at [$attempt] (a retry is stored as its own turn).
      *
-     * @param  array<string, mixed>  $state
+     * @param  array{question_id: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current
+     */
+    private static function ref(array $current, int $attempt): string
+    {
+        return $attempt > 1 ? $current['question_id'].'-'.$attempt : $current['question_id'];
+    }
+
+    /**
+     * The current question's words, read back from its encrypted turn (the cache keeps only refs and numbers).
+     *
+     * @param  array{question_id: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current
+     */
+    private function questionText(AssistSession $session, array $current): string
+    {
+        $turn = AssistTurn::query()->where('assist_session_id', $session->id)->where('client_ref', $current['question_id'])->first();
+
+        return $turn instanceof AssistTurn ? (string) $turn->text : '';
+    }
+
+    /**
+     * Me's final turns after [$attempt]'s question turn and before the next attempt's.
+     *
+     * @param  array{question_id: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current
      * @return list<AssistTurn>
      */
-    private function answerTurns(AssistSession $session, array $state): array
+    private function answerTurns(AssistSession $session, array $current, int $attempt): array
     {
-        $current = $state['current'];
-        if ($current === null) {
-            return [];
-        }
-        $ref = $current['attempt'] > 1 ? $current['question_id'].'-'.$current['attempt'] : $current['question_id'];
-        $asked = AssistTurn::query()->where('assist_session_id', $session->id)->where('client_ref', $ref)->value('id');
+        $turns = AssistTurn::query()->where('assist_session_id', $session->id);
+        $asked = (clone $turns)->where('client_ref', self::ref($current, $attempt))->value('id');
         if ($asked === null) {
             return [];
         }
+        $next = (clone $turns)->where('client_ref', self::ref($current, $attempt + 1))->value('id');
 
-        return AssistTurn::query()->where('assist_session_id', $session->id)->where('channel', 'me')->where('id', '>', $asked)->orderBy('id')->limit(200)->get()->all();
+        return (clone $turns)->where('channel', 'me')->where('id', '>', $asked)->when($next !== null, fn ($q) => $q->where('id', '<', $next))
+            ->orderBy('id')->limit(200)->get()->all();
     }
 
-    /** @param  array<string, mixed>  $state */
-    private function answerSoFar(AssistSession $session, array $state): string
+    /** @param  array{question_id: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}  $current */
+    private function answerSoFar(AssistSession $session, array $current, int $attempt): string
     {
-        return trim(implode(' ', array_map(fn (AssistTurn $t): string => $t->text, $this->answerTurns($session, $state))));
+        return trim(implode(' ', array_map(fn (AssistTurn $t): string => $t->text, $this->answerTurns($session, $current, $attempt))));
     }
 
     /** @param  array<string, mixed>  $call */
@@ -328,18 +371,19 @@ class PracticeEngine
 
     /**
      * Practice's state: failures at the current question and whether it stopped, the next prepared question, prepared
-     * questions since the last follow-up, whether Tough's question outside the role was asked, the current question and
-     * Me's earlier attempt at it. With [$change], those values are written first.
+     * questions since the last follow-up, whether Tough's question outside the role was asked, the current question (its
+     * ref and numbers: never its words) and which earlier attempt the next feedback compares with. With [$change], those
+     * values are written first. No words of the call are kept here: they are read back from the encrypted turns.
      *
      * @param  array<string, mixed>|null  $change
-     * @return array{failures: int, stopped: bool, prepared_next: int, since_follow: int, out_of_scope: bool, current: array{question_id: string, text: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}|null, earlier: string|null}
+     * @return array{failures: int, stopped: bool, prepared_next: int, since_follow: int, out_of_scope: bool, current: array{question_id: string, index: int, total: int, attempt: int, prepared: bool, follow_up: bool}|null, earlier_attempt: int|null}
      */
     private function state(AssistSession $session, ?array $change = null): array
     {
         $key = 'assist.live.practice.'.$session->id;
         $stored = Cache::get($key);
         $state = [
-            'failures' => 0, 'stopped' => false, 'prepared_next' => 0, 'since_follow' => 0, 'out_of_scope' => false, 'current' => null, 'earlier' => null,
+            'failures' => 0, 'stopped' => false, 'prepared_next' => 0, 'since_follow' => 0, 'out_of_scope' => false, 'current' => null, 'earlier_attempt' => null,
             ...(is_array($stored) ? $stored : []),
         ];
         if ($change !== null) {

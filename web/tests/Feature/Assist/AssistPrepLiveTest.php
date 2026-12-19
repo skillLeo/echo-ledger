@@ -3,11 +3,14 @@
 declare(strict_types=1);
 
 use App\Models\AssistSuggestion;
+use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Services\Assist\AssistTransport;
+use App\Services\Assist\Http\LiveContext;
 use App\Services\Assist\Http\Prepared;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Facades\Cache;
 use Tests\Feature\Security\Support\ApiClient;
 
 require_once __DIR__.'/Support/assist_helpers.php';
@@ -177,7 +180,7 @@ it('sends no opening in an interview, after the other side spoke, or to an older
     expect(assistNames(assistLive($api, $id, ['type' => 'context_update', 'prep' => ['meeting_type' => 'existing_client', 'title' => 'Weekly']])))->toBe(['end']);
     $events = assistLive($api, $id, prepTurn('o-1', 'Can we demo payments today?'));
     expect($events[0]['data']['kind'])->toBe('answer');
-    expect(app(App\Services\Assist\Http\LiveContext::class)->get(assistSessionOf($id))['brief'])->toMatchArray(['meeting_type' => 'existing_client', 'title' => 'Weekly']);
+    expect(app(LiveContext::class)->get(assistSessionOf($id))['brief'])->toMatchArray(['meeting_type' => 'existing_client', 'title' => 'Weekly']);
 });
 
 it('shows the prepared introduction on help now before anyone spoke in an interview', function () {
@@ -332,4 +335,47 @@ it('turns an Urdu answer into simple English from Me\'s words', function () {
         ->and($events[0]['data'])->toMatchArray(['question_id' => $question['question_id'], 'text' => 'I did textile sales for two years.'])
         ->and($models->requests[0]->prompt->text())->toContain('Use only what Me said and Your preparation')->toContain('میں نے دو سال')
         ->and(AssistUsage::query()->where('assist_session_id', $id)->pluck('kind')->all())->toBe(['practice_english']);
+});
+
+it('keeps no words of the practice in the cache: only refs and numbers, the words read back from the encrypted turns', function () {
+    fakeAssistModels()->on('claude-haiku-5-5', [json_encode(['good' => 'Clear.', 'tip' => 'Add a result.', 'better_answer' => 'I sold to forty shops.', 'english_fix' => null])]);
+    [$api, $id] = httpSession($this, 'free', ['practice' => true, 'mode' => 'fast']);
+    assistLive($api, $id, practicePrep('gentle'));
+    assistLive($api, $id, ['type' => 'practice_next']);
+    assistLive($api, $id, prepTurn('m-1', 'SECRET-ANSWER about forty shops', 'me'));
+    assistLive($api, $id, ['type' => 'practice_retry']);
+    assistLive($api, $id, prepTurn('m-2', 'SECRET-SECOND answer', 'me'));
+    assistLive($api, $id, ['type' => 'practice_answered']);
+
+    $raw = serialize(Cache::get('assist.live.practice.'.$id));
+    expect($raw)->not->toContain('SECRET')->not->toContain('Tell me about yourself')->toContain('question_id');
+    $stored = AssistTurn::query()->where('assist_session_id', $id)->where('channel', 'me')->value('text');
+    expect($stored)->toContain('SECRET-ANSWER')
+        ->and((string) DB::table('assist_turns')->where('assist_session_id', $id)->where('channel', 'me')->value('text'))->not->toContain('SECRET');
+});
+
+it('pays for one feedback per attempt: asked again, the same feedback comes back', function () {
+    $models = fakeAssistModels()->on('claude-haiku-5-5', [json_encode(['good' => 'Clear.', 'tip' => 'Add a result.', 'better_answer' => 'I sold to forty shops.', 'english_fix' => null]), ['usage' => [300, 0, 0, 30]]]);
+    [$api, $id] = httpSession($this, 'free', ['practice' => true, 'mode' => 'fast']);
+    assistLive($api, $id, practicePrep('gentle'));
+    assistLive($api, $id, ['type' => 'practice_next']);
+    assistLive($api, $id, prepTurn('m-1', 'I sold textiles.', 'me'));
+
+    $first = assistLive($api, $id, ['type' => 'practice_answered'])[0];
+    $again = assistLive($api, $id, ['type' => 'practice_answered'])[0];
+
+    expect($again)->toEqual($first)->and($models->requests)->toHaveCount(1)
+        ->and(AssistUsage::query()->where('assist_session_id', $id)->count())->toBe(1);
+});
+
+it('lets help now ask the model while suggestions are paused, instead of the prepared introduction', function () {
+    $models = fakeAssistModels();
+    [$api, $id] = httpSession($this, 'pro', ['mode' => 'fast']);
+    $prep = interviewPrep();
+    $prep['settings'] = ['assist' => 'paused'];
+    assistLive($api, $id, $prep);
+
+    $events = assistLive($api, $id, ['type' => 'help_now']);
+
+    expect($events[0]['data']['kind'])->toBe('help_now')->and($models->requests)->toHaveCount(1);
 });
