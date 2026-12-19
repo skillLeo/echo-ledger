@@ -62,6 +62,8 @@ pub const BUSY: &str = "Still looking at the last one.";
 pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
 pub const NO_ANSWER: &str = "Screen help didn't answer. Try again.";
+/// Apply of a file tools can run on their own (or a dot file) asks for a second click with this line.
+pub const CONFIRM: &str = "This adds a file other tools can run on their own. Check the code, then press Apply anyway.";
 pub const ALLOW_CAPTURE: &str = crate::screens::ALLOW_SCREEN_CAPTURE;
 
 // ---- What the other side's words point at --------------------------------------------------------------------
@@ -1013,11 +1015,15 @@ pub fn check(app: &AppHandle, request_id: &str) -> Option<String> {
 }
 
 /// The person's Apply: the answer's new files written to the connected folder, all or none, with an Undo snapshot.
-pub fn apply(app: &AppHandle, request_id: &str) -> AppResult<Vec<String>> {
+pub fn apply(app: &AppHandle, request_id: &str, confirmed: bool) -> AppResult<Vec<String>> {
     if !valid_id(request_id) {
         return Err(AppError::msg("There's nothing to apply."));
     }
     let (folder, edits) = folder_and_edits(app, request_id)?;
+    // A file tools run on their own, or a dot file: only after the person's second click.
+    if !confirmed && super::project::edits_need_confirm(&edits) {
+        return Err(AppError::msg(CONFIRM));
+    }
     let applied = folder.apply(&edits, request_id).map_err(AppError::msg)?;
     let written = applied.written();
     {

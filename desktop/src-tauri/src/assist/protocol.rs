@@ -460,9 +460,25 @@ pub enum ServerMessage {
     },
     ScreenAnswer(Box<ScreenAnswer>),
     /// The first words of a screen answer's Say, before its `screen_answer` (append them; the answer replaces them).
-    SayDelta(Token),
+    SayDelta(SayDelta),
     #[serde(other)]
     Unknown,
+}
+
+/// The next words of a screen answer's Say; `reset`: the words so far are dropped (a new attempt) and these replace them.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SayDelta {
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
+}
+
+impl fmt::Debug for SayDelta {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SayDelta({}, <{} chars>, reset: {})", self.suggestion_id, self.text.chars().count(), self.reset)
+    }
 }
 
 /// `screen_answer` (between `suggestion_start` kind `screen_help` and `suggestion_end`): what to say (Natural, with
@@ -702,7 +718,9 @@ mod tests {
         assert!(matches!(cut, ServerMessage::ScreenAnswer(ref a) if a.truncated));
         // The Say's first words stream before the answer.
         let (_, delta) = parse(r#"{"type":"say_delta","seq":30,"suggestion_id":"1f3a-9","text":"This is the "}"#).unwrap();
-        assert!(matches!(delta, ServerMessage::SayDelta(ref t) if t.suggestion_id == "1f3a-9" && t.text == "This is the "));
+        assert!(matches!(delta, ServerMessage::SayDelta(ref t) if t.suggestion_id == "1f3a-9" && t.text == "This is the " && !t.reset));
+        let (_, reset) = parse(r#"{"type":"say_delta","suggestion_id":"1f3a-9","text":"Here","reset":true}"#).unwrap();
+        assert!(matches!(reset, ServerMessage::SayDelta(ref t) if t.reset));
     }
 
     #[test]

@@ -177,6 +177,13 @@ impl Card {
         {
             self.join_tokens(id);
         }
+        // A Say started again: the words of the attempt before are gone.
+        if message["type"] == "say_delta"
+            && message["reset"] == true
+            && let Some(id) = message["suggestion_id"].as_str()
+        {
+            self.messages.retain(|m| !(m["type"] == "say_delta" && m["suggestion_id"] == id));
+        }
         // A screen answer takes the place of its streamed first words.
         if message["type"] == "screen_answer"
             && let Some(id) = message["suggestion_id"].as_str()
@@ -464,9 +471,12 @@ mod tests {
         }
         // A screen answer is kept for a window opened later, like the suggestions, in place of its first words.
         let mut card = Card::new(None, None);
-        let delta = relay_message(&ServerMessage::SayDelta(Token { suggestion_id: "1f3a-9".into(), text: "It loads".into() }), None).unwrap();
+        let delta = relay_message(&ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "1f3a-9".into(), text: "It loads".into(), reset: false }), None).unwrap();
         assert_eq!(delta, json!({"type": "say_delta", "suggestion_id": "1f3a-9", "text": "It loads"}));
         card.record(&delta);
+        let reset = relay_message(&ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "1f3a-9".into(), text: "Again".into(), reset: true }), None).unwrap();
+        card.record(&reset);
+        assert_eq!(card.snapshot(chrono::Utc::now()).messages, vec![reset], "the reset attempt's words are gone");
         card.record(&sent);
         assert_eq!(card.snapshot(chrono::Utc::now()).messages, vec![sent]);
     }

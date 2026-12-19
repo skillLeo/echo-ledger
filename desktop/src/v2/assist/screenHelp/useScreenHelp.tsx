@@ -8,7 +8,7 @@ import { t } from "../../../i18n";
 import { Button } from "../../components";
 import { assist } from "../adapter";
 import {
-  FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, SWITCH_LINE, answersReducer, screenHelp,
+  CONFIRM_LINE, FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, SWITCH_LINE, answersReducer, screenHelp,
   type FileHit, type Pickable, type ScreenHelpState,
 } from "./screenHelp";
 import type { ScreenHelpPanelProps } from "./ScreenHelpPanel";
@@ -40,6 +40,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
   const [checks, setChecks] = useState<Record<string, string | null>>({});
   const [hits, setHits] = useState<FileHit[] | null>(null);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const entitlements = useEntitlements();
   const shown = !!flags[FLAG] && !!sessionId;
 
@@ -97,6 +98,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     windows,
     checks,
     hits,
+    confirming,
     actions: {
       onTurnOn: turnOn,
       onTurnOff: () => run(() => screenHelp.set(false)),
@@ -135,7 +137,14 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
       },
       onPin: (path, pinned) => run(() => screenHelp.pin(path, pinned)),
       onCopy: (text) => void navigator.clipboard?.writeText(text).catch(() => undefined),
-      onApply: (id) => screenHelp.apply(id).then(() => setChecks((c) => ({ ...c, [id]: null })), (e) => setChecks((c) => ({ ...c, [id]: errorMessage(e) }))),
+      onApply: (id, confirmed = false) => {
+        setConfirming(null);
+        screenHelp.apply(id, confirmed).then(() => setChecks((c) => ({ ...c, [id]: null })), (e) => {
+          // A file other tools can run on their own: the warning and Apply anyway, never written on the first click.
+          if (errorMessage(e) === CONFIRM_LINE) setConfirming(id);
+          else setChecks((c) => ({ ...c, [id]: errorMessage(e) }));
+        });
+      },
       onUndo: (id) => run(() => screenHelp.undo(id)),
       onPlans: () => void screenHelp.plans().catch(() => undefined),
     },

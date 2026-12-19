@@ -133,9 +133,59 @@ pub fn writable_relative(path: &str) -> Option<PathBuf> {
     (!runs_code).then_some(rel)
 }
 
+/// The only file endings Apply writes without asking twice: plain source and documents.
+const PLAIN_ENDINGS: [&str; 34] = [
+    "php", "js", "mjs", "ts", "jsx", "tsx", "vue", "svelte", "py", "rb", "go", "rs", "java", "kt", "swift", "cs", "c", "h", "cpp", "hpp", "sql", "html",
+    "htm", "css", "scss", "sass", "less", "md", "txt", "json", "yaml", "yml", "xml", "csv",
+];
+/// Files tools run or read as instructions, matched exactly (lower case).
+const TOOL_FILES: [&str; 19] = [
+    "makefile", "gnumakefile", "rakefile", "gemfile", "package.json", "composer.json", "pyproject.toml", "setup.py", "setup.cfg", "conftest.py",
+    "pom.xml", "cargo.toml", "build.rs", "cmakelists.txt", "jenkinsfile", "procfile", "vagrantfile", "justfile", "taskfile.yml",
+];
+
+/// Whether writing `path` needs the person's second click (pure). It is written without asking only when every part
+/// is plain (none starts with a dot, none is a tool's folder), the name is no tool's file (exact names, `*.config.*`,
+/// `*rc`, `*rc.*`, `Dockerfile*`, `docker-compose*`, `build.gradle*`, scripts `.sh` `.ps1` `.bat` `.cmd`) and its
+/// ending is plain source or a document ([`PLAIN_ENDINGS`]). Everything else asks.
+pub fn needs_confirm(path: &str) -> bool {
+    if path.split(['/', '\\']).any(|p| p.ends_with(['.', ' '])) {
+        return true;
+    }
+    let parts: Vec<String> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").map(comparable).collect();
+    let Some(name) = parts.last() else { return true };
+    let tool_dir = |p: &String| p.starts_with('.') || left_out_dir(p) || RUN_CODE_DIRS.contains(&p.as_str()) || p == "bin";
+    if parts.iter().any(tool_dir) {
+        return true;
+    }
+    let segments: Vec<&str> = name.split('.').collect();
+    let tool_file = TOOL_FILES.contains(&name.as_str())
+        || segments.iter().skip(1).any(|s| *s == "config")
+        || segments.first().is_some_and(|first| first.ends_with("rc"))
+        || name.starts_with("dockerfile")
+        || name.starts_with("docker-compose")
+        || name.starts_with("build.gradle");
+    let ending = segments.last().copied().filter(|_| segments.len() > 1).unwrap_or("");
+    tool_file || !PLAIN_ENDINGS.contains(&ending)
+}
+
+/// Whether any of the edits needs the second click.
+pub fn edits_need_confirm(edits: &[Edit]) -> bool {
+    edits.iter().any(|e| needs_confirm(&e.path))
+}
+
+/// The folders from `root` to `dir`, which must all exist, checked as [`ensure_dir`] checks them, creating none.
+fn existing_dir(root: &Path, dir: &Path) -> Result<(), String> {
+    walk_dir(root, dir, false)
+}
+
 /// `dir` inside `root` made to exist one folder at a time, each one checked: a real folder, never a link, and its
 /// real place still inside the canonical `root` and outside every left-out folder.
 fn ensure_dir(root: &Path, dir: &Path) -> Result<(), String> {
+    walk_dir(root, dir, true)
+}
+
+fn walk_dir(root: &Path, dir: &Path, create: bool) -> Result<(), String> {
     let cant = || "The project folder can't be written.".to_string();
     let rel = dir.strip_prefix(root).map_err(|_| cant())?;
     let mut at = root.to_path_buf();
@@ -146,7 +196,7 @@ fn ensure_dir(root: &Path, dir: &Path) -> Result<(), String> {
             Ok(meta) if meta.file_type().is_symlink() => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
             Ok(meta) if meta.is_dir() => {}
             Ok(_) => return Err(cant()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&at).map_err(|_| cant())?,
+            Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&at).map_err(|_| cant())?,
             Err(_) => return Err(cant()),
         }
     }
@@ -513,7 +563,8 @@ impl Folder {
         for file in &applied.files {
             let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
             let is_link = fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink());
-            if is_link || fs::read_to_string(&full).ok().as_deref() != Some(file.after.as_str()) {
+            let parent_ok = full.parent().is_some_and(|p| existing_dir(&self.root, p).is_ok());
+            if is_link || !parent_ok || fs::read_to_string(&full).ok().as_deref() != Some(file.after.as_str()) {
                 return Err("A file has changed since, so nothing was undone.".to_string());
             }
         }
@@ -521,7 +572,14 @@ impl Folder {
             let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
             match &file.before {
                 Some(before) => write_safely(&self.root, &full, before)?,
-                None => fs::remove_file(&full).map_err(|_| "The project folder can't be written.".to_string())?,
+                None => {
+                    // Checked again right before: no folder on the way became a link, and the file isn't one.
+                    existing_dir(&self.root, full.parent().ok_or("The project folder can't be written.")?)?;
+                    if !fs::symlink_metadata(&full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+                        return Err("A file has changed since, so nothing was undone.".to_string());
+                    }
+                    fs::remove_file(&full).map_err(|_| "The project folder can't be written.".to_string())?
+                }
             }
         }
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&applied.id);
@@ -695,6 +753,41 @@ mod tests {
         let edit = Edit { path: ".github/workflows/deploy.yml".into(), find: String::new(), replace: "x".into() };
         assert!(folder.apply(&[edit], "sh-1").is_err());
         assert!(!dir.path().join("acme-api/.github").exists());
+    }
+
+    #[test]
+    fn dot_files_and_files_tools_run_on_their_own_need_a_second_click() {
+        for warn in [
+            ".envrc", ".babelrc", ".babelrc.js", ".gitignore", ".editorconfig", ".prettierrc", "app/.htaccess", ".devcontainer/devcontainer.json", ".circleci/config.yml",
+            ".gitlab-ci.yml", ".cargo/config.toml", ".gitattributes", "package.json", "web/package.json", "Makefile", "GNUmakefile", "composer.json",
+            "eslint.config.js", "prettier.config.cjs", "vite.config.ts", "conftest.py", "build.rs", "Dockerfile", "Dockerfile.dev", "docker-compose.yml",
+            "build.gradle.kts", "deploy.sh", "run.ps1", "setup.bat", "x.cmd", "Cargo.toml", "pom.xml", "CMakeLists.txt", "Jenkinsfile", "app/bin/x.php",
+            "README", "notes.exe", "src/x.toml", "node_modules/x.js", "Vendor/x.php", "app/x.php.",
+        ] {
+            assert!(needs_confirm(warn), "{warn}");
+        }
+        for plain in ["src/app.php", "app/Http/Kernel.php", "resources/views/orders/_filter.blade.php", "src/App.tsx", "db/schema.sql", "README.md", "data/x.json", "config/app.php"] {
+            assert!(!needs_confirm(plain), "{plain}");
+        }
+        let edits = [Edit { path: ".envrc".into(), find: String::new(), replace: "x".into() }, Edit { path: "a.php".into(), find: String::new(), replace: "x".into() }];
+        assert!(edits_need_confirm(&edits) && !edits_need_confirm(&edits[1..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn undo_never_deletes_through_a_parent_swapped_for_a_link() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let edit = Edit { path: "app/Chat/ChatController.php".into(), find: String::new(), replace: "<?php\n".into() };
+        let applied = folder.apply(&[edit], "sh-7").unwrap();
+        // The folder is swapped for a link to one outside that holds the same file.
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("ChatController.php"), "<?php\n").unwrap();
+        fs::remove_dir_all(root.join("app/Chat")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("app/Chat")).unwrap();
+        assert!(folder.undo(&applied).is_err());
+        assert_eq!(fs::read_to_string(outside.join("ChatController.php")).unwrap(), "<?php\n", "nothing outside removed");
     }
 
     #[cfg(unix)]

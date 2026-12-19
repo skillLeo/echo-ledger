@@ -9,7 +9,7 @@ import { AssistCard } from "../AssistCard";
 import type { AssistMessage } from "../adapter";
 import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import {
-  NO_ANSWERS, OFF_STATE, SWITCH_LINE, answersReducer, blockTitle, changeWords, keyWordParts, stripMarks,
+  CONFIRM_LINE, NO_ANSWERS, OFF_STATE, SWITCH_LINE, answersReducer, blockTitle, changeWords, keyWordParts, stripMarks,
   type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 
@@ -78,6 +78,10 @@ describe("what the card keeps of screen help", () => {
     s = answersReducer(s, { type: "screen_answer", ...EXPLAIN, suggestion_id: "1f3a-3" } as never);
     expect(s.list[0].partial).toBeUndefined();
     expect(answersReducer(s, { type: "say_delta", suggestion_id: "1f3a-3", text: "late" } as never)).toBe(s);
+    // A reset starts the Say again: the earlier attempt's words are gone at once.
+    let again = answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "r", text: "First try, wrong" } as never);
+    again = answersReducer(again, { type: "say_delta", suggestion_id: "r", text: "Second", reset: true } as never);
+    expect(again.list[0].say).toBe("Second");
     const failed = answersReducer(answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "x", text: "Th" } as never), { type: "screen_error", code: "provider_timeout", message: "m", retry: true, suggestion_id: "x" } as never);
     expect(failed.list).toEqual([]);
   });
@@ -241,6 +245,16 @@ describe("the screen help panel", () => {
     expect(a.onApply).toHaveBeenCalledWith("1f3a-2");
   });
 
+  it("a file other tools can run asks for a second click: the warning, then Apply anyway", () => {
+    const folder = { name: "acme-api", files: 214, capped: false };
+    const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"] }, checks: { "1f3a-2": null }, confirming: "1f3a-2" });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(CONFIRM_LINE);
+    expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Apply anyway" }));
+    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", true);
+  });
+
   it("an applied change offers Undo", () => {
     const folder = { name: "acme-api", files: 214, capped: false };
     const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], applied: ["1f3a-2"] }, checks: { "1f3a-2": null } });
@@ -297,7 +311,7 @@ describe("the screen help panel", () => {
       "A file has changed since, so nothing was written.", "The text to change is in a file more than once, so nothing was written.",
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "No screen looks are left on your plan. Questions without the screen still work.", "Ask a question or pick a window first.",
-      "The code may be cut off. Tap Go deeper for the full version.", "A new file already exists, so nothing was written.",
+      "The code may be cut off. Tap Go deeper for the full version.", CONFIRM_LINE, "Apply anyway", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);

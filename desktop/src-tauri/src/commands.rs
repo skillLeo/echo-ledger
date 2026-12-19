@@ -4039,8 +4039,8 @@ pub async fn screen_help_check(app: AppHandle, request_id: String) -> Option<Str
 
 /// Apply to my project: the answer's edits written to the connected folder, all or none, with Undo.
 #[tauri::command]
-pub async fn screen_help_apply(app: AppHandle, request_id: String) -> AppResult<Vec<String>> {
-    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::apply(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
+pub async fn screen_help_apply(app: AppHandle, request_id: String, confirmed: Option<bool>) -> AppResult<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::apply(&app, &request_id, confirmed.unwrap_or(false))).await.map_err(|e| AppError::msg(e.to_string()))?
 }
 
 #[tauri::command]

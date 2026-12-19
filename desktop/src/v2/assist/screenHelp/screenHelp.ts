@@ -50,7 +50,7 @@ export type FileHit = { path: string; line: number | null; text: string | null }
 /** What the card hears about screen help on `assist:message`. */
 export type ScreenMessage =
   | ({ type: "screen_answer" } & ScreenAnswer)
-  | { type: "say_delta"; suggestion_id: string; text: string }
+  | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
@@ -58,6 +58,9 @@ export const OFF_STATE: ScreenHelpState = {
 };
 
 /** The switch's one line (CA-C1), shown the first time it is turned on and beside it in the card's More. */
+/** The core's line when Apply needs the second click (screen_help.rs CONFIRM). */
+export const CONFIRM_LINE = "This adds a file other tools can run on their own. Check the code, then press Apply anyway.";
+
 export const SWITCH_LINE = "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. Nothing is saved.";
 
 /** The features and flags (the server decides both). */
@@ -85,7 +88,8 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     const d = m as Extract<ScreenMessage, { type: "say_delta" }>;
     const at = state.list.find((a) => a.suggestion_id === d.suggestion_id);
     if (at && !at.partial) return state;
-    const grown: ScreenAnswer = at ? { ...at, say: at.say + d.text } : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true };
+    // `reset`: a new attempt; the words of the one before are never shown, copied or read out again.
+    const grown: ScreenAnswer = at ? { ...at, say: d.reset ? d.text : at.say + d.text } : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true };
     return { list: keep([...state.list.filter((a) => a.suggestion_id !== d.suggestion_id), grown]), error: null };
   }
   if (m.type === "screen_answer") {
@@ -151,7 +155,7 @@ export const screenHelp = {
   search: (query: string) => api.screenHelpSearch(query) as Promise<FileHit[]>,
   pin: (path: string, pinned: boolean) => api.screenHelpPin(path, pinned) as Promise<ScreenHelpState>,
   check: (requestId: string) => api.screenHelpCheck(requestId),
-  apply: (requestId: string) => api.screenHelpApply(requestId),
+  apply: (requestId: string, confirmed = false) => api.screenHelpApply(requestId, confirmed),
   undo: (requestId: string) => api.screenHelpUndo(requestId),
   plans: () => api.screenHelpPlans(),
   defaultOn: () => api.screenHelpDefault(),

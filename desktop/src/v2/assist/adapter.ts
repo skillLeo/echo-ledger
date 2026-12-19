@@ -92,7 +92,7 @@ export type AssistMessage =
   | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string; again?: { prep_id: string | null; client_ref: string | null; mode: string; practice: boolean } }
   /** Screen help's answer and its errors (services/assist-relay/PROTOCOL.md "Screen help"), read by screenHelp/. */
   | ({ type: "screen_answer" } & import("./screenHelp/screenHelp").ScreenAnswer)
-  | { type: "say_delta"; suggestion_id: string; text: string }
+  | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */

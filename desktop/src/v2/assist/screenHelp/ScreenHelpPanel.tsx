@@ -10,7 +10,7 @@ import { lineDir, t, tc } from "../../../i18n";
 import { LucideFolderInputIcon, LucideMonitorIcon } from "../../../components/Icons";
 import { Button, Icons, Segmented } from "../../components";
 import {
-  SWITCH_LINE, blockTitle, changeWords, keyWordParts, stripMarks,
+  CONFIRM_LINE, SWITCH_LINE, blockTitle, changeWords, keyWordParts, stripMarks,
   type Answers, type CodeBlock, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 import "./screenHelp.css";
@@ -33,7 +33,8 @@ export type ScreenHelpActions = {
   onSearch: (query: string) => void;
   onPin: (path: string, pinned: boolean) => void;
   onCopy: (text: string) => void;
-  onApply: (requestId: string) => void;
+  /** `confirmed`: the second click after the warning. */
+  onApply: (requestId: string, confirmed?: boolean) => void;
   onUndo: (requestId: string) => void;
   onPlans: () => void;
 };
@@ -53,6 +54,8 @@ export type ScreenHelpPanelProps = {
   /** Why each answer's edits can't be applied now (null: they can; absent: not checked yet). */
   checks: Record<string, string | null>;
   hits: FileHit[] | null;
+  /** The answer whose Apply waits for its second click (a file other tools can run). */
+  confirming?: string | null;
   actions: ScreenHelpActions;
 };
 
@@ -85,7 +88,7 @@ function CodeBox({ block, onCopy }: { block: CodeBlock; onCopy: (text: string) =
 }
 
 /** Apply to my project for an answer's new files: only with a folder connected, Undo after. */
-function ApplyRow({ answer, state, checks, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; actions: ScreenHelpActions }) {
+function ApplyRow({ answer, state, checks, confirming, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions }) {
   const id = answer.suggestion_id;
   const created = answer.plan.filter((p) => p.change.trim().toLowerCase() === "new").length;
   if (!created) return null;
@@ -99,6 +102,14 @@ function ApplyRow({ answer, state, checks, actions }: { answer: ScreenAnswer; st
     );
   }
   if (!state.appliable.includes(id)) return null;
+  if (confirming === id) {
+    return (
+      <div className="el-assist__note el-sh__apply" role="alert">
+        <span>{t(CONFIRM_LINE)}</span>
+        <Button size="sm" variant="primary" onClick={() => actions.onApply(id, true)}>{t("Apply anyway")}</Button>
+      </div>
+    );
+  }
   const reason = checks[id];
   if (reason) return <p className="el-caption" role="status" dir={lineDir(reason)}>{t(reason)}</p>;
   return (
@@ -109,7 +120,7 @@ function ApplyRow({ answer, state, checks, actions }: { answer: ScreenAnswer; st
   );
 }
 
-function AnswerView({ answer, state, checks, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; actions: ScreenHelpActions }) {
+function AnswerView({ answer, state, checks, confirming, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions }) {
   const hasCode = answer.code.length > 0 || answer.plan.length > 0;
   const [view, setView] = useState<"say" | "code">("say");
   const shown = hasCode ? view : "say";
@@ -145,7 +156,7 @@ function AnswerView({ answer, state, checks, actions }: { answer: ScreenAnswer; 
             )}
             {answer.code.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
             {cut}
-            <ApplyRow answer={answer} state={state} checks={checks} actions={actions} />
+            <ApplyRow answer={answer} state={state} checks={checks} confirming={confirming} actions={actions} />
           </li>
           <li>
             <h3 className="el-caption">{t("What to say")}</h3>
@@ -220,7 +231,7 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
   );
 }
 
-export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, intro, windows, checks, hits, actions }: ScreenHelpPanelProps) {
+export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, intro, windows, checks, hits, confirming = null, actions }: ScreenHelpPanelProps) {
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
   const questionId = useId();
@@ -312,7 +323,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         </form>
       )}
       {state.looks_left != null && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}
-      {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} actions={actions} />}
+      {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} confirming={confirming} actions={actions} />}
       {folderShown && <Folder state={state} locked={folderLocked} hits={hits} actions={actions} />}
     </section>
   );
