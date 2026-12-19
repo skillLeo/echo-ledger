@@ -12,6 +12,7 @@ import { useRisingCount, useUiFlags } from "../../v2/flags";
 import { useWindowShown } from "../../lib/visibility";
 import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
 import { NotRecordedCard } from "../../v2/controls/NotRecordedCard";
+import { MicChip } from "../../v2/controls/MicChip";
 
 // The after-call card in the new look (ui_v2.after_call), loaded only when its flag is on.
 const AfterCallStackV2 = lazy(() => import("../../v2/controls/AfterCallStack").then((m) => ({ default: m.AfterCallStack })));
@@ -94,7 +95,8 @@ export default function ReviewApp() {
     <div className={mini ? "review-root el-mini-root" : "review-root"}>
       {region}
       {ask ? (
-        <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
+        // The "Record?" prompt's second look (ca_mic_prompt_v2, CA-A6), else its first.
+        ask.v2 ? <MicChip key={ask.id} ask={ask} onClose={closeAsk} /> : <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
       ) : refused ? (
         <NotRecordedCard key={refused.until} refused={refused} compact={mini} onGone={dropRefused} />
       ) : mini ? (
@@ -316,6 +318,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
   };
 
   const subject = askSubject(ask);
+  const ignore = alwaysIgnoreLabel(ask);
   return (
     <section className="ask-chip" lang="en" dir="ltr" data-hit data-testid="ask-chip" aria-label="Microphone in use">
       <div className="ask-head">
@@ -328,7 +331,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
       <div className="ask-actions">
         <button type="button" className="ctl-btn primary" onClick={() => answer("record")}><span className="ask-rec-dot" aria-hidden="true" />Record</button>
         <button type="button" className="ctl-btn" onClick={() => answer("ignore")}>Ignore</button>
-        <button type="button" className="ctl-btn" onClick={() => answer("always_ignore")}>{alwaysIgnoreLabel(ask)}</button>
+        {ignore && <button type="button" className="ctl-btn" onClick={() => answer("always_ignore")}>{ignore}</button>}
       </div>
       <div className="ask-progress" aria-hidden="true"><span style={{ animationDuration: `${seconds}s` }} /></div>
     </section>

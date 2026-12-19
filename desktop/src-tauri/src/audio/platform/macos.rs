@@ -770,34 +770,67 @@ pub fn playing_pids(pid: u32) -> Option<Vec<u32>> {
 }
 
 fn app_name(bundle: &str) -> String {
+    app_display_name(bundle).unwrap_or_else(|| crate::translate::players::fallback_name(bundle))
+}
+
+/// The name macOS shows for a running app (its bundle's display name, in the person's language); none when no app with
+/// that bundle id runs.
+pub fn app_display_name(bundle: &str) -> Option<String> {
     use objc2_app_kit::NSRunningApplication;
     let id = objc2_foundation::NSString::from_str(bundle);
     let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
-    running.iter().find_map(|app| app.localizedName()).map(|name| name.to_string()).unwrap_or_else(|| crate::translate::players::fallback_name(bundle))
+    running.iter().find_map(|app| app.localizedName()).map(|name| name.to_string()).filter(|name| !name.trim().is_empty())
+}
+
+/// The app a process works for, as macOS says it (the process responsible for it: Safari for the WebKit process that
+/// holds its tab's microphone), by its bundle id and name; none when the system doesn't say.
+pub fn responsible_app(pid: u32) -> Option<(String, String)> {
+    use objc2::rc::Retained;
+    use objc2::{ClassType, msg_send};
+    use objc2_app_kit::NSRunningApplication;
+    let owner = responsible_for(pid).filter(|owner| *owner != pid)?;
+    // SAFETY: +[NSRunningApplication runningApplicationWithProcessIdentifier:] takes a pid_t (int) and answers the app or nil.
+    let app: Option<Retained<NSRunningApplication>> = unsafe { msg_send![NSRunningApplication::class(), runningApplicationWithProcessIdentifier: owner as i32] };
+    let app = app?;
+    let bundle = app.bundleIdentifier()?.to_string();
+    let name = app.localizedName().map(|n| n.to_string()).unwrap_or_default();
+    Some((bundle, name))
 }
 
 /// Active-tab URLs of a running browser through Apple Events (`osascript`, 1 s timeout). Needs the Automation
 /// permission (`NSAppleEventsUsageDescription` in Info.plist); without it the script fails and the list is empty.
 fn tab_urls(application: &str, safari: bool) -> Vec<String> {
+    run_tab_script(application, safari, std::time::Duration::from_secs(1)).unwrap_or_default()
+}
+
+/// The "Record?" prompt names a browser's site for the first time (CA-A6): the Automation permission is asked (macOS's
+/// own prompt, with Info.plist's reason, waiting up to 2 minutes for the person). The browser's tab addresses when it
+/// was given; none when it was refused, or the browser can't report them.
+pub fn ask_tab_urls(bundle_id: &str) -> Option<Vec<String>> {
+    let (application, safari) = crate::detect::classify::browser_script(bundle_id)?;
+    run_tab_script(application, safari, std::time::Duration::from_secs(120))
+}
+
+/// Runs `get URL of <tab> of every window` for a browser: its output read, or none when the script failed (not allowed)
+/// or took longer than `wait`.
+fn run_tab_script(application: &str, safari: bool, wait: std::time::Duration) -> Option<Vec<String>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
     let tab = if safari { "current tab" } else { "active tab" };
     let script = format!("tell application \"{application}\" to get URL of {tab} of every window");
-    let Ok(mut child) = Command::new("/usr/bin/osascript").arg("-e").arg(&script).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
-        return Vec::new();
-    };
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut child = Command::new("/usr/bin/osascript").arg("-e").arg(&script).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
-            Ok(Some(_)) => return Vec::new(),
+            Ok(Some(_)) => return None,
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Vec::new();
+                return None;
             }
         }
     }
@@ -805,7 +838,7 @@ fn tab_urls(application: &str, safari: bool) -> Vec<String> {
     if let Some(mut stdout) = child.stdout.take() {
         let _ = stdout.read_to_string(&mut text);
     }
-    crate::detect::sites::parse_osascript_list(&text)
+    Some(crate::detect::sites::parse_osascript_list(&text))
 }
 
 /// The processes macOS says EchoLedger is responsible for are its own (its web view's GPU, content and network
@@ -894,7 +927,8 @@ pub fn observe_trees(read_urls: bool) -> Vec<crate::detect::decide::TreeAudio> {
     let active: Vec<&AudioProcess> = processes.iter().filter(|p| p.input || p.output).collect();
     let mine: Vec<u32> = active.iter().filter(|p| own_process(p, own)).map(|p| p.pid).collect();
     let uses: Vec<AudioUse> = active.iter().map(|p| AudioUse { pid: p.pid, bundle: p.bundle.clone(), input: p.input, output: p.output }).collect();
-    let mut out = trees(&uses, |u| mine.contains(&u.pid));
+    // A Safari tab's microphone is held by WebKit's shared process: named by the app macOS says it works for.
+    let mut out = crate::detect::prompt::name_web_processes(trees(&uses, |u| mine.contains(&u.pid)), |pid| responsible_app(pid).map(|(bundle, _)| bundle));
     if read_urls {
         for tree in out.iter_mut().filter(|t| is_browser_bundle(&t.name)) {
             if let Some((application, safari)) = browser_script(&tree.name) {

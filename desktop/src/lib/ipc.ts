@@ -41,7 +41,10 @@ export interface CardStreak {
 export type SkipReason = "too_short" | "no_speech";
 export type TrayState = "idle" | "recording" | "paused" | "uploading" | "attention";
 export type BudgetState = "ok" | "warn" | "reached";
-export type AskAnswer = "record" | "ignore" | "always_ignore";
+/** The "Record?" prompt's answers (detect::ANSWERS): Record, Record + Assistant, Start with Assistant (the prep due), Not
+ *  now (`ignore`), Never for … (`never`; the first look's `always_ignore`), Always record …, and Settings (Not now, Settings
+ *  opened). */
+export type AskAnswer = "record" | "record_assist" | "assist" | "ignore" | "always_ignore" | "never" | "always_record" | "settings";
 export type MicDecision = "auto_record" | "recording" | "ignored" | "ask" | "off";
 export type IgnoreReason = "dictation" | "unknown_site" | "unknown_app" | "never_record" | "auto_off" | "app_off" | "call_rule";
 export type CaptionSize = "small" | "medium" | "large";
@@ -620,6 +623,7 @@ export interface Settings {
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
+  browserAutomationAsked: boolean; // macOS: Automation was asked once, as the "Record?" prompt first named a browser (CA-A6)
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
   inputDevice: string | null;
@@ -1721,6 +1725,8 @@ export interface SiteRule {
   titleEquals: string | null;
   priority: number;
   enabled: boolean;
+  /** What Settings calls a rule "Always ignore" made: the app's name ("WhatsApp") or the calling site's ("Slack"). */
+  label?: string | null;
 }
 
 /** Physical desktop pixels of the recording pill's top-left corner. */
@@ -2029,11 +2035,33 @@ export interface SkippedItem {
   expiresAt: string;
 }
 
-/** The unknown-app chip: `name` is the process, `site` the browser host when known, `seconds` how long it stays. */
+/** The "Record?" chip: an app using the microphone that isn't recorded by itself. Names and a host only, never a page's
+ * title or address (lib/micChip.ts words it). */
 export interface AskPayload {
   id: string;
+  /** The process (bundle id or file name): never shown. */
   name: string;
+  /** The app as people know it ("Google Chrome", "Slack"); null when nothing names it. */
+  app: string | null;
+  /** A web browser: the chip names its tab's site, and the browser under it. */
+  browser: boolean;
+  /** The browser tab's site by its host ("claude.ai"); null when it can't be told. */
   site: string | null;
+  /** A web calling site's product ("Google Meet"); null for any other site. */
+  product: string | null;
+  /** The `source_app` whose mark the prompt draws ("slack"); null draws a globe or a microphone. */
+  mark: string | null;
+  /** Whether a rule can be kept for it (Always record, Never for): a site that can be told, or an app of its own. */
+  canRule: boolean;
+  /** An AI chat or voice site: "Never for" comes first. */
+  ai: boolean;
+  /** The second look (ca_mic_prompt_v2): at the top right, Record + Assistant, 12 s that count as Not now. */
+  v2: boolean;
+  /** Whether the Assistant can start with it (Live Assist on). */
+  assist: boolean;
+  /** A prep armed for now: "Your prep “<title>” is ready", Start with Assistant. */
+  prep: { id: string; title: string } | null;
+  /** How long it stays when nobody answers. */
   seconds: number;
 }
 
@@ -2714,6 +2742,8 @@ export const api = {
   uploadRetry: (id: string) => invoke<void>("upload_retry", { id }),
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
+  /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
+  askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
   markMoment: (tag: string | null = null, note: string | null = null) => invoke<MarkPayload>("mark_moment", { tag, note }),
   tagLastMark: (tag: string | null, note: string | null = null) => invoke<void>("tag_last_mark", { tag, note }),
   undoMark: () => invoke<void>("undo_mark"),

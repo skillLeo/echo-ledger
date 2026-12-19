@@ -223,6 +223,8 @@ fn macos_declares_the_microphone_and_audio_capture_purposes() {
     ] {
         assert!(info.contains(key), "Info.plist lacks {key}");
     }
+    // CA-A6: the one-line reason macOS shows as it asks for Automation, the first time a browser takes the microphone.
+    assert!(info.contains("<string>To tell which website is using your mic (like Google Meet), EchoLedger reads the address of the open tab. Only the address, only when a browser uses the mic.</string>"));
     // A signed build has the hardened runtime, which refuses what these do not allow: the microphone, and the Apple events
     // osascript sends for "Read browser tab addresses" (without it the switch silently reads nothing).
     let entitlements = std::fs::read_to_string(manifest_dir().join("Entitlements.plist")).unwrap();

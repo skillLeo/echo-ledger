@@ -775,6 +775,25 @@ impl ApiClient {
         Ok(Some((resp.text().await?, tag)))
     }
 
+    /// `GET /api/config/call-sites` (CA-A6): the web calling sites the "Record?" prompt names, as the server sends them,
+    /// with their `ETag`, as [`Self::share_bars`]; a server without the list answers none.
+    pub async fn call_sites(&self, etag: Option<&str>) -> AppResult<Option<(String, Option<String>)>> {
+        let mut req = self.authed(self.http.get(self.url("config/call-sites")))?;
+        if let Some(tag) = etag {
+            req = req.header("If-None-Match", tag);
+        }
+        let resp = req.send().await?;
+        if resp.status().as_u16() == 304 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            let e = Self::error(resp).await;
+            return if e.is_missing_route() { Ok(None) } else { Err(e) };
+        }
+        let tag = resp.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+        Ok(Some((resp.text().await?, tag)))
+    }
+
     /// `POST /api/diagnostics/share-checks` (since v1.8.1): one Share Check result, sent only when the person allows
     /// diagnostics. No pictures, titles or window contents: only the fields of [`ShareCheckReport`].
     pub async fn share_check_report(&self, report: &ShareCheckReport) -> AppResult<()> {

@@ -550,6 +550,66 @@ fn visible_window_titles() -> Vec<(u32, String)> {
     ctx.out
 }
 
+/// The visible top-level windows (with a title) of the process tree `root`, its own processes' only.
+fn tree_windows(root: u32) -> Vec<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible};
+    use windows::core::BOOL;
+
+    struct Collect {
+        own: u32,
+        out: Vec<(u32, HWND)>,
+    }
+
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` is the `&mut Collect` passed to EnumWindows below, alive for the whole enumeration.
+        let ctx = unsafe { &mut *(lparam.0 as *mut Collect) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid != 0 && pid != ctx.own && unsafe { IsWindowVisible(hwnd) }.as_bool() && unsafe { GetWindowTextLengthW(hwnd) } > 0 {
+            ctx.out.push((pid, hwnd));
+        }
+        BOOL::from(true)
+    }
+
+    let mut ctx = Collect { own: std::process::id(), out: Vec::new() };
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut ctx as *mut Collect as isize)) };
+    let parents = parent_map();
+    ctx.out.into_iter().filter(|(pid, _)| descends_from(*pid, root, &parents)).map(|(_, hwnd)| hwnd).take(8).collect()
+}
+
+/// The addresses a browser's windows show in their address bars (UI Automation, CA-A6): the value of the first edit
+/// field of each visible window of the tree `root` (Chrome's, Edge's and Brave's address and search bar, Firefox's
+/// URL bar). Read once, as the "Record?" prompt is about to show for that browser; the caller keeps the hosts only.
+pub fn address_bars(root: u32) -> Vec<String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ValueValuePropertyId};
+    use windows::core::BSTR;
+
+    let windows = tree_windows(root);
+    if windows.is_empty() {
+        return Vec::new();
+    }
+    // COM on this thread; one started already (another apartment kind included) is used as it is.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return Vec::new() };
+    let Ok(edit) = (unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0)) }) else { return Vec::new() };
+    let mut out = Vec::new();
+    for hwnd in windows {
+        let Ok(window) = (unsafe { automation.ElementFromHandle(hwnd) }) else { continue };
+        let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &edit) }) else { continue };
+        let Ok(value) = (unsafe { bar.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { continue };
+        if let Ok(text) = BSTR::try_from(&value) {
+            let text = text.to_string();
+            if !text.trim().is_empty() {
+                out.push(text);
+            }
+        }
+    }
+    out
+}
+
 /// Walks up to 8 parents of `pid` and returns the first recognised call app. `identity` maps a pid to
 /// (image file name, package family name); injectable so the walk is testable without live processes.
 pub fn ancestor_app_with(
@@ -590,6 +650,57 @@ pub(crate) fn parent_map() -> std::collections::HashMap<u32, u32> {
     }
     let _ = unsafe { CloseHandle(snapshot) };
     map
+}
+
+/// The full path of a process's image (`QueryFullProcessImageNameW`); none when it can't be opened.
+fn image_path(pid: u32) -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::core::PWSTR;
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    let read = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok();
+    let _ = unsafe { CloseHandle(handle) };
+    (read && len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// The name an app's file gives itself (its version resource's FileDescription: "Zoiper", "Cisco Webex Meetings"),
+/// for the process `pid`; none when it has none or it can't be read.
+pub fn app_description(pid: u32) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    use windows::core::{HSTRING, w};
+
+    let path = HSTRING::from(image_path(pid)?);
+    let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
+    if size == 0 {
+        return None;
+    }
+    let mut data = vec![0u8; size as usize];
+    unsafe { GetFileVersionInfoW(&path, None, size, data.as_mut_ptr().cast()) }.ok()?;
+    let mut found: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut found_len: u32 = 0;
+    // SAFETY: `data` holds the version resource just read; an answer points into it, `found_len` bytes long.
+    let translations: Vec<u16> = if unsafe { VerQueryValueW(data.as_ptr().cast(), w!("\\VarFileInfo\\Translation"), &mut found, &mut found_len) }.as_bool() && !found.is_null() {
+        unsafe { std::slice::from_raw_parts(found as *const u16, found_len as usize / 2) }.to_vec()
+    } else {
+        Vec::new()
+    };
+    for table in crate::detect::names::version_string_tables(&translations) {
+        let key = HSTRING::from(format!("\\StringFileInfo\\{table}\\FileDescription"));
+        let mut text: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut chars: u32 = 0;
+        // SAFETY: as above; a string's length is in characters, its closing NUL included.
+        if unsafe { VerQueryValueW(data.as_ptr().cast(), &key, &mut text, &mut chars) }.as_bool() && !text.is_null() && chars > 0 {
+            let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text as *const u16, chars as usize) });
+            let value = value.trim_end_matches('\0').trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn process_identity(pid: u32) -> (String, Option<String>) {

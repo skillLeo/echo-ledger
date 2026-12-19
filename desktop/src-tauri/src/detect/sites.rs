@@ -26,6 +26,10 @@ pub struct SiteRule {
     /// Higher wins; never-record rules use 100.
     pub priority: u8,
     pub enabled: bool,
+    /// What Settings calls a rule "Always ignore" made: the app's name ("WhatsApp") or the calling site's product
+    /// ("Slack"). None for the rules typed in Settings and the built-ins; an older version reads past it.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +49,7 @@ fn builtin(id: &str, app: &str, host: &str, prefix: Option<&str>, contains: Opti
         title_equals: equals.map(Into::into),
         priority,
         enabled: true,
+        label: None,
     }
 }
 
@@ -140,11 +145,19 @@ fn rule_matches(rule: &SiteRule, titles: &[String], urls: &[String]) -> bool {
     titles.iter().any(|t| rule_matches_title(rule, t)) || urls.iter().any(|u| rule_matches_url(rule, u))
 }
 
+/// Does a never-record rule kept by host match a calling site the titles name (Windows reads titles only, so
+/// "Always ignore Slack", kept as slack.com, holds there too)?
+fn never_matches_titles(rule: &SiteRule, titles: &[String]) -> bool {
+    let Some(want) = pattern(&rule.host) else { return false };
+    let sites = super::web_calls::now();
+    sites.domains_in_titles(titles).any(|domain| super::web_calls::under(domain, want.trim_end_matches('.')))
+}
+
 /// Judges every title and URL of one browser tree: any never-record match wins, then the call rule with the
 /// highest priority (ties: user rules first, then table order), else unknown.
 pub fn match_site(titles: &[String], urls: &[String], user: &[SiteRule]) -> SiteVerdict {
     let rules: Vec<SiteRule> = effective_rules(user).into_iter().filter(usable).collect();
-    if let Some(never) = rules.iter().find(|r| r.app == NEVER && rule_matches(r, titles, urls)) {
+    if let Some(never) = rules.iter().find(|r| r.app == NEVER && (rule_matches(r, titles, urls) || never_matches_titles(r, titles))) {
         return SiteVerdict::Never { rule_id: never.id.clone() };
     }
     let mut best: Option<&SiteRule> = None;
@@ -169,4 +182,67 @@ pub fn never_by_name(name: &str, user: &[SiteRule]) -> bool {
             .iter()
             .filter(|r| r.enabled && r.app == NEVER)
             .any(|r| r.title_equals.as_deref().is_some_and(|e| e.trim().eq_ignore_ascii_case(name)))
+}
+
+/// The call app a user rule names a non-browser app by (its image name or bundle id): "Always record" on the prompt.
+pub fn app_by_name(name: &str, user: &[SiteRule]) -> Option<SourceApp> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    user.iter()
+        .filter(|r| r.enabled && r.app != NEVER && usable(r))
+        .find(|r| r.title_equals.as_deref().is_some_and(|e| e.trim().eq_ignore_ascii_case(name)))
+        .and_then(|r| SourceApp::from_wire(&r.app))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn never_host(host: &str) -> SiteRule {
+        SiteRule { id: "5d7c1b2a-0000-4000-8000-000000000001".into(), app: NEVER.into(), host: Some(host.into()), title_prefix: None, title_contains: None, title_equals: None, priority: 100, enabled: true, label: None }
+    }
+
+    fn titles(list: &[&str]) -> Vec<String> {
+        list.iter().map(|t| t.to_string()).collect()
+    }
+
+    #[test]
+    fn a_site_ignored_by_host_holds_where_only_titles_are_read() {
+        // "Always ignore Slack", kept as slack.com: on Windows the tab's title says Slack.
+        let slack = never_host("slack.com");
+        let rule_id = slack.id.clone();
+        let user = [slack];
+        assert_eq!(match_site(&titles(&["Daily standup - Acme - Slack - Google Chrome"]), &[], &user), SiteVerdict::Never { rule_id: rule_id.clone() });
+        // A title that only mentions it, or another site, is not it.
+        assert_eq!(match_site(&titles(&["Slack migration plan - Google Docs"]), &[], &user), SiteVerdict::Unknown);
+        assert_eq!(match_site(&titles(&["Discord | #general"]), &[], &user), SiteVerdict::Unknown);
+        // By address, as before.
+        assert_eq!(match_site(&[], &["https://app.slack.com/huddle/T1/C2".into()], &user), SiteVerdict::Never { rule_id });
+        // A rule for one host under a product's domain is that host only.
+        let only_app = [never_host("app.slack.com")];
+        assert_eq!(match_site(&titles(&["Daily - Slack"]), &[], &only_app), SiteVerdict::Unknown);
+        // A switched-off rule matches nothing.
+        let off = [SiteRule { enabled: false, ..never_host("slack.com") }];
+        assert_eq!(match_site(&titles(&["Daily - Slack"]), &[], &off), SiteVerdict::Unknown);
+    }
+
+    #[test]
+    fn titles_never_add_matches_to_call_rules() {
+        // The built-in Zoom rule still names Zoom only as it did ("Zoom Meeting", "Zoom"), never "Pricing - Zoom".
+        assert_eq!(match_site(&titles(&["Plans & Pricing - Zoom"]), &[], &[]), SiteVerdict::Unknown);
+        assert_eq!(match_site(&titles(&["Zoom Meeting"]), &[], &[]), SiteVerdict::App { app: "zoom".into(), rule_id: "builtin.zoom".into() });
+    }
+
+    #[test]
+    fn a_rule_s_label_is_kept_and_older_files_read() {
+        let labelled = SiteRule { label: Some("Slack".into()), ..never_host("slack.com") };
+        let json = serde_json::to_value(&labelled).unwrap();
+        assert_eq!(json["label"], "Slack");
+        assert!(serde_json::to_value(never_host("slack.com")).unwrap()["label"].is_null());
+        // A rule written before labels reads with none.
+        let old = serde_json::json!({"id": "x", "app": "never", "host": "claude.ai", "titlePrefix": null, "titleContains": null, "titleEquals": null, "priority": 100, "enabled": true});
+        assert_eq!(serde_json::from_value::<SiteRule>(old).unwrap().label, None);
+    }
 }

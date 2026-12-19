@@ -376,6 +376,8 @@ const SERVER_NOTICES: Record<string, unknown> = {
 const ux12 = params.get("ux12");
 /** The after-call window's state on each "controls-*" screen (`after_call_state`). */
 function afterCallState(): AfterCallState {
+  // "&mic=…" (CA-A6): only the "Record?" prompt in the window (scripts/micChip.mjs).
+  if (params.get("mic")) return makeAfterCallState();
   const call = { ...PENDING[1], title: null, clientId: null, clientName: null, callerName: ux12 ? (params.get("long") === "1" ? "Muhammad Abdullah Qureshi" : "Ali") : "Muneeb Quraishi", sourceApp: "whatsapp", durationMs: ux12 ? 158_000 : 44_000 };
   const until = new Date(Date.now() + 3_600_000).toISOString();
   // "&refused=1" (STO-C): a call not recorded, the storage full with the safety net off.
@@ -941,10 +943,23 @@ async function render() {
   root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
+      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
       <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
     </div>,
   );
+  // "&mic=app|meet|site|tab|prep" (CA-A6): the "Record?" prompt's second look as the core sends it for Slack, Google
+  // Meet in Chrome, claude.ai in Chrome (an AI site), a Chrome tab whose site can't be told, and Meet with a prep ready.
+  const mic = params.get("mic");
+  if (mic) {
+    const base = { id: `mic-${mic}`, name: "com.google.Chrome", app: "Google Chrome", browser: true, site: null as string | null, product: null as string | null, mark: null as string | null,
+      canRule: true, ai: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
+    const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
+      : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
+        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
+          : mic === "site" ? { ...base, site: "claude.ai", ai: true }
+            : { ...base, canRule: false };
+    window.setTimeout(() => void emit("ask:show", payload), 600);
+  }
   window.setTimeout(() => {
     void emit("pill:visibility", true);
     captions?.onmessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });

@@ -392,6 +392,9 @@ pub struct Settings {
     pub dictation_place: Option<crate::overlay::place::WindowPlace>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
+    /// macOS: the Automation permission was asked once, as the "Record?" prompt first named a browser (CA-A6); never
+    /// asked again by itself (Settings › Read browser tab addresses still turns it on).
+    pub browser_automation_asked: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
     pub caption_style: CaptionStyle,
     /// Microphone to record (Windows endpoint id / macOS device UID); none follows the system default. A device
@@ -497,6 +500,7 @@ impl Default for Settings {
             assist_card_place: None,
             dictation_place: None,
             browser_automation: false,
+            browser_automation_asked: false,
             caption_style: CaptionStyle::default(),
             input_device: None,
             far_side_warning: true,
