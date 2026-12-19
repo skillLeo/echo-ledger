@@ -780,6 +780,16 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    `uncharged_per_session_secs` (1,800) per session, in whole seconds. The relay's own assist-time count leaves the
    same seconds out. A session that never connected is the server's to leave out (the relay never saw it).
 
+10. **Speed and cost per route** (V23-31): every usage record also has `route` (`answer`, help now included;
+   `shorter`; `go_deeper`, the `deeper` rewrite included; `rewrite` for the other rewrites; `upgrade`; `screen`;
+   `screen_go_deeper`; `practice`, `facts`, `summary`; V23-19 and V23-20 add `opening` and `prepared`), so the admin
+   page groups first-word times (`latency`) and cost by route even while `kind` still falls back for the server's
+   older usage kinds. `error` (the code the app got, only when it ended with one) and `refusal` (only when a model
+   refused on the way, also when the fallback then answered: the provider's category such as `cyber`, lower case, at
+   most 32 characters, else `unspecified`) count refusals by category. The share of automatic upgrades thrown away is
+   the `upgrade` records with `outcome` `discarded`. Codes and numbers only; the server ignores fields it doesn't
+   store yet, so the relay can ship first.
+
 ## Charging and keeping the cache warm
 
 - **Cancelled answers** are charged with the input counts the provider sent at the start of its stream (cache read,
@@ -787,7 +797,9 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
   answer on a warm cache costs a cache read, not the whole context as fresh input (`usage.estimated: true`).
 - **Server-side fallback** bills every attempt: the usage adds up `usage.iterations` from the last `message_delta`,
   and the cost prices each attempt by its own model (one this relay doesn't know, at the most expensive price it
-  knows, so it is never under-charged). Go deeper units stay those of the tier asked.
+  knows, so it is never under-charged). Go deeper units stay those of the tier asked. On such a route the budget gate
+  holds the model's part at the dearest known model's worst case (at least its own), for the request and in the
+  budget ladder.
 - **Warm cache:** while connected and quiet, the answer model's prefix is refreshed every 4.5 minutes
   (`idle_refresh_secs`; it lives 5); once Go deeper was used, its model's prefix (cached for an hour) every 50 minutes
   (`deeper_refresh_secs`). Each refresh is a `max_tokens: 0` request without streaming, which the prompt-caching page
