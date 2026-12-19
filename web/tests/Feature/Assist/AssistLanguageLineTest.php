@@ -27,14 +27,14 @@ beforeEach(function () {
 
 it('says which letters each language line is written in, with an example, as the relay\'s pack', function () {
     expect(PromptPack::shipped()->systemRules())
-        ->toContain('"Urdu:" is written in Urdu script (Arabic letters, as in Nastaliq), never in English letters')
-        ->toContain('Urdu: وہ پوچھ رہی ہیں کہ آپ کب سے کام شروع کر سکتے ہیں۔')
-        ->toContain('"Roman Urdu:" is the same Urdu written in English (Latin) letters')
-        ->toContain('Roman Urdu: Woh pooch rahi hain ke aap kab se kaam shuru kar sakte hain.');
+        ->toContain('Write Urdu: lines in Urdu script, Roman Urdu: lines in English letters and Arabic: lines in Arabic script.')
+        // Work words stay as people say them at work (the check accepts "وہ notice period پوچھ رہی ہیں۔").
+        ->toContain('keep work and technical words in English letters as people say them at work, for example notice period, deadline, bugs, API or database')
+        ->toContain('Explain the question; do not translate the answer.');
     foreach (glob(base_path('../services/assist-relay/pack/*')) ?: [] as $file) {
         expect(file_get_contents(resource_path('prompts/assist/'.basename($file))))->toBe(file_get_contents($file));
     }
-    expect(PromptPack::shipped()->version())->toBe('2.1.0');
+    expect(PromptPack::shipped()->version())->toBe('2.2.0');
 });
 
 it('names a language line in the wrong letters as the relay does', function (string $text, ?string $metric) {

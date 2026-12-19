@@ -254,7 +254,7 @@ async fn a_model_that_breaks_mid_answer_is_replaced_by_the_fallback_model() {
     let first = &of_type(&seen, "suggestion_start")[0];
     let broken = first["suggestion_id"].as_str().unwrap();
     assert_eq!(first["model"], "claude-haiku-5-5");
-    // The plain filter of the natural style (the default) holds a space until the next word comes.
+    // The natural style's filters (the default) hold a space until the next word comes.
     assert_eq!(text_of(&seen, broken), "Yes, I can", "three words reached the card");
     let end = seen.last().unwrap();
     assert_eq!((end["suggestion_id"].as_str(), end["status"].as_str()), (Some(broken), Some("superseded")));

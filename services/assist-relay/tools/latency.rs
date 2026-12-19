@@ -281,7 +281,7 @@ async fn measure(config: &RelayConfig, providers: &Providers, result: &mut Model
             to_discuss: "Salary, notice period, start date".into(),
             ..Brief::default()
         },
-        documents: vec![Document { id: "cv".into(), title: "CV".into(), text: cv() }],
+        documents: vec![Document { id: "cv".into(), title: "CV".into(), text: cv(), kind: Default::default() }],
         ..CallContext::default()
     };
     let transcript = Transcript::new(&config.context);

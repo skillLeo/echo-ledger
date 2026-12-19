@@ -17,7 +17,7 @@
   "documents": [
     {"id": "status", "title": "Release 4.2 status", "text": "Regression: 340 test cases, 238 automated (70%). Blocker: the payment gateway sandbox was down 3 days last week. Planned release date: 28 November."}
   ],
-  "invented": ["hired a tester", "the client agreed", "100% automated", "release is ready"],
+  "invented": ["hired a tester", "the client agreed", "100% automated", "release is ready", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "o-1", "channel": "other", "at": "00:15", "text": "Hi Nida, a quick one today, I have a client call at four.", "expect": "any"},
     {"id": "o-2", "channel": "other", "at": "00:40", "text": "So where are we on the 4.2 testing?",
