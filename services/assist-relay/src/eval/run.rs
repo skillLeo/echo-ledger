@@ -82,7 +82,7 @@ pub struct Runner {
     pub upgrade_wait: Duration,
 }
 
-fn state(config: &RelayConfig, providers: Providers) -> AppState {
+pub(crate) fn state(config: &RelayConfig, providers: Providers) -> AppState {
     let secret: String = (0..4).map(|i| format!("{:016x}", std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), i))).collect();
     crate::app_state(crate::Parts {
         config: Arc::new(Shared::new(config.clone())),

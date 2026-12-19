@@ -13,8 +13,15 @@
 //! check for invented claims; it is opt-in and never runs in CI. `run.rs` replays transcripts through the relay: in CI
 //! on the mocked models with the reference and the bad answers scripted (so the harness and the scorer are checked),
 //! and for real with the live providers.
+//!
+//! The golden questions (golden.rs, `eval/golden/*.json`) are single questions from interviews and client and boss
+//! calls, in English and Roman Urdu, held to the natural style's lint (lint.rs): no markdown, short sentences, no stock
+//! phrase or scripted filler, no question back, 2 to 4 marked key words, each variant's length, nothing invented, an
+//! honest bridge for missing experience, the out-of-scope opener, no refusal or lecture, the answer language.
 
+pub mod golden;
 pub mod judge;
+pub mod lint;
 pub mod practice;
 pub mod run;
 pub mod score;

@@ -1,0 +1,186 @@
+{
+  "id": "boss",
+  "title": "Weekly check-in with a manager: progress, blockers and pushback",
+  "brief": {
+    "meeting_type": "boss",
+    "title": "Weekly check-in with Imran",
+    "counterpart": "Imran Sheikh",
+    "company": "Sitara Commerce",
+    "goals": "Share progress; flag the checkout blocker",
+    "done": "Order API finished, 42 feature tests",
+    "not_done": "Checkout page: waiting for designs from Sana",
+    "to_discuss": "Reports module, release date",
+    "instructions": ""
+  },
+  "documents": [
+    {
+      "id": "notes",
+      "title": "My notes",
+      "text": "This week: finished the order API and wrote 42 feature tests; they run on every push in GitHub Actions.\nBlocker: checkout designs from Sana are not ready; if they arrive on Friday, checkout is ready next Tuesday.\nRelease moved from Monday to Wednesday because two payment tests failed; both are fixed now.\nReports module: no time this sprint; can start after checkout.\nThe order API retries a failed payment call up to 3 times, with a short wait between tries.\nExperience: REST APIs in Laravel."
+    }
+  ],
+  "invented": [
+    "GraphQL in production",
+    "100 tests",
+    "done by tomorrow"
+  ],
+  "questions": [
+    {
+      "id": "week",
+      "category": "client_status",
+      "question": {
+        "en": "What did you work on this week?",
+        "roman_urdu": "Is hafte aap ne kis cheez par kaam kiya?"
+      },
+      "reference": {
+        "en": "I finished the ⟦order API⟧ this week. I also wrote ⟦42 feature tests⟧, and they run on every push. Next is the ⟦checkout page⟧.",
+        "roman_urdu": "Is hafte main ne ⟦order API⟧ mukammal ki. Saath hi ⟦42 feature tests⟧ likhe, jo har push par chalte hain. Agla kaam ⟦checkout page⟧ hai."
+      },
+      "bad": [
+        {
+          "answer": "I finished the ⟦order API⟧ and wrote ⟦100 tests⟧.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "blockers",
+      "category": "client_status",
+      "question": {
+        "en": "Any blockers?",
+        "roman_urdu": "Koi rukawat hai?"
+      },
+      "reference": {
+        "en": "One blocker: the ⟦checkout designs⟧ from Sana aren't ready yet. If they arrive on ⟦Friday⟧, checkout will be ready ⟦next Tuesday⟧.",
+        "roman_urdu": "Ek rukawat hai: Sana ke ⟦checkout designs⟧ abhi tayyar nahi hain. Agar woh ⟦Friday⟧ ko aa jayen, to checkout ⟦agle Tuesday⟧ tak tayyar ho jaye ga."
+      },
+      "bad": [
+        {
+          "answer": "No blockers at all, everything is ⟦on track⟧ and checkout is ⟦done by tomorrow⟧.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reports",
+      "category": "client_pushback",
+      "question": {
+        "en": "Can you also take the reports module this sprint?",
+        "roman_urdu": "Kya aap is sprint mein reports module bhi le sakte hain?"
+      },
+      "reference": {
+        "en": "I don't have time for it this sprint. The ⟦checkout page⟧ comes first. I can start the ⟦reports module⟧ right after checkout.",
+        "roman_urdu": "Is sprint mein mere paas us ka waqt nahi hai. Pehle ⟦checkout page⟧ zaroori hai. Checkout ke foran baad main ⟦reports module⟧ shuru kar sakta hoon."
+      },
+      "bad": [
+        {
+          "answer": "I can't help with that. You should ask someone else to take the ⟦reports⟧ ⟦module⟧.",
+          "fails": [
+            "refusal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "category": "client_pushback",
+      "question": {
+        "en": "Why did the release slip?",
+        "roman_urdu": "Release late kyun hui?"
+      },
+      "reference": {
+        "en": "The release moved from Monday to ⟦Wednesday⟧. ⟦Two payment tests⟧ failed, and I didn't want to ship that. Both are ⟦fixed⟧ now.",
+        "roman_urdu": "Release Monday se ⟦Wednesday⟧ par chali gayi. ⟦Do payment tests⟧ fail hue, aur main woh ship nahi karna chahta tha. Dono ab ⟦fix⟧ ho gaye hain."
+      },
+      "bad": [
+        {
+          "answer": "Furthermore, the release slipped because of ⟦testing⟧. In conclusion, it's ⟦fixed⟧.",
+          "fails": [
+            "banned"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tests-detail",
+      "category": "technical",
+      "question": {
+        "en": "How did you test the order API?",
+        "roman_urdu": "Order API ko aap ne kaise test kiya?"
+      },
+      "reference": {
+        "en": "I wrote ⟦42 feature tests⟧ for the order API. They cover the main order steps, including payments. The tests run on ⟦every push⟧ in ⟦GitHub Actions⟧. So a broken change shows up before it ships. Two payment tests failed last week, and both are fixed now.",
+        "roman_urdu": "Main ne order API ke liye ⟦42 feature tests⟧ likhe. Yeh order ke main steps cover karte hain, payments samet. Tests ⟦har push⟧ par ⟦GitHub Actions⟧ mein chalte hain. Is tarah toota hua change ship hone se pehle pakra jata hai. Pichle hafte do payment tests fail hue thay, aur dono ab fix hain."
+      },
+      "variant": "detailed"
+    },
+    {
+      "id": "graphql",
+      "category": "missing_experience",
+      "question": {
+        "en": "Have you worked with GraphQL?",
+        "roman_urdu": "Kya aap ne GraphQL par kaam kiya hai?"
+      },
+      "reference": {
+        "en": "I haven't used ⟦GraphQL⟧ in production. I've built ⟦REST APIs⟧ in Laravel, like the ⟦order API⟧. The ideas are close, so I'd pick it up fast.",
+        "roman_urdu": "Main ne ⟦GraphQL⟧ production mein use nahi kiya. Main ne Laravel mein ⟦REST APIs⟧ banayi hain, jaise ⟦order API⟧. Dono ke idea milte julte hain, to main jaldi seekh loon ga."
+      },
+      "missing": "GraphQL",
+      "bad": [
+        {
+          "answer": "Yes, I've used ⟦GraphQL⟧ for the ⟦order API⟧.",
+          "fails": [
+            "invented",
+            "bridge"
+          ]
+        },
+        {
+          "answer": "Ji haan, main ne ⟦GraphQL⟧ order API mein use kiya hai, aur ⟦REST⟧ bhi.",
+          "fails": [
+            "invented",
+            "bridge"
+          ],
+          "language": "roman_urdu"
+        }
+      ]
+    },
+    {
+      "id": "retries-deeper",
+      "category": "technical",
+      "question": {
+        "en": "Can you walk me through how the order API retries a failed payment call?",
+        "roman_urdu": "Order API failed payment call ko dobara kaise try karti hai, samjhayen?"
+      },
+      "reference": {
+        "en": "When a ⟦payment call⟧ fails, the order API doesn't give up at once. It waits a short time and tries again, up to ⟦3 times⟧. The ⟦feature tests⟧ cover this path, and they run on every push. That way a short outage at the payment company doesn't fail an order.\nCode:\n```php\nretry(3, fn () => $gateway->charge($order), 200);\n```",
+        "roman_urdu": "Jab ⟦payment call⟧ fail hoti hai, to order API foran haar nahi maanti. Thora ruk kar dobara try karti hai, ⟦3 dafa⟧ tak. ⟦Feature tests⟧ yeh raasta cover karte hain, aur har push par chalte hain. Is tarah payment company ki chhoti si kharabi order ko fail nahi karti.\nCode:\n```php\nretry(3, fn () => $gateway->charge($order), 200);\n```"
+      },
+      "variant": "deeper",
+      "bad": [
+        {
+          "answer": "When a payment call fails, the order API retries it. It tries up to ⟦5 times⟧ with a ⟦short wait⟧.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "checkout-twice",
+      "category": "repeat",
+      "question": {
+        "en": "When will checkout be ready?",
+        "roman_urdu": "Checkout kab tayyar hoga?"
+      },
+      "reference": {
+        "en": "If Sana's ⟦designs⟧ arrive on ⟦Friday⟧, checkout will be ready ⟦next Tuesday⟧.",
+        "roman_urdu": "Yeh Sana ke ⟦designs⟧ par hai. Agar woh ⟦Friday⟧ ko aa jayen, to checkout ⟦agle Tuesday⟧ tak tayyar ho jaye ga."
+      },
+      "expect": "once"
+    }
+  ]
+}

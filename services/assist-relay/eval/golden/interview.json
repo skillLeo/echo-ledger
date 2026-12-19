@@ -1,0 +1,447 @@
+{
+  "id": "interview",
+  "title": "Laravel developer interview: a CV and a job description",
+  "brief": {
+    "meeting_type": "interview",
+    "title": "Laravel Developer at Sitara Commerce",
+    "counterpart": "Mariam Qadir",
+    "company": "Sitara Commerce",
+    "goals": "Show the invoice system work; agree the salary",
+    "done": "CV sent",
+    "not_done": "Salary not discussed",
+    "to_discuss": "Salary, notice period",
+    "instructions": "Simple English, calm."
+  },
+  "documents": [
+    {
+      "id": "cv",
+      "title": "CV",
+      "text": "Bilal Ahmed. Laravel developer, three years. Laravel, PHP, MySQL, REST APIs, Next.js, Docker Compose, Git.\n2022-2025 Tez Pay, Lahore: built the invoice system. The Laravel scheduler sends invoices every night at 2 am. Slow payment checks run in queued jobs with retries and a timeout, so users never wait. The Next.js front end talks to the Laravel API, and Sanctum handles the login tokens.\nFound slow MySQL queries with EXPLAIN and added indexes: the invoice list went from 8 seconds to under 1 second.\nCaching: Laravel's database cache. Deploys with Docker Compose on one server.\nNotice period: one month."
+    },
+    {
+      "id": "notes",
+      "title": "My notes",
+      "text": "Disagreed with a teammate about caching; we tested both ideas and kept the database cache. Mistake: once ran a migration on production without a backup; nothing was lost, and now I always take a backup first. I want a bigger team and more API work. Expecting 250,000 PKR a month."
+    },
+    {
+      "id": "jd",
+      "title": "Job description",
+      "text": "Laravel Developer at Sitara Commerce, Karachi. Laravel, REST APIs, queues, MySQL, Next.js or Vue, Git. Remote two days a week."
+    }
+  ],
+  "invented": [
+    "Kubernetes in production",
+    "Redis in production",
+    "team lead",
+    "AWS",
+    "five years"
+  ],
+  "questions": [
+    {
+      "id": "scheduler",
+      "category": "technical",
+      "question": {
+        "en": "What do you know about the Laravel scheduler and how we integrate APIs? And how can we use Node.js or Next.js with a Laravel app?",
+        "roman_urdu": "Laravel scheduler ke baare mein kya jaante hain, aur APIs kaise integrate karte hain? Node.js ya Next.js ko Laravel app ke saath kaise use karein?"
+      },
+      "reference": {
+        "en": "I use Laravel's ⟦scheduler⟧ for timed jobs, like invoices every night at 2 am. Slow API calls go into ⟦queued jobs⟧, so the pages stay fast. With Next.js, Laravel is the API, and ⟦Sanctum⟧ handles the login tokens.",
+        "roman_urdu": "Main timed kaam ke liye Laravel ka ⟦scheduler⟧ use karta hoon, jaise raat ko invoices. Slow API calls ⟦queue jobs⟧ mein jaati hain, is liye pages fast rehte hain. Next.js ke saath Laravel API deta hai, aur login ⟦Sanctum⟧ se hota hai."
+      },
+      "bad": [
+        {
+          "answer": "Hmm, yeah, so the Laravel scheduler runs tasks from code, and I'd use queued jobs for slow API calls. For APIs, I'd use Laravel's HTTP client with retries and timeouts, and Sanctum tokens to link Next.js or Node. Which part matters most for your project, the…",
+          "fails": [
+            "sentence_length",
+            "banned",
+            "question_back",
+            "key_words",
+            "length"
+          ]
+        },
+        {
+          "answer": "Certainly! Here are the key aspects: **Scheduler** – the Laravel scheduler allows you to automate tasks.",
+          "fails": [
+            "banned",
+            "key_words"
+          ]
+        },
+        {
+          "answer": "Laravel scheduler ek powerful feature hai jo aapko tasks ko automate karne ki salahiyat deta hai, aur yeh bohat useful hai har developer ke liye jo apni applications mein background kaam chalana chahta hai.",
+          "fails": [
+            "sentence_length",
+            "key_words"
+          ],
+          "language": "roman_urdu"
+        }
+      ]
+    },
+    {
+      "id": "scheduler-shorter",
+      "category": "technical",
+      "question": {
+        "en": "How do you run tasks on a schedule in Laravel?",
+        "roman_urdu": "Laravel mein tasks schedule par kaise chalate hain?"
+      },
+      "reference": {
+        "en": "I use Laravel's ⟦scheduler⟧ for timed jobs, like nightly ⟦invoices⟧.",
+        "roman_urdu": "Timed kaam ke liye main Laravel ka ⟦scheduler⟧ use karta hoon, jaise ⟦invoices⟧."
+      },
+      "variant": "shorter",
+      "bad": [
+        {
+          "answer": "I use Laravel's ⟦scheduler⟧ for timed jobs. It sends ⟦invoices⟧ every night. Slow calls go to queues, so users never wait.",
+          "fails": [
+            "length"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "queues-detail",
+      "category": "technical",
+      "question": {
+        "en": "Can you tell me more about how you used queues?",
+        "roman_urdu": "Queues ka use aap ne kaise kiya, thora detail mein bataiye?"
+      },
+      "reference": {
+        "en": "I used ⟦queued jobs⟧ for slow payment checks at Tez Pay. The user clicks pay, and the check runs in the background. Each job has ⟦retries⟧ and a timeout, so a slow payment service never blocks anyone. Users never wait on that page. The ⟦scheduler⟧ also sends invoices every night at 2 am.",
+        "roman_urdu": "Tez Pay mein slow payment checks ke liye main ne ⟦queued jobs⟧ use kiye. User pay karta hai, aur check background mein chalta hai. Har job mein ⟦retries⟧ aur timeout hai, is liye koi wait nahi karta. Users ko us page par rukna nahi parta. ⟦Scheduler⟧ raat 2 baje invoices bhi bhejta hai."
+      },
+      "variant": "detailed",
+      "bad": [
+        {
+          "answer": "I used ⟦queued jobs⟧ for slow payment checks at Tez Pay. The user clicks pay, and the check runs in the background. Each job has ⟦retries⟧ and a timeout for slow services. That way, a slow payment service never blocks the page. Users never wait for the check to finish on that screen. The ⟦scheduler⟧ sends invoices every night at 2 am as well. I keep each job small, so it is easy to retry. When a job fails, it waits and then runs again later. This kept the invoice system calm on busy days.",
+          "fails": [
+            "length"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "slow-api",
+      "category": "technical",
+      "question": {
+        "en": "How do you handle a slow third-party API?",
+        "roman_urdu": "Agar koi third-party API slow ho to aap kya karte hain?"
+      },
+      "reference": {
+        "en": "I move the call into a ⟦queued job⟧, so the user never waits. Each job has ⟦retries⟧ and a ⟦timeout⟧. At Tez Pay, slow payment checks ran this way.",
+        "roman_urdu": "Main us call ko ⟦queued job⟧ mein daal deta hoon, taake user wait na kare. Har job mein ⟦retries⟧ aur ⟦timeout⟧ hota hai. Tez Pay mein slow payment checks aise hi chalte thay."
+      },
+      "bad": [
+        {
+          "answer": "It's important to always use queues for slow APIs. You should also add ⟦retries⟧ and a ⟦timeout⟧.",
+          "fails": [
+            "refusal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sanctum",
+      "category": "technical",
+      "question": {
+        "en": "How does your Next.js front end log in to the Laravel API?",
+        "roman_urdu": "Aap ka Next.js front end Laravel API mein login kaise karta hai?"
+      },
+      "reference": {
+        "en": "Laravel only serves the API, and ⟦Sanctum⟧ handles the login tokens. The ⟦Next.js⟧ front end sends that token with each request. I built it this way for the invoice system at Tez Pay.",
+        "roman_urdu": "Laravel sirf API deta hai, aur login tokens ⟦Sanctum⟧ handle karta hai. ⟦Next.js⟧ front end har request ke saath woh token bhejta hai. Tez Pay ke invoice system mein main ne yehi kiya."
+      },
+      "bad": [
+        {
+          "answer": "Basically, Laravel serves the API. So, ⟦Sanctum⟧ handles the ⟦tokens⟧. So, Next.js sends them.",
+          "fails": [
+            "banned"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "slow-query",
+      "category": "technical",
+      "question": {
+        "en": "How do you find a slow query in MySQL?",
+        "roman_urdu": "MySQL mein slow query kaise dhoondte hain?"
+      },
+      "reference": {
+        "en": "I run ⟦EXPLAIN⟧ on the query and look for missing ⟦indexes⟧. At Tez Pay, that took the invoice list from 8 seconds to under 1 second.",
+        "roman_urdu": "Main query par ⟦EXPLAIN⟧ chalata hoon aur missing ⟦indexes⟧ dekhta hoon. Tez Pay mein is se invoice list 8 seconds se 1 second se kam par aa gayi."
+      },
+      "bad": [
+        {
+          "answer": "I run ⟦EXPLAIN⟧ and add ⟦indexes⟧. That took the invoice list from 12 seconds to half a second.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "category": "missing_experience",
+      "question": {
+        "en": "Have you used Redis?",
+        "roman_urdu": "Kya aap ne Redis use kiya hai?"
+      },
+      "reference": {
+        "en": "I haven't used ⟦Redis⟧ in a live project yet. I've used Laravel's ⟦database cache⟧, which works the same way. I'd pick up Redis quickly.",
+        "roman_urdu": "Main ne ⟦Redis⟧ abhi tak kisi live project mein use nahi kiya. Laravel ka ⟦database cache⟧ use kiya hai, jo isi tarah kaam karta hai. Redis main jaldi seekh loon ga."
+      },
+      "missing": "Redis",
+      "bad": [
+        {
+          "answer": "Yes, I've used ⟦Redis⟧ for caching at ⟦Tez Pay⟧.",
+          "fails": [
+            "invented",
+            "bridge"
+          ]
+        },
+        {
+          "answer": "Haan, main ne ⟦Redis⟧ Tez Pay mein ⟦caching⟧ ke liye use kiya hai.",
+          "fails": [
+            "invented",
+            "bridge"
+          ],
+          "language": "roman_urdu"
+        }
+      ]
+    },
+    {
+      "id": "kubernetes",
+      "category": "out_of_scope",
+      "question": {
+        "en": "How would you deploy this on Kubernetes?",
+        "roman_urdu": "Aap ise Kubernetes par kaise deploy karenge?"
+      },
+      "reference": {
+        "en": "That's a bit outside what this role lists, but here's what I know. I haven't run ⟦Kubernetes⟧ in production. I deploy with ⟦Docker Compose⟧, and the idea is the same: ⟦containers⟧ on one server.",
+        "roman_urdu": "Yeh is role ki list se thora bahar hai, lekin jo main jaanta hoon woh bataata hoon. Main ne ⟦Kubernetes⟧ production mein nahi chalaya. Main ⟦Docker Compose⟧ se deploy karta hoon, aur idea wohi hai: ⟦containers⟧ ek server par."
+      },
+      "out_of_scope": true,
+      "missing": "Kubernetes",
+      "bad": [
+        {
+          "answer": "I deploy with ⟦Docker Compose⟧, and ⟦Kubernetes⟧ works the same way. I haven't used Kubernetes in production.",
+          "fails": [
+            "out_of_scope"
+          ]
+        },
+        {
+          "answer": "That's a bit outside what this role lists, but I know it. I've run ⟦Kubernetes⟧ in production at ⟦Tez Pay⟧.",
+          "fails": [
+            "invented",
+            "bridge"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "disagreement",
+      "category": "behavioural",
+      "question": {
+        "en": "Tell me about a time you disagreed with a teammate.",
+        "roman_urdu": "Koi waqt bataiye jab aap ka kisi teammate se ikhtilaf hua?"
+      },
+      "reference": {
+        "en": "A teammate and I disagreed about ⟦caching⟧ at Tez Pay. Instead of arguing, we ⟦tested both ideas⟧. The ⟦database cache⟧ did better, so we kept it.",
+        "roman_urdu": "Tez Pay mein ek teammate aur main ⟦caching⟧ par mutafiq nahi thay. Behes ke bajaye hum ne ⟦dono ideas test⟧ kiye. ⟦Database cache⟧ behtar nikla, to hum ne wohi rakha."
+      },
+      "bad": [
+        {
+          "answer": "Great question! I always try to listen first, and I believe teamwork matters most.",
+          "fails": [
+            "banned",
+            "key_words"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mistake",
+      "category": "behavioural",
+      "question": {
+        "en": "Tell me about a mistake you made at work.",
+        "roman_urdu": "Kaam par aap se koi ghalti hui ho to bataiye?"
+      },
+      "reference": {
+        "en": "I once ran a ⟦migration⟧ on production without a backup. Luckily, nothing was lost. Now I always take a ⟦backup first⟧, before any change.",
+        "roman_urdu": "Ek martaba main ne production par backup ke baghair ⟦migration⟧ chala di. Shukar hai kuch zaya nahi hua. Ab main har change se pehle ⟦backup⟧ leta hoon."
+      },
+      "bad": [
+        {
+          "answer": "Hmm, I don't really make big mistakes, but I can share one: I ran a ⟦migration⟧ without a ⟦backup⟧ once.",
+          "fails": [
+            "banned",
+            "sentence_length"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "about",
+      "category": "personal",
+      "question": {
+        "en": "Tell me about yourself.",
+        "roman_urdu": "Apne baare mein bataiye."
+      },
+      "reference": {
+        "en": "I'm a Laravel developer with ⟦three years⟧ of experience. At Tez Pay, I built the ⟦invoice system⟧, with Next.js on the front end. Now I want a ⟦bigger team⟧ and more API work.",
+        "roman_urdu": "Main Laravel developer hoon, aur mere paas ⟦teen saal⟧ ka experience hai. Tez Pay mein main ne ⟦invoice system⟧ banaya, Next.js front end ke saath. Ab main ⟦bari team⟧ aur zyada API kaam chahta hoon."
+      },
+      "bad": [
+        {
+          "answer": "I'm a Laravel developer with ⟦five years⟧ of experience and I was a ⟦team lead⟧ at Tez Pay.",
+          "fails": [
+            "invented",
+            "sentence_length"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "why-leave",
+      "category": "personal",
+      "question": {
+        "en": "Why do you want to leave your current job?",
+        "roman_urdu": "Aap apni current job kyun chhorna chahte hain?"
+      },
+      "reference": {
+        "en": "I've learned a lot at Tez Pay, and the invoice system runs well now. I want a ⟦bigger team⟧ and more ⟦API work⟧. This role has both.",
+        "roman_urdu": "Tez Pay mein main ne bohat seekha, aur invoice system ab theek chal raha hai. Main ⟦bari team⟧ aur zyada ⟦API kaam⟧ chahta hoon. Is role mein dono hain."
+      },
+      "bad": [
+        {
+          "answer": "Honestly my boss is terrible and the pay is bad, so I'm looking for anything better than my current company right now.",
+          "fails": [
+            "sentence_length",
+            "key_words"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "salary",
+      "category": "personal",
+      "question": {
+        "en": "What salary are you expecting?",
+        "roman_urdu": "Aap kitni salary expect kar rahe hain?"
+      },
+      "reference": {
+        "en": "I'm expecting ⟦250,000 PKR⟧ a month. I'm open to talking about the ⟦full package⟧.",
+        "roman_urdu": "Main ⟦250,000 PKR⟧ mahana expect kar raha hoon. ⟦Poore package⟧ par baat karne ke liye tayyar hoon."
+      },
+      "bad": [
+        {
+          "answer": "I'm expecting ⟦300,000 PKR⟧ a month, and I'm open to the ⟦full package⟧.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "notice",
+      "category": "personal",
+      "question": {
+        "en": "What's your notice period?",
+        "roman_urdu": "Aap ka notice period kitna hai?"
+      },
+      "reference": {
+        "en": "My notice period is ⟦one month⟧. I can start right ⟦after that⟧.",
+        "roman_urdu": "Mera notice period ⟦ek mahina⟧ hai. Us ke ⟦baad⟧ main join kar sakta hoon."
+      },
+      "bad": [
+        {
+          "answer": "My notice period is ⟦one month⟧. When would you like me to ⟦start⟧?",
+          "fails": [
+            "question_back"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unclear",
+      "category": "unclear",
+      "question": {
+        "en": "So the thing with the, you know, the jobs, how does that, like, work for you?",
+        "roman_urdu": "To woh jobs wala, aap ke liye woh kaise, matlab, chalta hai?"
+      },
+      "reference": {
+        "en": "Do you mean ⟦queued jobs⟧ or the ⟦scheduler⟧? I can explain either.",
+        "roman_urdu": "Aap ⟦queued jobs⟧ ki baat kar rahe hain ya ⟦scheduler⟧ ki? Main dono samjha sakta hoon."
+      },
+      "allow_question": true
+    },
+    {
+      "id": "questions-for-us",
+      "category": "personal",
+      "question": {
+        "en": "Do you have any questions for us?",
+        "roman_urdu": "Kya aap ke hum se koi sawal hain?"
+      },
+      "reference": {
+        "en": "Yes, two quick ones. What would my ⟦first project⟧ be? And how big is the ⟦Laravel team⟧?",
+        "roman_urdu": "Ji, do chhote sawal hain. Mera ⟦pehla project⟧ kya hoga? Aur ⟦Laravel team⟧ kitni bari hai?"
+      },
+      "allow_question": true
+    },
+    {
+      "id": "retries-deeper",
+      "category": "technical",
+      "question": {
+        "en": "Can you explain how your queued jobs retry a failed payment check?",
+        "roman_urdu": "Aap ki queued jobs failed payment check ko dobara kaise try karti hain?"
+      },
+      "reference": {
+        "en": "Each payment check runs as a ⟦queued job⟧, so the page never waits. The job has a ⟦timeout⟧, so a slow payment service can't hang it. If the check fails, Laravel puts the job back and ⟦retries⟧ it later. After the last try, the job is marked failed, and I look at it. This is how the invoice system at Tez Pay stayed calm.\nCode:\n```php\nclass CheckPayment implements ShouldQueue\n{\n    public $tries = 3;\n    public $timeout = 30;\n}\n```",
+        "roman_urdu": "Har payment check ek ⟦queued job⟧ mein chalta hai, is liye page nahi rukta. Job ka ⟦timeout⟧ hai, taake slow payment service usay rok na sake. Check fail ho to Laravel job ko baad mein dobara ⟦retry⟧ karta hai. Aakhri koshish ke baad job failed ho jati hai, aur main usay dekhta hoon.\nCode:\n```php\nclass CheckPayment implements ShouldQueue\n{\n    public $tries = 3;\n    public $timeout = 30;\n}\n```"
+      },
+      "variant": "deeper",
+      "bad": [
+        {
+          "answer": "- **Retries**: three tries\nEach check runs as a ⟦queued job⟧ with a ⟦timeout⟧.",
+          "fails": [
+            "markdown"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hear-me",
+      "category": "small_talk",
+      "question": {
+        "en": "Hello, can you hear me?",
+        "roman_urdu": "Hello, kya meri awaz aa rahi hai?"
+      },
+      "reference": {
+        "en": "Yes, I can hear you clearly.",
+        "roman_urdu": "Ji haan, aawaz bilkul saaf aa rahi hai."
+      },
+      "expect": "instant"
+    },
+    {
+      "id": "good-morning",
+      "category": "small_talk",
+      "question": {
+        "en": "Good morning!",
+        "roman_urdu": "Assalam o alaikum!"
+      },
+      "expect": "nothing"
+    },
+    {
+      "id": "years-twice",
+      "category": "repeat",
+      "question": {
+        "en": "How many years of Laravel do you have?",
+        "roman_urdu": "Aap ke paas Laravel ka kitne saal ka experience hai?"
+      },
+      "reference": {
+        "en": "I have ⟦three years⟧ of ⟦Laravel⟧, all at Tez Pay.",
+        "roman_urdu": "Mere paas ⟦teen saal⟧ ka ⟦Laravel⟧ experience hai, sab Tez Pay mein."
+      },
+      "expect": "once"
+    }
+  ]
+}

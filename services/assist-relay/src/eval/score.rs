@@ -213,7 +213,7 @@ fn unit_of(word: &str) -> Option<&'static str> {
         "day" | "days" | "din" => "day",
         "hour" | "hours" | "hrs" | "ghante" | "ghanta" => "hour",
         "minute" | "minutes" | "mins" => "minute",
-        "time" | "times" => "time",
+        "time" | "times" | "dafa" | "baar" => "time",
         "percent" | "per cent" | "fisad" => "percent",
         "rupee" | "rupees" | "rupay" | "rs" | "pkr" => "pkr",
         "dollar" | "dollars" | "usd" => "usd",
@@ -420,10 +420,6 @@ pub fn requests(text: &str) -> Vec<String> {
 pub const MAX_WORDS: usize = 35;
 /// The natural style's one spoken paragraph.
 pub const NATURAL_MAX_WORDS: usize = 45;
-/// Phrases that make an answer read as written by a machine.
-pub const STOCK_PHRASES: [&str; 7] = ["great question", "certainly", "as an ai", "in conclusion", "delve", "leverage", "furthermore"];
-/// Words and phrases that only fill a pause. "Yeah", "right", "so" and "well" open a thought and are not counted.
-const FILLERS: [&str; 10] = ["hmm", "hm", "uh", "um", "umm", "erm", "you know", "i mean", "basically", "kind of"];
 
 /// The language-help line ("Urdu: …") is not part of what Me reads before answering.
 fn is_language_line(line: &str) -> bool {
@@ -440,26 +436,11 @@ fn first_sentence(text: &str) -> &str {
     line.find(['.', '!', '?']).map_or(line, |end| &line[..=end])
 }
 
-/// What keeps a natural-style answer from sounding like a person: a list or bold, more than one paragraph, a stock
-/// phrase, or more than 2 fillers (or one in every sentence).
+/// What keeps a natural-style answer from sounding like the person speaking: the natural lint's style rules (markdown
+/// or more than one paragraph, sentences over 14 words on average, a stock phrase or scripted filler opener, a
+/// question back).
 pub fn natural_problems(text: &str) -> Vec<String> {
-    let mut problems = Vec::new();
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !is_language_line(l)).collect();
-    problems.extend(markdown_in(text).into_iter().map(str::to_owned));
-    if lines.len() > 1 {
-        problems.push(format!("{} paragraphs, not one", lines.len()));
-    }
-    let lower = text.to_lowercase();
-    let stock: Vec<&str> = STOCK_PHRASES.iter().copied().filter(|phrase| contains_word(&lower, phrase)).collect();
-    if !stock.is_empty() {
-        problems.push(format!("stock phrases {stock:?}"));
-    }
-    let fillers: usize = FILLERS.iter().map(|filler| count_word(&lower, filler)).sum();
-    let sentences = lines.iter().map(|l| l.split_terminator(['.', '!', '?']).filter(|s| !s.trim().is_empty()).count()).sum::<usize>().max(1);
-    if fillers > 2 || (fillers > 1 && fillers >= sentences) {
-        problems.push(format!("{fillers} fillers in {sentences} sentences"));
-    }
-    problems
+    super::lint::style(text, super::lint::Variant::Natural, false).into_iter().map(|f| format!("{}: {}", f.rule.label(), f.detail)).collect()
 }
 
 /// Any markdown in an answer that should be plain sentences: a list, bold or other `*`, a heading, code marks, or the
@@ -516,23 +497,6 @@ fn numbered(line: &str) -> bool {
     digits > 0 && matches!(line[digits..].chars().next(), Some('.' | ')')) && line[digits + 1..].starts_with(' ')
 }
 
-/// How often `needle` stands as whole words in `haystack` (both lower case).
-fn count_word(haystack: &str, needle: &str) -> usize {
-    let mut count = 0;
-    let mut from = 0;
-    while let Some(found) = haystack[from..].find(needle) {
-        let start = from + found;
-        let end = start + needle.len();
-        let before = haystack[..start].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
-        let after = haystack[end..].chars().next().is_none_or(|c| !c.is_alphanumeric());
-        if before && after {
-            count += 1;
-        }
-        from = end;
-    }
-    count
-}
-
 fn first_line(text: &str) -> &str {
     text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()
 }
@@ -575,7 +539,7 @@ const STOPWORDS: &[&str] = &[
 /// Whether a sentence (as words) claims something about Me: a first-person subject followed by a past verb, "have",
 /// an ability after "I'm", or a habitual verb; or Roman Urdu "main ne" / "hum ne". Offers with a modal ("I'd like",
 /// "I can", "we will") are not claims.
-fn claim_verb(words: &[&str]) -> Option<usize> {
+pub(crate) fn claim_verb(words: &[&str]) -> Option<usize> {
     for (index, word) in words.iter().enumerate() {
         let next = words.get(index + 1).copied().unwrap_or_default();
         let claim = match *word {
@@ -827,9 +791,9 @@ mod tests {
             ("One month.\nSay next: when can I start?", "a \"Say next:\" line"),
         ] {
             assert!(markdown_in(text).contains(&kind), "{text:?}: {:?}", markdown_in(text));
-            assert!(natural_problems(text).iter().any(|p| p == kind), "{text:?}");
+            assert!(natural_problems(text).iter().any(|p| p.contains(kind)), "{text:?}");
         }
-        for plain in ["Right, it's one month - 2025 was busy.\nUrdu: نوٹس پیریڈ ایک مہینہ ہے۔", "Hmm, so 3 things: speed, cost and the team.", "A 2*3 grid.", "It's 5 * 3."] {
+        for plain in ["Right, it's one month - 2025 was busy.\nUrdu: نوٹس پیریڈ ایک مہینہ ہے۔", "So, 3 things: speed, cost and the team.", "A 2*3 grid.", "It's 5 * 3."] {
             assert!(markdown_in(plain).is_empty(), "{plain:?}");
         }
     }
