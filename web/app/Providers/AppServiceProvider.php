@@ -215,8 +215,10 @@ class AppServiceProvider extends ServiceProvider
         // docs/API.md returns single resources unwrapped ({"id": …}); Laravel would otherwise wrap them in {"data": …}.
         JsonResource::withoutWrapping();
 
-        // A client's documents may be up to 20 MB on the console too; Livewire's own uploads stop at 12 MB.
-        config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'max:'.(ClientWorkspace::MAX_FILE_BYTES / 1024)]]);
+        // A client's documents may be up to 20 MB on the console too, and a prep's files as large as PrepLimits takes
+        // them (the page words a larger one as the prep does); Livewire's own uploads stop at 12 MB.
+        $kilobytes = max(ClientWorkspace::MAX_FILE_BYTES / 1024, (int) config('assist_prep.file_mb', 20) * 1024, (int) config('assist_prep.photo_mb', 10) * 1024);
+        config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'max:'.$kilobytes]]);
 
         // The security centre's audit log (B16).
         AuditLog::listen();

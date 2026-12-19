@@ -20,6 +20,8 @@ use App\Services\Assist\AssistReport;
 use App\Services\Assist\AssistReportAi;
 use App\Services\Assist\AssistReportFailed;
 use App\Services\Assist\ClaudeAssistReportAi;
+use App\Services\Assist\FollowUpDraft;
+use App\Services\Assist\PrepCoverage;
 use App\Services\CredentialVault;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\NetworkTimeoutException;
@@ -270,7 +272,7 @@ it('keeps to its JSON shape, which the apps read', function () {
     $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
 
     expect(array_keys($report))->toBe(['session_id', 'version', 'mode', 'practice', 'meeting_type', 'title', 'started_at', 'ended_at', 'seconds', 'turns', 'ai',
-        'summary', 'summary_translation', 'qa', 'mistakes', 'promises', 'coaching', 'action_items', 'memory_added', 'follow_up_email', 'facts', 'running_summary', 'suggestions', 'used'])
+        'summary', 'summary_translation', 'qa', 'mistakes', 'promises', 'coaching', 'action_items', 'memory_added', 'follow_up_email', 'follow_up', 'practice_again', 'prep_id', 'prep_coverage', 'facts', 'running_summary', 'suggestions', 'used'])
         ->and(array_keys($report['ai']))->toBe(['status', 'reason', 'model', 'runs'])
         ->and(array_keys($report['qa'][0]))->toBe(['index', 'turn_id', 'question_id', 'at_ms', 'question', 'answer', 'answer_ms', 'hint', 'verdict', 'better_answer'])
         ->and(array_keys($report['coaching']))->toBe(['words', 'speaking_ms', 'words_per_minute', 'filler_words', 'talk_ratio', 'long_pauses', 'grammar'])
@@ -633,3 +635,183 @@ describe('the review\'s minors', function () {
         expect($session->fresh()->report_status)->toBe('ready')->and($session->fresh()->report)->not->toBeNull();
     });
 });
+
+describe('after the call (V23-30)', function () {
+    /** A live call from a [$type] prep with a ready preparation: the questions asked, and the card's prepared answer for one. */
+    function followUpCall(object $test, Device $device, string $type, array $turns, array $prepQuestions = []): string
+    {
+        $api = (fn () => $this->api(Fx::token($device)))->call($test);
+        $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => $type,
+            'title' => 'Portal weekly', 'counterpart' => 'Nadia', 'company' => 'Mehran Foods', 'my_name' => 'Hassam', 'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+        $prep->forceFill(['prep_status' => 'ready', 'prep_result' => ['questions' => $prepQuestions]])->save();
+        $id = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'prep_id' => $prep->id])->assertCreated()->json('session.id');
+        $api->postJson("/api/assist/sessions/{$id}/turns", ['turns' => $turns])->assertOk();
+
+        return $id;
+    }
+
+    $clientTurns = [
+        ['client_ref' => 'o-1', 'channel' => 'other', 'start_ms' => 0, 'end_ms' => 3000, 'text' => 'Hi Hassam, can you show me the payments page?', 'is_question' => true],
+        ['client_ref' => 'm-1', 'channel' => 'me', 'start_ms' => 3500, 'end_ms' => 9000, 'text' => 'Sure. Here is the payments page and the order list.'],
+        ['client_ref' => 'o-2', 'channel' => 'other', 'start_ms' => 9500, 'end_ms' => 14000, 'text' => 'Good. Let us go live on Monday 12 January. I need the API keys from Bilal first.'],
+        ['client_ref' => 'm-2', 'channel' => 'me', 'start_ms' => 14500, 'end_ms' => 18000, 'text' => 'Agreed. I will send the test link today.'],
+    ];
+
+    it('drafts a short follow-up message for a client call, keeping only what the call said', function () use ($clientTurns) {
+        $ai = fakeAssistReportAi();
+        $ai->data = [...$ai->write(['questions' => []])['data'], 'follow_up' => [
+            'message' => "Hi Nadia,\nThanks for the call. I showed you the payments page and the order list. We agreed to go live on Monday 12 January. I'll send the test link today. The price is 450,000 rupees. Could you ask Bilal for the API keys? Please copy Zubair too.\nHassam",
+            'shown' => ['The payments page', 'The order list', 'A report for Zubair'],
+            'agreed' => ['Go live on Monday 12 January'],
+            'next_date' => 'Monday 12 January',
+            'needed' => ['The API keys from Bilal'],
+        ]];
+        $ai->inputs = [];
+        $device = assistPerson('pro');
+        $id = followUpCall($this, $device, 'existing_client', $clientTurns);
+        $api = $this->api(Fx::token($device));
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+
+        // The invented price and the invented name are left out, sentence by sentence; the rest stays as written.
+        expect($report['follow_up'])->toBe([
+            'message' => "Hi Nadia,\nThanks for the call. I showed you the payments page and the order list. We agreed to go live on Monday 12 January. I'll send the test link today. Could you ask Bilal for the API keys?\nHassam",
+            'shown' => ['The payments page', 'The order list'],
+            'agreed' => ['Go live on Monday 12 January'],
+            'next_date' => 'Monday 12 January',
+            'needed' => ['The API keys from Bilal'],
+        ])
+            ->and($ai->inputs[0]['follow_up_wanted'])->toBeTrue()
+            ->and($ai->inputs[0]['meeting']['me'])->toBe('Hassam')
+            ->and($report['practice_again'])->toBe([])
+            ->and($report['prep_coverage'])->toBeNull();
+    });
+
+    it('drops a date the call never named, and the whole draft when nothing grounded is left', function () use ($clientTurns) {
+        $ai = fakeAssistReportAi();
+        $base = $ai->write(['questions' => []])['data'];
+        $ai->data = [...$base, 'follow_up' => ['message' => 'Thanks for the call today, it went well.', 'shown' => [], 'agreed' => [], 'next_date' => 'Friday 30 January', 'needed' => []]];
+        $device = assistPerson('pro');
+        $id = followUpCall($this, $device, 'boss', $clientTurns);
+        $api = $this->api(Fx::token($device));
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        expect($api->getJson("/api/assist/sessions/{$id}/report")->json('follow_up'))
+            ->toBe(['message' => 'Thanks for the call today, it went well.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]);
+
+        $ai->data = [...$base, 'follow_up' => ['message' => 'We agreed on 99 pages for Imran.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]];
+        (new MakeAssistReportJob($id))->handle();
+        expect($api->getJson("/api/assist/sessions/{$id}/report")->json('follow_up'))->toBeNull();
+    });
+
+    it('leaves out a day, a month or a relative date the call never named, a made-up name at a sentence\'s start, and an amount in words', function () use ($clientTurns) {
+        // What the call said: the payments page, Monday 12 January, the API keys from Bilal, the test link today.
+        $source = implode("\n", array_column($clientTurns, 'text'))."\nNadia\nHassam";
+        $draft = FollowUpDraft::clean(['message' => implode("\n", [
+            'Hi Nadia,',
+            "Thanks for the call. I'll send the test link on Friday.",
+            'We agreed to go live on Monday 12 January.',
+            "I'll have the report ready by tomorrow. Agle hafte we can review it.",
+            'Zubair will check the payments page.',
+            'The price stays at four hundred thousand rupees.',
+            'I showed you the payments page.',
+            'Hassam',
+        ]), 'shown' => ['The payments page', 'Kamran\'s report'], 'agreed' => ['Live by the end of the month', 'Live on Monday 12 January'],
+            'next_date' => 'Friday 12 January', 'needed' => ['The API keys from Bilal']], $source);
+
+        expect($draft)->toBe([
+            'message' => "Hi Nadia,\nThanks for the call.\nWe agreed to go live on Monday 12 January.\n\nI showed you the payments page.\nHassam",
+            'shown' => ['The payments page'],
+            'agreed' => ['Live on Monday 12 January'],
+            'next_date' => '',
+            'needed' => ['The API keys from Bilal'],
+        ]);
+        // The next date as it was said in the call is kept; with Roman Urdu said, Roman Urdu dates are known.
+        expect(FollowUpDraft::clean(['message' => 'Thanks for the call. See you on Monday 12 January.', 'next_date' => 'Monday 12 January'], $source)['next_date'])->toBe('Monday 12 January')
+            ->and(FollowUpDraft::clean(['message' => 'Thanks, kal baat karte hain about the keys.', 'next_date' => 'kal'], "Main kal keys bhej dunga.\nthe keys")['message'])
+            ->toBe('Thanks, kal baat karte hain about the keys.')
+            // Two said as a word in the call, written as 2 in the draft (and the other way round): the same amount.
+            ->and(FollowUpDraft::clean(['message' => 'Thanks for the call. I will send two designs and 3 logos.'], "I will send 2 designs and three logos.\nThanks for the call")['message'])
+            ->toBe('Thanks for the call. I will send two designs and 3 logos.');
+    });
+
+    it('gives an interview no follow-up message but the three hardest questions to practice, and counts the prepared questions that came up', function () {
+        $ai = fakeAssistReportAi();
+        $ai->data = [...$ai->write(['questions' => []])['data'],
+            'qa' => [['index' => 1, 'verdict' => 'good', 'better_answer' => ''], ['index' => 2, 'verdict' => 'weak', 'better_answer' => 'About 40 shops.'], ['index' => 3, 'verdict' => 'good', 'better_answer' => '']],
+            'follow_up' => ['message' => 'Thanks for the interview today, Sara.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]];
+        $ai->inputs = [];
+        $device = assistPerson('pro');
+        $id = followUpCall($this, $device, 'interview', [
+            ['client_ref' => 'o-1', 'channel' => 'other', 'start_ms' => 0, 'end_ms' => 3000, 'text' => 'So, tell me about yourself.', 'is_question' => true],
+            ['client_ref' => 'm-1', 'channel' => 'me', 'start_ms' => 3500, 'end_ms' => 9000, 'text' => 'I am Ayesha, I sell textiles.'],
+            ['client_ref' => 'o-2', 'channel' => 'other', 'start_ms' => 9500, 'end_ms' => 12000, 'text' => 'How big was the route?', 'is_question' => true],
+            ['client_ref' => 'm-2', 'channel' => 'me', 'start_ms' => 12500, 'end_ms' => 14000, 'text' => 'It was big.'],
+            ['client_ref' => 'o-3', 'channel' => 'other', 'start_ms' => 15000, 'end_ms' => 17000, 'text' => 'Why do you want this job?', 'is_question' => true],
+            ['client_ref' => 'm-3', 'channel' => 'me', 'start_ms' => 17500, 'end_ms' => 20000, 'text' => 'I like sales.'],
+            ['client_ref' => 'o-4', 'channel' => 'other', 'start_ms' => 21000, 'end_ms' => 23000, 'text' => 'When can you start?', 'is_question' => true],
+        ], prepInterviewQuestions());
+        // The card showed the prepared answer to "Have you used SAP?" (the relay matched it); the question text was not kept.
+        reportRelay($this, '/api/internal/assist/suggestions', ['suggestion_id' => 'p-1', 'session_id' => $id, 'turn_id' => 'o-9', 'kind' => 'prepared',
+            'mode' => 'fast', 'model' => 'prepared', 'text' => "I haven't used **SAP** yet.", 'at' => now()->toAtomString()])->assertOk();
+        $api = $this->api(Fx::token($device));
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+
+        // Missed first, then weak, then good ones are left out.
+        expect($report['follow_up'])->toBeNull()
+            ->and($ai->inputs[0]['follow_up_wanted'])->toBeFalse()
+            ->and($report['practice_again'])->toBe([['index' => 4, 'question' => 'When can you start?'], ['index' => 2, 'question' => 'How big was the route?']])
+            ->and($report['prep_coverage'])->toBe(['came_up' => 3, 'total' => 5, 'questions' => ['Tell me about yourself.', 'How big was your route?', 'Have you used SAP?']])
+            ->and($report['prep_id'])->toBe(AssistSession::query()->withoutGlobalScopes()->find($id)->assist_prep_id);
+    });
+
+    it('gives Practice the questions to practise again but no follow-up message and no prep count', function () {
+        fakeAssistReportAi();
+        $device = assistPerson('pro');
+        $id = practiceSession($this, $this->api(Fx::token($device)));
+        $api = $this->api(Fx::token($device));
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+
+        expect($report['follow_up'])->toBeNull()->and($report['prep_coverage'])->toBeNull()->and($report['prep_id'])->toBeNull()
+            ->and($report['practice_again'])->toBe([['index' => 3, 'question' => 'When can you start?'], ['index' => 2, 'question' => 'What salary do you expect?']]);
+    });
+
+    it('counts a prepared question as the relay matches it (the shared vectors), once however often it is asked', function () {
+        $prepared = [['q' => 'How big was your route?', 'answer' => 'About 40 shops.'], ['q' => 'Tell me about yourself.', 'answer' => "I'm Ayesha."],
+            ['q' => 'What did you sell in 2025?', 'answer' => '900 cartons a month.']];
+
+        expect(PrepCoverage::of($prepared, ['Tell me how big your route was.', 'So, tell me about yourself.', 'Tell me about yourself again?', 'What did you sell last year?', 'Why?'], []))
+            ->toBe(['came_up' => 2, 'total' => 3, 'questions' => ['How big was your route?', 'Tell me about yourself.']])
+            ->and(PrepCoverage::of([], ['x'], []))->toBeNull();
+        // The relay's shared vectors (services/assist-relay/eval/prep/match.json): each asked question counts its match, or none.
+        $vectors = json_decode((string) file_get_contents(dirname(__DIR__, 4).'/services/assist-relay/eval/prep/match.json'), true, 512, JSON_THROW_ON_ERROR);
+        $checked = 0;
+        foreach ($vectors['sets'] as $set) {
+            $questions = array_map(fn (string $q): array => ['q' => $q, 'answer' => ''], $set['prepared']);
+            foreach ($set['asked'] as [$asked, $expected]) {
+                expect(PrepCoverage::of($questions, [$asked], [])['questions'])->toBe($expected === null ? [] : [$set['prepared'][$expected]], $asked);
+                $checked++;
+            }
+        }
+        expect($checked)->toBeGreaterThanOrEqual(25);
+    });
+
+    it('asks the model for the follow-up only in its own words, never for the person\'s new promises', function () {
+        expect(ClaudeAssistReportAi::schema()['properties']['follow_up']['required'])->toBe(['message', 'shown', 'agreed', 'next_date', 'needed']);
+        $instructions = (new ReflectionClassConstant(ClaudeAssistReportAi::class, 'INSTRUCTIONS'))->getValue();
+        expect($instructions)->toContain('follow_up: only when follow_up_wanted is true')->toContain('Never add a price, a date, a name or a promise');
+    });
+});
+
+/** @return list<array<string, mixed>> the prepared questions of an interview prep */
+function prepInterviewQuestions(): array
+{
+    return [
+        ['q' => 'Tell me about yourself.', 'why' => '', 'answer' => "I'm Ayesha.", 'type' => 'intro', 'own' => false],
+        ['q' => 'How big was your route?', 'why' => '', 'answer' => 'About 40 shops.', 'type' => 'duty', 'own' => false],
+        ['q' => 'What did you sell last year?', 'why' => '', 'answer' => '900 cartons a month.', 'type' => 'duty', 'own' => false],
+        ['q' => 'Have you used SAP?', 'why' => '', 'answer' => "I haven't used SAP yet.", 'type' => 'out_of_scope', 'own' => false],
+        ['q' => 'Which areas would I cover?', 'why' => '', 'answer' => 'Faisalabad.', 'type' => 'duty', 'own' => false],
+    ];
+}

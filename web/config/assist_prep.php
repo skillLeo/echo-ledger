@@ -70,6 +70,9 @@ return [
     'queue' => 'assist-prep',
     // At most this much waits on it per person: one build, and files being read (429 prep_busy).
     'queued' => ['builds' => 1, 'reads' => 3],
-    // Requests a minute per person (named limiters in AppServiceProvider: assist-prep-build, assist-prep-upload).
-    'per_minute' => ['build' => 12, 'upload' => 30],
+    // Requests a minute per person (named limiters in AppServiceProvider: assist-prep-build, assist-prep-upload; the web
+    // console's Add counts as `send`).
+    'per_minute' => ['build' => 12, 'upload' => 30, 'send' => 30],
+    // Typed messages a prep takes in the web console's boxes (more goes in as a file).
+    'text_items' => 50,
 ];
