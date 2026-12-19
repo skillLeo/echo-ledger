@@ -108,6 +108,14 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   assistantIdle: (c) => !c.state?.assistantRunning && !c.state?.assistantArmed && !c.state?.assistantNoMinutes,
   /** A session of the assistant runs (a call's or a practice). */
   assistantRunning: (c) => !!c.state?.assistantRunning,
+  /** `ca_privacy_v2` (V23-11): the Call menu has Show in screen shares › in place of the main window's timed hide. */
+  privacyV2: (c) => !!c.state?.privacyV2,
+  notPrivacyV2: (c) => !c.state?.privacyV2,
+  /** Each of the four windows is open (a closed one's item is greyed). */
+  shareOpenMain: (c) => !!c.state?.shareOpenMain,
+  shareOpenPill: (c) => !!c.state?.shareOpenPill,
+  shareOpenCaptions: (c) => !!c.state?.shareOpenCaptions,
+  shareOpenCard: (c) => !!c.state?.shareOpenCard,
   /** A session runs, or a prep waits for its meeting: Stop has something to stop. */
   assistantStoppable: (c) => !!c.state?.assistantRunning || !!c.state?.assistantArmed,
   /** The person's Hide EchoLedger windows is on (the panic hide: the shortcut, the tray, Settings, the menu bar). */

@@ -148,6 +148,8 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     captionOffset: null,
     captionPlace: null,
     captionPlaceShareLine: false,
+    privateCallsMigrated: false,
+    privateCallsNotice: false,
     assistCardPlace: null,
     dictationPlace: null,
     browserAutomation: false,

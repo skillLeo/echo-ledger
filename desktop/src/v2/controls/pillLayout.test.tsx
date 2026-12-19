@@ -232,6 +232,26 @@ describe("one layout for every recording", () => {
     expect(callsOf("privacy_hide_all"), "never the main window's own commands").toHaveLength(0);
   });
 
+  it("V23-11: with ca_privacy_v2 it is Show in screen shares, the four windows' own switches, a closed one greyed", () => {
+    const a = { ...actions(), onShareWindow: vi.fn() };
+    const shareWindows = { line: "Unticked windows are private", windows: [
+      { which: "main" as const, shown: false, open: true, held: true }, { which: "pill" as const, shown: false, open: true, held: true },
+      { which: "captions" as const, shown: true, open: true, held: true }, { which: "card" as const, shown: false, open: false, held: true },
+    ] };
+    render(<RecordingPill model={{ ...CALL, shareWindows }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
+    const menu = screen.getByRole("menu", { name: "Show in screen shares" });
+    expect(items(menu)).toEqual(["‹Show in screen shares", "Main window", "Recording controls", "Captions", "Assistant card", "Check what a share shows…"]);
+    expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
+    expect(within(menu).getByText("Unticked windows are private")).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Captions" }));
+    expect(a.onShareWindow.mock.calls).toEqual([["captions", false]]);
+    // A closed window can't be picked.
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "Assistant card" })).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("More always opens on its own list, even when it opens again while it is still closing", () => {
     render(<RecordingPill model={CALL} actions={actions()} />);
     open();

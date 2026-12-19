@@ -5,7 +5,7 @@
 // "Visible · others can see this…". Without the flag the card's and the captions' badge and Settings' rows are as
 // before. The switch and the line say what the system reads back, never only the saved choice.
 import { useEffect, useState } from "react";
-import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type WindowShareState, type WindowShareView } from "../lib/ipc";
+import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type ShareWindows, type WindowShareState, type WindowShareView } from "../lib/ipc";
 import { language, t } from "../i18n";
 import { whenParts } from "../lib/format";
 import { LucideEyeIcon, LucideLockIcon } from "./Icons";
@@ -144,6 +144,36 @@ export function useWindowShare(which: PinnedWindow | null): [WindowShareView | n
     };
   }, [which]);
   return [view, setView];
+}
+
+/**
+ * What the pages' honest lines say (V23-11): "legacy" without `ca_privacy_v2`; with it, "private" while the account's
+ * "Private during calls" is on, "shown" while it is off.
+ */
+export type PrivacyMode = "legacy" | "private" | "shown";
+export function privacyModeOf(view: WindowShareView | null | undefined): PrivacyMode {
+  if (!view?.toggle) return "legacy";
+  return view.accountPrivate === false ? "shown" : "private";
+}
+export function usePrivacyMode(): PrivacyMode {
+  const [view] = useWindowShare("main");
+  return privacyModeOf(view);
+}
+
+/** The four windows in screen shares now, with `ca_privacy_v2` (the pill's More, V23-11); none without it. */
+export function useShareWindows(): ShareWindows | null {
+  const [windows, setWindows] = useState<ShareWindows | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const read = () => void api.privacyShareWindows().then((w) => alive && setWindows(w)).catch(() => undefined);
+    read();
+    const offs = [listenTo("privacy:changed", read), listenTo("app:status", read)];
+    return () => {
+      alive = false;
+      offs.forEach((off) => void off.then((f) => f()).catch(() => undefined));
+    };
+  }, []);
+  return windows;
 }
 
 /** Whether `ca_privacy_v2` is on (CA-A4), as the core says it: the main window offers its own toggle only then. */

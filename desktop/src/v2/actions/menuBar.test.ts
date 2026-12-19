@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTIONS, CONDITIONS, actionLabel, registerAction, shortcutClashes, type ActionContext } from "./registry";
 import { CORE_RUNS, MENU_BAR, menuBarModel, menuBarProblems, type NativeEntry } from "./menuBar";
-import { assistantMenuState, type AssistantNow } from "./menuState";
+import { assistantMenuState, shareMenuState, type AssistantNow } from "./menuState";
 
 const mac: ActionContext = { platform: "macos" };
 const offs: (() => void)[] = [];
@@ -94,7 +94,10 @@ describe("the Mac menu bar (FIX-05)", () => {
       if (e.kind === "native") ids.add(e.action);
       if (e.kind === "submenu") walk(e.items);
     });
-    for (const m of menuBarModel(mac, { "file.openRecent": [{ value: "r1", label: "Bilal Qureshi" }] }).menus) walk(m.items);
+    // Each side of ca_privacy_v2 (the timed hide before it, Show in screen shares › with it).
+    for (const ctx of [mac, { ...mac, state: { privacyV2: true } }]) {
+      for (const m of menuBarModel(ctx, { "file.openRecent": [{ value: "r1", label: "Bilal Qureshi" }] }).menus) walk(m.items);
+    }
     for (const id of ids) expect(ACTIONS.some((a) => a.id === id), id).toBe(true);
     for (const a of ACTIONS.filter((x) => x.menu)) expect(ids.has(a.id), `${a.id} (${a.menu}) is not in the menu bar`).toBe(true);
     expect(shortcutClashes()).toEqual([]);
@@ -292,5 +295,27 @@ describe("the Mac menu bar (FIX-05)", () => {
       // Without a state (another menu), Start can still run.
       expect(CONDITIONS.assistantIdle({ platform: "macos" })).toBe(true);
     });
+  });
+
+  it("V23-11: with ca_privacy_v2 the Call menu has Show in Screen Shares › (ticked while shown, a closed window greyed) for the timed hide", () => {
+    const share = shareMenuState({ windows: [
+      { which: "main", shown: false, open: true }, { which: "pill", shown: false, open: true },
+      { which: "captions", shown: true, open: true }, { which: "card", shown: false, open: false },
+    ] });
+    const items = menu("Live", { ...mac, state: share }).items;
+    expect(find(items, "live.hideFromShares")).toBeUndefined();
+    const sub = find(items, "live.showInShares") as Extract<NativeEntry, { kind: "submenu" }>;
+    expect(sub.label).toBe("Show in Screen Shares");
+    expect(sub.items.map((e) => (e.kind === "item" ? [e.label, e.checked, e.enabled] : null))).toEqual([
+      ["Main Window", false, true], ["Recording Controls", false, true], ["Captions", true, true], ["Live Assist Card", false, false],
+    ]);
+    expect(find(menu("Call", { ...mac, state: { ...share, assistantNames: true } }).items, "live.shareCard")).toMatchObject({ label: "Assistant Card", core: { check: "shareShownCard", when: ["shareOpenCard"] } });
+    // Without the flag, the timed hide as before.
+    const before = menu("Live", { ...mac, state: shareMenuState(null) }).items;
+    expect(find(before, "live.hideFromShares")).toBeDefined();
+    expect(find(before, "live.showInShares")).toBeUndefined();
+    // The main window says them from the status.
+    const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "views", "main", "MainApp.tsx"), "utf8");
+    expect(main).toContain("...shareMenuState(status?.shareWindows),");
   });
 });

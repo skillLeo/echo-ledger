@@ -1375,11 +1375,28 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
     // Off this call's path (the status update that announced the flag): every flag is set on its own task.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let mut turned_on = false;
         if let Some(state) = app.try_state::<crate::AppState>() {
-            let settings = if on { state.update_settings(grow_caption_place).unwrap_or_else(|_| state.settings()) } else { state.settings() };
+            let settings = if on {
+                // V23-11: "Private during calls" on once for someone whose live words were shown, and they are told.
+                state
+                    .update_settings(|s| {
+                        grow_caption_place(s);
+                        turned_on = share::migrate_private_calls(s);
+                    })
+                    .unwrap_or_else(|_| state.settings())
+            } else {
+                state.settings()
+            };
             resize_open_captions(&app, &settings);
         }
         apply_all(&app);
+        if turned_on && let Some(app) = (&app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
+            // The account's switch follows (a sync would turn it back otherwise), and the window says so once.
+            crate::call_prefs::queue(app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(true));
+            let _ = app.emit("settings:changed", &app.state::<crate::AppState>().settings());
+            crate::actions::emit_status(app);
+        }
     });
 }
 
@@ -1479,6 +1496,9 @@ pub struct WindowShareView {
     /// line has Change, which opens Settings) or a screen picture being taken; none otherwise.
     pub reason: Option<share::ShareReason>,
     pub reason_words: Option<&'static str>,
+    /// The account's "During calls, keep EchoLedger windows private" as it is set now (not the call's): the pages' honest
+    /// lines say what it does (V23-11).
+    pub account_private: bool,
 }
 
 /// The real state of one window's flag, read back from the system on the main thread (never call it there).
@@ -1609,6 +1629,7 @@ pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinn
         switch_label: which.switch_label(shown),
         reason,
         reason_words: reason.map(share::ShareReason::words),
+        account_private: app.try_state::<crate::AppState>().is_none_or(|s| s.settings_with(|s| s.hide_from_sharing != ShareHiding::Off)),
     }
 }
 

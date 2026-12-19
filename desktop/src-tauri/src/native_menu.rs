@@ -220,7 +220,7 @@ pub fn acts_outside_main(action: &str) -> bool {
 /// recording's, the captions', the pill's, Auto-record, hiding from screen shares (Hide from Screen Shares is its
 /// times' sub-menu), and the person's Hide EchoLedger Windows and Show EchoLedger Windows. The page enables them by
 /// their conditions alone (v2/actions/menuBar.ts CORE_RUNS, the same list).
-pub const CORE_RUNS: [&str; 22] = [
+pub const CORE_RUNS: [&str; 27] = [
     "file.newRecording",
     "file.newVoiceNote",
     "live.startAssist",
@@ -243,6 +243,11 @@ pub const CORE_RUNS: [&str; 22] = [
     "live.showWindows",
     "window.pill",
     "window.assistCard",
+    "live.showInShares",
+    "live.shareMain",
+    "live.sharePill",
+    "live.shareCaptions",
+    "live.shareCard",
 ];
 
 /// Hide from Screen Shares ›, one set in every menu (the menu bar's from actions.json, the same words; the menu bar
@@ -293,6 +298,9 @@ pub enum CoreStep {
     AssistantPage,
     /// Practice an Interview…: the window's assistant page with its practice open.
     Practice,
+    /// Show in Screen Shares › one of the four windows (V23-11, `ca_privacy_v2`): its own switch flipped, the same
+    /// state as the window's toggle, Settings' row and the tray's.
+    ToggleShare(crate::privacy::share::Pinned),
     /// Show or Hide Assistant Card (`assist::stop::toggle_card`).
     AssistantCard,
     /// Stop Call Assistant, End Practice or Stop Waiting (`assist::stop::stop`).
@@ -323,6 +331,10 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
         "live.startAssist" => CoreStep::Assistant,
         "live.openAssistant" => CoreStep::AssistantPage,
         "live.practice" => CoreStep::Practice,
+        "live.shareMain" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Main),
+        "live.sharePill" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Pill),
+        "live.shareCaptions" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Captions),
+        "live.shareCard" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Card),
         "live.assistCard" | "window.assistCard" => CoreStep::AssistantCard,
         "live.stopAssist" => CoreStep::StopAssistant,
         "live.stopRecording" => CoreStep::StopRecording,
@@ -401,6 +413,10 @@ async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()
             };
             crate::assist::stop::refresh(app);
             done
+        }
+        CoreStep::ToggleShare(which) => {
+            let shown = crate::privacy::choice_now(app).shown(which);
+            crate::privacy::set_shown_in_shares(app, which, !shown)
         }
         CoreStep::AssistantCard => {
             crate::assist::stop::toggle_card(app);
@@ -904,9 +920,10 @@ mod tests {
         ] {
             assert!(run.contains(step), "{step}");
         }
-        // Every core command has its step but Hide from Screen Shares, its times' sub-menu.
+        // Every core command has its step but the two sub-menus: Hide from Screen Shares (its times) and Show in Screen
+        // Shares (its windows).
         for action in CORE_RUNS {
-            assert_eq!(core_step(action).is_some(), action != "live.hideFromShares", "{action}");
+            assert_eq!(core_step(action).is_some(), !["live.hideFromShares", "live.showInShares"].contains(&action), "{action}");
         }
         // The tray hands every pick to picked(), and a failure is said as the tray's own are.
         assert!(include_str!("tray.rs").contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
@@ -965,6 +982,25 @@ mod tests {
         assert!(tray.contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
         assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false })"#));
+    }
+
+    #[test]
+    fn show_in_screen_shares_items_flip_each_window_s_own_switch_in_the_core() {
+        use crate::privacy::share::Pinned;
+        for (action, which) in [("live.shareMain", Pinned::Main), ("live.sharePill", Pinned::Pill), ("live.shareCaptions", Pinned::Captions), ("live.shareCard", Pinned::Card)] {
+            assert_eq!(core_step(action), Some(CoreStep::ToggleShare(which)));
+            assert_eq!(route(action, crate::lifecycle::Phase::Absent), Route::Core, "{action}: page or not");
+        }
+        let code = include_str!("native_menu.rs");
+        let step = &code[code.find("CoreStep::ToggleShare(which) => {").unwrap()..];
+        assert!(step[..step.find('}').unwrap()].contains("crate::privacy::set_shown_in_shares(app, which, !shown)"));
+        // With no page the menu bar's ticks and greying follow the core.
+        let state = crate::app_menu::CoreState { share: Some([(false, true), (false, false), (true, true), (false, true)]), ..crate::app_menu::CoreState::default() };
+        assert!(state.holds("privacyV2") && !state.holds("notPrivacyV2"));
+        assert!(state.holds("shareShownCaptions") && !state.holds("shareShownMain"));
+        assert!(state.holds("shareOpenMain") && !state.holds("shareOpenPill"));
+        let before = crate::app_menu::CoreState::default();
+        assert!(before.holds("notPrivacyV2") && !before.holds("shareOpenCard"));
     }
 
     #[test]

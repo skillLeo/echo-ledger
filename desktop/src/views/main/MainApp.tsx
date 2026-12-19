@@ -25,7 +25,7 @@ import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
 import { OtherSideBanner, PermissionLossNotice } from "./Permissions";
 import { AfterCallNotice } from "./AfterCallNotice";
-import { ShareDefaultNotice } from "./ShareDefaultNotice";
+import { PrivateCallsNotice, ShareDefaultNotice } from "./ShareDefaultNotice";
 import { MainShareLine, MainShareToggle } from "../../components/MainShareStrip";
 import { AlertIcon } from "../../components/Icons";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../lib/theme";
@@ -33,7 +33,7 @@ import { SignInView } from "./SignInView";
 import { RestartToUpdate, UpdateBanner } from "./UpdateSettings";
 import { MenuBar } from "../../v2/actions/useMenuBar";
 import { CoreWords } from "../../lib/coreWords";
-import { assistantMenuState, listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
+import { assistantMenuState, shareMenuState, listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
 import { registerAction, setAssistantNames } from "../../v2/actions/registry";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
@@ -461,6 +461,7 @@ export default function MainApp() {
     screensOn: !!status?.recording && !!status.screensOn, captureScreenShortcut: privacyNow.captureScreenShortcut,
     // The Call menu's assistant items follow what it is doing (V23-01), with its name as ca_names says.
     ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,
+    ...shareMenuState(status?.shareWindows),
   } });
   // Every menu made from the catalogue (⌘K, right-click menus) says the assistant's name as the flag does.
   useEffect(() => setAssistantNames(ui.flags.ca_names), [ui.flags.ca_names]);
@@ -1336,6 +1337,7 @@ export default function MainApp() {
       {/* The new shell shows its own (ui_v2.shell). */}
       {!ui.flags["ui_v2.shell"] && <AfterCallNotice text={status.afterCallNotice} notify={notify} />}
       {!ui.flags["ui_v2.shell"] && <ShareDefaultNotice text={status.shareNotice} />}
+      {!ui.flags["ui_v2.shell"] && <PrivateCallsNotice text={status.privateCallsNotice} />}
       <ShareNotice />
       {status.platform === "macos" && <PermissionLossNotice />}
       {/* The account's storage (STO-C): almost full or full, with Free up space and Get more storage. */}
@@ -1680,6 +1682,7 @@ export default function MainApp() {
             notices={<Suspense fallback={null}><div className="el-root el-embedded">
               <AfterCallNoticeV2 text={status.afterCallNotice} onStatus={setStatus} />
               <ShareDefaultNotice text={status.shareNotice} />
+              <PrivateCallsNotice text={status.privateCallsNotice} />
             </div></Suspense>}
             ask={ui.flags["ui_v2.ask"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">

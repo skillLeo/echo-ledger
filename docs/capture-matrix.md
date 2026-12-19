@@ -43,8 +43,11 @@ own toggle; replaces I-02.
 
 - **During calls, keep EchoLedger windows private** (Settings › Screen-share privacy, shown as "Private during calls";
   the account's `hide_live_words`, on by default) decides the four windows' default **during calls only**: on, all
-  four are private; off, all four are shown. Outside calls it hides nothing (the main window shows either way; the pill,
-  the captions and the card only exist in calls). Live Translate follows the same switch.
+  four are private; off, all four are shown. Outside calls it hides none of the four (the main window shows either way;
+  the pill, the captions and the card only exist in calls). **Live Translate** has no row of its own with the flag and
+  follows the same switch at all times, outside calls too (on: hidden, off: shown); during a call, as the call started.
+  Every honest line (Settings' lead and footnote, the captions' line, Help) says what the switch does now: while it is
+  off they say "Private during calls is off" and never claim the windows are private.
 - A call keeps the switch **as it was when the call started** (`Privacy::call_private`): a sync in the middle of a call
   never changes a window. A change applies from the next call.
 - A window the person showed or hid on itself (its switch, Settings' row or the tray's **Show in Screen Shares ›**,
@@ -52,9 +55,16 @@ own toggle; replaces I-02.
 - **The reason is visible.** A window the account's default made private says "Set for your account · Change" on its
   own line (Change opens Settings at the switch) and on its Settings row; on Windows, while screen moments keep every
   EchoLedger window out of a whole-screen picture, the line says "Hidden while a screen picture is taken".
-- The tray (with `ca_privacy_v2`): **Show in Screen Shares ›** lists the four windows, ticked while shown, a closed one
-  greyed, then "Unticked windows are private". The main window's timed hide moved to Settings ("Hide main window for a
-  while"). Hide EchoLedger Windows Now stays.
+- The tray, the Mac menu bar's Call menu and the pill's More (with `ca_privacy_v2`): **Show in Screen Shares ›** lists
+  the four windows, ticked while shown, a closed one greyed, then a line that claims no more than is known: "Unticked
+  windows are private" (flags held, a Share Check that passed), "… · not checked yet", "Unticked windows may still
+  show" (a check saw EchoLedger, a remote session, no flag), or "An unticked window couldn't be hidden" (its flag did not
+  hold). The main window's timed hide moved to Settings ("Hide main window for a while"). Hide EchoLedger Windows Now
+  stays.
+- **Existing people** who had the live words shown (`hide_live_words` false): when `ca_privacy_v2` turns on, the switch
+  is turned on once (`private_calls_migrated`, never again) and the main window says once "Private during calls is now
+  on for all EchoLedger windows. Turn it off in Settings." (coordinator's decision, 2026-12-20).
+- In a call, Settings says "Applies from your next call." under the switch.
 
 **Decision record:** 2026-12-20: a per-window choice made on this computer wins until that call ends; the account's
 default applies only when a new call starts, and only during calls; outside calls nothing is hidden by it. The window

@@ -292,17 +292,47 @@ struct MenuShape {
     names: bool,
     /// With `ca_privacy_v2`: the four windows in screen shares now (V23-11), in the menu's order, each shown or not and
     /// open or not; "Show in Screen Shares ›" replaces the main window's timed hide (now in Settings). None: as before.
-    share_windows: Option<Vec<ShareWindow>>,
+    share_windows: Option<ShareWindows>,
 }
 
+/// "Show in Screen Shares ›"'s windows, and its greyed line under them ([`unticked_line`]). The menu bar's Call menu and
+/// the pill's More list the same (the status, `privacy_share_windows`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareWindows {
+    pub windows: Vec<ShareWindow>,
+    pub line: &'static str,
+}
+
+/// What the submenu claims of the unticked windows (pure): never more than the read-back and the last check show. A
+/// window whose flag didn't hold says so; a Mac never checked says not checked yet; a check that saw EchoLedger, a remote
+/// session or no flag at all says they may still show.
+pub fn unticked_line(windows: &[ShareWindow], reach: crate::privacy::share::Reach) -> &'static str {
+    use crate::privacy::share::Reach;
+    if windows.iter().any(|w| w.open && !w.shown && !w.held) {
+        return UNTICKED_FAILED;
+    }
+    match reach {
+        Reach::Covered => UNTICKED_PRIVATE,
+        Reach::NotChecked => UNTICKED_NOT_CHECKED,
+        Reach::MeasuredVisible | Reach::RemoteDesktop | Reach::Nothing => UNTICKED_MAY_SHOW,
+    }
+}
+pub const UNTICKED_NOT_CHECKED: &str = "Unticked windows are private · not checked yet";
+pub const UNTICKED_MAY_SHOW: &str = "Unticked windows may still show";
+pub const UNTICKED_FAILED: &str = "An unticked window couldn't be hidden";
+
 /// One of the four windows as "Show in Screen Shares ›" lists it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ShareWindow {
     pub which: crate::privacy::share::Pinned,
     /// In screen shares now (ticked).
     pub shown: bool,
     /// Open now; a closed one is greyed.
     pub open: bool,
+    /// Its flag read back as wanted (or nothing says otherwise yet).
+    pub held: bool,
 }
 
 /// "Show in Screen Shares ›"'s items' ids, one per window.
@@ -530,9 +560,10 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     }
     // With ca_privacy_v2 (V23-11): Show in Screen Shares ›, the four windows ticked while shown (a closed one greyed),
     // and what an unticked one is; the main window's timed hide is in Settings.
-    if let Some(windows) = &shape.share_windows {
+    if let Some(share) = &shape.share_windows {
         let (title_win, title_mac) = SHOW_IN_SHARES_TITLE;
-        let mut items: Vec<Entry> = windows
+        let mut items: Vec<Entry> = share
+            .windows
             .iter()
             .filter_map(|w| {
                 let id = SHARE_SHOW_IDS.iter().find(|(which, _)| *which == w.which)?.1;
@@ -541,7 +572,7 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
             })
             .collect();
         items.push(Entry::Separator);
-        items.push(greyed("share_unticked", tr(UNTICKED_PRIVATE)));
+        items.push(greyed("share_unticked", tr(share.line)));
         entries.push(Entry::Submenu { label: tr(if macos { title_mac } else { title_win }), items });
     } else if let Some(share) = &shape.main_share {
         // Hide from Screen Shares ›: the one set every menu has (native_menu::hide_from_shares); while hidden, what for.
@@ -805,7 +836,7 @@ pub struct Switches {
     pub assistant: crate::assist::stop::Assistant,
     pub names: bool,
     /// The four windows in screen shares now, with `ca_privacy_v2` ([`ShareWindow`]); none without it.
-    pub share_windows: Option<Vec<ShareWindow>>,
+    pub share_windows: Option<ShareWindows>,
 }
 
 /// While Live Translate runs, whatever its window shows (hidden, or every EchoLedger window off the screen): the tray
@@ -1314,12 +1345,13 @@ pub(crate) mod tests {
     fn with_the_flag_show_in_screen_shares_ticks_the_shown_windows_and_greys_the_closed_ones() {
         use crate::privacy::share::Pinned;
         let windows = vec![
-            ShareWindow { which: Pinned::Main, shown: false, open: true },
-            ShareWindow { which: Pinned::Pill, shown: false, open: true },
-            ShareWindow { which: Pinned::Captions, shown: true, open: true },
-            ShareWindow { which: Pinned::Card, shown: false, open: false },
+            ShareWindow { which: Pinned::Main, shown: false, open: true, held: true },
+            ShareWindow { which: Pinned::Pill, shown: false, open: true, held: true },
+            ShareWindow { which: Pinned::Captions, shown: true, open: true, held: true },
+            ShareWindow { which: Pinned::Card, shown: false, open: false, held: true },
         ];
-        let shape = MenuShape { recording: true, main_share: Some(MainShare::Shown), share_windows: Some(windows), names: true, ..MenuShape::default() };
+        let line = unticked_line(&windows, crate::privacy::share::Reach::Covered);
+        let shape = MenuShape { recording: true, main_share: Some(MainShare::Shown), share_windows: Some(ShareWindows { windows: windows.clone(), line }), names: true, ..MenuShape::default() };
         for (macos, title, words) in [
             (true, "Show in Screen Shares", ["Main Window", "Recording Controls", "Captions", "Assistant Card"]),
             (false, "Show in screen shares", ["Main window", "Recording controls", "Captions", "Assistant card"]),
@@ -1364,6 +1396,22 @@ pub(crate) mod tests {
                     assert!(known.contains(&label), "{label:?}");
                 }
             }
+        }
+        // The line claims no more than the read-back and the last check show.
+        use crate::privacy::share::Reach;
+        assert_eq!(unticked_line(&windows, Reach::Covered), "Unticked windows are private");
+        assert_eq!(unticked_line(&windows, Reach::NotChecked), "Unticked windows are private · not checked yet");
+        for reach in [Reach::MeasuredVisible, Reach::RemoteDesktop, Reach::Nothing] {
+            assert_eq!(unticked_line(&windows, reach), "Unticked windows may still show");
+        }
+        let mut failed = windows.clone();
+        failed[1].held = false;
+        assert_eq!(unticked_line(&failed, Reach::Covered), "An unticked window couldn't be hidden");
+        failed[1].held = true;
+        failed[3].held = false;
+        assert_eq!(unticked_line(&failed, Reach::Covered), "Unticked windows are private", "a closed window's old answer says nothing");
+        for line in [UNTICKED_PRIVATE, UNTICKED_NOT_CHECKED, UNTICKED_MAY_SHOW, UNTICKED_FAILED] {
+            assert!(known.contains(&line.to_string()), "{line}");
         }
         // Without the flag, Hide from Screen Shares › as before.
         assert!(all_labels(&menu_entries_for(&MenuShape { main_share: Some(MainShare::Shown), ..MenuShape::default() }, true)).iter().any(|l| l == "Hide from Screen Shares"));
@@ -1739,13 +1787,14 @@ pub(crate) mod tests {
         // V23-11: Show in Screen Shares › with the card private, the captions shown, the main window closed.
         use crate::privacy::share::Pinned;
         let windows = vec![
-            ShareWindow { which: Pinned::Main, shown: false, open: false },
-            ShareWindow { which: Pinned::Pill, shown: false, open: true },
-            ShareWindow { which: Pinned::Captions, shown: true, open: true },
-            ShareWindow { which: Pinned::Card, shown: false, open: true },
+            ShareWindow { which: Pinned::Main, shown: false, open: false, held: true },
+            ShareWindow { which: Pinned::Pill, shown: false, open: true, held: true },
+            ShareWindow { which: Pinned::Captions, shown: true, open: true, held: true },
+            ShareWindow { which: Pinned::Card, shown: false, open: true, held: true },
         ];
         for (platform, macos) in [("mac", true), ("windows", false)] {
-            let shape = MenuShape { recording: true, names: true, share_windows: Some(windows.clone()), ..MenuShape::default() };
+            let share = ShareWindows { windows: windows.clone(), line: UNTICKED_PRIVATE };
+            let shape = MenuShape { recording: true, names: true, share_windows: Some(share), ..MenuShape::default() };
             let Some(Entry::Submenu { label, items }) = menu_entries_for(&shape, macos).into_iter().find(|e| matches!(e, Entry::Submenu { .. })) else { continue };
             let mut lines = vec![serde_json::json!({"kind": "title", "label": label})];
             lines.extend(tray(items));

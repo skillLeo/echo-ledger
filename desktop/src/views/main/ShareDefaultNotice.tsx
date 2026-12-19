@@ -6,6 +6,7 @@ import { usePrivacyStatus } from "../../lib/privacy";
 import { LucideEyeIcon } from "../../components/Icons";
 import { StateBanner } from "../../components/StateBanner";
 import { HideFromSharesButton } from "../../components/ShareVisibility";
+import { t } from "../../i18n";
 
 export function ShareDefaultNotice({ text }: { text: string | null | undefined }) {
   const status = usePrivacyStatus();
@@ -18,6 +19,25 @@ export function ShareDefaultNotice({ text }: { text: string | null | undefined }
       onClose={close}
       actions={<HideFromSharesButton label="Hide ▸" callDetected={!!status?.callDetected} onChosen={() => setGone(true)} />}>
       <span className="banner-text"><b>{text}</b></span>
+      {problem && <span className="privacy-line warning" role="alert">{problem}</span>}
+    </StateBanner>
+  );
+}
+
+/**
+ * V23-11, once: "Private during calls" was turned on for someone who had the live words shown (Rust
+ * `privacy::share::PRIVATE_CALLS_NOTICE`). Settings opens the switch; closing it clears it for good.
+ */
+export function PrivateCallsNotice({ text }: { text: string | null | undefined }) {
+  const [gone, setGone] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!text || gone) return null;
+  const close = () => void api.privateCallsNoticeDismiss().then(() => setGone(true)).catch((e) => setProblem(errorMessage(e)));
+  return (
+    <StateBanner id="private-calls" slot="private-calls" state={text} tone="info" testId="private-calls-notice" icon={<LucideEyeIcon size={16} />}
+      onClose={close}
+      actions={<button type="button" className="btn compact" onClick={() => void api.privacyOpenShareSettings().catch((e) => setProblem(errorMessage(e)))}>{t("Settings")}</button>}>
+      <span className="banner-text"><b>{t(text)}</b></span>
       {problem && <span className="privacy-line warning" role="alert">{problem}</span>}
     </StateBanner>
   );

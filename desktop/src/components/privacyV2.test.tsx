@@ -9,7 +9,11 @@ import { MainShareLine, MainShareToggle, mainShareSaid } from "./MainShareStrip"
 import { SharePrivacyPageV2 } from "../v2/settings/pages/SharePrivacyV2";
 import { MAC_STEP_AWAY_LINE, HONEST_LINE, macLine } from "../views/main/PrivacySettings";
 import { RecordingPill as RecordingPillV2, SHARE_LINE_MS } from "../v2/controls/RecordingPill";
-import { ShareLine } from "./ShareVisibility";
+import { ShareLine, privacyModeOf } from "./ShareVisibility";
+import { SharePrivacyPage, SHARE_PRIVACY_INTRO_V2, SHARE_PRIVACY_INTRO_V2_OFF, SHARE_PRIVACY_MAIN_V2, SHARE_PRIVACY_MAIN_V2_OFF, APPLIES_NEXT_CALL, shareFootnote, sharePrivacyTop } from "../views/main/PrivacySettings";
+import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2, CAPTIONS_SHARE_LINE_V2_OFF, captionsShareLine } from "../views/main/CaptureSettings";
+import { CAPTURE_HELP, CAPTURE_HELP_V2, CAPTURE_HELP_V2_OFF, captureHelp } from "../views/main/HelpDialog";
+import { PrivateCallsNotice } from "../views/main/ShareDefaultNotice";
 import { searchSettings } from "../lib/settingsIndex";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -111,6 +115,58 @@ describe("Settings with ca_privacy_v2", () => {
     render(<ShareLine view={view({ which: "captions", reason: "shield", reasonWords: "Hidden while a screen picture is taken" })} />);
     expect(screen.getByTestId("share-line")).toHaveTextContent("Private · Hidden while a screen picture is taken");
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  });
+
+  it("V23-11: every honest line follows the account's switch, and says nothing private while it is off", async () => {
+    // The mode the pages read: legacy without the flag, then the switch as set now.
+    expect(privacyModeOf(null)).toBe("legacy");
+    expect(privacyModeOf(view({ toggle: false }))).toBe("legacy");
+    expect(privacyModeOf(view({ accountPrivate: true }))).toBe("private");
+    expect(privacyModeOf(view({ accountPrivate: false }))).toBe("shown");
+    expect([captionsShareLine("legacy"), captionsShareLine("private"), captionsShareLine("shown")]).toEqual([CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2, CAPTIONS_SHARE_LINE_V2_OFF]);
+    expect([captureHelp("legacy"), captureHelp("private"), captureHelp("shown")]).toEqual([CAPTURE_HELP, CAPTURE_HELP_V2, CAPTURE_HELP_V2_OFF]);
+    expect(sharePrivacyTop("all", null, null, true)[0]).toBe(SHARE_PRIVACY_INTRO_V2);
+    expect(sharePrivacyTop("off", null, null, true)[0]).toBe(SHARE_PRIVACY_INTRO_V2_OFF);
+    expect(shareFootnote("windows", true, {}, true)).toContain(SHARE_PRIVACY_MAIN_V2);
+    expect(shareFootnote("windows", true, {}, false)).toContain(SHARE_PRIVACY_MAIN_V2_OFF);
+    for (const off of [SHARE_PRIVACY_INTRO_V2_OFF, SHARE_PRIVACY_MAIN_V2_OFF, CAPTIONS_SHARE_LINE_V2_OFF, CAPTURE_HELP_V2_OFF]) {
+      expect(off.startsWith("Private during calls is off")).toBe(true);
+      expect(off).not.toMatch(/(are|is) private\b/);
+    }
+    // The page with the switch off, during a call: the off footnote, and the switch applies from the next call.
+    respond("privacy_status", makePrivacyStatus({ platform: "windows" }));
+    respondWith("privacy_window_share", (args) => view({ which: (args as { which: PinnedWindow | null }).which ?? "main", accountPrivate: false, inCall: true }));
+    render(<div className="el-root"><SharePrivacyPageV2 settings={makeSettings({ hideFromSharing: "off" })} patch={async () => true} onCheck={() => undefined} /></div>);
+    await act(flushAsync);
+    expect(screen.getByTestId("share-privacy-footnote")).toHaveTextContent(SHARE_PRIVACY_MAIN_V2_OFF);
+    expect(screen.getByTestId("share-privacy").querySelector('[data-setting="share_privacy.calls"]')).toHaveTextContent(APPLIES_NEXT_CALL);
+    expect(within(screen.getByTestId("share-privacy").querySelector('[data-setting="share_privacy.calls"]') as HTMLElement).getByRole("switch")).not.toBeChecked();
+  });
+
+  it("V23-11: the classic page with the flag shows the account's switch in place of Live Translate's choice", async () => {
+    respond("privacy_status", makePrivacyStatus({ platform: "windows" }));
+    respondWith("privacy_window_share", (args) => view({ which: (args as { which: PinnedWindow | null }).which ?? "main" }));
+    const patch = vi.fn(async () => true);
+    render(<SharePrivacyPage settings={makeSettings({ hideFromSharing: "all" })} patch={patch} onCheck={() => undefined} />);
+    await act(flushAsync);
+    const page = screen.getByTestId("share-privacy");
+    expect(page.querySelector('[data-setting="share_privacy.hiding"]')).toBeNull();
+    const row = page.querySelector('[data-setting="share_privacy.calls"]') as HTMLElement;
+    expect(row).toHaveTextContent("Private during calls");
+    fireEvent.click(within(row).getByRole("switch"));
+    expect(patch).toHaveBeenCalledWith({ hideFromSharing: "off" });
+  });
+
+  it("V23-11: says once that Private during calls is now on, with Settings, and closing it clears it", async () => {
+    render(<PrivateCallsNotice text="Private during calls is now on for all EchoLedger windows. Turn it off in Settings." />);
+    const notice = screen.getByTestId("private-calls-notice");
+    expect(notice).toHaveTextContent("Private during calls is now on for all EchoLedger windows. Turn it off in Settings.");
+    fireEvent.click(within(notice).getByRole("button", { name: "Settings" }));
+    expect(callsOf("privacy_open_share_settings")).toHaveLength(1);
+    fireEvent.click(within(notice).getByRole("button", { name: /close|dismiss/i }));
+    await act(flushAsync);
+    expect(callsOf("private_calls_notice_dismiss")).toHaveLength(1);
+    expect(screen.queryByTestId("private-calls-notice")).toBeNull();
   });
 
   it("claims the Mac's step-away only while it can work", () => {

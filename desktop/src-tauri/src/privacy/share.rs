@@ -24,6 +24,24 @@ pub const CALL_GONE_AFTER_MS: i64 = 5_000;
 
 /// The one-time line on the main window after the update (with its Hide button).
 pub const SHARE_NOTICE: &str = "EchoLedger now shows in screen shares unless you hide it.";
+/// Said once after `ca_privacy_v2` turned "Private during calls" on for someone who had the live words shown (V23-11).
+pub const PRIVATE_CALLS_NOTICE: &str = "Private during calls is now on for all EchoLedger windows. Turn it off in Settings.";
+
+/// V23-11's one-time migration with `ca_privacy_v2` (pure): someone whose live words were shown (`hide_from_sharing`
+/// off) gets "Private during calls" on once, and is told so; anyone else keeps theirs. Marked done either way, so a
+/// later choice is never overridden. True when it turned the switch on.
+pub fn migrate_private_calls(settings: &mut crate::settings::Settings) -> bool {
+    if settings.private_calls_migrated {
+        return false;
+    }
+    settings.private_calls_migrated = true;
+    if settings.hide_from_sharing != crate::settings::ShareHiding::Off {
+        return false;
+    }
+    settings.hide_from_sharing = crate::settings::ShareHiding::All;
+    settings.private_calls_notice = true;
+    true
+}
 
 /// What the person picks under "Hide from screen shares".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -738,6 +756,35 @@ mod tests {
         // A choice that is the default under the account's switch isn't kept.
         assert_eq!(choice_to_keep(Pinned::Captions, true, true, false), None);
         assert_eq!(choice_to_keep(Pinned::Captions, false, true, false), Some(false));
+    }
+
+    #[test]
+    fn the_flag_turns_private_during_calls_on_once_for_someone_who_had_the_live_words_shown() {
+        use crate::settings::{Settings, ShareHiding};
+        // Shown before: on once, and told.
+        let mut shown = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
+        assert!(migrate_private_calls(&mut shown));
+        assert_eq!(shown.hide_from_sharing, ShareHiding::All);
+        assert!(shown.private_calls_notice && shown.private_calls_migrated);
+        // Never again, whatever they choose after.
+        shown.hide_from_sharing = ShareHiding::Off;
+        shown.private_calls_notice = false;
+        assert!(!migrate_private_calls(&mut shown));
+        assert_eq!(shown.hide_from_sharing, ShareHiding::Off);
+        assert!(!shown.private_calls_notice);
+        // Already private: nothing to say, but marked done.
+        let mut private = Settings::default();
+        assert!(!migrate_private_calls(&mut private));
+        assert!(private.private_calls_migrated && !private.private_calls_notice);
+        assert_eq!(PRIVATE_CALLS_NOTICE, "Private during calls is now on for all EchoLedger windows. Turn it off in Settings.");
+        // It runs when the flag turns on; the account's switch follows and the main window says it once.
+        let code = include_str!("mod.rs");
+        let changed = &code[code.find("pub fn flag_changed<").unwrap()..];
+        let changed = &changed[..changed.find("\n}\n").unwrap()];
+        assert!(changed.contains("turned_on = share::migrate_private_calls(s);"));
+        assert!(changed.contains("crate::call_prefs::queue(app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(true));"));
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("private_calls_notice: (settings.private_calls_notice && crate::privacy::privacy_v2(app)).then_some(crate::privacy::share::PRIVATE_CALLS_NOTICE),"));
     }
 
     #[test]

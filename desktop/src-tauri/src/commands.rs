@@ -66,6 +66,8 @@ pub struct AppStatus {
     pub after_call_notice: Option<&'static str>,
     /// Said once after the v2.0 update, on the main window, with Hide ([`crate::privacy::share::SHARE_NOTICE`]).
     pub share_notice: Option<&'static str>,
+    /// Said once after "Private during calls" was turned on for someone who had the live words shown (V23-11).
+    pub private_calls_notice: Option<&'static str>,
     /// The person's storage as the server last said it (contract 2.0.0-al); none before the first answer, from an older
     /// server, or signed out.
     pub storage: Option<crate::storage::StorageSpace>,
@@ -73,6 +75,37 @@ pub struct AppStatus {
     pub storage_held: crate::storage::HeldSummary,
     /// What the assistant is doing, as the menus say it (`assist::stop`): the menu bar's Call menu follows it.
     pub assistant: crate::assist::stop::Assistant,
+    /// The four windows in screen shares now, with `ca_privacy_v2` ([`share_windows_now`]): the Call menu's Show in
+    /// Screen Shares › follows it.
+    pub share_windows: Option<crate::tray::ShareWindows>,
+}
+
+/// The four windows in screen shares now, with `ca_privacy_v2` (V23-11): shown or not, open or not, whether a hidden one's
+/// flag held, and the line under them; none without the flag. The tray's Show in Screen Shares ›, the menu bar's and the
+/// pill's read it. No system call: what the last setting answered (macOS) or the watch read back (Windows).
+pub fn share_windows_now(app: &AppHandle) -> Option<crate::tray::ShareWindows> {
+    use crate::privacy::share::ShareFlag;
+    if !crate::privacy::privacy_v2(app) {
+        return None;
+    }
+    let choice = crate::privacy::choice_now(app);
+    let flag = crate::privacy::SystemFlag { app: app.clone() };
+    let windows: Vec<crate::tray::ShareWindow> = crate::privacy::share::Pinned::ALL
+        .into_iter()
+        .map(|which| {
+            let shown = choice.shown(which);
+            let held = shown || flag.set_share_flag(which.label(), true);
+            crate::tray::ShareWindow { which, shown, open: app.get_webview_window(which.label()).is_some(), held }
+        })
+        .collect();
+    let line = crate::tray::unticked_line(&windows, crate::privacy::reach_now(app));
+    Some(crate::tray::ShareWindows { windows, line })
+}
+
+/// [`share_windows_now`] for the pill's More (V23-11).
+#[tauri::command]
+pub fn privacy_share_windows(app: AppHandle) -> Option<crate::tray::ShareWindows> {
+    share_windows_now(&app)
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -121,13 +154,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         storage: crate::storage::tray_line(storage.as_ref()),
         assistant: crate::assist::stop::said(),
         names: crate::assist::stop::names(app),
-        share_windows: crate::privacy::privacy_v2(app).then(|| {
-            let choice = crate::privacy::choice_now(app);
-            crate::privacy::share::Pinned::ALL
-                .into_iter()
-                .map(|which| crate::tray::ShareWindow { which, shown: choice.shown(which), open: app.get_webview_window(which.label()).is_some() })
-                .collect()
-        }),
+        share_windows: share_windows_now(app),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -172,9 +199,11 @@ pub fn status(app: &AppHandle) -> AppStatus {
         server: state.server_notices(),
         after_call_notice: settings.after_call_notice.then_some(crate::settings::AFTER_CALL_NOTICE),
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
+        private_calls_notice: (settings.private_calls_notice && crate::privacy::privacy_v2(app)).then_some(crate::privacy::share::PRIVATE_CALLS_NOTICE),
         storage,
         storage_held: crate::storage::held_summary(&queue),
         assistant: switches.assistant,
+        share_windows: switches.share_windows.clone(),
     }
 }
 
@@ -4720,6 +4749,16 @@ pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: St
         return Err(AppError::msg("Only the Live Assist card can ask this."));
     }
     Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
+}
+
+/// The one-time line after "Private during calls" was turned on for this person (V23-11) was closed. Only the main
+/// window asks.
+#[tauri::command]
+pub fn private_calls_notice_dismiss(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
+    crate::privacy::from_main_window(window.label())?;
+    app.state::<AppState>().update_settings(|s| s.private_calls_notice = false)?;
+    crate::actions::emit_status(&app);
+    Ok(())
 }
 
 /// The one-time notice ("EchoLedger now shows in screen shares unless you hide it.") was closed. Only the main window.

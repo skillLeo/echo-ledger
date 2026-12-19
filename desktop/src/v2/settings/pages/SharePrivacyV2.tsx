@@ -12,9 +12,9 @@ import { setting } from "../../../lib/settingsRegistry";
 import { prettyShortcut } from "../../../lib/format";
 import { useCopied } from "../../../views/main/SettingsControls";
 import { PrivacyBadgeView } from "../../../components/PrivacyBadge";
-import { MainShareControl, SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle } from "../../../components/ShareVisibility";
+import { MainShareControl, SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle, useWindowShare } from "../../../components/ShareVisibility";
 import {
-  ALWAYS_SHOWN, ALWAYS_SHOWN_VALUE, AFTER_CALL_ALWAYS, MAIN_DURING_CALLS, SHARE_ANCHOR, TOGGLED_WINDOWS, GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIVE_TRANSLATE_SUBTITLE, SHARE_PRIVACY_LEAD, shareFootnote, LIMITS, LINE_FIX_LABEL, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, ZOOM_SETTING,
+  APPLIES_NEXT_CALL, ALWAYS_SHOWN, ALWAYS_SHOWN_VALUE, AFTER_CALL_ALWAYS, MAIN_DURING_CALLS, SHARE_ANCHOR, TOGGLED_WINDOWS, GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIVE_TRANSLATE_SUBTITLE, SHARE_PRIVACY_LEAD, shareFootnote, LIMITS, LINE_FIX_LABEL, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, ZOOM_SETTING,
   displaysValue, hiddenReason, hiddenValue, lastCheckValue, statusValue, useCountdown, versionLine,
 } from "../../../views/main/PrivacySettings";
 import { Badge, Button, Card, Icons, List, ListRow } from "../../components";
@@ -40,6 +40,8 @@ function LineFix({ fix }: { fix: "open_settings" | "hide_again" }) {
 export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Settings; patch: Patch; onCheck: () => void }) {
   const status = usePrivacyStatus();
   const privacyV2 = usePrivacyV2();
+  // In a call the switch applies from the next one (a call keeps it as it started).
+  const [mainView] = useWindowShare("main");
   const [copied, copy] = useCopied();
   const [moved, setMoved] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -60,11 +62,12 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
   return (
     <div className="el-settings-v2" data-testid="share-privacy">
       <div className="el-share-top"><p className="el-secondary"><bdi>{t(SHARE_PRIVACY_LEAD)}</bdi></p></div>
-      <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow })}</bdi></p>}>
+      <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow }, settings.hideFromSharing !== "off")}</bdi></p>}>
         {privacyV2 ? (
           <>
             {/* V23-11: the account's switch first; it decides the four windows' default during calls only. */}
-            <SwitchSetting id="share_privacy.calls" on={settings.hideFromSharing !== "off"} onChange={(on) => void patch({ hideFromSharing: on ? "all" : "off" })} metaLines={2} />
+            <SwitchSetting id="share_privacy.calls" on={settings.hideFromSharing !== "off"} onChange={(on) => void patch({ hideFromSharing: on ? "all" : "off" })} metaLines={2}
+              hint={mainView?.inCall ? `${t(APPLIES_NEXT_CALL)} ${setting("share_privacy.calls").description ?? ""}` : undefined} />
             {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} accountPrivate={settings.hideFromSharing !== "off"} />)}
             <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
             <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />

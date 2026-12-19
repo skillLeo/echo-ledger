@@ -27,6 +27,7 @@ import { MacCheckCard } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
 import { tc } from "../../i18n";
+import { usePrivacyV2 } from "../../components/ShareVisibility";
 
 /** Root rows that are a single setting but open a page of their own on the desktop (a select needs room). */
 const ROW_PAGES: ReadonlySet<string> = new Set(["transcription.language"]);
@@ -199,8 +200,10 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
 
   const role = roleOf(account, status);
   const workspace = account?.workspace?.name || status.plan.workspace || null;
-  const ctx: SettingsContext = { platform: status.platform, account, entitlements, role, callRules };
-  const available = useMemo(() => settingsAvailability(ctx), [ctx.platform, ctx.account, ctx.entitlements, ctx.role, ctx.callRules]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The rows that exist with ca_privacy_v2 only (the account's switch, the timed hide, Learn more) are found by search too.
+  const privacyV2 = usePrivacyV2();
+  const ctx: SettingsContext = { platform: status.platform, account, entitlements, role, callRules, privacyV2 };
+  const available = useMemo(() => settingsAvailability(ctx), [ctx.platform, ctx.account, ctx.entitlements, ctx.role, ctx.callRules, ctx.privacyV2]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Opens a page, scrolled to `id` and highlighted; null is the Overview (or the list, below 760 px). */
   const open = useCallback((next: string | null, id: string | null = null) => {
