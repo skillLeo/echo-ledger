@@ -432,7 +432,7 @@ async fn a_repeated_picture_is_recorded_as_a_repeat_and_a_failed_answer_gives_it
 }
 
 #[tokio::test(start_paused = true)]
-async fn light_streams_the_spoken_part_before_the_answer_and_a_held_model_does_not() {
+async fn the_spoken_part_streams_before_the_answer_on_light_and_on_standard() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(free_claims("s-stream"));
     ready(&mut s).await;
@@ -452,7 +452,65 @@ async fn light_streams_the_spoken_part_before_the_answer_and_a_held_model_does_n
     h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.into()));
     s.send(screen_help("What does this do?", Some(frame_json("03-login-controller.png")))).await;
     let messages = answer(&mut s).await;
-    assert!(of_type(&messages, "say_delta").is_empty(), "Sonnet is held until complete");
+    assert_eq!(of_type(&messages, "say_delta").len(), 2, "a hold never holds back the first words");
+    assert_eq!(of_type(&messages, "suggestion_start")[0]["model"], "claude-sonnet-5-5");
+
+    let mut config = RelayConfig::built_in();
+    config.screen_help.stream_held_models = false;
+    let h = harness(config);
+    let mut s = h.connect(claims("s-held-off"));
+    ready(&mut s).await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.into()));
+    s.send(screen_help("What does this do?", Some(frame_json("03-login-controller.png")))).await;
+    assert!(of_type(&answer(&mut s).await, "say_delta").is_empty(), "turned off: Sonnet answers whole");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_after_the_first_words_replaces_them_with_a_calm_line_and_is_counted() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-refused"));
+    ready(&mut s).await;
+    let refused = "SAY: I can see the ⟦login⟧ code here. It checks the ⟦password⟧ first.\nNEXT: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: php\nCODE:\nx();";
+    let mock = h.mock(ProviderKind::Anthropic);
+    mock.push(MockBehavior::ReplyThenFail(refused.into(), ProviderError::Declined));
+    mock.push(MockBehavior::Reply("SAY: This is the ⟦LoginController⟧. It signs the ⟦user⟧ in.\nNEXT: NONE".into()));
+    s.send(screen_help("What does this do?", Some(frame_json("03-login-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    let deltas: Vec<(&str, bool)> =
+        of_type(&messages, "say_delta").iter().map(|m| (m["text"].as_str().unwrap(), m["reset"].as_bool().unwrap())).collect();
+    assert_eq!(
+        deltas,
+        [
+            ("I can see the ⟦login⟧ code here.", false),
+            ("It checks the ⟦password⟧ first.", false),
+            ("Let me take a closer look at that and come back to it.", true),
+            ("This is the ⟦LoginController⟧.", true),
+            ("It signs the ⟦user⟧ in.", false),
+        ],
+        "the refused words go at once; the fallback's words replace the calm line"
+    );
+    assert_eq!(of_type(&messages, "screen_answer")[0]["say"], "This is the ⟦LoginController⟧. It signs the ⟦user⟧ in.");
+    assert_eq!(of_type(&messages, "suggestion_end")[0]["model"], "claude-haiku-5-5");
+
+    // Both refuse: the calm line is the answer; the look counted when the first words were shown.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    mock.push(MockBehavior::ReplyThenFail(refused.into(), ProviderError::Declined));
+    mock.push(MockBehavior::ReplyThenFail(refused.into(), ProviderError::Declined));
+    s.send(screen_help("And this?", Some(frame_json("04-user-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    let screen = of_type(&messages, "screen_answer")[0];
+    assert_eq!(screen["say"], "Let me take a closer look at that and come back to it.");
+    assert_eq!(screen["looks_left"], 198, "words were shown for both pictures");
+    let refusals: Vec<u32> = h
+        .telemetry
+        .events()
+        .iter()
+        .filter_map(|e| match e {
+            SessionEvent::ScreenRefused { refusals, .. } => Some(*refusals),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(refusals, [1, 2, 3], "each refusal after shown words is logged with the session's count");
 }
 
 #[tokio::test(start_paused = true)]
@@ -475,17 +533,17 @@ async fn an_answer_cut_at_its_output_limit_says_so() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_invalid_request_is_not_tried_again_or_charged_and_a_panic_is_charged_its_estimate() {
+async fn a_refused_picture_is_not_tried_again_or_charged_another_invalid_request_moves_on_and_a_panic_is_charged() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-invalid"));
     ready(&mut s).await;
     let mock = h.mock(ProviderKind::Anthropic);
-    mock.push(MockBehavior::Fail(ProviderError::Invalid));
+    mock.push(MockBehavior::Fail(ProviderError::ImageRejected));
     s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
     let messages = answer(&mut s).await;
     let error = messages.last().unwrap();
-    assert_eq!((error["code"].as_str(), error["retry"].as_bool()), (Some("provider_unavailable"), Some(false)));
-    assert_eq!(mock.requests().len(), 1, "the fallback would get the same request");
+    assert_eq!((error["code"].as_str(), error["retry"].as_bool()), (Some("frame_invalid"), Some(false)));
+    assert_eq!(mock.requests().len(), 1, "the fallback would get the same picture");
     let usage = |h: &Harness| -> Vec<f64> {
         h.reports
             .reports()
@@ -498,10 +556,49 @@ async fn an_invalid_request_is_not_tried_again_or_charged_and_a_panic_is_charged
     };
     assert_eq!(usage(&h), [0.0], "refused unprocessed: nothing billed");
 
+    // A 404 (a model the provider doesn't know): the next model answers, and the refused request costs nothing.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    mock.push(MockBehavior::Fail(ProviderError::Invalid));
+    s.send(screen_help("What is this?", Some(frame_json("03-login-controller.png")))).await;
+    let messages = answer(&mut s).await;
+    assert_eq!(of_type(&messages, "suggestion_end")[0]["model"], "claude-haiku-5-5");
+    let answered = usage(&h)[1];
+    let haiku_only = of_type(&messages, "suggestion_end")[0]["usage"]["cost_usd"].as_f64().unwrap();
+    assert_eq!(answered, haiku_only, "only the answer is billed");
+
     tokio::time::sleep(Duration::from_secs(2)).await;
     mock.push(MockBehavior::Panic);
     s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
     let messages = answer(&mut s).await;
     assert_eq!(messages.last().unwrap()["code"], "provider_unavailable");
-    assert!(usage(&h)[1] > 0.0, "the request may have been taken: its estimate is charged");
+    assert!(usage(&h)[2] > 0.0, "the request may have been taken: its estimate is charged");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_look_counts_once_its_first_words_are_shown_even_if_it_is_then_cancelled() {
+    let mut config = RelayConfig::built_in();
+    config.screen_help.looks_per_session.free = 2;
+    // Slow words, so the cancel comes while the answer is still being written.
+    config.models.get_mut("claude-haiku-5-5").unwrap().mock.token_ms = 1000;
+    let h = harness(config);
+    let mut s = h.connect(free_claims("s-partial"));
+    ready(&mut s).await;
+    let long = format!("SAY: I can see the ⟦dashboard⟧ here. {}\nNEXT: NONE", "It loads the orders. ".repeat(20));
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(long));
+    s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    let start = s.next().await;
+    let first = s.next().await;
+    assert_eq!((first["type"].as_str(), first["text"].as_str()), (Some("say_delta"), Some("I can see the ⟦dashboard⟧ here.")));
+    s.send(json!({"type": "cancel", "suggestion_id": start["suggestion_id"]})).await;
+    let end = s.next().await;
+    assert_eq!((end["type"].as_str(), end["status"].as_str()), (Some("suggestion_end"), Some("cancelled")));
+    assert!(end["usage"]["output_tokens"].as_u64().unwrap() > 0, "the words shown are charged");
+    let record = h.reports.reports().into_iter().find_map(|r| match r {
+        Report::Usage(u) => Some((u.trigger, u.outcome)),
+        _ => None,
+    });
+    assert_eq!(record, Some(("screen_look", "partial")), "the server counts it too");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(look(&mut s, "03-login-controller.png").await, "0", "one fewer left");
+    assert_eq!(look(&mut s, "04-user-controller.png").await, "screen_help_limit");
 }

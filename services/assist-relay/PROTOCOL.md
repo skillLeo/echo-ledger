@@ -188,8 +188,10 @@ side's shared screen) and a question about it. The relay answers with `suggestio
   requests less than 1 s apart get `error rate_limited` (`retry: true`). `cancel` with its `suggestion_id` (or none)
   stops it (`suggestion_end` `cancelled`). It never touches the suggestion on the card, and works while suggestions
   are paused.
-- **Looks.** A new picture that gets an answer is one look; the same picture as the last look (byte for byte) is a
-  repeat and not counted; a picture whose answer fails (or is cancelled or superseded) gives its look back. Looks
+- **Looks.** A new picture is one look as soon as its first words reach the card (`say_delta`) or its answer
+  arrives; cancelling or superseding it after that keeps the look counted. A picture whose answer fails, or is
+  cancelled or superseded, before any words were shown gives its look back. The same picture as the last look (byte
+  for byte) is a repeat and not counted. Looks
   are kept in the session's ledger, so they survive a reconnect, also after the 120 s grace. The token's
   `screen_looks_left` (the month's count, from the server) counts down from that token's first arrival, as the
   budget does: going back to an earlier token gives no looks back. A session also stays within
@@ -201,8 +203,9 @@ side's shared screen) and a question about it. The relay answers with `suggestio
 - **The model reads** the picture (first), the brief, the call's last 30 seconds, the session's screen memory (the
   names of files and functions seen in earlier looks, kept in memory until the session ends) and the question.
 - **Errors from the model.** The fallback model gets the same request after an error, a refusal or a timeout, but
-  not after the provider refused the request itself as invalid (400, 404, 413, 422: the fallback would get the
-  same); that is `provider_unavailable` with `retry: false` and costs nothing.
+  not after the provider refused the picture (413, or a 400 about the image: the fallback would get the same
+  picture); that is `error frame_invalid` with `retry: false` and costs nothing. Another invalid request (404, other
+  400s) costs nothing and moves on to the fallback model.
 - **Privacy.** The picture is held in memory for the one request: never stored, never logged (the log line has its
   byte size and pixel size), never posted to the server. The question and the window name are never logged either,
   and no `screen_answer` text is posted to the server.
@@ -330,10 +333,12 @@ The Say tab's next finished sentence, while the model still writes the code, so 
 `text` with a space before it. `reset: true`: the fallback model took over, so clear the sentences shown so far first.
 The sentences are cleaned as `screen_answer.say` is (plain, at most 3 key words in all, no filler, nothing invented);
 `screen_answer.say` then **replaces** them: it adds the next step and the caveat and may differ a little. Sent only
-from models whose words may be shown before the end: Claude Haiku 5.5 (Light, and Standard's fallback). Claude
-Sonnet 5.5 and Opus 5.5 are held until complete (`hold_until_complete`: a refusal can come at the very end and is
-never shown), so on Standard and Best the card gets `screen_answer` whole, unless relay.toml's
-`[screen_help] stream_held_models` is turned on. A failure after `say_delta` ends with `error` and its
+from every model, Claude Sonnet 5.5 and Opus 5.5 included (plan CA-A8: a hold never holds back the first words;
+relay.toml's `[screen_help] stream_held_models = false` turns that off for them). **A refusal after words were
+shown** replaces them at once: `say_delta` with `reset: true` and the calm line "Let me take a closer look at that
+and come back to it." (the relay logs `event: screen_refused` with the session's count). The fallback model's first
+sentence then comes with `reset: true` and replaces the calm line; if the fallback refuses too, `screen_answer`
+carries the calm line as `say` (the look counted when the first words were shown). Any other failure after `say_delta` ends with `error` and its
 `suggestion_id`: clear the card.
 
 ### `screen_answer`
@@ -419,7 +424,7 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `provider_not_configured` | The model's provider has no key on the server. Message: "Live Assist is not set up on the server yet. Ask your admin." (no vendor name) | no | Show the message |
 | `provider_unavailable`, `provider_timeout` | The model failed, after the fallback model if any | yes | Show the message; help now may work |
 | `model_declined` | The model declined, after the fallback model if any | no | Show the message |
-| `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged | no | Show the message; take a new picture |
+| `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged. Also (with the `suggestion_id`) when the model provider refused the picture | no | Show the message; take a new picture |
 | `frame_skipped` | `screen_help` with `trigger: auto` on Light | no | Nothing, or "Tap Look at screen" |
 | `screen_help_limit` | A new picture past the plan's looks | no | Show the line; questions without the screen still work |
 | `screen_help_unavailable` | No vision model the token allows, or (with a picture) a token without `screen_looks_left` | no | Hide Look at screen; text questions still work when only the picture was refused |
@@ -518,7 +523,8 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
 8. **Screen help** (plan CA-A10, CA-C6): the usage records of screen help have `trigger` `screen_look` (a new
    picture), `screen_repeat` (the same picture as the last look) or `screen_text` (no picture), and `kind`
    `screen_help` once the catalog's `usage_kinds` lists it (until then `help_now`, so nothing is refused). **A look is
-   a `screen_look` record with `outcome: "done"`**; count the month's looks per user from those (defaults Free 5,
+   a `screen_look` record with `outcome` `done` or `partial`** (`partial`: words were shown, then it was cancelled,
+   superseded, failed or refused); count the month's looks per user from those (defaults Free 5,
    Pro 60, Business 200, as admin fields) and put what is left in every token as `screen_looks_left`. Every record
    carries its cost (`cost_usd`), and the relay's log line (`event: screen_help`, with `plan`, `trigger`,
    `frame_bytes`, `width`, `height`, `cost_micros`) gives the admin metrics the real spend per look and plan.

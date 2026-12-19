@@ -22,8 +22,9 @@ use crate::internal::{Report, UsageRecord};
 use crate::protocol::{EndStatus, ErrorMessage, Latency, ServerMessage, SuggestionEnd, SuggestionKind, SuggestionStart, UsageReport};
 use crate::provider::{ImageInput, ProviderError, Usage};
 use crate::telemetry::SessionEvent;
+use crate::text::estimate_tokens;
 use crate::time::{iso8601, ms, unix_now};
-use crate::vision::{self, FrameInfo, Intent, SayDelta, SayStream, ScreenHelpRequest, ScreenOf, Trigger, VisionRun, image};
+use crate::vision::{self, FrameInfo, Intent, RunEvent, SayDelta, SayStream, ScreenHelpRequest, ScreenOf, Trigger, VisionRun, image};
 
 /// The session's screen help: the answer being written, and what was seen on screen.
 #[derive(Debug, Default)]
@@ -32,6 +33,8 @@ pub(super) struct ScreenState {
     last_at: Option<Instant>,
     /// What the model read on screen in this session (files, functions, pages), newest last.
     memory: Vec<String>,
+    /// Refusals after words were shown, in this session (logged).
+    refusals: u32,
 }
 
 /// The picture's numbers, for the log and the usage record.
@@ -84,6 +87,10 @@ struct ScreenActive {
     /// The attempt whose sentences the card shows (`say_delta`), and whether any were sent.
     say_attempt: usize,
     said: bool,
+    /// The look was counted (its first words reached the card, or its answer arrived).
+    counted: bool,
+    /// The words sent so far, in tokens about: charged with the input when the answer is stopped.
+    output_estimate: u32,
 }
 
 /// Sends the session a failure when the task ends without its result (it panicked), with the request's estimate: it
@@ -289,7 +296,16 @@ impl Engine {
             // The spoken part sentence by sentence, from models whose words may be shown before the end (a model held
             // until complete may still refuse at the end, and a refusal is never shown), unless the settings allow it.
             let mut say: Option<(usize, SayStream)> = None;
-            let on_text = |attempt: usize, model: &str, piece: &str| {
+            let on_event = |event: RunEvent<'_>| {
+                let (attempt, model, piece) = match event {
+                    RunEvent::Text(attempt, model, piece) => (attempt, model, piece),
+                    RunEvent::Failed(_, model, error) => {
+                        if error == ProviderError::Declined {
+                            let _ = feed.try_send(Feed::ScreenRefused { id: task_id.clone(), model: model.to_owned() });
+                        }
+                        return;
+                    }
+                };
                 let held = config.model(model).is_some_and(|spec| spec.hold_until_complete);
                 if held && !config.screen_help.stream_held_models {
                     return;
@@ -304,7 +320,7 @@ impl Engine {
                     }
                 }
             };
-            let run = vision::run(providers, config.clone(), models, context, image, image_tokens, question, max_output_tokens, on_text).await;
+            let run = vision::run(providers, config.clone(), models, context, image, image_tokens, question, max_output_tokens, on_event).await;
             guard.id = None;
             let _ = feed.send(Feed::Screen { id: task_id, run }).await;
         });
@@ -324,6 +340,8 @@ impl Engine {
             screen_of,
             say_attempt: 0,
             said: false,
+            counted: false,
+            output_estimate: 0,
         });
     }
 
@@ -336,8 +354,44 @@ impl Engine {
         let reset = attempt != active.say_attempt && active.said;
         active.say_attempt = attempt;
         active.said = true;
+        active.output_estimate = active.output_estimate.saturating_add(estimate_tokens(&text));
         let suggestion_id = active.id.clone();
+        // The first words of a new picture are on the card: that is a look, whatever happens next.
+        self.count_look();
         self.emit(ServerMessage::SayDelta(SayDelta { suggestion_id, text, reset }));
+    }
+
+    /// Counts the active answer's look once: a new picture whose words reached the card.
+    fn count_look(&mut self) {
+        let Some(active) = self.screen.active.as_mut() else { return };
+        if active.counted {
+            return;
+        }
+        active.counted = true;
+        if let Look::New(digest) = active.look {
+            self.ledger.looks = self.ledger.looks.saturating_add(1);
+            self.ledger.last_frame = Some(digest);
+            self.save_ledger();
+        }
+    }
+
+    /// A model refused after its words reached the card: they are replaced at once by a calm line (the fallback's
+    /// words, if it answers, replace that in turn), and the refusal is counted in the log.
+    pub(super) fn on_screen_refused(&mut self, id: &str, model: &str) {
+        let Some(active) = self.screen.active.as_mut().filter(|active| active.id == id && active.said) else {
+            return;
+        };
+        // The calm line belongs to no attempt: the next model's first sentence resets it.
+        active.say_attempt = usize::MAX;
+        let suggestion_id = active.id.clone();
+        self.screen.refusals += 1;
+        self.emit(ServerMessage::SayDelta(SayDelta { suggestion_id: suggestion_id.clone(), text: vision::REFUSAL_LINE.to_owned(), reset: true }));
+        self.deps.telemetry.event(&SessionEvent::ScreenRefused {
+            session: self.session_id.clone(),
+            suggestion: suggestion_id,
+            model: model.to_owned(),
+            refusals: self.screen.refusals,
+        });
     }
 
     /// The answer arrived (or every model failed).
@@ -371,9 +425,40 @@ impl Engine {
                 // No answer: the look is not counted.
                 let report = usage_report(usage, cost, true);
                 let model = run.abandoned.last().map_or(active.model.clone(), |(model, _, _)| model.clone());
-                let message = ErrorMessage::new(error.code(), plain_error(error)).for_suggestion(&active.id);
+                if error == ProviderError::Declined && active.said {
+                    // The look was counted when the first words were shown.
+                    // The card shows the calm line already: it stays as the answer.
+                    let body = vision::AnswerBody {
+                        intent: active.intent,
+                        say: vision::REFUSAL_LINE.to_owned(),
+                        where_: None,
+                        plan: Vec::new(),
+                        code: Vec::new(),
+                        open_next: None,
+                        scroll_down: false,
+                        estimate: None,
+                        seen: None,
+                        truncated: false,
+                    };
+                    let looks_left = self.looks_left();
+                    self.emit(ServerMessage::ScreenAnswer(body.into_answer(active.id.clone(), looks_left)));
+                    self.emit(ServerMessage::SuggestionEnd(SuggestionEnd {
+                        suggestion_id: active.id.clone(),
+                        status: EndStatus::Done,
+                        model: model.clone(),
+                        latency,
+                        usage: report,
+                    }));
+                    self.record_screen(&active, &model, run.abandoned.len() > 1, "partial", Some(error.code()), latency, report);
+                    self.evaluate_mode(Why::Spend);
+                    return;
+                }
+                let code = if error == ProviderError::ImageRejected { "frame_invalid" } else { error.code() };
+                let message = ErrorMessage::new(code, plain_error(error)).for_suggestion(&active.id);
                 self.emit(ServerMessage::Error(if retryable(error) { message.retry() } else { message }));
-                self.record_screen(&active, &model, run.abandoned.len() > 1, "error", Some(error.code()), latency, report);
+                // Words already shown: the look stays counted, and the server counts it too.
+                let outcome = if active.said { "partial" } else { "error" };
+                self.record_screen(&active, &model, run.abandoned.len() > 1, outcome, Some(error.code()), latency, report);
                 self.evaluate_mode(Why::Spend);
                 return;
             }
@@ -383,8 +468,10 @@ impl Engine {
         let report = usage_report(super::add_usage(usage, outcome.usage), cost.saturating_add(one), estimated || outcome.estimated);
         match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of) {
             Some(mut body) => {
-                // An answer: a new picture is now one look.
-                if let Look::New(digest) = active.look {
+                // An answer: a new picture is now one look (if its first words didn't count it already).
+                if let Look::New(digest) = active.look
+                    && !active.counted
+                {
                     self.ledger.looks = self.ledger.looks.saturating_add(1);
                     self.ledger.last_frame = Some(digest);
                     self.save_ledger();
@@ -418,7 +505,8 @@ impl Engine {
     }
 
     /// Stops the answer being written (`cancel` with its id or none, a newer question, the connection going), and
-    /// charges its estimate: the request may have been taken. Its look is not counted.
+    /// charges its estimate: the request may have been taken, and the words shown were written. Its look stays counted
+    /// when words were shown (outcome `partial`), and is not counted otherwise.
     pub(super) fn screen_stop(&mut self, status: EndStatus) {
         let Some(active) = self.screen.active.take() else {
             return;
@@ -426,7 +514,7 @@ impl Engine {
         active.task.abort();
         self.reserved.remove(&active.id);
         self.retry_due = true;
-        let usage = Usage { input_tokens: active.input_estimate, ..Usage::default() };
+        let usage = Usage { input_tokens: active.input_estimate, output_tokens: active.output_estimate, ..Usage::default() };
         let cost = self.config().model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
         self.add_spend(cost, &active.model);
         let report = usage_report(usage, cost, true);
@@ -438,7 +526,11 @@ impl Engine {
             latency,
             usage: report,
         }));
-        let outcome = if status == EndStatus::Superseded { "superseded" } else { "cancelled" };
+        let outcome = match status {
+            _ if active.said => "partial",
+            EndStatus::Superseded => "superseded",
+            _ => "cancelled",
+        };
         let model = active.model.clone();
         self.record_screen(&active, &model, false, outcome, None, latency, report);
     }

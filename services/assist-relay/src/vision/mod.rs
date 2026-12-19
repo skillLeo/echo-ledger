@@ -399,8 +399,9 @@ pub struct ScreenHelpConfig {
     pub transcript_secs: u64,
     pub recent_turns: usize,
     /// Send the spoken part sentence by sentence (`say_delta`) from models held until complete too (Claude Sonnet 5.5
-    /// and Opus 5.5, `hold_until_complete`). Off: their refusal can come at the very end, and a refusal is never shown.
-    #[serde(default)]
+    /// and Opus 5.5, `hold_until_complete`): a hold never holds back the first words (plan CA-A8). A refusal that
+    /// comes at the end replaces what was shown with `REFUSAL_LINE` at once. Off: those models answer whole.
+    #[serde(default = "default_true")]
     pub stream_held_models: bool,
 }
 
@@ -419,10 +420,17 @@ impl Default for ScreenHelpConfig {
             min_gap_ms: 1000,
             transcript_secs: 30,
             recent_turns: 8,
-            stream_held_models: false,
+            stream_held_models: true,
         }
     }
 }
+
+fn default_true() -> bool {
+    true
+}
+
+/// What replaces streamed words when the answer ends in a refusal: calm, and true to what happens next.
+pub const REFUSAL_LINE: &str = "Let me take a closer look at that and come back to it.";
 
 impl ScreenHelpConfig {
     pub fn first_token_extra(&self) -> Duration {
@@ -1294,6 +1302,8 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
     if let Some(estimate) = estimate {
         add(estimate.caveat());
     }
+    // Marks well formed once more over the joined lines, within the cap.
+    let say = cap_marks(&fix_marks(&say), MAX_KEY_WORDS);
     if say.trim().is_empty() {
         return None;
     }
@@ -1374,7 +1384,7 @@ impl SayStream {
                 continue;
             }
             let room = (MAX_KEY_WORDS - 1).saturating_sub(self.marks);
-            let sentence = cap_marks(&sentence, room);
+            let sentence = fix_marks(&cap_marks(&fix_marks(&sentence), room));
             self.marks += key_words(&sentence).len();
             self.sent += 1;
             out.push(sentence);
@@ -1397,13 +1407,22 @@ pub struct VisionRun {
     pub truncated: bool,
 }
 
+/// What a running call reports as it goes.
+#[derive(Debug, Clone, Copy)]
+pub enum RunEvent<'a> {
+    /// An attempt's next words (the attempt's number from 0, its model, the words).
+    Text(usize, &'a str, &'a str),
+    /// An attempt failed (the next model, if any, comes next).
+    Failed(usize, &'a str, ProviderError),
+}
+
 /// One screen-help call, whole: each model in turn until one answers. The first words must come within the model's
-/// first-token timeout plus `first_token_extra`, the whole answer within `answer_timeout_secs`. `on_text` gets each
-/// attempt's words as they come (the attempt's number from 0, its model, the words).
+/// first-token timeout plus `first_token_extra`, the whole answer within `answer_timeout_secs`. `on_event` hears each
+/// attempt's words as they come and each attempt that fails.
 ///
 /// An attempt that fails after its request was taken is counted as abandoned (estimated: the text and the picture as
-/// input). A request the provider turned away unprocessed (no key, rate limited, invalid) costs nothing; an invalid
-/// one is not tried on the next model either, which would get the same request.
+/// input). A request the provider turned away unprocessed (no key, rate limited, invalid) costs nothing; one whose
+/// picture was refused is not tried on the next model either, which would get the same picture.
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     providers: Arc<Providers>,
@@ -1414,7 +1433,7 @@ pub async fn run(
     image_tokens: u32,
     question: String,
     max_output_tokens: u32,
-    mut on_text: impl FnMut(usize, &str, &str) + Send,
+    mut on_event: impl FnMut(RunEvent<'_>) + Send,
 ) -> VisionRun {
     let screen = &config.screen_help;
     let timeout = Duration::from_secs(screen.answer_timeout_secs);
@@ -1446,7 +1465,7 @@ pub async fn run(
                     Ok(Some(Err(error))) => return Err(error),
                     Ok(Some(Ok(StreamEvent::Text(piece)))) => {
                         first_token.get_or_insert_with(|| started.elapsed());
-                        on_text(attempt, model, &piece);
+                        on_event(RunEvent::Text(attempt, model, &piece));
                         text.push_str(&piece);
                         wait = timeout;
                     }
@@ -1467,11 +1486,14 @@ pub async fn run(
                 return VisionRun { result: Ok(outcome), abandoned, first_token, truncated };
             }
             Err(error) => {
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid) {
+                on_event(RunEvent::Failed(attempt, model, error));
+                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected) {
                     abandoned.push((model.clone(), spec.provider, usage.unwrap_or_else(estimate)));
                 }
                 last = error;
-                if error == ProviderError::Invalid {
+                // The picture itself was refused: the next model would get the same picture. Any other invalid request
+                // (a model the provider doesn't know, 404) moves on.
+                if error == ProviderError::ImageRejected {
                     break;
                 }
             }

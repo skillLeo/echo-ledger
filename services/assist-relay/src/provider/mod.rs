@@ -154,6 +154,9 @@ pub enum ProviderError {
     /// to another model of that provider would be refused too.
     #[error("the model provider refused the request as invalid")]
     Invalid,
+    /// The provider refused the request's picture (413, or a 400 about the image): no other model would take it.
+    #[error("the model provider refused the picture")]
+    ImageRejected,
 }
 
 impl ProviderError {
@@ -161,7 +164,7 @@ impl ProviderError {
     pub fn code(self) -> &'static str {
         match self {
             ProviderError::NotConfigured(_) => "provider_not_configured",
-            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Invalid => "provider_unavailable",
+            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Invalid | ProviderError::ImageRejected => "provider_unavailable",
             ProviderError::Timeout => "provider_timeout",
             ProviderError::Declined => "model_declined",
         }

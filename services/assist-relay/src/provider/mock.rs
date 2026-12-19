@@ -50,6 +50,8 @@ pub enum MockBehavior {
     Late(Duration),
     /// The usual answer's first this-many words, then a dropped connection.
     Break(usize),
+    /// This text, word by word, then this error (a refusal at the end, as Claude's `stop_reason: "refusal"`).
+    ReplyThenFail(String, ProviderError),
     /// The usual answer, complete, but no token counts (some providers send none).
     NoUsage,
     /// The stream panics when it is first read (a bug in a provider client).
@@ -287,6 +289,20 @@ impl Provider for MockProvider {
                     Err(ProviderError::Unavailable)
                 });
                 return texts.chain(broken).boxed();
+            }
+            Some(MockBehavior::ReplyThenFail(text, error)) => {
+                let next = Duration::from_millis(latency.token_ms);
+                let chunks: Vec<String> = text.split_inclusive(char::is_whitespace).map(str::to_owned).collect();
+                let guard = CancelGuard { stats: self.stats.clone(), finished: false };
+                let texts = stream::iter(chunks.into_iter().enumerate()).then(move |(i, chunk)| async move {
+                    tokio::time::sleep(if i == 0 { first } else { next }).await;
+                    Ok(StreamEvent::Text(chunk))
+                });
+                let failed = stream::once(async move {
+                    let _guard = guard;
+                    Err(error)
+                });
+                return texts.chain(failed).boxed();
             }
             Some(MockBehavior::Panic) => {
                 return stream::poll_fn(|_| -> std::task::Poll<Option<Result<StreamEvent, ProviderError>>> {

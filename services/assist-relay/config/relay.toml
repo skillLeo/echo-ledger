@@ -109,9 +109,10 @@ min_gap_ms = 1000
 # The call's last seconds the model reads with the picture (at most recent_turns turns).
 transcript_secs = 30
 recent_turns = 8
-# The spoken part is sent sentence by sentence (say_delta) before the code is written. From models held until complete
-# (Sonnet, Opus: a refusal can come at the very end and is never shown) only when this is true.
-stream_held_models = false
+# The spoken part is sent sentence by sentence (say_delta) before the code is written, also from models held until
+# complete (Sonnet, Opus): a hold never holds back the first words (plan CA-A8). A refusal at the end replaces what was
+# shown at once with a calm line. false: those models answer whole.
+stream_held_models = true
 
 # Mode -> model. Each plan's modes come from the assist token; Max is Ultra only.
 [modes.fast]

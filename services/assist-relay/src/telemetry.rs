@@ -97,6 +97,8 @@ pub enum SessionEvent {
     LanguageScript { session: String, suggestion: String, model: String, line: &'static str },
     /// One of the relay's own calls: a practice question, facts, or the summary (no content).
     Background { session: String, task: &'static str, model: String, cost_micros: u64, error: Option<&'static str> },
+    /// A screen-help model refused after its words were shown: they were replaced. `refusals`: this session's count.
+    ScreenRefused { session: String, suggestion: String, model: String, refusals: u32 },
     /// One screen-help answer: the picture's size only (never its bytes, the window's name or the question).
     ScreenHelp {
         session: String,
@@ -204,6 +206,9 @@ impl TelemetrySink for LogSink {
                     outcome,
                     error
                 );
+            }
+            SessionEvent::ScreenRefused { session, suggestion, model, refusals } => {
+                tracing::warn!(target: "assist_relay::telemetry", event = "screen_refused", session = %session, suggestion = %suggestion, model = %model, refusals);
             }
             SessionEvent::Warmed { session, model, cost_micros, error } => {
                 tracing::debug!(target: "assist_relay::telemetry", event = "warmed", session = %session, model = %model, cost_micros, error);

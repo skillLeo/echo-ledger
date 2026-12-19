@@ -323,6 +323,7 @@ enum Feed {
     Task { kind: TaskKind, run: TaskRun },
     Screen { id: String, run: crate::vision::VisionRun },
     ScreenSay { id: String, attempt: usize, text: String },
+    ScreenRefused { id: String, model: String },
 }
 
 /// A guard's last word to its session, from a destructor: at once when the channel has room, otherwise from a task
@@ -1234,6 +1235,7 @@ impl Engine {
             Feed::Task { kind, run } => self.on_task(kind, run),
             Feed::Screen { id, run } => self.on_screen_result(&id, run),
             Feed::ScreenSay { id, attempt, text } => self.on_screen_say(&id, attempt, text),
+            Feed::ScreenRefused { id, model } => self.on_screen_refused(&id, &model),
             Feed::Stream { id, attempt, at, item } => {
                 if self.active.get(&id).is_none_or(|active| active.attempt != attempt) {
                     return;
@@ -1320,7 +1322,7 @@ impl Engine {
             // unprocessed (rate limited, or no key): that bills nothing.
             let config = self.config();
             let abandoned = match error {
-                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid => None,
+                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected => None,
                 _ => {
                     let (usage, _) = active.usage();
                     Some((usage, config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage))))
@@ -2231,7 +2233,9 @@ impl Engine {
         self.retry_due = true;
         let (cost, error) = match result {
             Ok(usage) => (self.config().model(&model).map_or(0, |spec| cost_micros(spec, &usage)), None),
-            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid)) => (0, Some(error.code())),
+            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected)) => {
+                (0, Some(error.code()))
+            }
             Err(error) => (estimate, Some(error.code())),
         };
         if cost > 0 {
@@ -2270,6 +2274,7 @@ fn plain_error(error: ProviderError) -> String {
         ProviderError::Timeout => "The model did not answer in time. Try again.".to_owned(),
         ProviderError::Declined => "The model declined to answer this one.".to_owned(),
         ProviderError::Invalid => "The model couldn't take this request.".to_owned(),
+        ProviderError::ImageRejected => "The model couldn't read the screen picture. Take a new one.".to_owned(),
         ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => {
             "The model is not available right now. Try again in a moment.".to_owned()
         }
