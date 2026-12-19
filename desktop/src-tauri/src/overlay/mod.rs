@@ -285,6 +285,8 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
         // `set_size` and the frame read back for docking go through the same event-loop queue, in order.
         if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_ok() {
             place_beside_pill(app, &window);
+            // Moved and grown (a screen check, a text size changed): the windows attached to the pill keep clear of it.
+            restack_later(app);
         }
     } else if let Some(((x, y), (_, height))) = before {
         // The pill keeps its centre, and its bottom when it grew upwards: size and position in one step, so it is never
@@ -891,8 +893,8 @@ const STACK_GAP_LOGICAL: f64 = 8.0;
 /// How long the stack waits for a burst of shows, hides and moves to end before it puts the windows in order once.
 const RESTACK_AFTER: Duration = Duration::from_millis(80);
 
-/// Counts the asks to put the stack in order: only the last of a burst does it.
-static RESTACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The asks to put the stack in order: only the last of a burst does it, one at a time ([`stack::Restacks`]).
+static RESTACKS: stack::Restacks = stack::Restacks::new();
 
 /// The stack found a free place for every window it last put in order (not on a display too small for them all).
 static STACK_FITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -900,6 +902,12 @@ static STACK_FITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// Whether the last stack had room for every window (the smoke test checks the order only then).
 pub fn stack_fits() -> bool {
     STACK_FITS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether every ask to put the stack in order has been done: the windows stand where the last one put them (the smoke
+/// test reads their frames only then).
+pub fn stack_settled() -> bool {
+    RESTACKS.settled()
 }
 
 /// The floating windows on the screen now, with their frames (the smoke test's check that none covers another).
@@ -917,13 +925,14 @@ pub fn floating_frames<R: Runtime>(app: &AppHandle<R>) -> Vec<(&'static str, sta
 /// given a corner in Settings; a window moved back onto a display; the pill or an attached window given another scale; a
 /// window the person dragged beside the pill.
 pub fn restack_later<R: Runtime>(app: &AppHandle<R>) {
-    use std::sync::atomic::Ordering::SeqCst;
-    let generation = RESTACKS.fetch_add(1, SeqCst) + 1;
+    let ask = RESTACKS.ask();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(RESTACK_AFTER).await;
-        if RESTACKS.load(SeqCst) == generation {
-            restack(&app);
+        if RESTACKS.latest(ask) {
+            // One runner at a time, no lock held while it waits: a restack still moving windows does this ask after it,
+            // reading the frames it left. On a blocking thread, as it waits for the main thread.
+            tauri::async_runtime::spawn_blocking(move || RESTACKS.drain(|| restack(&app)));
         }
     });
 }
@@ -1489,6 +1498,23 @@ fn over_window<R: Runtime>(window: &WebviewWindow<R>, cursor: (f64, f64), cursor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stack_is_put_in_order_only_through_the_one_runner() {
+        let code = include_str!("mod.rs");
+        let run = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let later = &run[run.find("pub fn restack_later<").unwrap()..];
+        let later = &later[..later.find("\n}\n").unwrap()];
+        assert!(later.contains("spawn_blocking(move || RESTACKS.drain(|| restack(&app)));"), "{later}");
+        // Nowhere else: every restack goes through the runner, so none runs beside another.
+        let calls: Vec<usize> = run.match_indices("restack(&").map(|(i, _)| i).filter(|i| !run[..*i].ends_with('_')).collect();
+        assert_eq!(calls.len(), 1, "one call of restack(");
+        assert!(run[..calls[0]].ends_with("RESTACKS.drain(|| "));
+        assert!(!run.contains(".run(ask"), "the old gate's lock is gone");
+        // The after-call window moved and grown by a screen check: the stack keeps clear of it.
+        let fit = &run[run.find("pub fn fit_to_text_size<").unwrap()..];
+        assert!(fit.contains("place_beside_pill(app, &window);\n            // Moved and grown (a screen check, a text size changed): the windows attached to the pill keep clear of it.\n            restack_later(app);"));
+    }
 
     #[test]
     fn the_floating_windows_are_put_in_order_whenever_one_shows_hides_or_the_pill_moves() {
