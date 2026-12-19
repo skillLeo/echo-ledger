@@ -241,14 +241,14 @@ pub fn follow(app: &AppHandle, rules: &CallRules) {
         let mut turned_on = false;
         let held = waiting.keys.contains_key(PRIVATE_CALLS_MIGRATED);
         let account_did = account.private_calls_migrated || held;
-        if let Ok(after) = state.update_settings(|s| turned_on = crate::privacy::share::migrate_private_calls(s, Some(account_did))) {
-            if turned_on {
-                merged.send.push((HIDE_LIVE_WORDS, Value::Bool(true)));
-                merged.send.push((PRIVATE_CALLS_MIGRATED, Value::Bool(true)));
-                crate::privacy::apply_all(app);
-                let _ = tauri::Emitter::emit(app, "settings:changed", &after);
-                crate::actions::emit_status(app);
-            }
+        if let Ok(after) = state.update_settings(|s| turned_on = crate::privacy::share::migrate_private_calls(s, Some(account_did)))
+            && turned_on
+        {
+            merged.send.push((HIDE_LIVE_WORDS, Value::Bool(true)));
+            merged.send.push((PRIVATE_CALLS_MIGRATED, Value::Bool(true)));
+            crate::privacy::apply_all(app);
+            let _ = tauri::Emitter::emit(app, "settings:changed", &after);
+            crate::actions::emit_status(app);
         }
     }
     for (key, value) in merged.send {
