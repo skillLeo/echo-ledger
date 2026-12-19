@@ -49,6 +49,7 @@ use Illuminate\Support\Carbon;
  * @property bool $keep
  * @property Carbon|null $delete_after
  * @property int $corrections_used
+ * @property int $voice_notes_added voice notes ever added (deleting one gives none back)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -81,7 +82,7 @@ final class AssistPrep extends Model
     ];
 
     /** @var array<string, mixed> the columns' defaults, for a prep not read back from the database */
-    protected $attributes = ['prep_status' => 'none', 'use_project' => true, 'keep' => false, 'corrections_used' => 0];
+    protected $attributes = ['prep_status' => 'none', 'use_project' => true, 'keep' => false, 'corrections_used' => 0, 'voice_notes_added' => 0];
 
     protected static function booted(): void
     {
@@ -108,6 +109,7 @@ final class AssistPrep extends Model
             'use_project' => 'boolean',
             'keep' => 'boolean',
             'corrections_used' => 'integer',
+            'voice_notes_added' => 'integer',
         ];
     }
 

@@ -48,10 +48,7 @@ final class AssistPrepWork
         [$type, $size] = $this->checkedUpload($upload, $prep->workspace_id, $prep->user_id);
         $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'files', $prep->items()->where('kind', 'file')->count());
         $bytes = (string) file_get_contents((string) $upload->getRealPath());
-        $pages = $type === DocumentText::PDF ? DocumentText::pdfPages($bytes) : null;
-        if ($pages !== null) {
-            $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'pages', $pages - 1);
-        }
+        $pages = $this->checkedForModel($bytes, $type, $prep->workspace_id, $prep->user_id);
         app(StorageAccount::class)->assertRoom($prep->user_id, $size);
         $item = $this->newItem($prep, $section, 'file', [
             'name' => mb_substr($upload->getClientOriginalName() ?: 'File', 0, 200), 'mime' => $type, 'size_bytes' => $size, 'pages' => $pages,
@@ -85,7 +82,7 @@ final class AssistPrepWork
             return;
         }
         try {
-            $this->limits->assertBudget($item->workspace_id, $item->user_id);
+            $this->checkedForModel($bytes, (string) $item->mime, $item->workspace_id, $item->user_id);
             $read = app(DocumentText::class)->read($bytes, (string) $item->mime, (string) $item->name);
             if ($read['model'] !== null) {
                 PrepUsage::record($item->workspace_id, $item->user_id, $item->assist_prep_id, 'prep_read', 'light', ['model' => $read['model'], 'tokens' => (array) $read['tokens']]);
@@ -112,7 +109,9 @@ final class AssistPrepWork
     /** A voice note's words; the audio is gone when this returns. Its minutes count as transcription minutes. */
     public function addVoice(AssistPrep $prep, string $section, UploadedFile $audio, ?Device $device): AssistPrepItem
     {
-        $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'voice_notes', $prep->items()->where('kind', 'voice')->count());
+        // Counted as they are added (deleting one gives none back): per prep, and per person per month across preps.
+        $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'voice_notes', $prep->voice_notes_added);
+        $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'voice_notes_month', $this->limits->voiceNotesThisMonth($prep->user_id));
         // The minutes count as transcription minutes; a plan with minutes stops at its limit (403 budget_exceeded). A plan
         // with none (Free) has only its voice notes per prep, at most 3 minutes each.
         $plans = app(PlanLimits::class);
@@ -124,6 +123,7 @@ final class AssistPrepWork
             'text' => $heard['text'], 'duration_ms' => $heard['duration_ms'], 'name' => mb_substr($audio->getClientOriginalName() ?: 'Voice note', 0, 200),
             'language' => $heard['language'] ?? DocumentText::language($heard['text']), 'tokens' => Pricing::estimateTokens($heard['text']),
         ]);
+        $prep->increment('voice_notes_added');
         $engine = SttProviderKey::tryFrom($heard['engine']);
         if ($engine !== null) {
             app(UsageLedger::class)->recordVoiceNote($prep->user_id, $prep->workspace_id, $device?->id, $item->id, $engine, $heard['duration_ms'], $heard['billed_ms']);
@@ -270,6 +270,7 @@ final class AssistPrepWork
     {
         [$type, $size] = $this->checkedUpload($upload, $workspaceId, $userId);
         $this->limits->assertBelow($workspaceId, $userId, 'saved_cvs', AssistLibraryFile::query()->withoutGlobalScopes()->where('user_id', $userId)->count());
+        $this->checkedForModel((string) file_get_contents((string) $upload->getRealPath()), $type, $workspaceId, $userId);
         app(StorageAccount::class)->assertRoom($userId, $size);
         $file = AssistLibraryFile::query()->withoutGlobalScopes()->create([
             'workspace_id' => $workspaceId, 'user_id' => $userId, 'kind' => 'cv', 'name' => mb_substr($upload->getClientOriginalName() ?: 'CV', 0, 200),
@@ -303,7 +304,7 @@ final class AssistPrepWork
             return;
         }
         try {
-            $this->limits->assertBudget($file->workspace_id, $file->user_id);
+            $this->checkedForModel($bytes, $file->mime, $file->workspace_id, $file->user_id);
             $read = app(DocumentText::class)->read($bytes, $file->mime, $file->name);
             if ($read['model'] !== null) {
                 PrepUsage::record($file->workspace_id, $file->user_id, null, 'prep_read', 'light', ['model' => $read['model'], 'tokens' => (array) $read['tokens']]);
@@ -356,6 +357,41 @@ final class AssistPrepWork
         return [$type, $size];
     }
 
+    /** What reading one page or one photo may cost at most, in US cents (Haiku: its text and image tokens, its answer). */
+    private const READ_CENTS_PER_PAGE = 0.12;
+
+    /**
+     * Before a model reads [$bytes] of [$type]: a PDF's real page count (`422 pdf_pages_unknown` when its page tree
+     * can't be read), within the plan's pages; a photo's pixels from its header (`422 photo_too_large`); and what the
+     * reading may cost within the month's prep budget (`402 budget_exhausted`). Returns the PDF's pages.
+     */
+    private function checkedForModel(string $bytes, string $type, int $workspaceId, int $userId): ?int
+    {
+        if (! DocumentText::needsModel($type)) {
+            return null;
+        }
+        $pages = null;
+        if ($type === DocumentText::PDF) {
+            $pages = DocumentText::pdfPages($bytes);
+            if ($pages === null) {
+                throw new ApiError(422, 'pdf_pages_unknown', 'This PDF could not be read.');
+            }
+            $this->limits->assertBelow($workspaceId, $userId, 'pages', $pages - 1);
+        } else {
+            $pixels = DocumentText::photoPixels($bytes);
+            $max = (int) config('assist_prep.photo_max_pixels', DocumentText::MAX_PHOTO_PIXELS);
+            if ($pixels === null) {
+                throw new ApiError(422, 'file_unreadable', 'This picture could not be opened.');
+            }
+            if ($pixels > $max) {
+                throw new ApiError(422, 'photo_too_large', 'This picture is too large.', ['limit' => 'photo_pixels', 'value' => $max]);
+            }
+        }
+        $this->limits->assertBudget($workspaceId, $userId, ($pages ?? 1) * self::READ_CENTS_PER_PAGE);
+
+        return $pages;
+    }
+
     /** @param  array<string, mixed>  $attributes */
     private function newItem(AssistPrep $prep, string $section, string $kind, array $attributes): AssistPrepItem
     {
@@ -375,7 +411,9 @@ final class AssistPrepWork
         $digest = null;
         if ($tokens > (int) config('assist_prep.digest_over_tokens', 8000)) {
             try {
-                $short = app(AssistPrepAi::class)->digest($text);
+                // Within the prep budget only, from at most what the build reads; without it the build reads the text.
+                $this->limits->assertBudget($item->workspace_id, $item->user_id);
+                $short = app(AssistPrepAi::class)->digest(mb_substr($text, 0, (int) config('assist_prep.input_chars', 100000)));
                 PrepUsage::record($item->workspace_id, $item->user_id, $item->assist_prep_id, 'prep_read', 'light', $short);
                 $digest = $short['text'];
             } catch (Throwable) {

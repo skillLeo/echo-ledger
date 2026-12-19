@@ -74,6 +74,7 @@ return new class extends Migration
             $table->boolean('keep')->default(false);
             $table->timestamp('delete_after')->nullable()->index();
             $table->unsignedTinyInteger('corrections_used')->default(0);
+            $table->unsignedSmallInteger('voice_notes_added')->default(0);
         });
 
         Schema::table('assist_usage', function (Blueprint $table): void {
@@ -95,7 +96,7 @@ return new class extends Migration
         Schema::table('assist_preps', function (Blueprint $table): void {
             $table->dropIndex(['delete_after']);
             $table->dropColumn(['my_name', 'use_project', 'prep_status', 'prep_tier', 'prep_result', 'prep_pack', 'prep_model', 'prep_built_at',
-                'prep_error', 'prep_notice', 'prep_input_hash', 'keep', 'delete_after', 'corrections_used']);
+                'prep_error', 'prep_notice', 'prep_input_hash', 'keep', 'delete_after', 'corrections_used', 'voice_notes_added']);
         });
         Schema::dropIfExists('assist_prep_items');
         Schema::dropIfExists('assist_library_files');

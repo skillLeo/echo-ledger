@@ -163,6 +163,7 @@
             "pages": 60,
             "voice_notes": 10,
             "saved_cvs": 3,
+            "voice_notes_month": 300,
             "corrections": 5,
             "file_mb": 20,
             "photo_mb": 10,

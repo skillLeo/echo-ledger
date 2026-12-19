@@ -80,8 +80,7 @@ it('reads Word and text files on the server, and PDFs and photos through the mod
 it('refuses a Word file whose body unpacks too large, and counts a PDF\'s pages', function () {
     $huge = documentTextDocx(str_repeat('a', DocumentText::MAX_WORD_BODY_BYTES + 10));
     expect(fn () => DocumentText::docxText($huge))->toThrow(RuntimeException::class);
-    expect(DocumentText::pdfPages("<< /Type /Pages /Count 3 >>\n<< /Type /Page >>\n<< /Type /Page >>\n<</Type/Page>>"))->toBe(3)
-        ->and(DocumentText::pdfPages('no pages here'))->toBeNull();
+    expect(DocumentText::pdfPages('no pages here'))->toBeNull();
 });
 
 it('tags the language of a text', function () {
@@ -90,4 +89,41 @@ it('tags the language of a text', function () {
         ->and(DocumentText::language('Main ne 40 shops ko kapra becha hai aur mera target poora hua'))->toBe('roman_ur')
         ->and(DocumentText::language('Main Laravel developer hoon. میں نے'))->toBe('mixed')
         ->and(DocumentText::language(''))->toBeNull();
+});
+
+/** A PDF whose page tree sits in a compressed object stream (PDF 1.5 and later), as most writers make them. */
+function documentTextCompressedPdf(int $pages): string
+{
+    $catalog = '<< /Type /Catalog /Pages 2 0 R >>';
+    $tree = "<< /Type /Pages /Count {$pages} /Kids [] >>";
+    $header = '1 0 2 '.(strlen($catalog) + 1).' ';
+    $body = $header.$catalog.' '.$tree;
+    $stream = gzcompress($body);
+
+    return "%PDF-1.7\n5 0 obj << /Type /ObjStm /N 2 /First ".strlen($header).' /Filter /FlateDecode /Length '.strlen($stream)." >>\nstream\n{$stream}\nendstream\nendobj\n"
+        ."6 0 obj << /Type /XRef /Root 1 0 R >>\nstream\nx\nendstream\nendobj\n%%EOF";
+}
+
+it('counts a PDF\'s pages from its page tree, also inside a compressed object stream, and refuses to guess', function () {
+    expect(DocumentText::pdfPages("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 7 /Kids [3 0 R] >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n%%EOF"))->toBe(7)
+        ->and(DocumentText::pdfPages(documentTextCompressedPdf(42)))->toBe(42)
+        // Page objects alone are no count: only the page tree's.
+        ->and(DocumentText::pdfPages("%PDF-1.4\n<< /Type /Page >>\n<< /Type /Page >>"))->toBeNull()
+        ->and(DocumentText::pdfPages('not a pdf'))->toBeNull()
+        // A stream that unpacks past the cap is not read.
+        ->and(DocumentText::pdfPages("%PDF-1.7\n5 0 obj << /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode >>\nstream\n".gzcompress(str_repeat('a', 40 * 1024 * 1024))."\nendstream\nendobj"))->toBeNull();
+});
+
+it('refuses a photo too large to open safely before decoding it', function () {
+    // A small PNG that says it is 10,000 x 10,000 pixels (100 MP).
+    $png = (function (): string {
+        $image = imagecreatetruecolor(10, 10);
+        ob_start();
+        imagepng($image);
+        $bytes = (string) ob_get_clean();
+
+        return substr($bytes, 0, 16).pack('NN', 10000, 10000).substr($bytes, 24);
+    })();
+    expect(DocumentText::photoPixels($png))->toBe(100_000_000)
+        ->and(fn () => DocumentText::scaledPhoto($png))->toThrow(RuntimeException::class, 'too large');
 });

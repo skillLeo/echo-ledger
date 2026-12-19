@@ -89,10 +89,29 @@ final class DocumentText
         return ['text' => $text, 'pages' => null, 'model' => null, 'tokens' => null];
     }
 
+    /** The most pixels a photo may have to be opened (about 40 MP): a small file can otherwise decode into gigabytes. */
+    public const MAX_PHOTO_PIXELS = 40_000_000;
+
+    /** A photo's pixels as its header says, read without decoding it; null when it is no picture. */
+    public static function photoPixels(string $bytes): ?int
+    {
+        $size = @getimagesizefromstring($bytes);
+
+        return is_array($size) && $size[0] > 0 && $size[1] > 0 ? $size[0] * $size[1] : null;
+    }
+
     /** A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size). */
     public static function scaledPhoto(string $bytes, ?int $edge = null): string
     {
         $edge ??= (int) config('assist_prep.photo_edge_px', self::PHOTO_EDGE_PX);
+        // The size is read from the header first: a picture too large to open is refused before it is decoded.
+        $pixels = self::photoPixels($bytes);
+        if ($pixels === null) {
+            throw new RuntimeException('This picture could not be opened.');
+        }
+        if ($pixels > (int) config('assist_prep.photo_max_pixels', self::MAX_PHOTO_PIXELS)) {
+            throw new RuntimeException('This picture is too large to read.');
+        }
         $image = @imagecreatefromstring($bytes);
         if ($image === false) {
             throw new RuntimeException('This picture could not be opened.');
@@ -114,12 +133,81 @@ final class DocumentText
         return (string) ob_get_clean();
     }
 
-    /** How many pages a PDF has, from its page objects; null when they can't be counted (compressed object streams). */
+    /** The most a compressed object stream may unpack to while its pages are counted. */
+    private const MAX_STREAM_BYTES = 16 * 1024 * 1024;
+
+    /**
+     * How many pages a PDF has, from its page tree: the catalog's /Pages object's /Count (the root page tree node when
+     * the catalog can't be found), read from plain objects and from compressed object streams (PDF 1.5 and later,
+     * FlateDecode, each unpacked to at most 16 MB). Null when there is no page tree to read (an encrypted, broken or
+     * unusual file): the page count is never guessed.
+     */
     public static function pdfPages(string $pdf): ?int
     {
-        $count = preg_match_all('~/Type\s*/Page(?![a-z])~i', $pdf);
+        if (! str_starts_with(ltrim($pdf), '%PDF-') || str_contains($pdf, '/Encrypt')) {
+            return null;
+        }
+        $objects = self::pdfObjects($pdf);
+        $root = null;
+        foreach ($objects as $body) {
+            if (preg_match('~/Type\s*/Catalog\b~', $body) === 1 && preg_match('~/Pages\s+(\d+)\s+\d+\s+R~', $body, $m) === 1) {
+                $root = $objects[(int) $m[1]] ?? null;
+                break;
+            }
+        }
+        if ($root === null) {
+            foreach ($objects as $body) {
+                if (preg_match('~/Type\s*/Pages\b~', $body) === 1 && preg_match('~/Parent\s+\d+~', $body) !== 1) {
+                    $root = $body;
+                    break;
+                }
+            }
+        }
+        if ($root === null || preg_match('~/Count\s+(\d+)~', $root, $count) !== 1) {
+            return null;
+        }
+        $pages = (int) $count[1];
 
-        return $count > 0 ? $count : null;
+        return $pages > 0 && $pages <= 100_000 ? $pages : null;
+    }
+
+    /**
+     * The PDF's objects by number: "N G obj … endobj" bodies, and the objects packed in its object streams.
+     *
+     * @return array<int, string>
+     */
+    private static function pdfObjects(string $pdf): array
+    {
+        $objects = [];
+        preg_match_all('~(\d+)\s+\d+\s+obj\b(.*?)endobj~s', $pdf, $plain, PREG_SET_ORDER);
+        foreach ($plain as $object) {
+            $objects[(int) $object[1]] = $object[2];
+        }
+        foreach ($plain as $object) {
+            $body = $object[2];
+            if (preg_match('~/Type\s*/ObjStm\b~', $body) !== 1 || preg_match('~/First\s+(\d+)~', $body, $first) !== 1
+                || preg_match('~stream\r?\n(.*)\r?\nendstream~s', $body, $stream) !== 1) {
+                continue;
+            }
+            $data = $stream[1];
+            if (preg_match('~/Filter\s*/FlateDecode\b~', $body) === 1) {
+                $data = @zlib_decode($data, self::MAX_STREAM_BYTES);
+                if (! is_string($data) || strlen($data) >= self::MAX_STREAM_BYTES) {
+                    continue;
+                }
+            } elseif (preg_match('~/Filter\b~', $body) === 1) {
+                continue;
+            }
+            $header = substr($data, 0, (int) $first[1]);
+            preg_match_all('~(\d+)\s+(\d+)~', $header, $pairs, PREG_SET_ORDER);
+            foreach ($pairs as $index => $pair) {
+                $start = (int) $first[1] + (int) $pair[2];
+                $end = isset($pairs[$index + 1]) ? (int) $first[1] + (int) $pairs[$index + 1][2] : strlen($data);
+                $objects[(int) $pair[1]] ??= substr($data, $start, max(0, $end - $start));
+            }
+        }
+
+        return $objects;
     }
 
     /** The words of a Word file: its paragraphs, one per line. */

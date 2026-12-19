@@ -194,3 +194,70 @@ it('deletes a prep\'s items and their encrypted files with it', function () {
     Storage::disk('recordings')->assertMissing($path);
     expect(AssistPrep::query()->withoutGlobalScopes()->withTrashed()->findOrFail($id)->prep_result)->toBeNull();
 });
+
+it('refuses a PDF whose pages can\'t be counted, and checks the real count and the budget before any model call', function () {
+    $ai = fakePrepAi();
+    [$api, $id, $device] = prepApi($this, 'free');
+
+    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('odd.pdf', "%PDF-1.4\n<< /Type /Page >>\n%%EOF")], ['Accept' => 'application/json'])
+        ->assertStatus(422)->assertJsonPath('code', 'pdf_pages_unknown');
+    // Free's 10 cents of prep budget are nearly used: reading 10 pages would cross them.
+    AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'suggestion_id' => 'spent-1',
+        'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'light', 'kind' => 'prep_read', 'cost_usd' => 0.0999, 'occurred_at' => now()]);
+    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(10)], ['Accept' => 'application/json'])
+        ->assertStatus(402)->assertJsonPath('code', 'budget_exhausted');
+    expect(collect($ai->calls)->where('call', 'pdf'))->toHaveCount(0, 'no model was asked');
+});
+
+it('refuses a photo of too many pixels before it is decoded', function () {
+    fakePrepAi();
+    [$api, $id] = prepApi($this);
+    $image = imagecreatetruecolor(10, 10);
+    ob_start();
+    imagepng($image);
+    $bytes = (string) ob_get_clean();
+    $huge = substr($bytes, 0, 16).pack('NN', 10000, 10000).substr($bytes, 24);
+
+    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('huge.png', $huge)], ['Accept' => 'application/json'])
+        ->assertStatus(422)->assertJsonPath('code', 'photo_too_large');
+});
+
+it('makes a digest only within the prep budget, from at most the input cap', function () {
+    $ai = fakePrepAi();
+    config(['assist_prep.digest_over_tokens' => 10, 'assist_prep.input_chars' => 500]);
+    [$api, $id, $device] = prepApi($this, 'free');
+
+    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'job', 'file' => UploadedFile::fake()->createWithContent('long.txt', str_repeat('Field sales to shops. ', 200))], ['Accept' => 'application/json'])->assertCreated();
+    expect(collect($ai->calls)->firstWhere('call', 'digest')['input'])->toBe(500, 'the text sent is capped');
+
+    AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'suggestion_id' => 'spent-2',
+        'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'light', 'kind' => 'prep_read', 'cost_usd' => 0.2, 'occurred_at' => now()]);
+    $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'job', 'file' => UploadedFile::fake()->createWithContent('long2.txt', str_repeat('Monthly targets. ', 200))], ['Accept' => 'application/json'])
+        ->assertCreated()->json();
+    expect(collect($ai->calls)->where('call', 'digest'))->toHaveCount(1, 'past the budget: no digest')
+        ->and($item['status'])->toBe('ready');
+});
+
+it('counts voice notes as they are added, so deleting one never gives another, per prep and per month', function () {
+    $voice = fakePrepVoice();
+    [$api, $id] = prepApi($this, 'free');
+    $add = fn (string $prep) => $api->post("/api/assist/preps/{$prep}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent('v.m4a', 'audio')], ['Accept' => 'application/json']);
+    for ($i = 0; $i < 3; $i++) {
+        $item = $add($id)->assertCreated()->json('id');
+        $api->deleteJson("/api/assist/preps/{$id}/items/{$item}")->assertNoContent();
+    }
+
+    $add($id)->assertStatus(403)->assertJsonPath('code', 'limit_reached')->assertJsonPath('limit', 'voice_notes');
+    // Free's month: 10 voice notes in all preps.
+    for ($p = 0; $p < 3; $p++) {
+        $other = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->json('id');
+        for ($i = 0; $i < ($p < 2 ? 3 : 1); $i++) {
+            $add($other)->assertCreated();
+        }
+    }
+    $last = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->json('id');
+    $calls = count($voice->paths);
+    $add($last)->assertStatus(403)->assertJsonPath('limit', 'voice_notes_month')->assertJsonPath('value', 10);
+    expect($voice->paths)->toHaveCount($calls, 'refused before the engine was asked');
+    expect($api->getJson("/api/assist/preps/{$last}")->json('limits.voice_notes_month'))->toBe(10);
+});

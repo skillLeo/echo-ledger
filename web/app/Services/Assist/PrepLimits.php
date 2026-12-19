@@ -6,6 +6,7 @@ namespace App\Services\Assist;
 
 use App\Exceptions\ApiError;
 use App\Models\AssistUsage;
+use App\Models\UsageLedgerEntry;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
@@ -25,7 +26,7 @@ final class PrepLimits
     /**
      * The limits of [$workspaceId]'s plan for [$userId].
      *
-     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
+     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
      */
     public function for(int $workspaceId, int $userId): array
     {
@@ -38,6 +39,7 @@ final class PrepLimits
             'pages' => $limits['pages'],
             'voice_notes' => $limits['voice_notes'],
             'saved_cvs' => $limits['saved_cvs'],
+            'voice_notes_month' => $limits['voice_notes_month'],
             'corrections' => (int) config('assist_prep.corrections', 5),
             'file_mb' => (int) config('assist_prep.file_mb', 20),
             'photo_mb' => (int) config('assist_prep.photo_mb', 10),
@@ -48,7 +50,7 @@ final class PrepLimits
         ];
     }
 
-    /** @return array{files: int, pages: int, voice_notes: int, saved_cvs: int} */
+    /** @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int} */
     public static function planLimits(string $planKey): array
     {
         $all = (array) config('assist_prep.limits', []);
@@ -59,6 +61,7 @@ final class PrepLimits
             'pages' => (int) ($limits['pages'] ?? 10),
             'voice_notes' => (int) ($limits['voice_notes'] ?? 3),
             'saved_cvs' => (int) ($limits['saved_cvs'] ?? 1),
+            'voice_notes_month' => (int) ($limits['voice_notes_month'] ?? 10),
         ];
     }
 
@@ -162,11 +165,12 @@ final class PrepLimits
             ->where('occurred_at', '>=', $this->monthStart())->sum('cost_usd') * 100;
     }
 
-    /** `402 budget_exhausted` past the month's prep budget. */
-    public function assertBudget(int $workspaceId, int $userId): void
+    /** `402 budget_exhausted` past the month's prep budget, or when [$cents] more would cross it. */
+    public function assertBudget(int $workspaceId, int $userId, float $cents = 0.0): void
     {
         $budget = $this->budgetCents($workspaceId, $userId);
-        if ($this->spentCents($userId) >= $budget) {
+        $spent = $this->spentCents($userId);
+        if ($budget !== PHP_INT_MAX && ($spent >= $budget || $spent + $cents > $budget)) {
             $budgets = (array) config('assist_prep.budget_cents', []);
             throw new ApiError(402, 'budget_exhausted', 'This month\'s preparing budget is used.', ['lowest_plan' => $this->lowestPlan(fn (string $plan): bool => (int) ($budgets[$plan] ?? 0) > $budget)]);
         }
@@ -178,6 +182,16 @@ final class PrepLimits
         $budget = $this->budgetCents($workspaceId, $userId);
 
         return $budget !== PHP_INT_MAX && $this->spentCents($userId) >= $budget * (float) config('assist_prep.light_from', 0.9);
+    }
+
+    /**
+     * The voice notes [$userId] added this month, in every prep: their usage rows (`prep-voice/…`), which a deleted
+     * note or prep keeps.
+     */
+    public function voiceNotesThisMonth(int $userId): int
+    {
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $userId)->where('report_id', 'like', 'prep-voice/%')
+            ->where('occurred_at', '>=', $this->monthStart())->count();
     }
 
     private function monthStart(): Carbon

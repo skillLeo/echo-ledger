@@ -168,7 +168,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
               "status": "ready", "error": null, "edited": false, "position": 0, "text": "…"}],
    "prep": {"status": "ready", "tier": "standard", "model": "claude-sonnet-5-5", "built_at": "…", "error": null,
             "notice": null, "corrections_used": 1, "corrections_left": 4, "result": {…}, "pack": "## Your preparation…"},
-   "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "corrections": 5, "file_mb": 20,
+   "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "voice_notes_month": 100, "corrections": 5, "file_mb": 20,
               "photo_mb": 10, "voice_seconds": 180, "item_chars": 20000, "tiers": ["light", "standard"],
               "default_tier": "standard"}}
   ```
@@ -184,11 +184,15 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   or a photo (JPEG, PNG, WebP). Word and text are read at once; a PDF (its pages as images plus text, so scanned and
   Urdu PDFs work) or a photo (scaled to a 1,568 px long edge) is `reading` until the prep queue read it. A long document
   also gets a short digest, which Get ready reads instead. The original is encrypted on disk and counts toward storage.
-  `422 file_type_not_supported`, `422 file_too_large` (`limit`, `value` in MB), `403 limit_reached` (`limit`: `files` or
-  `pages`), `507 storage_full`.
+  `422 file_type_not_supported`, `422 file_too_large` (`limit`, `value` in MB), `422 pdf_pages_unknown` (a PDF whose page
+  tree can't be read: the count is never guessed), `422 photo_too_large` (more than about 40 MP, from its header),
+  `403 limit_reached` (`limit`: `files` or `pages`, checked against the real page count), `402 budget_exhausted` (the
+  reading would cross the month's prep budget, checked before any model call), `507 storage_full`.
 - `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}` (at most 3 minutes) → `201` item with its words,
   in the request. The audio is deleted when the request ends; its minutes count as transcription minutes.
-  `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`), `403 budget_exceeded` (the plan's
+  Voice notes are counted as they are added (deleting one gives none back): `voice_notes` per prep and
+  `voice_notes_month` per person in all preps, both checked before the engine is asked.
+  `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`, `voice_notes_month`), `403 budget_exceeded` (the plan's
   minutes), `503 voice_not_set_up`.
 - `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
   words (replacing the CV later never changes an old prep).

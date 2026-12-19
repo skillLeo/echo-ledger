@@ -10,11 +10,12 @@ declare(strict_types=1);
 return [
     // Per plan key; `default` for every paid plan the file doesn't name.
     'limits' => [
-        'free' => ['files' => 3, 'pages' => 10, 'voice_notes' => 3, 'saved_cvs' => 1],
-        'pro' => ['files' => 10, 'pages' => 30, 'voice_notes' => 10, 'saved_cvs' => 3],
-        'business' => ['files' => 10, 'pages' => 60, 'voice_notes' => 10, 'saved_cvs' => 3],
-        'personal' => ['files' => 10, 'pages' => 60, 'voice_notes' => 10, 'saved_cvs' => 3],
-        'default' => ['files' => 10, 'pages' => 30, 'voice_notes' => 10, 'saved_cvs' => 3],
+        // `voice_notes` per prep and `voice_notes_month` per person in all preps, both counted as they are added.
+        'free' => ['files' => 3, 'pages' => 10, 'voice_notes' => 3, 'saved_cvs' => 1, 'voice_notes_month' => 10],
+        'pro' => ['files' => 10, 'pages' => 30, 'voice_notes' => 10, 'saved_cvs' => 3, 'voice_notes_month' => 100],
+        'business' => ['files' => 10, 'pages' => 60, 'voice_notes' => 10, 'saved_cvs' => 3, 'voice_notes_month' => 150],
+        'personal' => ['files' => 10, 'pages' => 60, 'voice_notes' => 10, 'saved_cvs' => 3, 'voice_notes_month' => 300],
+        'default' => ['files' => 10, 'pages' => 30, 'voice_notes' => 10, 'saved_cvs' => 3, 'voice_notes_month' => 100],
     ],
 
     // The same on every plan.
@@ -22,6 +23,8 @@ return [
     'photo_mb' => 10,
     // A photo's long edge is scaled to this before it is read, to cap its tokens.
     'photo_edge_px' => 1568,
+    // A photo of more pixels than this (about 40 MP) is refused from its header, before it is decoded.
+    'photo_max_pixels' => 40_000_000,
     'voice_seconds' => 180,
     'corrections' => 5,
     // One typed or pasted bubble.
