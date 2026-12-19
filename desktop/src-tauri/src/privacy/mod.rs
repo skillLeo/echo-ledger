@@ -1308,7 +1308,7 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if on && let Some(state) = app.try_state::<crate::AppState>() {
-            let _ = state.update_settings(|s| grow_caption_place(s));
+            let _ = state.update_settings(grow_caption_place);
         }
         apply_all(&app);
     });
