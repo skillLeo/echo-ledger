@@ -69,8 +69,8 @@ import kotlinx.coroutines.delay
  * first, the header (the live dot, its name, the window's Private or Visible switch, ⋯, make it small), the question in
  * one small grey line and the whole answer in large text, its key words (`⟦ ⟧` from the relay) tinted, never bracketed.
  * Under it the chips the relay takes (Shorter · More detail · Go deeper) and Help me now, always in the same place.
- * Everything else is in ⋯: New answer, Style, Explain the question in, Copy answer, Copy recording notice, and which
- * model answers. No interview reminder (D9). Older answers fold under "Earlier answers (n)". It floats over the call, so it
+ * Everything else is in ⋯: New answer, Style, Explain the question in, Copy answer, Copy recording notice, and the
+ * minutes left. No interview reminder (D9). Older answers fold under "Earlier answers (n)". It floats over the call, so it
  * uses the dark roles.
  */
 @Composable
@@ -323,18 +323,9 @@ private fun Header(
                             onClick = { pick(onCopyAnswer) }
                         )
                         DropdownMenuItem(text = { Text(stringResource(R.string.cv2_copy_notice)) }, onClick = { pick(onCopyConsent) })
-                        val model = CardV2.modelWords(state.model)
+                        // Information only: never a button. The phone never names a model's maker (P-001).
                         val minutes = state.secondsLeft?.let { (it / 60).toInt() }
-                        if (model != null || minutes != null) HorizontalDivider()
-                        // Information only: never a button.
-                        model?.let {
-                            Text(
-                                stringResource(it),
-                                style = EchoV2.type.meta,
-                                color = c.textSecondary,
-                                modifier = Modifier.padding(EchoTokens.Space.s12)
-                            )
-                        }
+                        if (minutes != null) HorizontalDivider()
                         minutes?.let {
                             Text(
                                 pluralStringResource(R.plurals.cv2_minutes_left, it, it),
@@ -470,17 +461,6 @@ object CardV2 {
             SAY_NEXT.containsMatchIn(line) -> Line(LineKind.Next, line.replace(SAY_NEXT, ""))
             BULLET.containsMatchIn(line) -> Line(LineKind.Bullet, line.replace(BULLET, ""))
             else -> Line(LineKind.Said, line)
-        }
-    }
-
-    /** ⋯'s information line about the model, as the plan's choice names it; null for another model or none yet. */
-    fun modelWords(model: String?): Int? {
-        val m = model?.lowercase() ?: return null
-        return when {
-            "haiku" in m || "gpt-oss" in m -> R.string.cv2_model_light
-            "sonnet" in m -> R.string.cv2_model_standard
-            "opus" in m -> R.string.cv2_model_best
-            else -> null
         }
     }
 }

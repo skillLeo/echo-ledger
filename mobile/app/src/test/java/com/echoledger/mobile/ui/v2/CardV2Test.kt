@@ -19,7 +19,6 @@ import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -73,8 +72,6 @@ class CardV2Test : ScreenTest() {
             CardV2.Chips(shorter = true, detailed = true, deeper = false),
             CardV2.chipsShown(null, controls = true)
         )
-        assertEquals(com.echoledger.mobile.R.string.cv2_model_standard, CardV2.modelWords("claude-sonnet-5-5"))
-        assertNull(CardV2.modelWords(null))
     }
 
     @Test

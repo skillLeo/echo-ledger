@@ -14,9 +14,6 @@
     <string name="cv2_arabic">عربی</string>
     <string name="cv2_copy_answer">جواب کاپی کریں</string>
     <string name="cv2_copy_notice">ریکارڈنگ کی اطلاع کاپی کریں</string>
-    <string name="cv2_model_light">ماڈل: ہلکا</string>
-    <string name="cv2_model_standard">ماڈل: معیاری</string>
-    <string name="cv2_model_best">ماڈل: بہترین</string>
     <plurals name="cv2_minutes_left">
         <item quantity="one">اس مہینے کال اسسٹنٹ کا %1$d منٹ باقی ہے</item>
         <item quantity="other">اس مہینے کال اسسٹنٹ کے %1$d منٹ باقی ہیں</item>

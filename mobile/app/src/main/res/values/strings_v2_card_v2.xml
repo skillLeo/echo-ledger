@@ -14,9 +14,6 @@
     <string name="cv2_arabic">Arabic</string>
     <string name="cv2_copy_answer">Copy answer</string>
     <string name="cv2_copy_notice">Copy recording notice</string>
-    <string name="cv2_model_light">Model: Light</string>
-    <string name="cv2_model_standard">Model: Standard</string>
-    <string name="cv2_model_best">Model: Best</string>
     <plurals name="cv2_minutes_left">
         <item quantity="one">%1$d minute of Call Assistant left this month</item>
         <item quantity="other">%1$d minutes of Call Assistant left this month</item>
