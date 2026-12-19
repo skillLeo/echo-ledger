@@ -635,6 +635,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     }
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
+    super::screen_help::session_started(app);
     Ok(started)
 }
 
@@ -896,8 +897,33 @@ pub fn at_end(started: Option<&str>, running: Option<&str>, captions_were_on: bo
 /// What the relay connection of session `id` heard.
 fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: AssistEvent) {
     let state = app.state::<crate::AppState>();
+    // Screen help sends nothing while the connection is down.
+    if matches!(event, AssistEvent::Reconnecting { .. }) {
+        super::screen_help::disconnected(app, id);
+    }
     match event {
         AssistEvent::Message(message) => {
+            // Screen help's suggestion never takes the card's place; its errors go to its own panel.
+            match super::screen_help::route(app, id, &message) {
+                super::screen_help::Route::Card => {}
+                // A Say's next sentence, numbered so a window reading the session back and hearing it live keeps it once.
+                super::screen_help::Route::Numbered(n) => {
+                    if let Some(mut value) = card::relay_message(&message, meeting_type) {
+                        value["n"] = n.into();
+                        if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                            emit(app, &value);
+                        }
+                    }
+                    return;
+                }
+                super::screen_help::Route::Swallow => return,
+                super::screen_help::Route::Screen(value) => {
+                    if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                        emit(app, &value);
+                    }
+                    return;
+                }
+            }
             // A relay that takes the answer controls (its `ready` has `thinking`) hears the person's style and thinking
             // level now; one that doesn't never gets them.
             if let ServerMessage::Ready(ready) = &message {
@@ -927,11 +953,14 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
         // The menus say when the connection drops and when it is back (`stop::Assistant::Reconnecting`).
         AssistEvent::Connected { .. } => super::stop::note_connection(id, false),
         AssistEvent::Reconnecting { .. } => super::stop::note_connection(id, true),
+        // The relay's `seq` of a screen help request: its errors name it in `in_reply_to`.
+        AssistEvent::Sent { seq } => super::screen_help::sent_as(app, id, seq),
         // Stopped by the app: `end` tells the card.
         AssistEvent::Ended(EndReason::Closed) => {}
         AssistEvent::Ended(reason) => {
             // Only this session's end: checked and taken under one lock.
             let Some(taken) = state.assist.take_session(id) else { return };
+            super::screen_help::session_ended(app, &taken.id);
             state.stream.release(app, crate::stt::one_stream::Feature::Assist);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
             let app = app.clone();
@@ -983,6 +1012,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 /// [`end`] for a session already taken (so it ends once, whoever asks).
 async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    super::screen_help::session_ended(app, &taken.id);
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
@@ -1016,6 +1046,7 @@ pub fn end_without_last_turns(app: &AppHandle) {
 /// [`end_without_last_turns`] for a session already taken.
 fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     let state = app.state::<crate::AppState>();
+    super::screen_help::session_ended(app, &taken.id);
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
@@ -1058,8 +1089,14 @@ pub fn rewrite_listed(kind: &str, rewrites: Option<&[String]>) -> bool {
     kind != "deeper" || rewrites.is_some_and(|listed| listed.iter().any(|r| r == "deeper"))
 }
 
-/// A button on the card.
+/// A button on the card. Help me now while screen help looks at a window sends the look instead (the answer then
+/// reads the screen).
 pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
+    if kind == "help_now" && super::screen_help::takes_help_now(app) {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || super::screen_help::look(&app, super::screen_help::Trigger::HelpNow, ""));
+        return Ok(());
+    }
     let state = app.state::<crate::AppState>();
     let message = state
         .assist

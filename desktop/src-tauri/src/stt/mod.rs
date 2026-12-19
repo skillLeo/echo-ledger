@@ -595,6 +595,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
                 if !matches!(heard, Heard::Echo { .. }) {
                     let line = state.assist.heard_final(channel, &text, start, end);
                     crate::assist::live::emit_line(app, line);
+                    crate::assist::screen_help::heard(app, channel, &text);
                 }
             } else {
                 state.dictation_text.lock().unwrap().push(text);

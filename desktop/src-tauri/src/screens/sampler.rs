@@ -371,7 +371,7 @@ mod tests {
     }
 
     fn meeting_window(title: &str) -> SysWindow {
-        SysWindow { id: 7, meeting: true, displays: vec![1], bundle: None, facts: WindowFacts { title: title.into(), process: "Zoom.exe".into(), visible: true, area: 2_000_000, ..Default::default() } }
+        SysWindow { id: 7, meeting: true, displays: vec![1], bundle: None, size: None, facts: WindowFacts { title: title.into(), process: "Zoom.exe".into(), visible: true, area: 2_000_000, ..Default::default() } }
     }
 
     fn system() -> FakeSystem {
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn an_excluded_app_on_the_screen_holds_the_whole_screen_capture() {
         let system = system();
-        let vault = SysWindow { id: 9, meeting: false, displays: vec![1], bundle: None, facts: WindowFacts { title: "Bitwarden".into(), process: "Bitwarden.exe".into(), visible: true, area: 400_000, ..Default::default() } };
+        let vault = SysWindow { id: 9, meeting: false, displays: vec![1], bundle: None, size: None, facts: WindowFacts { title: "Bitwarden".into(), process: "Bitwarden.exe".into(), visible: true, area: 400_000, ..Default::default() } };
         system.snapshot.lock().unwrap().windows.push(vault);
         let mut sampler = Sampler::new(&system);
         let meeting = zoom();
@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn capture_now_never_takes_a_screen_an_excluded_app_is_on() {
         let system = system();
-        let vault = SysWindow { id: 9, meeting: false, displays: vec![1], bundle: None, facts: WindowFacts { title: "Bitwarden".into(), process: "Bitwarden.exe".into(), visible: true, area: 400_000, ..Default::default() } };
+        let vault = SysWindow { id: 9, meeting: false, displays: vec![1], bundle: None, size: None, facts: WindowFacts { title: "Bitwarden".into(), process: "Bitwarden.exe".into(), visible: true, area: 400_000, ..Default::default() } };
         system.snapshot.lock().unwrap().windows = vec![vault];
         let mut sampler = Sampler::new(&system);
         let meeting = zoom();

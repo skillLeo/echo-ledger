@@ -51,6 +51,10 @@ impl Outbox {
     /// Adds a message at the back. While `down`, a `turn_partial` or a `context_update` replaces the one of its kind
     /// already waiting (only the latest still matters). Then the oldest messages go until the bounds hold again.
     pub fn push(&mut self, message: ClientMessage, down: bool) {
+        // A look never waits for a reconnect: its picture is old by then, and the person presses again.
+        if down && matches!(message, ClientMessage::ScreenHelp(_)) {
+            return;
+        }
         if down && (is_partial(&message) || is_context(&message)) {
             let same: fn(&ClientMessage) -> bool = if is_partial(&message) { is_partial } else { is_context };
             let before = self.queue.len();
@@ -126,6 +130,18 @@ mod tests {
             let json: serde_json::Value = serde_json::from_str(&m.frame(0)).unwrap();
             format!("{} {}", json["type"].as_str().unwrap(), json["text"].as_str().or(json["settings"]["mode"].as_str()).unwrap_or(""))
         }).collect()
+    }
+
+    #[test]
+    fn a_screen_help_request_never_waits_for_a_reconnect() {
+        let look = || ClientMessage::ScreenHelp(Box::new(crate::assist::protocol::ScreenHelp { question: Some("x".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: None, project: None }));
+        let mut outbox = Outbox::default();
+        outbox.push(look(), false);
+        outbox.push(turn(true, "kept"), false);
+        outbox.went_down();
+        assert_eq!(drain(&mut outbox), ["turn_final kept"], "a look queued before the drop is dropped: its picture is old by the next connection");
+        outbox.push(look(), true);
+        assert!(outbox.is_empty(), "and none is queued while down");
     }
 
     #[test]
