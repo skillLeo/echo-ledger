@@ -648,11 +648,8 @@ async fn gentle_practice_asks_the_prepared_questions_introduction_first_with_no_
         let question = s.until("practice_question").await.pop().unwrap();
         assert_eq!((question["prepared"].as_bool(), question["follow_up"].as_bool(), question["attempt"].as_u64()), (Some(true), Some(false), Some(1)));
         asked.push(question["text"].as_str().unwrap().to_owned());
-        // The hint is Me's prepared answer, at once.
-        let hint = s.until("suggestion_start").await.pop().unwrap();
-        assert_eq!(hint["kind"], "prepared");
-        s.until("suggestion_end").await;
-        s.drain(Duration::from_secs(2)).await;
+        // No hint for a prepared question: Me answers first (Me's prepared answer comes with the feedback).
+        assert!(of_type(&s.drain(Duration::from_secs(2)).await, "suggestion_start").is_empty());
         s.send(final_turn("m-1", "me", "I covered forty shops on one route.")).await;
     }
     assert_eq!(asked, ["Tell me about yourself.", "How big was your route?", "Why do you want this role?"]);
@@ -704,6 +701,7 @@ async fn feedback_counts_its_numbers_and_comes_in_the_app_s_language_with_no_sco
     assert!(!feedback["good"].as_str().unwrap().is_empty() && !feedback["tip"].as_str().unwrap().is_empty());
     assert!(feedback["better_answer"].as_str().unwrap().split_whitespace().count() <= 70);
     assert!(feedback.get("score").is_none());
+    assert_eq!(feedback["prepared_answer"], "I'm Ayesha, a sales executive.", "shown only now that Me answered");
     // The rules ask for the app's language (Urdu here); the numbers are never asked of the model.
     let anthropic = h.mock(assist_relay::domain::ProviderKind::Anthropic);
     let asked = anthropic.requests().into_iter().zip(anthropic.contexts()).find(|((_, p), _)| *p == Purpose::PracticeFeedback).unwrap().1;

@@ -67,6 +67,8 @@ pub struct BadPrepared {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchSet {
+    #[serde(default)]
+    pub about: String,
     pub match_score: f64,
     pub sets: Vec<MatchCase>,
 }

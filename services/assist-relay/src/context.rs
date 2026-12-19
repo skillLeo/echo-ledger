@@ -487,7 +487,7 @@ impl ContextBuilder<'_> {
         let mut segments = vec![
             Segment::new(SegmentKind::Rules, Role::System, format!("{}{}", piece(0), self.pack.system_rules())).cached(),
             Segment::new(SegmentKind::Brief, Role::System, block(1, &brief(&call.brief))),
-            Segment::new(SegmentKind::Prep, Role::System, block(2, &call.prep.pack)),
+            Segment::new(SegmentKind::Prep, Role::System, block(2, &prep_block(&call.prep.pack))),
             Segment::new(SegmentKind::Documents, Role::System, block(3, &documents_text)),
             Segment::new(SegmentKind::Memory, Role::System, block(4, &call.memory)).cached(),
             Segment::new(SegmentKind::Facts, Role::User, block(5, &facts(&call.facts))),
@@ -551,6 +551,25 @@ impl ContextBuilder<'_> {
         segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task, hint), piece(12))));
         Context { segments, plain: crate::plain::applies(&task, hint) }
     }
+}
+
+/// The preparation as it goes into its block: without its own "## Your preparation" heading (the template has it),
+/// and with every other line that starts a Markdown heading made a plain line, so nothing in it reads as a section of
+/// the prompt. The server's renderer does the same (PromptBuilder::prep).
+pub fn prep_block(pack: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    let mut first = true;
+    for line in pack.lines() {
+        let trimmed = line.trim_start();
+        if first && !trimmed.is_empty() {
+            first = false;
+            if trimmed.trim_start_matches('#').trim().eq_ignore_ascii_case("your preparation") && trimmed.starts_with('#') {
+                continue;
+            }
+        }
+        lines.push(if trimmed.starts_with('#') { trimmed.trim_start_matches('#').trim_start() } else { line });
+    }
+    lines.join("\n").trim().to_owned()
 }
 
 fn or_none(value: &str) -> &str {
