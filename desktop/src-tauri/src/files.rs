@@ -157,6 +157,27 @@ where
     rx.await.ok()
 }
 
+/// Asks for one folder (screen help's "Connect project folder"), as a sheet of the window `parent` (the card, which
+/// screen shares leave out); `None` when the person cancels.
+#[cfg(any(windows, target_os = "macos"))]
+pub async fn pick_folder(app: &AppHandle, parent: &str, title: &str) -> Option<PathBuf> {
+    let window = app.get_webview_window(parent).or_else(|| app.get_webview_window(crate::lifecycle::MAIN));
+    let title = title.to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+        if let Some(window) = &window {
+            dialog = dialog.set_parent(window);
+        }
+        let answer = dialog.pick_folder();
+        std::thread::spawn(move || {
+            let _ = tx.send(tauri::async_runtime::block_on(answer).map(|f| f.path().to_path_buf()));
+        });
+    })
+    .ok()?;
+    rx.await.ok().flatten()
+}
+
 /// Asks where to save `file_name` (in Downloads unless the person goes elsewhere); `None` when they cancel.
 #[cfg(any(windows, target_os = "macos"))]
 pub async fn ask_save_path(app: &AppHandle, file_name: &str, kind: &str) -> Option<PathBuf> {

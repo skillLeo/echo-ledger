@@ -18,7 +18,7 @@
     <string name="v2_rs_title">New</string>
     <string name="v2_rs_voice_note">Voice note</string>
     <string name="v2_rs_import">Import audio</string>
-    <string name="v2_rs_start_assist">Start Live Assist</string>
+    <string name="v2_rs_start_assist">Start Call Assistant</string>
     <string name="v2_rs_translate_any">Translate a game or video</string>
     <string name="v2_rs_hint">Tap to record · Hold for more</string>
     <string name="v2_rs_hint_talkback">Double-tap to record · Double-tap and hold for more</string>
@@ -37,8 +37,8 @@
     <string name="v2_rs_calls_voice">Calls: your voice only</string>
     <string name="v2_rs_calls_android">Calls: needs Android 12</string>
     <string name="v2_rs_calls_web">Calls: not in this version</string>
-    <string name="v2_rs_assist">Live Assist</string>
-    <string name="v2_rs_assist_help">Help during a call</string>
+    <string name="v2_rs_assist">Call Assistant</string>
+    <string name="v2_rs_assist_help">Help in interviews and client meetings</string>
     <string name="v2_rs_dictation">Dictation</string>
     <string name="v2_rs_dictation_help">Type with your voice in any app</string>
     <string name="v2_rs_translate">Live Translate</string>

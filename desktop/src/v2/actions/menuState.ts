@@ -69,6 +69,27 @@ export function assistantMenuState(now: AssistantNow | null | undefined) {
   };
 }
 
+/** The four windows in screen shares, as the core says them (AppStatus.shareWindows; none without ca_privacy_v2). */
+type ShareWindowsNow = { windows: readonly { which: "main" | "pill" | "captions" | "card"; shown: boolean; open: boolean }[] } | null | undefined;
+
+/**
+ * The menus' state keys for Show in screen shares › (pure; app_menu.rs CoreState says the same): the flag, and each
+ * window shown (ticked) and open (a closed one greyed).
+ */
+export function shareMenuState(share: ShareWindowsNow) {
+  const key = { main: "Main", pill: "Pill", captions: "Captions", card: "Card" } as const;
+  const out: Record<string, boolean> = { privacyV2: !!share };
+  for (const name of Object.values(key)) {
+    out[`shareShown${name}`] = false;
+    out[`shareOpen${name}`] = false;
+  }
+  for (const w of share?.windows ?? []) {
+    out[`shareShown${key[w.which]}`] = w.shown;
+    out[`shareOpen${key[w.which]}`] = w.open;
+  }
+  return out;
+}
+
 /** Says a part's state and choices (replacing what it said before); `null` takes the part away. */
 export function setMenuPart(id: string, part: Part | null) {
   if (part) parts.set(id, { state: part.state ?? {}, choices: part.choices ?? {}, targets: part.targets, kind: part.kind });

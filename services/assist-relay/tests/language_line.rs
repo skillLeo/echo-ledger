@@ -16,10 +16,10 @@ use serde_json::json;
 fn the_pack_says_which_letters_each_language_line_is_written_in_with_an_example() {
     let rules = Pack::built_in().system_rules().to_owned();
     for needed in [
-        "\"Urdu:\" is written in Urdu script (Arabic letters, as in Nastaliq), never in English letters",
-        "Urdu: وہ پوچھ رہی ہیں کہ آپ کب سے کام شروع کر سکتے ہیں۔",
-        "\"Roman Urdu:\" is the same Urdu written in English (Latin) letters",
-        "Roman Urdu: Woh pooch rahi hain ke aap kab se kaam shuru kar sakte hain.",
+        "Write Urdu: lines in Urdu script, Roman Urdu: lines in English letters and Arabic: lines in Arabic script.",
+        // Work words stay as people say them at work (the eval accepts "وہ notice period پوچھ رہی ہیں۔").
+        "keep work and technical words in English letters as people say them at work, for example notice period, deadline, bugs, API or database",
+        "Explain the question; do not translate the answer.",
     ] {
         assert!(rules.contains(needed), "system rules lack {needed:?}");
     }

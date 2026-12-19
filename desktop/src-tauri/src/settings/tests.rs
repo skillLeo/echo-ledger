@@ -59,10 +59,13 @@ fn customised() -> Settings {
         assist_card_offset: Some(PillPosition { x: -104, y: 92 }),
         assist_hint_level: Some("natural".into()),
         assist_thinking: Some("more".into()),
+        assist_screen_help: true,
         assist_style_reset: true,
         caption_offset: Some(PillPosition { x: 40, y: -160 }),
         caption_place: Some(crate::overlay::place::WindowPlace { x: -1_480, y: 700, w: 520.0, h: 96.0 }),
         caption_place_share_line: true,
+        private_calls_migrated: true,
+        private_calls_notice: true,
         assist_card_place: Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }),
         dictation_place: Some(crate::overlay::place::WindowPlace { x: 600, y: 32, w: 320.0, h: 52.0 }),
         ask_unknown_apps: true,
@@ -213,6 +216,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "assistCardPosition",
             "assistEveryCall",
             "assistHintLevel",
+            "assistScreenHelp",
             "assistStyleReset",
             "assistThinking",
             "autoMode",
@@ -258,6 +262,8 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "pillDisplays",
             "pillPosition",
             "pins",
+            "privateCallsMigrated",
+            "privateCallsNotice",
             "quietFrom",
             "quietHours",
             "quietTo",
@@ -280,7 +286,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 77, "section 4.7 of the IPC contract, the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2)");
+    assert_eq!(keys.len(), 80, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), and the prep's Screen help switch (CA-C1)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");

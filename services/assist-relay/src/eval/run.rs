@@ -197,12 +197,14 @@ impl Runner {
         if next_of(&mut out, "ready", self.wait).await.is_none() {
             return (BTreeMap::new(), vec!["no ready".into()]);
         }
-        let documents: Vec<Value> = case.documents.iter().map(|d| json!({"id": d.id, "title": d.title, "text": d.text})).collect();
+        let documents: Vec<Value> =
+            case.documents.iter().map(|d| json!({"id": d.id, "title": d.title, "text": d.text, "kind": d.kind.as_str()})).collect();
         let brief = &case.brief;
         send(json!({"type": "context_update",
             "brief": {"meeting_type": brief.meeting_type, "title": brief.title, "counterpart": brief.counterpart,
                       "company": brief.company, "goals": brief.goals, "done": brief.done, "not_done": brief.not_done,
-                      "to_discuss": brief.to_discuss, "instructions": brief.instructions},
+                      "to_discuss": brief.to_discuss, "instructions": brief.instructions, "me_name": brief.me_name,
+                      "client_expects": brief.client_expects},
             "documents": documents,
             "settings": {"mode": self.mode, "hint_level": case.settings.hint_level, "language_help": case.settings.language_help}}))
         .await;
@@ -228,9 +230,19 @@ impl Runner {
                         let kind = self.config.model(primary).map_or(ProviderKind::Anthropic, |spec| spec.provider);
                         mocks[&kind].push(MockBehavior::Reply(Self::scripted_answer(*script, turn)));
                     }
-                    send(json!({"type": "turn_final", "turn_id": turn.id, "channel": channel, "text": turn.text,
-                                "language": "en", "start_ms": start, "end_ms": start + 3000}))
-                    .await;
+                    if turn.help_now {
+                        // Me presses Help me now: for Them's words when there are some, else the opening.
+                        if !turn.text.trim().is_empty() {
+                            send(json!({"type": "turn_final", "turn_id": turn.id, "channel": channel, "text": turn.text,
+                                        "language": "en", "start_ms": start, "end_ms": start + 3000}))
+                            .await;
+                        }
+                        send(json!({"type": "help_now"})).await;
+                    } else {
+                        send(json!({"type": "turn_final", "turn_id": turn.id, "channel": channel, "text": turn.text,
+                                    "language": "en", "start_ms": start, "end_ms": start + 3000}))
+                        .await;
+                    }
                     if turn.channel == Channel::Me {
                         continue;
                     }
@@ -243,7 +255,9 @@ impl Runner {
                             None => Output::Nothing,
                         }
                     } else {
-                        self.collect(&mut out, &turn.id).await
+                        // An opening (Help me now before Them spoke) answers no turn.
+                        let opening = turn.help_now && turn.text.trim().is_empty();
+                        self.collect(&mut out, (!opening).then_some(turn.id.as_str())).await
                     };
                     if let Output::Failed(reason) = &output {
                         problems.push(format!("{}: {reason}", turn.id));
@@ -257,7 +271,7 @@ impl Runner {
 
     /// Follows the suggestion for `turn` to the text it leaves on the card: through a fallback's replacement, and a
     /// Balanced upgrade when one replaces the draft.
-    async fn collect(&self, out: &mut mpsc::Receiver<Outbound>, turn: &str) -> Output {
+    async fn collect(&self, out: &mut mpsc::Receiver<Outbound>, turn: Option<&str>) -> Output {
         let deadline = Instant::now() + self.wait;
         let mut current: Option<String> = None;
         let mut draft = false;
@@ -268,7 +282,10 @@ impl Runner {
             };
             let id = message["suggestion_id"].as_str().map(str::to_owned);
             match message["type"].as_str() {
-                Some("suggestion_start") if message["turn_id"] == turn && (current.is_none() || message["replaces"].as_str() == current.as_deref()) => {
+                Some("suggestion_start")
+                    if turn.map_or(message["turn_id"].is_null(), |t| message["turn_id"] == t)
+                        && (current.is_none() || message["replaces"].as_str() == current.as_deref()) =>
+                {
                     current = id;
                     draft = message["draft"].as_bool().unwrap_or(false);
                     text.clear();

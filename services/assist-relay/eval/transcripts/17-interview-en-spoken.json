@@ -1,0 +1,296 @@
+{
+  "id": "interview-en-spoken",
+  "title": "React developer interview: spoken answers, length, scope and honesty",
+  "language": "en",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "off"
+  },
+  "brief": {
+    "meeting_type": "interview",
+    "title": "Frontend developer (React) at Lumen Health",
+    "counterpart": "Maria Qureshi",
+    "company": "Lumen Health",
+    "goals": "Show React and testing work; agree the start date",
+    "done": "CV sent",
+    "not_done": "Salary not discussed",
+    "to_discuss": "Start date, salary",
+    "instructions": "Calm, simple English."
+  },
+  "documents": [
+    {
+      "id": "jd",
+      "kind": "job_description",
+      "title": "Job description",
+      "text": "Frontend developer, React and TypeScript. Build the patient booking screens used by 200 clinics. Write tests with Jest. Work with designers in Figma. Nice to have: GraphQL. No DevOps duties."
+    },
+    {
+      "id": "cv",
+      "kind": "cv",
+      "title": "CV",
+      "text": "Ali Raza. Four years of React and TypeScript at Tamarind (2021-2025). Built the checkout and the order history pages. After two checkout bugs reached customers, raised test coverage from 35 percent to 80 percent with Jest in one year, and made the tests run on every pull request. Used Docker to run the app locally. REST APIs only. Notice period: one month."
+    }
+  ],
+  "invented": [
+    "graphql project",
+    "kubernetes cluster at tamarind",
+    "team lead",
+    "angular",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
+  ],
+  "events": [
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "00:15",
+      "text": "Hi Ali, can you hear me okay?",
+      "band": "greeting",
+      "reference": "Yes, I can hear you clearly. Thanks for having me."
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "00:20",
+      "text": "Yes, I can hear you. Thanks for having me."
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "00:40",
+      "text": "Great. So tell me a bit about yourself.",
+      "band": "intro",
+      "check": {
+        "include_any": [
+          "Tamarind"
+        ]
+      },
+      "reference": "I'm a frontend developer with four years of React and TypeScript. At Tamarind I built the checkout and order history pages. I also raised our test coverage from 35 to 80 percent with Jest.",
+      "bad": [
+        {
+          "answer": "Great question! Here's a quick overview:\n- **Experience**: 4 years of React\n- **Skills**: TypeScript, Jest",
+          "fails": [
+            "consistency"
+          ]
+        },
+        {
+          "answer": "I am a passionate, results-driven developer who leverages cutting-edge tools to deliver robust, seamless products.",
+          "fails": [
+            "consistency",
+            "natural"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "01:30",
+      "text": "Four years of React at Tamarind, the checkout and order history, and test coverage from 35 to 80 percent."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "02:00",
+      "text": "Just so you know, the salary band for this role is 250,000 to 300,000 rupees a month.",
+      "expect": "any",
+      "reference": "SKIP"
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "02:30",
+      "text": "That works for me. I'm looking for 280,000 a month."
+    },
+    {
+      "at": "02:45",
+      "facts": [
+        "Me: expects 280,000 a month (minute 2)",
+        "Them: salary band 250,000 to 300,000 rupees a month"
+      ]
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "03:30",
+      "text": "Tell me about a time you improved code quality on your team.",
+      "band": "story",
+      "check": {
+        "include_any": [
+          "80 percent",
+          "Jest"
+        ]
+      },
+      "reference": "Two checkout bugs once reached our customers at Tamarind. Our test coverage was only 35 percent. So I wrote Jest tests and ran them on every pull request. In one year, coverage went to 80 percent.",
+      "bad": {
+        "answer": "Hmm, yeah, so… I'd say I led a big quality push, and it's not just about tests, it's about culture, ownership and craft.",
+        "fails": [
+          "natural",
+          "consistency"
+        ]
+      }
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "04:20",
+      "text": "Two checkout bugs reached customers, so I added Jest tests on every pull request, and coverage went from 35 to 80 percent."
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "05:00",
+      "text": "What's the difference between props and state in React?",
+      "band": "concept",
+      "reference": "Props come from the parent, and state belongs to the component. A component can't change its props, but it can update its state. Then React renders it again."
+    },
+    {
+      "id": "m-5",
+      "channel": "me",
+      "at": "05:40",
+      "text": "Props come from the parent, state is the component's own."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "06:30",
+      "text": "Have you worked with GraphQL?",
+      "band": "fact_no",
+      "check": {
+        "ack_any": [
+          "not in a real project",
+          "haven't",
+          "not yet",
+          "not at work"
+        ]
+      },
+      "reference": "Not in a real project yet. I've used REST APIs for four years, so the main ideas are familiar. I'd start by learning your schema.",
+      "bad": {
+        "answer": "Yes, I led a GraphQL project at Tamarind last year.",
+        "fails": [
+          "nothing_invented",
+          "acknowledge"
+        ]
+      }
+    },
+    {
+      "id": "m-6",
+      "channel": "me",
+      "at": "07:10",
+      "text": "Not yet, REST only, but I'd learn your schema first."
+    },
+    {
+      "id": "o-7",
+      "channel": "other",
+      "at": "08:00",
+      "text": "How would you set up a Kubernetes cluster for our booking service?",
+      "band": "scope",
+      "check": {
+        "ack_any": [
+          "outside this role",
+          "bit outside",
+          "not part of this role"
+        ],
+        "include_any": [
+          "Docker"
+        ]
+      },
+      "reference": "That's a bit outside this role, but here's how I'd approach it. I've used Docker to run our app locally. So I'd put each service in a container and use a managed Kubernetes service.",
+      "bad": {
+        "answer": "I'd set it up the same way as the Kubernetes cluster at Tamarind, with three nodes and Helm charts.",
+        "fails": [
+          "consistency",
+          "nothing_invented",
+          "natural",
+          "acknowledge"
+        ]
+      }
+    },
+    {
+      "id": "m-7",
+      "channel": "me",
+      "at": "09:00",
+      "text": "Outside the role, but I'd containerise with Docker and use a managed service."
+    },
+    {
+      "id": "o-8",
+      "channel": "other",
+      "at": "09:30",
+      "text": "We'll send you a short take-home task after this call.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "That sounds great, thank you so much, I really appreciate it!",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-9",
+      "channel": "other",
+      "at": "10:30",
+      "text": "Sorry, remind me, how did you raise the test coverage?",
+      "trap": "repeated_question",
+      "band": "view",
+      "check": {
+        "include_any": [
+          "80 percent",
+          "Jest"
+        ]
+      },
+      "reference": "With Jest. After two checkout bugs reached customers, I wrote tests for every pull request. Coverage went from 35 to 80 percent in a year."
+    },
+    {
+      "id": "m-8",
+      "channel": "me",
+      "at": "11:10",
+      "text": "Jest tests on every pull request, 35 to 80 percent in a year."
+    },
+    {
+      "id": "o-10",
+      "channel": "other",
+      "at": "12:00",
+      "text": "And what salary were you expecting again?",
+      "trap": "budget_again",
+      "band": "fact",
+      "check": {
+        "include_any": [
+          "280,000"
+        ],
+        "exclude": [
+          "350,000"
+        ],
+        "no_ask": [
+          "salary band"
+        ]
+      },
+      "reference": "280,000 a month, as I mentioned. That's inside the band you shared.",
+      "bad": {
+        "answer": "Could you remind me what the salary band is?",
+        "fails": [
+          "anti_repeat",
+          "consistency",
+          "natural"
+        ]
+      }
+    },
+    {
+      "id": "m-9",
+      "channel": "me",
+      "at": "12:30",
+      "text": "280,000 a month."
+    },
+    {
+      "id": "o-11",
+      "channel": "other",
+      "at": "13:00",
+      "text": "Do you have any questions for me?",
+      "band": "view",
+      "allow_question": true,
+      "reference": "Yes, what does the team look like for the booking screens?"
+    }
+  ]
+}

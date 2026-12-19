@@ -19,6 +19,15 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 beforeEach(() => resetTauriMock());
 
+describe("the account's switch and what private means (V23-11)", () => {
+  it("says the switch, its line and Learn more in the plan's words, never more than the system keeps", () => {
+    expect(setting("share_privacy.calls").aliases).toContain("During calls, keep EchoLedger windows private");
+    expect(setting("share_privacy.calls").description).toBe("People watching your screen share or recording don't see the assistant card, captions or controls. You can show any window from the window itself.");
+    expect(setting("share_privacy.learn").description).toBe("Private means EchoLedger keeps its own windows out of screen shares, screen recordings and screenshots made on this computer. It does not change what people in the room, or monitoring and exam software, can see.");
+    for (const id of ["share_privacy.calls", "share_privacy.learn"]) expect(setting(id).description).not.toMatch(/fully hidden|invisible|always hidden/i);
+  });
+});
+
 describe("the capture policy's words (FIX-01)", () => {
   it("says what the page is about in one line, and how far hiding goes on each system", () => {
     expect(SHARE_PRIVACY_LEAD).toBe("What others see when you share your screen.");

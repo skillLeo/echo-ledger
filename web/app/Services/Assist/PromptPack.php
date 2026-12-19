@@ -11,15 +11,20 @@ use RuntimeException;
 /**
  * The Live Assist prompt pack (since v1.9, L1.5; docs/API_ASSIST.md "Output contract"): resources/prompts/assist holds
  * the system rules and one template per meeting type. A template's context blocks are `{{name}}` placeholders in cache
- * order, what never changes first and the question last, so a provider can keep the start of the prompt cached. Files
- * only: nothing here calls a provider or holds a key. The server endpoint that hands the pack to the relay comes with L1.
+ * order, what never changes first and the settings and task (`now`) last, so a provider can keep the start of the
+ * prompt cached. Since pack 2.0 every piece of material sits in a tag with the session's random id, `{{sid}}`, which is
+ * not a block: it stays in the pieces and is filled everywhere at once. Files only: nothing here calls a provider or
+ * holds a key. The server endpoint that hands the pack to the relay comes with L1.
  */
 final class PromptPack
 {
     public const MEETING_TYPES = ['interview', 'boss', 'existing_client', 'new_client', 'general'];
 
-    /** A context block's place in a template. */
-    public const PLACEHOLDER = '/\{\{\s*([a-z_]+)\s*\}\}/';
+    /** A context block's place in a template (the session id, `{{sid}}`, is not a block). */
+    public const PLACEHOLDER = '/\{\{\s*(?!sid\s*\}\})([a-z_]+)\s*\}\}/';
+
+    /** The session's random id in the material tags. */
+    public const SID = '{{sid}}';
 
     /** What an empty context block says. */
     public const NONE = '(none)';
@@ -98,13 +103,13 @@ final class PromptPack
 
     /**
      * The prompt for one question: every context block of [$blocks] (keyed by placeholder) in its place, NONE for an
-     * empty one, the hint level (the meeting type's default when not given) and the language help (off) checked. What
+     * empty one, and [$sid] in every material tag. `now` holds the settings and the task (PromptBuilder writes it). What
      * the blocks hold is put in as it is: a placeholder inside a transcript stays text. A block the pack does not have
      * (a misspelt name, or the system rules, which come from the pack) and a missing or empty question are refused.
      *
      * @param  array<string, string|null>  $blocks
      */
-    public function render(string $meetingType, array $blocks): string
+    public function render(string $meetingType, array $blocks, string $sid = 's0'): string
     {
         $unknown = array_values(array_diff(array_keys($blocks), array_diff($this->placeholders(), ['system_rules'])));
         if ($unknown !== []) {
@@ -113,15 +118,7 @@ final class PromptPack
         if (trim((string) ($blocks['question'] ?? '')) === '') {
             throw new InvalidArgumentException('A prompt needs the question.');
         }
-        $hint = $blocks['hint_level'] ?? $this->defaultHintLevel($meetingType);
-        if (! in_array($hint, $this->hintLevels(), true)) {
-            throw new InvalidArgumentException("Unknown hint level: {$hint}.");
-        }
-        $language = $blocks['language_help'] ?? 'off';
-        if (! in_array($language, $this->languageHelp(), true)) {
-            throw new InvalidArgumentException("Unknown language help: {$language}.");
-        }
-        $values = ['system_rules' => $this->systemRules(), 'hint_level' => $hint, 'language_help' => $language];
+        $values = ['system_rules' => $this->systemRules()];
         foreach ($this->placeholders() as $name) {
             if (! array_key_exists($name, $values)) {
                 $text = trim((string) ($blocks[$name] ?? ''));
@@ -129,7 +126,7 @@ final class PromptPack
             }
         }
 
-        return self::fill($this->raw($meetingType), $values);
+        return self::fill(str_replace(self::SID, $sid, $this->raw($meetingType)), $values);
     }
 
     /**
@@ -179,7 +176,7 @@ final class PromptPack
         $problems = [];
         try {
             $order = $this->placeholders();
-            if (self::placeholdersIn($this->systemRules()) !== []) {
+            if (self::placeholdersIn($this->systemRules()) !== [] || str_contains($this->systemRules(), self::SID)) {
                 $problems[] = 'The system rules hold placeholders.';
             }
             foreach (self::MEETING_TYPES as $type) {

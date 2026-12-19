@@ -66,6 +66,8 @@ pub struct AppStatus {
     pub after_call_notice: Option<&'static str>,
     /// Said once after the v2.0 update, on the main window, with Hide ([`crate::privacy::share::SHARE_NOTICE`]).
     pub share_notice: Option<&'static str>,
+    /// Said once after "Private during calls" was turned on for someone who had the live words shown (V23-11).
+    pub private_calls_notice: Option<&'static str>,
     /// The person's storage as the server last said it (contract 2.0.0-al); none before the first answer, from an older
     /// server, or signed out.
     pub storage: Option<crate::storage::StorageSpace>,
@@ -73,6 +75,46 @@ pub struct AppStatus {
     pub storage_held: crate::storage::HeldSummary,
     /// What the assistant is doing, as the menus say it (`assist::stop`): the menu bar's Call menu follows it.
     pub assistant: crate::assist::stop::Assistant,
+    /// The four windows in screen shares now, with `ca_privacy_v2` ([`share_windows_now`]): the Call menu's Show in
+    /// Screen Shares › follows it.
+    pub share_windows: Option<crate::tray::ShareWindows>,
+}
+
+/// The four windows in screen shares now, with `ca_privacy_v2` (V23-11): shown or not, open or not, whether a hidden one's
+/// flag held, and the line under them; none without the flag. The tray's Show in Screen Shares ›, the menu bar's and the
+/// pill's read it. No system call: what the last setting answered (macOS) or the watch read back (Windows).
+pub fn share_windows_now(app: &AppHandle) -> Option<crate::tray::ShareWindows> {
+    use crate::privacy::share::ShareFlag;
+    if !crate::privacy::privacy_v2(app) {
+        return None;
+    }
+    let choice = crate::privacy::choice_now(app);
+    let flag = crate::privacy::SystemFlag { app: app.clone() };
+    let windows: Vec<crate::tray::ShareWindow> = crate::privacy::share::Pinned::ALL
+        .into_iter()
+        .map(|which| {
+            let shown = choice.shown(which);
+            let held = shown || flag.set_share_flag(which.label(), true);
+            crate::tray::ShareWindow { which, shown, open: app.get_webview_window(which.label()).is_some(), held }
+        })
+        .collect();
+    let line = crate::tray::unticked_line(&windows, crate::privacy::reach_now(app));
+    Some(crate::tray::ShareWindows { windows, line, names: crate::assist::stop::names(app) })
+}
+
+/// The pill's More › Show in screen shares › one of the four windows (V23-11): the same pick as the menu bar's, run by the
+/// core (`native_menu::CoreStep::ToggleShare`), so the pill changes another window's switch only through the core's
+/// routing, never through a window's own command.
+#[tauri::command]
+pub async fn pill_share_window(app: AppHandle, which: crate::privacy::share::Pinned) -> AppResult<()> {
+    let Some(id) = crate::native_menu::item_id(&crate::native_menu::Pick::of(crate::native_menu::share_action(which))) else { return Ok(()) };
+    crate::native_menu::picked(&app, &id).await
+}
+
+/// [`share_windows_now`] for the pill's More (V23-11).
+#[tauri::command]
+pub fn privacy_share_windows(app: AppHandle) -> Option<crate::tray::ShareWindows> {
+    share_windows_now(&app)
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -121,6 +163,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         storage: crate::storage::tray_line(storage.as_ref()),
         assistant: crate::assist::stop::said(),
         names: crate::assist::stop::names(app),
+        share_windows: share_windows_now(app),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -165,9 +208,11 @@ pub fn status(app: &AppHandle) -> AppStatus {
         server: state.server_notices(),
         after_call_notice: settings.after_call_notice.then_some(crate::settings::AFTER_CALL_NOTICE),
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
+        private_calls_notice: (settings.private_calls_notice && crate::privacy::privacy_v2(app)).then_some(crate::privacy::share::PRIVATE_CALLS_NOTICE),
         storage,
         storage_held: crate::storage::held_summary(&queue),
         assistant: switches.assistant,
+        share_windows: switches.share_windows.clone(),
     }
 }
 
@@ -3997,6 +4042,112 @@ pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
 }
 
+/// Screen help's state for the card (PROTOCOL.md "Screen help"); also sent as `screen_help:state` on every change.
+#[tauri::command]
+pub fn screen_help_state(app: AppHandle) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::state(&app)
+}
+
+/// Turns screen help on or off for this call (behind the `ca_screen_help` flag).
+#[tauri::command]
+pub async fn screen_help_set(app: AppHandle, on: bool) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::set_on(&app, on)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// The windows screen help may look at now (never an app kept out of screens).
+#[tauri::command]
+pub async fn screen_help_windows(app: AppHandle) -> Vec<crate::screens::platform::Pickable> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::windows(&app)).await.unwrap_or_default()
+}
+
+/// One window from the app's list.
+#[tauri::command]
+pub async fn screen_help_pick(app: AppHandle, id: i64) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::pick(&app, id as isize)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// The system's own window picker; an error when there is none (the card shows its list then).
+#[tauri::command]
+pub async fn screen_help_pick_system(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::pick_with_system(&app)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// Look at screen (`trigger` `button` or `hotkey`), with the person's question if they typed one.
+#[tauri::command]
+pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger: Option<String>) -> crate::assist::screen_help::HelpState {
+    let trigger = trigger.as_deref().and_then(crate::assist::screen_help::Trigger::parse);
+    let trigger = trigger.unwrap_or(crate::assist::screen_help::Trigger::Button);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::look(&handle, trigger, question.as_deref().unwrap_or("")))
+        .await
+        .unwrap_or_else(|_| crate::assist::screen_help::state(&app))
+}
+
+/// The prep's switch: screen help on as each call starts (off by default).
+#[tauri::command]
+pub fn screen_help_default(app: AppHandle) -> bool {
+    app.state::<AppState>().settings().assist_screen_help
+}
+
+#[tauri::command]
+pub fn screen_help_default_set(app: AppHandle, on: bool) -> AppResult<bool> {
+    app.state::<AppState>().update_settings(|s| s.assist_screen_help = on).map(|s| s.assist_screen_help)
+}
+
+/// "Connect project folder": the person picks a folder (read-only), listed on a worker thread. Cancelled: no change.
+#[tauri::command]
+pub async fn screen_help_folder_connect(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let Some(path) = crate::files::pick_folder(&app, crate::assist::live::WINDOW, "Connect project folder").await else {
+            return Ok(crate::assist::screen_help::state(&app));
+        };
+        tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::connect_folder(&app, &path)).await.map_err(|e| AppError::msg(e.to_string()))?
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err(AppError::msg("Connecting a project folder isn't available on this system."))
+}
+
+#[tauri::command]
+pub fn screen_help_folder_forget(app: AppHandle) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::forget_folder(&app)
+}
+
+/// Files of the connected folder by name, then by what they hold.
+#[tauri::command]
+pub async fn screen_help_search(app: AppHandle, query: String) -> Vec<crate::assist::project::Hit> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::search(&app, &query)).await.unwrap_or_default()
+}
+
+/// A file to send with the next questions, or not any more.
+#[tauri::command]
+pub fn screen_help_pin(app: AppHandle, path: String, pinned: bool) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::pin(&app, &path, pinned)
+}
+
+/// Why an answer's edits can't be applied now; none when they can.
+#[tauri::command]
+pub async fn screen_help_check(app: AppHandle, request_id: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::check(&app, &request_id)).await.unwrap_or(None)
+}
+
+/// Apply to my project: the answer's edits written to the connected folder, all or none, with Undo.
+#[tauri::command]
+pub async fn screen_help_apply(app: AppHandle, request_id: String, shown: String, confirmed: Option<bool>) -> AppResult<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::apply(&app, &request_id, &shown, confirmed.unwrap_or(false))).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn screen_help_undo(app: AppHandle, request_id: String) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::undo(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// The card's upgrade line: the plans in the main window.
+#[tauri::command]
+pub fn screen_help_plans(app: AppHandle) {
+    crate::assist::screen_help::open_plans(&app);
+}
+
 /// The pill's More › Show Live Assist card: the running session's card comes back (PILL-06).
 #[tauri::command]
 pub fn assist_card_show(app: AppHandle) {
@@ -4635,6 +4786,12 @@ pub fn privacy_open_check(app: AppHandle) {
     crate::actions::open_settings(&app, "share_privacy.check");
 }
 
+/// A window's "Set for your account · Change" (V23-11): Settings › Screen-share privacy, at the account's switch.
+#[tauri::command]
+pub fn privacy_open_share_settings(app: AppHandle) {
+    crate::actions::open_settings(&app, "share_privacy.calls");
+}
+
 /// "Copy diagnostics" on the privacy page: the text to copy (nothing is sent). Only the main window.
 #[tauri::command]
 pub async fn privacy_diagnostics(app: AppHandle, window: WebviewWindow) -> AppResult<String> {
@@ -4707,6 +4864,16 @@ pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: St
         return Err(AppError::msg("Only the Live Assist card can ask this."));
     }
     Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
+}
+
+/// The one-time line after "Private during calls" was turned on for this person (V23-11) was closed. Only the main
+/// window asks.
+#[tauri::command]
+pub fn private_calls_notice_dismiss(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
+    crate::privacy::from_main_window(window.label())?;
+    app.state::<AppState>().update_settings(|s| s.private_calls_notice = false)?;
+    crate::actions::emit_status(&app);
+    Ok(())
 }
 
 /// The one-time notice ("EchoLedger now shows in screen shares unless you hide it.") was closed. Only the main window.

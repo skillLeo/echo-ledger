@@ -708,6 +708,7 @@ pub fn context(
             segment(SegmentKind::Question, Role::User, format!("\n\n## The question\n{question}"), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 

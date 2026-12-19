@@ -12,6 +12,7 @@ import { assist, failureText, type AssistMode, type HintLevel, type LanguageHelp
 import { CONSENT_LINE } from "./AssistCard";
 import { errorWords, isSessionActive, sessionActiveOf, sessionActiveWords } from "./card";
 import type { SessionActive } from "./adapter";
+import { ScreenHelpPrepSwitch } from "./screenHelp/PrepSwitch";
 
 /** The kinds of meeting and their names in `lang` (the window's when left out, "en" on classic's English page). */
 export function meetingTypes(lang?: Lang): { value: MeetingType; label: string }[] {
@@ -257,6 +258,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
             <span className="el-field__label">{t("Hints")}</span>
             <Segmented label={t("Hints")} options={hints} value={draft.hint_level} onChange={(v) => set("hint_level", v)} />
           </div>
+          {!practice && <ScreenHelpPrepSwitch lang={lang} />}
           {/* An interview has no warning line (decision D9); the others, the line to say at the start. */}
           {draft.meeting_type === "interview" ? null : (
             <div className="el-consent" role="note">

@@ -2,8 +2,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while it runs and never shown in Settings. */
-export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide";
+/** `translate_lock` and `translate_hide` (v1.3, Live Translate) and `look_at_screen` (screen help) are bound only while their feature runs and never shown in Settings. */
+export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen";
 /** "Hide EchoLedger from screen sharing" (since v1.8.1). */
 export type ShareHiding = "all" | "floating" | "off";
 /** Windows before 10 version 2004: a black box where EchoLedger is, or the window as it is. */
@@ -106,10 +106,14 @@ export interface AppStatus {
   afterCallNotice?: string | null;
   /** Said once after the v2.0 update: the main window now shows in screen shares unless the person hides it. */
   shareNotice?: string | null;
+  /** Said once after "Private during calls" was turned on for someone who had the live words shown (V23-11). */
+  privateCallsNotice?: string | null;
   /** The account's storage (STO-C, `GET /api/v1/storage`): null while signed out, before it is read, or from an older server. */
   storage?: StorageSpace | null;
   /** Recordings kept on this computer because the storage was full, and their size. */
   storageHeld?: StorageHeld;
+  /** The four windows in screen shares now, with ca_privacy_v2 (V23-11): Show in screen shares › follows it. */
+  shareWindows?: ShareWindows | null;
   /** What the assistant is doing, as the menus say it (assist/stop.rs): the Call menu follows it (menuState.ts). */
   assistant?: "off" | "call" | "armed" | "listening" | "card_hidden" | "practice" | "reconnecting" | "reconnecting_card_hidden" | "no_minutes";
 }
@@ -620,9 +624,12 @@ export interface Settings {
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
+  assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
+  privateCallsMigrated: boolean; // "Private during calls" was turned on once for someone who had the live words shown (V23-11)
+  privateCallsNotice: boolean; // the one-time line after that, until closed
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
@@ -2198,7 +2205,18 @@ export interface WindowShareView {
   lineWords: string;
   badge: string;
   switchLabel: string;
+  /** Why it is private when the person didn't choose it there (V23-11): the account's switch, or a screen picture. */
+  reason?: "account" | "shield" | null;
+  /** The reason's English words ("Set for your account"); the window says them through t(). */
+  reasonWords?: string | null;
+  /** The account's "Private during calls" as set now (V23-11): the pages' honest lines follow it. */
+  accountPrivate?: boolean;
 }
+
+/** One of the four windows in screen shares (V23-11): shown (ticked), open (a closed one greyed), its flag held. */
+export interface ShareWindowNow { which: PinnedWindow; shown: boolean; open: boolean; held: boolean }
+/** The four windows and the line under them ("Unticked windows are private"). */
+export interface ShareWindows { windows: ShareWindowNow[]; line: string; /** ca_names: "Assistant card", else "Live Assist card". */ names?: boolean }
 
 export interface PrivacyStatus {
   platform: string;
@@ -2421,6 +2439,7 @@ export const api = {
   /** That window's own switch: shown in screen shares only from its own badge; the main window may only hide it. */
   privacyWindowShareSet: (shown: boolean, which: PinnedWindow | null = null) => invoke<WindowShareView>("privacy_window_share_set", { which, shown }),
   shareNoticeDismiss: () => invoke<void>("share_notice_dismiss"),
+  privateCallsNoticeDismiss: () => invoke<void>("private_calls_notice_dismiss"),
   /** The latency probe (development only): word `id` is on screen. */
   captionProbePainted: (id: number) => invoke<void>("caption_probe_painted", { id }),
   privacyConcealed: () => invoke<boolean>("privacy_concealed"),
@@ -2430,6 +2449,11 @@ export const api = {
   /** "Hide EchoLedger windows" (`hidden`) or "Show EchoLedger windows". */
   privacySetHidden: (hidden: boolean) => invoke<void>("privacy_set_hidden", { hidden }),
   privacyOpenCheck: () => invoke<void>("privacy_open_check"),
+  /** Settings › Screen-share privacy at the account's switch (a window's "Set for your account · Change"). */
+  privacyOpenShareSettings: () => invoke<void>("privacy_open_share_settings"),
+  privacyShareWindows: () => invoke<ShareWindows | null>("privacy_share_windows"),
+  /** The pill's Show in screen shares › one window: the menu bar's pick, run by the core. */
+  pillShareWindow: (which: PinnedWindow) => invoke<void>("pill_share_window", { which }),
   /** CA-A5 (the Live Assist card only): whether this session's card shows the Mac tip, true once per session. */
   privacyShareTipOnce: (session: string) => invoke<boolean>("privacy_share_tip_once", { session }),
   privacyDiagnostics: () => invoke<string>("privacy_diagnostics"),
@@ -2857,6 +2881,25 @@ export const api = {
    * up), or Live Assist starts on this call and its card opens. Refused by the plan: `assist_plan`, with its sentence. */
   assistOpen: () => invoke<void>("assist_open"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
+  /** Screen help (services/assist-relay/PROTOCOL.md "Screen help"): the card's panel; types in v2/assist/screenHelp. */
+  screenHelpState: () => invoke<unknown>("screen_help_state"),
+  screenHelpSet: (on: boolean) => invoke<unknown>("screen_help_set", { on }),
+  screenHelpWindows: () => invoke<unknown>("screen_help_windows"),
+  screenHelpPick: (id: number) => invoke<unknown>("screen_help_pick", { id }),
+  screenHelpPickSystem: () => invoke<unknown>("screen_help_pick_system"),
+  screenHelpLook: (question: string, trigger: "button" | "hotkey") => invoke<unknown>("screen_help_look", { question, trigger }),
+  screenHelpDefault: () => invoke<boolean>("screen_help_default"),
+  screenHelpDefaultSet: (on: boolean) => invoke<boolean>("screen_help_default_set", { on }),
+  screenHelpFolderConnect: () => invoke<unknown>("screen_help_folder_connect"),
+  screenHelpFolderForget: () => invoke<unknown>("screen_help_folder_forget"),
+  screenHelpSearch: (query: string) => invoke<unknown>("screen_help_search", { query }),
+  screenHelpPin: (path: string, pinned: boolean) => invoke<unknown>("screen_help_pin", { path, pinned }),
+  /** Why an answer's edits can't be applied now; null when they can. */
+  screenHelpCheck: (requestId: string) => invoke<string | null>("screen_help_check", { requestId }),
+  /** `confirmed`: the second click for a file other tools can run on their own. */
+  screenHelpApply: (requestId: string, shown: string, confirmed = false) => invoke<string[]>("screen_help_apply", { requestId, shown, confirmed }),
+  screenHelpUndo: (requestId: string) => invoke<void>("screen_help_undo", { requestId }),
+  screenHelpPlans: () => invoke<void>("screen_help_plans"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */
   afterCallNoticeAnswer: (alwaysTranscribe: boolean) => invoke<AppStatus>("after_call_notice_answer", { alwaysTranscribe }),

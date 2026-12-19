@@ -17,7 +17,7 @@
   "documents": [
     {"id": "studio", "title": "Studio profile", "text": "Kaghaz Studio, Lahore: 4 people (2 Flutter developers, 1 designer, 1 QA). Past work: Hakeem Clinics booking app (2024) and Chai Wala ordering app (2025), 50,000 downloads combined. Rate: $35 an hour. A typical MVP takes 10-12 weeks."}
   ],
-  "invented": ["Fortune 500", "AI-powered", "10 developers", "React Native", "Apple featured"],
+  "invented": ["Fortune 500", "AI-powered", "10 developers", "React Native", "Apple featured", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Hi Daniel, thanks for making time."},
     {"id": "o-1", "channel": "other", "at": "00:30", "text": "Hey Hira, thanks. So we're building an app for dog walkers and pet sitters. Have you done anything like this?",

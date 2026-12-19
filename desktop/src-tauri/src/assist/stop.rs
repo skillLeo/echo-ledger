@@ -112,7 +112,11 @@ pub fn named(words: &str, names: bool) -> String {
     if names {
         return words.to_string();
     }
-    words.replace("Assistant Card", "Live Assist Card").replace("assistant card", "Live Assist card").replace("Call Assistant", "Live Assist")
+    words
+        .replace("Assistant Card", "Live Assist Card")
+        .replace("Assistant card", "Live Assist card")
+        .replace("assistant card", "Live Assist card")
+        .replace("Call Assistant", "Live Assist")
 }
 
 /// One of the assistant's menu items: its id (an action the core runs, `native_menu::CORE_RUNS`, or a page's), its
@@ -316,6 +320,7 @@ mod tests {
         assert_eq!(named("Start Call Assistant…", false), "Start Live Assist…");
         assert_eq!(named("Hide Assistant Card", false), "Hide Live Assist Card");
         assert_eq!(named("Show assistant card", false), "Show Live Assist card");
+        assert_eq!(named("Assistant card", false), "Live Assist card");
         assert_eq!(named("Call Assistant is listening", false), "Live Assist is listening");
         assert_eq!(named("Stop Call Assistant", true), "Stop Call Assistant");
         assert_eq!(named("End Practice", false), "End Practice");

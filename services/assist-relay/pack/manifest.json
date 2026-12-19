@@ -1,9 +1,9 @@
 {
     "pack": "assist",
-    "version": "2.1.0",
-    "contract": "1.9.0-t",
+    "version": "2.2.0",
+    "contract": "1.9.0-u",
     "updated_at": "2026-12-20",
-    "note": "Live Assist prompt pack (v1.9 L1.5): the system rules and one template per meeting type. A template's {{name}} placeholders are the context blocks in cache order: what never changes first, the question last. Read through App\\Services\\Assist\\PromptPack; no provider is called here.",
+    "note": "Live Assist prompt pack 2.2 (V23-05 with V23-19): plain-text rules with XML tags, one meeting block per template, every piece of the meeting's material (Me's preparation too) in a tag that carries the session's random id ({{sid}}), and the settings and task last under now. A template's {{name}} placeholders are the blocks in cache order: what never changes first, the closed transcript blocks before the facts and the summary, the question and now last. Read through App\\Services\\Assist\\PromptPack; no provider is called here.",
     "system": "system.md",
     "placeholders": [
         "system_rules",
@@ -11,17 +11,31 @@
         "prep",
         "documents",
         "project_memory",
+        "transcript_blocks",
         "facts_ledger",
         "running_summary",
-        "transcript_blocks",
         "last_turns",
-        "hint_level",
-        "language_help",
-        "question"
+        "question",
+        "previous_answer",
+        "now"
     ],
-    "hint_levels": ["keywords", "outline", "full", "natural"],
-    "language_help": ["off", "urdu", "roman_urdu", "arabic"],
-    "language_line_prefixes": {"urdu": "Urdu:", "roman_urdu": "Roman Urdu:", "arabic": "Arabic:"},
+    "hint_levels": [
+        "keywords",
+        "outline",
+        "full",
+        "natural"
+    ],
+    "language_help": [
+        "off",
+        "urdu",
+        "roman_urdu",
+        "arabic"
+    ],
+    "language_line_prefixes": {
+        "urdu": "Urdu:",
+        "roman_urdu": "Roman Urdu:",
+        "arabic": "Arabic:"
+    },
     "skip": "SKIP",
     "consent_line": "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?",
     "templates": {

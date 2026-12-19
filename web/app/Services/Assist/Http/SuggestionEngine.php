@@ -342,7 +342,7 @@ class SuggestionEngine
             }
             $fallback = isset($config['fallback']) && $this->enabled((string) $config['fallback']) ? (string) $config['fallback'] : null;
             $upgrade = isset($config['upgrade']) && $this->enabled((string) $config['upgrade']) && in_array($origin->kind, [Origin::ANSWER, Origin::HELP_NOW], true) && $this->hard($origin->question) ? (string) $config['upgrade'] : null;
-            $prompt = $this->builder->build($call, $transcript, $origin, (string) ($config['transcript'] ?? 'full'));
+            $prompt = $this->builder->build($call + ['tag' => PromptBuilder::tag((string) $session->id)], $transcript, $origin, (string) ($config['transcript'] ?? 'full'));
             $max = self::answerTokens($origin, (array) ($call['settings'] ?? []));
             // Both models can bill (the primary failing after its request was taken), upper-bound tokens throughout.
             $output = $max;

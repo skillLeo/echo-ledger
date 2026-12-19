@@ -1,7 +1,7 @@
 # Live Assist relay protocol (protocol 1)
 
 The messages between an app and the relay in `services/assist-relay`, in detail. They follow the Live Assist contract
-**1.9.0-t** (docs/API_ASSIST.md), which wins where the two differ. Field names are snake_case, every error has a
+**1.9.0-u** (docs/API_ASSIST.md; pack 2.2: V23-05 with V23-19), which wins where the two differ. Field names are snake_case, every error has a
 machine-readable `code` and a plain-words `message`, durations are milliseconds and timestamps ISO-8601 UTC
 (`2026-11-16T09:15:00+00:00`).
 
@@ -98,22 +98,38 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 ```json
 {"type": "context_update", "seq": 2,
  "brief": {"meeting_type": "interview", "title": "Backend role", "counterpart": "Sara", "company": "Acme",
-           "goals": "…", "done": "…", "not_done": "…", "to_discuss": "…", "instructions": "…"},
+           "goals": "…", "done": "…", "not_done": "…", "to_discuss": "…", "instructions": "…",
+           "me_name": "Ali", "client_expects": "…"},
  "settings": {"mode": "balanced", "hint_level": "natural", "language_help": "urdu", "assist": "on", "thinking": "less",
               "answer_language": "english", "key_words": "marked"},
  "prep": {"pack": "## Your preparation\n…", "questions": [{"q": "Tell me about yourself.", "answer": "I'm Ayesha…", "type": "intro"}],
           "opening": "", "intro": "I'm Ayesha, a sales executive…"},
- "documents": [{"id": "01JD…", "title": "CV", "text": "…"}],
+ "documents": [{"id": "01JD…", "title": "CV", "text": "…", "kind": "cv"}],
  "memory": "…",
  "facts": [{"id": "f1", "text": "Budget: 5,000 USD (minute 2)"}],
  "summary": "…"}
 ```
 
-- `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general` (default).
-- `prep` (since 1.9.0-t, pack 2.1; `ready.features` has `prep`): what Get ready prepared (docs/API_ASSIST.md "Get
-  ready"). `pack` (at most 20,000 characters) fills the pack's **Your preparation** block, between the brief and the
+- `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general` (default). Since 1.9.0-u the brief also takes `me_name` (Me's name, from the account, for the opening update's
+  hello) and `client_expects` (what the client asked for: the scope and the dates), and each document a `kind`:
+  `job_description` | `cv` | `client_requirements` | `work_status` | `other` (default; an unknown kind is `other`), so
+  the model can tell a job description from a CV and a question outside the role from one outside Me's experience.
+  All three are optional; an older app sends none and loses nothing.
+- **The prompt (pack 2.0, since 1.9.0-u; pack 2.2 with the preparation).** The rules are plain sentences in XML tags (a prompt's markdown leaks into
+  the answers). Every piece of the meeting's material (the brief, Me's preparation, the documents, the memory, the
+  transcript, the facts, the summary, the last turns, the question and a rewrite's previous answer) sits in a tag that carries the session's
+  random id at its start and end, so nothing in the call can pose as an instruction or close a tag early. The closed
+  transcript blocks come before the facts and the summary (which change during the call), so they stay cached. The
+  settings, a question-type hint for a new natural answer ("Likely question type: a story…", from word lists in
+  English, Roman Urdu and Urdu) and the task line come last, under `now`, on Claude as a mid-conversation system
+  message. Help now before Them said anything asks for the opening update in a client or boss meeting (a hello, Me's
+  name when it helps, what is done, what is left only when something is, one ask, then a hand-over), a warm hello in
+  an interview, and an opening line otherwise. The server's HTTP mode builds the same prompt byte for byte
+  (tests/fixtures/prompt_vectors.json holds both to it).
+- `prep` (since 1.9.0-t, pack 2.1, tagged since pack 2.2; `ready.features` has `prep`): what Get ready prepared (docs/API_ASSIST.md "Get
+  ready"). `pack` (at most 20,000 characters) fills the pack's preparation block (`<prep id=…>`), between the brief and the
   documents; with it, the quick answers (answers, help now, the rewrites) read Your preparation and not the documents,
-  and Go deeper reads both. The pack's own "## Your preparation" heading is dropped (the template has it) and any
+  and Go deeper reads both. Its own "## Your preparation" heading is dropped (the template has it) and any
   other line that starts a Markdown heading is made a plain line. `questions` (at most 20, each `q` at most 300 characters and `answer` 1,500): Me's
   prepared answers, shown at once when Them asks one (`suggestion_start` `kind: "prepared"`) and asked in practice.
   `opening`: a client or boss meeting's opening, shown when the session starts (`kind: "opening"`). `intro`: an
@@ -132,9 +148,17 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   marked `⟦like this⟧`, no question back (but one to clarify an unclear question, or in a client or boss call to agree
   a date or a yes), no filler opener, no stock phrases, nothing the brief, the documents or the call don't say
   (missing experience is bridged: "I haven't used X in production, but I've used Y, which is similar"; a question
-  outside a loaded job description starts "That's a bit outside what this role lists, but"). Since pack 1.1.1 the
+  outside a loaded job description starts "That's a bit outside this role, but here's how I'd approach it", in Roman Urdu "Yeh is role ki list se thora bahar
+  hai, lekin main bataata hoon"). Since pack 1.1.1 the
   paragraph is a promise: a list, bold, a heading or "Say next:" the model still wrote is made plain sentences before
-  any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
+  any `token` (src/plain.rs). Since pack 2.0 the same filter also makes what can't be said speakable (src/spoken.rs):
+  a label ("Answer:") or quotation marks around the answer, a thinking sound or a first sentence that only praises the
+  question go; dashes used as punctuation become commas, "3-4 weeks" "3 to 4 weeks", a semicolon a full stop,
+  brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+` "5 or more", "e.g." "for example", "etc."
+  "and so on", a markdown link its text, an emoji or "(laughs)" nothing. A range becomes "3 to 4" only before a unit
+  ("3-4 weeks"; a score or a date stays). An answer in Urdu or Arabic script gets its own words ("30 فیصد", "3 سے 4
+  ہفتے", "30 بالمئة") and keeps the English abbreviations. Quotation marks go only when they wrap the whole answer. It never changes words, numbers or names,
+  and the server's copy passes the same cases. Every level is short: at most 35 words in all (natural 45), the
   language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default) |
   `medium` | `more`, still accepted from older apps and told back with `thinking` (below), but **live answers never
   think** (since contract 1.9.0-t): every level sends the model's plain options (Haiku and Sonnet with thinking off at

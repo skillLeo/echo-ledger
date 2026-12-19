@@ -18,7 +18,7 @@
     <string name="v2_rs_title">نیا</string>
     <string name="v2_rs_voice_note">وائس نوٹ</string>
     <string name="v2_rs_import">آڈیو امپورٹ کریں</string>
-    <string name="v2_rs_start_assist">لائیو اسسٹ شروع کریں</string>
+    <string name="v2_rs_start_assist">کال اسسٹنٹ شروع کریں</string>
     <string name="v2_rs_translate_any">گیم یا ویڈیو کا ترجمہ</string>
     <string name="v2_rs_hint">ریکارڈ کے لیے ٹیپ کریں · مزید کے لیے دبائے رکھیں</string>
     <string name="v2_rs_hint_talkback">ریکارڈ کے لیے دو بار ٹیپ کریں · مزید کے لیے دو بار ٹیپ کر کے دبائے رکھیں</string>
@@ -37,8 +37,8 @@
     <string name="v2_rs_calls_voice">کالز: صرف آپ کی آواز</string>
     <string name="v2_rs_calls_android">کالز: اینڈرائیڈ 12 درکار</string>
     <string name="v2_rs_calls_web">کالز: اس ورژن میں نہیں</string>
-    <string name="v2_rs_assist">لائیو اسسٹ</string>
-    <string name="v2_rs_assist_help">کال کے دوران مدد</string>
+    <string name="v2_rs_assist">کال اسسٹنٹ</string>
+    <string name="v2_rs_assist_help">انٹرویو اور کلائنٹ میٹنگ میں مدد</string>
     <string name="v2_rs_dictation">ڈکٹیشن</string>
     <string name="v2_rs_dictation_help">کسی بھی ایپ میں آواز سے لکھیں</string>
     <string name="v2_rs_translate">لائیو ترجمہ</string>
