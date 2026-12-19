@@ -380,6 +380,9 @@ pub struct Settings {
     /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
     /// with it.
     pub assist_thinking: Option<String>,
+    /// The prep's "Screen help" switch: screen help comes on as each call's Call Assistant starts (off by default; the
+    /// card turns it on or off during a call).
+    pub assist_screen_help: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
@@ -492,6 +495,7 @@ impl Default for Settings {
             assist_card_offset: None,
             assist_hint_level: None,
             assist_thinking: None,
+            assist_screen_help: false,
             caption_offset: None,
             caption_place: None,
             assist_card_place: None,

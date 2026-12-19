@@ -3948,6 +3948,112 @@ pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
 }
 
+/// Screen help's state for the card (PROTOCOL.md "Screen help"); also sent as `screen_help:state` on every change.
+#[tauri::command]
+pub fn screen_help_state(app: AppHandle) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::state(&app)
+}
+
+/// Turns screen help on or off for this call (behind the `ca_screen_help` flag).
+#[tauri::command]
+pub async fn screen_help_set(app: AppHandle, on: bool) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::set_on(&app, on)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// The windows screen help may look at now (never an app kept out of screens).
+#[tauri::command]
+pub async fn screen_help_windows(app: AppHandle) -> Vec<crate::screens::platform::Pickable> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::windows(&app)).await.unwrap_or_default()
+}
+
+/// One window from the app's list.
+#[tauri::command]
+pub async fn screen_help_pick(app: AppHandle, id: i64) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::pick(&app, id as isize)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// The system's own window picker; an error when there is none (the card shows its list then).
+#[tauri::command]
+pub async fn screen_help_pick_system(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::pick_with_system(&app)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// Look at screen (`trigger` `button` or `hotkey`), with the person's question if they typed one.
+#[tauri::command]
+pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger: Option<String>) -> crate::assist::screen_help::HelpState {
+    let trigger = trigger.as_deref().and_then(crate::assist::screen_help::Trigger::parse).filter(|t| *t != crate::assist::screen_help::Trigger::Question);
+    let trigger = trigger.unwrap_or(crate::assist::screen_help::Trigger::Button);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::look(&handle, trigger, question.as_deref().unwrap_or("")))
+        .await
+        .unwrap_or_else(|_| crate::assist::screen_help::state(&app))
+}
+
+/// The prep's switch: screen help on as each call starts (off by default).
+#[tauri::command]
+pub fn screen_help_default(app: AppHandle) -> bool {
+    app.state::<AppState>().settings().assist_screen_help
+}
+
+#[tauri::command]
+pub fn screen_help_default_set(app: AppHandle, on: bool) -> AppResult<bool> {
+    app.state::<AppState>().update_settings(|s| s.assist_screen_help = on).map(|s| s.assist_screen_help)
+}
+
+/// "Connect project folder": the person picks a folder (read-only), listed on a worker thread. Cancelled: no change.
+#[tauri::command]
+pub async fn screen_help_folder_connect(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let Some(path) = crate::files::pick_folder(&app, crate::assist::live::WINDOW, "Connect project folder").await else {
+            return Ok(crate::assist::screen_help::state(&app));
+        };
+        tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::connect_folder(&app, &path)).await.map_err(|e| AppError::msg(e.to_string()))?
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err(AppError::msg("Connecting a project folder isn't available on this system."))
+}
+
+#[tauri::command]
+pub fn screen_help_folder_forget(app: AppHandle) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::forget_folder(&app)
+}
+
+/// Files of the connected folder by name, then by what they hold.
+#[tauri::command]
+pub async fn screen_help_search(app: AppHandle, query: String) -> Vec<crate::assist::project::Hit> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::search(&app, &query)).await.unwrap_or_default()
+}
+
+/// A file to send with the next questions, or not any more.
+#[tauri::command]
+pub fn screen_help_pin(app: AppHandle, path: String, pinned: bool) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::pin(&app, &path, pinned)
+}
+
+/// Why an answer's edits can't be applied now; none when they can.
+#[tauri::command]
+pub async fn screen_help_check(app: AppHandle, request_id: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::check(&app, &request_id)).await.unwrap_or(None)
+}
+
+/// Apply to my project: the answer's edits written to the connected folder, all or none, with Undo.
+#[tauri::command]
+pub async fn screen_help_apply(app: AppHandle, request_id: String) -> AppResult<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::apply(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn screen_help_undo(app: AppHandle, request_id: String) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::undo(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
+/// The card's upgrade line: the plans in the main window.
+#[tauri::command]
+pub fn screen_help_plans(app: AppHandle) {
+    crate::assist::screen_help::open_plans(&app);
+}
+
 /// The pill's More › Show Live Assist card: the running session's card comes back (PILL-06).
 #[tauri::command]
 pub fn assist_card_show(app: AppHandle) {

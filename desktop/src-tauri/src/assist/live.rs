@@ -513,6 +513,7 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     }
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
+    super::screen_help::session_started(app);
     Ok(started)
 }
 
@@ -699,6 +700,17 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
     let state = app.state::<crate::AppState>();
     match event {
         AssistEvent::Message(message) => {
+            // Screen help's suggestion never takes the card's place; its errors go to its own panel.
+            match super::screen_help::route(app, id, &message) {
+                super::screen_help::Route::Card => {}
+                super::screen_help::Route::Swallow => return,
+                super::screen_help::Route::Screen(value) => {
+                    if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                        emit(app, &value);
+                    }
+                    return;
+                }
+            }
             // A relay that takes the answer controls (its `ready` has `thinking`) hears the person's style and thinking
             // level now; one that doesn't never gets them.
             if let ServerMessage::Ready(ready) = &message {
@@ -846,8 +858,14 @@ where
     done(end().await)
 }
 
-/// A button on the card.
+/// A button on the card. Help me now while screen help looks at a window sends the look instead (the answer then
+/// reads the screen).
 pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
+    if kind == "help_now" && super::screen_help::takes_help_now(app) {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || super::screen_help::look(&app, super::screen_help::Trigger::HelpNow, ""));
+        return Ok(());
+    }
     let state = app.state::<crate::AppState>();
     let message = state
         .assist
