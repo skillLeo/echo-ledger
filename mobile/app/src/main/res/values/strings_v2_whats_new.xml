@@ -6,7 +6,7 @@
     <string name="v2_wn_header">A smaller Library header with one search. Back from a recording, your place is kept.</string>
     <string name="v2_wn_record">Tap the record button to record now. Hold it for more.</string>
     <string name="v2_wn_improve">Improve makes a quick transcript better. Switch back in ⋮ › Versions.</string>
-    <string name="v2_wn_shortcuts">Long-press the EchoLedger icon for Record, Voice note, Assist and Search.</string>
+    <string name="v2_wn_shortcuts">Long-press the EchoLedger icon for Record, Voice note, Assistant and Search.</string>
     <string name="v2_wn_shortcuts_no_assist">Long-press the EchoLedger icon for Record, Voice note and Search.</string>
     <string name="v2_wn_rows">A star marks a recording as important. Settings and lists are cleaner.</string>
     <string name="v2_wn_done">Got it</string>

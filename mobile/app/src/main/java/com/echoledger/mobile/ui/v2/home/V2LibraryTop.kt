@@ -162,7 +162,7 @@ private fun TrialLine(days: Int, onPlans: () -> Unit) {
     val words = if (days <= 0) res.getString(R.string.v2_fd_trial_today) else res.getQuantityString(R.plurals.v2_fd_trial_days, days, days)
     EchoCard(Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-            Icon(EchoIcons.Assist, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
+            Icon(EchoIcons.Plan, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
             Text(words, style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
             EchoButton(stringResource(R.string.v2_fd_see_plans), onPlans, kind = EchoButtonKind.Quiet)
         }
@@ -178,7 +178,7 @@ private fun UseCaseQuestion(ui: FirstDayUi) {
         listOf(
             Triple(UseCase.Calls, EchoIcons.PhoneCall, R.string.v2_fd_calls to R.string.v2_fd_calls_line),
             Triple(UseCase.Meetings, EchoIcons.Meeting, R.string.v2_fd_meetings to R.string.v2_fd_meetings_line),
-            Triple(UseCase.Interviews, EchoIcons.Assist, R.string.v2_fd_interviews to R.string.v2_fd_interviews_line)
+            Triple(UseCase.Interviews, EchoIcons.Interviews, R.string.v2_fd_interviews to R.string.v2_fd_interviews_line)
         ).forEach { (use, icon, words) ->
             Row(
                 Modifier

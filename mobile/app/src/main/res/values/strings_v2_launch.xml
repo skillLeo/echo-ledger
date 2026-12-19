@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Launch: rating and reporting an AI answer, the recording notice, the coach card. values-ur/ has the same keys. -->
 <resources>
-    <!-- Ask's answers and the Live Assist card: thumbs and Report this answer. -->
+    <!-- Ask's answers and the Call Assistant card: thumbs and Report this answer. -->
     <string name="v2_fb_good">Good answer</string>
     <string name="v2_fb_bad">Bad answer</string>
     <string name="v2_fb_chosen">Chosen</string>
@@ -34,5 +34,5 @@
 
     <!-- The coach card at the top of Live. -->
     <string name="v2_coach_title">Interview or important meeting coming up?</string>
-    <string name="v2_coach_body">Live Assist is your interview and meeting coach: private tips on screen while they talk.</string>
+    <string name="v2_coach_body">Call Assistant is your interview and meeting coach: private tips on screen while they talk.</string>
 </resources>

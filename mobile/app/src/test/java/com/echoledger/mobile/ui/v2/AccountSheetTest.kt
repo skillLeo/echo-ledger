@@ -186,7 +186,7 @@ class AccountSheetTest : ScreenTest() {
     fun theLiveTabsAvatarOpensTheSheetToo() {
         seed()
         shell()
-        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Assistant").performClick()
         openSheet()
         compose.onNodeWithText("Theme").assertExists()
     }

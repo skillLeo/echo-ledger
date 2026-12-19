@@ -31,7 +31,7 @@ class AppShortcutsTest : AppTest() {
             listOf(
                 AppShortcuts.RECORD to ("Record" to "Start a new recording"),
                 AppShortcuts.VOICE_NOTE to ("Voice note" to "Record a voice note"),
-                AppShortcuts.ASSIST to ("Assist" to "Start Live Assist"),
+                AppShortcuts.ASSIST to ("Assistant" to "Start Call Assistant"),
                 AppShortcuts.SEARCH to ("Search" to "Search recordings")
             ),
             labels("en")
@@ -41,7 +41,7 @@ class AppShortcutsTest : AppTest() {
     @Test
     fun `in Urdu when the app speaks Urdu, whatever the phone's language`() {
         assertEquals(
-            listOf("ریکارڈ", "وائس نوٹ", "اسسٹ", "تلاش"),
+            listOf("ریکارڈ", "وائس نوٹ", "اسسٹنٹ", "تلاش"),
             labels("ur").map { it.second.first }
         )
         assertEquals("ریکارڈنگز تلاش کریں", labels("ur").last().second.second)
