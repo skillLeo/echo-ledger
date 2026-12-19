@@ -7,6 +7,7 @@
 // Live Assist's is "Get help on this call", Live Assist on that recording with no prep; with Live Assist on it, "Show
 // Live Assist card"; else "Prepare a call", as in Coach, which holds the rest of Live Assist. No Record of its own: Record is the rail's,
 // its menu has the voice note and the Auto-record switch. In the window's language (D-261).
+import { newNames } from "../../i18n/names";
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, type AppStatus, type Settings } from "../../lib/ipc";
@@ -24,6 +25,9 @@ import { unlessStarting } from "../../lib/assistButton";
 
 /** Live's pages: the overview and each tool's own. */
 export type LivePart = "overview" | "translate" | "dictation" | "captions";
+
+/** The Call Assistant's icon: the headset with its new names, never a sparkle (V23-02). */
+const assistIcon = () => (newNames() ? Icons.HeadsetIcon : Icons.SparkleIcon);
 
 export type LiveV2Props = {
   status: AppStatus;
@@ -78,7 +82,7 @@ function LiveCard({ icon, title, purpose, action, onAction, busy, badge, primary
 function LivePage({ title, onBack, children, kind }: { title: string; onBack: () => void; children: ReactNode; kind: LivePart }) {
   return (
     <div className="el-page el-page--narrow" data-v2="live" data-live-part={kind}>
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Live")}</Button>
+      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{newNames() ? t("Tools") : t("Live")}</Button>
       <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{title}</h1></header>
       {children}
     </div>
@@ -177,7 +181,7 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
   const auto = autoRecordLine(status, canRecord);
   return (
     <div className="el-page el-page--narrow" data-v2="live" data-live-part="overview">
-      <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Live")}</h1></header>
+      <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{newNames() ? t("Tools") : t("Live")}</h1></header>
 
       {/* Auto-record's one line (UX-10): the switch is Record's menu's; Change opens Calls & meetings, with the rules. The
           line describes its button, so "Change" and "Fix" say what they change. */}
@@ -192,14 +196,14 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
       <ul className="el-live-cards" aria-label={t("Live tools")}>
         {assistOn && (call ? (
           helpOffered ? (
-            <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} primary busy={helping}
+            <LiveCard icon={assistIcon()} title={t("Live Assist")} primary busy={helping}
               purpose={t("Hints on what to say, on the call you're on")} action={t("Get help on this call")} onAction={() => void helpNow()} />
           ) : (
-            <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} purpose={t("Live Assist is on for this call")}
+            <LiveCard icon={assistIcon()} title={t("Live Assist")} purpose={t("Live Assist is on for this call")}
               action={t("Show Live Assist card")} onAction={() => void run(api.assistCardShow)} />
           )
         ) : (
-          <LiveCard icon={Icons.SparkleIcon} title={t("Live Assist")} purpose={t("Hints on what to say, for a call you prepare")}
+          <LiveCard icon={assistIcon()} title={t("Live Assist")} purpose={t("Hints on what to say, for a call you prepare")}
             action={t("Prepare a call")} onAction={() => setPrep(true)} />
         ))}
         {translateShown && (

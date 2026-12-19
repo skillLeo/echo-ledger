@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { setNewNames } from "../../i18n/names";
 import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
@@ -132,6 +133,8 @@ export default function PillApp() {
   // left alone, even the core's first answer, so the pill never changes its look during a recording.
   const runKey = `run-${useRisingCount(!!rec?.active)}`;
   const [ui, , flagsFor] = useUiFlags(true, runKey, false, { atOnce: false });
+  // V23-02: the Call Assistant's names on the pill while `ca_names` is on.
+  setNewNames(!!ui.flags.ca_names);
   // PILL-07: the Mac's HUD material under the new look's shapes (data-material); the classic pill marks none.
   usePillMaterial(api.pillMaterial, materialChanged);
   const [visible, setVisible] = useState(false);

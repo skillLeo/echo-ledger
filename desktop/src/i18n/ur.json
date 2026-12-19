@@ -3153,5 +3153,21 @@
   "Yes. Can it go live on 15 January?": "جی۔ کیا یہ 15 جنوری کو لائیو ہو سکتی ہے؟",
   "That works if I have the product photos by Friday.": "ہو جائے گا، اگر جمعہ تک پروڈکٹ کی تصاویر مل جائیں۔",
   "I'll send them by Friday, no problem.": "میں جمعہ تک بھیج دوں گا، کوئی مسئلہ نہیں۔",
-  "Great. I'll share the price list on Monday, and we check it together on the 14th.": "بہت اچھا۔ میں پیر کو قیمتوں کی فہرست شیئر کر دوں گی، اور 14 تاریخ کو ہم مل کر دیکھ لیں گے۔"
+  "Great. I'll share the price list on Monday, and we check it together on the 14th.": "بہت اچھا۔ میں پیر کو قیمتوں کی فہرست شیئر کر دوں گی، اور 14 تاریخ کو ہم مل کر دیکھ لیں گے۔",
+  "Call Assistant": "کال اسسٹنٹ",
+  "Assistant": "اسسٹنٹ",
+  "Show the assistant card": "اسسٹنٹ کارڈ دکھائیں",
+  "Call Assistant didn't start": "کال اسسٹنٹ شروع نہیں ہوا",
+  "Call Assistant is on for this call": "اس کال پر کال اسسٹنٹ چل رہا ہے",
+  "Call Assistant: No time limit": "کال اسسٹنٹ: وقت کی کوئی حد نہیں",
+  "Call Assistant: :left of :limit minutes left": "کال اسسٹنٹ: :limit میں سے :left منٹ باقی ہے|کال اسسٹنٹ: :limit میں سے :left منٹ باقی ہیں",
+  "Call Assistant: help in interviews and client meetings": "کال اسسٹنٹ: انٹرویو اور کلائنٹ میٹنگ میں مدد",
+  "Call Assistant card": "کال اسسٹنٹ کارڈ",
+  "Interview or client meeting? Call Assistant helps you speak.": "انٹرویو یا کلائنٹ میٹنگ؟ کال اسسٹنٹ بولنے میں مدد کرتا ہے۔",
+  "Starts Call Assistant on every call that records by itself, with no prep. Each call uses your plan's Call Assistant minutes.": "خودبخود ریکارڈ ہونے والی ہر کال پر، تیاری کے بغیر، کال اسسٹنٹ شروع کرتا ہے۔ ہر کال آپ کے پلان کے کال اسسٹنٹ منٹ استعمال کرتی ہے۔",
+  "Call Assistant, Live Translate and Dictation will have their place here. Until then, start them from Home or the tray.": "کال اسسٹنٹ، لائیو ترجمہ اور ڈکٹیشن کی جگہ یہیں ہو گی۔ تب تک انہیں ہوم یا ٹرے سے شروع کریں۔",
+  "EchoLedger's windows show in your screenshots; only the live words (Call Assistant, captions, translation) are hidden from them. For support, send Copy diagnostics (Settings › Screen-share privacy).": "EchoLedger کی ونڈوز آپ کے اسکرین شاٹس میں نظر آتی ہیں؛ صرف لائیو الفاظ (کال اسسٹنٹ، کیپشن، ترجمہ) ان سے چھپے رہتے ہیں۔ سپورٹ کے لیے «تشخیص کاپی کریں» بھیجیں (ترتیبات › اسکرین شیئر کی پرائیویسی)۔",
+  "Tools": "ٹولز",
+  "Help in interviews and client meetings.": "انٹرویو اور کلائنٹ میٹنگ میں مدد۔",
+  "Live Assist is now Call Assistant. It works the same.": "لائیو اسسٹ اب کال اسسٹنٹ ہے۔ یہ پہلے کی طرح کام کرتا ہے۔"
 }

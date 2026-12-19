@@ -31,6 +31,8 @@ export const UI_FLAG_NAMES = [
   "v21_aftercall_card",
   // UX-17: the Library's preview pane (a row opens beside the list from 1280 px). Off until the owner approves it.
   "v21_preview_pane",
+  // V23-02 (PLAN_CALL_ASSISTANT D1): the Call Assistant's names (Assistant and Tools in the rail), i18n/names.ts.
+  "ca_names",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;
