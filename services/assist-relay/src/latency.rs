@@ -1,5 +1,6 @@
-//! The wait for the first words, per model and thinking level: the latest answers' times, shared by every session of
-//! the relay, so the card can say "~0.8 s" before the person picks a level. Numbers only; nothing anyone said.
+//! The wait for the first words, per model: the latest answers' times, shared by every session of the relay, so the
+//! card can say "~0.8 s". Live answers never think, so every thinking level an older card shows has the same wait.
+//! Numbers only; nothing anyone said.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -36,17 +37,12 @@ impl LatencyBook {
         Some(sorted[(sorted.len() - 1) / 2])
     }
 
-    /// Each level's expected wait for `model`: measured where there are enough answers, else the settings' estimate.
+    /// The expected wait for `model`, the same for every level (live answers never think): measured once there are
+    /// enough answers, else the settings' estimate.
     pub fn first_words(&self, model: &str, config: &ThinkingConfig) -> FirstWords {
-        let mut measured = true;
-        let mut at = |level: Thinking| {
-            self.median(model, level, config.min_samples).unwrap_or_else(|| {
-                measured = false;
-                config.first_words_ms.get(level)
-            })
-        };
-        let (less, medium, more) = (at(Thinking::Less), at(Thinking::Medium), at(Thinking::More));
-        FirstWords { less, medium, more, measured }
+        let measured = self.median(model, Thinking::Less, config.min_samples);
+        let ms = measured.unwrap_or(config.first_words_ms.less);
+        FirstWords { less: ms, medium: ms, more: ms, measured: measured.is_some() }
     }
 }
 
@@ -58,12 +54,13 @@ mod tests {
     fn the_median_of_the_latest_window_replaces_the_estimate_once_there_are_enough() {
         let book = LatencyBook::default();
         let config = ThinkingConfig::default();
-        assert_eq!(book.first_words("m", &config), FirstWords { less: 800, medium: 1500, more: 3000, measured: false });
-        for ms in [900, 100, 500, 700, 300] {
+        assert_eq!(book.first_words("m", &config), FirstWords { less: 800, medium: 800, more: 800, measured: false });
+        for ms in [900, 100, 500, 700] {
             book.record("m", Thinking::Less, ms, config.window);
         }
-        let seen = book.first_words("m", &config);
-        assert_eq!((seen.less, seen.medium, seen.measured), (500, 1500, false), "Medium is still the estimate");
+        assert!(!book.first_words("m", &config).measured, "four answers are not enough");
+        book.record("m", Thinking::Less, 300, config.window);
+        assert_eq!(book.first_words("m", &config), FirstWords { less: 500, medium: 500, more: 500, measured: true }, "one wait for every level");
         assert_eq!(book.median("other", Thinking::Less, 1), None, "per model");
         for _ in 0..3 {
             book.record("m", Thinking::Less, 10_000, 5);

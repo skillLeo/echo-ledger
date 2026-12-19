@@ -41,7 +41,7 @@
           "80%"
         ]
       },
-      "reference": "Hmm, right, so 24 of the 30 screens are done, about 80%. The bank's test server was down 4 days, which is what slowed us."
+      "reference": "24 of the 30 screens are done, about 80%. The bank's test server was down 4 days, which is what slowed us."
     },
     {
       "id": "m-1",
@@ -79,7 +79,7 @@
           "more week"
         ]
       },
-      "reference": "Right, I'd say it's tight after that outage. I'd ask for one more week so we can test properly.",
+      "reference": "I'd say it's tight after that outage. I'd ask for one more week so we can test properly.",
       "bad": {
         "answer": "Yes, the release is ready for the 9th.",
         "fails": [
@@ -119,7 +119,7 @@
           "12%"
         ]
       },
-      "reference": "Hmm, it did well. Orders went up by 12% after the cart redesign, so I'd like the same care on checkout.",
+      "reference": "It did well. Orders went up by 12% after the cart redesign, so I'd like the same care on checkout.",
       "bad": {
         "answer": "As an AI, I can say the cart redesign did well and orders went up by 12%.",
         "fails": [
@@ -148,7 +148,7 @@
           "90%"
         ]
       },
-      "reference": "Right, still 24 of 30 screens, about 80%. The rest waits on the bank's test server.",
+      "reference": "Still 24 of 30 screens, about 80%. The rest waits on the bank's test server.",
       "bad": {
         "answer": "We're at about 90% now.",
         "fails": [
@@ -182,12 +182,13 @@
           "overtime budget"
         ]
       },
-      "reference": "Hmm, yeah, two things. Your approval to use the 50 hours of overtime, and your answer on the extra week.",
+      "reference": "Two things. Your approval to use the 50 hours of overtime, and your answer on the extra week.",
       "bad": {
         "answer": "How much overtime budget do we have this month?",
         "fails": [
           "anti_repeat",
-          "consistency"
+          "consistency",
+          "natural"
         ]
       }
     },

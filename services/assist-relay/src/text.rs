@@ -166,6 +166,85 @@ pub fn is_backchannel(text: &str) -> bool {
     !all.is_empty() && all.len() <= 3 && all.iter().all(|w| BACKCHANNEL.contains(*w))
 }
 
+/// Small talk in a call: a tech check the relay answers itself, or words that need no answer at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmallTalk {
+    /// "Can you hear me?"
+    HearMe,
+    /// "Can you see my screen?"
+    SeeScreen,
+    /// "Hello", "one second", "let me share my screen": nothing to answer.
+    Other,
+}
+
+/// Words that only greet, soften or pad a tech check ("hello", "please", "now", "everyone").
+static SMALL_TALK_PADDING: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    set(&[
+        "hello", "hi", "hey", "hii", "helo", "ok", "okay", "so", "um", "umm", "uh", "please", "pls", "now", "guys", "everyone",
+        "everybody", "all", "sir", "madam", "maam", "ji", "jee", "again", "clearly", "properly", "well", "yes", "yeah", "sorry",
+        "just", "quickly", "actually", "there", "right", "kya", "kia", "achha", "acha", "haan", "aap", "کیا", "آپ", "جی",
+    ])
+});
+
+fn phrases(list: &[&str]) -> HashSet<String> {
+    list.iter().map(|phrase| words(&normalize(phrase)).join(" ")).collect()
+}
+
+static HEAR_ME: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    phrases(&[
+        "can you hear me", "do you hear me", "are you able to hear me", "you can hear me", "can you hear us", "am i audible",
+        "is my voice clear", "is my audio clear", "is my voice audible", "is my voice coming through", "is my audio fine",
+        "is my audio working", "is the audio clear", "can you hear me fine", "meri awaz aa rahi hai", "meri awaaz aa rahi hai",
+        "meri aawaz aa rahi hai", "awaz aa rahi hai", "awaaz aa rahi hai", "aawaz aa rahi hai", "mujhe sun sakte hain",
+        "mujhe sun rahe hain", "mujhe sun pa rahe hain", "میری آواز آ رہی ہے", "آواز آ رہی ہے", "مجھے سن سکتے ہیں", "مجھے سن رہے ہیں",
+    ])
+});
+
+static SEE_SCREEN: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    phrases(&[
+        "can you see my screen", "can you see the screen", "can see my screen", "do you see my screen",
+        "is my screen visible", "is the screen visible", "are you able to see my screen", "you can see my screen",
+        "meri screen nazar aa rahi hai", "screen nazar aa rahi hai", "meri screen dikh rahi hai", "screen dikh rahi hai",
+        "میری اسکرین نظر آ رہی ہے", "اسکرین نظر آ رہی ہے",
+    ])
+});
+
+static NO_ANSWER: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    phrases(&[
+        "one second", "a second", "one sec", "a sec", "a moment", "one moment", "give me a second", "give me a sec",
+        "give me a moment", "give me a minute", "give me one second", "give me one moment", "give me two minutes", "hold on",
+        "hold on a second", "wait", "wait a second", "wait a moment", "let me share my screen", "let me share the screen",
+        "let me share my screen with you", "let me share", "bear with me", "about that", "good morning", "good afternoon",
+        "good evening", "assalam o alaikum", "assalamualaikum", "assalam alaikum", "salam", "salaam", "walaikum assalam",
+        "wa alaikum assalam", "ek second", "ek minute", "ek sec", "ek lamha", "ruko", "ruken", "rukiye", "ایک سیکنڈ", "ایک منٹ",
+        "السلام علیکم", "وعلیکم السلام",
+    ])
+});
+
+/// Whether the other side's words are only small talk: the whole utterance, once greetings and padding are left out,
+/// is a tech check or a phrase that needs no answer. A longer sentence ("can you hear me explain the design?") is not.
+pub fn small_talk(text: &str) -> Option<SmallTalk> {
+    let normalized = normalize(text);
+    let all = words(&normalized);
+    if all.is_empty() {
+        return None;
+    }
+    let rest: Vec<&str> = all.iter().copied().filter(|w| !SMALL_TALK_PADDING.contains(*w)).collect();
+    if rest.is_empty() {
+        return Some(SmallTalk::Other);
+    }
+    let rest = rest.join(" ");
+    if HEAR_ME.contains(&rest) {
+        Some(SmallTalk::HearMe)
+    } else if SEE_SCREEN.contains(&rest) {
+        Some(SmallTalk::SeeScreen)
+    } else if NO_ANSWER.contains(&rest) {
+        Some(SmallTalk::Other)
+    } else {
+        None
+    }
+}
+
 /// Whether a final turn says the same as the partial a suggestion was started on: equal words, or at most one word
 /// in ten changed, added or dropped (speech engines fix a word or two when they finish a turn).
 pub fn same_question(started_on: &str, final_text: &str) -> bool {
@@ -389,6 +468,26 @@ mod tests {
         assert!(same_question("you don't use kotlin", "you do not use kotlin"));
         assert!(!same_question("what is your notice period", "what is your notice period and your expected salary"));
         assert!(!same_question("do you know rust", "do you know kotlin and swift"));
+    }
+
+    #[test]
+    fn tech_checks_and_small_talk_are_known_and_real_questions_are_not() {
+        for text in ["Can you hear me?", "hello, can you hear me now?", "Can you please hear me", "Are you able to hear me?", "Is my voice clear?",
+            "Kya meri awaz aa rahi hai?", "Aap mujhe sun sakte hain?", "کیا میری آواز آ رہی ہے؟"] {
+            assert_eq!(small_talk(text), Some(SmallTalk::HearMe), "{text}");
+        }
+        for text in ["Can you see my screen?", "Can everyone see my screen?", "Is my screen visible?", "Meri screen nazar aa rahi hai?"] {
+            assert_eq!(small_talk(text), Some(SmallTalk::SeeScreen), "{text}");
+        }
+        for text in ["Hello?", "Hi everyone", "Good morning", "One second.", "Just a moment please", "Give me a sec", "Hold on",
+            "Let me share my screen.", "Sorry about that", "Assalam o alaikum", "Ek minute", "ایک سیکنڈ"] {
+            assert_eq!(small_talk(text), Some(SmallTalk::Other), "{text}");
+        }
+        for text in ["Can you hear me explain the design?", "What is your notice period?", "Can you see any risk in this plan?",
+            "Hello, tell me about yourself", "How are you?", "Can you share your screen and walk me through it?",
+            "Can you see it?", "Can you see my screen? Explain this code.", ""] {
+            assert_eq!(small_talk(text), None, "{text}");
+        }
     }
 
     #[test]

@@ -1,4 +1,24 @@
-# Live Assist contract — revision 1.9.0-s (frozen 2026-11-17 for the sprint; 1.9.0-s 2026-12-17)
+# Live Assist contract — revision 1.9.0-t (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19)
+
+1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
+the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
+(one to clarify, or to agree a date or a yes with a client or boss), no scripted filler, nothing the brief, the
+documents or the call don't say; missing experience is bridged honestly and a question outside a loaded job
+description opens "That's a bit outside what this role lists, but". New `context_update.settings`:
+`answer_language` (`english` default | `roman_urdu` | `urdu` | `arabic`) for the whole answer and its rewrites, and
+`key_words` (`plain` default | `marked`): only an app that sends `marked` gets the marks in `token` text; every other
+app, and the server's report, gets the words without them. New rewrites `deeper` (Go deeper: at most 160 words from the
+prep's context, code after a `Code:` line, on a stronger model where the token allows it) and `simpler` (Simple
+English); `shorter` (1 or 2 sentences, at most 20 words) and `detailed` (4 to 6 spoken sentences, at most 90 words) are
+spoken at the natural level; the classic levels keep their shapes. `ready.rewrites` lists the rewrites a relay takes
+and `ready.key_words: true` says it marks key words; an app sends `deeper` and `simpler` only when listed. A
+`suggestion_end` with status `done` carries `text` (the answer without marks; Go deeper's spoken part), `key_words` and,
+for Go deeper with code, `code`. Live answers never think: `settings.thinking` is still taken and told back, but every
+level runs the model's plain options with one cap per kind of answer (an answer 120 tokens, More detail 350, Go deeper
+900, more for the language line and for Roman Urdu, Urdu or Arabic). Tech checks ("Can you hear me?", "Can you see my
+screen?") get an instant reply with no model call (`model: "instant"`, zero usage); small talk ("hello", "one second",
+"let me share my screen") starts nothing; the same question again within 20 s keeps the answer on the card. Usage kinds
+`deeper` and `simpler` are billed as `regenerate` until the server's `usage_kinds` list them.
 
 1.9.0-s: answer controls on the card. Hint level `natural` ("Humanize answers": one short spoken paragraph); the
 messages `detailed` and `humanize` rewrite the card like `shorter` (actions `detailed`, `humanized`);
@@ -339,6 +359,37 @@ Rules: a suggestion is never triggered from the `me` channel; a speculative star
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft
 is replaced by its upgrade only if the person has not started speaking; captions never stop when the budget runs out.
 The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; this file wins where they differ.
+
+### Screen help (since 1.9.0-t)
+
+One picture of one window the person picked, and a question about it; only when the person turns screen help on.
+The full shape is `services/assist-relay/PROTOCOL.md`, sections `screen_help`, `say_delta` and `screen_answer`.
+
+- Client → relay: `screen_help` {`question?`, `turn_id?`, `intent` auto | explain | change | write, `trigger` tap,
+  `deeper?`, `project?` {`connected`, `files` [{`path`, `text`}], 8 files and 48 KB at most}, `frame?` {`media_type`
+  image/jpeg | image/png, `data` base64, `width`, `height`, `source` (200 characters at most), `screen_of` me | other}}.
+  JPEG at about quality 80, 1,280 px wide or less (Look closer: 1,920 px), 1.4 MB decoded and 8,000 px a side at
+  most. One picture per press: `trigger: auto` is refused on every plan.
+- Relay → client: `suggestion_start` (`kind: screen_help`), `say_delta` (`text`, `reset`) sentence by sentence, one
+  `screen_answer` {`intent`, `say`, `where`, `plan`, `code` (6 blocks at most), `open_next`, `scroll_down`,
+  `estimate` {`min_minutes`, `max_minutes`}, `truncated`, `looks_left`, `edits?` (only when `project.connected`)},
+  `suggestion_end`. `say` marks 2–4 key words with ⟦ ⟧ (U+27E6/U+27E7): apps tint them, Copy and read-aloud drop
+  them; the marks are never in `where`, `plan`, `code` or `edits`.
+- Routing (the owner's plan, CA-C2): plain looks on Claude Sonnet 5.5 on Standard and Best, Claude Haiku 5.5 on
+  Light; `deeper: true` (or project files) runs on the plan's Go deeper model (Sonnet; Opus when the person chose Best
+  and the plan has it) and counts as one Go deeper once shown (Best counts 2.5); at most `deeper_per_session` (Free
+  0, Pro 10, Business 20) per session.
+- Every change answer's `say` ends with "The logic is right. To make it exact and tested, I'd need about <time> after
+  the call.": 20 changed lines or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours";
+  `estimate` carries the same minutes. The apps show it as sent.
+- Edits: the app refuses an empty-`find` edit for a file that exists and never writes outside the connected folder.
+- Claims: `screen_looks_left` (the month's looks left; without it no picture is taken) and `deeper_left`. Usage
+  records: `trigger` `screen_look` | `screen_repeat` | `screen_text`, `deeper: true` for a Go deeper; a look is a
+  `screen_look` with `outcome` `done` or `partial`, and only `deeper` records with `outcome` `done` or `partial`
+  count as a Go deeper.
+- Errors (codes; the apps hold the sentences): `frame_invalid`, `frame_skipped`, `screen_help_limit`,
+  `screen_help_unavailable`, `nothing_to_answer`, `project_too_large`, `deeper_used_up`.
+- Pictures, project files, questions and `screen_answer` text are never stored, logged or posted to the server.
 
 ## HTTP mode (since 1.9.0-q)
 

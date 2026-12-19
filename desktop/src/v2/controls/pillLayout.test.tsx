@@ -585,6 +585,20 @@ describe("the Live Assist button on a call's pill", () => {
     }
   });
 
+  it("in Urdu the storage says the phone's words, its tooltip too", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    try {
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      render(<RecordingPill model={{ ...LIVE, storage: "urgent" }} actions={actions()} />);
+      const storage = screen.getByTestId("pill-storage");
+      expect(storage.textContent).toBe(ur["Storage almost full"]);
+      expect(storage).toHaveAttribute("title", ur["Storage almost full"]);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
   it("in Urdu each status is Urdu, whole, in the Urdu face", async () => {
     const ur = UR as Record<string, string>;
     resetLanguageForTests(ur);
@@ -609,7 +623,7 @@ describe("the Live Assist button on a call's pill", () => {
     const slot = () => document.querySelector(".el-pill__summary .el-pill__slot")!;
     const sizers = () => [...slot().querySelectorAll("[aria-hidden=true].el-pill__sizer")].map((el) => el.textContent);
     const all = sizers();
-    expect(all).toEqual(["No sound", "Check mic", "Didn't work", "Storage low", "Storage full", "Voice note saved", "Recording saved"]);
+    expect(all).toEqual(["No sound", "Check mic", "Didn't work", "Storage almost full", "Storage full", "Voice note saved", "Recording saved"]);
     const before = () => [...document.querySelectorAll(".el-pill__summary > *")].map((el) => el.className);
     const parts = before();
     for (const [what, model] of [
@@ -626,6 +640,9 @@ describe("the Live Assist button on a call's pill", () => {
     rerender(<RecordingPill model={{ ...LIVE, storage: "full" }} actions={actions()} />);
     expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage full");
     expect(screen.getByTestId("pill-storage")).toHaveAttribute("title", "Storage full");
+    // The storage words are the same on both apps (STO-C): "Storage almost full", never a word of the pill's own.
+    rerender(<RecordingPill model={{ ...LIVE, storage: "urgent" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage").textContent).toBe("Storage almost full");
     // A kept screen: its camera and count in the same place for a moment.
     rerender(<RecordingPill model={LIVE} actions={actions()} />);
     await act(async () => { await emitEvent("screens:captured", { count: 3 }); });

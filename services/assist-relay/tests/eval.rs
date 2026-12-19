@@ -28,3 +28,11 @@ async fn natural_answers_reach_the_card_without_markdown_in_every_mode() {
     let problems = assist_relay::eval::run::natural_markdown_check(&cases).await;
     assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_golden_questions_pass_the_natural_lint_and_every_bad_answer_fails_as_named() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval/golden");
+    let sets = assist_relay::eval::golden::load_dir(&dir).expect("golden sets load");
+    let problems = assist_relay::eval::golden::ci_check(&sets).await;
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}

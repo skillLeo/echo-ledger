@@ -48,6 +48,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $price_pkr since v1.7: what a month costs by bank transfer, in whole rupees (null = free or not set)
  * @property bool $addons_allowed since STO-B: whether people on the plan may buy storage add-ons
  * @property int $full_device_days since STO-B: days a device keeps new calls while the account is full (0 = off, 1 to 14)
+ * @property int|null $screen_looks since CA-A10: screen help's pictures a month per person (null = config/assist.php's)
  */
 class Plan extends Model
 {
@@ -115,6 +116,8 @@ class Plan extends Model
         'max_retention_days', 'default_retention_days', 'never_delete_allowed',
         // Since v2.0: Live Assist's monthly allowances (AssistPlans); empty is config/assist.php's value.
         'assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd',
+        // Since CA-A10: screen help's looks a month per person; empty is config/assist.php's value.
+        'screen_looks',
         // Since STO-B (docs/PLAN_STORAGE.md §6): storage add-ons and the device's safety net when full.
         'addons_allowed', 'full_device_days'];
 
@@ -301,7 +304,7 @@ class Plan extends Model
             'max_file_minutes' => 'integer', 'uploads_per_day' => 'integer', 'engines' => 'array', 'retention_from' => 'datetime',
             'max_retention_days' => 'integer', 'default_retention_days' => 'integer', 'never_delete_allowed' => 'boolean',
             'archived_at' => 'datetime', 'price_amount' => 'decimal:2', 'price_pkr' => 'integer',
-            'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2',
+            'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2', 'screen_looks' => 'integer',
             'addons_allowed' => 'boolean', 'full_device_days' => 'integer',
         ];
     }

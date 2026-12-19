@@ -67,12 +67,13 @@ it('keeps a language label behind a list mark or in bold as its own last line', 
     ["One month.\n- **Roman Urdu:** Woh notice period pooch rahi hain.", 'Roman Urdu:'],
 ]);
 
-it('applies to the natural style and the Humanize rewrite only', function () {
+it('applies to the natural style and its rewrites, and the Humanize rewrite', function () {
     expect(PlainText::applies('answer', 'natural'))->toBeTrue()
         ->and(PlainText::applies('help_now', 'natural'))->toBeTrue()
         ->and(PlainText::applies('regenerate', 'natural'))->toBeTrue()
         ->and(PlainText::applies('humanize', 'full'))->toBeTrue()
-        ->and(PlainText::applies('detailed', 'natural'))->toBeFalse()
+        ->and(PlainText::applies('detailed', 'natural'))->toBeTrue()
+        ->and(PlainText::applies('detailed', 'full'))->toBeFalse()
         ->and(PlainText::applies('translate', 'natural'))->toBeFalse();
     foreach (['keywords', 'outline', 'full'] as $level) {
         expect(PlainText::applies('answer', $level))->toBeFalse();

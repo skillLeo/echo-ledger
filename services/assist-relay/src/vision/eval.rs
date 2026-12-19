@@ -259,6 +259,8 @@ pub struct ScreenRunner {
     dir: PathBuf,
     pub plan: Plan,
     pub mode: Mode,
+    /// Ask each case as a screen Go deeper.
+    pub deeper: bool,
     pub wait: Duration,
 }
 
@@ -293,6 +295,7 @@ impl ScreenRunner {
             dir: dir.to_owned(),
             plan: Plan::Ultra,
             mode: Mode::Balanced,
+            deeper: false,
             wait: Duration::from_secs(10),
         }
     }
@@ -302,7 +305,7 @@ impl ScreenRunner {
         config.background.facts_every_finals = u32::MAX;
         config.background.summary_every_secs = u64::MAX / 4;
         config.screen_help.min_gap_ms = 0;
-        ScreenRunner { state: state(&config, providers), models: Models::Live, dir: dir.to_owned(), plan, mode, wait: Duration::from_secs(90) }
+        ScreenRunner { state: state(&config, providers), models: Models::Live, dir: dir.to_owned(), plan, mode, deeper: false, wait: Duration::from_secs(90) }
     }
 
     fn claims(&self, case: &ScreenCase) -> Claims {
@@ -361,7 +364,7 @@ impl ScreenRunner {
                         "start_ms": turn.start_ms.unwrap_or(1000 * (i as u64 + 1))}))
             .await;
         }
-        let mut request = json!({"type": "screen_help", "question": case.question, "intent": case.intent});
+        let mut request = json!({"type": "screen_help", "question": case.question, "intent": case.intent, "deeper": self.deeper});
         if let Some(frame) = &case.frame {
             let bytes = match std::fs::read(self.dir.join(&frame.file)) {
                 Ok(bytes) => bytes,
