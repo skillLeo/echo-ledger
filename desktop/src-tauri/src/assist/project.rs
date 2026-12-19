@@ -78,22 +78,116 @@ fn is_binary(name: &str) -> bool {
     lower.rsplit_once('.').is_some_and(|(_, ext)| BINARY.contains(&ext)) || lower.ends_with(".min.js") || lower.ends_with(".lock") || lower == "package-lock.json"
 }
 
-fn left_out_dir(name: &str) -> bool {
-    LEFT_OUT_DIRS.contains(&name)
+/// A path part as Windows reads it, for comparing: lower case, without the trailing dots and spaces Windows drops.
+fn comparable(part: &str) -> String {
+    part.trim_end_matches(['.', ' ']).to_lowercase()
 }
 
-/// A path the relay named, made safe to join to the folder (pure): relative, `/` or `\` between parts, no `..`, no
-/// drive or root, nothing empty, no part in a left-out folder and no secret's name. `None` otherwise.
+fn left_out_dir(name: &str) -> bool {
+    let name = comparable(name);
+    LEFT_OUT_DIRS.iter().any(|d| d.to_lowercase() == name)
+}
+
+/// Folders tools run code from (git hooks, editor tasks, CI, commit hooks, package binaries): never written by Apply.
+const RUN_CODE_DIRS: [&str; 6] = [".git", ".vscode", ".github", ".husky", ".idea", ".bin"];
+
+/// Windows' reserved device names, with or without an ending (`CON`, `nul.txt`, `COM1.log`).
+fn is_device_name(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or(part).trim_end_matches(' ').to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0')
+}
+
+/// A path the relay named, made safe to join to the folder (pure): relative, `/` or `\` between parts; no root, drive,
+/// UNC path, stream (`:`) or control character; no `..`; no part Windows would read differently (ending in a dot or a
+/// space, a device name like `CON.txt`); no part in a left-out folder, whatever its case; and no secret's name.
+/// `None` otherwise.
 pub fn safe_relative(path: &str) -> Option<PathBuf> {
-    let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
-    if parts.is_empty() || path.starts_with('/') || path.starts_with('\\') || path.contains(':') {
+    if path.is_empty() || path.starts_with(['/', '\\']) || path.contains(':') || path.chars().any(char::is_control) {
         return None;
     }
-    if parts.iter().any(|p| *p == ".." || left_out_dir(p)) || parts.last().is_some_and(|name| is_secret(name)) {
+    let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
+    if parts.is_empty() {
+        return None;
+    }
+    for part in &parts {
+        if part.ends_with(['.', ' ']) || comparable(part).is_empty() || is_device_name(part) || left_out_dir(part) {
+            return None;
+        }
+    }
+    if parts.last().is_some_and(|name| is_secret(name)) {
         return None;
     }
     let out: PathBuf = parts.iter().collect();
     out.components().all(|c| matches!(c, Component::Normal(_))).then_some(out)
+}
+
+/// [`safe_relative`] for a file Apply writes: never in a folder tools run code from (`.git`, `.vscode`, `.github`,
+/// `.husky`, `.idea`, `node_modules/.bin`), whatever its case.
+pub fn writable_relative(path: &str) -> Option<PathBuf> {
+    let rel = safe_relative(path)?;
+    let runs_code = rel.components().any(|c| {
+        let part = comparable(&c.as_os_str().to_string_lossy());
+        RUN_CODE_DIRS.contains(&part.as_str())
+    });
+    (!runs_code).then_some(rel)
+}
+
+/// `dir` inside `root` made to exist one folder at a time, each one checked: a real folder, never a link, and its
+/// real place still inside the canonical `root` and outside every left-out folder.
+fn ensure_dir(root: &Path, dir: &Path) -> Result<(), String> {
+    let cant = || "The project folder can't be written.".to_string();
+    let rel = dir.strip_prefix(root).map_err(|_| cant())?;
+    let mut at = root.to_path_buf();
+    for part in rel.components() {
+        let Component::Normal(name) = part else { return Err(cant()) };
+        at.push(name);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(cant()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&at).map_err(|_| cant())?,
+            Err(_) => return Err(cant()),
+        }
+    }
+    let real = fs::canonicalize(dir).map_err(|_| cant())?;
+    if !real.starts_with(root) {
+        return Err("A file is outside the project folder, so nothing was written.".to_string());
+    }
+    Ok(())
+}
+
+/// Writes `text` to `full` (inside `root`): its folders made and checked ([`ensure_dir`]), a new temporary file
+/// beside it under a random name opened with `create_new` (never an existing file or a link), then renamed over the
+/// target only after the target was checked again not to be a link or a folder.
+fn write_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let cant = || "The project folder can't be written.".to_string();
+    let parent = full.parent().ok_or_else(cant)?;
+    ensure_dir(root, parent)?;
+    let temp = parent.join(format!(".echoledger-{}.tmp", uuid::Uuid::new_v4().simple()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW (macOS): create_new already refuses an existing name, a link included; this says so twice.
+        options.custom_flags(0x0100);
+    }
+    let written = options.open(&temp).and_then(|mut file| file.write_all(text.as_bytes()).and_then(|_| file.sync_all()));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+        return Err(cant());
+    }
+    let target_ok = match fs::symlink_metadata(full) {
+        Ok(meta) => meta.is_file() && !meta.file_type().is_symlink(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    if !target_ok || fs::rename(&temp, full).is_err() {
+        let _ = fs::remove_file(&temp);
+        return Err(if target_ok { cant() } else { "A file is a link out of the project folder, so nothing was written.".to_string() });
+    }
+    Ok(())
 }
 
 /// One search result: the file, and the first line that matched its content (none for a match on the path).
@@ -327,7 +421,7 @@ impl Folder {
         }
         let mut out: Vec<(PathBuf, String, bool)> = Vec::new();
         for edit in edits {
-            let rel = safe_relative(&edit.path).ok_or_else(|| "A file is outside the project folder, so nothing was written.".to_string())?;
+            let rel = writable_relative(&edit.path).ok_or_else(|| "A file is outside the project folder, so nothing was written.".to_string())?;
             // No link anywhere on the way: an edit never leaves the folder.
             let mut at = self.root.clone();
             for part in rel.components() {
@@ -384,48 +478,56 @@ impl Folder {
     /// `.gitignore` so it is never committed), then each file through a temporary file beside it, renamed over it.
     /// What was written and what it replaced come back for [`Folder::undo`]. Nothing is ever written outside the folder.
     pub fn apply(&self, edits: &[Edit], id: &str) -> Result<Applied, String> {
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err("There's nothing to apply.".into());
         }
         let planned = self.planned(edits)?;
         let cant = |_| "The project folder can't be written.".to_string();
+        // The undo copy: every folder on its way checked (never a link), an earlier copy of the same id removed.
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(id);
-        fs::create_dir_all(&undo_dir).map_err(cant)?;
-        fs::write(self.root.join(UNDO_ROOT).join(".gitignore"), "*\n").map_err(cant)?;
+        ensure_dir(&self.root, &self.root.join(UNDO_ROOT).join("undo"))?;
+        if fs::symlink_metadata(&undo_dir).is_ok() {
+            fs::remove_dir_all(&undo_dir).map_err(cant)?;
+        }
+        ensure_dir(&self.root, &undo_dir)?;
+        write_safely(&self.root, &self.root.join(UNDO_ROOT).join(".gitignore"), "*\n")?;
         let mut files = Vec::new();
         for (full, after, existed) in planned {
             let rel = self.relative(&full);
             let before = if existed { Some(fs::read_to_string(&full).map_err(cant)?) } else { None };
             if let Some(before) = &before {
                 let copy = undo_dir.join(safe_relative(&rel).ok_or("The project folder can't be written.")?);
-                fs::create_dir_all(copy.parent().unwrap_or(&undo_dir)).map_err(cant)?;
-                fs::write(copy, before).map_err(cant)?;
+                write_safely(&self.root, &copy, before)?;
             }
             files.push(AppliedFile { path: rel, before, after });
         }
         for file in &files {
-            write_through_temp(&self.root.join(safe_relative(&file.path).ok_or("The project folder can't be written.")?), &file.after)?;
+            write_safely(&self.root, &self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?), &file.after)?;
         }
         Ok(Applied { id: id.to_string(), files })
     }
 
-    /// Puts the files back as they were before `applied` (new files removed), unless one changed since: then nothing
-    /// is touched. The undo copy is removed after.
+    /// Puts the files back as they were before `applied` (new files removed), unless one changed since or became a
+    /// link: then nothing is touched. The undo copy is removed after.
     pub fn undo(&self, applied: &Applied) -> Result<(), String> {
         for file in &applied.files {
-            let full = self.root.join(safe_relative(&file.path).ok_or("The project folder can't be written.")?);
-            if fs::read_to_string(&full).ok().as_deref() != Some(file.after.as_str()) {
+            let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
+            let is_link = fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink());
+            if is_link || fs::read_to_string(&full).ok().as_deref() != Some(file.after.as_str()) {
                 return Err("A file has changed since, so nothing was undone.".to_string());
             }
         }
         for file in &applied.files {
-            let full = self.root.join(safe_relative(&file.path).ok_or("The project folder can't be written.")?);
+            let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
             match &file.before {
-                Some(before) => write_through_temp(&full, before)?,
+                Some(before) => write_safely(&self.root, &full, before)?,
                 None => fs::remove_file(&full).map_err(|_| "The project folder can't be written.".to_string())?,
             }
         }
-        let _ = fs::remove_dir_all(self.root.join(UNDO_ROOT).join("undo").join(&applied.id));
+        let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&applied.id);
+        if fs::symlink_metadata(&undo_dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+            let _ = fs::remove_dir_all(undo_dir);
+        }
         Ok(())
     }
 
@@ -459,17 +561,6 @@ impl Applied {
     pub fn written(&self) -> Vec<String> {
         self.files.iter().map(|f| f.path.clone()).collect()
     }
-}
-
-/// Writes `text` to `full` through a temporary file beside it, renamed over it (creating its folders).
-fn write_through_temp(full: &Path, text: &str) -> Result<(), String> {
-    let parent = full.parent().ok_or("The project folder can't be written.")?;
-    fs::create_dir_all(parent).map_err(|_| "The project folder can't be written.".to_string())?;
-    let temp = parent.join(format!(".{}.echoledger-new", full.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
-    fs::write(&temp, text).and_then(|_| fs::rename(&temp, full)).map_err(|_| {
-        let _ = fs::remove_file(&temp);
-        "The project folder can't be written.".to_string()
-    })
 }
 
 /// The person's home folder, which is never a project by itself.
@@ -540,6 +631,7 @@ mod tests {
         let before = everything_under(&fs::canonicalize(dir.path()).unwrap(), &root);
         let hostile = [
             "../neighbour.txt", "../../neighbour.txt", "/tmp/echoledger-outside.txt", "..\\neighbour.txt", "app/../../neighbour.txt", "C:\\x.txt", ".echoledger/undo/x",
+            "\\\\server\\share\\x.txt", ".. /neighbour.txt", "... /neighbour.txt", "CON", "Node_Modules/x.js",
         ];
         for path in hostile {
             for find in ["", "untouched"] {
@@ -578,6 +670,67 @@ mod tests {
         assert!(folder.undo(&applied).unwrap_err().contains("changed since"));
         assert_eq!(fs::read_to_string(root.join("routes/web.php")).unwrap(), "edited by hand");
         assert!(folder.apply(&edits[..1], "../x").is_err(), "an id is never a path");
+    }
+
+    #[test]
+    fn names_windows_reads_differently_are_refused_whatever_their_case_or_trailing_dots() {
+        for bad in [
+            "Node_Modules/left-pad/index.js", "NODE_MODULES/x.js", ".GIT/config", "src. /a.php", "src./a.php", "src /a.php", "a.php.", "a.php ",
+            "CON.txt", "con", "Aux.json", "nul.tar.gz", "COM1", "lpt9.log", "app/PRN/x.php", "..\\x", "..", "...", "\\\\server\\share\\x.php",
+            "//server/share/x.php", "C:x.php", "c:/x.php", "a.php:secret", "app/.ECHOLEDGER/undo/x", "a\u{0}b.php",
+        ] {
+            assert_eq!(safe_relative(bad), None, "{bad:?}");
+        }
+        assert!(safe_relative("app/console.php").is_some(), "a name that only starts like a device is fine");
+        assert!(safe_relative("src/com10.ts").is_some());
+    }
+
+    #[test]
+    fn folders_tools_run_code_from_are_never_written() {
+        for blocked in [".git/hooks/pre-commit", ".vscode/tasks.json", ".github/workflows/x.yml", ".husky/pre-push", ".idea/x.xml", "node_modules/.bin/x", "web/.VSCode/settings.json"] {
+            assert_eq!(writable_relative(blocked), None, "{blocked}");
+        }
+        assert!(writable_relative("app/Http/Kernel.php").is_some());
+        let (dir, folder) = project();
+        let edit = Edit { path: ".github/workflows/deploy.yml".into(), find: String::new(), replace: "x".into() };
+        assert!(folder.apply(&[edit], "sh-1").is_err());
+        assert!(!dir.path().join("acme-api/.github").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_echoledger_folder_or_undo_folder_never_takes_a_write_outside() {
+        for linked in [".echoledger", ".echoledger/undo"] {
+            let (dir, folder) = project();
+            let outside = dir.path().join("outside");
+            fs::create_dir_all(&outside).unwrap();
+            let link = dir.path().join("acme-api").join(linked);
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            let edit = Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() };
+            assert!(folder.apply(&[edit], "sh-1").is_err(), "{linked}");
+            assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "{linked}: nothing written outside");
+            assert!(fs::read_to_string(dir.path().join("acme-api/routes/web.php")).unwrap().contains("Route::get"), "{linked}: nothing written inside either");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_parent_or_a_linked_target_is_refused() {
+        let (dir, folder) = project();
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("web.php"), "Route::get").unwrap();
+        // A folder inside the project that is a link out of it: no new file through it.
+        std::os::unix::fs::symlink(&outside, dir.path().join("acme-api/app/Linked")).unwrap();
+        let through = Edit { path: "app/Linked/New.php".into(), find: String::new(), replace: "x".into() };
+        assert!(folder.apply(&[through], "sh-1").is_err());
+        // A file inside the project that is a link out of it: never written over.
+        std::os::unix::fs::symlink(outside.join("web.php"), dir.path().join("acme-api/routes/linked.php")).unwrap();
+        let target = Edit { path: "routes/linked.php".into(), find: "Route::get".into(), replace: "WRITTEN".into() };
+        assert!(folder.apply(&[target], "sh-2").is_err());
+        assert_eq!(fs::read_to_string(outside.join("web.php")).unwrap(), "Route::get");
+        assert!(!outside.join("New.php").exists());
     }
 
     #[test]
@@ -660,7 +813,7 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.path().join("acme-api/app/Policies/TeamPolicy.php")).unwrap(), "<?php\n");
         let again = Edit { path: "app/Policies/TeamPolicy.php".into(), find: String::new(), replace: "x".into() };
         assert!(folder.apply(&[again], "sh-3").unwrap_err().contains("already exists"));
-        assert!(fs::read_dir(controller.parent().unwrap()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with("echoledger-new")), "no temporary file left");
+        assert!(fs::read_dir(controller.parent().unwrap()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".echoledger-")), "no temporary file left");
     }
 
     #[test]
