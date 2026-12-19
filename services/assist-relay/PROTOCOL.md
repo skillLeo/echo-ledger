@@ -166,7 +166,8 @@ side's shared screen) and a question about it. The relay answers with `suggestio
 
 ```json
 {"type": "screen_help", "seq": 15, "question": "Can you add an optional phone number to the signup?",
- "turn_id": "o-12", "intent": "auto", "trigger": "tap",
+ "turn_id": "o-12", "intent": "auto", "trigger": "tap", "deeper": false,
+ "project": {"connected": true, "files": [{"path": "app/Http/Controllers/UserController.php", "text": "<?php …"}]},
  "frame": {"media_type": "image/jpeg", "data": "<base64>", "width": 1280, "height": 800,
            "source": "UserController.php - shop-admin - Visual Studio Code", "screen_of": "me"}}
 ```
@@ -175,9 +176,19 @@ side's shared screen) and a question about it. The relay answers with `suggestio
   what's on the screen". With neither a question nor a frame: `error nothing_to_answer`.
 - `intent`: `auto` (default; the relay decides from the words) | `explain` | `change` | `write`. A change needs a
   picture of the code; without one it is new code (`write`).
-- `trigger`: `tap` (default: the person tapped Look at screen or Help me now) | `auto` (sent on its own because the
-  question is about the screen and the picture changed). On Light (mode `fast`) an `auto` picture is refused with
-  `error frame_skipped`: Light sends a picture only when tapped.
+- `trigger`: `tap` (default: the person tapped Look at screen or Help me now). One picture per press: a picture with
+  `trigger: auto` is refused with `error frame_skipped` on every plan. Apps never send `auto`.
+- `deeper`: optional, default `false`. `true` asks again (usually with the same picture) on the plan's Go deeper
+  model; it counts as one Go deeper once its words are shown (the usage record has `deeper: true`; the server counts
+  only records with `outcome` `done` or `partial` against `deeper_left`, Best counting 2.5). A plan without Go deeper
+  (Free): `error screen_help_unavailable`. A session also stays within `deeper_per_session` (relay.toml: Free 0,
+  Pro 10, Business 20), kept in the session's ledger like looks (so a reconnect or another token doesn't reset it);
+  at the limit: `error deeper_used_up` (`retry: false`), and plain looks go on.
+- `project`: optional. Files from the person's project folder (read-only copies): `files` [{`path`, `text`}], at most
+  8 files and 48 KB (49,152 bytes) of text in all, paths of at most 300 characters; more is `error
+  project_too_large`. A request with files runs on the Go deeper route and counts as one Go deeper. Only when
+  `connected` is `true` (the folder is connected with Apply) may the answer carry `edits`. File text is never logged
+  or stored, like pictures.
 - `frame`: optional (a `write` question needs none). JPEG or PNG, base64 (a `data:` URL prefix is accepted); the
   bytes decide the type and the size, so `media_type` may be left out; `width`/`height` are the app's own record. At most 1.4 MB decoded and 8,000 px
   a side; scale to 1,280 px wide or less (the plan's CA-C1) and JPEG quality about 80, which is usually 100–300 KB.
@@ -198,16 +209,22 @@ side's shared screen) and a question about it. The relay answers with `suggestio
   `looks_per_session` (relay.toml: Free 5, Pro 60, Business 200). At the limit: `error screen_help_limit`
   (`retry: false`). **A token without `screen_looks_left`** (a server that doesn't count looks yet) gets no picture
   taken: `error screen_help_unavailable` (`retry: false`). Questions without a picture work either way.
-- **Models.** Standard and Best (`balanced`, `deep`, `max`): Claude Sonnet 5.5, Claude Haiku 5.5 as its fallback.
-  Light (`fast`: Free, Practice, or a budget stepped down): Claude Haiku 5.5. Only models the token allows.
+- **Models** (the owner's plan, CA-C2). Plain looks: Claude Sonnet 5.5 on Standard and Best, with Claude Haiku 5.5 as
+  its fallback; Claude Haiku 5.5 on Light (`fast`: Free, Practice, or a budget stepped down). A screen Go deeper
+  (`deeper: true`, or project files) runs on the plan's Go deeper model: Claude Sonnet 5.5 on Standard, Claude Opus
+  5.5 when the person chose Best (mode `deep` or `max`) and the plan has it, with Claude Haiku 5.5 as the fallback.
+  Only models the token allows.
+- **Size.** The largest message (a 1.4 MB picture as base64, about 1.87 MB, a 1,000-character question, a
+  200-character window name and 48 KB of project files) is about 1.92 MB: under `max_message_bytes` (2,097,152), so
+  no separate limit is needed.
 - **The model reads** the picture (first), the brief, the call's last 30 seconds, the session's screen memory (the
   names of files and functions seen in earlier looks, kept in memory until the session ends) and the question.
 - **Errors from the model.** The fallback model gets the same request after an error, a refusal or a timeout, but
   not after the provider refused the picture (413, or a 400 about the image: the fallback would get the same
   picture); that is `error frame_invalid` with `retry: false` and costs nothing. Another invalid request (404, other
   400s) costs nothing and moves on to the fallback model.
-- **Privacy.** The picture is held in memory for the one request: never stored, never logged (the log line has its
-  byte size and pixel size), never posted to the server. The question and the window name are never logged either,
+- **Privacy.** The picture and any project files are held in memory for the one request: never stored, never logged
+  (the log line has the picture's byte size and pixel size), never posted to the server. The question and the window name are never logged either,
   and no `screen_answer` text is posted to the server.
 - **Budget.** Its worst case (both models, no cache, a picture at its most tokens, the longest answer: 500 tokens to
   explain, 1,500 to change or write) is held from the budget while it runs, like a suggestion's; when it doesn't fit,
@@ -353,7 +370,9 @@ carries the calm line as `say` (the look counted when the first words were shown
  "code": [{"language": "php", "code": "'phone' => ['nullable', 'string', 'max:20'], …",
            "file_hint": "app/Http/Controllers/UserController.php", "note": "Validate and save the phone."}, …],
  "open_next": null, "scroll_down": false,
- "estimate": {"min_minutes": 30, "max_minutes": 60}, "truncated": false, "looks_left": 59}
+ "estimate": {"min_minutes": 30, "max_minutes": 60}, "truncated": false, "looks_left": 59,
+ "edits": [{"path": "app/Http/Controllers/UserController.php", "find": "            'email' => …,",
+            "replace": "            'email' => …,\n            'phone' => ['nullable', 'string', 'max:20'],"}]}
 ```
 
 - `intent`: `explain` | `change` | `write` (never `auto`).
@@ -362,8 +381,11 @@ carries the calm line as `say` (the look counted when the first words were shown
   whatever the model wrote (bold becomes a key word, headings, list markers, italics and code ticks go, wrapped
   lines join, "the store() method" becomes "the store method"; a next-step line leaves the model 3) and adds its own
   lines at the end: the next step ("Let me open ⟦routes/web.php⟧ first." / "Can you open ⟦routes/web.php⟧?" / "Let
-  me scroll down a little.") and, for a change with code, the caveat with the time by the change's size (all files'
-  non-empty lines: 20 or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours").
+  me scroll down a little.") and, for **every** change answer, the closing sentence "The logic is right. To make it
+  exact and tested, I'd need about <time> after the call.", after "I've written this without going through the
+  whole project." when it wrote code or edits. The time is by the change's size (the non-empty lines of every code
+  block and edit): 20 or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours". The apps show it as sent. Key-word marks are only ever in `say`: never in `where`, `plan`, `code` or
+  `edits`.
 - `where`: where a change goes, or `null`. `plan`: a change's (or several new files') files first, each with
   `change` `new`, `+N lines` or `edit`; `[]` otherwise.
 - `code`: the Code tab, one block per file (at most 6), each with Copy: `language` (lower case; `text` when unknown),
@@ -372,7 +394,14 @@ carries the calm line as `say` (the look counted when the first words were shown
   no code.
 - `open_next` / `scroll_down`: the next step the Say tab asks for (the picture showed a repo home, a file list or
   not enough; or the answer is further down). The next look picks it up.
-- `estimate`: a change's time for exact, tested code after the call, or `null`.
+- `estimate`: a change's time after the call, the same minutes as the closing sentence (`{15, 30}`, `{30, 60}`,
+  `{60, 120}`); `null` for anything but a change.
+- `edits`: only when the request's `project.connected` was `true` (absent otherwise): [{`path`, `find`, `replace`}],
+  applied only when the person taps Apply. For a file of the request's project, `find` is text that file has exactly
+  once; for a new file, `find` is empty and the path is relative and plain (never `..`, a leading `/` or `./`, `\`,
+  `:` or `~`). Any other edit the model wrote is dropped. **The app still checks every edit itself:** it refuses an
+  edit with an empty `find` when that file already exists, and never writes outside the connected folder (resolve the
+  path inside it and refuse anything that leaves it).
 - `truncated`: the answer reached its output limit (500 tokens to explain, 1,500 to change or write), so the last code
   block may be incomplete; the card says so ("The code may be cut off: ask again for the rest").
 - `looks_left`: pictures still allowed (this session and this month), or `null` when the token carries no month count
@@ -427,6 +456,8 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged. Also (with the `suggestion_id`) when the model provider refused the picture | no | Show the message; take a new picture |
 | `frame_skipped` | `screen_help` with `trigger: auto` on Light | no | Nothing, or "Tap Look at screen" |
 | `screen_help_limit` | A new picture past the plan's looks | no | Show the line; questions without the screen still work |
+| `deeper_used_up` | `screen_help` with `deeper: true` or project files past `deeper_per_session` | no | Show the line; plain looks still work |
+| `project_too_large` | `screen_help.project` above 8 files or 48 KB | no | Send fewer files |
 | `screen_help_unavailable` | No vision model the token allows, or (with a picture) a token without `screen_looks_left` | no | Hide Look at screen; text questions still work when only the picture was refused |
 | `nothing_to_answer` | `screen_help` with no question, no line to answer and no picture | no | Nothing |
 | `not_practice` | `practice_next` in a live session | no | Nothing |

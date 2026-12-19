@@ -9,6 +9,7 @@
 //! short screen memory until the session ends.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -89,8 +90,13 @@ struct ScreenActive {
     said: bool,
     /// The look was counted (its first words reached the card, or its answer arrived).
     counted: bool,
-    /// The words sent so far, in tokens about: charged with the input when the answer is stopped.
-    output_estimate: u32,
+    /// The model's words so far (all of them, not only those shown), in tokens about: charged with the input when the
+    /// answer is stopped. Counted by the request's task.
+    output_estimate: Arc<AtomicU32>,
+    /// A screen Go deeper (counted as one Go deeper).
+    deeper: bool,
+    /// The project files sent, to check the answer's edits against (in memory until the answer, never logged).
+    project: Option<vision::ProjectData>,
 }
 
 /// Sends the session a failure when the task ends without its result (it panicked), with the request's estimate: it
@@ -137,9 +143,10 @@ impl Engine {
         Some(by_token.min(per_session))
     }
 
-    /// The models that may answer, best first: Standard and Best ask `models`, Light (Fast) `light_models`.
-    /// Anthropic vision models the token allows only.
-    fn screen_models(&self, mode: Mode) -> Vec<String> {
+    /// The models that may answer, best first: every plain look asks `models` (Claude Haiku 5.5), on every plan; a
+    /// screen Go deeper asks `deeper_models` (Standard) or `best_models` (Best: the person chose mode `deep` or `max`).
+    /// Anthropic vision models the token allows only. A Go deeper on a plan without one (Free) gets none.
+    fn screen_models(&self, deeper: bool) -> Vec<String> {
         let config = self.config();
         let screen = &config.screen_help;
         let usable = |list: &[String]| -> Vec<String> {
@@ -152,10 +159,20 @@ impl Engine {
             }
             models
         };
-        // A light session stays light; the other list only when its own has no model the token allows.
-        let (first, second) = if mode == Mode::Fast { (&screen.light_models, &screen.models) } else { (&screen.models, &screen.light_models) };
-        let models = usable(first);
-        if models.is_empty() { usable(second) } else { models }
+        if !deeper {
+            // Plain looks: Standard and Best on `models`, Light (the session runs Fast) on `light_models`.
+            let light = self.effective.mode() == Some(Mode::Fast);
+            let models = usable(if light { &screen.light_models } else { &screen.models });
+            return if models.is_empty() { usable(&screen.light_models) } else { models };
+        }
+        if !self.claims.plan.allows(Mode::Balanced) {
+            return Vec::new();
+        }
+        // Best: the person chose it (mode deep or max) and the plan has it.
+        let best = matches!(self.requested, Mode::Deep | Mode::Max) && self.claims.plan.allows(Mode::Deep);
+        let models = usable(if best { &screen.best_models } else { &screen.deeper_models });
+        // Best without Opus in the token: Standard's Go deeper.
+        if models.is_empty() && best { usable(&screen.deeper_models) } else { models }
     }
 
     pub(super) fn on_screen_help(&mut self, request: ScreenHelpRequest, at: Instant) {
@@ -176,11 +193,18 @@ impl Engine {
             self.error(ErrorMessage::new("budget_exhausted", message));
             return;
         };
-        if mode == Mode::Fast && request.trigger == Trigger::Auto && request.frame.is_some() {
-            // Light sends a picture only when the person taps (plan CA-C6).
-            self.error(ErrorMessage::new("frame_skipped", "On Light, tap Look at screen to send the screen."));
+        if request.trigger == Trigger::Auto && request.frame.is_some() {
+            // One picture per press, on every plan.
+            self.error(ErrorMessage::new("frame_skipped", "Tap Look at screen to send the screen."));
             return;
         }
+        let project = request.project.clone().filter(|p| !p.files.is_empty());
+        if project.as_ref().is_some_and(|p| !p.fits(&screen)) {
+            self.error(ErrorMessage::new("project_too_large", "Too many project files: at most 8 files and 48 KB."));
+            return;
+        }
+        // Project files always go deeper.
+        let deeper = request.deeper || project.is_some();
         let frame = match request.frame.as_ref().map(|frame| image::decode(frame, &screen)) {
             Some(Err(reason)) => {
                 self.error(ErrorMessage::new("frame_invalid", reason));
@@ -229,9 +253,14 @@ impl Engine {
             self.error(ErrorMessage::new("nothing_to_answer", "Ask a question, or send the screen."));
             return;
         }
-        let models = self.screen_models(mode);
+        let models = self.screen_models(deeper);
         if models.is_empty() {
             self.error(ErrorMessage::new("screen_help_unavailable", "Screen help isn't available on this plan."));
+            return;
+        }
+        if deeper && self.ledger.deepers >= *screen.deeper_per_session.get(self.claims.plan) {
+            // Plain looks go on; this session's Go deeper is used up.
+            self.error(ErrorMessage::new("deeper_used_up", "This session's Go deeper is used up. Plain looks still work."));
             return;
         }
         // One answer about the screen at a time: a newer question takes its place, and its hold is released first.
@@ -246,8 +275,10 @@ impl Engine {
             screen_of,
         });
         let memory = self.screen.memory.clone();
-        let sources = frame.is_none().then(|| vision::text_sources(&self.call, &lines, &question, &memory));
-        let context = Arc::new(vision::context(&self.call, &lines, &memory, &question, intent, info.as_ref()));
+        let mut known = memory.clone();
+        known.extend(project.iter().flat_map(|p| p.files.iter().map(|f| f.path.clone())));
+        let sources = frame.is_none().then(|| vision::text_sources(&self.call, &lines, &question, &known));
+        let context = Arc::new(vision::context(&self.call, &lines, &memory, &question, intent, info.as_ref(), project.as_ref()));
         let max_output_tokens = screen.max_output_tokens.get(intent);
         // The budget gate: the worst case of every model that may bill (no cache, the largest picture, the longest
         // answer) must fit in what is free; without room for both, the cheaper model alone.
@@ -291,12 +322,17 @@ impl Engine {
         let (providers, feed) = (self.deps.providers.clone(), self.feed_tx.clone());
         let task_id = id.clone();
         let stream_sources = sources.clone();
+        let output_estimate = Arc::new(AtomicU32::new(0));
+        let counted_output = output_estimate.clone();
         let task = tokio::spawn(async move {
             let mut guard = ScreenGuard { feed: feed.clone(), id: Some(task_id.clone()), model: models[0].clone(), provider, input_estimate };
             // The spoken part sentence by sentence, from models whose words may be shown before the end (a model held
             // until complete may still refuse at the end, and a refusal is never shown), unless the settings allow it.
             let mut say: Option<(usize, SayStream)> = None;
             let on_event = |event: RunEvent<'_>| {
+                if let RunEvent::Text(_, _, piece) = event {
+                    counted_output.fetch_add(estimate_tokens(piece), Ordering::Relaxed);
+                }
                 let (attempt, model, piece) = match event {
                     RunEvent::Text(attempt, model, piece) => (attempt, model, piece),
                     RunEvent::Failed(_, model, error) => {
@@ -341,7 +377,9 @@ impl Engine {
             say_attempt: 0,
             said: false,
             counted: false,
-            output_estimate: 0,
+            output_estimate,
+            deeper,
+            project,
         });
     }
 
@@ -354,23 +392,33 @@ impl Engine {
         let reset = attempt != active.say_attempt && active.said;
         active.say_attempt = attempt;
         active.said = true;
-        active.output_estimate = active.output_estimate.saturating_add(estimate_tokens(&text));
         let suggestion_id = active.id.clone();
         // The first words of a new picture are on the card: that is a look, whatever happens next.
         self.count_look();
         self.emit(ServerMessage::SayDelta(SayDelta { suggestion_id, text, reset }));
     }
 
-    /// Counts the active answer's look once: a new picture whose words reached the card.
+    /// Counts the active answer once its words reached the card: a new picture is one look, a Go deeper one Go deeper.
     fn count_look(&mut self) {
         let Some(active) = self.screen.active.as_mut() else { return };
         if active.counted {
             return;
         }
         active.counted = true;
-        if let Look::New(digest) = active.look {
+        let (look, deeper) = (active.look, active.deeper);
+        self.count(look, deeper);
+    }
+
+    /// One look (a new picture) and one Go deeper, in the ledger: they outlive reconnects and token switches.
+    fn count(&mut self, look: Look, deeper: bool) {
+        if let Look::New(digest) = look {
             self.ledger.looks = self.ledger.looks.saturating_add(1);
             self.ledger.last_frame = Some(digest);
+        }
+        if deeper {
+            self.ledger.deepers = self.ledger.deepers.saturating_add(1);
+        }
+        if look != Look::None || deeper {
             self.save_ledger();
         }
     }
@@ -439,6 +487,7 @@ impl Engine {
                         estimate: None,
                         seen: None,
                         truncated: false,
+                        edits: None,
                     };
                     let looks_left = self.looks_left();
                     self.emit(ServerMessage::ScreenAnswer(body.into_answer(active.id.clone(), looks_left)));
@@ -453,7 +502,8 @@ impl Engine {
                     self.evaluate_mode(Why::Spend);
                     return;
                 }
-                let code = if error == ProviderError::ImageRejected { "frame_invalid" } else { error.code() };
+                // The picture refused: only when there was one (a text request's 413 is the provider's).
+                let code = if error == ProviderError::ImageRejected && active.frame.is_some() { "frame_invalid" } else { error.code() };
                 let message = ErrorMessage::new(code, plain_error(error)).for_suggestion(&active.id);
                 self.emit(ServerMessage::Error(if retryable(error) { message.retry() } else { message }));
                 // Words already shown: the look stays counted, and the server counts it too.
@@ -466,15 +516,11 @@ impl Engine {
         let one = config.model(&outcome.model).map_or(0, |spec| cost_micros(spec, &outcome.usage));
         self.add_spend(one, &outcome.model);
         let report = usage_report(super::add_usage(usage, outcome.usage), cost.saturating_add(one), estimated || outcome.estimated);
-        match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of) {
+        match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of, active.project.as_ref()) {
             Some(mut body) => {
-                // An answer: a new picture is now one look (if its first words didn't count it already).
-                if let Look::New(digest) = active.look
-                    && !active.counted
-                {
-                    self.ledger.looks = self.ledger.looks.saturating_add(1);
-                    self.ledger.last_frame = Some(digest);
-                    self.save_ledger();
+                // An answer: a new picture is now one look, a Go deeper one Go deeper (if its first words didn't count them).
+                if !active.counted {
+                    self.count(active.look, active.deeper);
                 }
                 if let Some(seen) = body.seen.take() {
                     self.screen.memory.push(seen);
@@ -514,7 +560,8 @@ impl Engine {
         active.task.abort();
         self.reserved.remove(&active.id);
         self.retry_due = true;
-        let usage = Usage { input_tokens: active.input_estimate, output_tokens: active.output_estimate, ..Usage::default() };
+        let output_tokens = active.output_estimate.load(Ordering::Relaxed);
+        let usage = Usage { input_tokens: active.input_estimate, output_tokens, ..Usage::default() };
         let cost = self.config().model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
         self.add_spend(cost, &active.model);
         let report = usage_report(usage, cost, true);
@@ -566,6 +613,7 @@ impl Engine {
             mode: active.mode,
             kind: config.usage_kind(SuggestionKind::ScreenHelp),
             trigger,
+            deeper: active.deeper,
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&usage),
@@ -581,6 +629,7 @@ impl Engine {
             plan: plan_name(self.claims.plan),
             intent: active.intent.as_str(),
             trigger,
+            deeper: active.deeper,
             model: model.to_owned(),
             frame_bytes: size.bytes,
             width: size.width,

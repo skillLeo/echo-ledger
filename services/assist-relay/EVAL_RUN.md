@@ -86,12 +86,13 @@ cd ~/echoledger/services/assist-relay
 target/release/assist-relay-screen-eval --ci && echo CI-OK
 read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
 target/release/assist-relay-screen-eval --live --yes --out ~/screen-standard.md; echo "exit code $?"
-target/release/assist-relay-screen-eval --live --yes --light --out ~/screen-light.md; echo "exit code $?"
+target/release/assist-relay-screen-eval --live --yes --deeper --out ~/screen-deeper.md; echo "exit code $?"
 unset ANTHROPIC_API_KEY
 ```
 
 The first command is free: it must print `30 screen-help cases: …` and then `CI-OK`. Each live run sends 30
-requests with pictures (Standard: Claude Sonnet 5.5; Light: Claude Haiku 5.5). `exit code 0` means every case
+requests with pictures (plain looks on Standard: Claude Sonnet 5.5; `--deeper`: the screen Go deeper, also on Claude
+Sonnet 5.5, with its own counter). `exit code 0` means every case
 passed; `1` means some failed (the report's table says which and why); `2` means nothing ran. The report also has the
 median time to the answer (the plan's target on Standard: 4 s or less) and the mean cost of one look.
 
