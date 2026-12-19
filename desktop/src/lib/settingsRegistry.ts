@@ -38,6 +38,8 @@ export interface SettingRequires {
   urdu?: boolean;
   /** Only while the account's call rules are on (contract 2.0.0-w, the call_rules flag). */
   callRules?: boolean;
+  /** Only with ca_privacy_v2 (CA-A4: every window private in calls, each with its own switch). */
+  privacyV2?: boolean;
 }
 
 export interface SettingEntry {
@@ -247,6 +249,9 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "share_privacy.always", title: "Recording controls", page: "share_privacy", kind: "info",
     aliases: ["Recording controls & after-call card", "After-call card"],
     keywords: ["always shown", "screenshots", "screen recording"], ru: ["hamesha dikhe"], ur: ["ہمیشہ دکھائی دے"] },
+  // CA-A4 (ca_privacy_v2): the recording controls have their own switch, so the after-call card has its own row.
+  { id: "share_privacy.after_call", title: "After-call card", page: "share_privacy", kind: "info", requires: { privacyV2: true },
+    keywords: ["always shown", "after-call card", "screenshots", "screen recording"], ru: ["hamesha dikhe"], ur: ["کال کے بعد کا کارڈ"] },
   { id: "share_privacy.dictation", title: "Dictation box", page: "share_privacy", kind: "info",
     keywords: ["always shown", "dictation", "your own words", "screenshots"], ru: ["dictation hamesha dikhe"], ur: ["ڈکٹیشن"] },
   { id: "share_privacy.hiding", title: "Live Translate", page: "share_privacy", kind: "choice", resettable: true,

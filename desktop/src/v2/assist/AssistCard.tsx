@@ -1,7 +1,8 @@
 // The Live Assist card (v1.9 L4): the question in small grey, the first line big and bold, up to three bullets, an
 // optional "Say next" and the language line; the captions strip under it (Them / Me, last two lines); the in-call
 // controls on its top bar. Rendered token by token from the card state (card.ts). The window is the core's: hidden from
-// screen sharing like the other panels, with the privacy badge; [data-hit] marks what stays clickable. The app's words
+// screen shares unless the person shows it with its toggle (in the bar), with its line at its foot and a dashed frame
+// while hidden; [data-hit] marks what stays clickable. The app's words
 // are in the window's language (D-264); the suggestions, the captions and the consent line (said to the other side,
 // English in every language) are shown as they are.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
@@ -114,7 +115,7 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, helpWaiting = false }: {
+export function AssistCard({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, actions, reveal = 0, helpWaiting = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -122,10 +123,19 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   reveal?: number;
   /** Help me now was pressed before the relay was ready: it asks once connected, and another press waits for that. */
   helpWaiting?: boolean;
-  /** The privacy badge (the window's last share check). */
+  /** The card's screen-share toggle, in its header. */
   badge?: ReactNode;
+  /** The offer before a session shows the toggle too (CA-A4, with ca_privacy_v2). */
+  offerBadge?: boolean;
+  /** The quiet line at its foot: what screen shares and recordings see of the card now. */
+  shareLine?: ReactNode;
+  /** Its frame: dashed while hidden from screen shares, solid while shown. */
+  frame?: "hidden" | "shown" | null;
+  /** CA-A5's tip before a whole-screen share on a Mac, or its line after one. */
+  shareNote?: ReactNode;
   actions: AssistCardActions;
 }) {
+  const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
   const [noteSeen, setNoteSeen] = useState(false);
@@ -190,8 +200,9 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   if (!state.sessionId) {
     if (!state.offer && !sessionActive && !state.error) return null;
     return (
-      <section className="el-assist el-assist--offer" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
+      <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
+          {offerBadge && badge}
           <span className="el-assist__budget" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
@@ -206,6 +217,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
         )}
         {sessionActive}
         {error}
+        {shareLine}
       </section>
     );
   }
@@ -213,7 +225,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   const mode = modeLabel(state.mode);
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : 0;
   return (
-    <section className={`el-assist${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
+    <section className={`el-assist${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {badge}
         <Button size="sm" variant="quiet" disabled={!nextMode}
@@ -248,6 +260,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
       {/* Below the bar it scrolls, the answer giving way first (to its question and one line), so a small card keeps its actions and
           Thinking in reach; the bar and the edges stay where they are. */}
       <div className="el-assist__scroll">
+      {shareNote}
       {reminder && (
         <div className="el-assist__note" role="note">
           {reminder === "consent" ? <span {...english}>{CONSENT_LINE}</span> : <span>{interviewNote()}</span>}
@@ -331,6 +344,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
         </ol>
       )}
       </div>
+      {shareLine}
       {/* Its edges and corners resize the window (the core follows the pointer). */}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}

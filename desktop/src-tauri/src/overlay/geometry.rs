@@ -521,6 +521,10 @@ pub fn caption_overlay_size_for(lines: u8, size: CaptionSize, width: CaptionWidt
     (wide, (62.0 + text * scale_f(scale)).round())
 }
 
+/// With `ca_privacy_v2`, the captions' screen-share line at their foot: its 16 px line and the gap above it. The window
+/// is this much taller then (`privacy::caption_line_px`), and a place the person saved before grows by it once.
+pub const CAPTIONS_SHARE_LINE_PX: f64 = 18.0;
+
 fn scale_f(scale: f64) -> f64 {
     scale
 }

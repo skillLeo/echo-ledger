@@ -50,6 +50,8 @@ pub struct Ledger {
     pub look_bases: BTreeMap<TokenKey, u32>,
     /// The last look's picture, as a SHA-256 hash: the same picture again is not a new look.
     pub last_frame: Option<[u8; 32]>,
+    /// Screen Go deeper answers in this session (counted once their words were shown), against `deeper_per_session`.
+    pub deepers: u32,
 }
 
 impl Ledger {

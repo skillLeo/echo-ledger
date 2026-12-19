@@ -419,12 +419,15 @@ class Plans extends Page implements HasTable
                         ->helperText('0 = off: calls are not recorded while full. 1 to 14: kept on the phone or computer and uploaded once there is space.'),
                 ]),
             // Since v2.0: Live Assist's monthly allowances; empty is the server's default for the plan (config/assist.php).
-            Section::make('Live Assist')->description('A month\'s allowance per person. Live: the assist time and AI budget of live calls and meetings. Practice: its own, counted apart. Leave a box empty for the default.')
+            Section::make('Live Assist')->description('A month\'s allowance per person. Live: the assist time and AI budget of live calls and meetings. Practice: its own, counted apart. Screen help: the pictures of a window sent to the Assistant. Leave a box empty for the default.')
                 ->columns(['default' => 2])->schema([
                     TextInput::make('assist_minutes')->label('Live minutes a month')->integer()->minValue(0)->maxValue(100000),
                     TextInput::make('assist_usd')->label('Live AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
                     TextInput::make('practice_minutes')->label('Practice minutes a month')->integer()->minValue(0)->maxValue(100000),
                     TextInput::make('practice_usd')->label('Practice AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
+                    // Since CA-A10: each look is one picture sent to the model; the super admin has no limit.
+                    TextInput::make('screen_looks')->label('Screen help looks a month')->integer()->minValue(0)->maxValue(100000)
+                        ->helperText('Defaults: Free 5, Pro 60, Business 200. Questions without the screen are not counted.'),
                 ]),
             // Since STO-A (docs/PLAN_STORAGE.md §6): what people on the plan may choose in Settings › Storage › Keep recordings for.
             Section::make('Keep recordings')->description('How long people on this plan may keep recordings. Each person chooses in Settings › Storage; older recordings go to Trash (their audio only, unless they chose everything).')
@@ -515,6 +518,7 @@ class Plans extends Page implements HasTable
             'assist_usd' => $plan->assist_usd,
             'practice_minutes' => $plan->practice_minutes,
             'practice_usd' => $plan->practice_usd,
+            'screen_looks' => $plan->screen_looks,
             ...collect($plan->featureMap())->mapWithKeys(fn (bool $on, string $f): array => ["feature_{$f}" => $on])->all(),
         ];
     }
@@ -559,6 +563,7 @@ class Plans extends Page implements HasTable
             'assist_usd' => filled($data['assist_usd'] ?? null) ? round((float) $data['assist_usd'], 2) : null,
             'practice_minutes' => $number('practice_minutes'),
             'practice_usd' => filled($data['practice_usd'] ?? null) ? round((float) $data['practice_usd'], 2) : null,
+            'screen_looks' => $number('screen_looks'),
             'features' => collect(Plan::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["feature_{$f}"] ?? false)])->all(),
         ];
     }

@@ -1,12 +1,15 @@
-//! Screen-share visibility per window (v2.0): the main window is shown in screen shares unless the person hides it, for
-//! a time they choose; the Live Assist card and the captions are hidden from screen shares unless the person shows that
-//! one window, on that window. Pure: the clock, the call and the system's answers come in, so every rule is tested with
-//! a fake clock and a fake platform layer.
+//! Screen-share visibility per window. With `ca_privacy_v2` (CA-A4) four windows each have their own Private switch
+//! ([`Pinned`]): the main window, the recording controls (the pill), the captions and the Live Assist card. During a
+//! call, a recording or Live Assist all four are private by default; outside one the main window is visible (the pill,
+//! the captions and the card belong to calls, so they are always private by default). A choice on a window lasts until
+//! it closes, a Visible one also until a call starts or ends; one that is the default isn't kept ([`choice_to_keep`]).
+//! Pure: the clock, the call and the system's answers come in, so every rule is tested with a fake clock and a fake
+//! platform layer.
 //!
-//! - [`HideFor`] is what the person picks; [`hide_until`] turns it into a [`MainHide`] kept in the settings, so a restart
-//!   keeps it hidden. [`MainHideTimer`] ends it by itself: at its time, or a few seconds after the call is over.
-//! - [`WindowShare`] is what a card or captions badge says, read back from the system ([`ShareFlag`]), never only the
-//!   saved choice: a flag the system did not keep says plainly that it could not be hidden.
+//! - [`WindowShare`] is what a window's toggle says, read back from the system ([`ShareFlag`]), never only the saved
+//!   choice: a flag the system did not keep says plainly that it could not be hidden. [`ShareLine`] is the quiet line
+//!   under the window, which never claims more than the system keeps (docs/capture-matrix.md "The line").
+//! - [`HideFor`] and [`MainHide`]: the main window's timed hide from before 2.1, still honoured until it ends.
 
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, LocalResult, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
@@ -234,19 +237,28 @@ pub fn until_words(hide: &MainHide, now: DateTime<Local>) -> String {
     }
 }
 
-/// The two windows that are hidden from screen shares unless the person shows them, each on its own.
+/// The four windows with their own show/hide toggle in screen shares (since 2.1), each on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pinned {
-    /// The Live Assist answer card.
-    Card,
-    /// The live captions.
+    /// The main window (its toggle at the top right, beside the line).
+    Main,
+    /// The recording controls (the pill; an icon on the pill).
+    Pill,
+    /// The live captions (in their header).
     Captions,
+    /// The Live Assist answer card (in its header).
+    Card,
 }
 
 impl Pinned {
+    /// The four, in the order Settings and the menus list them.
+    pub const ALL: [Pinned; 4] = [Pinned::Main, Pinned::Pill, Pinned::Captions, Pinned::Card];
+
     pub fn of_label(label: &str) -> Option<Self> {
         match label {
+            crate::lifecycle::MAIN => Some(Pinned::Main),
+            crate::overlay::PILL => Some(Pinned::Pill),
             super::ASSIST => Some(Pinned::Card),
             crate::overlay::OVERLAY => Some(Pinned::Captions),
             _ => None,
@@ -255,6 +267,8 @@ impl Pinned {
 
     pub fn label(self) -> &'static str {
         match self {
+            Pinned::Main => crate::lifecycle::MAIN,
+            Pinned::Pill => crate::overlay::PILL,
             Pinned::Card => super::ASSIST,
             Pinned::Captions => crate::overlay::OVERLAY,
         }
@@ -263,11 +277,125 @@ impl Pinned {
     /// The window's own switch, in its own words.
     pub fn switch_label(self, shown: bool) -> &'static str {
         match (self, shown) {
+            (Pinned::Main, false) => "Show this window in screen shares",
+            (Pinned::Main, true) => "Hide this window from screen shares",
+            (Pinned::Pill, false) => "Show the controls in screen shares",
+            (Pinned::Pill, true) => "Hide the controls from screen shares",
             (Pinned::Card, false) => "Show this card in screen shares",
             (Pinned::Card, true) => "Hide this card from screen shares",
             (Pinned::Captions, false) => "Show captions in screen shares",
             (Pinned::Captions, true) => "Hide captions from screen shares",
         }
+    }
+
+    /// Whether the window is in screen shares when the person made no choice on it (pure): during a call, a recording or
+    /// Live Assist (`in_call`) none of the four is; outside one the main window is. The pill, the captions and the card
+    /// belong to calls: hidden by default whenever they are open, so a call that just ended never shows them.
+    pub fn shown_by_default(self, in_call: bool) -> bool {
+        match self {
+            Pinned::Main => !in_call,
+            Pinned::Pill | Pinned::Captions | Pinned::Card => false,
+        }
+    }
+
+    /// Whether the window is in screen shares now (pure): the person's choice on it, else the default.
+    pub fn shown(self, own: Option<bool>, in_call: bool) -> bool {
+        own.unwrap_or(self.shown_by_default(in_call))
+    }
+}
+
+/// What is kept when the person turns a window's toggle to `shown` (pure): nothing when that is the default now (so the
+/// default decides again), else their choice, until that window closes (a Visible one also until a call starts or ends).
+pub fn choice_to_keep(which: Pinned, shown: bool, in_call: bool) -> Option<bool> {
+    (shown != which.shown_by_default(in_call)).then_some(shown)
+}
+
+/// How far hiding a window goes on this computer, as far as EchoLedger can tell (pure, from what it detects and
+/// measures; never assumed from the system's version alone).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// EchoLedger keeps a hidden window out of screen shares and recordings: by its capture flag, and on a Mac also by
+    /// stepping it off the screen during a whole-screen share in a meeting app not confirmed to leave it out.
+    Covered,
+    /// A Mac whose Share Check never ran on this macOS and app version: not measured yet.
+    NotChecked,
+    /// Measured otherwise: the last Share Check on this system and app version saw EchoLedger's test window in the
+    /// capture, so a whole-screen share may show a hidden window.
+    MeasuredVisible,
+    /// This is a Remote Desktop session: the remote side sees EchoLedger's windows.
+    RemoteDesktop,
+    /// No capture flag on this system.
+    Nothing,
+}
+
+/// [`Reach`] from what EchoLedger detects (pure): a system with a capture flag (`supported`), a Remote Desktop session, a
+/// Mac, and the last Share Check here (`Some(true)` passed, `Some(false)` failed, none never ran or could not measure).
+pub fn reach(supported: bool, remote: bool, mac: bool, last_check: Option<bool>) -> Reach {
+    if !supported {
+        Reach::Nothing
+    } else if remote {
+        Reach::RemoteDesktop
+    } else if last_check == Some(false) {
+        Reach::MeasuredVisible
+    } else if mac && last_check.is_none() {
+        Reach::NotChecked
+    } else {
+        Reach::Covered
+    }
+}
+
+/// The quiet line at the foot of a window with its own toggle (and beside it in Settings): what screen shares and
+/// recordings can see of it now (CA-A4's words). "Private" whenever EchoLedger hides the window (its flag held, or it
+/// stepped the window off the screen for a whole-screen share); a caution only where EchoLedger detects or measured
+/// that it can't cover it, or a Mac never checked; "Visible" when the window is shown (docs/capture-matrix.md "The line").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareLine {
+    /// Green: "Private · only you can see this".
+    Private,
+    /// A Mac not checked yet: "Not checked on this Mac · Run Share Check" (with the button).
+    NotChecked,
+    /// Amber: "Whole-screen shares may show this · share one window or a tab" (the last Share Check here failed).
+    MayShow,
+    /// Amber: "Others see a black box here" (Windows before 10 version 2004).
+    BlackBox,
+    /// Amber: "Visible in Remote Desktop".
+    RemoteDesktop,
+    /// Red: "Couldn't hide this from screen shares".
+    CouldNotHide,
+    /// The warning colour: "Visible · others can see this in screen shares and recordings".
+    Visible,
+}
+
+impl ShareLine {
+    pub fn words(self) -> &'static str {
+        match self {
+            ShareLine::Private => "Private · only you can see this",
+            ShareLine::NotChecked => "Not checked on this Mac",
+            ShareLine::MayShow => "Whole-screen shares may show this · share one window or a tab",
+            ShareLine::BlackBox => "Others see a black box here",
+            ShareLine::RemoteDesktop => "Visible in Remote Desktop",
+            ShareLine::CouldNotHide => "Couldn't hide this from screen shares",
+            ShareLine::Visible => "Visible · others can see this in screen shares and recordings",
+        }
+    }
+}
+
+/// The line for a window (pure): what the system read back ([`WindowShare`]), how far hiding goes here ([`Reach`]), and
+/// whether EchoLedger stepped the window off the screen for a whole-screen share now (`stepped_away`: it is in no share
+/// then, whatever the share can capture).
+pub fn share_line(state: WindowShare, reach: Reach, stepped_away: bool) -> ShareLine {
+    match state {
+        WindowShare::Shown => ShareLine::Visible,
+        WindowShare::CouldNotHide => ShareLine::CouldNotHide,
+        _ if stepped_away => ShareLine::Private,
+        WindowShare::BlackBox => ShareLine::BlackBox,
+        WindowShare::Hidden | WindowShare::NotOpen => match reach {
+            Reach::Covered => ShareLine::Private,
+            Reach::NotChecked => ShareLine::NotChecked,
+            Reach::MeasuredVisible | Reach::Nothing => ShareLine::MayShow,
+            Reach::RemoteDesktop => ShareLine::RemoteDesktop,
+        },
     }
 }
 
@@ -277,13 +405,13 @@ impl Pinned {
 pub enum WindowShare {
     /// The system says the window is left out of screen shares.
     Hidden,
-    /// The system says it is in screen shares (the person chose so).
+    /// The system says it is in screen shares (the person shows it, or a window not open opens shown).
     Shown,
     /// Windows before 10 version 2004: people see a black box where the window is (WDA_MONITOR).
     BlackBox,
     /// It should be hidden, but the open window's flag did not read back as set, or the system could not say.
     CouldNotHide,
-    /// The window is not open: nothing to read. It opens hidden from screen shares (the choice to show it ends with it).
+    /// The window is not open and opens hidden: nothing to read.
     NotOpen,
 }
 
@@ -320,12 +448,12 @@ pub trait ShareFlag {
     fn read_share_flag(&self, label: &str) -> Option<Read>;
 }
 
-/// The badge from what the system answered (pure). A window that is not open is NotOpen (never "couldn't hide": there
-/// is nothing to read). For an open one only a read-back is believed: hidden is Hidden, a black box is BlackBox; a
+/// The badge from what the system answered (pure). A window that is not open is NotOpen when it opens hidden, Shown when
+/// it opens shown (never "couldn't hide": there is nothing to read). For an open one only a read-back is believed: hidden is Hidden, a black box is BlackBox; a
 /// window meant to be hidden whose set failed, whose read says shown, or whose read failed could not be hidden.
 pub fn window_share(open: bool, wanted_hidden: bool, set_ok: bool, read: Option<Read>) -> WindowShare {
     if !open {
-        return WindowShare::NotOpen;
+        return if wanted_hidden { WindowShare::NotOpen } else { WindowShare::Shown };
     }
     match (wanted_hidden, read) {
         (true, _) if !set_ok => WindowShare::CouldNotHide,
@@ -339,7 +467,7 @@ pub fn window_share(open: bool, wanted_hidden: bool, set_ok: bool, read: Option<
 /// Sets one window's flag through the platform layer and reads it back.
 pub fn apply(flag: &dyn ShareFlag, label: &str, hidden: bool) -> WindowShare {
     if !flag.is_open(label) {
-        return WindowShare::NotOpen;
+        return window_share(false, hidden, false, None);
     }
     let set_ok = flag.set_share_flag(label, hidden);
     window_share(true, hidden, set_ok, flag.read_share_flag(label))
@@ -518,6 +646,7 @@ mod tests {
         // Settings asks about the card while no call is on: nothing to read, and it will open hidden.
         let closed = FakeFlag { closed: true, keeps: false, read_fails: true, ..FakeFlag::default() };
         assert_eq!(apply(&closed, "assist", true), WindowShare::NotOpen);
+        assert_eq!(apply(&closed, "assist", false), WindowShare::Shown, "it opens shown: never said as hidden");
         assert_eq!(WindowShare::NotOpen.badge(), "Hidden from screen shares");
         assert_eq!(window_share(false, true, false, None), WindowShare::NotOpen);
         // An open window that reads back wrong still says it could not be hidden.
@@ -526,12 +655,86 @@ mod tests {
     }
 
     #[test]
-    fn the_card_and_captions_switches_are_their_own() {
+    fn the_four_windows_switches_are_their_own() {
         assert_eq!(Pinned::of_label(super::super::ASSIST), Some(Pinned::Card));
         assert_eq!(Pinned::of_label(crate::overlay::OVERLAY), Some(Pinned::Captions));
-        assert_eq!(Pinned::of_label(crate::lifecycle::MAIN), None);
-        assert_eq!(Pinned::of_label(crate::overlay::PILL), None);
+        assert_eq!(Pinned::of_label(crate::lifecycle::MAIN), Some(Pinned::Main));
+        assert_eq!(Pinned::of_label(crate::overlay::PILL), Some(Pinned::Pill));
+        assert_eq!(Pinned::of_label(crate::overlay::REVIEW), None, "the after-call card has no toggle");
+        assert_eq!(Pinned::of_label(crate::overlay::DICTATION), None);
+        for which in Pinned::ALL {
+            assert_eq!(Pinned::of_label(which.label()), Some(which));
+        }
         assert_eq!(Pinned::Card.switch_label(false), "Show this card in screen shares");
         assert_eq!(Pinned::Captions.switch_label(true), "Hide captions from screen shares");
+        assert_eq!(Pinned::Main.switch_label(true), "Hide this window from screen shares");
+        assert_eq!(Pinned::Pill.switch_label(false), "Show the controls in screen shares");
+    }
+
+    #[test]
+    fn during_a_call_every_window_is_hidden_by_default_and_the_main_window_is_shown_outside_one() {
+        for which in Pinned::ALL {
+            assert!(!which.shown_by_default(true), "{which:?}: hidden during a call, a recording or Live Assist");
+            assert!(!which.shown(None, true));
+        }
+        assert!(Pinned::Main.shown_by_default(false), "outside a call the main window is shown");
+        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card] {
+            assert!(!which.shown_by_default(false), "{which:?} belongs to calls: hidden by default whenever it is open");
+        }
+        // The person's choice wins, during a call and outside one.
+        assert!(Pinned::Card.shown(Some(true), true) && !Pinned::Main.shown(Some(false), false));
+    }
+
+    #[test]
+    fn a_choice_is_kept_until_changed_and_a_choice_that_is_the_default_is_not_kept() {
+        // During a call: showing a window is a choice; hiding it again is the default, so nothing is kept.
+        for which in Pinned::ALL {
+            assert_eq!(choice_to_keep(which, true, true), Some(true), "{which:?}");
+            assert_eq!(choice_to_keep(which, false, true), None, "{which:?}");
+        }
+        // Outside a call: hiding the main window is a choice; showing it again is the default (so the next call hides it).
+        assert_eq!(choice_to_keep(Pinned::Main, false, false), Some(false));
+        assert_eq!(choice_to_keep(Pinned::Main, true, false), None);
+        assert_eq!(choice_to_keep(Pinned::Card, true, false), Some(true));
+    }
+
+    #[test]
+    fn the_line_never_claims_more_than_the_system_keeps() {
+        use super::{Reach as R, ShareLine as L, WindowShare as S};
+        // "Private" whenever EchoLedger hides the window: its flag read back as hidden (no blanket caution on a newer
+        // macOS: only what is detected or measured counts).
+        assert_eq!(share_line(S::Hidden, R::Covered, false), L::Private);
+        assert_eq!(share_line(S::NotOpen, R::Covered, false), L::Private, "opens hidden");
+        // A Mac whose Share Check never ran says so, with the button to run it.
+        assert_eq!(share_line(S::Hidden, R::NotChecked, false), L::NotChecked);
+        // A caution only where EchoLedger detects or measured that it can't cover it.
+        assert_eq!(share_line(S::Hidden, R::MeasuredVisible, false), L::MayShow, "the last Share Check here saw the test window");
+        assert_eq!(share_line(S::Hidden, R::Nothing, false), L::MayShow, "no capture flag on this system");
+        assert_eq!(share_line(S::Hidden, R::RemoteDesktop, false), L::RemoteDesktop);
+        assert_eq!(share_line(S::BlackBox, R::Covered, false), L::BlackBox, "Windows before 2004");
+        // Off the screen for a whole-screen share (the Mac's step-away): in no share, whatever was measured.
+        assert_eq!(share_line(S::Hidden, R::MeasuredVisible, true), L::Private);
+        assert_eq!(share_line(S::Hidden, R::NotChecked, true), L::Private);
+        assert_eq!(share_line(S::BlackBox, R::Covered, true), L::Private);
+        // Shown on purpose, or a flag that did not hold, wherever.
+        for reach in [R::Covered, R::NotChecked, R::MeasuredVisible, R::RemoteDesktop, R::Nothing] {
+            assert_eq!(share_line(S::Shown, reach, false), L::Visible);
+            assert_eq!(share_line(S::CouldNotHide, reach, false), L::CouldNotHide);
+            assert_eq!(share_line(S::CouldNotHide, reach, true), L::CouldNotHide, "never private for a flag that did not hold");
+        }
+        // CA-A4's words.
+        assert_eq!(L::Private.words(), "Private · only you can see this");
+        assert_eq!(L::Visible.words(), "Visible · others can see this in screen shares and recordings");
+        assert_eq!(L::NotChecked.words(), "Not checked on this Mac");
+        assert_eq!(L::MayShow.words(), "Whole-screen shares may show this · share one window or a tab");
+        assert_eq!(L::BlackBox.words(), "Others see a black box here");
+        // How far hiding goes, from what is detected and measured only.
+        assert_eq!(reach(true, false, false, None), R::Covered, "Windows: the read-back says it");
+        assert_eq!(reach(true, false, true, Some(true)), R::Covered, "a Mac that passed");
+        assert_eq!(reach(true, false, true, None), R::NotChecked, "a Mac never checked");
+        assert_eq!(reach(true, false, true, Some(false)), R::MeasuredVisible);
+        assert_eq!(reach(true, false, false, Some(false)), R::MeasuredVisible);
+        assert_eq!(reach(true, true, false, Some(false)), R::RemoteDesktop, "Remote Desktop is said first");
+        assert_eq!(reach(false, false, false, None), R::Nothing);
     }
 }

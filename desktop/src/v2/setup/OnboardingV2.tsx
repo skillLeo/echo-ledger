@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, type AppStatus, type PermissionKind, type PermissionsStatus, type ShareCheckView, type TestResult } from "../../lib/ipc";
 import { CONSENT_NOTICE, CONSENT_TICK, LEGAL_HINT, RECORDING_SHOWN } from "../../lib/consent";
 import { summary, usePrivacyStatus } from "../../lib/privacy";
+import { t } from "../../i18n";
+import { usePrivacyV2 } from "../../components/ShareVisibility";
 import type { Notify } from "../../lib/notice";
 import { PERMISSION_STEP, stepPlan, type StepAction } from "../../views/main/Permissions";
 import { OPEN_SYSTEM_SETTINGS, PATTERN_FLASH, sharePrivacyTop } from "../../views/main/PrivacySettings";
@@ -35,6 +37,7 @@ function Consent({ legal }: { legal: boolean }) {
 /** Screen-share privacy, checked once before the first call (classic's OnboardingShareCheck). */
 function ShareCheck({ platform }: { platform: string }) {
   const status = usePrivacyStatus();
+  const privacyV2 = usePrivacyV2();
   const [view, setView] = useState<ShareCheckView | null>(null);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -54,7 +57,7 @@ function ShareCheck({ platform }: { platform: string }) {
   return (
     <section className="el-wizard__group" aria-label="Screen-share privacy" data-testid="onboarding-share-check">
       <h2 className="el-body-strong">Screen-share privacy</h2>
-      {sharePrivacyTop(status?.hiding, status?.badge).map((l) => <p key={l} className="el-caption el-secondary">{l}</p>)}
+      {sharePrivacyTop(status?.hiding, status?.badge, null, privacyV2).map((l) => <p key={l} className="el-caption el-secondary">{t(l)}</p>)}
       <p className="el-caption el-secondary">{PATTERN_FLASH}</p>
       <Button loading={busy} loadingLabel="Checking…" onClick={() => void run()}>{view ? "Check again" : "Check screen-share privacy"}</Button>
       {line && (

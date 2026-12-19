@@ -1,6 +1,7 @@
 // Settings › Recording (v1.7): Calls & meetings (what records by itself, after a call, call sites), Microphone & audio
 // (the device, a 10-second test with its meters, the silent caller warning, the permissions) and Captions with its
 // Style sub-page. Every row comes from the settings registry.
+import { usePrivacyV2 } from "../../components/ShareVisibility";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import {
   api,
@@ -413,13 +414,16 @@ export function CaptionPreview({ style, lines }: { style: CaptionStyle; lines?: 
 
 /** Whether the captions show in a screen share: hidden, unless the person shows them from their badge (until they close). */
 export const CAPTIONS_SHARE_LINE = "Captions are hidden from screen shares unless you show them from their badge, until they close.";
+/** The same with `ca_privacy_v2` (CA-A4): their Private switch. */
+export const CAPTIONS_SHARE_LINE_V2 = "Captions are private: hidden from screen shares and recordings unless you make them visible with their switch, until they close or the call ends.";
 
 /** Recording › Captions. */
 export function CaptionsPage({ settings, patch, onStyle }: { settings: Settings; patch: Patch; onStyle: () => void }) {
+  const privacyV2 = usePrivacyV2();
   return (
     <>
       <CaptionPreview style={settings.captionStyle} lines={settings.captionLines} />
-      <Section footer={<><p>{CAPTIONS_SHARE_LINE}</p><p>You can also right-click the captions while recording to change their style.</p></>}>
+      <Section footer={<><p>{privacyV2 ? CAPTIONS_SHARE_LINE_V2 : CAPTIONS_SHARE_LINE}</p><p>You can also right-click the captions while recording to change their style.</p></>}>
         <SwitchRow id="captions.enabled" on={settings.captionsOnRecord} onChange={(v) => void patch({ captionsOnRecord: v })} />
         <LinkRow id="captions.style" onOpen={onStyle} chevron />
       </Section>

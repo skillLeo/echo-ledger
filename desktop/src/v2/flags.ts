@@ -33,6 +33,9 @@ export const UI_FLAG_NAMES = [
   "v21_preview_pane",
   // CA-A6: the "Record?" prompt's second look. The core decides it (detect::PROMPT_FLAG) and says so in the prompt (`v2`).
   "ca_mic_prompt_v2",
+  // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle. The core decides the
+  // policy (privacy::share); the windows show the toggles it offers (WindowShareView.toggle).
+  "ca_privacy_v2",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

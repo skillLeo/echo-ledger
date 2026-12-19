@@ -279,6 +279,9 @@ pub struct UsageRecord {
     pub mode: Mode,
     pub kind: SuggestionKind,
     pub trigger: &'static str,
+    /// A screen Go deeper: counted against the plan's Go deeper (`deeper_left`). Sent only when true.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deeper: bool,
     pub outcome: &'static str,
     pub fallback: bool,
     pub tokens: TokenCounts,

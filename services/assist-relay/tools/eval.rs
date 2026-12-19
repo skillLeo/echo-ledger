@@ -1,4 +1,5 @@
-//! The golden eval set (plan L9): ten call transcripts with traps, replayed through a relay session and scored.
+//! The golden eval set (plan L9): ten call transcripts with traps, replayed through a relay session and scored, and
+//! the golden questions (eval/golden: 40 questions in English and Roman Urdu) held to the natural style's lint.
 //!
 //!   cargo build --release
 //!   target/release/assist-relay-eval --ci                    # mocked models, no keys: the set, the harness, the scorer,
@@ -114,14 +115,25 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let golden_dir = o.dir.parent().map_or_else(|| PathBuf::from("eval/golden"), |p| p.join("golden"));
+    let golden = match assist_relay::eval::golden::load_dir(&golden_dir) {
+        Ok(sets) => sets,
+        Err(error) => {
+            eprintln!("assist-relay-eval: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let golden_questions: usize = golden.iter().map(|s| s.questions.len()).sum();
     if o.ci {
         let mut problems = runtime.block_on(ci_check(&cases));
         problems.extend(runtime.block_on(assist_relay::eval::practice::ci_check(&practice_cases)));
+        problems.extend(runtime.block_on(assist_relay::eval::golden::ci_check(&golden)));
         if problems.is_empty() {
             println!(
-                "{} transcripts and {} practice cases: the set follows the plan, every reference passes, every bad answer fails as named.",
+                "{} transcripts, {} practice cases and {} golden questions in English and Roman Urdu: the sets follow the plan, every reference passes, every bad answer fails as named.",
                 cases.len(),
-                practice_cases.len()
+                practice_cases.len(),
+                golden_questions
             );
             return ExitCode::SUCCESS;
         }
@@ -151,7 +163,7 @@ fn main() -> ExitCode {
     );
     if !o.yes {
         // Nothing is read from the environment before --yes.
-        println!("Nothing sent and no key read: this calls paid APIs (about 100 requests). Add --yes to run it.");
+        println!("Nothing sent and no key read: this calls paid APIs (about 200 requests). Add --yes to run it.");
         return ExitCode::from(2);
     }
     let mut keys = BTreeMap::new();
@@ -170,6 +182,7 @@ fn main() -> ExitCode {
     let providers = Providers::live(store, &Endpoints::default(), Retry::default());
     let judge_provider = providers.get(ProviderKind::Anthropic);
     let practice_providers = providers.clone();
+    let golden_runner = assist_relay::eval::golden::Runner::live(config.clone(), providers.clone(), o.mode);
     let runner = Runner::live(config.clone(), providers, o.mode);
     let (scores, totals, harness) = runtime.block_on(run_all(&runner, &cases));
     let judge = o.judge.then(|| {
@@ -210,6 +223,10 @@ fn main() -> ExitCode {
         5,
         practice_judge.as_ref(),
     )));
+    // The golden questions: each in English and in Roman Urdu, held to the natural style's lint.
+    let golden_scored = runtime.block_on(assist_relay::eval::golden::run_all(&golden_runner, &golden));
+    text.push_str("\n## Golden questions (natural style)\n\n");
+    text.push_str(&assist_relay::eval::golden::report(&golden_scored));
     if !harness.is_empty() {
         text.push_str("\nTurns that got no suggestion or an error:\n\n");
         harness.iter().for_each(|p| text.push_str(&format!("- {p}\n")));
