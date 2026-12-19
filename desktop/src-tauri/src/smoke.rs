@@ -88,7 +88,8 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     if let Some(w) = windows.iter().find(|w| w.shown_by_fallback) {
         return Some(format!("the {} window came on by the 10 s fallback, not when its page drew ({})", w.label, w.line()));
     }
-    let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, (false, false));
+    // A smoke run has no server (so no `ca_privacy_v2`) and no call: the policy as it is then.
+    let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, false, [None; 4], false);
     std::iter::once(main).chain(windows).find_map(|w| {
         let read = w.exists.then(|| if w.hidden_from_capture() { crate::privacy::share::Read::Hidden } else { crate::privacy::share::Read::Shown });
         crate::privacy::policy_problem(w.label, read, &defaults).map(|problem| format!("{problem} ({})", w.line()))
@@ -145,7 +146,7 @@ pub fn frames_words(frames: &[(&str, overlay::stack::Frame)]) -> String {
 /// the window manager does not compose) the windows
 /// the policy hides are not checked, and the ones it shows still are. Anywhere else a flag that did not hold fails.
 pub fn windows_capture_problem(reads: &[(&str, Option<crate::privacy::share::Read>)], supported: bool) -> Option<String> {
-    let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, (false, false));
+    let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, false, [None; 4], false);
     let hides = |label: &str| crate::privacy::protected(crate::privacy::kind_for(label), &defaults);
     reads.iter().filter(|(label, _)| supported || !hides(label)).find_map(|(label, read)| crate::privacy::policy_problem(label, *read, &defaults))
 }
