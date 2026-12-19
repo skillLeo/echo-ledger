@@ -36,6 +36,8 @@ export const UI_FLAG_NAMES = [
   // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle. The core decides the
   // policy (privacy::share); the windows show the toggles it offers (WindowShareView.toggle).
   "ca_privacy_v2",
+  // CA-A1: the assistant's new name, "Call Assistant" (the menus first: the menu bar's Call menu, actions.json's words).
+  "ca_names",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;
