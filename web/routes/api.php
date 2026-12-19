@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BadgeController;
 use App\Http\Controllers\Api\BinController;
 use App\Http\Controllers\Api\CallRulesController;
+use App\Http\Controllers\Api\CallSitesController;
 use App\Http\Controllers\Api\ClientWorkspaceController;
 use App\Http\Controllers\Api\ConfigController;
 use App\Http\Controllers\Api\DeviceController;
@@ -121,6 +122,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         // Screen-share privacy (v1.8.1): a Share Check result about this device only, and the sharing-bar patterns.
         Route::post('diagnostics/share-checks', ShareCheckController::class)->middleware(['abilities:config:read', 'throttle:share-check'])->name('api.diagnostics.share-checks');
         Route::get('config/share-bars', ShareBarsController::class)->middleware('abilities:config:read')->name('api.config.share-bars');
+        // CA-A6: the web calling sites the desktop's "Record?" prompt names, served as the sharing-bar patterns are.
+        Route::get('config/call-sites', CallSitesController::class)->middleware('abilities:config:read')->name('api.config.call-sites');
         Route::get('account', [AccountController::class, 'show'])->middleware('abilities:config:read')->name('api.account');
         // Since 2.0.0-l (docs/API.md "Account and security from the apps"): sign-in methods, browsers, devices, events.
         Route::get('account/security', [AccountSecurityController::class, 'show'])->middleware('abilities:config:read')->name('api.account.security');
