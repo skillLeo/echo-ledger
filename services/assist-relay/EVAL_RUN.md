@@ -91,8 +91,8 @@ unset ANTHROPIC_API_KEY
 ```
 
 The first command is free: it must print `30 screen-help cases: …` and then `CI-OK`. Each live run sends 30
-requests with pictures (plain looks: Claude Haiku 5.5, as every plan uses them; `--deeper`: the screen Go deeper on
-Claude Sonnet 5.5). `exit code 0` means every case
+requests with pictures (plain looks on Standard: Claude Sonnet 5.5; `--deeper`: the screen Go deeper, also on Claude
+Sonnet 5.5, with its own counter). `exit code 0` means every case
 passed; `1` means some failed (the report's table says which and why); `2` means nothing ran. The report also has the
 median time to the answer (the plan's target on Standard: 4 s or less) and the mean cost of one look.
 

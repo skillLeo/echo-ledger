@@ -355,16 +355,20 @@ The full shape is `services/assist-relay/PROTOCOL.md`, sections `screen_help`, `
   `estimate` {`min_minutes`, `max_minutes`}, `truncated`, `looks_left`, `edits?` (only when `project.connected`)},
   `suggestion_end`. `say` marks 2–4 key words with ⟦ ⟧ (U+27E6/U+27E7): apps tint them, Copy and read-aloud drop
   them; the marks are never in `where`, `plan`, `code` or `edits`.
-- Routing: every plain look runs on Claude Haiku 5.5 on every plan; `deeper: true` (or project files) runs on the
-  plan's Go deeper model (Sonnet; Opus when the person chose Best) and counts as one Go deeper (Best counts 2.5).
-- Every change answer's `say` ends with "The logic is right. To fit it into the whole project and test it, I'd need
-  about <time> after the call.": 20 changed lines or fewer "30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2
-  hours"; `estimate` carries the same minutes. The apps show it as sent.
+- Routing (the owner's plan, CA-C2): plain looks on Claude Sonnet 5.5 on Standard and Best, Claude Haiku 5.5 on
+  Light; `deeper: true` (or project files) runs on the plan's Go deeper model (Sonnet; Opus when the person chose Best
+  and the plan has it) and counts as one Go deeper once shown (Best counts 2.5); at most `deeper_per_session` (Free
+  0, Pro 10, Business 20) per session.
+- Every change answer's `say` ends with "The logic is right. To make it exact and tested, I'd need about <time> after
+  the call.": 20 changed lines or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours";
+  `estimate` carries the same minutes. The apps show it as sent.
+- Edits: the app refuses an empty-`find` edit for a file that exists and never writes outside the connected folder.
 - Claims: `screen_looks_left` (the month's looks left; without it no picture is taken) and `deeper_left`. Usage
   records: `trigger` `screen_look` | `screen_repeat` | `screen_text`, `deeper: true` for a Go deeper; a look is a
-  `screen_look` with `outcome` `done` or `partial`.
+  `screen_look` with `outcome` `done` or `partial`, and only `deeper` records with `outcome` `done` or `partial`
+  count as a Go deeper.
 - Errors (codes; the apps hold the sentences): `frame_invalid`, `frame_skipped`, `screen_help_limit`,
-  `screen_help_unavailable`, `nothing_to_answer`, `project_too_large`.
+  `screen_help_unavailable`, `nothing_to_answer`, `project_too_large`, `deeper_used_up`.
 - Pictures, project files, questions and `screen_answer` text are never stored, logged or posted to the server.
 
 ## HTTP mode (since 1.9.0-q)

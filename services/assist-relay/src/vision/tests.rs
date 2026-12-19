@@ -71,20 +71,20 @@ fn a_change_gets_the_caveat_scaled_to_its_size_and_the_model_s_own_is_dropped() 
     let body = finish(small, Intent::Change, None, ScreenOf::Me, None).unwrap();
     assert_eq!(
         body.say,
-        "I'd make the ⟦phone⟧ optional in the ⟦validation⟧. I've written this without going through the whole project. The logic is right. To fit it into the whole project and test it, I'd need about 30 minutes after the call."
+        "I'd make the ⟦phone⟧ optional in the ⟦validation⟧. I've written this without going through the whole project. The logic is right. To make it exact and tested, I'd need about 15 to 30 minutes after the call."
     );
-    assert_eq!(body.estimate, Some(Estimate { min_minutes: 30, max_minutes: 30 }));
+    assert_eq!(body.estimate, Some(Estimate { min_minutes: 15, max_minutes: 30 }));
     assert_eq!(body.where_.as_deref(), Some("In app/Http/Controllers/UserController.php."));
     assert_eq!(body.code[0].language, "php", "from the file's extension");
-    assert_eq!(Estimate::for_lines(20).spoken(), "30 minutes");
+    assert_eq!(Estimate::for_lines(20).spoken(), "15 to 30 minutes");
     assert_eq!(Estimate::for_lines(21).spoken(), "30 to 60 minutes");
     assert_eq!(Estimate::for_lines(100).spoken(), "30 to 60 minutes");
     assert_eq!(Estimate::for_lines(101).spoken(), "1 to 2 hours");
     // Steps but no code: the closing sentence still ends the answer.
     let steps = finish(parse("SAY: I'd move the ⟦check⟧ into the ⟦middleware⟧."), Intent::Change, None, ScreenOf::Me, None).unwrap();
-    assert!(steps.say.ends_with("The logic is right. To fit it into the whole project and test it, I'd need about 30 minutes after the call."), "{}", steps.say);
+    assert!(steps.say.ends_with("The logic is right. To make it exact and tested, I'd need about 15 to 30 minutes after the call."), "{}", steps.say);
     assert!(!steps.say.contains("I've written this"));
-    assert_eq!(steps.estimate, Some(Estimate { min_minutes: 30, max_minutes: 30 }));
+    assert_eq!(steps.estimate, Some(Estimate { min_minutes: 15, max_minutes: 30 }));
     let explain = finish(parse("SAY: It's a ⟦controller⟧. I see it loads ⟦orders⟧."), Intent::Explain, None, ScreenOf::Me, None).unwrap();
     assert!(explain.estimate.is_none() && !explain.say.contains("through the whole"));
 }
@@ -266,11 +266,11 @@ fn key_word_marks_stay_in_say_balanced_and_at_most_four() {
 #[test]
 fn edits_come_only_for_a_connected_project_and_must_match_its_files() {
     let file = ProjectFile { path: "app/Http/Controllers/UserController.php".into(), text: "            'email' => ['required'],\n            'password' => ['required'],\n".into() };
-    let text = "SAY: I'd add a ⟦phone⟧ ⟦rule⟧.\nPLAN:\napp/Http/Controllers/UserController.php (+1 line)\nEDIT: app/Http/Controllers/UserController.php\nFIND:\n            'email' => ['required'],\nREPLACE:\n            'email' => ['required'],\n            'phone' => ['nullable'],\nEND EDIT\nEDIT: app/Http/Controllers/UserController.php\nFIND:\n            'name' => ['required'],\nREPLACE:\nx\nEND EDIT\nEDIT: database/migrations/add_phone.php\nFIND:\nREPLACE:\n<?php // new\nEND EDIT\nEDIT: ../outside.php\nFIND:\nREPLACE:\nx\nEND EDIT";
+    let text = "SAY: I'd add a ⟦phone⟧ ⟦rule⟧.\nPLAN:\napp/Http/Controllers/UserController.php (+1 line)\nEDIT: app/Http/Controllers/UserController.php\nFIND:\n            'email' => ['required'],\nREPLACE:\n            'email' => ['required'],\n            'phone' => ['nullable'],\nEND EDIT\nEDIT: app/Http/Controllers/UserController.php\nFIND:\n            'name' => ['required'],\nREPLACE:\nx\nEND EDIT\nEDIT: database/migrations/add_phone.php\nFIND:\nREPLACE:\n<?php // new\nEND EDIT\nEDIT: ../outside.php\nFIND:\nREPLACE:\nx\nEND EDIT\nEDIT: ./here.php\nFIND:\nREPLACE:\nx\nEND EDIT\nEDIT: C:\\\\temp\\\\x.php\nFIND:\nREPLACE:\nx\nEND EDIT\nEDIT: ~/x.php\nFIND:\nREPLACE:\nx\nEND EDIT\nEDIT: a\\\\b.php\nFIND:\nREPLACE:\nx\nEND EDIT";
     let connected = ProjectData { connected: true, files: vec![file.clone()] };
     let body = finish(parse(text), Intent::Change, None, ScreenOf::Me, Some(&connected)).unwrap();
     let edits = body.edits.expect("edits for a connected folder");
-    assert_eq!(edits.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["app/Http/Controllers/UserController.php", "database/migrations/add_phone.php"], "a find that isn't in the file, and a path outside the folder, are dropped");
+    assert_eq!(edits.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["app/Http/Controllers/UserController.php", "database/migrations/add_phone.php"], "a find that isn't in the file, and paths outside the folder (.., ./, \\, :, ~), are dropped");
     assert_eq!(edits[0].replace, "            'email' => ['required'],\n            'phone' => ['nullable'],");
     assert!(body.say.contains("I've written this"), "edits are written code");
     let read_only = ProjectData { connected: false, files: vec![file] };

@@ -78,7 +78,7 @@ async fn answer(s: &mut Driver) -> Vec<Value> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_plain_look_sends_the_picture_to_haiku_and_answers_with_say_plan_code_and_the_closing_line() {
+async fn a_plain_look_on_standard_sends_the_picture_to_sonnet_and_answers_with_say_plan_code_and_the_caveat() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-screen"));
     ready(&mut s).await;
@@ -86,28 +86,28 @@ async fn a_plain_look_sends_the_picture_to_haiku_and_answers_with_say_plan_code_
     s.send(screen_help("Can you add an optional phone number to the signup?", Some(frame_json("04-user-controller.png")))).await;
     let messages = answer(&mut s).await;
     let start = of_type(&messages, "suggestion_start")[0];
-    assert_eq!((start["kind"].as_str(), start["model"].as_str(), start["mode"].as_str()), (Some("screen_help"), Some("claude-haiku-5-5"), Some("balanced")));
+    assert_eq!((start["kind"].as_str(), start["model"].as_str(), start["mode"].as_str()), (Some("screen_help"), Some("claude-sonnet-5-5"), Some("balanced")));
     let screen = of_type(&messages, "screen_answer")[0];
     assert_eq!(screen["suggestion_id"], start["suggestion_id"]);
     assert_eq!(screen["intent"], "change");
     assert_eq!(
         screen["say"],
-        "I'd add an optional ⟦phone⟧ field to the ⟦validation⟧ and save it with the user. I've written this without going through the whole project. The logic is right. To fit it into the whole project and test it, I'd need about 30 minutes after the call."
+        "I'd add an optional ⟦phone⟧ field to the ⟦validation⟧ and save it with the user. I've written this without going through the whole project. The logic is right. To make it exact and tested, I'd need about 15 to 30 minutes after the call."
     );
     assert_eq!(screen["where"], "In app/Http/Controllers/UserController.php, in the store method.");
     assert_eq!(screen["plan"], json!([{"file": "app/Http/Controllers/UserController.php", "change": "+2 lines"}]));
     assert_eq!(screen["code"][0]["language"], "php");
     assert_eq!(screen["code"][0]["file_hint"], "app/Http/Controllers/UserController.php");
     assert!(screen["code"][0]["code"].as_str().unwrap().contains("'phone' => ['nullable', 'string', 'max:20'],"));
-    assert_eq!(screen["estimate"], json!({"min_minutes": 30, "max_minutes": 30}));
+    assert_eq!(screen["estimate"], json!({"min_minutes": 15, "max_minutes": 30}));
     assert!(screen.get("edits").is_none(), "no project, no edits");
     assert_eq!(screen["looks_left"], 199, "Ultra: 200 a session, one used");
     let end = of_type(&messages, "suggestion_end")[0];
-    assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("claude-haiku-5-5")));
+    assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("claude-sonnet-5-5")));
     assert!(end["usage"]["cost_usd"].as_f64().unwrap() > 0.0);
     assert!(of_type(&messages, "token").is_empty(), "the words come in screen_answer only");
     let mock = h.mock(ProviderKind::Anthropic);
-    assert_eq!(mock.requests().last().map(|(m, p)| (m.clone(), *p)), Some(("claude-haiku-5-5".into(), Purpose::ScreenHelp)));
+    assert_eq!(mock.requests().last().map(|(m, p)| (m.clone(), *p)), Some(("claude-sonnet-5-5".into(), Purpose::ScreenHelp)));
     let (media_type, length) = mock.images().last().cloned().flatten().expect("the picture went with the request");
     assert_eq!(media_type, "image/png");
     assert!(length > 10_000);
@@ -422,6 +422,8 @@ async fn a_repeated_picture_is_recorded_as_a_repeat_and_a_failed_answer_gives_it
     let mut s = h.connect(claims("s-repeat"));
     ready(&mut s).await;
     let mock = h.mock(ProviderKind::Anthropic);
+    // Both models of the plain look fail.
+    mock.push(MockBehavior::Fail(ProviderError::Unavailable));
     mock.push(MockBehavior::Fail(ProviderError::Unavailable));
     assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "provider_unavailable");
     assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "0", "the failed look was given back");
@@ -634,26 +636,31 @@ fn deeper_flags(h: &Harness) -> Vec<bool> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn plain_looks_use_haiku_on_every_plan_and_go_deeper_uses_the_plan_s_model() {
-    // Pro: plain on Haiku, deeper on Sonnet.
+async fn plain_looks_use_the_tier_s_model_and_go_deeper_the_plan_s() {
+    // Pro on Standard: plain on Sonnet, deeper on Sonnet; Best asked for but not in the plan stays Sonnet.
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(pro_claims("s-route-pro"));
     ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"mode": "deep"}})).await;
     s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
     answer(&mut s).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     s.send(deeper("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
-    let messages = answer(&mut s).await;
-    assert_eq!(of_type(&messages, "suggestion_start")[0]["model"], "claude-sonnet-5-5");
-    assert_eq!(models_asked(&h), ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    answer(&mut s).await;
+    assert_eq!(models_asked(&h), ["claude-sonnet-5-5", "claude-sonnet-5-5"], "Best needs a plan with mode deep");
     assert_eq!(deeper_flags(&h), [false, true], "the usage record says which was a Go deeper");
-    let serialized = h.reports.reports().iter().filter_map(|r| match r {
-        Report::Usage(u) => Some(serde_json::to_value(u).unwrap()),
-        _ => None,
-    }).collect::<Vec<_>>();
+    let serialized = h
+        .reports
+        .reports()
+        .iter()
+        .filter_map(|r| match r {
+            Report::Usage(u) => Some(serde_json::to_value(u).unwrap()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     assert!(serialized[0].get("deeper").is_none() && serialized[1]["deeper"] == true);
 
-    // Business with Best chosen: deeper on Opus; plain still Haiku.
+    // Business with Best chosen: plain on Sonnet, deeper on Opus.
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-route-best"));
     ready(&mut s).await;
@@ -663,15 +670,44 @@ async fn plain_looks_use_haiku_on_every_plan_and_go_deeper_uses_the_plan_s_model
     tokio::time::sleep(Duration::from_secs(2)).await;
     s.send(deeper("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
     answer(&mut s).await;
-    assert_eq!(models_asked(&h), ["claude-haiku-5-5", "claude-opus-5-5"]);
+    assert_eq!(models_asked(&h), ["claude-sonnet-5-5", "claude-opus-5-5"]);
 
-    // Free has no Go deeper.
+    // Free (Light): plain on Haiku, and no Go deeper.
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(free_claims("s-route-free"));
     ready(&mut s).await;
+    s.send(screen_help("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    answer(&mut s).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     s.send(deeper("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
     assert_eq!(s.next().await["code"], "screen_help_unavailable");
-    assert!(models_asked(&h).is_empty());
+    assert_eq!(models_asked(&h), ["claude-haiku-5-5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn go_deeper_stops_at_the_session_s_cap_even_after_a_reconnect_and_plain_looks_go_on() {
+    let mut config = RelayConfig::built_in();
+    config.screen_help.deeper_per_session.pro = 1;
+    let h = harness(config);
+    let token = pro_claims("s-deeper-cap");
+    let mut s = h.connect(token.clone());
+    ready(&mut s).await;
+    s.send(deeper("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
+    assert_eq!(of_type(&answer(&mut s).await, "screen_answer").len(), 1);
+    drop(s);
+    // Past the 120 s grace: a new session on the same ledger.
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(deeper("And this?", Some(frame_json("03-login-controller.png")))).await;
+    let refused = s.next().await;
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("deeper_used_up"), Some(false)));
+    let mut with_files = screen_help("And this?", None);
+    with_files["project"] = project(false, json!([{"path": "a.php", "text": "<?php"}]));
+    s.send(with_files).await;
+    assert_eq!(s.next().await["code"], "deeper_used_up", "project files go deeper too");
+    s.send(screen_help("What is this?", Some(frame_json("03-login-controller.png")))).await;
+    assert_eq!(of_type(&answer(&mut s).await, "screen_answer").len(), 1, "plain looks go on");
 }
 
 #[tokio::test(start_paused = true)]
@@ -741,7 +777,7 @@ async fn a_text_request_s_413_is_not_called_a_picture_problem_and_stopped_words_
 
     // The model writes a sentence, then a long code block the card never shows; the cancel charges all of it.
     let mut config = RelayConfig::built_in();
-    config.models.get_mut("claude-haiku-5-5").unwrap().mock.token_ms = 1000;
+    config.models.get_mut("claude-sonnet-5-5").unwrap().mock.token_ms = 1000;
     let h = harness(config);
     let mut s = h.connect(claims("s-raw-charge"));
     ready(&mut s).await;

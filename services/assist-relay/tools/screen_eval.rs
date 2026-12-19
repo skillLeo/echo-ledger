@@ -3,7 +3,7 @@
 //!
 //!   cargo build --release
 //!   target/release/assist-relay-screen-eval --ci                         # mocked models, no keys
-//!   target/release/assist-relay-screen-eval --live --yes                 # plain looks (Claude Haiku 5.5), a Pro token
+//!   target/release/assist-relay-screen-eval --live --yes                 # plain looks on Standard (Claude Sonnet 5.5)
 //!   target/release/assist-relay-screen-eval --live --yes --deeper        # screen Go deeper (Claude Sonnet 5.5)
 //!   target/release/assist-relay-screen-eval --live --yes --out ~/screen-eval.md
 //!
@@ -100,7 +100,7 @@ fn main() -> ExitCode {
         problems.iter().for_each(|p| eprintln!("{p}"));
         return ExitCode::from(2);
     }
-    let tier = if o.deeper { "screen Go deeper, Claude Sonnet 5.5" } else { "plain looks, Claude Haiku 5.5" };
+    let tier = if o.deeper { "screen Go deeper, Claude Sonnet 5.5" } else { "plain looks on Standard, Claude Sonnet 5.5" };
     println!("Live screen-help eval: {} cases on {tier}.", cases.len());
     if !o.yes {
         // Nothing is read from the environment before --yes.

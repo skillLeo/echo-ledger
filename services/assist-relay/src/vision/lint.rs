@@ -152,7 +152,7 @@ fn relay_line(sentence: &str) -> bool {
     let l = sentence.to_lowercase();
     l.contains("without going through the whole project")
         || l.starts_with("the logic is right")
-        || l.contains("fit it into the whole project and test it")
+        || l.contains("exact and tested")
         || l.starts_with("let me open")
         || l.starts_with("can you open")
         || l.contains("scroll down a little")
@@ -227,7 +227,7 @@ pub fn lint(answer: &ScreenAnswer, expect: &Expectation) -> BTreeSet<Problem> {
         }
         _ => {}
     }
-    let closes = lower.trim_end().ends_with("after the call.") && lower.contains("the logic is right. to fit it into the whole project and test it");
+    let closes = lower.trim_end().ends_with("after the call.") && lower.contains("the logic is right. to make it exact and tested");
     let caveat_needed = answer.intent == Intent::Change;
     if caveat_needed != closes || caveat_needed != answer.estimate.is_some() {
         problems.insert(Problem::Caveat);
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn code_marks_are_told_from_speech() {
-        assert!(!has_code("The logic is right. To fit it into the whole project and test it, I'd need about an hour."));
+        assert!(!has_code("The logic is right. To make it exact and tested, I'd need about an hour."));
         assert!(!has_code("Let me open ⟦routes/web.php⟧ first."));
         for code in ["SELECT id FROM users", "foo();", "a => b", "user->name", "Order::with", "{ x }", "x = 1", "<button />"] {
             assert!(has_code(code), "{code}");

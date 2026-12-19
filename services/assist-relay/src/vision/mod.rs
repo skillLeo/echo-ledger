@@ -371,14 +371,14 @@ impl Estimate {
     /// The time for exact, tested code, by the size of the change (its non-empty lines, every file together).
     pub fn for_lines(lines: usize) -> Estimate {
         let (min_minutes, max_minutes) = match lines {
-            0..=20 => (30, 30),
+            0..=20 => (15, 30),
             21..=100 => (30, 60),
             _ => (60, 120),
         };
         Estimate { min_minutes, max_minutes }
     }
 
-    /// "30 minutes", "30 to 60 minutes", "1 to 2 hours".
+    /// "15 to 30 minutes", "30 to 60 minutes", "1 to 2 hours".
     pub fn spoken(self) -> String {
         if self.min_minutes == self.max_minutes {
             format!("{} minutes", self.min_minutes)
@@ -391,7 +391,7 @@ impl Estimate {
 
     /// The sentence every change answer ends with, in the person's voice.
     pub fn closing(self) -> String {
-        format!("The logic is right. To fit it into the whole project and test it, I'd need about {} after the call.", self.spoken())
+        format!("The logic is right. To make it exact and tested, I'd need about {} after the call.", self.spoken())
     }
 
     /// The honest lines after a change with code: what was written, then the closing sentence.
@@ -445,14 +445,18 @@ impl PerIntent {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenHelpConfig {
-    /// Every plain look, on every plan: the first the token allows answers, the next is its fallback. Anthropic vision
-    /// models only (any other is skipped).
+    /// Plain looks on Standard and Best (every mode but Fast): the first the token allows answers, the next is its
+    /// fallback. Anthropic vision models only (any other is skipped).
     pub models: Vec<String>,
+    /// Plain looks on Light (Fast: Free, Practice, or a budget stepped down).
+    pub light_models: Vec<String>,
     /// Screen Go deeper (`deeper: true`, or a request with project files), Standard: the plan's Go deeper model, with
     /// the plain model as its fallback.
     pub deeper_models: Vec<String>,
-    /// Screen Go deeper when the person chose Best (mode `deep` or `max`).
+    /// Screen Go deeper when the person chose Best (mode `deep` or `max`) and the plan has it.
     pub best_models: Vec<String>,
+    /// Screen Go deeper answers one session may have, per plan (counted once their words are shown).
+    pub deeper_per_session: PerPlan<u32>,
     /// Project files in one request, at most, and their text in bytes.
     pub max_project_files: usize,
     pub max_project_bytes: usize,
@@ -485,9 +489,11 @@ pub struct ScreenHelpConfig {
 impl Default for ScreenHelpConfig {
     fn default() -> Self {
         ScreenHelpConfig {
-            models: vec!["claude-haiku-5-5".to_owned()],
+            models: vec!["claude-sonnet-5-5".to_owned(), "claude-haiku-5-5".to_owned()],
+            light_models: vec!["claude-haiku-5-5".to_owned()],
             deeper_models: vec!["claude-sonnet-5-5".to_owned(), "claude-haiku-5-5".to_owned()],
             best_models: vec!["claude-opus-5-5".to_owned(), "claude-haiku-5-5".to_owned()],
+            deeper_per_session: PerPlan { free: 0, pro: 10, ultra: 20 },
             max_project_files: 8,
             max_project_bytes: 48 * 1024,
             looks_per_session: PerPlan { free: 5, pro: 60, ultra: 200 },
@@ -1226,7 +1232,6 @@ fn is_dropped_sentence(sentence: &str) -> bool {
         || lower.contains("exact and tested")
         || lower.contains("tested code")
         || lower.contains("the logic is right")
-        || lower.contains("fit it into the whole project")
         || (lower.contains("minutes") && lower.contains("after the call"))
         || lower.contains("let me open")
         || lower.contains("can you open")
@@ -1479,6 +1484,16 @@ fn unmarked(text: &str) -> String {
     text.replace(['\u{27E6}', '\u{27E7}'], "")
 }
 
+/// A new file's path the app may create inside the connected folder: relative, plain parts, no `..`, `\\`, `:`, `~`
+/// or leading `./`.
+fn safe_new_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.starts_with("./")
+        && !path.contains(['\\', ':', '~'])
+        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
 /// The edits Apply may write: to a project file, `find` exactly as the file has it, once; a new file (not one of the
 /// project's) with `find` empty. Anything else is dropped. At most `MAX_BLOCKS * 2`.
 fn checked_edits(edits: &[Edit], project: &ProjectData) -> Vec<Edit> {
@@ -1489,7 +1504,7 @@ fn checked_edits(edits: &[Edit], project: &ProjectData) -> Vec<Edit> {
             let (find, replace) = (unmarked(&edit.find), unmarked(&edit.replace));
             let ok = match project.files.iter().find(|f| f.path.trim() == path) {
                 Some(file) => !find.trim().is_empty() && file.text.matches(find.as_str()).count() == 1,
-                None => find.trim().is_empty() && !path.is_empty() && !path.contains("..") && !path.starts_with('/'),
+                None => find.trim().is_empty() && safe_new_path(&path),
             };
             ok.then_some(Edit { path, find, replace })
         })

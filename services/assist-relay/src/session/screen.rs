@@ -160,12 +160,16 @@ impl Engine {
             models
         };
         if !deeper {
-            return usable(&screen.models);
+            // Plain looks: Standard and Best on `models`, Light (the session runs Fast) on `light_models`.
+            let light = self.effective.mode() == Some(Mode::Fast);
+            let models = usable(if light { &screen.light_models } else { &screen.models });
+            return if models.is_empty() { usable(&screen.light_models) } else { models };
         }
         if !self.claims.plan.allows(Mode::Balanced) {
             return Vec::new();
         }
-        let best = matches!(self.requested, Mode::Deep | Mode::Max);
+        // Best: the person chose it (mode deep or max) and the plan has it.
+        let best = matches!(self.requested, Mode::Deep | Mode::Max) && self.claims.plan.allows(Mode::Deep);
         let models = usable(if best { &screen.best_models } else { &screen.deeper_models });
         // Best without Opus in the token: Standard's Go deeper.
         if models.is_empty() && best { usable(&screen.deeper_models) } else { models }
@@ -252,6 +256,11 @@ impl Engine {
         let models = self.screen_models(deeper);
         if models.is_empty() {
             self.error(ErrorMessage::new("screen_help_unavailable", "Screen help isn't available on this plan."));
+            return;
+        }
+        if deeper && self.ledger.deepers >= *screen.deeper_per_session.get(self.claims.plan) {
+            // Plain looks go on; this session's Go deeper is used up.
+            self.error(ErrorMessage::new("deeper_used_up", "This session's Go deeper is used up. Plain looks still work."));
             return;
         }
         // One answer about the screen at a time: a newer question takes its place, and its hold is released first.
@@ -389,16 +398,27 @@ impl Engine {
         self.emit(ServerMessage::SayDelta(SayDelta { suggestion_id, text, reset }));
     }
 
-    /// Counts the active answer's look once: a new picture whose words reached the card.
+    /// Counts the active answer once its words reached the card: a new picture is one look, a Go deeper one Go deeper.
     fn count_look(&mut self) {
         let Some(active) = self.screen.active.as_mut() else { return };
         if active.counted {
             return;
         }
         active.counted = true;
-        if let Look::New(digest) = active.look {
+        let (look, deeper) = (active.look, active.deeper);
+        self.count(look, deeper);
+    }
+
+    /// One look (a new picture) and one Go deeper, in the ledger: they outlive reconnects and token switches.
+    fn count(&mut self, look: Look, deeper: bool) {
+        if let Look::New(digest) = look {
             self.ledger.looks = self.ledger.looks.saturating_add(1);
             self.ledger.last_frame = Some(digest);
+        }
+        if deeper {
+            self.ledger.deepers = self.ledger.deepers.saturating_add(1);
+        }
+        if look != Look::None || deeper {
             self.save_ledger();
         }
     }
@@ -498,13 +518,9 @@ impl Engine {
         let report = usage_report(super::add_usage(usage, outcome.usage), cost.saturating_add(one), estimated || outcome.estimated);
         match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of, active.project.as_ref()) {
             Some(mut body) => {
-                // An answer: a new picture is now one look (if its first words didn't count it already).
-                if let Look::New(digest) = active.look
-                    && !active.counted
-                {
-                    self.ledger.looks = self.ledger.looks.saturating_add(1);
-                    self.ledger.last_frame = Some(digest);
-                    self.save_ledger();
+                // An answer: a new picture is now one look, a Go deeper one Go deeper (if its first words didn't count them).
+                if !active.counted {
+                    self.count(active.look, active.deeper);
                 }
                 if let Some(seen) = body.seen.take() {
                     self.screen.memory.push(seen);

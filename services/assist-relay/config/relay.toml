@@ -86,13 +86,17 @@ window = 50
 room = { medium = { first_token_ms = 4000, output_tokens = 1024 }, more = { first_token_ms = 12000, output_tokens = 4096 } }
 
 [screen_help]
-# Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Every plain look runs on `models`
-# (Claude Haiku 5.5) on every plan. A screen Go deeper (deeper: true, or a request with project files) runs on the plan's
-# Go deeper model: `deeper_models` on Standard, `best_models` when the person chose Best; the first model the token
+# Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Plain looks run on `models` on
+# Standard and Best (Claude Sonnet 5.5) and on `light_models` on Light (Claude Haiku 5.5: Free, Practice, or a budget
+# stepped down). A screen Go deeper (deeper: true, or a request with project files) runs on the plan's Go deeper model:
+# `deeper_models` on Standard, `best_models` when the person chose Best and the plan has it. The first model the token
 # allows answers, the next is its fallback. Anthropic vision models only.
-models = ["claude-haiku-5-5"]
+models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
+light_models = ["claude-haiku-5-5"]
 deeper_models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
 best_models = ["claude-opus-5-5", "claude-haiku-5-5"]
+# Screen Go deeper answers per session and plan (Business is ultra), counted once their words are shown.
+deeper_per_session = { free = 0, pro = 10, ultra = 20 }
 # Files from a connected project folder in one request, at most: 8 files and 48 KB of text.
 max_project_files = 8
 max_project_bytes = 49152
