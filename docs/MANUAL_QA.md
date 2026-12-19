@@ -267,6 +267,16 @@ export / import settings · capture test, test the other side, copy diagnostics.
 | ☐ | 104 | Open the Library with the phone sideways and scroll. | The header scrolls away with the page and the first recording can be reached. | A6.M11 |
 | ☐ | 105 | Turn on airplane mode, keep three recordings, then turn it off. | The uploads continue by themselves with no duplicates. | A-43 |
 
+### Private windows in screen shares (CA-A4, Android 15 and later; the phone slot)
+
+Until both pass on the S25, a Private window on Android 15+ says "Not checked on this phone · Run Share Check" instead
+of "Private · only you can see this". Record only the EchoLedger windows' areas, never the whole screen in a report.
+
+| ☐ | # | Do this | You should see | Ref |
+|---|---|---|---|---|
+| ☐ | M1 | Start a call recording with captions and Live Assist on (all Private). From the phone, share the whole screen in a Google Meet call; watch on a second device. | The pill, the captions and the Live Assist card are left out (or a black box) in the share, and still readable on the phone. Make one Visible from its 🔒 switch: it shows in the share. | CA-A4 M1 |
+| ☐ | M2 | Same windows, record the screen with Samsung's own screen recorder for 10 s, then play it back. | The Private windows are left out (or black) in the video; a Visible one shows. Screenshots (power + volume) still show every window. | CA-A4 M2 |
+
 ---
 
 ## Part 4 — Back in the web console (about 25 minutes)

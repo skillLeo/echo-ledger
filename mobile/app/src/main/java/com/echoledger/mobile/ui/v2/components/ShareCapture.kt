@@ -103,7 +103,11 @@ fun ShareCaptureButton(
     }
 }
 
-/** The line at a window's bottom: "Private · only you can see this" in green, or "Visible · others can see this…". */
+/**
+ * The line at a window's bottom: "Private · only you can see this" in green (from Android 15, until measured there,
+ * "Not checked on this phone · Run Share Check"; [com.echoledger.mobile.core.ShareGuard.privateClaimChecked]), or
+ * "Visible · others can see this…" in the warning colour.
+ */
 @Composable
 fun ShareCaptureLine(
     hidden: Boolean,
@@ -112,8 +116,13 @@ fun ShareCaptureLine(
     privateColor: Color = ShareCaptureColors.private,
     visibleColor: Color = ShareCaptureColors.visible
 ) {
+    val words = when {
+        !hidden -> R.string.share_visible_line
+        com.echoledger.mobile.core.ShareGuard.privateClaimChecked() -> R.string.share_private_line
+        else -> R.string.share_not_checked_line
+    }
     Text(
-        stringResource(if (hidden) R.string.share_private_line else R.string.share_visible_line),
+        stringResource(words),
         style = style,
         color = if (hidden) privateColor else visibleColor,
         modifier = modifier

@@ -133,6 +133,44 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         compose.onAllNodesWithText(hiddenLine).assertCountEquals(0)
     }
 
+    /** Android 15+: until a whole-screen share and the phone's recorder are measured there (M1, M2), no Private claim. */
+    @Test
+    @Config(sdk = [35])
+    fun `from Android 15 a Private window says it is not checked on this phone, never that only you can see it`() {
+        show {
+            CaptionPanelBody(CaptionFeed(), "EN", CaptionStyle(), 300.dp, false, { _, _ ->
+            }, {}, {}, share = ShareCapture(hidden = true) {})
+        }
+        compose.onNodeWithText("Not checked on this phone · Run Share Check").assertExists()
+        compose.onAllNodesWithText(hiddenLine).assertCountEquals(0)
+    }
+
+    // ---- The recording pill (D2 replaces I-02) ---------------------------------------------------------------------
+
+    @Test
+    fun `the open pill has its lock switch, and after a change the line shows under it for 2 s`() {
+        var share by mutableStateOf(ShareCapture(hidden = true) {})
+        var taps = 0
+        val state = PillState(elapsedMs = 100_000, paused = true, mode = PillState.Mode.MENU)
+        show {
+            com.echoledger.mobile.ui.v2.live.V2RecordingPill(
+                state,
+                0L,
+                title = "Omar",
+                onEvent = {},
+                share = share.copy(onToggle = { taps++ })
+            )
+        }
+        compose.onNodeWithContentDescription(title).assertIsOn().performClick()
+        assertEquals(1, taps)
+        compose.onAllNodesWithText(hiddenLine).assertCountEquals(0)
+        share = ShareCapture(hidden = false) {}
+        compose.onNodeWithContentDescription(title).assertIsOff()
+        compose.onNodeWithText(shownLine).assertExists()
+        compose.mainClock.advanceTimeBy(2_100)
+        compose.onAllNodesWithText(shownLine).assertCountEquals(0)
+    }
+
     @Test
     fun `a picture of the bubble alone has neither the switch nor the line`() {
         show { CaptionPanelBody(CaptionFeed(), "EN", CaptionStyle(), 300.dp, false, { _, _ -> }, {}, {}) }
@@ -156,7 +194,7 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         pumpUntil("in the window") { shownLine in texts(FloatingWindow.CAPTIONS) }
         assertEquals(ToggleableState.Off, switchIn(FloatingWindow.CAPTIONS).config[SemanticsProperties.ToggleableState])
         assertFalse("Visible: the flag goes at once", secure(FloatingWindow.CAPTIONS))
-        assertEquals("only the captions", setOf(LiveWindow.ASSIST, LiveWindow.TRANSLATE), ShareGuard.captureHidden.value)
+        assertEquals("only the captions", LiveWindow.ALL - LiveWindow.CAPTIONS, ShareGuard.captureHidden.value)
         assertTrue("never hidden from the person", ShareGuard.textVisible.value)
 
         // Closed (or the call ended): the next captions open Private.
@@ -204,12 +242,13 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         // The card opens collapsed (a dot, its only button): open it to reach its bar.
         nodes(FloatingWindow.ASSIST_CARD).first { it.config.contains(SemanticsActions.OnClick) }
             .config[SemanticsActions.OnClick].action?.invoke()
-        pumpUntil("its bar") { hiddenLine in texts(FloatingWindow.ASSIST_CARD) }
+        // Android 15: the Private line says it is not checked on this phone yet (M1, M2).
+        pumpUntil("its bar") { "Not checked on this phone · Run Share Check" in texts(FloatingWindow.ASSIST_CARD) }
         assertEquals(ToggleableState.On, switchIn(FloatingWindow.ASSIST_CARD).config[SemanticsProperties.ToggleableState])
 
         switchIn(FloatingWindow.ASSIST_CARD).config[SemanticsActions.OnClick].action?.invoke()
         pumpUntil("in the card") { shownLine in texts(FloatingWindow.ASSIST_CARD) }
-        assertEquals("only the card", setOf(LiveWindow.CAPTIONS, LiveWindow.TRANSLATE), ShareGuard.captureHidden.value)
+        assertEquals("only the card", LiveWindow.ALL - LiveWindow.ASSIST, ShareGuard.captureHidden.value)
     }
 
     // ---- Live Translate's box -----------------------------------------------------------------------------------------
@@ -243,7 +282,7 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         switch.config[SemanticsActions.OnClick].action?.invoke()
         idle()
         assertFalse("Visible: the flag goes", secure(FloatingWindow.LIVE_TRANSLATE))
-        assertEquals(setOf(LiveWindow.CAPTIONS, LiveWindow.ASSIST), ShareGuard.captureHidden.value)
+        assertEquals(LiveWindow.ALL - LiveWindow.TRANSLATE, ShareGuard.captureHidden.value)
         pumpUntil("the toolbar's switch shows Visible") {
             nodes(FloatingWindow.LIVE_TRANSLATE_TOOLBAR).single {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true

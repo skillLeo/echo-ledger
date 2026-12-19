@@ -1283,8 +1283,10 @@ class RecordingService : LifecycleService() {
         }
         panel?.hide()
         panel = null
-        // The recording's call ended: the captions' choice ends with it, and the next call starts Private (CA-A4).
+        // The recording's call ended: the pill's and the captions' choices end with it, and the next call starts Private
+        // (CA-A4, D2).
         com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.CAPTIONS)
+        if (!keepPill) com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.PILL)
         if (keepPill) {
             pill?.avoid(null)
         } else {

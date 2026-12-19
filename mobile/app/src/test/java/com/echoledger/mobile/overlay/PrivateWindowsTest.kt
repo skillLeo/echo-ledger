@@ -202,11 +202,10 @@ class PrivateWindowsTest : AppTest() {
     }
 
     @Test
-    fun `the pill, the after-call card, its bar and the start banner are the windows that always show`() {
+    fun `the after-call card, its bar and the start banner are the windows that always show`() {
+        // D2 replaces I-02: the pill and its menu are Private in a call too, with their own switch.
         assertEquals(
             setOf(
-                FloatingWindow.RECORDING_CONTROLS.title,
-                FloatingWindow.PILL_MENU.title,
                 FloatingWindow.AFTER_CALL_CARD.title,
                 FloatingWindow.AFTER_CALL_BAR.title,
                 FloatingWindow.START_BANNER.title
@@ -220,8 +219,8 @@ class PrivateWindowsTest : AppTest() {
 
     @Test
     fun `with the switch off every floating window is plain, and Block screenshots never changes the floating windows`() {
-        live(false)
         everyWindow()
+        live(false)
         assertSecureAsDecided("switch off", hidden = false)
         block(true)
         assertSecureAsDecided("switch off with Block screenshots", hidden = false)
@@ -328,14 +327,16 @@ class PrivateWindowsTest : AppTest() {
     }
 
     @Test
-    fun `the recording controls stay plain when they move, whatever the settings`() {
+    fun `the recording controls keep their own choice when they move, and Block screenshots never changes them`() {
         block(true)
         val controls = pill()
         controls.avoid(400)
         controls.avoid(null)
-        assertFalse(secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
-        live(false)
-        live(true)
+        assertTrue("Private: Android 14 carries the flag", secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
+        live(LiveWindow.PILL, false)
+        controls.avoid(400)
+        assertFalse("Visible stays plain as it moves", secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
+        live(LiveWindow.CAPTIONS, false)
         assertFalse(secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
     }
 
@@ -414,7 +415,7 @@ class PrivateWindowsTest : AppTest() {
         assertEquals("no grey dot in their place", null, dotView())
         assertTrue("a black box in the share", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
         assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE_GRIP)))
-        assertFalse("the pill always shows", secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
+        assertTrue("the pill is Private in a call too (D2)", secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
 
         android.say(NOT_SHARED)
         idle()
@@ -487,7 +488,7 @@ class PrivateWindowsTest : AppTest() {
         idle()
         assertFalse("shown in the share now", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
         assertTrue("the captions keep theirs", secure(flagsOf(FloatingWindow.CAPTIONS)))
-        assertEquals(setOf(LiveWindow.CAPTIONS, LiveWindow.ASSIST), ShareGuard.captureHidden.value)
+        assertEquals(LiveWindow.ALL - LiveWindow.TRANSLATE, ShareGuard.captureHidden.value)
         assertEquals(
             androidx.compose.ui.state.ToggleableState.Off,
             toolbarNode(toolbar, label).config[SemanticsProperties.ToggleableState]
@@ -569,13 +570,16 @@ class PrivateWindowsTest : AppTest() {
 
     @Test
     @Config(sdk = [29])
-    fun `on Android 10 the live words are secure while the switch is on and the pill is not`() {
+    fun `on Android 10 each window is secure while Private, the pill by its own choice`() {
         assertEquals("Private by default", LiveWindow.ALL, ShareGuard.captureHidden.value)
         live(true)
         liveTranslate(toolbar = false)
         pill()
         assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        assertTrue(secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
+        live(LiveWindow.PILL, false)
         assertFalse(secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
+        assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
         live(false)
         assertFalse(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
     }
@@ -638,7 +642,7 @@ class PrivateWindowsTest : AppTest() {
         captions()
         pill()
         assertTrue("checked before the main thread runs anything", secure(flagsOf(FloatingWindow.CAPTIONS)))
-        assertFalse(secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
+        assertTrue("the pill too (D2)", secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
     }
 
     @Test

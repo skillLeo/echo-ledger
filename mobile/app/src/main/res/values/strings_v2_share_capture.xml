@@ -6,12 +6,14 @@
     <string name="share_private">Private</string>
     <string name="share_visible">Visible</string>
     <string name="share_private_line">Private · only you can see this</string>
+    <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: no Private claim. -->
+    <string name="share_not_checked_line">Not checked on this phone · Run Share Check</string>
     <string name="share_visible_line">Visible · others can see this in screen shares and recordings</string>
     <!-- The switch's name for screen readers; on means Private. -->
     <string name="share_switch">Hide this window from screen shares</string>
     <string name="share_settings_title">Screen shares and recordings</string>
     <!-- Android 15 and later: a Private window is left out only while a share or recording runs. -->
-    <string name="share_settings_note">In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
+    <string name="share_settings_note">In a call, the recording pill, the captions, Live Assist and Live Translate start Private: hidden in screen shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
     <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
-    <string name="share_settings_note_old">In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
+    <string name="share_settings_note_old">In a call, the recording pill, the captions, Live Assist and Live Translate start Private: hidden in screen shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
 </resources>

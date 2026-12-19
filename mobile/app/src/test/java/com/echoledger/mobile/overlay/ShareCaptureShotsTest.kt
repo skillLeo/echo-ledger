@@ -110,6 +110,24 @@ class ShareCaptureShotsTest : ScreenTest() {
         }
     }
 
+    /** The recording pill open (D2): its 🔒 switch among the buttons and its outline, with the 2 s line after a change. */
+    @Test
+    fun pill() = bothWays("pill") {
+        EchoV2Theme(darkTheme = true) {
+            com.echoledger.mobile.ui.v2.live.V2RecordingPill(
+                com.echoledger.mobile.recording.PillState(
+                    elapsedMs = 100_000,
+                    paused = true,
+                    mode = com.echoledger.mobile.recording.PillState.Mode.MENU
+                ),
+                0L,
+                title = "Omar · WhatsApp",
+                onEvent = {},
+                share = ShareCapture(hidden) {}
+            )
+        }
+    }
+
     /** Live Translate's box over a game, with its toolbar open, hidden and then shown (the toolbar's own switch). */
     @Test
     fun liveTranslate() {

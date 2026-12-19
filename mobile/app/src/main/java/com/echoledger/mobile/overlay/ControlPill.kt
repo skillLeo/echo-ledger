@@ -493,8 +493,8 @@ class ControlPill internal constructor(
         @Composable
         private fun PillContent() {
             val s by state.collectAsState()
-            // The pill always shows (2.0.5, the owner's decision): only the person's own Hide EchoLedger windows makes it a
-            // plain grey dot, no clock, language or buttons, until a tap shows the windows again.
+            // The pill stays on the person's screen (Private only leaves it out of screen shares, D2): only their own Hide
+            // EchoLedger windows makes it a plain grey dot, no clock, language or buttons, until a tap shows them again.
             val private = ShareGuard.hiddenByUser.collectAsState().value
             // A drag belongs to the window (PillHost); the classic pill and its toolbar's header take a tap here.
             val tap = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onEvent(PillEvent.Tap) }) }
@@ -514,7 +514,14 @@ class ControlPill internal constructor(
                     }
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {
-                    com.echoledger.mobile.ui.v2.live.V2RecordingPill(s, now, title = null, onEvent = onEvent)
+                    val pillPrivate = LiveWindow.PILL in ShareGuard.captureHidden.collectAsState().value
+                    com.echoledger.mobile.ui.v2.live.V2RecordingPill(
+                        s,
+                        now,
+                        title = null,
+                        onEvent = onEvent,
+                        share = ShareCapture(pillPrivate) { ShareGuard.toggleCapture(LiveWindow.PILL) }
+                    )
                 }
                 return
             }

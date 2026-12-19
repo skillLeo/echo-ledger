@@ -48,9 +48,9 @@ class ScreenShareSettingTest : ScreenTest() {
             useUnmergedTree = true
         ).assertExists()
         compose.onNodeWithText(
-            "In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and " +
-                "recordings, and screenshots keep working. Each window has its own switch to make it Visible until " +
-                "it closes or the call ends. The recording pill and the after-call card always show.",
+            "In a call, the recording pill, the captions, Live Assist and Live Translate start Private: hidden in screen " +
+                "shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible " +
+                "until it closes or the call ends. The after-call card always shows.",
             useUnmergedTree = true
         ).assertExists()
         listOf("During screen sharing", "Private (black box)", "On this Android version", "Hide EchoLedger's live words").forEach {
@@ -62,10 +62,9 @@ class ScreenShareSettingTest : ScreenTest() {
     fun `on Android 14 the note says Private windows block screenshots`() {
         openPrivacy()
         compose.onNodeWithText(
-            "In a call, the captions, Live Assist and Live Translate start Private: hidden in screen shares and " +
-                "recordings, and screenshots are blocked while they are open. Each window has its own switch to make " +
-                "it Visible until it closes or the call ends. The recording pill and the after-call card always " +
-                "show.",
+            "In a call, the recording pill, the captions, Live Assist and Live Translate start Private: hidden in screen " +
+                "shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to " +
+                "make it Visible until it closes or the call ends. The after-call card always shows.",
             useUnmergedTree = true
         ).assertExists()
     }

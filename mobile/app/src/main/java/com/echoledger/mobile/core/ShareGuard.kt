@@ -56,6 +56,14 @@ object ShareGuard {
     /** Screenshots are blocked while a hidden window is open: Android 14 and older (the captions' note). */
     fun blocksScreenshots(hideLive: Boolean, detects: Boolean): Boolean = hideLive && !detects
 
+    /**
+     * Whether a Private window may say "Private · only you can see this". On Android 14 and older a Private window carries
+     * FLAG_SECURE whenever it is open (measured on the S25, docs/SCREEN_SHARE_MATRIX.md). From Android 15 it relies on the
+     * share callback and Android's own screen-share protection, not yet measured for a whole-screen Meet share or the
+     * phone's own recorder (docs/MANUAL_QA.md, M1 and M2): until then it says "Not checked on this phone".
+     */
+    fun privateClaimChecked(sdk: Int = platform()): Boolean = !detectsShares(sdk)
+
     /** The Android version the rules above follow (tests of the pure rules pick one). */
     internal fun platform(): Int = platformForTest ?: android.os.Build.VERSION.SDK_INT
 

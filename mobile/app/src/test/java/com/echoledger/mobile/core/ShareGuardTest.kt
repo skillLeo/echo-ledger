@@ -41,6 +41,16 @@ class ShareGuardTest {
     }
 
     @Test
+    fun `a Private window is secure in a share, and on Android 14 and older whenever it is open`() {
+        assertTrue("in a share Android reports", ShareGuard.secureWindow(liveWords = true, hideLive = true, shared = true, detects = true))
+        assertTrue(
+            "before Android 15, without any signal",
+            ShareGuard.secureWindow(liveWords = true, hideLive = true, shared = false, detects = false)
+        )
+        assertTrue(ShareGuard.secureWindow(liveWords = true, hideLive = true, shared = true, detects = false))
+    }
+
+    @Test
     fun `from Android 15 a live-words window is secure only while Android reports a share, so screenshots work`() {
         assertTrue(ShareGuard.detectsShares(35))
         assertTrue(ShareGuard.detectsShares(37))
@@ -69,15 +79,15 @@ class ShareGuardTest {
     @Test
     fun `the header switch turns its own window Private or Visible, and closing ends the choice`() {
         ShareGuard.toggleCapture(captions)
-        assertEquals("Visible", setOf(assist, translate), ShareGuard.captureHidden.value)
+        assertEquals("Visible", LiveWindow.ALL - captions, ShareGuard.captureHidden.value)
         ShareGuard.toggleCapture(captions)
         assertEquals("Private again", LiveWindow.ALL, ShareGuard.captureHidden.value)
         ShareGuard.toggleCapture(translate)
         ShareGuard.toggleCapture(assist)
         ShareGuard.closed(translate)
-        assertEquals("closed: Private next time, the other choice stays", setOf(captions, translate), ShareGuard.captureHidden.value)
+        assertEquals("closed: Private next time, the other choice stays", LiveWindow.ALL - assist, ShareGuard.captureHidden.value)
         ShareGuard.closed(captions)
-        assertEquals("closing a Private window changes nothing", setOf(captions, translate), ShareGuard.captureHidden.value)
+        assertEquals("closing a Private window changes nothing", LiveWindow.ALL - assist, ShareGuard.captureHidden.value)
     }
 
     @Test
@@ -88,14 +98,15 @@ class ShareGuardTest {
         assertTrue(ShareGuard.hides(assist))
         assertTrue(ShareGuard.hides(translate))
         ShareGuard.setCaptureHidden(translate, false)
-        assertEquals(setOf(assist), ShareGuard.captureHidden.value)
+        assertEquals(setOf(LiveWindow.PILL, assist), ShareGuard.captureHidden.value)
         ShareGuard.setCaptureHidden(captions, true)
-        assertEquals(setOf(captions, assist), ShareGuard.captureHidden.value)
+        assertEquals(setOf(LiveWindow.PILL, captions, assist), ShareGuard.captureHidden.value)
     }
 
     @Test
     fun `in a share only the hidden windows carry the flag, and only until it ends`() {
         ShareGuard.setCaptureHidden(assist, false)
+        ShareGuard.setCaptureHidden(LiveWindow.PILL, false)
         ShareGuard.setShared(true)
         assertEquals(setOf(captions, translate), ShareGuard.liveSecure.value)
         assertTrue(ShareGuard.secure(captions))
@@ -136,26 +147,17 @@ class ShareGuardTest {
         assertEquals("the share ended", emptySet<LiveWindow>(), ShareGuard.liveSecure.value)
         stop()
         ShareGuard.setShared(true)
-        assertEquals(
-            listOf(
-                emptySet(),
-                LiveWindow.ALL,
-                setOf(assist, translate),
-                setOf(translate),
-                emptySet(),
-                setOf(captions),
-                setOf(captions, assist),
-                LiveWindow.ALL,
-                emptySet()
-            ),
-            seen
-        )
+        // Each made Visible in turn, then each closed in turn, then the share ends.
+        val made = LiveWindow.entries.runningFold(LiveWindow.ALL) { acc, w -> acc - w }.drop(1)
+        val closed = LiveWindow.entries.runningFold(emptySet<LiveWindow>()) { acc, w -> acc + w }.drop(1)
+        assertEquals(listOf(emptySet<LiveWindow>(), LiveWindow.ALL) + made + closed + listOf(emptySet()), seen)
     }
 
     @Test
     fun `on Android 14 the flag follows each window's choice alone, without any share`() {
         ShareGuard.resetForTest(platform = 34)
         assertEquals("Private from the start", LiveWindow.ALL, ShareGuard.liveSecure.value)
+        ShareGuard.setCaptureHidden(LiveWindow.PILL, false)
         ShareGuard.setCaptureHidden(assist, false)
         ShareGuard.setCaptureHidden(translate, false)
         assertEquals(setOf(captions), ShareGuard.liveSecure.value)
@@ -207,7 +209,7 @@ class ShareGuardTest {
         ShareGuard.setCaptureHidden(captions, true)
         stop()
         ShareGuard.setCaptureHidden(assist, false)
-        assertEquals(listOf(LiveWindow.ALL, setOf(assist, translate), LiveWindow.ALL), seen)
+        assertEquals(listOf(LiveWindow.ALL, LiveWindow.ALL - captions, LiveWindow.ALL), seen)
     }
 
     @Test

@@ -48,22 +48,28 @@ internal object AssistCardWindow {
     var showing: AssistAdapter? = null
         private set
 
+    /** The session the card's Private or Visible choice was made in: a choice never carries into another session. */
+    private var chosenFor: AssistAdapter? = null
+
     /**
      * Shows the card whenever this phone's session starts and takes it away a moment after it ends; runs for the
      * process ([scope] on the main thread).
      */
-    fun follow(context: Context, scope: CoroutineScope) {
+    fun follow(context: Context, scope: CoroutineScope) = follow(context, scope, AssistHub.active)
+
+    /** [follow] for the sessions [sessions] reports (tests drive their own). */
+    internal fun follow(context: Context, scope: CoroutineScope, sessions: kotlinx.coroutines.flow.Flow<AssistAdapter?>) {
         val app = context.applicationContext
         scope.launch(Dispatchers.Main) {
-            AssistHub.active.collectLatest { assist ->
+            sessions.collectLatest { assist ->
                 if (assist != null) {
                     show(app, assist)
                 } else if (showing != null) {
-                    // The session ended: "Live Assist ended" stays a moment. The card's choice ends with it (CA-A4): the
-                    // next session starts Private.
+                    // The session ended: its choice ends with it at once (CA-A4), so the card is Private again while
+                    // "Live Assist ended" stays a moment, and the next session starts Private.
+                    endSession()
                     delay(ENDED_VISIBLE_MS)
                     hide()
-                    ShareGuard.closed(LiveWindow.ASSIST)
                 }
             }
         }
@@ -72,6 +78,11 @@ internal object AssistCardWindow {
     /** Shows the card for [adapter]; false without the overlay permission (the session goes on, the app shows it). */
     fun show(context: Context, adapter: AssistAdapter): Boolean {
         if (showing === adapter && view != null) return true
+        // Another session (one that starts within the ended card's moment too) starts Private.
+        if (adapter !== chosenFor) {
+            ShareGuard.closed(LiveWindow.ASSIST)
+            chosenFor = adapter
+        }
         hide()
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return false
@@ -126,6 +137,12 @@ internal object AssistCardWindow {
         params = layout
         showing = adapter
         return true
+    }
+
+    /** The session ended: the card's Private or Visible choice ends with it. */
+    internal fun endSession() {
+        ShareGuard.closed(LiveWindow.ASSIST)
+        chosenFor = null
     }
 
     /**

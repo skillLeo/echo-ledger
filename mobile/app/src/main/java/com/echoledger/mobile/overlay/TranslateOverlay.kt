@@ -491,7 +491,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
                         RoundedCornerShape(22.dp)
                     ).background(Color(0xEB111113)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
                         .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     ToolButton(Icons.Rounded.Close, "Stop Live Translate", danger = true) { actions.onStop() }
@@ -553,7 +553,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
             if (hidden) com.echoledger.mobile.R.string.share_private else com.echoledger.mobile.R.string.share_visible
         )
         Box(
-            Modifier.size(40.dp).clip(CircleShape)
+            Modifier.size(TOOL_DP.dp).clip(CircleShape)
                 .toggleable(value = hidden, role = Role.Switch, onValueChange = {
                     main.removeCallbacks(closeToolbar)
                     main.postDelayed(closeToolbar, TOOLBAR_IDLE_MS)
@@ -577,7 +577,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
     @androidx.compose.runtime.Composable
     private fun ToolButton(icon: ImageVector, label: String, bright: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape)
+            Modifier.size(TOOL_DP.dp).clip(CircleShape)
                 .combinedClickable(
                     role = Role.Button,
                     onClick = {
@@ -638,8 +638,11 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
         const val GRIP_FADE_MS = 3_000L
         const val TOOLBAR_IDLE_MS = 6_000L
 
-        /** Ten 40 dp buttons with 2 dp gaps and 4 dp padding: one row when the screen is wide enough. */
-        const val TOOLBAR_DP = 10 * 40 + 9 * 2 + 8
+        /** A toolbar button's size. */
+        const val TOOL_DP = 38
+
+        /** Ten 38 dp buttons without gaps and 4 dp padding: one row on a 411 dp screen (the S25) after the 8 dp margins. */
+        const val TOOLBAR_DP = 10 * TOOL_DP + 8
         const val FADE_IN_MS = 120L
         const val FADE_OUT_MS = 250L
         const val TAIL = 400

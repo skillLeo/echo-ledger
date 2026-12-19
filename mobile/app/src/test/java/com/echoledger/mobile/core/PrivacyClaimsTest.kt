@@ -14,8 +14,8 @@ class PrivacyClaimsTest {
     private val forbidden = listOf(
         Regex("""only\s+you\s+(can\s+)?see""", RegexOption.IGNORE_CASE),
         Regex("""invisible""", RegexOption.IGNORE_CASE),
-        // Urdu: "only you see" / "only you can see".
-        Regex("""صرف\s+آپ\s+(ہی\s+)?دیکھ"""),
+        // Urdu: "only you see" / "only you can see", with up to two words between ("صرف آپ اسے دیکھ سکتے ہیں").
+        Regex("""صرف\s+آپ\s+(?:\S+\s+){0,2}دیکھ"""),
         Regex("""صرف\s+آپ\s+کو\s+نظر""")
     )
 
@@ -31,13 +31,16 @@ class PrivacyClaimsTest {
      * 2026-12-19), word for word, under the window it describes; no other sentence may say it.
      */
     private val ownersLine = "values/share_private_line" to "Private · only you can see this"
+    private val ownersUrduLine = "values-ur/share_private_line" to "نجی · صرف آپ اسے دیکھ سکتے ہیں"
 
     @Test
     fun noPhoneStringClaimsOnlyThePersonSeesItOrThatItIsInvisible() {
         val all = strings()
         assertTrue("the phone's strings were found", all.size > 500)
         assertEquals("the exception is exactly the plan's line", ownersLine.second, all[ownersLine.first])
-        val claims = all.filter { (key, text) -> key != ownersLine.first && forbidden.any { it.containsMatchIn(text) } }.keys
+        assertEquals("and its Urdu", ownersUrduLine.second, all[ownersUrduLine.first])
+        val allowed = setOf(ownersLine.first, ownersUrduLine.first)
+        val claims = all.filter { (key, text) -> key !in allowed && forbidden.any { it.containsMatchIn(text) } }.keys
         assertEquals(emptySet<String>(), claims)
     }
 
@@ -46,6 +49,7 @@ class PrivacyClaimsTest {
         val old = "Suggestions appear on a card over your call while the other person talks. Only you see it, and it is hidden."
         assertTrue(forbidden.any { it.containsMatchIn(old) })
         assertTrue(forbidden.any { it.containsMatchIn("یہ صرف آپ دیکھتے ہیں") })
+        assertTrue("a word between", forbidden.any { it.containsMatchIn("صرف آپ اسے دیکھ سکتے ہیں") })
         assertTrue(forbidden.any { it.containsMatchIn("Only you can see the card") })
     }
 

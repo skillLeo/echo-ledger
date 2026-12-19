@@ -12,12 +12,12 @@ import com.echoledger.mobile.core.ShareGuard
 /**
  * The one way EchoLedger's floating windows reach the screen (since v1.8.1): the recording controls, captions, the
  * after-call card, the Live Assist card and Live Translate's box, grip dot and toolbar are added, changed and removed
- * here. The recording controls, the after-call card, its bar and the start banner never carry FLAG_SECURE, so they show
- * in screenshots and screen shares and never stop a screenshot. A window with live words ([FloatingWindow.live]: the
- * captions, Live Assist, Live Translate) carries it as [ShareGuard.liveSecure] says for its own [LiveWindow] (2.1,
- * MOM-02, and CA-A4's switch per window since 2026-12-19): while it is Private, from Android 15 only while Android
- * reports a screen share or recording. Every later change keeps the flag right, and a change of a choice or of the share
- * reaches the windows already open at once.
+ * here. The after-call card, its bar and the start banner never carry FLAG_SECURE, so they show in screenshots and
+ * screen shares and never stop a screenshot. The recording pill (and its menu) and the windows with live words
+ * ([FloatingWindow.live]: the captions, Live Assist, Live Translate) carry it as [ShareGuard.liveSecure] says for their
+ * own [LiveWindow] (2.1, MOM-02, and CA-A4's switch per window since 2026-12-19, D2 for the pill): while it is Private,
+ * from Android 15 only while Android reports a screen share or recording. Every later change keeps the flag right, and a
+ * change of a choice or of the share reaches the windows already open at once.
  *
  * From Android 15 a Private live-words window is also marked content-sensitive, which asks Android's own screen-share
  * protection to leave it out of a share or recording, also one its callback never reports (a meeting app sharing the
@@ -122,10 +122,11 @@ internal object PrivateWindows {
  * while it is being moved.
  */
 internal enum class FloatingWindow(val title: String, val flags: Int, val live: LiveWindow?) {
-    RECORDING_CONTROLS("EchoLedger recording controls", TOUCHABLE, live = null),
+    /** The recording pill (D2 replaces I-02: Private in a call, with its own 🔒 switch). */
+    RECORDING_CONTROLS("EchoLedger recording controls", TOUCHABLE, live = LiveWindow.PILL),
 
-    /** The recording pill's More menu (PILL-08): its own window beside the pill; it always shows, like the pill. */
-    PILL_MENU("EchoLedger recording menu", TOUCHABLE, live = null),
+    /** The recording pill's More menu (PILL-08): its own window beside the pill, following the pill's choice. */
+    PILL_MENU("EchoLedger recording menu", TOUCHABLE, live = LiveWindow.PILL),
     CAPTIONS("EchoLedger captions", TOUCHABLE, live = LiveWindow.CAPTIONS),
     AFTER_CALL_CARD(
         "EchoLedger after-call card",

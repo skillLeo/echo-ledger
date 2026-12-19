@@ -260,6 +260,7 @@ fun V2AssistCard(
 private fun AssistDot(state: CardState, onExpand: (Boolean) -> Unit, modifier: Modifier, share: ShareCapture?) {
     val c = EchoV2.colors
     val label = if (state.ready) stringResource(R.string.v2_assist_ready_dot) else stringResource(R.string.v2_assist_title)
+    val shareState = share?.let { stringResource(if (it.hidden) R.string.share_private else R.string.share_visible) }
     Surface(
         onClick = { onExpand(true) },
         shape = CircleShape,
@@ -270,7 +271,10 @@ private fun AssistDot(state: CardState, onExpand: (Boolean) -> Unit, modifier: M
         modifier = modifier
             .size(EchoTokens.Layout.controlTouchMin)
             .then(if (share != null) Modifier.shareCaptureBorder(share.hidden, CircleShape) else Modifier)
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                shareState?.let { stateDescription = it }
+            }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Box(
