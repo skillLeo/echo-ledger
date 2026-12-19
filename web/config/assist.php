@@ -30,6 +30,9 @@ return [
     // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
     // (AssistPlans::hasNoLimit), and a finite sum keeps the token's budget a plain number. Their usage is still recorded.
     'super_admin_cents' => (int) env('ASSIST_SUPER_ADMIN_CENTS', 100_000_000),
+    // Screen help's looks a super admin's relay token carries (`screen_looks_left`): the relay takes no picture without
+    // the claim, so "no limit" is a large number there; the apps and the console still say no limit.
+    'super_admin_screen_looks' => (int) env('ASSIST_SUPER_ADMIN_SCREEN_LOOKS', 100_000),
 
     // A Practice session runs this mode on every plan, Free included, within the plan's assist time.
     'practice_modes' => ['fast'],

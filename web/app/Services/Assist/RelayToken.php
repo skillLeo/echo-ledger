@@ -90,11 +90,8 @@ final class RelayToken
             'jti' => (string) Str::ulid(),
         ];
         // Since CA-A10: screen help's looks left this month (the relay allows no more, and fewer when its per-session
-        // count is lower); left out for the super admin, who has no monthly limit.
-        $looks = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);
-        if ($looks !== null) {
-            $claims['screen_looks_left'] = $looks;
-        }
+        // count is lower). The relay takes no picture without it, so the super admin's carries a large number.
+        $claims['screen_looks_left'] = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);
 
         return $claims;
     }

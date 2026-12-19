@@ -51,14 +51,14 @@ function screenSession(Device $device, ?Carbon $at = null, bool $practice = fals
         'mode' => 'fast', 'practice' => $practice, 'platform' => 'desktop', 'status' => 'ended', 'started_at' => $at, 'ended_at' => $at->copy()->addMinutes(5), 'seconds_used' => 300]);
 }
 
-/** [$count] screen-help usage records of [$session] with [$trigger], at [$at] (now when null). */
-function screenUsage(AssistSession $session, int $count, string $trigger = 'screen_look', ?Carbon $at = null): void
+/** [$count] screen-help usage records of [$session] with [$trigger] and [$outcome], at [$at] (now when null). */
+function screenUsage(AssistSession $session, int $count, string $trigger = 'screen_look', ?Carbon $at = null, string $outcome = 'done'): void
 {
     static $n = 0;
     for ($i = 0; $i < $count; $i++) {
         AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
             'suggestion_id' => 'scr-'.(++$n), 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'balanced', 'kind' => 'screen_help',
-            'trigger' => $trigger, 'outcome' => 'done', 'cost_usd' => 0.004, 'occurred_at' => $at ?? now()]);
+            'trigger' => $trigger, 'outcome' => $outcome, 'cost_usd' => 0.004, 'occurred_at' => $at ?? now()]);
     }
 }
 
@@ -88,7 +88,7 @@ describe('the usage kind', function () {
 });
 
 describe('counting the looks', function () {
-    it('counts this month\'s looks only: not questions without a picture, not a picture sent again, not last month\'s, deleted sessions too', function () {
+    it('counts this month\'s answered looks only (done or partial): not questions without a picture, not a picture sent again, not failed, cancelled or superseded ones, not last month\'s, deleted sessions too', function () {
         $this->travelTo(Carbon::parse('2026-12-18 10:00:00', 'UTC'));
         $device = assistPerson('pro');
         $session = screenSession($device);
@@ -96,6 +96,11 @@ describe('counting the looks', function () {
         screenUsage($session, 2, 'screen_text');
         // The same picture again (the relay's screen_repeat) is no new look either.
         screenUsage($session, 2, 'screen_repeat');
+        // A look that answered in part counts; one that failed, was cancelled or was superseded before any words doesn't.
+        screenUsage($session, 1, 'screen_look', null, 'partial');
+        foreach (['error', 'cancelled', 'superseded'] as $outcome) {
+            screenUsage($session, 1, 'screen_look', null, $outcome);
+        }
         screenUsage(screenSession($device, now()->subMonth()), 4, 'screen_look', now()->subMonth());
         // Deleting a session never gives back its looks; nor does a Practice session's look go uncounted.
         $gone = screenSession($device);
@@ -103,7 +108,7 @@ describe('counting the looks', function () {
         $gone->delete();
         screenUsage(screenSession($device, practice: true), 1);
 
-        expect(app(AssistPlans::class)->screenLooksUsed((int) $device->user_id))->toBe(5);
+        expect(app(AssistPlans::class)->screenLooksUsed((int) $device->user_id))->toBe(6);
     });
 
     it('counts each person\'s own looks: a teammate\'s and another workspace\'s people never count', function () {
@@ -150,14 +155,14 @@ describe('the relay token', function () {
         expect(relayClaims($answer->json('relay.token'))['screen_looks_left'])->toBe(0);
     });
 
-    it('leaves the count out for the super admin, who has no limit, and still counts their looks', function () {
+    it('gives the super admin, who has no limit, the large count the relay needs to take a picture, and still counts their looks', function () {
         $device = assistPerson('free');
         $device->user->forceFill(['is_super_admin' => true])->save();
         screenUsage(screenSession($device), 30);
 
         $answer = $this->api(Fx::token($device->fresh()))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])->assertCreated();
-        expect(relayClaims($answer->json('relay.token')))->not->toHaveKey('screen_looks_left')
-            ->and(app(AssistPlans::class)->screenLooksLeft((int) $device->workspace_id, (int) $device->user_id))->toBeNull()
+        expect(relayClaims($answer->json('relay.token'))['screen_looks_left'])->toBe(100_000)
+            ->and(app(AssistPlans::class)->screenLooksLeft((int) $device->workspace_id, (int) $device->user_id))->toBe(100_000)
             ->and(app(AssistPlans::class)->screenLooksUsed((int) $device->user_id))->toBe(30);
     });
 });

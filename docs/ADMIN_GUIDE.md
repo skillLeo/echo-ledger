@@ -236,11 +236,13 @@ reports.
   change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
   **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
-  to the Assistant in a month when they use Screen help. Defaults: Free 5, Pro 60, Business 200 per person. Only a
-  question with a picture counts; a question without the screen does not. When the looks run out, questions without
-  the screen still work. You (the super admin) have no limit. People see "Screen help: 55
-  of 60 looks left" under **Settings › Profile › This month**. The pictures are never saved; each one's cost is in
-  the Live Assist usage like any other answer.
+  to the Assistant in a month when they use Screen help. Defaults: Free 5, Pro 60, Business 200 per person. A look
+  counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
+  without the screen, the same picture sent again, and a look that failed, was stopped or was replaced by a newer one
+  before any words came. When the looks run out, questions without the screen still work. You (the super admin) have
+  no limit. While **Interface flags › Call Assistant: screen help** is on for them, people see "Screen help: 55 of 60
+  looks left" under **Settings › Profile › This month**. The pictures are never saved; each one's cost is in the Live
+  Assist usage like any other answer.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |

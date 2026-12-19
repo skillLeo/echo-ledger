@@ -34,8 +34,11 @@ final class AssistPlans
      */
     public const NO_LIMIT_SECONDS = 10 * 365 * 24 * 3600;
 
-    /** The usage `trigger` of a screen help answer a picture went into: one look (services/assist-relay/PROTOCOL.md). */
+    /** The usage `trigger` of a screen help answer a new picture went into: one look (services/assist-relay/PROTOCOL.md). */
     public const SCREEN_LOOK = 'screen_look';
+
+    /** The outcomes of a look that counts: it answered, fully or in part. */
+    public const SCREEN_LOOK_OUTCOMES = ['done', 'partial'];
 
     /** @var array<int, bool> whether each person asked about is the server's super admin (one query per person). */
     private array $noLimit = [];
@@ -165,23 +168,25 @@ final class AssistPlans
 
     /**
      * Screen help's looks [$userId] took this month (plan CA-A10): the relay's usage records with `trigger` `screen_look`
-     * (a picture went to the model), in every workspace and every session, deleted ones and Practice too. A question
-     * without a picture (`screen_text`) is no look.
+     * (a new picture went to the model) that gave an answer (`outcome` done or partial), in every workspace and every
+     * session, deleted ones and Practice too. A question without a picture (`screen_text`), the same picture again
+     * (`screen_repeat`), and a look that failed, was cancelled or was superseded before any words are no look.
      */
     public function screenLooksUsed(int $userId): int
     {
         return AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
-            ->where('trigger', self::SCREEN_LOOK)->count();
+            ->where('trigger', self::SCREEN_LOOK)->whereIn('outcome', self::SCREEN_LOOK_OUTCOMES)->count();
     }
 
     /**
-     * Screen help's looks [$userId] has left this month on [$workspaceId]'s plan, never below 0; null for the super admin,
-     * who has no limit (hasNoLimit()). The relay token's `screen_looks_left`.
+     * Screen help's looks [$userId] has left this month on [$workspaceId]'s plan, never below 0: the relay token's
+     * `screen_looks_left`. The super admin has no limit (hasNoLimit()): their token carries
+     * `assist.super_admin_screen_looks`, as their budget is a finite sum, while the meters say no limit (screenMeter()).
      */
-    public function screenLooksLeft(int $workspaceId, int $userId): ?int
+    public function screenLooksLeft(int $workspaceId, int $userId): int
     {
         if ($this->hasNoLimit($userId)) {
-            return null;
+            return max(1, (int) config('assist.super_admin_screen_looks', 100_000));
         }
 
         return max(0, $this->for($workspaceId)['screen_looks'] - $this->screenLooksUsed($userId));

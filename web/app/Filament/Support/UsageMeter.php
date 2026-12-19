@@ -51,11 +51,12 @@ final class UsageMeter
             $left = intdiv(max(0, $assist['limit'] - $assist['used']), 60);
             $lines[] = self::line(__('Live Assist: :left of :limit minutes left', ['left' => number_format($left), 'limit' => number_format($all)]), __('Live Assist this month'), $all - $left, $all);
         }
-        // Since CA-A10: Screen help's looks (pictures of a window sent to the Assistant), under Live Assist.
+        // Since CA-A10: Screen help's looks (pictures of a window sent to the Assistant), under Live Assist, while the
+        // ca_screen_help flag is on for the person (until every app ships screen help).
         $looks = $meters['screen_looks'];
-        if ($looks['limit'] === null) {
+        if ($context->flag('ca_screen_help') && $looks['limit'] === null) {
             $lines[] = self::line(__('Screen help: No limit'), __('Screen help this month'), $looks['used'], null);
-        } elseif ($looks['limit'] > 0) {
+        } elseif ($context->flag('ca_screen_help') && $looks['limit'] > 0) {
             $left = max(0, $looks['limit'] - $looks['used']);
             $lines[] = self::line(__('Screen help: :left of :limit looks left', ['left' => number_format($left), 'limit' => number_format($looks['limit'])]), __('Screen help this month'), $looks['used'], $looks['limit']);
         }
