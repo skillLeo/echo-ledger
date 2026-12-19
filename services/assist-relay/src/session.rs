@@ -53,6 +53,9 @@ pub mod close {
     pub const REPLACED: u16 = 4409;
 }
 
+/// How long one `me_speaking {on: true}` holds without a refresh.
+const ME_SPEAKING_TTL: Duration = Duration::from_secs(4);
+
 /// What this relay can do beyond protocol 1, in `ready.features`.
 const FEATURES: [&str; 3] = ["go_deeper", "me_speaking", "task_lines_v2"];
 
@@ -293,6 +296,8 @@ struct Active {
     /// A Go deeper's units in tenths (Standard 10, Best 25; 0 otherwise), counted once its first words are shown.
     deeper_units: u32,
     counted: bool,
+    /// The hedge model asked beside it, while the race lasts: charged if the answer ends first.
+    hedge: Option<String>,
 }
 
 impl Active {
@@ -352,6 +357,8 @@ struct Finished {
     turn_id: Option<String>,
     question: String,
     text: String,
+    /// A `better_ready` answer the card may never have shown: never a target of Go deeper.
+    hidden: bool,
 }
 
 /// A speculative start, until the end of the turn.
@@ -433,12 +440,14 @@ enum Item {
     Event(StreamEvent),
     Error(ProviderError),
     End,
-    /// The hedge spoke first: the answer goes on with `model`; the first model's request was cancelled (its input side
-    /// when it had counted it).
-    Hedged { model: String, abandoned: Option<Usage> },
-    /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled. `spent`: the fallback
-    /// was tried this way, so it isn't asked again.
-    HedgeLost { model: String, spent: bool },
+    /// The hedge was asked (no first word after `hedge_after_ms`): until the race ends, a cancel charges it too.
+    HedgeStarted { model: String },
+    /// The hedge spoke first (or the first model failed meanwhile): the answer goes on with `model`; the first model's
+    /// request was cancelled (its input side when it had counted it), charged unless the provider turned it away.
+    Hedged { model: String, abandoned: Option<Usage>, charge: bool },
+    /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled, charged unless the
+    /// provider turned it away. `spent`: the fallback was tried this way, so it isn't asked again.
+    HedgeLost { model: String, spent: bool, charge: bool },
 }
 
 /// How a shown suggestion ends.
@@ -536,8 +545,9 @@ pub(crate) struct Engine {
     summary_due: Instant,
     /// Screen help (session/screen.rs).
     screen: screen::ScreenState,
-    /// I am speaking (`me_speaking`): the card's text is never swapped meanwhile.
-    me_speaking: bool,
+    /// I am speaking (`me_speaking`) until this moment: the card's text is never swapped meanwhile. The app refreshes
+    /// it while I speak; without a refresh it lapses, so a lost `on: false` never sticks.
+    me_speaking_until: Option<Instant>,
     /// The model Go deeper uses, as I chose it (`settings.deeper`), and the tier the next one runs on.
     deeper_choice: DeeperTier,
     deeper_tier: DeeperTier,
@@ -626,7 +636,7 @@ impl Engine {
             summary_busy: false,
             summary_due: Instant::now() + summary_every,
             screen: screen::ScreenState::default(),
-            me_speaking: false,
+            me_speaking_until: None,
             deeper_choice: DeeperTier::default(),
             deeper_tier: DeeperTier::default(),
             last_deeper_at: None,
@@ -709,6 +719,8 @@ impl Engine {
         }
         self.cancel_all();
         self.stop_clock();
+        // A new connection starts with nobody speaking.
+        self.me_speaking_until = None;
         self.take_token(connection.claims);
         self.grace_deadline = None;
         self.conn = Some(Attached { out: connection.out, inbound: connection.inbound });
@@ -894,7 +906,7 @@ impl Engine {
             ClientMessage::PracticeNext(_) => self.on_practice_next(),
             ClientMessage::ScreenHelp(request) => self.on_screen_help(request, at),
             ClientMessage::GoDeeper(deeper) => self.on_go_deeper(deeper.turn_id, None, at),
-            ClientMessage::MeSpeaking(speaking) => self.me_speaking = speaking.on,
+            ClientMessage::MeSpeaking(speaking) => self.me_speaking_until = speaking.on.then(|| at + ME_SPEAKING_TTL),
         }
         self.replying_to = None;
     }
@@ -1129,7 +1141,7 @@ impl Engine {
             answer: Some(Box::new(crate::protocol::AnswerParts::of(&text, false))),
         }));
         self.last_answered = Some((question.clone(), at, turn_id.clone(), id.clone()));
-        self.history.push_back(Finished { id, turn_id: Some(turn_id), question, text });
+        self.history.push_back(Finished { id, turn_id: Some(turn_id), question, text, hidden: false });
         while self.history.len() > HISTORY {
             self.history.pop_front();
         }
@@ -1179,11 +1191,20 @@ impl Engine {
             self.error(ErrorMessage::new("rate_limited", "One Go deeper at a time: try again in a moment.").retry());
             return;
         }
-        // The card's answer to go deeper on: the one named, the one for that turn, or the latest.
+        // The card's answer to go deeper on: the one named, the one for that turn, or the card's current answer. A newer
+        // answer still being written is not there yet: ask again in a moment.
+        if suggestion_id.is_none()
+            && turn_id.is_none()
+            && self.active.values().any(|a| a.visibility == Visibility::Shown && !matches!(a.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. }))
+        {
+            self.error(ErrorMessage::new("nothing_to_rewrite", "The answer is still being written: try again in a moment.").retry());
+            return;
+        }
+        let shown = self.history.iter().rev().filter(|h| !h.hidden);
         let target = match (&suggestion_id, &turn_id) {
-            (Some(id), _) => self.history.iter().rev().find(|h| &h.id == id),
-            (None, Some(turn)) => self.history.iter().rev().find(|h| h.turn_id.as_deref() == Some(turn.as_str())),
-            (None, None) => self.history.back(),
+            (Some(id), _) => shown.clone().find(|h| &h.id == id),
+            (None, Some(turn)) => shown.clone().find(|h| h.turn_id.as_deref() == Some(turn.as_str())),
+            (None, None) => shown.clone().next(),
         };
         let Some(target) = target.cloned() else {
             self.error(ErrorMessage::new("nothing_to_rewrite", "There is no finished suggestion to go deeper on yet."));
@@ -1220,7 +1241,6 @@ impl Engine {
             }
         }
         self.deeper_tier = tier;
-        self.last_deeper_at = Some(at);
         let origin = Origin::Rewrite { kind: RewriteKind::Deeper, turn_id: target.turn_id, question: target.question, previous: target.text };
         self.start(origin, at, Some(target.id));
     }
@@ -1289,7 +1309,8 @@ impl Engine {
         let on = |r: &crate::config::Route| Lane {
             route,
             options: r.options_with(spec),
-            max_output_tokens: if route == RouteKind::Deeper { cap.min(r.max_output_tokens) } else { cap },
+            // Go deeper: its visible cap within the route's, and room for its thinking on top (held by the budget too).
+            max_output_tokens: if route == RouteKind::Deeper { cap.min(r.max_output_tokens).saturating_add(r.thinking_tokens) } else { cap },
             first_token_timeout: r.first_token_timeout(spec),
             stream: r.stream,
         };
@@ -1336,9 +1357,13 @@ impl Engine {
             }
             return;
         };
-        // One answer on the card at a time.
-        for id in self.shown_ids() {
-            self.finish_shown(&id, Finish::Superseded);
+        // One answer on the card at a time; but while I speak, the answer I'm reading finishes, and the new question's
+        // answer is announced beside it (`new_question`).
+        let new_question = matches!(origin, Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. });
+        if !(self.speaking() && new_question) {
+            for id in self.shown_ids() {
+                self.finish_shown(&id, Finish::Superseded);
+            }
         }
         let config = self.config();
         let pack = self.deps.pack.get();
@@ -1398,7 +1423,7 @@ impl Engine {
         let id = self.next_id();
         self.suggestions += 1;
         // While I speak, nothing takes the card's place: a new question is announced, and nothing carries `replaces`.
-        let replaces = if self.me_speaking {
+        let replaces = if self.speaking() {
             if matches!(origin, Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. }) {
                 self.emit(ServerMessage::NewQuestion(NewQuestion { suggestion_id: id.clone(), turn_id: origin.turn_id().map(str::to_owned) }));
             }
@@ -1420,6 +1445,8 @@ impl Engine {
             self.spec = Some(Speculation { turn_id: turn_id.clone(), text: text.clone(), started: t0, suggestion_id: id.clone() });
         }
         if lane.route == RouteKind::Deeper {
+            // Go deeper's 5 s gap counts from an answer that started, not from a press the budget refused.
+            self.last_deeper_at = Some(t0);
             self.deeper_used = Some((model.clone(), lane.options.clone(), Instant::now()));
         } else {
             self.last_answer_at = Instant::now();
@@ -1501,6 +1528,7 @@ impl Engine {
             better: false,
             deeper_units: 0,
             counted: false,
+            hedge: None,
         };
         self.active.insert(id, active);
     }
@@ -1555,6 +1583,7 @@ impl Engine {
                     loop {
                         match stream.next().await {
                             Some(Ok(StreamEvent::Usage(usage))) => early.push(Item::Event(StreamEvent::Usage(usage))),
+                            Some(Ok(StreamEvent::Thinking)) => {}
                             other => return other,
                         }
                     }
@@ -1563,7 +1592,10 @@ impl Engine {
                 let item = match first {
                     Ok(item) => Some(item),
                     Err(_) => {
-                        // No first word yet: ask the hedge as well, and keep whichever speaks first.
+                        // No first word yet: ask the hedge as well, and keep whichever speaks first. The session hears
+                        // of it at once, so a race cut short (a new question, a cancel) still charges the hedge.
+                        let started_at = Instant::now();
+                        let _ = feed.send(Feed::Stream { id: id.clone(), attempt, at: started_at, item: Item::HedgeStarted { model: hedge_model.clone() } }).await;
                         let mut second = hedge_provider.stream(hedge_request);
                         let left = first_token_timeout.saturating_sub(started.elapsed());
                         let race = async {
@@ -1573,39 +1605,67 @@ impl Engine {
                                 tokio::select! {
                                     item = stream.next() => match item {
                                         Some(Ok(StreamEvent::Usage(usage))) => primary_items.push(Item::Event(StreamEvent::Usage(usage))),
-                                        other => return (false, other, primary_items, second_items),
+                                        Some(Ok(StreamEvent::Thinking)) => {}
+                                        // The first model failed: the hedge already running answers (no new attempt).
+                                        Some(Err(_)) | None => {
+                                            let failed = match item {
+                                                Some(Err(error)) => error,
+                                                _ => ProviderError::Unavailable,
+                                            };
+                                            loop {
+                                                match second.next().await {
+                                                    Some(Ok(StreamEvent::Usage(usage))) => second_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                                    Some(Ok(StreamEvent::Thinking)) => {}
+                                                    other => return (true, other, primary_items, second_items, Some(failed), None),
+                                                }
+                                            }
+                                        }
+                                        other => return (false, other, primary_items, second_items, None, None),
                                     },
                                     item = second.next() => match item {
                                         Some(Ok(StreamEvent::Usage(usage))) => second_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                        Some(Ok(StreamEvent::Thinking)) => {}
                                         // The hedge failed: the first model goes on alone.
                                         Some(Err(_)) | None => {
+                                            let failed = match item {
+                                                Some(Err(error)) => error,
+                                                _ => ProviderError::Unavailable,
+                                            };
                                             let next = stream.next().await;
-                                            return (false, next, primary_items, second_items);
+                                            return (false, next, primary_items, second_items, None, Some(failed));
                                         }
-                                        other => return (true, other, primary_items, second_items),
+                                        other => return (true, other, primary_items, second_items, None, None),
                                     },
                                 }
                             }
                         };
+                        // A request the provider turned away unprocessed costs nothing.
+                        let unprocessed = |error: Option<ProviderError>| {
+                            matches!(error, Some(ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected))
+                        };
                         match tokio::time::timeout(left, race).await {
                             Err(_) => {
                                 // Neither spoke in time: the fallback was asked already, so the answer ends here.
-                                early.push(Item::HedgeLost { model: hedge_model.clone(), spent: true });
+                                early.push(Item::HedgeLost { model: hedge_model.clone(), spent: true, charge: true });
                                 Some(Some(Err(ProviderError::Timeout)))
                             }
-                            Ok((false, item, primary_items, _)) => {
+                            Ok((false, item, primary_items, _, _, hedge_failed)) => {
                                 early.extend(primary_items);
-                                early.push(Item::HedgeLost { model: hedge_model.clone(), spent: false });
+                                early.push(Item::HedgeLost {
+                                    model: hedge_model.clone(),
+                                    spent: hedge_failed.is_some(),
+                                    charge: !unprocessed(hedge_failed),
+                                });
                                 drop(second);
                                 Some(item)
                             }
-                            Ok((true, item, primary_items, second_items)) => {
+                            Ok((true, item, primary_items, second_items, first_failed, _)) => {
                                 let abandoned = primary_items.iter().chain(early.iter()).rev().find_map(|i| match i {
                                     Item::Event(StreamEvent::Usage(usage)) => Some(*usage),
                                     _ => None,
                                 });
                                 early.clear();
-                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned });
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed) });
                                 early.extend(second_items);
                                 stream = second;
                                 Some(item)
@@ -1642,6 +1702,11 @@ impl Engine {
                 let item = match next {
                     Err(_) => Item::Error(ProviderError::Timeout),
                     Ok(None) => Item::End,
+                    // Thinking is never shown: it only keeps the wait for the first words alive, as a stall's.
+                    Ok(Some(Ok(StreamEvent::Thinking))) => {
+                        waiting_for_text = false;
+                        continue;
+                    }
                     Ok(Some(Ok(event))) => {
                         if matches!(event, StreamEvent::Text(_)) {
                             waiting_for_text = false;
@@ -1679,10 +1744,17 @@ impl Engine {
                             active.usage = Some(usage);
                         }
                     }
+                    // Never forwarded by the attempt (it keeps the wait alive there).
+                    Item::Event(StreamEvent::Thinking) => {}
                     Item::Error(error) => self.on_attempt_error(&id, error),
                     Item::End => self.on_attempt_end(&id),
-                    Item::Hedged { model, abandoned } => self.on_hedged(&id, model, abandoned),
-                    Item::HedgeLost { model, spent } => self.on_hedge_lost(&id, &model, spent),
+                    Item::HedgeStarted { model } => {
+                        if let Some(active) = self.active.get_mut(&id) {
+                            active.hedge = Some(model);
+                        }
+                    }
+                    Item::Hedged { model, abandoned, charge } => self.on_hedged(&id, model, abandoned, charge),
+                    Item::HedgeLost { model, spent, charge } => self.on_hedge_lost(&id, &model, spent, charge),
                 }
             }
         }
@@ -1690,18 +1762,24 @@ impl Engine {
 
     /// Whether a model's words wait for the end of its answer before any is shown (`hold_until_complete`): a model
     /// with safety classifiers can end in a refusal after streaming words, and a refusal is never shown.
+    /// I am speaking: `me_speaking` was on and refreshed within the last few seconds.
+    fn speaking(&self) -> bool {
+        self.me_speaking_until.is_some_and(|until| Instant::now() < until)
+    }
+
     fn holds(&self, active: &Active) -> bool {
         !active.lane.stream && self.holds_text(&active.model)
     }
 
     /// The hedge spoke first: the answer goes on with its model; the first request is charged (its input side, or the
     /// whole context as input when it hadn't counted it) and kept in the usage report.
-    fn on_hedged(&mut self, id: &str, model: String, abandoned: Option<Usage>) {
+    fn on_hedged(&mut self, id: &str, model: String, abandoned: Option<Usage>, charge: bool) {
         let config = self.config();
         let Some(active) = self.active.get_mut(id) else {
             return;
         };
-        let usage = abandoned.unwrap_or(Usage { input_tokens: active.context.tokens(), ..Usage::default() });
+        active.hedge = None;
+        let usage = if charge { abandoned.unwrap_or(Usage { input_tokens: active.context.tokens(), ..Usage::default() }) } else { Usage::default() };
         let cost = config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
         let first_model = std::mem::replace(&mut active.model, model);
         active.provider = config.model(&active.model).map_or(active.provider, |spec| spec.provider);
@@ -1714,13 +1792,17 @@ impl Engine {
     }
 
     /// The first model spoke first: the hedge's request was cancelled (charged as its context, uncached, as input).
-    fn on_hedge_lost(&mut self, id: &str, model: &str, spent: bool) {
+    fn on_hedge_lost(&mut self, id: &str, model: &str, spent: bool, charge: bool) {
         let config = self.config();
         let Some(active) = self.active.get_mut(id) else {
             return;
         };
+        active.hedge = None;
         if spent {
             active.fallback = None;
+        }
+        if !charge {
+            return;
         }
         let usage = Usage { input_tokens: active.context.tokens(), ..Usage::default() };
         let cost = config.model(model).map_or(0, |spec| cost_micros(spec, &usage));
@@ -1923,7 +2005,7 @@ impl Engine {
         let new_id = self.next_id();
         self.suggestions += 1;
         let lane = self.lane(route, &fallback, mode, &origin);
-        if self.me_speaking {
+        if self.speaking() {
             // While I speak the card's text is never swapped: the fallback writes its answer unseen and it comes as
             // better_ready for the broken one.
             if let Some(upgrade) = upgrade {
@@ -2205,6 +2287,7 @@ impl Engine {
             turn_id: active.origin.turn_id().map(str::to_owned),
             question: active.origin.question().to_owned(),
             text: active.text.clone(),
+            hidden: active.visibility == Visibility::Upgrade,
         });
         while self.history.len() > HISTORY {
             self.history.pop_front();
@@ -2298,7 +2381,9 @@ impl Engine {
             DeeperTier::Standard => &routes.deeper_standard,
             DeeperTier::Light => return None,
         };
-        self.model_allowed(&route.model).then(|| (route.model.clone(), route.max_output_tokens))
+        // What a Go deeper request asks for: the visible cap and the thinking room on top (both can bill).
+        let tokens = config.answers.deeper.min(route.max_output_tokens).saturating_add(route.thinking_tokens);
+        self.model_allowed(&route.model).then(|| (route.model.clone(), tokens))
     }
 
     /// A model's worst case for a context: no cache, the longest answer; with its fallback, both (both can bill).
@@ -2319,6 +2404,17 @@ impl Engine {
         // Abandoned attempts were charged when they were given up; the report counts them too.
         let (usage, cost, estimated) = match active.abandoned {
             Some((before, before_cost)) => (add_usage(before, usage), cost.saturating_add(before_cost), true),
+            None => (usage, cost, estimated),
+        };
+        // A hedge still racing when the answer ended (a new question, a cancel): its request was taken, charged as the
+        // context, uncached, as input.
+        let (usage, cost, estimated) = match &active.hedge {
+            Some(model) => {
+                let hedge = Usage { input_tokens: active.context.tokens(), ..Usage::default() };
+                let hedge_cost = self.config().model(model).map_or(0, |spec| cost_micros(spec, &hedge));
+                self.add_spend(hedge_cost, model);
+                (add_usage(usage, hedge), cost.saturating_add(hedge_cost), true)
+            }
             None => (usage, cost, estimated),
         };
         UsageReport {
@@ -2815,7 +2911,7 @@ impl Engine {
     /// When the next quiet-time refresh is due: the answer model's prefix `idle_refresh_secs` after its last request,
     /// Go deeper's `deeper_refresh_secs` after its last use. None while nothing could use them.
     fn refresh_deadline(&self) -> Option<Instant> {
-        if self.conn.is_none() || self.effective.mode().is_none() {
+        if self.conn.is_none() || self.effective.mode().is_none() || self.paused {
             return None;
         }
         let routes = &self.config().routes;

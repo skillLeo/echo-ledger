@@ -169,6 +169,8 @@ pub fn body(request: &CompletionRequest, warm: bool) -> Value {
             ("temperature" | "top_p" | "top_k", _) => {}
             // [Prompt caching, TTL] A route setting read above, never a field of the request.
             ("cache_ttl", _) => {}
+            // A warm-up answers nothing, so nothing can be refused: no fallback (and no beta header) for it.
+            ("fallbacks", _) if warm => {}
             // [Effort] GA, no beta header; inside output_config, not top-level.
             ("effort", value) => {
                 body.insert("output_config".into(), json!({"effort": http::json_of(value)}));
@@ -221,6 +223,7 @@ impl ApiUsage {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ApiEvent {
     MessageStart { message: MessageStart },
+    ContentBlockStart { content_block: ContentBlock },
     ContentBlockDelta { delta: Delta },
     MessageDelta {
         #[serde(default)]
@@ -268,8 +271,22 @@ struct MessageStart {
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+enum ContentBlock {
+    Thinking,
+    RedactedThinking,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 enum Delta {
-    TextDelta { text: String },
+    #[serde(rename = "text_delta")]
+    Text { text: String },
+    #[serde(rename = "thinking_delta")]
+    Thinking,
+    #[serde(rename = "signature_delta")]
+    Signature,
     #[serde(other)]
     Other,
 }
@@ -316,8 +333,12 @@ impl Decoder for AnthropicDecoder {
                 // is charged with these numbers, its output estimated.
                 out.items.push(Ok(StreamEvent::Usage(self.usage.usage())));
             }
-            ApiEvent::ContentBlockDelta { delta: Delta::TextDelta { text } } => out.text(&text),
-            ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
+            ApiEvent::ContentBlockDelta { delta: Delta::Text { text } } => out.text(&text),
+            // [Adaptive thinking] Thinking is never shown; it only tells the relay the model is working. With the
+            // thinking display omitted there are no thinking deltas, only the block's start and its signature.
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Thinking | ContentBlock::RedactedThinking }
+            | ApiEvent::ContentBlockDelta { delta: Delta::Thinking | Delta::Signature } => out.items.push(Ok(StreamEvent::Thinking)),
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Other } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
             ApiEvent::MessageDelta { delta, usage } => {
                 self.usage.merge(usage.map(DeltaUsage::billed).unwrap_or_default());
                 // [Handling stop reasons] The refusal is known here, one event before message_stop: fail the attempt
@@ -508,7 +529,7 @@ mod tests {
         assert_eq!(deeper["thinking"], json!({"type": "adaptive"}));
         assert!(deeper.get("cache_ttl").is_none(), "a route setting, not a field");
         assert_eq!(deeper["system"][0]["cache_control"], json!({"type": "ephemeral", "ttl": "1h"}));
-        let anthropic = Anthropic::new("http://localhost", Arc::default(), reqwest::Client::new(), Retry::default());
+        let anthropic = Anthropic::new("http://localhost", Arc::default(), super::super::http::client(), Retry::default());
         let built = anthropic.post(&crate::config::Secret::new("k"), &deeper).build().unwrap();
         assert_eq!(built.headers()["anthropic-beta"], FALLBACK_BETA);
         let built = anthropic.post(&crate::config::Secret::new("k"), &plain).build().unwrap();
@@ -549,8 +570,18 @@ mod tests {
         );
         let text = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Yes"}}"#));
         assert_eq!(text.items, vec![Ok(StreamEvent::Text("Yes".into()))]);
-        let thinking = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}"#));
-        assert!(thinking.items.is_empty());
+        let thinking = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"…"}}"#));
+        assert_eq!(thinking.items, vec![Ok(StreamEvent::Thinking)], "a keep-alive, never words");
+        // With the thinking display omitted, only the block's start and its signature come.
+        for omitted in [
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":"x"}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"c2ln"}}"#,
+        ] {
+            assert_eq!(decoder.decode(event(omitted)).items, vec![Ok(StreamEvent::Thinking)], "{omitted}");
+        }
+        let text_start = decoder.decode(event(r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#));
+        assert!(text_start.items.is_empty());
         decoder.decode(event(r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}"#));
         let stop = decoder.decode(event(r#"{"type":"message_stop"}"#));
         assert!(stop.finished);

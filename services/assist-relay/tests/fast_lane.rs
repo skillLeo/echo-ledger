@@ -276,3 +276,171 @@ async fn the_automatic_upgrade_never_starts_on_a_speculative_start() {
     s.drain(Duration::from_secs(3)).await;
     assert!(h.mock(ProviderKind::Anthropic).requests().iter().all(|(m, _)| m != "claude-sonnet-5-5"), "no upgrade on an early start");
 }
+
+/// A config where only answers and Go deeper call models (no facts or summary call takes a scripted behaviour), and
+/// Haiku writes slowly enough to act while an answer streams.
+fn slow_config() -> RelayConfig {
+    let mut config = RelayConfig::built_in();
+    config.background.facts_every_finals = u32::MAX;
+    config.background.summary_every_secs = u64::MAX / 4;
+    config.models.get_mut("claude-haiku-5-5").unwrap().mock.token_ms = 500;
+    config
+}
+
+#[tokio::test(start_paused = true)]
+async fn go_deeper_while_the_next_answer_streams_is_told_to_retry_and_works_once_it_has_ended() {
+    let h = harness(slow_config());
+    let mut s = h.connect(claims("s-deeper-streaming"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    let streaming = s.until("token").await;
+    let second = streaming[0]["suggestion_id"].as_str().unwrap().to_owned();
+    // The card shows the second question's answer coming in: Go deeper never reaches back to the first one.
+    s.send(json!({"type": "go_deeper"})).await;
+    let refused = s.until("error").await.pop().unwrap();
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("nothing_to_rewrite"), Some(true)), "{refused}");
+    let ended = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!((ended["suggestion_id"].as_str(), ended["status"].as_str()), (Some(second.as_str()), Some("done")));
+    // A refusal is not a Go deeper: the next tap starts at once, on the card's current answer.
+    s.send(json!({"type": "go_deeper"})).await;
+    let start = s.next().await;
+    assert_eq!((start["kind"].as_str(), start["replaces"].as_str()), (Some("deeper"), Some(second.as_str())), "{start}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn me_speaking_lapses_without_a_refresh_and_a_reconnect_clears_it() {
+    let h = harness(slow_config());
+    let token = claims("s-me-speaking-ttl");
+    let mut s = h.connect(token.clone());
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "me_speaking", "on": true})).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    // No refresh for 5 s: I am taken to have stopped, so the new question is not announced as one I talked over.
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    assert_eq!(s.next().await["type"], "suggestion_start", "no new_question");
+    s.until("suggestion_end").await;
+
+    // Refreshed every few seconds, it holds.
+    s.send(json!({"type": "me_speaking", "on": true})).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    s.send(json!({"type": "me_speaking", "on": true})).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    s.send(final_turn("o-3", "other", "And your salary expectation?")).await;
+    assert_eq!(s.next().await["type"], "new_question");
+    s.until("suggestion_end").await;
+
+    // A connection that drops while I speak comes back with the signal off.
+    s.send(json!({"type": "me_speaking", "on": true})).await;
+    let mut again = h.connect(token);
+    assert_eq!(s.next().await["code"], 4409);
+    assert_eq!(again.next().await["resumed"], true);
+    again.send(final_turn("o-4", "other", "Why do you want to leave?")).await;
+    assert_eq!(again.next().await["type"], "suggestion_start", "no new_question after a reconnect");
+}
+
+#[tokio::test(start_paused = true)]
+async fn while_i_speak_the_shown_answer_finishes_instead_of_being_superseded() {
+    let h = harness(slow_config());
+    let mut s = h.connect(claims("s-me-speaking-finish"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let first = s.until("token").await[0]["suggestion_id"].as_str().unwrap().to_owned();
+    s.send(json!({"type": "me_speaking", "on": true})).await;
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    let mut ends = Vec::new();
+    while ends.len() < 2 {
+        let end = s.until("suggestion_end").await.pop().unwrap();
+        ends.push((end["suggestion_id"].as_str().unwrap().to_owned(), end["status"].as_str().unwrap().to_owned()));
+    }
+    let shown = ends.iter().find(|(id, _)| *id == first).expect("the shown answer ended");
+    assert_eq!(shown.1, "done", "it was read out to the end: {ends:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_idle_refresh_waits_while_suggestions_are_paused() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-refresh-paused"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    let warmed = || MockStats::get(&h.stats.warmed);
+    let before = warmed();
+    s.send(json!({"type": "context_update", "settings": {"assist": "paused"}})).await;
+    tokio::time::sleep(Duration::from_secs(400)).await;
+    assert_eq!(warmed(), before, "nothing is kept warm while I paused suggestions");
+    s.send(json!({"type": "context_update", "settings": {"assist": "on"}})).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(warmed() > before, "the refresh is due again once suggestions are back on");
+}
+
+/// The answer's usage for the first question, with the scripted behaviours for Haiku and the hedge (gpt-oss at Groq).
+async fn hedged_usage(session: &str, primary: MockBehavior, hedge: MockBehavior, cancel_after: Option<Duration>) -> (Value, Harness) {
+    let h = harness(slow_config());
+    let mut s = h.connect(claims(session));
+    ready(&mut s).await;
+    h.mock(ProviderKind::Anthropic).push(primary);
+    h.mock(ProviderKind::Groq).push(hedge);
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    if let Some(after) = cancel_after {
+        tokio::time::sleep(after).await;
+        s.send(json!({"type": "cancel"})).await;
+    }
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    (end, h)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_model_failing_mid_race_hands_over_to_the_running_hedge_and_is_charged() {
+    use assist_relay::provider::ProviderError;
+    let (end, h) = hedged_usage(
+        "s-hedge-switch",
+        MockBehavior::FailAfter(Duration::from_millis(1500), ProviderError::Unavailable),
+        MockBehavior::Late(Duration::from_millis(400)),
+        None,
+    )
+    .await;
+    assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("openai/gpt-oss-120b")), "{end}");
+    assert_eq!(asked(&h), ["claude-haiku-5-5"], "no new attempt on Haiku");
+    assert_eq!(h.mock(ProviderKind::Groq).requests().len(), 1, "the hedge already running answered, no second Groq call");
+    assert_eq!(end["usage"]["estimated"], true, "the first model's request is charged too: {end}");
+
+    // A first model turned away unprocessed costs nothing.
+    let (refused, _) = hedged_usage(
+        "s-hedge-switch-refused",
+        MockBehavior::FailAfter(Duration::from_millis(1500), ProviderError::RateLimited),
+        MockBehavior::Late(Duration::from_millis(400)),
+        None,
+    )
+    .await;
+    assert_eq!(refused["model"], "openai/gpt-oss-120b");
+    assert!(refused["usage"]["input_tokens"].as_u64() < end["usage"]["input_tokens"].as_u64(), "{refused} vs {end}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_hedge_leaves_the_first_model_alone_and_costs_only_if_it_was_processed() {
+    use assist_relay::provider::ProviderError;
+    let late = || MockBehavior::Late(Duration::from_millis(1500));
+    let (turned_away, h) = hedged_usage("s-hedge-refused", late(), MockBehavior::Fail(ProviderError::RateLimited), None).await;
+    assert_eq!((turned_away["status"].as_str(), turned_away["model"].as_str()), (Some("done"), Some("claude-haiku-5-5")), "{turned_away}");
+    assert_eq!(asked(&h).len(), 1);
+    let (failed, _) = hedged_usage("s-hedge-failed", late(), MockBehavior::Fail(ProviderError::Unavailable), None).await;
+    assert_eq!(failed["model"], "claude-haiku-5-5");
+    let input = |end: &Value| end["usage"]["input_tokens"].as_u64().unwrap();
+    assert!(input(&failed) > input(&turned_away), "a hedge the provider worked on is charged, one turned away is not: {failed} vs {turned_away}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hedge_cut_short_by_a_cancel_is_charged() {
+    let late = || MockBehavior::Late(Duration::from_secs(4));
+    let (before_hedge, _) = hedged_usage("s-hedge-cancel-early", late(), late(), Some(Duration::from_millis(1000))).await;
+    let (mid_race, h) = hedged_usage("s-hedge-cancel-race", late(), late(), Some(Duration::from_millis(1600))).await;
+    assert_eq!((before_hedge["status"].as_str(), mid_race["status"].as_str()), (Some("cancelled"), Some("cancelled")));
+    assert_eq!(h.mock(ProviderKind::Groq).requests().len(), 1, "the hedge was asked");
+    let input = |end: &Value| end["usage"]["input_tokens"].as_u64().unwrap();
+    assert!(input(&mid_race) > input(&before_hedge), "the hedge's request is charged as its context: {mid_race} vs {before_hedge}");
+}

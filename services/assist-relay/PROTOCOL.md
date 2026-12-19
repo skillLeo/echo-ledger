@@ -193,7 +193,14 @@ of a model.
 absent) made fuller, on the plan's heavier model, **streamed** like any answer (`suggestion_start` with `kind:
 "deeper"`, `token`, `suggestion_end`, `replaces` the card's answer). The `deeper` rewrite (`{"type": "deeper",
 "suggestion_id": …}`, since 1.9.0-t) takes the same path for a named suggestion. With no finished answer yet: `error
-nothing_to_rewrite`. It writes at most Go deeper's cap (`[answers] deeper`, 900 tokens, within the route's 1,500).
+nothing_to_rewrite`. Without ids it only takes the card's current answer: while a newer question's answer is still
+being written, `error nothing_to_rewrite` with `retry: true` (tap again once it has ended), never the answer before
+it. Answers only offered as `better_ready` are never its target. It shows at most Go deeper's cap (`[answers]
+deeper`, 900 tokens, within the route's 1,500); the request's `max_tokens` is that cap plus the route's
+`thinking_tokens` (2,048) for the adaptive thinking, and the budget holds the whole of it. Thinking is never shown:
+its events (the thinking block's start, thinking and signature deltas) only tell the relay the model is working, so a
+model that thinks longer than the 6 s first-word timeout is not given up on; between events the usual 10 s stall
+limit applies.
 
 - **Model:** my `settings.deeper` choice within the plan and the token: Best is Claude Opus 5.5 (plans with mode
   `deep`), Standard Claude Sonnet 5.5 (plans with `balanced`), both with adaptive thinking at effort medium, the
@@ -205,8 +212,8 @@ nothing_to_rewrite`. It writes at most Go deeper's cap (`[answers] deeper`, 900 
 - **Refusals:** with server-side fallback a refusal mid-answer continues on the fallback model in the same stream
   (nothing shown is taken back). A refusal with no fallback left ends the deeper answer `suggestion_end`
   `superseded`: the card goes back to (keeps) the answer named in its `replaces`.
-- One at a time, at least 5 s apart (`deeper_gap_ms`): sooner, or while one is running, `error rate_limited`
-  (`retry: true`). A new question cancels it (`superseded`), as any answer. Never started on a speculative start.
+- One at a time, at least 5 s apart (`deeper_gap_ms`, counted from when the last one started; a refused tap
+  doesn't count): sooner, or while one is running, `error rate_limited` (`retry: true`). A new question cancels it (`superseded`), as any answer. Never started on a speculative start.
 - Usage `kind` `deeper` once the server takes it (until then billed like `detailed`).
 
 ### `me_speaking`
@@ -214,7 +221,9 @@ nothing_to_rewrite`. It writes at most Go deeper's cap (`[answers] deeper`, 900 
 `{"type": "me_speaking", "seq": 13, "on": true}`: I am speaking (the app decides from the microphone level; no words
 are sent). While on, the relay never sends `replaces`: a new question's answer is announced with `new_question` and
 starts with `replaces: null`; a fallback's answer after a broken one comes as `better_ready`; Go deeper and rewrites
-start with `replaces: null`. `{"on": false}` when I stop.
+start with `replaces: null`; the answer on the card is let finish instead of being superseded. `{"on": false}` when I
+stop. The app sends `{"on": true}` again every 2 s or so while I go on: without a refresh for 4 s, or after a
+reconnect, the relay takes me to have stopped, so a lost `{"on": false}` never leaves it on.
 
 ### `cancel`
 
@@ -416,6 +425,10 @@ shows it as one line, never a pop-up.
 `{"type": "better_ready", "seq": 34, "suggestion_id": "1f3a-9", "for_suggestion": "1f3a-7", "text": "…"}`: a better
 answer for the card's suggestion `for_suggestion`, complete: the automatic upgrade when it is on, or a fallback's
 answer that broke while I spoke. The card offers it ("Better answer ready"); it never swaps the text by itself.
+`for_suggestion` may have ended by then (finished, cancelled or superseded): the app offers it only while that
+suggestion is still the one on the card, and drops it otherwise. An app whose `ready.features` check predates
+`better_ready` ignores it, so with relay.toml `[upgrade] automatic` on, old apps lose the upgrade (it is off by
+default; Go deeper is asked for instead).
 
 ### `new_question`
 
@@ -613,8 +626,11 @@ Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
 
 - **A slow first word is hedged:** no word from Haiku after 1.2 s (`hedge_after_ms`), the fallback is asked at the
   same time and whichever speaks first answers (one suggestion; `suggestion_end.model` names it); the other request is
-  cancelled and charged its estimate. When neither speaks within Haiku's first-token timeout, the answer ends with
-  `error provider_timeout` (the fallback was already asked).
+  cancelled and charged its estimate (its context as input). When Haiku fails during the race, the hedge already
+  running answers (no new request); when the hedge fails, Haiku goes on alone. A request the provider turned away
+  unprocessed (rate limited, no key, invalid) costs nothing; a hedge cut short by a new question or a cancel is
+  charged. When neither speaks within Haiku's first-token timeout, the answer ends with `error provider_timeout` (the
+  fallback was already asked).
 
 - **Busy providers** (429, 5xx, 529) are tried again at most twice, quickly (100 ms, then 200 ms), and only while
   the provider's `retry-after` fits in a second. Otherwise the error is handed back at once, so the fallback model
@@ -706,8 +722,10 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
 - **Warm cache:** while connected and quiet, the answer model's prefix is refreshed every 4.5 minutes
   (`idle_refresh_secs`; it lives 5); once Go deeper was used, its model's prefix (cached for an hour) every 50 minutes
   (`deeper_refresh_secs`). Each refresh is a `max_tokens: 0` request without streaming, which the prompt-caching page
-  documents for pre-warming: it bills the cache write or read and no output, with the same thinking and effort as the
-  real requests.
+  documents for pre-warming ("Set max_tokens: 0 … Use the same thinking configuration and output_config.effort as
+  your follow-up requests"): it bills the cache write or read and no output, with the same thinking and effort as the
+  real requests and without `fallbacks` (nothing is written to fall back from). No refresh while suggestions are
+  paused.
 - **Telemetry:** each suggestion's log line names its `route` (`answer`, `deeper`, `upgrade`) beside its stage
   timings, numbers only.
 

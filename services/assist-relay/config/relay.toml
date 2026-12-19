@@ -173,10 +173,11 @@ max_output_tokens = 600
 # whatever mode or thinking level the app sends (the cache stays valid for the whole session). Go deeper runs on the
 # plan's heavier model, streamed, with the provider's own fallback for refusals (`fallbacks`, a beta), adaptive thinking
 # at medium effort and its prefix cached for an hour. The server's catalog may replace these (a kill switch without an
-# app update).
+# app update). Adaptive thinking counts toward max_tokens: Go deeper asks for its visible cap plus thinking_tokens, and the
+# budget holds both; its thinking is never shown, but it keeps the wait for the first words alive.
 answer = { model = "claude-haiku-5-5", fallback = "openai/gpt-oss-120b", max_output_tokens = 300 }
-deeper_standard = { model = "claude-sonnet-5-5", max_output_tokens = 1500, first_token_timeout_ms = 6000, stream = true, options = { effort = "medium", thinking = "adaptive", fallbacks = "default", cache_ttl = "1h" } }
-deeper_best = { model = "claude-opus-5-5", max_output_tokens = 1500, first_token_timeout_ms = 6000, stream = true, options = { effort = "medium", thinking = "adaptive", fallbacks = "default", cache_ttl = "1h" } }
+deeper_standard = { model = "claude-sonnet-5-5", max_output_tokens = 1500, thinking_tokens = 2048, first_token_timeout_ms = 6000, stream = true, options = { effort = "medium", thinking = "adaptive", fallbacks = "default", cache_ttl = "1h" } }
+deeper_best = { model = "claude-opus-5-5", max_output_tokens = 1500, thinking_tokens = 2048, first_token_timeout_ms = 6000, stream = true, options = { effort = "medium", thinking = "adaptive", fallbacks = "default", cache_ttl = "1h" } }
 # No first word from the answer model after this long: its fallback is asked too, and the first to speak is kept.
 hedge_after_ms = 1200
 # Go deeper at most every 5 s.

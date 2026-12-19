@@ -215,7 +215,8 @@ async fn a_cancelled_suggestion_ends_without_the_whole_answer() {
 
 #[tokio::test(start_paused = true)]
 async fn go_deeper_takes_a_stronger_model_where_the_plan_allows_and_splits_off_its_code() {
-    // Ultra in Balanced: Go deeper runs on the Deep mode's model, Haiku is its fallback, with 900 tokens of room.
+    // Ultra in Balanced: Go deeper runs on the Deep mode's model, Haiku is its fallback, with 900 tokens of room to
+    // show and 2048 more to think in.
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-deeper"));
     assert_eq!(s.next().await["type"], "ready");
@@ -232,7 +233,7 @@ async fn go_deeper_takes_a_stronger_model_where_the_plan_allows_and_splits_off_i
     assert!(!end["text"].as_str().unwrap().contains("Code:"), "{end}");
     let sonnet = h.mock(ProviderKind::Anthropic);
     let deeper = sonnet.requests().iter().zip(sonnet.outputs()).find(|((_, p), _)| *p == Purpose::Deeper).map(|((m, _), o)| (m.clone(), o));
-    assert_eq!(deeper, Some(("claude-sonnet-5-5".to_owned(), 900)));
+    assert_eq!(deeper, Some(("claude-sonnet-5-5".to_owned(), 900 + 2048)));
 }
 
 #[tokio::test(start_paused = true)]
