@@ -143,9 +143,18 @@ describe("ask chip copy", () => {
     const browser = makeAskPayload({ name: "chrome.exe", site: "call.example.test" });
     expect(askSubject(browser)).toBe("call.example.test");
     expect(alwaysIgnoreLabel(browser)).toBe("Always ignore this site");
-    const app = makeAskPayload({ name: "Softphone.exe", site: null });
+    const app = makeAskPayload({ name: "Softphone.exe", app: null, browser: false, site: null });
     expect(askSubject(app)).toBe("Softphone"); // the app by name, not its file name (C8)
     expect(alwaysIgnoreLabel(app)).toBe("Always ignore this app");
+  });
+
+  it("never names a bundle id, and keeps no rule for a whole browser (CA-A6)", () => {
+    // The owner's case: Chrome's tab whose site wasn't read said "com.google.Chrome is using the microphone".
+    const tab = makeAskPayload({ name: "com.google.Chrome", app: null, site: null, canRule: false });
+    expect(askSubject(tab)).toBe("Google Chrome");
+    expect(alwaysIgnoreLabel(tab)).toBeNull();
+    expect(askSubject(makeAskPayload({ name: "com.zoiper.zoiper5", app: null, browser: false, site: null }))).toBe("Zoiper5");
+    expect(askSubject(makeAskPayload({ site: "meet.google.com", product: "Google Meet" }))).toBe("Google Meet");
   });
 
   it("stays for the payload's seconds, 8 when missing", () => {

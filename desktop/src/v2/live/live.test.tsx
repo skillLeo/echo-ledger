@@ -257,6 +257,22 @@ describe("the Live tab", () => {
     expect(screen.getByRole("list", { name: "Upcoming sessions" })).toBeInTheDocument();
   });
 
+  it("V23-01: a menu's Practice an Interview… opens the practice, as its button does", async () => {
+    respond("assist_preps_list", [PREP]);
+    const view = render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} practiceRequest={0} />);
+    await act(flushAsync);
+    expect(screen.getByRole("list", { name: "Upcoming sessions" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Practice an interview (free)" }));
+    const byButton = screen.getByRole("heading", { level: 1 }).textContent;
+    view.unmount();
+    const menu = render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} practiceRequest={0} />);
+    await act(flushAsync);
+    menu.rerender(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} practiceRequest={1} />);
+    await act(flushAsync);
+    expect(screen.queryByRole("list", { name: "Upcoming sessions" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(byButton);
+  });
+
   it("UX-10: Auto-record calls & meetings is one line, On or Off with Change (Calls & meetings), or Needs setup with Fix (the setup)", async () => {
     const p = props();
     const line = () => screen.getByTestId("live-auto-record");

@@ -13,6 +13,7 @@ pub mod live;
 pub mod outbox;
 pub mod protocol;
 pub mod session;
+pub mod stop;
 pub mod turns;
 
 /// The relay host's pins from the last config (`relay_pins`, contract 1.9.0-g), never the server's own `pins`; empty

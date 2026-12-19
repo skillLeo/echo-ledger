@@ -316,6 +316,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
   };
 
   const subject = askSubject(ask);
+  const ignore = alwaysIgnoreLabel(ask);
   return (
     <section className="ask-chip" lang="en" dir="ltr" data-hit data-testid="ask-chip" aria-label="Microphone in use">
       <div className="ask-head">
@@ -328,7 +329,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
       <div className="ask-actions">
         <button type="button" className="ctl-btn primary" onClick={() => answer("record")}><span className="ask-rec-dot" aria-hidden="true" />Record</button>
         <button type="button" className="ctl-btn" onClick={() => answer("ignore")}>Ignore</button>
-        <button type="button" className="ctl-btn" onClick={() => answer("always_ignore")}>{alwaysIgnoreLabel(ask)}</button>
+        {ignore && <button type="button" className="ctl-btn" onClick={() => answer("always_ignore")}>{ignore}</button>}
       </div>
       <div className="ask-progress" aria-hidden="true"><span style={{ animationDuration: `${seconds}s` }} /></div>
     </section>

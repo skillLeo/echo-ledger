@@ -78,7 +78,7 @@ pub const GUIDED_CARD: &str = "share-check-card";
 
 /// Every window EchoLedger builds today, with its kind. A window added later registers itself in [`prepare`] (an
 /// unknown label is refused there in debug builds, so it cannot be forgotten).
-pub const KNOWN: [(&str, Kind); 10] = [
+pub const KNOWN: [(&str, Kind); 11] = [
     (crate::lifecycle::MAIN, Kind::Main),
     (crate::overlay::OVERLAY, Kind::Captions),
     (crate::overlay::DICTATION, Kind::Dictation),
@@ -89,6 +89,8 @@ pub const KNOWN: [(&str, Kind); 10] = [
     (CHECK_TEST, Kind::Test),
     (CHECK_CONTROL, Kind::Control),
     (GUIDED_CARD, Kind::Test),
+    // The "Record?" prompt's own window (CA-A6): hidden from shares, as every floating window.
+    (crate::overlay::MIC_PROMPT, Kind::Floating),
 ];
 
 /// The kind a window is built with: its entry in [`KNOWN`], else a floating window.
@@ -312,6 +314,7 @@ pub fn window_name(label: &str) -> &'static str {
         CHECK_TEST => "test window of the check",
         CHECK_CONTROL => "green square of the check",
         GUIDED_CARD => "test card",
+        crate::overlay::MIC_PROMPT => "microphone prompt",
         _ => "floating window",
     }
 }
@@ -1807,6 +1810,7 @@ mod tests {
                 crate::overlay::PILL => Kind::Pill,
                 crate::overlay::REVIEW => Kind::Controls,
                 crate::overlay::DICTATION => Kind::Dictation,
+                crate::overlay::MIC_PROMPT => Kind::Floating,
                 other => panic!("{other} has no kind here"),
             };
             assert_eq!(privacy.kind_of(label), Some(kind), "{label}");
@@ -2343,6 +2347,7 @@ mod tests {
             ("test window of the check", true),
             ("green square of the check", false),
             ("test card", true),
+            ("microphone prompt", true),
         ]);
         // During a call, a recording or Live Assist: the main window is hidden too.
         let call = Choice::of(&Settings::default(), false, 0, true, [None; 4], true);
@@ -2350,9 +2355,10 @@ mod tests {
         let during = policy(&call);
         assert!(during.contains(&("main window", true)));
         assert_eq!(during.iter().filter(|(_, hidden)| *hidden).count(), policy(&idle).iter().filter(|(_, hidden)| *hidden).count() + 1);
-        // Each window shown by its own toggle, the others as they were.
+        // Each window shown by its own toggle, the others as they were (the microphone prompt has none: it follows the
+        // setting, as Live Translate does).
         let shown = Choice::of(&Settings::default(), false, 0, true, [Some(true); 4], true);
-        assert!(policy(&shown).iter().all(|(name, hidden)| !hidden || ["Live Translate", "test window of the check", "test card"].contains(name)));
+        assert!(policy(&shown).iter().all(|(name, hidden)| !hidden || ["Live Translate", "test window of the check", "test card", "microphone prompt"].contains(name)));
         // "Hide from screen shares" off: Live Translate is shown; the four keep their toggles.
         let off = policy(&Choice { hiding: ShareHiding::Off, ..call });
         assert!(off.contains(&("Live Translate", false)) && off.contains(&("captions", true)) && off.contains(&("Live Assist card", true)) && off.contains(&("recording controls", true)));

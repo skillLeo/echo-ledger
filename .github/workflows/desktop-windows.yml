@@ -17,6 +17,8 @@ on:
       - 'docs/api-samples/**'
       # The sharing-bar patterns the app is built with (privacy/bars.rs).
       - 'web/resources/data/share-bars.json'
+      # The web calling sites the "Record?" prompt names (detect/web_calls.rs).
+      - 'web/resources/data/call-sites.json'
       - '.github/workflows/desktop-windows.yml'
   workflow_dispatch:
 

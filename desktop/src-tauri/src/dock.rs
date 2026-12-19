@@ -106,14 +106,17 @@ pub fn import_words(queued: usize, duplicates: usize, not_imported: usize) -> St
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockLine {
     Item { id: &'static str, label: String },
+    /// Greyed: what the assistant is doing ("Call Assistant is listening").
+    Line { label: String },
     Separator,
     Submenu { label: String, items: Vec<DockLine> },
 }
 
 /// The Dock's menu for the moment (pure): Record Now or Stop Recording, New Voice Note (Stop Voice Note while one
-/// runs), Start Live Assist…, Hide from Screen Shares › (the set every menu has, native_menu::hide_from_shares). A
-/// viewer's computer has only the last two.
-pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: bool) -> Vec<DockLine> {
+/// runs), the assistant's items for what it is doing (`assist::stop::items`: Start Call Assistant…, or its line with
+/// Hide Assistant Card and Stop Call Assistant…; "Live Assist" without `names`), Hide from Screen Shares › (the set
+/// every menu has, native_menu::hide_from_shares). A viewer's computer has only the last two.
+pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: bool, assistant: crate::assist::stop::Assistant, names: bool) -> Vec<DockLine> {
     // Each line in the window's language (D-252, `words`).
     use crate::words::tr;
     let mut lines = Vec::new();
@@ -127,7 +130,10 @@ pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: boo
             lines.push(DockLine::Item { id: "action:file.newVoiceNote", label: if mic_note { tr("Stop Voice Note") } else { tr("New Voice Note") } });
         }
     }
-    lines.push(DockLine::Item { id: "action:live.startAssist", label: tr("Start Live Assist…") });
+    for line in crate::assist::stop::items(assistant, true) {
+        let label = tr(&crate::assist::stop::named(line.words, names));
+        lines.push(if line.enabled { DockLine::Item { id: line.id, label } } else { DockLine::Line { label } });
+    }
     lines.push(DockLine::Submenu {
         label: tr(crate::native_menu::HIDE_FROM_SHARES_TITLE.1),
         items: crate::native_menu::hide_from_shares(hiding, true)
@@ -147,6 +153,7 @@ pub fn drawn(lines: &[DockLine]) -> Vec<DockLine> {
         .iter()
         .map(|line| match line {
             DockLine::Item { id, label } => DockLine::Item { id, label: crate::native_menu::menu_words(label) },
+            DockLine::Line { label } => DockLine::Line { label: crate::native_menu::menu_words(label) },
             DockLine::Submenu { label, items } => DockLine::Submenu { label: crate::native_menu::menu_words(label), items: drawn(items) },
             DockLine::Separator => DockLine::Separator,
         })
@@ -208,7 +215,8 @@ pub mod mac {
         let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
         let settings = state.settings();
         let hiding = crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms());
-        let lines = dock_lines(recording.is_some(), mic_note, state.viewer_refusal().is_none(), hiding);
+        // The assistant as the menus were last told (assist::stop::said): worked out off the main thread.
+        let lines = dock_lines(recording.is_some(), mic_note, state.viewer_refusal().is_none(), hiding, crate::assist::stop::said(), crate::assist::stop::names(app));
         let Ok(menu) = build(&super::drawn(&lines)) else { return std::ptr::null_mut() };
         let ns_menu = menu.ns_menu().cast::<AnyObject>();
         SHOWN.with(|shown| *shown.borrow_mut() = Some(menu));
@@ -222,6 +230,7 @@ pub mod mac {
         for line in lines {
             match line {
                 DockLine::Item { id, label } => menu.append(&item(id, label))?,
+                DockLine::Line { label } => menu.append(&muda::MenuItem::new(label, false, None))?,
                 DockLine::Separator => menu.append(&muda::PredefinedMenuItem::separator())?,
                 DockLine::Submenu { label, items } => {
                     let sub = muda::Submenu::new(label, true);
@@ -229,7 +238,7 @@ pub mod mac {
                         match line {
                             DockLine::Item { id, label } => sub.append(&item(id, label))?,
                             DockLine::Separator => sub.append(&muda::PredefinedMenuItem::separator())?,
-                            DockLine::Submenu { .. } => {}
+                            DockLine::Line { .. } | DockLine::Submenu { .. } => {}
                         }
                     }
                     menu.append(&sub)?;
@@ -250,6 +259,7 @@ pub mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assist::stop::Assistant::{self, Off};
 
     #[test]
     fn the_dock_s_number_is_the_rail_s_capped_at_9_plus_and_off_with_its_setting() {
@@ -271,7 +281,7 @@ mod tests {
         lines
             .iter()
             .map(|l| match l {
-                DockLine::Item { label, .. } | DockLine::Submenu { label, .. } => label.as_str(),
+                DockLine::Item { label, .. } | DockLine::Line { label } | DockLine::Submenu { label, .. } => label.as_str(),
                 DockLine::Separator => "---",
             })
             .collect()
@@ -285,15 +295,22 @@ mod tests {
             lines
                 .iter()
                 .flat_map(|l| match l {
-                    DockLine::Item { label, .. } => vec![label.clone()],
+                    DockLine::Item { label, .. } | DockLine::Line { label } => vec![label.clone()],
                     DockLine::Submenu { label, items } => std::iter::once(label.clone()).chain(items.iter().filter_map(|i| match i { DockLine::Item { label, .. } => Some(label.clone()), _ => None })).collect(),
                     DockLine::Separator => vec![],
                 })
                 .collect()
         };
         for (recording, mic_note, can_record, hiding) in [(false, false, true, false), (true, true, true, true), (true, false, true, false), (false, false, false, true)] {
-            for line in all(&dock_lines(recording, mic_note, can_record, hiding)) {
+            for line in all(&dock_lines(recording, mic_note, can_record, hiding, Off, false)) {
                 assert!(known.contains(&line), "{line:?}");
+            }
+        }
+        for assistant in ASSISTANT_STATES {
+            for names in [true, false] {
+                for line in all(&dock_lines(true, false, true, false, assistant, names)) {
+                    assert!(known.contains(&line), "{assistant:?}: {line:?}");
+                }
             }
         }
         for line in ["1 recording imported", ":count recordings imported", ":count already in the Library", ":count couldn't be imported", "Nothing was imported"] {
@@ -308,7 +325,7 @@ mod tests {
             drawn(lines)
                 .iter()
                 .flat_map(|l| match l {
-                    DockLine::Item { label, .. } => vec![crate::native_menu::shown(label)],
+                    DockLine::Item { label, .. } | DockLine::Line { label } => vec![crate::native_menu::shown(label)],
                     DockLine::Submenu { label, items } => std::iter::once(crate::native_menu::shown(label))
                         .chain(items.iter().filter_map(|i| match i { DockLine::Item { label, .. } => Some(crate::native_menu::shown(label)), _ => None }))
                         .collect(),
@@ -322,21 +339,58 @@ mod tests {
             DockLine::Submenu { label: "Q&A".into(), items: vec![DockLine::Item { id: "action:live.hide15", label: "Now & Later".into() }] },
         ];
         assert_eq!(shows(&lines), ["Auto-record Calls & Meetings", "Q&A", "Now & Later"]);
-        let menu = dock_lines(false, false, true, true);
+        let menu = dock_lines(false, false, true, true, Off, false);
         assert_eq!(shows(&menu), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares", "For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off", "Stop Hiding"]);
         assert!(include_str!("dock.rs").contains("let Ok(menu) = build(&super::drawn(&lines))"));
     }
 
+    const ASSISTANT_STATES: [Assistant; 8] = [
+        Assistant::Off,
+        Assistant::Call,
+        Assistant::Armed,
+        Assistant::Listening,
+        Assistant::CardHidden,
+        Assistant::Practice,
+        Assistant::Reconnecting,
+        Assistant::NoMinutes,
+    ];
+
+    #[test]
+    fn the_dock_s_assistant_items_follow_what_it_is_doing_with_its_name_as_the_flag_says() {
+        let menu = |assistant, names| {
+            let lines = dock_lines(false, false, true, false, assistant, names);
+            words(&lines[2..lines.len() - 1]).into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(menu(Assistant::Off, true), ["Start Call Assistant…"]);
+        assert_eq!(menu(Assistant::Off, false), ["Start Live Assist…"]);
+        assert_eq!(menu(Assistant::Listening, true), ["Call Assistant is listening", "Hide Assistant Card", "Stop Call Assistant"]);
+        assert_eq!(menu(Assistant::CardHidden, true), ["Show Assistant Card", "Stop Call Assistant"]);
+        assert_eq!(menu(Assistant::CardHidden, false), ["Show Live Assist Card", "Stop Live Assist"]);
+        // The line is greyed; Stop goes through the core (assist::stop::stop), page or not.
+        let lines = dock_lines(false, false, true, false, Assistant::Listening, true);
+        assert!(matches!(&lines[2], DockLine::Line { .. }));
+        assert!(matches!(&lines[4], DockLine::Item { id: "action:live.stopAssist", .. }));
+        assert_eq!(crate::native_menu::route("live.stopAssist", crate::lifecycle::Phase::Absent), crate::native_menu::Route::Core);
+        assert_eq!(crate::native_menu::route("live.assistCard", crate::lifecycle::Phase::Absent), crate::native_menu::Route::Core);
+        for assistant in ASSISTANT_STATES {
+            let said = menu(assistant, true);
+            assert!(!said.is_empty(), "{assistant:?}");
+            if !matches!(assistant, Assistant::Off | Assistant::Call | Assistant::NoMinutes) {
+                assert!(said.iter().all(|w| !w.starts_with("Start")), "{assistant:?}: no Start while it runs");
+            }
+        }
+    }
+
     #[test]
     fn the_dock_menu_is_the_plan_s_and_its_picks_go_through_the_menu_bar_s_routing() {
-        assert_eq!(words(&dock_lines(false, false, true, false)), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
-        assert_eq!(words(&dock_lines(true, false, true, false)), ["Stop Recording", "Start Live Assist…", "Hide from Screen Shares"]);
-        assert_eq!(words(&dock_lines(true, true, true, false)), ["Stop Recording", "Stop Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
-        assert_eq!(words(&dock_lines(false, false, false, false)), ["Start Live Assist…", "Hide from Screen Shares"], "a viewer records nothing");
+        assert_eq!(words(&dock_lines(false, false, true, false, Off, false)), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
+        assert_eq!(words(&dock_lines(true, false, true, false, Off, false)), ["Stop Recording", "Start Live Assist…", "Hide from Screen Shares"]);
+        assert_eq!(words(&dock_lines(true, true, true, false, Off, false)), ["Stop Recording", "Stop Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
+        assert_eq!(words(&dock_lines(false, false, false, false, Off, false)), ["Start Live Assist…", "Hide from Screen Shares"], "a viewer records nothing");
         // The one set every menu has.
-        let DockLine::Submenu { items, .. } = &dock_lines(false, false, true, false)[3] else { panic!() };
+        let DockLine::Submenu { items, .. } = &dock_lines(false, false, true, false, Off, false)[3] else { panic!() };
         assert_eq!(words(items), ["For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off"]);
-        let DockLine::Submenu { items, .. } = &dock_lines(false, false, true, true)[3] else { panic!() };
+        let DockLine::Submenu { items, .. } = &dock_lines(false, false, true, true, Off, false)[3] else { panic!() };
         assert_eq!(words(items), ["For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off", "---", "Stop Hiding"]);
         // Every item is the menu bar's id for an action the core runs (picked → Route::Core): the Dock's menu works
         // with the window closed.
@@ -346,12 +400,12 @@ mod tests {
                 match line {
                     DockLine::Item { id, .. } => into.push(id),
                     DockLine::Submenu { items, .. } => collect(items, into),
-                    DockLine::Separator => {}
+                    DockLine::Line { .. } | DockLine::Separator => {}
                 }
             }
         }
-        collect(&dock_lines(false, false, true, true), &mut ids);
-        collect(&dock_lines(true, true, true, false), &mut ids);
+        collect(&dock_lines(false, false, true, true, Off, false), &mut ids);
+        collect(&dock_lines(true, true, true, false, Off, false), &mut ids);
         for id in ids {
             let pick = crate::native_menu::parse_item_id(id).unwrap_or_else(|| panic!("{id}"));
             assert_eq!(crate::native_menu::item_id(&crate::native_menu::Pick::of(&pick.action)).as_deref(), Some(id));
@@ -420,7 +474,7 @@ mod tests {
         let words = |id: &str, on: bool| crate::tray::tests::mac_title(&crate::tray::tests::action_words(id, on));
         let mut compared = std::collections::BTreeSet::new();
         for (recording, mic_note, can_record, hiding) in [(false, false, true, true), (true, true, true, false)] {
-            for line in dock_lines(recording, mic_note, can_record, hiding) {
+            for line in dock_lines(recording, mic_note, can_record, hiding, Off, false) {
                 let lines = match line {
                     DockLine::Submenu { label, items } => {
                         assert_eq!(label, words("live.hideFromShares", false));

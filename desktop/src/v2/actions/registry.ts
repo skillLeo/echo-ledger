@@ -43,10 +43,15 @@ export type Action = {
   global: boolean;
   /**
    * key + on: the label while the state is on, and onIcon its glyph then (PIN-01: Unpin's pin slashed, so a pinned
-   * recording never shows the pin it would pin with; Resume recording's play); check: ticked while it is on; named: "Undo <what>".
+   * recording never shows the pin it would pin with; Resume recording's play); check: ticked while it is on; named: "Undo <what>";
+   * words: the label while the first of its states that is on holds (the assistant's items, which follow what it is doing:
+   * "Get help on this call", "Call Assistant is listening"), a greyed `line` keeping its sentence case on a Mac too.
    */
-  state: { key?: string; on?: string; onIcon?: string; check?: string; named?: string } | null;
+  state: { key?: string; on?: string; onIcon?: string; check?: string; named?: string; words?: readonly StateWords[] } | null;
 };
+
+/** One of an action's state words: its label while `key` is on; a `line` says what is happening and keeps its case. */
+export type StateWords = { key: string; label: string; line?: boolean };
 
 type Raw = { id: string; label: string } & Partial<Omit<Action, "id" | "label">>;
 
@@ -96,6 +101,15 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   canGoBack: (c) => !!c.state?.canGoBack,
   canGoForward: (c) => !!c.state?.canGoForward,
   hiding: (c) => !!c.state?.hiding,
+  /**
+   * The assistant runs nothing, waits for nothing and has minutes left (menuState.ts assistantMenuState): it can be
+   * started. Left unsaid, it can.
+   */
+  assistantIdle: (c) => !c.state?.assistantRunning && !c.state?.assistantArmed && !c.state?.assistantNoMinutes,
+  /** A session of the assistant runs (a call's or a practice). */
+  assistantRunning: (c) => !!c.state?.assistantRunning,
+  /** A session runs, or a prep waits for its meeting: Stop has something to stop. */
+  assistantStoppable: (c) => !!c.state?.assistantRunning || !!c.state?.assistantArmed,
   /** The person's Hide EchoLedger windows is on (the panic hide: the shortcut, the tray, Settings, the menu bar). */
   windowsHidden: (c) => !!c.state?.windowsHidden,
   noPhoto: (c) => !c.state?.photo,
@@ -135,6 +149,24 @@ const LABEL_KEYS: Readonly<Record<string, string>> = {
   "go.recordPage": "home_context.title",
 };
 
+/** The assistant's new name, "Call Assistant" (the `ca_names` flag; MainApp says it): "Live Assist" until then. */
+let assistantNamesOn = false;
+export function setAssistantNames(on: boolean) {
+  assistantNamesOn = on;
+}
+
+/**
+ * Words with the assistant's name as the flag says (pure), before they are translated: without `ca_names`, "Live Assist"
+ * as before (the core's assist::stop::named, the same).
+ */
+export function assistantName(words: string, names: boolean): string {
+  if (names) return words;
+  return words.replace("Assistant card", "Live Assist card").replace("assistant card", "Live Assist card").replace("Call Assistant", "Live Assist");
+}
+
+/** Whether the menus use the new name: the context's state says it (the menu bar's), else the window's flag. */
+export const namesIn = (ctx?: ActionContext) => (typeof ctx?.state?.assistantNames === "boolean" ? ctx.state.assistantNames : assistantNamesOn);
+
 /** Whether words in `lang` are English: "en", or the window's language when it is (wordsIn's reading of `lang`). */
 const inEnglish = (lang?: Lang) => lang === "en" || language() === "en";
 
@@ -142,10 +174,13 @@ const inEnglish = (lang?: Lang) => lang === "en" || language() === "en";
  * One of an action's labels (actions.json's English: its label or its other state's) as shown: the catalogue's words
  * in `lang`, in the Mac's Title Case in English only; Urdu is as written (it has no case).
  */
-function shownWords(a: Action, words: string, platform: Platform, lang?: Lang): string {
-  const said = wordsIn(lang).t(words === a.label ? LABEL_KEYS[a.id] ?? words : words);
-  return platform === "macos" && inEnglish(lang) ? macTitle(said) : said;
+function shownWords(a: Action, words: string, platform: Platform, lang?: Lang, names = assistantNamesOn, line = false): string {
+  const said = wordsIn(lang).t(words === a.label ? LABEL_KEYS[a.id] ?? assistantName(words, names) : assistantName(words, names));
+  return platform === "macos" && inEnglish(lang) && !line ? macTitle(said) : said;
 }
+
+/** The first of the action's state words whose state is on now, if any. */
+const stateWords = (a: Action, ctx: ActionContext) => a.state?.words?.find((w) => !!ctx.state?.[w.key]);
 
 /**
  * The command's words now: its state's (Unpin, Show sidebar, Undo move to trash), in the language asked for (the
@@ -161,7 +196,9 @@ export function actionLabel(id: string, ctx: ActionContext, lang: Lang | undefin
       return ctx.platform === "macos" ? macTitle(label) : label;
     }
   }
-  return shownWords(a, stateOn(a, ctx) ? a.state!.on! : a.label, ctx.platform, lang);
+  const words = stateWords(a, ctx);
+  if (words) return shownWords(a, words.label, ctx.platform, lang, namesIn(ctx), !!words.line);
+  return shownWords(a, stateOn(a, ctx) ? a.state!.on! : a.label, ctx.platform, lang, namesIn(ctx));
 }
 
 /** Whether the action's state is on now (Pinned, so Pin says Unpin). */
@@ -357,7 +394,8 @@ export function checkMenu(items: readonly (MenuItem & { action?: string })[], pl
       else {
         const ctx = { platform };
         // The label in the window's language, as menuItems says it.
-        const words = [a.label, a.state?.on].filter((w): w is string => !!w).map((w) => shownWords(a, w, platform));
+        const words = [a.label, a.state?.on].filter((w): w is string => !!w).map((w) => shownWords(a, w, platform))
+          .concat((a.state?.words ?? []).map((w) => shownWords(a, w.label, platform, undefined, undefined, !!w.line)));
         const ok = words.includes(item.label) || (!!a.state?.named && item.label.startsWith(actionLabel(a.id, ctx)));
         if (!ok) out.push(`"${item.label}": ${a.id} is "${words[0]}"`);
         const keys = [platform === "macos" ? a.mac : a.win, ...(platform === "macos" ? a.macAlso : a.winAlso)];

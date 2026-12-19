@@ -112,10 +112,12 @@ fn anthropic_options(h: &Harness) -> Vec<toml::Table> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn no_thinking_level_turns_on_reasoning_for_a_live_answer() {
+async fn every_answer_and_rewrite_runs_on_haiku_at_low_effort_whatever_the_level_and_mode() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-switch"));
     assert_eq!(s.next().await["type"], "ready");
+    // Deep asks for Sonnet; the fast lane still answers on Haiku.
+    s.send(json!({"type": "context_update", "settings": {"mode": "deep"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
 
@@ -136,6 +138,7 @@ async fn no_thinking_level_turns_on_reasoning_for_a_live_answer() {
     for (i, sent) in options.iter().enumerate() {
         assert_eq!(sent, &plain, "request {i}: Haiku's plain options (effort low, thinking disabled)");
     }
+    assert!(h.mock(ProviderKind::Anthropic).requests().iter().all(|(model, _)| model == "claude-haiku-5-5"), "the fast lane in every mode");
 }
 
 #[tokio::test(start_paused = true)]
@@ -222,7 +225,7 @@ async fn rewrites_go_one_at_a_time_and_at_least_1_5_s_apart() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn more_thinking_gets_no_more_time_to_its_first_word_nor_more_room() {
+async fn the_fast_lane_keeps_its_output_room_at_every_level_and_a_slow_first_word_is_hedged() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-room"));
     assert_eq!(s.next().await["type"], "ready");
@@ -275,7 +278,10 @@ async fn each_kind_of_answer_has_its_own_output_cap() {
 
 #[tokio::test(start_paused = true)]
 async fn a_first_word_that_never_came_counts_at_its_timeout() {
-    let h = harness(RelayConfig::built_in());
+    // Without the hedge, so the first word really never comes.
+    let mut config = RelayConfig::built_in();
+    config.routes.hedge_after_ms = 0;
+    let h = harness(config);
     let mut s = h.connect(claims("s-timeouts-count"));
     assert_eq!(s.next().await["type"], "ready");
     // Five different short questions (the same one again within seconds keeps its answer on the card; a hard one would

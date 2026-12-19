@@ -94,7 +94,7 @@ it('keeps a used Detailed or Humanize as the suggestion\'s action', function (st
     expect(AssistSuggestion::query()->where('suggestion_id', $suggestion)->value('action'))->toBe($action);
 })->with(['detailed', 'humanized']);
 
-it('asks the model at the thinking level the card chose, from the next request on, and tells each level\'s wait', function () {
+it('takes the thinking level and tells it back, and asks every answer with the model\'s plain options', function () {
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]])
         ->on('claude-haiku-5-5', ['In March.', ['usage' => [300, 0, 0, 5]]]);
     [$api, $id] = httpSession($this);
@@ -103,78 +103,79 @@ it('asks the model at the thinking level the card chose, from the next request o
     $told = assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
     assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
 
+    // Live answers never think (contract 1.9.0-t): one wait for every level.
     $thinking = collect($told)->firstWhere('event', 'thinking');
     expect($thinking['data'])->toMatchArray(['type' => 'thinking', 'level' => 'more', 'model' => 'claude-haiku-5-5',
-        'first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000, 'measured' => false]]);
+        'first_words_ms' => ['less' => 800, 'medium' => 800, 'more' => 800, 'measured' => false]]);
     expect($models->requests[0]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled'])
-        ->and($models->requests[1]->options)->toBe(['effort' => 'high', 'thinking' => 'disabled']);
+        ->and($models->requests[1]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled']);
 });
 
-it('tells each level\'s live median of the first words once 5 answers were timed, the estimate before', function () {
+it('tells the live median of the first words once 5 answers were timed, the same for every level', function () {
     $book = app(FirstWordsBook::class);
     foreach ([900, 300, 500, 400] as $ms) {
-        $book->record('claude-haiku-5-5', 'medium', $ms);
+        $book->record('claude-haiku-5-5', 'less', $ms);
     }
-    expect($book->median('claude-haiku-5-5', 'medium'))->toBeNull('4 answers: not yet');
-    $book->record('claude-haiku-5-5', 'medium', 350);
-    expect($book->median('claude-haiku-5-5', 'medium'))->toBe(400)
-        ->and($book->median('claude-sonnet-5-5', 'medium'))->toBeNull('per model');
+    expect($book->median('claude-haiku-5-5', 'less'))->toBeNull('4 answers: not yet');
+    $book->record('claude-haiku-5-5', 'less', 350);
+    expect($book->median('claude-haiku-5-5', 'less'))->toBe(400)
+        ->and($book->median('claude-sonnet-5-5', 'less'))->toBeNull('per model');
     for ($i = 0; $i < 60; $i++) {
-        $book->record('claude-haiku-5-5', 'medium', 1000);
+        $book->record('claude-haiku-5-5', 'less', 1000);
     }
-    expect($book->median('claude-haiku-5-5', 'medium'))->toBe(1000, 'the latest 50 only');
+    expect($book->median('claude-haiku-5-5', 'less'))->toBe(1000, 'the latest 50 only');
+    Cache::flush();
 
-    // Answers on the card are timed: request to first words, at the level in use.
+    // Answers on the card are timed, whatever level the card shows.
     $models = fakeAssistModels();
     for ($i = 0; $i < 5; $i++) {
         $models->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
     }
     [$api, $id] = httpSession($this);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
     for ($i = 1; $i <= 5; $i++) {
         assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => "o-{$i}", 'text' => "Question number {$i}, what is your notice period?"]);
     }
     $told = collect(assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'less']]))->firstWhere('event', 'thinking')['data'];
 
-    expect($told['first_words_ms']['less'])->toBeLessThan(800, 'the live median, not the estimate')
-        ->and($told['first_words_ms']['medium'])->toBe(1000)
-        ->and($told['first_words_ms']['more'])->toBe(3000, 'not timed yet: the estimate')
-        ->and($told['first_words_ms']['measured'])->toBeFalse();
+    $less = $told['first_words_ms']['less'];
+    expect($less)->toBeLessThan(800, 'the live median, not the estimate')
+        ->and([$told['first_words_ms']['medium'], $told['first_words_ms']['more'], $told['first_words_ms']['measured']])->toBe([$less, $less, true]);
 });
 
-it('gives Medium and More more output room and time to the first word, and holds the budget for it', function () {
-    config(['assist.models.claude-haiku-5-5.price.output' => 50.0]); // whole cents apart
-    $held = [];
-    $hold = function () use (&$held) {
-        $held[] = (float) AssistUsage::query()->where('outcome', 'pending')->latest('id')->value('cost_usd');
-    };
-    $models = fakeAssistModels()->on('claude-haiku-5-5', [['do' => $hold], 'One month.', ['usage' => [300, 0, 0, 5]]])
-        ->on('claude-haiku-5-5', [['do' => $hold], 'In March.', ['usage' => [300, 0, 0, 5]]]);
+it('gives no level more output or time to the first word, and caps each kind of answer as the relay does', function () {
+    config(['assist.background.facts_every_finals' => 100]); // only the answers are asked here
+    $models = fakeAssistModels();
+    for ($i = 0; $i < 6; $i++) {
+        $models->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
+    }
     [$api, $id] = httpSession($this);
-    assistLive($api, $id, CONTROLS_QUESTION);
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
+    assistLive($api, $id, CONTROLS_QUESTION);
+    $this->travel(2)->seconds();
+    assistLive($api, $id, ['type' => 'detailed']);
+    $this->travel(2)->seconds();
+    assistLive($api, $id, ['type' => 'shorter']);
+    $this->travel(2)->seconds();
+    assistLive($api, $id, ['type' => 'translate', 'language' => 'urdu']);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['language_help' => 'urdu', 'answer_language' => 'roman_urdu']]);
     assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['language_help' => 'off', 'answer_language' => 'urdu']]);
+    assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-3', 'text' => 'Do you know Kotlin?']);
 
-    expect([$models->requests[0]->maxOutputTokens, $models->requests[0]->firstTokenSeconds])->toBe([400, 2.5])
-        ->and([$models->requests[1]->maxOutputTokens, $models->requests[1]->firstTokenSeconds])->toBe([400 + 4096, 2.5 + 12.0])
-        ->and($held[1])->toBeGreaterThan($held[0], 'the budget held back covers the extra output');
+    expect(array_map(fn ($r) => $r->maxOutputTokens, $models->requests))->toBe([120, 350, 120, 200, 120 + 80 + 60, 120 + 150])
+        ->and(array_unique(array_map(fn ($r) => $r->firstTokenSeconds, $models->requests)))->toBe([2.5]);
 });
 
-it('times each answer at the level it was asked at, and counts a first word that never came at its timeout', function () {
+it('counts a first word that never came at the model\'s timeout', function () {
     config(['assist.thinking.min_samples' => 1]);
     [$api, $id] = httpSession($this);
     $models = fakeAssistModels();
-    // Asked at More; the card switches to Less while it is written.
-    $models->on('claude-haiku-5-5', [['do' => fn () => assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'less']])], 'One month.', ['usage' => [300, 0, 0, 5]]]);
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
-    assistLive($api, $id, CONTROLS_QUESTION);
-    $book = app(FirstWordsBook::class);
-    expect($book->median('claude-haiku-5-5', 'more'))->not->toBeNull()
-        ->and($book->median('claude-haiku-5-5', 'less'))->toBeNull();
-
-    // Haiku times out at Less: counted at its 2.5 s; the fallback answers.
+    // Haiku times out: counted at its 2.5 s, whatever the level; the fallback answers.
     $models->on('claude-haiku-5-5', [['fail' => 'timeout']])->on('openai/gpt-oss-120b', ['Two weeks.', ['usage' => [300, 0, 0, 5]]]);
-    assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
-    expect($book->median('claude-haiku-5-5', 'less'))->toBe(2500);
+    assistLive($api, $id, CONTROLS_QUESTION);
+    expect(app(FirstWordsBook::class)->median('claude-haiku-5-5', 'less'))->toBe(2500);
 });
 
 it('takes one rewrite at a time, at least 1.5 s apart, and answers rate_limited otherwise', function () {
@@ -206,8 +207,8 @@ it('runs an answer at the level its budget hold was sized for, even when the car
     assistLive($api, $id, CONTROLS_QUESTION);
 
     expect($switched)->toBeTrue()
-        ->and($models->requests[0]->maxOutputTokens)->toBe(400, 'sized at Less, so asked at Less')
-        ->and($models->requests[0]->options)->not->toHaveKey('effort', 'high');
+        ->and($models->requests[0]->maxOutputTokens)->toBe(120, 'an answer\'s cap, at any level')
+        ->and($models->requests[0]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled']);
 });
 
 const PLAIN_MARKDOWN = ['## Notice period', "\n- **One month**,", ' as I said', "\n- I could start on **1 March**", "\nSay next: when would you like me to start?"];
@@ -287,7 +288,8 @@ it('rewrites as the relay words it, constant for constant (contract 1.9.0-t)', f
         'REWRITE_FORMAL_NATURAL', 'REWRITE_DETAILED', 'REWRITE_DETAILED_NATURAL', 'REWRITE_HUMANIZE', 'REWRITE_TRANSLATE', 'REWRITE_NOW',
         'SHORTER', 'SHORTER_NATURAL', 'FORMAL', 'DETAILED', 'HUMANIZE', 'TRANSLATE', 'REGENERATE', 'HELP_NOW', 'HELP_NOW_OPENING'] as $name) {
         $escaped = str_replace(["\n", '"'], ['\\n', '\\"'], (string) $constants[$name]);
-        expect(str_contains($relay, 'pub const '.$name.': &str =') && str_contains($relay, '"'.$escaped.'"'))->toBeTrue($name);
+        // The name and its words as one pattern: the relay's constant of that name says exactly this.
+        expect(preg_match('/pub const '.$name.': &str =\s*'.preg_quote('"'.$escaped.'"', '/').';/', $relay))->toBe(1, $name);
     }
 });
 
