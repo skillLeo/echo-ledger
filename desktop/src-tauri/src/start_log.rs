@@ -36,8 +36,6 @@ pub enum StartedBy {
     Backup,
     /// Live Assist starting beside a call.
     LiveAssist,
-    /// A paused recording resumed.
-    Resume,
     /// Nothing named it (a path this log does not know yet).
     Unnamed,
 }
@@ -53,7 +51,6 @@ impl StartedBy {
             StartedBy::Auto => "auto",
             StartedBy::Backup => "backup",
             StartedBy::LiveAssist => "live assist",
-            StartedBy::Resume => "resume",
             StartedBy::Unnamed => "unnamed",
         }
     }
@@ -88,6 +85,16 @@ pub fn start_line(by: StartedBy, kind: &str, source_app: &str, by_itself: bool, 
 /// "recording resumed: by press, recording <id>" (pure).
 pub fn resume_line(by: StartedBy, client_ref: &str) -> String {
     format!("recording resumed: by {}, recording {client_ref}", by.as_str())
+}
+
+/// "recording stopped by itself: no sound came in for 120 s, recording <id>" (pure): the no-sound stop.
+pub fn stop_line(silent_ms: u64, client_ref: &str) -> String {
+    format!("recording stopped by itself: no sound came in for {} s, recording {client_ref}", silent_ms / 1_000)
+}
+
+/// Signing out: the file goes with the account's other traces.
+pub fn forget(data_dir: &Path) {
+    let _ = std::fs::remove_file(data_dir.join(FILE));
 }
 
 /// The app that set off a start nobody pressed, as the log says it.
@@ -160,6 +167,7 @@ mod tests {
         );
         assert_eq!(start_line(StartedBy::Shortcut, "mic_note", "other", false, "r1"), "recording started: by shortcut, kind mic_note, source other, by itself no, recording r1");
         assert_eq!(resume_line(StartedBy::Press, "r1"), "recording resumed: by press, recording r1");
+        assert_eq!(stop_line(120_400, "r1"), "recording stopped by itself: no sound came in for 120 s, recording r1");
     }
 
     #[tokio::test]

@@ -667,8 +667,10 @@ fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo) {
         RecordingMode::VoiceNote => "voice_note",
         RecordingMode::MicNote => "mic_note",
     };
-    let by_itself = state.auto_started.load(Ordering::SeqCst);
-    crate::start_log::note(&state.data_dir, &crate::start_log::start_line(crate::start_log::current(), kind, &info.source_app, by_itself, &info.client_ref));
+    // The chip's Record starts a call that follows its app, yet the person asked for it.
+    let by = crate::start_log::current();
+    let by_itself = state.auto_started.load(Ordering::SeqCst) && by != crate::start_log::StartedBy::Chip;
+    crate::start_log::note(&state.data_dir, &crate::start_log::start_line(by, kind, &info.source_app, by_itself, &info.client_ref));
     state.session_link.lock().unwrap_or_else(|p| p.into_inner()).start(&info.client_ref);
     state.pill_hidden.store(false, Ordering::SeqCst);
     state.captions_on_resume.store(false, Ordering::SeqCst);
@@ -2430,6 +2432,7 @@ fn start_ticker(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut shown_note = None;
         let mut ticks = 0_u32;
+        let mut quiet = crate::call_guard::QuietCount::default();
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let state = app.state::<crate::AppState>();
@@ -2447,18 +2450,6 @@ fn start_ticker(app: &AppHandle) {
                 end_after_problem(&app).await;
                 continue;
             }
-            // A recording that started by itself and has had no sound at all for 2 minutes ends: auto mode never keeps a
-            // recording of nothing going (it says "Nothing was recorded" as Stop does).
-            let silent = state.capture.no_sound_for(Instant::now()).map(|(ms, _)| ms);
-            if let Some(info) = state.capture.info()
-                && crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent)
-            {
-                eprintln!("[echoledger] a recording that started by itself has had no sound for {} s: it stops", silent.unwrap_or(0) / 1_000);
-                if let Err(e) = stop_recording(&app, true).await {
-                    eprintln!("[echoledger] stopping a recording with no sound: {e}");
-                }
-                continue;
-            }
             ticks = ticks.wrapping_add(1);
             // The menu bar icon's time and its menu's status line (FIX-11).
             crate::tray::tick(&app);
@@ -2467,6 +2458,24 @@ fn start_ticker(app: &AppHandle) {
             }
             take_device_notices(&app);
             check_system_side(&app);
+            // A recording that started by itself and has had no sound at all for 2 minutes ends: auto mode never keeps a
+            // recording of nothing going (it says "Nothing was recorded" as Stop does). Only where silence still sends
+            // packets, and never counting time asleep.
+            let watched = state.capture.no_sound_for(Instant::now());
+            let silent = quiet.tick(Instant::now(), watched.map(|(ms, _)| ms));
+            let mic_lost = state.device_status.lock().unwrap_or_else(|p| p.into_inner()).mic_lost();
+            let mic_missing = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|m| m.kind == crate::permissions::Kind::Microphone);
+            let sends = crate::call_guard::sends_in_silence(cfg!(target_os = "macos"), watched.is_some_and(|(_, streams)| streams.mic), mic_lost, mic_missing);
+            if let Some(info) = state.capture.info()
+                && crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent, sends)
+            {
+                state.capture.note(crate::call_guard::NO_SOUND_STOP_NOTE);
+                crate::start_log::note(&state.data_dir, &crate::start_log::stop_line(silent.unwrap_or(0), &info.client_ref));
+                if let Err(e) = stop_recording(&app, true).await {
+                    eprintln!("[echoledger] stopping a recording with no sound: {e}");
+                }
+                continue;
+            }
             // No audio at all for 5 s (a device that opens and delivers nothing): said on the pill until sound comes in.
             let quiet = state.capture.no_sound_for(Instant::now()).and_then(|(ms, streams)| {
                 crate::audio::devices::no_sound_line(ms, streams.mic).map(|line| (line, streams.mic && streams.system))
@@ -3779,7 +3788,7 @@ mod pill_tests {
         assert!(body(code(), "pub async fn start_call_recording_with(").contains("on_recording_started(app, &info);"));
         assert!(body(code(), "fn start_microphone_or_sound(").contains("on_recording_started(app, &info);"));
         let started = body(code(), "fn on_recording_started(");
-        assert!(started.contains("crate::start_log::note(&state.data_dir, &crate::start_log::start_line(crate::start_log::current(), kind, &info.source_app, by_itself, &info.client_ref));"));
+        assert!(started.contains("crate::start_log::note(&state.data_dir, &crate::start_log::start_line(by, kind, &info.source_app, by_itself, &info.client_ref));"));
         assert!(body(code(), "pub async fn resume_recording(").contains("crate::start_log::resume_line(crate::start_log::current(), &info.client_ref)"));
         assert!(body(code(), "pub async fn on_shortcut(").contains("crate::start_log::by(crate::start_log::StartedBy::Shortcut, shortcut_action(app, action, pressed)).await;"));
         // Every way in names itself: a window's buttons, the menus, the Jump List, the taskbar's buttons, Live Assist.
@@ -3791,16 +3800,26 @@ mod pill_tests {
         assert!(include_str!("native_menu.rs").contains("crate::start_log::by_unless_named(crate::start_log::StartedBy::Menu, run_core(app, step)).await"));
         assert!(include_str!("taskbar.rs").contains("crate::start_log::by(crate::start_log::StartedBy::JumpList, crate::native_menu::picked(&app, &id))"));
         assert!(include_str!("thumbs.rs").contains("crate::start_log::by(crate::start_log::StartedBy::Press, crate::native_menu::picked(&app, &item))"));
-        assert!(include_str!("assist/live.rs").contains("crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with("));
+        // Signing out takes the log with the account's other traces.
+        let unpair = &commands[commands.find("pub async fn unpair(app: AppHandle)").unwrap()..];
+        let unpair = &unpair[..unpair.find("\n}\n").unwrap()];
+        assert!(unpair.contains("crate::call_rules::clear(&state.data_dir);\n    crate::start_log::forget(&state.data_dir);"));
+        assert!(include_str!("assist/live.rs").contains("crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with(app, source, false, true))"), "never a start by itself");
     }
 
     #[test]
     fn a_recording_started_by_itself_that_hears_nothing_at_all_is_stopped_by_the_ticker() {
         let ticker = body(code(), "fn start_ticker(");
-        let check = ticker.find("crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent)").expect("looked at every second");
+        let check = ticker.find("crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent, sends)").expect("looked at every second");
         let stop = ticker[check..].find("stop_recording(&app, true).await").expect("stopped as auto mode stops a call");
-        assert!(ticker[check..check + stop].contains("eprintln!("), "the log says why");
+        let before = &ticker[check..check + stop];
+        assert!(before.contains("state.capture.note(crate::call_guard::NO_SOUND_STOP_NOTE);"), "the recording's notes say why");
+        assert!(before.contains("crate::start_log::stop_line(silent.unwrap_or(0), &info.client_ref)"), "and the start log");
         assert!(ticker.find("state.capture.recorder_stopped()").unwrap() < check, "a writer that stopped by itself is kept first");
+        assert!(ticker.find("take_device_notices(&app);").unwrap() < check, "with the devices as they are now");
+        // Where silence sends packets, counted without time asleep.
+        assert!(ticker.contains("let silent = quiet.tick(Instant::now(), watched.map(|(ms, _)| ms));"));
+        assert!(ticker.contains("crate::call_guard::sends_in_silence(cfg!(target_os = \"macos\"), watched.is_some_and(|(_, streams)| streams.mic), mic_lost, mic_missing)"));
     }
 
     #[test]

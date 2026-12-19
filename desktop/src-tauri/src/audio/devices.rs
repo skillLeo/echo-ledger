@@ -432,6 +432,11 @@ impl DeviceStatus {
         self.no_sound = line;
     }
 
+    /// The recording's microphone is lost (no device to record from).
+    pub fn mic_lost(&self) -> bool {
+        self.lost[Channel::Mic.index()]
+    }
+
     pub fn apply(&mut self, notice: &DeviceNotice, now: Instant) {
         match notice {
             DeviceNotice::Moved { channel, name } => self.tell(*channel, name.as_deref(), now),
