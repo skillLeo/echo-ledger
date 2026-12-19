@@ -29,6 +29,8 @@ export type CaptionLine = { turnId: string; channel: "me" | "other"; text: strin
 
 export type CardState = {
   sessionId: string | null;
+  /** The relay said `ready` for this session: until then the card says it connects (the core's `started` put it on). */
+  connected: boolean;
   /** A practice session (its `ready`): what is said about its answers is said about practice, and its × ends it. */
   practice: boolean;
   meetingType: MeetingType | null;
@@ -70,7 +72,7 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
+  sessionId: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
 };
@@ -178,6 +180,14 @@ const STREAM_TROUBLE = ["captions_budget", "captions_off", "captions_unavailable
 
 export function cardReducer(state: CardState, m: AssistMessage): CardState {
   switch (m.type) {
+    // The session is registered on this computer: the card is on from now, a new session on a fresh card (one that ended
+    // before leaves nothing on it); the same session told again (a window reading the snapshot) changes nothing.
+    case "started":
+      if (state.sessionId === m.session_id && !state.ended) return state;
+      return {
+        ...EMPTY_CARD, thinking: state.thinking,
+        sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
+      };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
       const suggestions = m.resumed
@@ -186,7 +196,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const shownGone = m.resumed && state.suggestions.find((s) => s.id === state.shownId)?.status === "streaming";
       return {
         ...state, suggestions, shownId: shownGone ? null : state.shownId,
-        sessionId: m.session_id, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
+        sessionId: m.session_id, connected: true, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,

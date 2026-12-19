@@ -1,0 +1,34 @@
+{
+  "id": "e05-plain-php-page",
+  "title": "A plain PHP contact page",
+  "set": "explain",
+  "question": "What does this contact page do?",
+  "frame": {
+    "file": "frames/05-contact-page.png",
+    "source": "contact.php - brightcart-site - Visual Studio Code"
+  },
+  "visible_files": [
+    "contact.php",
+    "about.php",
+    "index.php",
+    "includes/header.php",
+    "includes/footer.php",
+    "assets/site.css"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "php"
+  },
+  "reference": "SAY: This is the ⟦contact page⟧ in plain PHP. When the form is posted, it trims the name and message and checks the ⟦email⟧. If anything is missing it shows an error, otherwise it sends the message with PHP's ⟦mail⟧ function. I'd add spam protection before going live.\nWHERE: NONE\nNEXT: NONE\nSEEN: contact.php, includes/header.php\nPLAN: NONE\nFILE: contact.php\nLANGUAGE: php\nNOTE: the form handling\nCODE:\n$email = filter_var($_POST['email'] ?? '', FILTER_VALIDATE_EMAIL);   // a real email or false\nif ($name === '' || !$email || $message === '') {                    // every field is needed\n    $error = 'Please fill in every field.';\n} else {\n    mail('hello@brightcart.example', \"Contact from $name\", $message, \"Reply-To: $email\");  // no spam check\n}\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: It is the contact page. It sends mail.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE",
+      "fails": [
+        "key_words",
+        "first_person"
+      ],
+      "why": "no key words and not in the first person"
+    }
+  ]
+}

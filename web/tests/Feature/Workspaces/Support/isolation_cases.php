@@ -257,6 +257,8 @@ function isoApiCases(array $b): array
         'api.diagnostics.share-checks' => ['POST', '/api/diagnostics/share-checks', ['platform' => $b['aliceDevice']->platform->value, 'os_build' => '16', 'app_version' => '1.8.1', 'method' => 'recording_callback', 'result' => 'pass', 'device_id' => $b['device']->id, 'user_id' => $b['bob']->id],
             fn (TestResponse $r): bool => $r->status() === 201 && ShareCheckResult::query()->where('device_id', $b['device']->id)->doesntExist()],
         'api.config.share-bars' => ['GET', '/api/config/share-bars', [], 'list'],
+        // CA-A6: the server-wide web calling sites; nobody's data.
+        'api.config.call-sites' => ['GET', '/api/config/call-sites', [], 'list'],
         // Since v1.8: a call the calling device saw but did not record. Ids in the body are never read, and B's own
         // client_ref is a new event of A's device: never B's row, nor its id.
         'api.devices.missed-recordings' => ['POST', '/api/devices/missed-recordings', ['client_ref' => $b['missed']->client_ref, 'platform' => 'android', 'source_app' => 'whatsapp',

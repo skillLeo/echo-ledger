@@ -1,0 +1,21 @@
+{
+  "id": "e06-sql-file",
+  "title": "A report query in an SQL file",
+  "set": "explain",
+  "question": "Can you explain this report query?",
+  "frame": {
+    "file": "frames/07-reports-sql.png",
+    "source": "reports.sql - analytics - Visual Studio Code"
+  },
+  "visible_files": [
+    "sql/reports.sql",
+    "sql/customers.sql",
+    "README.md"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "sql"
+  },
+  "reference": "SAY: I'd read it as ⟦revenue⟧ by product ⟦category⟧ for each month. It joins orders to their items, products and categories, and only counts ⟦paid⟧ orders. It covers the last 12 months, newest month first, biggest revenue on top.\nWHERE: NONE\nNEXT: NONE\nSEEN: sql/reports.sql\nPLAN: NONE\nFILE: sql/reports.sql\nLANGUAGE: sql\nNOTE: the key lines\nCODE:\nSUM(oi.quantity * oi.unit_price) AS revenue        -- quantity times price\nWHERE o.status = 'paid'                              -- paid orders only\n  AND o.created_at >= date('now', '-12 months')      -- the last year\nGROUP BY c.name, month\nEND CODE"
+}

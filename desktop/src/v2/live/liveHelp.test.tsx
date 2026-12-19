@@ -60,6 +60,18 @@ describe("Live's overview", () => {
     expect(p.onCaptions).toHaveBeenCalledTimes(1);
   });
 
+  it("Get help on this call while the pill's Live Assist is starting it: no failure, its card comes", async () => {
+    respondWith("assist_start", () => Promise.reject({ code: "assist_starting", text: "Live Assist is starting.", message: "Live Assist is starting." }));
+    const failures: unknown[] = [];
+    const run = async <T,>(fn: () => Promise<T>) => { try { return await fn(); } catch (e) { failures.push(e); return undefined; } };
+    render(<LiveV2 status={makeStatus({ recording: RECORDING })} assistOn projects={[]} {...props()} run={run} />);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Get help on this call" }));
+    await act(flushAsync);
+    expect(callsOf("assist_start")).toHaveLength(1);
+    expect(failures).toEqual([]);
+  });
+
   it("names each Start for what it does: nothing says Start or Turn on unless it starts something", async () => {
     const p = props();
     const { rerender } = render(<LiveV2 status={makeStatus()} assistOn projects={[]} {...p} />);
