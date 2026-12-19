@@ -1,9 +1,10 @@
 //! The Live Assist pack, the same files as the server's `resources/prompts/assist` (manifest.json, system.md and one
 //! template per meeting type). A template's `{{name}}` placeholders are the context blocks in cache order, what never
-//! changes first and the question last; the relay fills them as the server's renderer does (an empty block is
-//! `(none)`) and cuts the result into cacheable segments at the blocks.
+//! changes first and the settings and task (`now`) last; `{{sid}}`, the session's random id in the material tags, is
+//! not a block. The relay fills them as the server's renderer does (an empty block is `(none)`) and cuts the result
+//! into cacheable segments at the blocks. A pack of another shape (a 1.x pack, with other blocks) is refused at load.
 //!
-//! The relay carries a copy of pack 2.1.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
+//! The relay carries a copy of pack 2.2.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
 //! folder of the same shape, and the server's own copy replaces it once the internal endpoint for it exists.
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,20 +16,27 @@ use crate::config::ConfigError;
 use crate::domain::{HintLevel, LanguageHelp, MeetingType};
 
 /// The blocks the relay fills, in the order every template must name them.
+/// The blocks, in cache order (pack 2.0): what never changes first; the closed transcript blocks before the facts and
+/// the summary, which change during the call; the question and a rewrite's previous answer, then the settings and
+/// task (`now`) last.
 pub const PLACEHOLDERS: [&str; 12] = [
     "system_rules",
     "brief",
     "prep",
     "documents",
     "project_memory",
+    "transcript_blocks",
     "facts_ledger",
     "running_summary",
-    "transcript_blocks",
     "last_turns",
-    "hint_level",
-    "language_help",
     "question",
+    "previous_answer",
+    "now",
 ];
+
+/// The session's random id in a template's material tags (`<brief id="{{sid}}">`): not a block, so it stays in the
+/// pieces and the builder writes the id in its place, the same everywhere in a session.
+pub const SID: &str = "{{sid}}";
 
 /// What an empty block says (the server's `PromptPack::NONE`).
 pub const NONE: &str = "(none)";
@@ -90,7 +98,7 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// The copy built into the relay (pack 2.1.0). Checked by the tests, so it cannot fail in a release.
+    /// The copy built into the relay (pack 1.2.0). Checked by the tests, so it cannot fail in a release.
     pub fn built_in() -> Self {
         let files: HashMap<&str, &str> = BUILT_IN.into_iter().collect();
         Self::from_files(|name| files.get(name).map(|text| (*text).to_owned()).ok_or_else(|| missing(name)))
@@ -120,7 +128,8 @@ impl Pack {
             return Err(ConfigError::Invalid("the pack's skip word must be SKIP".to_owned()));
         }
         let system_rules = read(&manifest.system)?;
-        if !placeholders_in(&system_rules).is_empty() {
+        // The rules are one cache entry for every session: no blocks, and no session id.
+        if !placeholders_in(&system_rules).is_empty() || system_rules.contains(SID) {
             return Err(ConfigError::Invalid("the pack's system rules hold placeholders".to_owned()));
         }
         let mut templates = HashMap::new();
@@ -190,7 +199,7 @@ fn split(text: &str) -> (Vec<String>, Vec<String>) {
         let name_end = after.find("}}");
         let name = name_end.map(|end| after[..end].trim());
         match (name, name_end) {
-            (Some(name), Some(end)) if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') => {
+            (Some(name), Some(end)) if name != "sid" && !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') => {
                 piece.push_str(&rest[..open]);
                 pieces.push(std::mem::take(&mut piece));
                 names.push(name.to_owned());
@@ -216,10 +225,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_built_in_pack_is_2_1_0_for_contract_1_9_0_t() {
+    fn the_built_in_pack_is_2_2_0_for_contract_1_9_0_u() {
         let pack = Pack::built_in();
-        assert_eq!(pack.version, "2.1.0");
-        assert_eq!(pack.contract, "1.9.0-t");
+        assert_eq!(pack.version, "2.2.0");
+        assert_eq!(pack.contract, "1.9.0-u");
         assert_eq!(
             pack.consent_line,
             "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?"
@@ -232,13 +241,33 @@ mod tests {
         }
         assert_eq!(pack.template(MeetingType::Interview).reminder, "Some interviews don't allow AI help. Check the rules.");
         assert_eq!(pack.template(MeetingType::General).reminder, pack.consent_line);
-        // Pack 2.1: Your preparation, between the brief and the documents, with the interview's and the client's rules.
-        let interview = pack.template(MeetingType::Interview).pieces.join("");
-        assert!(interview.contains("## Your preparation") && interview.contains("use Me's\n  prepared answer") && interview.contains("That's a bit outside this role"));
-        let client = pack.template(MeetingType::ExistingClient).pieces.join("");
-        assert!(client.contains("Do not suggest it again unless Them asks for an update") && client.contains("use Your preparation exactly"));
-        for rule in ["At most 20 words", "at most 2 bullets", "At most 35 words in all", "- natural:", "## Natural answers", "⟦", "**bold**", "Say next:", "exactly SKIP", "Never invent"] {
+        // The interview reminder and its kind stay in the manifest as they were (the apps show it; the web copy is the
+        // same file).
+        let manifest: serde_json::Value = serde_json::from_str(BUILT_IN[0].1).unwrap();
+        assert_eq!(manifest["templates"]["interview"]["reminder"], "Some interviews don't allow AI help. Check the rules.");
+        assert_eq!(manifest["templates"]["interview"]["reminder_kind"], "interview");
+        // The app shows the interview reminder; the prompt never repeats it.
+        let interview = pack.template(MeetingType::Interview).pieces.concat();
+        assert!(!interview.contains("Some interviews don't allow") && interview.contains("Do not add any reminder about AI help."));
+        // Since 2.1: Me's preparation, between the brief and the documents, with the interview's and the client's rules.
+        assert!(interview.contains("use Me's prepared answer") && interview.contains("That's a bit outside this role"));
+        let client = pack.template(MeetingType::ExistingClient).pieces.concat();
+        assert!(client.contains("Do not suggest it again unless Them asks for an update") && client.contains("use Me's preparation exactly"));
+        for rule in ["<live_assist_rules version=\"2.0\">", "at most 45 words", "⟦", "Say next:", "exactly SKIP", "Never invent", "<material>"] {
             assert!(pack.system_rules().contains(rule), "{rule}");
+        }
+        // Plain text with XML tags: a prompt's markdown leaks into the answers.
+        for leak in ["**", "\n#", "\n- ", "Hmm, yeah"] {
+            assert!(!pack.system_rules().contains(leak), "{leak:?}");
+        }
+        for meeting in MEETINGS {
+            let template = pack.template(meeting);
+            let text = template.pieces.concat();
+            assert!(!text.contains("**") && !text.contains("\n#"), "{meeting:?} has markdown");
+            // Every material tag closes with the same id it opens with.
+            for tag in ["brief", "prep", "documents", "memory", "transcript", "facts", "summary", "last_turns", "question", "previous_answer"] {
+                assert!(text.contains(&format!("<{tag} id=\"{SID}\">")) && text.contains(&format!("</{tag} id=\"{SID}\">")), "{meeting:?} {tag}");
+            }
         }
     }
 
@@ -254,9 +283,9 @@ mod tests {
 
     #[test]
     fn placeholders_are_found_with_spaces_and_odd_braces_stay_text() {
-        let (pieces, names) = split("a{{ brief }}b{{x y}}c{{}}d{{question}}");
+        let (pieces, names) = split("a{{ brief }}b{{x y}}c{{}}d{{sid}}e{{question}}");
         assert_eq!(names, vec!["brief", "question"]);
-        assert_eq!(pieces, vec!["a", "b{{x y}}c{{}}d", ""]);
+        assert_eq!(pieces, vec!["a", "b{{x y}}c{{}}d{{sid}}e", ""], "the session id stays in the text");
     }
 
     #[test]

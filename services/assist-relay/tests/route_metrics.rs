@@ -141,3 +141,32 @@ async fn go_deeper_with_the_server_side_fallback_holds_the_dearest_known_model_s
     assert_eq!(deeper_model_with(false).await, "claude-sonnet-5-5", "Sonnet's own worst case fits the budget");
     assert_ne!(deeper_model_with(true).await, "claude-sonnet-5-5", "the fallback may be dearer: the dearest model's worst case doesn't fit");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_better_answer_counts_for_its_route_and_a_refusal_the_hedge_answered_is_kept() {
+    // A fallback's answer while I speak (better_ready) is counted as the answer it is, not as an upgrade.
+    let h = harness(quiet_config());
+    let mut s = h.connect(claims("s-better-route"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "me_speaking", "on": true})).await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Break(3));
+    s.send(final_turn("o-2", "other", "And your salary expectation?")).await;
+    s.until("better_ready").await;
+    s.drain(Duration::from_millis(200)).await;
+    let better = records(&h).into_iter().rev().find(|r| r.fallback).expect("the better answer's record");
+    assert_eq!(better.route, "answer");
+
+    // Haiku refuses while the hedge is racing it; the hedge answers. The refusal still counts.
+    let h = harness(quiet_config());
+    let mut s = h.connect(claims("s-hedge-refusal"));
+    ready(&mut s).await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::FailAfter(Duration::from_millis(1500), ProviderError::Declined));
+    h.mock(ProviderKind::Groq).push(MockBehavior::Late(Duration::from_millis(400)));
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!(end["model"], "openai/gpt-oss-120b");
+    let record = records(&h).pop().unwrap();
+    assert_eq!((record.outcome, record.refusal.as_deref()), ("done", Some("unspecified")));
+}

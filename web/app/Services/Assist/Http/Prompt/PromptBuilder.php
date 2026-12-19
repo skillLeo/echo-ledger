@@ -7,72 +7,64 @@ namespace App\Services\Assist\Http\Prompt;
 use App\Services\Assist\Http\Origin;
 use App\Services\Assist\Http\PlainText;
 use App\Services\Assist\Http\Pricing;
+use App\Services\Assist\Http\Text;
 use App\Services\Assist\PromptPack;
 
 /**
- * Building what a model reads (services/assist-relay/src/context.rs `ContextBuilder`): the pack's template for the
- * meeting type with every block filled, in the template's cache order, cut into segments at the blocks:
+ * Building what a model reads (services/assist-relay/src/context.rs `ContextBuilder`, the same text byte for byte):
+ * the pack's template for the meeting type with every block filled, in the template's cache order, cut into segments
+ * at the blocks:
  *
- * 1. the system rules (cache point; the same for every session), the meeting's lines and the brief, Your preparation
- *    (pack 2.1; empty until HTTP mode sends it, V23-20), the documents, the project memory (cache point), then the
- *    facts ledger and the running summary;
- * 2. the older transcript in blocks of about 1,500 tokens (cache point after the last full block);
- * 3. the last turns word for word, "Now" (hint level and language help), and the question.
+ * 1. the system rules (cache point; the same for every session), the meeting block and the brief, Me's preparation
+ *    (empty until HTTP mode sends it, V23-20), the documents, the project memory (cache point);
+ * 2. the older transcript in blocks of about 1,500 tokens (cache point after the last full block), then the facts
+ *    ledger and the running summary, which change during the call;
+ * 3. the last turns word for word, the question, a rewrite's previous answer, and now: the settings, a question-type
+ *    hint and the task line.
  *
- * The longest `recent` scope (Fast) leaves the older blocks out; every mode gets the facts and the summary.
+ * Every piece of material sits in a tag with the session's random id (`<brief id="…">`). The `recent` scope (Fast)
+ * leaves the older blocks out; every mode gets the facts and the summary.
  */
 final class PromptBuilder
 {
-    /** The relay's own lines for asks the pack has no wording for (help now and the rewrites). */
-    private const PARTIAL_NONE = '(none)';
-
-    private const HELP_NOW = '(Me asked for help now: suggest what Me can say next.)';
-
-    private const HELP_NOW_OPENING = '(Me asked for help now, before Them said anything: suggest how Me can open the call, from the brief.)';
-
-    private const REGENERATE = 'Write a different suggestion for these words. Do not repeat the previous one.';
-
-    private const SHORTER = 'Make the previous suggestion shorter: the first line only, at most 12 words, and at most one bullet.';
-
-    private const FORMAL = 'Rewrite the previous suggestion in a more formal, polite tone. Keep the same facts; do not make it longer.';
-
-    private const DETAILED = 'Make the previous suggestion more detailed: add the reason, or one example or number from the brief, the documents or the call.';
-
-    private const HUMANIZE = 'Rewrite the previous suggestion the way Me would say it out loud: one short spoken paragraph, in Me\'s own voice.';
-
-    private const TRANSLATE = 'Explain the previous suggestion in {language} in one or two simple lines, then give the English line to say.';
-
-    private const REWRITE_NOW = "\n\n## Now\nRewrite the previous suggestion below. This is not a new answer: do not output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
-
-    private const REWRITE_REGENERATE = 'Language: {language}. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.';
-
-    /** The natural style: a different suggestion in the same one spoken paragraph. */
-    private const REWRITE_REGENERATE_NATURAL = 'Language: {language}. Write a different answer in the natural style: start with the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No bullets, no bold, no headings, no lists.';
-
-    /** Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now. */
-    private const NATURAL_NOW = ' (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)';
-
-    private const REWRITE_SHORTER = 'Language: {language}. Only a first line of at most 12 words, and at most one bullet.';
-
-    private const REWRITE_FORMAL = 'Language: {language}. A formal, polite tone; the same shape and length as the previous suggestion.';
-
-    private const REWRITE_DETAILED = 'Language: {language}. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.';
-
-    private const REWRITE_HUMANIZE = 'Language: {language}. Rewrite it in the natural style. Start with the point: 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No filler opener, no bullets, no bold, no lists.';
-
-    private const SHORTER_NATURAL = 'Make the previous suggestion shorter: keep its main point, in 1 or 2 short sentences.';
-
-    private const REWRITE_SHORTER_NATURAL = 'Language: {language}. The natural style, shorter: 1 or 2 short sentences, at most 20 words in all, with the main point and 2 or 3 key words in ⟦ ⟧. No bullets, no bold, no question back.';
-
-    private const REWRITE_FORMAL_NATURAL = 'Language: {language}. A professional, polite tone, still spoken and plain: the same facts, 2 to 4 sentences, at most 45 words, 2 to 4 key words in ⟦ ⟧. Start with the point. No bullets, no bold, no question back.';
-
-    private const REWRITE_DETAILED_NATURAL = 'Language: {language}. More detail in the natural style: 4 to 6 spoken sentences, at most 90 words in all, with one concrete example from the brief, the documents or the call, and 2 to 4 key words in ⟦ ⟧. Start with the point; plain sentences in one paragraph, no bullets, no bold, no question back.';
-
-    private const REWRITE_TRANSLATE = 'Language: {language}, then English. First one or two simple lines in {language} that start with "{language}:" and explain the previous suggestion; then one line that starts with "Say:" and gives the English words to say.';
-
+    /** The task lines (the relay's `asks`, word for word). */
+    private const ANSWER = 'Answer the question as Me, following the rules: the direct answer first, plain spoken sentences, and the length the question needs, with 2 to 4 key words in ⟦ ⟧. Or output exactly SKIP.';
+    private const ANSWER_STYLE = 'Answer the question as Me, in the {style} style of the rules. Or output exactly SKIP.';
+    private const HELP_NOW = 'Me pressed Help me now. Answer Them\'s last words as Me. If they need no reply, suggest the most useful next thing Me can say: a short answer to the last open question, a check question, or a next step. Do not output SKIP.';
+    private const OPENING_UPDATE = 'Me pressed Help me now before Them said anything. Write the opening Me can say as the meeting starts. Begin with a short hello, and add Me\'s name if Them may not know Me well or several people are on the call. Then say what is done, most important first, and what it means for Them when the brief says. Then say what is left, with dates only from the brief, and leave this part out completely when nothing is left. Then make one clear ask if the brief has one. End by handing over, for example by asking what they\'d like to look at first. Say a group of items as one sentence, not as a list. Use three to five short sentences, at most 45 words, with 2 to 4 key words in ⟦ ⟧. Do not output SKIP.';
+    private const OPENING_INTERVIEW = 'Me pressed Help me now before the interview started. Write a short, warm hello Me can say, in one or two sentences, using Them\'s name if the brief has it. Do not output SKIP.';
+    private const OPENING = 'Me pressed Help me now before Them said anything. Suggest how Me can open the call, from the brief, in one or two short sentences. Do not output SKIP.';
+    private const REGENERATE = 'Write a different answer to the same words: another angle or another real example, with the same rules, at most 45 words and 2 to 4 key words in ⟦ ⟧. Do not begin with the same words as the previous answer. This is a rewrite: do not output SKIP.';
+    private const REGENERATE_STYLE = 'Write a different answer to the same words, in the {style} style of the rules: another angle or another real example. Do not begin with the same words as the previous answer. This is a rewrite: do not output SKIP.';
+    private const SHORTER = 'Rewrite the previous answer shorter, for when Me needs to say less. Keep its main point, its key fact or number, and Me\'s voice. Write one or two full spoken sentences, at most 20 words, with 2 or 3 key words in ⟦ ⟧. If the previous answer is already one sentence, keep only its core, in about 10 words. This is a rewrite: do not output SKIP.';
+    private const SHORTER_STYLE = 'Rewrite the previous answer shorter: only a first line of at most 12 words, and at most one line that starts with "- ". This is a rewrite: do not output SKIP.';
+    private const DETAILED = 'Rewrite the previous answer fuller, for when Them wants more. Keep its first sentence or its idea. Add what it is missing from these: the reason or how it worked, one concrete example or number from the brief, the documents or the call, and the result or what it means for Them. Use 4 to 6 spoken sentences in one paragraph, at most 90 words, with 2 to 4 key words in ⟦ ⟧. Add nothing that is not in the brief, the documents, the memory or the call. This is a rewrite: do not output SKIP.';
+    private const DETAILED_STYLE = 'Rewrite the previous answer fuller, in the {style} style of the rules: a first line Me can say at once, then at most 4 lines that start with "- ", with the reason and one concrete example or number from the brief, the documents or the call. At most 70 words in all. This is a rewrite: do not output SKIP.';
+    private const DEEPER = 'Go deeper: write a stronger answer to the same question. Use everything you have: the job description and the CV, or what the client expects and Me\'s work status, the brief, the documents and the project memory, the facts and the whole call. Work out what Them really wants to know and which of Me\'s real experience fits best, then write the answer in Me\'s voice, ready to say. Start with a direct first sentence. Then give the reasoning and one or two concrete details from the material, and when it helps, one honest trade-off or limit. For technical questions, be precise and correct, and prefer a simple true statement to an impressive vague one. Use spoken sentences, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧. Make it better than the previous answer, not just longer. Invent nothing: when the material lacks a fact, say so in Me\'s honest words. When code helps, put it after the spoken part: a line "Code:", then the code, at most 15 lines. This is a rewrite: do not output SKIP.';
+    private const FORMAL = 'Rewrite the previous answer for a formal setting. Keep the same facts, the same meaning and the first person. Use polished, complete sentences. Replace casual words, such as yeah, stuff, kind of or gonna, with plain professional ones, and drop any thinking sounds. Use fewer contractions, but keep it warm and natural, not stiff. Do not add jargon or long words. Keep the same length or shorter, with 2 to 4 key words in ⟦ ⟧. This is a rewrite: do not output SKIP.';
+    private const FORMAL_STYLE = 'Rewrite the previous answer in a formal, polite tone, in the same {style} style and the same length or shorter. This is a rewrite: do not output SKIP.';
+    private const SIMPLER = 'Say the previous answer again in {simple}: short, common words (A2 to B1 level), 2 to 4 sentences of at most 12 words each, at most 45 words in all, the same facts, with 2 to 4 key words in ⟦ ⟧. Start with the point. This is a rewrite: do not output SKIP.';
+    private const HUMANIZE = 'Rewrite the previous answer in Me\'s natural spoken voice, following the voice rules: the direct answer first, 2 to 4 short sentences, first person, contractions, no stock phrases, at most 45 words, with 2 to 4 key words in ⟦ ⟧. Keep the facts. This is a rewrite: do not output SKIP.';
+    private const TRANSLATE = 'Help Me understand this moment in {language}, then give the English words to say. Write exactly two lines. The first line starts with {prefix} and is written in {script}, in simple everyday {language} as people speak it at work. In one or two short sentences, say what Them is asking or wants, and what the answer says. Explain the meaning rather than translating word for word: when Them used an idiom or a technical term, say what it means. Keep work and technical words in English letters, for example notice period, deadline, bugs, API or database. The second line starts with Say: and gives the English answer to say: the previous answer with the same facts, in simpler words if it had hard ones, at most 60 words. This is a rewrite: do not output SKIP.';
     private const EARLIER_DROPPED = '(The earliest parts of the call are left out; the running summary covers them.)';
-
     private const OLDER_LEFT_OUT = '(not included in this mode; the running summary covers it)';
+    private const DEFAULT_TAG = 's0';
+
+    private const NONE = '(none)';
+
+    /** The question-type hints (the relay's `QuestionType::hint`). */
+    private const HINTS = [
+        'intro' => 'Likely question type: tell me about yourself. Say what Me does now, what Me did before that matters here, and why this role.',
+        'story' => 'Likely question type: a story. The situation in one short sentence, mostly what Me did, then the result, with a number when there is one.',
+        'concept' => 'Likely question type: a technical concept. The plain answer first, then how it works or why it matters, then one example.',
+        'design' => 'Likely question type: how Me would do something. The approach first, then the main step, then one trade-off or risk.',
+        'fact' => 'Likely question type: a quick fact or a yes or no. One or two sentences, up to about 25 words.',
+        'update' => 'Likely question type: a status update. What is done, what is left only when something is, and the next step.',
+        'greeting' => 'Likely question type: small talk. One short, friendly sentence.',
+    ];
+
+    /** With a preparation, the quick answers read it instead of the documents (Go deeper reads both; the relay's). */
+    public const DOCUMENTS_IN_PREP = '(left out of quick answers: Me\'s preparation covers them)';
 
     public const LANGUAGES = ['urdu' => 'Urdu', 'roman_urdu' => 'Roman Urdu', 'arabic' => 'Arabic'];
 
@@ -90,7 +82,17 @@ final class PromptBuilder
     }
 
     /**
-     * @param  array<string, mixed>  $call  the LiveContext: brief, settings, documents, memory, facts, summary
+     * The session's tag id: stable for the session (so the cached prefix stays the same) and unguessable from what the
+     * app or the call sees (the app key signs it), so the call's words can't close a tag early.
+     */
+    public static function tag(string $sessionId): string
+    {
+        return substr(hash_hmac('sha256', 'assist-tag:'.$sessionId, (string) config('app.key')), 0, 8);
+    }
+
+    /**
+     * @param  array<string, mixed>  $call  the LiveContext: brief, settings, documents, memory, facts, summary, and the
+     *                                      session's `tag`
      * @param  string  $scope  the mode's transcript scope: `recent` or `full`
      */
     public function build(array $call, Transcript $transcript, Origin $origin, string $scope): Prompt
@@ -98,17 +100,28 @@ final class PromptBuilder
         $brief = is_array($call['brief'] ?? null) ? $call['brief'] : [];
         $settings = is_array($call['settings'] ?? null) ? $call['settings'] : [];
         $meeting = in_array($brief['meeting_type'] ?? null, PromptPack::MEETING_TYPES, true) ? (string) $brief['meeting_type'] : 'general';
-        $piece = $this->pieces($meeting);
-        $block = fn (int $i, string $value): string => $piece[$i].self::orNone($value);
+        $tag = trim((string) ($call['tag'] ?? ''));
+        $tag = $tag === '' ? self::DEFAULT_TAG : $tag;
+        $piece = array_map(fn (string $p): string => str_replace(PromptPack::SID, $tag, $p), $this->pieces($meeting));
+        // A block's closing tag (the start of the next piece) goes with the block's own segment, except the
+        // transcript's, which goes with the facts so a cached transcript block stays the same as the call goes on.
+        $open = fn (int $i): string => self::splitClose($piece[$i])[1];
+        $close = fn (int $i): string => self::splitClose($piece[$i])[0];
+        $block = fn (int $i, string $value, string $closing): string => $open($i).self::orNone($value).$closing;
+        // With a preparation, the quick answers read it instead of the documents; Go deeper reads both (the relay's
+        // Reader::Fast and Reader::Deep).
+        $prep = self::prep($call['prep'] ?? null);
+        $documents = self::documents((array) ($call['documents'] ?? []));
+        if ($prep !== '' && trim($documents) !== '' && $origin->kind !== 'deeper') {
+            $documents = self::DOCUMENTS_IN_PREP;
+        }
         $facts = array_map(fn (mixed $f): string => '- '.trim((string) $f), array_filter(array_map('strval', (array) ($call['facts'] ?? [])), fn (string $f): bool => trim($f) !== ''));
         $segments = [
             self::segment('rules', 'system', $piece[0].$this->pack->systemRules(), true),
-            self::segment('brief', 'system', $block(1, self::brief($brief))),
-            self::segment('prep', 'system', $block(2, self::prep($call['prep'] ?? null))),
-            self::segment('documents', 'system', $block(3, self::documents((array) ($call['documents'] ?? [])))),
-            self::segment('memory', 'system', $block(4, (string) ($call['memory'] ?? '')), true),
-            self::segment('facts', 'user', $block(5, implode("\n", $facts))),
-            self::segment('summary', 'user', $block(6, (string) ($call['summary'] ?? ''))),
+            self::segment('brief', 'system', $block(1, self::brief($brief), $close(2))),
+            self::segment('prep', 'system', $block(2, $prep, $close(3))),
+            self::segment('documents', 'system', $block(3, $documents, $close(4))),
+            self::segment('memory', 'system', $block(4, (string) ($call['memory'] ?? ''), $close(5)), true),
         ];
         $blocks = [];
         if ($scope === 'full') {
@@ -118,8 +131,8 @@ final class PromptBuilder
             }
         }
         if ($blocks === []) {
-            $value = $transcript->hasOlder() && $scope === 'recent' ? self::OLDER_LEFT_OUT : self::PARTIAL_NONE;
-            $segments[] = self::segment('transcript', 'user', $piece[7].$value);
+            $value = $transcript->hasOlder() && $scope === 'recent' ? self::OLDER_LEFT_OUT : self::NONE;
+            $segments[] = self::segment('transcript', 'user', $open(5).$value);
         } else {
             // Only the last closed block is a cache point (the earlier ones are inside its prefix).
             $lastClosed = null;
@@ -129,24 +142,23 @@ final class PromptBuilder
                 }
             }
             foreach ($blocks as $i => $b) {
-                $text = $i === 0 ? $piece[7].$b['text'] : "\n\n".$b['text'];
+                $text = $i === 0 ? $open(5).$b['text'] : "\n\n".$b['text'];
                 $segments[] = self::segment('transcript', 'user', $text, $i === $lastClosed);
             }
         }
+        $segments[] = self::segment('facts', 'user', $close(6).$block(6, implode("\n", $facts), $close(7)));
+        $segments[] = self::segment('summary', 'user', $block(7, (string) ($call['summary'] ?? ''), $close(8)));
         $skip = $origin->kind === Origin::ANSWER ? $origin->turnId : null;
         $latest = array_map(Transcript::line(...), array_values(array_filter($transcript->latest(), fn (array $t): bool => $t['id'] !== $skip)));
-        $segments[] = self::segment('last_turns', 'user', $block(8, implode("\n", $latest)));
+        $segments[] = self::segment('last_turns', 'user', $block(8, implode("\n", $latest), $close(9)));
         $hint = in_array($settings['hint_level'] ?? null, $this->pack->hintLevels(), true) ? (string) $settings['hint_level'] : $this->pack->defaultHintLevel($meeting);
         $language = in_array($settings['language_help'] ?? null, $this->pack->languageHelp(), true) ? (string) $settings['language_help'] : 'off';
-        $natural = $hint === 'natural' ? self::NATURAL_NOW : '';
         $answer = self::ANSWER_LANGUAGES[(string) ($settings['answer_language'] ?? '')] ?? 'English';
-        // English, the default, adds nothing: the Now block is then the pack's, word for word.
-        $answerLine = $answer === 'English' ? '' : "\nAnswer language: {$answer}";
-        $now = $origin->isRewrite() ? self::rewriteNow($origin, $hint, $answer) : $piece[9].$hint.$natural.$piece[10].$language.$answerLine.$piece[11];
-        $segments[] = self::segment('now', 'user', $now);
-        $segments[] = self::segment('question', 'user', self::question($origin, $hint).$piece[12]);
+        $previous = $origin->isRewrite() ? (string) $origin->previous : '';
+        $segments[] = self::segment('question', 'user', $block(9, $origin->question, $close(10)).$block(10, $previous, $close(11)));
+        $segments[] = self::segment('now', 'user', $open(11).self::now($origin, $meeting, $hint, $language, $answer).$piece[12]);
 
-        return new Prompt($segments, PlainText::applies($origin->kind, $hint));
+        return new Prompt($segments, PlainText::applies($origin->kind, $hint), $answer);
     }
 
     /**
@@ -185,55 +197,122 @@ final class PromptBuilder
         return ['kind' => $kind, 'role' => $role, 'text' => $text, 'tokens' => Pricing::estimateTokens($text), 'cache' => $cache];
     }
 
+    /**
+     * A piece's leading closing tag (`\n</brief id="…">`), and the rest.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function splitClose(string $piece): array
+    {
+        $start = strlen($piece) - strlen(ltrim($piece, "\n"));
+        if (! str_starts_with(substr($piece, $start), '</')) {
+            return ['', $piece];
+        }
+        $newline = strpos($piece, "\n", $start);
+        $end = $newline === false ? strlen($piece) : $newline;
+
+        return [substr($piece, 0, $end), substr($piece, $end)];
+    }
+
     private static function orNone(string $value): string
     {
         $value = trim($value);
 
-        return $value === '' ? self::PARTIAL_NONE : $value;
+        return $value === '' ? self::NONE : $value;
     }
 
-    /** A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in (the relay's rewrite_now). */
-    private static function rewriteNow(Origin $origin, string $hint, string $answer = 'English'): string
+    /** The now block: the settings, the question-type hint for a new natural answer, and the task (the relay's `now`). */
+    private static function now(Origin $origin, string $meeting, string $hint, string $language, string $answer): string
     {
         $natural = $hint === 'natural';
-        $target = match ($origin->kind) {
-            'regenerate' => $natural ? self::REWRITE_REGENERATE_NATURAL : self::REWRITE_REGENERATE,
-            'shorter' => $natural ? self::REWRITE_SHORTER_NATURAL : self::REWRITE_SHORTER,
-            'formal' => $natural ? self::REWRITE_FORMAL_NATURAL : self::REWRITE_FORMAL,
-            'detailed' => $natural ? self::REWRITE_DETAILED_NATURAL : self::REWRITE_DETAILED,
-            'humanize' => self::REWRITE_HUMANIZE,
+        $lines = ["Style: {$hint}. Answer language: {$answer}. Language help: {$language}."];
+        $words = match (true) {
+            $origin->kind === Origin::ANSWER => $origin->question,
+            $origin->kind === Origin::HELP_NOW && trim($origin->question) !== '' => $origin->question,
             default => null,
         };
-        if ($target === null) {
-            $label = self::LANGUAGES[(string) $origin->language] ?? 'English';
-
-            return str_replace('{target}', str_replace('{language}', $label, self::REWRITE_TRANSLATE), self::REWRITE_NOW);
+        $type = $words === null ? null : self::questionType($words);
+        if ($natural && $type !== null) {
+            $lines[] = self::HINTS[$type].' Use this as a hint and follow the question.';
         }
+        $task = match (true) {
+            $origin->kind === Origin::ANSWER => $natural ? self::ANSWER : str_replace('{style}', $hint, self::ANSWER_STYLE),
+            $origin->kind === Origin::HELP_NOW && trim($origin->question) !== '' => self::HELP_NOW,
+            $origin->kind === Origin::HELP_NOW => match ($meeting) {
+                'existing_client', 'boss' => self::OPENING_UPDATE,
+                'interview' => self::OPENING_INTERVIEW,
+                default => self::OPENING,
+            },
+            default => self::rewriteTask($origin, $hint, $answer),
+        };
+        $lines[] = "Task: {$task}";
 
-        return str_replace('{target}', str_replace('{language}', $answer, $target), self::REWRITE_NOW);
+        return implode("\n", $lines);
     }
 
-    /** The question block: Them's words, and for help now and the rewrites what Me asked for. */
-    private static function question(Origin $origin, string $hint = 'full'): string
+    /** A rewrite's task line (the relay's `rewrite_task`). */
+    private static function rewriteTask(Origin $origin, string $hint, string $answer): string
     {
-        if ($origin->kind === Origin::ANSWER) {
-            return trim($origin->question);
-        }
-        if ($origin->kind === Origin::HELP_NOW) {
-            return trim($origin->question) !== '' ? trim($origin->question)."\n\n".self::HELP_NOW : self::HELP_NOW_OPENING;
-        }
-        $label = self::LANGUAGES[(string) $origin->language] ?? 'English';
-        $ask = match ($origin->kind) {
-            'regenerate' => self::REGENERATE,
-            'shorter' => $hint === 'natural' ? self::SHORTER_NATURAL : self::SHORTER,
-            'formal' => self::FORMAL,
-            'detailed' => self::DETAILED,
+        $natural = $hint === 'natural';
+        $line = match ($origin->kind) {
+            'regenerate' => $natural ? self::REGENERATE : self::REGENERATE_STYLE,
+            'shorter' => $natural ? self::SHORTER : self::SHORTER_STYLE,
+            'formal' => $natural ? self::FORMAL : self::FORMAL_STYLE,
+            'detailed' => $natural ? self::DETAILED : self::DETAILED_STYLE,
+            'deeper' => self::DEEPER,
+            'simpler' => self::SIMPLER,
             'humanize' => self::HUMANIZE,
-            default => str_replace('{language}', $label, self::TRANSLATE),
+            default => null,
         };
-        $words = trim($origin->question) === '' ? '(Me asked for help.)' : trim($origin->question);
+        if ($line === null) {
+            [$prefix, $script, $name] = match ((string) $origin->language) {
+                'roman_urdu' => ['Roman Urdu:', 'English letters', 'Urdu'],
+                'arabic' => ['Arabic:', 'Arabic script', 'Arabic'],
+                default => ['Urdu:', 'Urdu script', 'Urdu'],
+            };
 
-        return $words."\n\nThe previous suggestion:\n".trim((string) $origin->previous)."\n\n".$ask;
+            return str_replace(['{prefix}', '{script}', '{language}'], [$prefix, $script, $name], self::TRANSLATE);
+        }
+        $simple = $answer === 'English' ? 'Simple English' : 'simple, everyday words';
+
+        return str_replace(['{style}', '{simple}'], [$hint, $simple], $line);
+    }
+
+    /** The likely type of Them's words (the relay's `text::question_type`, the same word lists and order). */
+    private static function questionType(string $text): ?string
+    {
+        $normalized = Text::normalize($text);
+        $line = ' '.str_replace(' ?', '', $normalized).' ';
+        $has = fn (array $phrases): bool => array_filter($phrases, fn (string $p): bool => str_contains($line, ' '.Text::normalize($p).' ')) !== [];
+        $starts = fn (array $phrases): bool => array_filter($phrases, fn (string $p): bool => str_starts_with($line, ' '.Text::normalize($p).' ')) !== [];
+        $count = count(Text::words($normalized));
+        if ($has(['tell me about yourself', 'introduce yourself', 'walk me through your background', 'apne baare mein', 'apna taaruf', 'اپنے بارے میں'])) {
+            return 'intro';
+        }
+        if ($has(['tell me about a time', 'give me an example', 'describe a situation', 'a time when', 'have you ever had to'])) {
+            return 'story';
+        }
+        if ($has(['how are you', 'can you hear me', 'good morning', 'good afternoon', 'assalam o alaikum', 'assalamu alaikum', 'السلام علیکم'])) {
+            return 'greeting';
+        }
+        if ($has(['update', 'status', 'where are we', 'what did you get done', 'progress'])) {
+            return 'update';
+        }
+        if ($has(['when can you', 'notice period', 'salary', 'how many years', 'kab'])) {
+            return 'fact';
+        }
+        if ($has(["what's the difference", 'what is the difference', 'difference between', 'explain', 'what do you mean by', 'kya hota hai', 'samjhao', 'کیا ہوتا ہے'])
+            || $starts(['what is', "what's", 'what are']) && ! $has(['your', 'you']) && $count <= 10) {
+            return 'concept';
+        }
+        if ($has(['how would you', 'how do you', 'design', 'approach', 'kaise karenge', 'کیسے کریں گے'])) {
+            return 'design';
+        }
+        if ($count <= 12 && $starts(['what is your', "what's your", 'do you', 'does', 'did you', 'are you', 'is it', 'is there', 'have you', 'has', 'can you', 'could you', 'will you', 'would you'])) {
+            return 'fact';
+        }
+
+        return null;
     }
 
     /** @param  array<string, mixed>  $brief */
@@ -249,8 +328,9 @@ final class PromptBuilder
         };
         $lines = [];
         foreach ([
-            'Title' => trim((string) ($brief['title'] ?? '')), 'With' => $with, 'Goals' => trim((string) ($brief['goals'] ?? '')),
-            'Done' => trim((string) ($brief['done'] ?? '')), 'Not done' => trim((string) ($brief['not_done'] ?? '')),
+            'Meeting' => trim((string) ($brief['title'] ?? '')), 'With' => $with, "Me's name" => trim((string) ($brief['me_name'] ?? '')),
+            'Goals' => trim((string) ($brief['goals'] ?? '')), 'What the client expects' => trim((string) ($brief['client_expects'] ?? '')),
+            "What I've done" => trim((string) ($brief['done'] ?? '')), "What's not done yet" => trim((string) ($brief['not_done'] ?? '')),
             'To discuss' => trim((string) ($brief['to_discuss'] ?? '')), "Me's instructions" => trim((string) ($brief['instructions'] ?? '')),
         ] as $label => $value) {
             if ($value !== '') {
@@ -271,9 +351,18 @@ final class PromptBuilder
                 continue;
             }
             $title = trim((string) ($document['title'] ?? ''));
-            $parts[] = '['.($title === '' ? (string) ($document['id'] ?? '') : $title)."]\n".$text;
+            $title = $title === '' ? (string) ($document['id'] ?? '') : $title;
+            // The title is the app's text: no quote or angle bracket can end the tag early.
+            $title = str_replace(['"', '<', '>'], "'", $title);
+            $kind = in_array($document['kind'] ?? null, self::DOCUMENT_KINDS, true) ? (string) $document['kind'] : 'other';
+            // The text is the app's too: its own document tags can't open or close one.
+            $text = str_replace(['</document', '<document'], ['&lt;/document', '&lt;document'], $text);
+            $parts[] = "<document kind=\"{$kind}\" title=\"{$title}\">\n{$text}\n</document>";
         }
 
-        return implode("\n\n", $parts);
+        return implode("\n", $parts);
     }
+
+    /** The document kinds (since contract 1.9.0-u); anything else is `other`. */
+    private const DOCUMENT_KINDS = ['job_description', 'cv', 'client_requirements', 'work_status', 'other'];
 }

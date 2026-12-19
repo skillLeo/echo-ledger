@@ -39,7 +39,7 @@ const PHRASES: [&str; 31] = [
 
 /// The words of a caption line in lower case: letters and digits of any script, everything else separates (an
 /// apostrophe too, so "here's" holds "here"). Arabic letter forms some engines write for Urdu become the Urdu ones.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let text: String = text.chars().map(urdu_form).collect();
     text.split(|c: char| !(c.is_alphanumeric() || is_joining_mark(c))).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }

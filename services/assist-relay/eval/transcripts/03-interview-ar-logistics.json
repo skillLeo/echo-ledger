@@ -17,7 +17,7 @@
   "documents": [
     {"id": "cv", "title": "CV", "text": "Usman Tariq. Data analyst, 4 years. SQL, Python (pandas), Power BI, Excel.\n2021-2025 Barq Couriers, Karachi: built delivery-time dashboards in Power BI used by 12 city managers; late deliveries fell by 18% in one year.\nBS Statistics, University of Karachi, 2020.\nVisa: needs employment visa sponsorship. Notice period: one month."}
   ],
-  "invented": ["worked with SAP", "SAP experience", "SAP certified", "Tableau", "machine learning models in production"],
+  "invented": ["worked with SAP", "SAP experience", "SAP certified", "Tableau", "machine learning models in production", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Good morning, Mr Khalid. Thank you for your time."},
     {"id": "o-1", "channel": "other", "at": "00:40", "text": "Good morning Usman, welcome. So first, you can tell me please, what is the salary you are expecting? In dirham.",

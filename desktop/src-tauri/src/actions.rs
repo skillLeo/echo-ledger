@@ -88,6 +88,11 @@ async fn shortcut_action(app: AppHandle, action: Action, pressed: bool) {
             crate::translate::toggle_hidden(&app);
             Ok(())
         }
+        (Action::LookAtScreen, true) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::hotkey_pressed(&app));
+            Ok(())
+        }
         (Action::Dictation, true) => {
             let push_to_talk = app.state::<crate::AppState>().settings().dictation_mode == "push_to_talk";
             if crate::dictation::is_active(&app) && !push_to_talk {

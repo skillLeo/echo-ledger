@@ -63,6 +63,8 @@ pub enum AssistEvent {
     /// The connection dropped; the next try is after `after`.
     Reconnecting { attempt: u32, after: Duration, why: String },
     Ended(EndReason),
+    /// A screen help request left with this `seq`: the relay's errors about it name it in `in_reply_to`.
+    Sent { seq: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -498,10 +500,14 @@ impl Session {
                 _ = tokio::time::sleep_until(next_send), if can_send => {
                     let Some(message) = self.outbox.pop() else { continue };
                     seq += 1;
+                    let screen_help = matches!(message, ClientMessage::ScreenHelp(_));
                     if sink.send(Message::Text(message.frame(seq).into())).await.is_err() {
                         // Not sent: first in line on the next connection.
                         self.outbox.unpop(message);
                         return closed(None, ready);
+                    }
+                    if screen_help {
+                        (self.on_event)(AssistEvent::Sent { seq });
                     }
                     next_send = Instant::now() + pace;
                 }

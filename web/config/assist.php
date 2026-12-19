@@ -118,7 +118,10 @@ return [
     // facts ledger after this many final lines, the running summary at most this often, and what a call may write; and
     // Practice: the questions it asks (one per `practice_next`) and the length of each.
     'background' => ['facts_every_finals' => 3, 'summary_every_secs' => 300, 'max_output_tokens' => 400],
-    'practice' => ['questions' => 8, 'max_output_tokens' => 120],
+    'practice' => ['questions' => 8, 'max_output_tokens' => 120, 'feedback_max_output_tokens' => 400],
+    // Prepared answers (pack 2.1; relay.toml [prepared]): the least match score that shows Me's prepared answer at once,
+    // and how long it may be on the card before the fitted answer comes as better_ready instead of replacing it.
+    'prepared' => ['match_score' => 0.6, 'swap_ms' => 1500],
 
     // What a request is made of (services/assist-relay/config/relay.toml [context]): the older transcript is cut into
     // blocks of about this many tokens (a closed block never changes, so it stays cached), the newest turns go word for

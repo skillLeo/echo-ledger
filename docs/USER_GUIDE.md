@@ -554,6 +554,38 @@ answer**.
 A Bluetooth headset's microphone gives lower accuracy; EchoLedger says **"Accuracy is lower with Bluetooth mics"** when
 one is in use. Use the phone's or the laptop's own microphone for important calls.
 
+## 6b. Call Assistant: get ready on the web, and leave with a follow-up
+
+The web console can prepare a call too (the console's menu still says **Live Assist → Preps** until the new name
+reaches it). It is the same prep the computer and phone apps use.
+
+- **New prep**: pick the kind of call, give it a title, and save. The page that opens has two boxes:
+  - a job interview: **The job (optional)** and **About you**;
+  - a client or boss call: **What did they ask for?** and **What have you done, and what's left?**
+
+  Type or paste into a box and press **Add**, or press **Attach** (or drop a file on the box): PDF, Word, text, Markdown
+  or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
+  A saved CV shows as **Use my saved CV** under About you. Voice notes are added from the apps.
+- Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
+- Check **Your name** (how you introduce yourself) and, on a plan with a choice, **Go deeper and Get ready use**
+  (Light, Standard or Best). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
+- **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
+  again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
+  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Start with this**
+  (the opening), what is done and not done, the likely questions and what to ask. **Edit** puts an answer in your own
+  words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes the preparation, five
+  times per Get ready.
+- Start the call from the computer or phone app; the assistant uses this preparation.
+
+**After the call**, the report (Live Assist → Sessions, then the call) adds:
+
+- a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
+  you agreed, the next date and what you need from them), with **Copy**, **Open WhatsApp** and **Open email**. Read it
+  before you send it; a line with a number, an amount, a name or a date that was not said in the call is left out;
+- an interview or Practice: **Practice the 3 hardest questions again** (the ones you missed first, then the weak ones);
+- both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
+  words into a new prep for the next interview or call.
+
 ## 7. Bookmarks
 
 A bookmark marks an important moment so you can find it later.
