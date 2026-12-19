@@ -72,7 +72,8 @@ final class PlainText
     {
         return match ($kind) {
             'humanize' => true,
-            'detailed', 'translate' => false,
+            // More detail is spoken sentences at the natural level, bullets at the others (the relay's plain::applies).
+            'translate' => false,
             default => $hint === 'natural',
         };
     }

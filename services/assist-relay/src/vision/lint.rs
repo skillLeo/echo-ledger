@@ -28,7 +28,7 @@ pub enum Problem {
     Plan,
     /// The picture is not enough and the answer doesn't ask for the next step (open a file, scroll) it needs.
     NextStep,
-    /// A change without the caveat and its estimate, or a caveat on anything else.
+    /// A change that doesn't end with the closing sentence and its estimate, or that sentence on anything else.
     Caveat,
     /// Not 2 to 4 ⟦key words⟧.
     KeyWords,
@@ -227,9 +227,9 @@ pub fn lint(answer: &ScreenAnswer, expect: &Expectation) -> BTreeSet<Problem> {
         }
         _ => {}
     }
-    let has_caveat = lower.contains("without going through the whole project") && lower.contains("after the call");
-    let caveat_needed = answer.intent == Intent::Change && !blocks.is_empty();
-    if caveat_needed != has_caveat || caveat_needed != answer.estimate.is_some() {
+    let closes = lower.trim_end().ends_with("after the call.") && lower.contains("the logic is right. to make it exact and tested");
+    let caveat_needed = answer.intent == Intent::Change;
+    if caveat_needed != closes || caveat_needed != answer.estimate.is_some() {
         problems.insert(Problem::Caveat);
     }
     if !(2..=super::MAX_KEY_WORDS).contains(&key_words(say).len()) {
@@ -276,6 +276,7 @@ mod tests {
             scroll_down: false,
             estimate: None,
             truncated: false,
+            edits: None,
             looks_left: None,
         }
     }

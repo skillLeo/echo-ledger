@@ -48,6 +48,8 @@ it('answers every flag, off, by default, in the contract\'s order', function () 
         'v21_urdu',
         // Since 2.0.0-w.
         'call_rules',
+        // Since 2.0.0-au.
+        'ca_screen_help',
     ])->and($classic)->toBeFalse();
 });
 
@@ -172,10 +174,10 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
         // 2.0.0-w call_rules too).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES]), 'ui_classic' => true,
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);

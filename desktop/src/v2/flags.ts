@@ -31,6 +31,9 @@ export const UI_FLAG_NAMES = [
   "v21_aftercall_card",
   // UX-17: the Library's preview pane (a row opens beside the list from 1280 px). Off until the owner approves it.
   "v21_preview_pane",
+  // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle. The core decides the
+  // policy (privacy::share); the windows show the toggles it offers (WindowShareView.toggle).
+  "ca_privacy_v2",
   // CA-A2 (PLAN_CALL_ASSISTANT): the Call Assistant's card v2, Natural first, fewer buttons.
   "ca_card_v2",
   // V23-02 (PLAN_CALL_ASSISTANT D1): the Call Assistant's names.

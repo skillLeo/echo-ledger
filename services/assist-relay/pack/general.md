@@ -50,9 +50,10 @@ The last things Me and Them said, word for word.
 Hint level: {{hint_level}}
 Language help: {{language_help}}
 
-At hint level natural, answer the question below in one short spoken paragraph of plain sentences, at most 45 words,
-with no bullets, no **bold**, no headings and no "Say next:". At every other level, answer it in the shape of the
-output contract: a first line of at most 20 words in simple English, at most 2 bullets with the key words in **bold**,
+At hint level natural, answer the question below in the natural style: start with the point, 2 to 4 short spoken
+sentences, at most 45 words, 2 to 4 key words in ⟦ ⟧, no question back, one paragraph of plain sentences with no
+bullets, no **bold**, no headings and no "Say next:". At every other level, answer it in the shape of the output
+contract: a first line of at most 20 words in simple English, at most 2 bullets with the key words in **bold**,
 at most 35 words in all, and an optional "Say next:" line. The language line comes last, only when language help is
 on. Or output exactly SKIP.
 

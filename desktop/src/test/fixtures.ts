@@ -148,6 +148,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistStyleReset: false,
     captionOffset: null,
     captionPlace: null,
+    captionPlaceShareLine: false,
     assistCardPlace: null,
     dictationPlace: null,
     browserAutomation: false,

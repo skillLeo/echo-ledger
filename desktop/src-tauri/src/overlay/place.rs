@@ -373,7 +373,12 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
         }
         return;
     }
-    let size = if label == OVERLAY { super::geometry::caption_overlay_size_for(settings.caption_lines, settings.caption_style.size, settings.caption_style.width) } else { super::ASSIST_SIZE };
+    let size = if label == OVERLAY {
+        let (w, h) = super::geometry::caption_overlay_size_for(settings.caption_lines, settings.caption_style.size, settings.caption_style.width);
+        (w, h + crate::privacy::caption_line_px(app))
+    } else {
+        super::ASSIST_SIZE
+    };
     // `set_size` and the frame read back for placing go through the same event-loop queue, in order.
     let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
     if crate::lifecycle::on_screen(app, super::PILL) {

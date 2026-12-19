@@ -62,6 +62,7 @@ fn customised() -> Settings {
         assist_style_reset: true,
         caption_offset: Some(PillPosition { x: 40, y: -160 }),
         caption_place: Some(crate::overlay::place::WindowPlace { x: -1_480, y: 700, w: 520.0, h: 96.0 }),
+        caption_place_share_line: true,
         assist_card_place: Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }),
         dictation_place: Some(crate::overlay::place::WindowPlace { x: 600, y: 32, w: 320.0, h: 52.0 }),
         ask_unknown_apps: true,
@@ -219,6 +220,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "captionLines",
             "captionOffset",
             "captionPlace",
+            "captionPlaceShareLine",
             "captionStyle",
             "captionsOnRecord",
             "cardHintSeen",
@@ -275,7 +277,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 75, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2)");
+    assert_eq!(keys.len(), 76, "section 4.7 of the IPC contract, whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");

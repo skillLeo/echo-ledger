@@ -13,6 +13,7 @@ pub mod eval;
 pub mod internal;
 pub mod latency;
 pub mod logging;
+pub mod marks;
 pub mod pack;
 pub mod plain;
 pub mod protocol;

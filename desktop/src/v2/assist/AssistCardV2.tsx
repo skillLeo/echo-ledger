@@ -144,18 +144,27 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, helpWaiting = false, name }: {
+export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, actions, reveal = 0, helpWaiting = false, name }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
-  /** The window's privacy in screen shares (its badge). */
+  /** The window's privacy in screen shares: its toggle (ca_privacy_v2), else its badge. */
   badge?: ReactNode;
+  /** The offer before a session shows the toggle too (CA-A4). */
+  offerBadge?: boolean;
+  /** The quiet line at its foot: what screen shares and recordings see of the card now. */
+  shareLine?: ReactNode;
+  /** Its frame: dashed while hidden from screen shares, solid while shown. */
+  frame?: "hidden" | "shown" | null;
+  /** CA-A5's tip before a whole-screen share on a Mac, or its line after one. */
+  shareNote?: ReactNode;
   actions: AssistCardV2Actions;
   reveal?: number;
   helpWaiting?: boolean;
   /** The feature's name as the window says it (`ca_names`: Call Assistant; before it, Live Assist). */
   name?: string;
 }) {
+  const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
   const [minimised, setMinimised] = useState(false);
@@ -245,9 +254,10 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
     const offer = state.offer ? offerQuestion(state.offer) : null;
     if (!offer && !sessionActive && !state.error) return null;
     return (
-      <section className="el-assist el-assist--offer el-assist--v2" data-hit aria-label={featureName} data-testid="assist-card">
+      <section className={`el-assist el-assist--offer el-assist--v2${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
           <span className="el-assist__session" />
+          {offerBadge && badge}
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
         {offer && (
@@ -261,6 +271,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
         )}
         {sessionActive}
         {error}
+        {shareLine}
       </section>
     );
   }
@@ -279,7 +290,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
   const send = (kind: SendKind) => actions.onSend(kind);
 
   return (
-    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={featureName} data-testid="assist-card">
+    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {/* ● 5:55 · the session's name: what this card is about, never a button. */}
         <span className="el-assist__session" data-testid="assist-session">
@@ -348,6 +359,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
       )}
       {minimised ? sessionActive : <>
         <div className="el-assist__scroll">
+          {shareNote}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
           <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
@@ -415,6 +427,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
+        {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}
     </section>
