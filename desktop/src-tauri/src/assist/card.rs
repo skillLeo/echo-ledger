@@ -45,6 +45,31 @@ pub fn error_sentence(code: &str, retry: bool) -> &'static str {
     }
 }
 
+/// The app's sentence for an `error` about a screen help request (services/assist-relay/PROTOCOL.md `screen_help`),
+/// never the relay's text.
+pub fn screen_error_sentence(code: &str, retry: bool) -> &'static str {
+    match code {
+        "screen_help_unavailable" | "bad_message" => "Screen help isn't available yet.",
+        "frame_invalid" => "That picture couldn't be read. Press Look at screen to take a new one.",
+        "frame_skipped" => "Press Look at screen to send the window.",
+        "screen_help_limit" => "No screen looks are left on your plan. Questions without the screen still work.",
+        "nothing_to_answer" => "Ask a question or pick a window first.",
+        "deeper_used_up" => "You've used this call's Go deeper looks. Plain looks still work.",
+        "project_too_large" => "The pinned files are too large. Unpin some, then try again.",
+        "rate_limited" => "Still looking at the last one.",
+        "budget_exhausted" if retry => "Live Assist is busy. Try again in a moment.",
+        "budget_exhausted" => "This month's Live Assist time is used up.",
+        "provider_not_configured" => "Live Assist is not set up on the server yet. Ask your admin.",
+        "model_declined" => "Screen help couldn't help with this one.",
+        _ => "Screen help couldn't answer this time. Try again.",
+    }
+}
+
+/// A screen help error as the card's screen help panel reads it: `screen_error` with the app's sentence.
+pub fn screen_error_message(error: &super::protocol::RelayError) -> Value {
+    json!({"type": "screen_error", "code": error.code, "message": screen_error_sentence(&error.code, error.retry), "retry": error.retry, "suggestion_id": error.suggestion_id})
+}
+
 /// Errors the app handles itself, which the card never shows: new tokens and reconnects (the session ends in plain
 /// words if they fail for good).
 pub fn handled_by_app(code: &str) -> bool {
@@ -78,6 +103,8 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry).to_string(), ..error.clone() }),
         ServerMessage::ModeChanged(change) => tagged("mode_changed", change),
         ServerMessage::Thinking(thinking) => tagged("thinking", thinking),
+        ServerMessage::ScreenAnswer(answer) => tagged("screen_answer", answer),
+        ServerMessage::SayDelta(delta) => tagged("say_delta", delta),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -177,6 +204,19 @@ impl Card {
             && let Some(id) = message["suggestion_id"].as_str()
         {
             self.join_tokens(id);
+        }
+        // A Say started again: the words of the attempt before are gone.
+        if message["type"] == "say_delta"
+            && message["reset"] == true
+            && let Some(id) = message["suggestion_id"].as_str()
+        {
+            self.messages.retain(|m| !(m["type"] == "say_delta" && m["suggestion_id"] == id));
+        }
+        // A screen answer takes the place of its streamed first words.
+        if message["type"] == "screen_answer"
+            && let Some(id) = message["suggestion_id"].as_str()
+        {
+            self.messages.retain(|m| !(m["type"] == "say_delta" && m["suggestion_id"] == id));
         }
         // A resumed connection: a suggestion running when it dropped gets no end (1.9.0-n), so it leaves the card.
         if message["type"] == "ready" && message["resumed"] == true {
@@ -425,6 +465,52 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+    }
+
+    #[test]
+    fn a_screen_answer_reaches_the_card_and_each_screen_error_has_the_app_s_line() {
+        use crate::assist::protocol::{CodeBlock, ScreenAnswer};
+        let answer = ScreenAnswer {
+            suggestion_id: "1f3a-9".into(),
+            intent: "explain".into(),
+            say: "It loads the ⟦user⟧.".into(),
+            place: None,
+            plan: vec![],
+            code: vec![CodeBlock { language: "php".into(), code: "return view('x');".into(), file_hint: Some("app/x.php".into()), note: None }],
+            open_next: None,
+            scroll_down: false,
+            estimate: None,
+            looks_left: Some(3),
+            edits: vec![],
+            truncated: false,
+        };
+        let sent = relay_message(&ServerMessage::ScreenAnswer(Box::new(answer)), None).unwrap();
+        assert_eq!((sent["type"].as_str(), sent["suggestion_id"].as_str(), sent["looks_left"].as_u64()), (Some("screen_answer"), Some("1f3a-9"), Some(3)));
+        let error = |code: &str| RelayError { code: code.into(), message: "RELAY TEXT".into(), retry: false, suggestion_id: None, in_reply_to: Some(15), fatal: false };
+        for (code, said) in [
+            ("frame_invalid", "That picture couldn't be read. Press Look at screen to take a new one."),
+            ("frame_skipped", "Press Look at screen to send the window."),
+            ("screen_help_limit", "No screen looks are left on your plan. Questions without the screen still work."),
+            ("screen_help_unavailable", "Screen help isn't available yet."),
+            ("nothing_to_answer", "Ask a question or pick a window first."),
+            ("deeper_used_up", "You've used this call's Go deeper looks. Plain looks still work."),
+            ("project_too_large", "The pinned files are too large. Unpin some, then try again."),
+            ("bad_message", "Screen help isn't available yet."),
+            ("provider_timeout", "Screen help couldn't answer this time. Try again."),
+        ] {
+            let shown = screen_error_message(&error(code));
+            assert_eq!((shown["type"].as_str(), shown["message"].as_str()), (Some("screen_error"), Some(said)), "{code}");
+        }
+        // A screen answer is kept for a window opened later, like the suggestions, in place of its first words.
+        let mut card = Card::new(None, None);
+        let delta = relay_message(&ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "1f3a-9".into(), text: "It loads".into(), reset: false }), None).unwrap();
+        assert_eq!(delta, json!({"type": "say_delta", "suggestion_id": "1f3a-9", "text": "It loads"}));
+        card.record(&delta);
+        let reset = relay_message(&ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "1f3a-9".into(), text: "Again".into(), reset: true }), None).unwrap();
+        card.record(&reset);
+        assert_eq!(card.snapshot(chrono::Utc::now()).messages, vec![reset], "the reset attempt's words are gone");
+        card.record(&sent);
+        assert_eq!(card.snapshot(chrono::Utc::now()).messages, vec![sent]);
     }
 
     #[test]

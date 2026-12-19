@@ -31,6 +31,8 @@ export const UI_FLAG_NAMES = [
   "v21_aftercall_card",
   // UX-17: the Library's preview pane (a row opens beside the list from 1280 px). Off until the owner approves it.
   "v21_preview_pane",
+  // Call Assistant screen help (CA-C1, CA-C2) and its project folder (CA-C4): off until the owner turns them on.
+  "ca_screen_help", "ca_project_folder",
   // CA-A6: the "Record?" prompt's second look. The core decides it (detect::PROMPT_FLAG) and says so in the prompt (`v2`).
   "ca_mic_prompt_v2",
   // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle. The core decides the

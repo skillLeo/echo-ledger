@@ -1,10 +1,30 @@
-# Live Assist contract — revision 1.9.0-t (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19)
+# Live Assist contract — revision 1.9.0-u (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20)
+
+1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
+sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
+meeting's material (brief, documents, memory, transcript, facts, summary, last turns, question, a rewrite's previous
+answer) sits in a tag carrying a random per-session id, so nothing in the call can pose as an instruction; the closed
+transcript blocks come before the facts and the summary, so they stay cached; the settings, a question-type hint and
+one task line per action come last (on Claude as a mid-conversation system message). The relay and HTTP mode build the
+same prompt byte for byte (services/assist-relay/tests/fixtures/prompt_vectors.json). New optional fields:
+`context_update.brief.me_name` (Me's name, for the opening update's hello), `brief.client_expects` (what the client
+asked for) and `documents[].kind` (`job_description` | `cv` | `client_requirements` | `work_status` | `other`,
+default; an unknown kind is `other`); an app that sends none loses nothing. Help now before Them said anything asks for
+the opening update in a client or boss meeting (a hello, Me's name when it helps, what is done, what is left only when
+something is, one ask, a hand-over), a short hello in an interview. A question outside a loaded job description opens
+"That's a bit outside this role, but here's how I'd approach it." (in Roman Urdu "Yeh is role ki list se thora bahar hai,
+lekin main bataata hoon."). Every live answer and rewrite in the natural style
+is also made speakable before any `token`: a label ("Answer:"), quotes around the answer, a thinking sound or a
+praise opener go; dashes used as punctuation, semicolons, brackets, `&`, `%`, `~`, `5+` ("5 or more"), a range before a
+unit ("3-4 weeks"), "e.g.", "etc.", markdown links, emojis and stage directions become what can be said, in an Urdu or
+Arabic answer in its own words ("30 فیصد", "3 سے 4 ہفتے"); words, numbers and names never change. The interview reminder
+and `reminder_kind` in the manifest are unchanged; the prompt never repeats it.
 
 1.9.0-t also brings Get ready to the call (pack 2.1.0): `context_update.prep` (`pack`, `questions`, `opening`, `intro`)
 fills a Your preparation block between the brief and the documents; the relay shows a prepared answer at once
 (`kind: "prepared"`), the client opening at the start (`kind: "opening"`), and practice asks the prepared questions
 with `practice_answered` → `practice_feedback`, `practice_retry` and `practice_in_english` (services/assist-relay/
-PROTOCOL.md; HTTP mode follows in V23-20). Usage kinds `practice_feedback` and `practice_english`.
+PROTOCOL.md; HTTP mode the same, below). Usage kinds `practice_feedback` and `practice_english`.
 
 1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
 the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
@@ -509,7 +529,9 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
 
 - **One POST per app message:** `POST {http.live_url}` — `sessions:write`, the device token (no relay token),
   `Accept: text/event-stream`, the body one app message exactly as on the WebSocket (`context_update`, `turn_final`,
-  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`; no `auth`,
+  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`, since
+  1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`; `screen_help` answers `error`
+  `screen_http_unavailable` with no message (the apps hold the words; screen help needs the relay); no `auth`,
   `token_refresh` or `seq` needed). Before the stream starts the usual REST errors apply (`401`, `404`,
   `409 session_ended`, `422`, `429`, `426 app_update_required` on a session whose transport is `relay`).
 - **The answer is a stream** of server-sent events, `200 text/event-stream`, one relay message per event:
@@ -535,7 +557,19 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` (HTTP `429`
   instead). At most 4 streams open per session; a fifth answers `429`.
 - **Practice:** `practice_next` answers `practice_question` and then, in the same stream, the hint for it
-  (unless paused), or `practice_done`.
+  (unless paused), or `practice_done`. Since 1.9.0-t as on the relay: with a preparation, Me's prepared questions in
+  order with no model call, by `settings.practice_level`, and no hint for a prepared question; `practice_answered` →
+  `practice_feedback` (with `prepared_answer` for a prepared question), `practice_retry` → the same `practice_question`
+  with `attempt` 2…, `practice_in_english` → `practice_english`.
+- **Get ready on the call (since 1.9.0-t, pack 2.1):** `context_update.prep` as on the relay (the quick answers read
+  Your preparation instead of the documents). A final `other` turn that matches a prepared question answers, in its
+  stream, Me's prepared answer first (`kind: "prepared"`, `draft: true`, no model call), then the fitted answer: a
+  `suggestion_start` with `replaces` when the prepared one has been on the card for 1.5 s or less and Me hasn't spoken
+  since the question, otherwise `better_ready` (`for_suggestion`: the prepared one) at its end; a `cancel` keeps the
+  prepared answer and drops the fitted one. The matches are the relay's (the same vectors,
+  services/assist-relay/eval/prep/match.json). The client opening comes in the stream of the first `context_update`
+  that has one (`kind: "opening"`, once a session); `help_now` before the other side spoke in an interview answers the
+  prepared `intro`.
 - **Apps:** use the HTTP/2 connection the platform keeps alive (no new TLS handshake per message); keep the card logic
   shared with the relay transport; on a dropped stream, the suggestion it was writing gets no end: clear it as after a
   resumed `ready`.
@@ -546,7 +580,11 @@ First line at most 25 words in simple English; at most 3 bullets with the key wo
 an optional Urdu / Roman Urdu line explaining the question; exactly `SKIP` when no reply is needed; never ask for
 something already said; consistent with the facts ledger; never invent experience, numbers or promises.
 
-The pack (web/resources/prompts/assist/, version 1.0.1) fixes two things the apps rely on: the language line starts
+Since 1.9.0-u (pack 2.2.0) the natural style is every meeting type's default and the shape above applies to the
+older styles only (keywords, outline, full); a natural answer is one spoken paragraph with 2 to 4 key words marked, at
+most 45 words (Shorter 20, More detail 90, Go deeper 160).
+
+The pack (web/resources/prompts/assist/, version 2.2.0) fixes two things the apps rely on: the language line starts
 with "Urdu:", "Roman Urdu:" or "Arabic:" (apps may style it apart), and the consent line for boss, client and general
 meetings is "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me.
 Is that okay with you?" (the honest version: it also suggests answers; Hassam reviews the wording before launch, N7).

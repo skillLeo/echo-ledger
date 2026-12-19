@@ -2,8 +2,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while it runs and never shown in Settings. */
-export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide";
+/** `translate_lock` and `translate_hide` (v1.3, Live Translate) and `look_at_screen` (screen help) are bound only while their feature runs and never shown in Settings. */
+export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen";
 /** "Hide EchoLedger from screen sharing" (since v1.8.1). */
 export type ShareHiding = "all" | "floating" | "off";
 /** Windows before 10 version 2004: a black box where EchoLedger is, or the window as it is. */
@@ -624,6 +624,7 @@ export interface Settings {
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
+  assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
@@ -2880,6 +2881,25 @@ export const api = {
    * up), or Live Assist starts on this call and its card opens. Refused by the plan: `assist_plan`, with its sentence. */
   assistOpen: () => invoke<void>("assist_open"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
+  /** Screen help (services/assist-relay/PROTOCOL.md "Screen help"): the card's panel; types in v2/assist/screenHelp. */
+  screenHelpState: () => invoke<unknown>("screen_help_state"),
+  screenHelpSet: (on: boolean) => invoke<unknown>("screen_help_set", { on }),
+  screenHelpWindows: () => invoke<unknown>("screen_help_windows"),
+  screenHelpPick: (id: number) => invoke<unknown>("screen_help_pick", { id }),
+  screenHelpPickSystem: () => invoke<unknown>("screen_help_pick_system"),
+  screenHelpLook: (question: string, trigger: "button" | "hotkey") => invoke<unknown>("screen_help_look", { question, trigger }),
+  screenHelpDefault: () => invoke<boolean>("screen_help_default"),
+  screenHelpDefaultSet: (on: boolean) => invoke<boolean>("screen_help_default_set", { on }),
+  screenHelpFolderConnect: () => invoke<unknown>("screen_help_folder_connect"),
+  screenHelpFolderForget: () => invoke<unknown>("screen_help_folder_forget"),
+  screenHelpSearch: (query: string) => invoke<unknown>("screen_help_search", { query }),
+  screenHelpPin: (path: string, pinned: boolean) => invoke<unknown>("screen_help_pin", { path, pinned }),
+  /** Why an answer's edits can't be applied now; null when they can. */
+  screenHelpCheck: (requestId: string) => invoke<string | null>("screen_help_check", { requestId }),
+  /** `confirmed`: the second click for a file other tools can run on their own. */
+  screenHelpApply: (requestId: string, shown: string, confirmed = false) => invoke<string[]>("screen_help_apply", { requestId, shown, confirmed }),
+  screenHelpUndo: (requestId: string) => invoke<void>("screen_help_undo", { requestId }),
+  screenHelpPlans: () => invoke<void>("screen_help_plans"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */
   afterCallNoticeAnswer: (alwaysTranscribe: boolean) => invoke<AppStatus>("after_call_notice_answer", { alwaysTranscribe }),

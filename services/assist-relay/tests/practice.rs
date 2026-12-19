@@ -602,9 +602,9 @@ async fn facts_beside_a_document(cents_left: u64, session: &str, document: bool)
 #[tokio::test(start_paused = true)]
 async fn the_reserved_suggestions_worst_case_counts_the_documents() {
     // Input priced, output free: a long CV makes every suggestion dearer, not the facts call (its context has no
-    // documents). At 30 cents the facts call fits beside three Balanced suggestions without the CV, not with it.
-    assert_eq!(facts_beside_a_document(30, "s-doc-none", false).await, ("balanced".to_owned(), 1));
-    assert_eq!(facts_beside_a_document(30, "s-doc-cv", true).await, ("balanced".to_owned(), 0));
+    // documents). At 40 cents the facts call fits beside three Balanced suggestions without the CV, not with it.
+    assert_eq!(facts_beside_a_document(40, "s-doc-none", false).await, ("balanced".to_owned(), 1));
+    assert_eq!(facts_beside_a_document(40, "s-doc-cv", true).await, ("balanced".to_owned(), 0));
     // With room for both, it runs.
     assert_eq!(facts_beside_a_document(60, "s-doc-room", true).await, ("balanced".to_owned(), 1));
 }

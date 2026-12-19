@@ -479,7 +479,9 @@ enum Item {
     HedgeStarted { model: String },
     /// The hedge spoke first (or the first model failed meanwhile): the answer goes on with `model`; the first model's
     /// request was cancelled (its input side when it had counted it), charged unless the provider turned it away.
-    Hedged { model: String, abandoned: Option<Usage>, charge: bool },
+    /// The hedge spoke first: the first model's request is abandoned (charged unless turned away unprocessed), and a
+    /// refusal of the first model's is kept for the counts.
+    Hedged { model: String, abandoned: Option<Usage>, charge: bool, refusal: Option<String> },
     /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled, charged unless the
     /// provider turned it away. `spent`: the fallback was tried this way, so it isn't asked again.
     HedgeLost { model: String, spent: bool, charge: bool },
@@ -664,7 +666,7 @@ impl Engine {
             broken: None,
             token_deadline: None,
             grace_deadline: None,
-            call: CallContext::default(),
+            call: CallContext { tag: material_tag(), ..CallContext::default() },
             transcript,
             fixed: None,
             requested: Mode::Balanced,
@@ -1827,7 +1829,7 @@ impl Engine {
             held: false,
             first_sent_at: None,
             gate: SkipGate::default(),
-            plain: context.plain.then(Plain::new),
+            plain: context.plain.then(|| Plain::for_language(context.answer_language)),
             text: String::new(),
             usage: None,
             context,
@@ -1981,7 +1983,15 @@ impl Engine {
                                     _ => None,
                                 });
                                 early.clear();
-                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed) });
+                                let refusal = primary_items
+                                    .iter()
+                                    .chain(early.iter())
+                                    .find_map(|i| match i {
+                                        Item::Event(StreamEvent::Refusal(category)) => Some(category.clone()),
+                                        _ => None,
+                                    })
+                                    .or_else(|| (first_failed == Some(ProviderError::Declined)).then(|| crate::provider::anthropic::refusal_category(None)));
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed), refusal });
                                 early.extend(second_items);
                                 stream = second;
                                 Some(item)
@@ -2079,7 +2089,12 @@ impl Engine {
                             active.hedge = Some(model);
                         }
                     }
-                    Item::Hedged { model, abandoned, charge } => self.on_hedged(&id, model, abandoned, charge),
+                    Item::Hedged { model, abandoned, charge, refusal } => {
+                        if let (Some(category), Some(active)) = (refusal, self.active.get_mut(&id)) {
+                            active.refusal.get_or_insert(category);
+                        }
+                        self.on_hedged(&id, model, abandoned, charge);
+                    }
                     Item::HedgeLost { model, spent, charge } => self.on_hedge_lost(&id, &model, spent, charge),
                 }
             }
@@ -2397,7 +2412,7 @@ impl Engine {
                 active.text.clear();
                 active.gate = SkipGate::default();
                 if active.plain.is_some() {
-                    active.plain = Some(Plain::new());
+                    active.plain = Some(Plain::for_language(active.context.answer_language));
                 }
                 active.usage = None;
                 active.provider_first_token_at = None;
@@ -2777,7 +2792,9 @@ impl Engine {
             mode: active.mode,
             kind: self.config().usage_kind(kind),
             trigger: trigger.as_str(),
-            route: if active.visibility == Visibility::Upgrade { "upgrade" } else { active.origin.route() },
+            // A better answer (a fallback's while I spoke) is the route it answers for; only the automatic upgrade is
+            // `upgrade`.
+            route: if active.visibility == Visibility::Upgrade && !active.better { "upgrade" } else { active.origin.route() },
             error,
             refusal: active.refusal.clone(),
             deeper: active.deeper_units > 0,
@@ -3733,6 +3750,15 @@ fn deadline_for(exp: i64) -> Instant {
 /// Whether a route's options ask for the provider's server-side fallback (`fallbacks`, other than `"none"`).
 fn has_server_fallback(options: &toml::Table) -> bool {
     options.get("fallbacks").is_some_and(|value| value.as_str() != Some("none"))
+}
+
+/// A fresh random id for the session's material tags (`<brief id="…">`), from the standard library's random hasher
+/// keys: nothing the app or the call sees, so their words can't close a tag early.
+fn material_tag() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(unix_now().unsigned_abs());
+    format!("{:08x}", hasher.finish() as u32)
 }
 
 /// What `usage` costs on `model`; a model this relay doesn't know (a provider's fallback model) is priced as the most

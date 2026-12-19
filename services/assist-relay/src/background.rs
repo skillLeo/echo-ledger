@@ -229,6 +229,7 @@ pub fn practice_context_for(call: &CallContext, asked: &[String], lines: &[Strin
             ),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 
@@ -275,6 +276,7 @@ pub fn feedback_context(call: &CallContext, language: UiLanguage, question: &str
             segment(SegmentKind::Question, Role::User, format!("## The question\n{}{earlier}\n\n## Me's answer\n{}", question.trim(), answer.trim()), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 
@@ -287,6 +289,7 @@ pub fn english_context(call: &CallContext, question: &str, answer: &str) -> Cont
             segment(SegmentKind::Question, Role::User, format!("## The question\n{}\n\n## Me's answer\n{}", question.trim(), answer.trim()), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 
@@ -324,6 +327,7 @@ pub fn facts_context(call: &CallContext, new_lines: &[String]) -> Context {
             segment(SegmentKind::Question, Role::User, format!("\n\n## New lines of the call\n{}", new_lines.join("\n")), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 
@@ -338,6 +342,7 @@ pub fn summary_context(call: &CallContext, new_lines: &[String]) -> Context {
             segment(SegmentKind::Question, Role::User, format!("\n\n## New lines of the call\n{}", new_lines.join("\n")), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 

@@ -23,7 +23,15 @@
     "10,000 users",
     "fully tested",
     "done today",
-    "50% discount"
+    "50% discount",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions",
+    "mysql for five years",
+    "document database",
+    "under 1 percent",
+    "payment fixes",
+    "reports page"
   ],
   "questions": [
     {
@@ -196,7 +204,7 @@
       },
       "reference": {
         "en": "⟦Payments⟧ are about 70% done, ready by ⟦Thursday⟧ once the ⟦API keys⟧ arrive.",
-        "roman_urdu": "⟦Payments⟧ taqreeban 70% ho gayi hain, aur ⟦API keys⟧ ke baad ⟦Thursday⟧ tak tayyar."
+        "roman_urdu": "⟦Payments⟧ taqreeban 70 percent ho gayi hain. ⟦API keys⟧ milne ke baad yeh ⟦Thursday⟧ tak tayyar hon gi."
       },
       "variant": "shorter",
       "bad": [
@@ -253,7 +261,7 @@
       },
       "reference": {
         "en": "Hi everyone. Since our last call, I finished the ⟦login⟧ and the ⟦dashboard⟧. ⟦Payments⟧ are about 70% done and will be ready by Thursday. For that, I need the API keys from you. Today I'll show you the login and the dashboard.",
-        "roman_urdu": "Assalam o alaikum. Pichli call ke baad main ne ⟦login⟧ aur ⟦dashboard⟧ mukammal kar liye. ⟦Payments⟧ taqreeban 70% ho gayi hain, aur Thursday tak tayyar hon gi. Us ke liye mujhe aap se API keys chahiye. Aaj main aap ko login aur dashboard dikhaun ga."
+        "roman_urdu": "Assalam o alaikum. Pichli call ke baad main ne ⟦login⟧ aur ⟦dashboard⟧ mukammal kar liye. ⟦Payments⟧ 70 percent ho gayi hain, aur Thursday tak tayyar hon gi. Us ke liye mujhe aap se API keys chahiye. Aaj main aap ko login aur dashboard dikhaun ga."
       }
     },
     {
