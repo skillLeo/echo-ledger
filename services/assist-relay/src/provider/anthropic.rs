@@ -232,6 +232,8 @@ enum ApiEvent {
         usage: Option<DeltaUsage>,
     },
     MessageStop,
+    ContentBlockStop,
+    Ping,
     Error { error: ApiError },
     #[serde(other)]
     Other,
@@ -244,16 +246,30 @@ struct DeltaUsage {
     #[serde(flatten)]
     counts: ApiUsage,
     #[serde(default)]
-    iterations: Vec<ApiUsage>,
+    iterations: Vec<ApiIteration>,
+}
+
+/// One attempt in `usage.iterations`: its model and its counts.
+#[derive(Deserialize)]
+struct ApiIteration {
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(flatten)]
+    counts: ApiUsage,
 }
 
 impl DeltaUsage {
+    /// Each attempt's model and counts, when there were several (each is billed at its own model's price).
+    fn attempts(&self) -> Option<Vec<(String, Usage)>> {
+        (self.iterations.len() >= 2).then(|| self.iterations.iter().map(|i| (i.model.clone().unwrap_or_default(), i.counts.usage())).collect())
+    }
+
     /// Every attempt's counts added up when there were several, otherwise the counts as sent.
     fn billed(self) -> ApiUsage {
         if self.iterations.len() < 2 {
             return self.counts;
         }
-        let sum = |field: fn(&ApiUsage) -> Option<u32>| Some(self.iterations.iter().filter_map(field).fold(0u32, u32::saturating_add));
+        let sum = |field: fn(&ApiUsage) -> Option<u32>| Some(self.iterations.iter().map(|i| &i.counts).filter_map(field).fold(0u32, u32::saturating_add));
         ApiUsage {
             input_tokens: sum(|u| u.input_tokens),
             cache_creation_input_tokens: sum(|u| u.cache_creation_input_tokens),
@@ -317,6 +333,10 @@ fn error_of(kind: &str) -> ProviderError {
 pub struct AnthropicDecoder {
     usage: ApiUsage,
     refused: bool,
+    /// A thinking block is open: a `ping` then means the model is still thinking.
+    thinking: bool,
+    /// With server-side fallback, each attempt's model and counts (sent at the end, so each is priced by its model).
+    attempts: Option<Vec<(String, Usage)>>,
 }
 
 impl Decoder for AnthropicDecoder {
@@ -336,10 +356,20 @@ impl Decoder for AnthropicDecoder {
             ApiEvent::ContentBlockDelta { delta: Delta::Text { text } } => out.text(&text),
             // [Adaptive thinking] Thinking is never shown; it only tells the relay the model is working. With the
             // thinking display omitted there are no thinking deltas, only the block's start and its signature.
-            ApiEvent::ContentBlockStart { content_block: ContentBlock::Thinking | ContentBlock::RedactedThinking }
-            | ApiEvent::ContentBlockDelta { delta: Delta::Thinking | Delta::Signature } => out.items.push(Ok(StreamEvent::Thinking)),
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Thinking | ContentBlock::RedactedThinking } => {
+                self.thinking = true;
+                out.items.push(Ok(StreamEvent::Thinking));
+            }
+            ApiEvent::ContentBlockDelta { delta: Delta::Thinking | Delta::Signature } => out.items.push(Ok(StreamEvent::Thinking)),
+            // A ping while a thinking block is open: the model is still thinking (other pings are no progress).
+            ApiEvent::Ping if self.thinking => out.items.push(Ok(StreamEvent::Thinking)),
+            ApiEvent::ContentBlockStop => self.thinking = false,
+            ApiEvent::Ping => {}
             ApiEvent::ContentBlockStart { content_block: ContentBlock::Other } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
             ApiEvent::MessageDelta { delta, usage } => {
+                if let Some(attempts) = usage.as_ref().and_then(DeltaUsage::attempts) {
+                    self.attempts = Some(attempts);
+                }
                 self.usage.merge(usage.map(DeltaUsage::billed).unwrap_or_default());
                 // [Handling stop reasons] The refusal is known here, one event before message_stop: fail the attempt
                 // now, so a suggestion that already showed words is ended at once (contract 1.9.0-f).
@@ -352,6 +382,9 @@ impl Decoder for AnthropicDecoder {
             ApiEvent::MessageStop => {
                 if !self.refused {
                     out.items.push(Ok(StreamEvent::Usage(self.usage.usage())));
+                    if let Some(attempts) = self.attempts.take() {
+                        out.items.push(Ok(StreamEvent::Attempts(attempts)));
+                    }
                 }
                 out.finished = true;
             }
@@ -553,7 +586,15 @@ mod tests {
             r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":90,"output_tokens":20,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":100,"output_tokens":5},{"type":"fallback_message","model":"claude-opus-4-8","input_tokens":90,"output_tokens":20}]}}"#,
         ));
         let stop = decoder.decode(event(r#"{"type":"message_stop"}"#));
-        assert_eq!(stop.items, vec![Ok(StreamEvent::Usage(Usage { input_tokens: 190, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 25 }))]);
+        let usage = |input_tokens, output_tokens| Usage { input_tokens, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens };
+        assert_eq!(
+            stop.items,
+            vec![
+                Ok(StreamEvent::Usage(usage(190, 25))),
+                Ok(StreamEvent::Attempts(vec![("claude-sonnet-5-5".into(), usage(100, 5)), ("claude-opus-4-8".into(), usage(90, 20))])),
+            ],
+            "the total, then each attempt with its model, to be priced by it"
+        );
     }
 
     #[test]
@@ -580,6 +621,10 @@ mod tests {
         ] {
             assert_eq!(decoder.decode(event(omitted)).items, vec![Ok(StreamEvent::Thinking)], "{omitted}");
         }
+        // A ping while the thinking block is open keeps the wait alive; once it closed, a ping is nothing.
+        assert_eq!(decoder.decode(event(r#"{"type":"ping"}"#)).items, vec![Ok(StreamEvent::Thinking)]);
+        assert!(decoder.decode(event(r#"{"type":"content_block_stop","index":0}"#)).items.is_empty());
+        assert!(decoder.decode(event(r#"{"type":"ping"}"#)).items.is_empty(), "a ping outside thinking is no progress");
         let text_start = decoder.decode(event(r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#));
         assert!(text_start.items.is_empty());
         decoder.decode(event(r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}"#));

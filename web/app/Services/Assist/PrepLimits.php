@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Exceptions\ApiError;
+use App\Models\AssistPrep;
 use App\Models\AssistUsage;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Get ready's limits (V23-14): one source, config/assist_prep.php, read per plan. Every prep payload and GET
@@ -25,7 +27,7 @@ final class PrepLimits
     /**
      * The limits of [$workspaceId]'s plan for [$userId].
      *
-     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
+     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
      */
     public function for(int $workspaceId, int $userId): array
     {
@@ -38,6 +40,7 @@ final class PrepLimits
             'pages' => $limits['pages'],
             'voice_notes' => $limits['voice_notes'],
             'saved_cvs' => $limits['saved_cvs'],
+            'voice_notes_month' => $limits['voice_notes_month'],
             'corrections' => (int) config('assist_prep.corrections', 5),
             'file_mb' => (int) config('assist_prep.file_mb', 20),
             'photo_mb' => (int) config('assist_prep.photo_mb', 10),
@@ -48,7 +51,7 @@ final class PrepLimits
         ];
     }
 
-    /** @return array{files: int, pages: int, voice_notes: int, saved_cvs: int} */
+    /** @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int} */
     public static function planLimits(string $planKey): array
     {
         $all = (array) config('assist_prep.limits', []);
@@ -59,6 +62,7 @@ final class PrepLimits
             'pages' => (int) ($limits['pages'] ?? 10),
             'voice_notes' => (int) ($limits['voice_notes'] ?? 3),
             'saved_cvs' => (int) ($limits['saved_cvs'] ?? 1),
+            'voice_notes_month' => (int) ($limits['voice_notes_month'] ?? 10),
         ];
     }
 
@@ -127,7 +131,7 @@ final class PrepLimits
         return new ApiError(403, 'limit_reached', 'This limit is reached.', [
             'limit' => $key,
             'value' => $value,
-            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => self::planLimits($plan)[$key] > $value),
+            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => (self::planLimits($plan)[$key] ?? 0) > $value),
         ]);
     }
 
@@ -162,11 +166,12 @@ final class PrepLimits
             ->where('occurred_at', '>=', $this->monthStart())->sum('cost_usd') * 100;
     }
 
-    /** `402 budget_exhausted` past the month's prep budget. */
-    public function assertBudget(int $workspaceId, int $userId): void
+    /** `402 budget_exhausted` past the month's prep budget, or when [$cents] more would cross it. */
+    public function assertBudget(int $workspaceId, int $userId, float $cents = 0.0): void
     {
         $budget = $this->budgetCents($workspaceId, $userId);
-        if ($this->spentCents($userId) >= $budget) {
+        $spent = $this->spentCents($userId);
+        if ($budget !== PHP_INT_MAX && ($spent >= $budget || $spent + $cents > $budget)) {
             $budgets = (array) config('assist_prep.budget_cents', []);
             throw new ApiError(402, 'budget_exhausted', 'This month\'s preparing budget is used.', ['lowest_plan' => $this->lowestPlan(fn (string $plan): bool => (int) ($budgets[$plan] ?? 0) > $budget)]);
         }
@@ -178,6 +183,48 @@ final class PrepLimits
         $budget = $this->budgetCents($workspaceId, $userId);
 
         return $budget !== PHP_INT_MAX && $this->spentCents($userId) >= $budget * (float) config('assist_prep.light_from', 0.9);
+    }
+
+    /**
+     * The voice notes [$userId] added this month, in every prep (assist_prep_voice_counts): counted when one is
+     * reserved, never lowered by a delete.
+     */
+    public function voiceNotesThisMonth(int $userId): int
+    {
+        return (int) DB::table('assist_prep_voice_counts')->where('user_id', $userId)->where('month', $this->month())->value('count');
+    }
+
+    /**
+     * Takes one voice note of [$prep]'s limits before the engine is asked: one of the prep's and one of its person's
+     * month, each by a conditional update (`… WHERE count < limit`), so two notes added at once can't both take the
+     * last one. `403 limit_reached` when either is used up (then neither is taken). Always counted, also without
+     * limits; nothing is given back (a deleted note, a failed transcription).
+     */
+    public function reserveVoiceNote(AssistPrep $prep): void
+    {
+        $unlimited = $this->assist->hasNoLimit($prep->user_id);
+        $limits = $this->for($prep->workspace_id, $prep->user_id);
+        $month = $this->month();
+        DB::transaction(function () use ($prep, $unlimited, $limits, $month): void {
+            DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $prep->user_id, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
+            $mine = DB::table('assist_prep_voice_counts')->where('user_id', $prep->user_id)->where('month', $month)
+                ->when(! $unlimited, fn ($q) => $q->where('count', '<', $limits['voice_notes_month']));
+            if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
+                throw $this->reached('voice_notes_month', $limits['voice_notes_month']);
+            }
+            $taken = AssistPrep::query()->withoutGlobalScopes()->whereKey($prep->id)
+                ->when(! $unlimited, fn ($q) => $q->where('voice_notes_added', '<', $limits['voice_notes']))
+                ->toBase()->increment('voice_notes_added');
+            if ($taken === 0) {
+                throw $this->reached('voice_notes', $limits['voice_notes']);
+            }
+        });
+    }
+
+    /** This month in the display time zone, as `YYYY-MM`. */
+    private function month(): string
+    {
+        return Carbon::now($this->settings->displayTimezone())->format('Y-m');
     }
 
     private function monthStart(): Carbon

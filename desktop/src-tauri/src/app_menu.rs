@@ -146,6 +146,17 @@ pub struct CoreItem {
     pub off: Option<String>,
     pub on: Option<String>,
     pub check: Option<String>,
+    /// Its words while the first of these states holds (the assistant's items: "Call Assistant is listening"), before
+    /// `state`'s.
+    #[serde(default)]
+    pub words: Vec<CoreWords>,
+}
+
+/// One of a core command's state words: its label while `key` holds.
+#[derive(Debug, Clone, serde::Deserialize, PartialEq)]
+pub struct CoreWords {
+    pub key: String,
+    pub label: String,
 }
 
 /// What the core knows of the moment, for its own commands' looks while there is no page.
@@ -163,15 +174,39 @@ pub struct CoreState {
     pub can_record: bool,
     /// The running recording captures screens (a call with screen moments on): Capture screen now can keep one.
     pub screens_on: bool,
+    /// What the assistant is doing (`assist::stop::said`): the Call menu's assistant items follow it.
+    pub assistant: crate::assist::stop::Assistant,
 }
 
 /// The state and condition names the core follows (the same as the page's, v2/actions/registry.ts CONDITIONS and the
 /// menus' state).
-pub const CORE_KEYS: [&str; 11] = ["recording", "notRecording", "paused", "notPaused", "captionsShown", "pillShown", "autoRecord", "hiding", "windowsHidden", "canRecord", "screensOn"];
+pub const CORE_KEYS: [&str; 20] = [
+    "recording",
+    "notRecording",
+    "paused",
+    "notPaused",
+    "captionsShown",
+    "pillShown",
+    "autoRecord",
+    "hiding",
+    "windowsHidden",
+    "canRecord",
+    "screensOn",
+    "assistantIdle",
+    "assistantRunning",
+    "assistantStoppable",
+    "assistantPractice",
+    "assistantReconnecting",
+    "assistantArmed",
+    "assistantNoMinutes",
+    "assistantCall",
+    "assistCardShown",
+];
 
 impl CoreState {
     /// Whether a condition or a state holds now (pure); one it doesn't know never does.
     pub fn holds(&self, key: &str) -> bool {
+        use crate::assist::stop::Assistant as A;
         match key {
             "recording" => self.recording,
             "notRecording" => !self.recording,
@@ -184,6 +219,16 @@ impl CoreState {
             "windowsHidden" => self.windows_hidden,
             "canRecord" => self.can_record,
             "screensOn" => self.screens_on,
+            // The page's menuState.ts assistantMenuState and registry.ts conditions, the same.
+            "assistantIdle" => matches!(self.assistant, A::Off | A::Call),
+            "assistantRunning" => matches!(self.assistant, A::Listening | A::CardHidden | A::Practice | A::Reconnecting | A::ReconnectingCardHidden),
+            "assistantStoppable" => !matches!(self.assistant, A::Off | A::Call | A::NoMinutes),
+            "assistantPractice" => self.assistant == A::Practice,
+            "assistantReconnecting" => matches!(self.assistant, A::Reconnecting | A::ReconnectingCardHidden),
+            "assistantArmed" => self.assistant == A::Armed,
+            "assistantNoMinutes" => self.assistant == A::NoMinutes,
+            "assistantCall" => self.assistant == A::Call,
+            "assistCardShown" => matches!(self.assistant, A::Listening | A::Reconnecting),
             _ => false,
         }
     }
@@ -200,9 +245,13 @@ pub fn pageless_look(action: Option<&str>, core: Option<&CoreItem>, drawn: &Look
     match (action, core) {
         (_, Some(core)) => {
             let on = core.state.as_deref().map(|key| state.holds(key));
+            let said = core.words.iter().find(|w| state.holds(&w.key)).map(|w| w.label.clone());
             Look {
-                label: match (on, &core.off, &core.on) {
-                    (Some(true), _, Some(words)) | (Some(false), Some(words), _) => words.clone(),
+                label: match (said, on, &core.off, &core.on) {
+                    (Some(words), ..) => words,
+                    (None, Some(true), _, Some(words)) | (None, Some(false), Some(words), _) => words.clone(),
+                    // State words with none holding: its own label (`off`), as the page says it.
+                    (None, None, Some(words), _) if !core.words.is_empty() => words.clone(),
                     _ => drawn.label.clone(),
                 },
                 enabled: core.when.iter().all(|key| state.holds(key)),
@@ -297,6 +346,7 @@ pub fn structure(bar: &MenuBar) -> String {
                     if let Some(core) = core {
                         core.off = None;
                         core.on = None;
+                        core.words.iter_mut().for_each(|w| w.label.clear());
                     }
                 }
                 BarEntry::Submenu { label, enabled, items, .. } => {
@@ -494,6 +544,7 @@ mod mac {
             windows_hidden: app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.hidden_for(crate::privacy::HideReason::Person)),
             can_record: state.viewer_refusal().is_none(),
             screens_on: recording && state.screens.on(),
+            assistant: crate::assist::stop::said(),
         }
     }
 
@@ -816,23 +867,24 @@ mod tests {
             assert!(pageless_look(action, None, &drawn("x", true, None), &idle).enabled, "{action:?}");
         }
         // The core's own: their conditions, words and ticks from the core's state.
-        let pause = CoreItem { when: vec!["recording".into()], state: Some("paused".into()), off: Some("Pause Recording".into()), on: Some("Resume Recording".into()), check: None };
+        let pause = CoreItem { when: vec!["recording".into()], state: Some("paused".into()), off: Some("Pause Recording".into()), on: Some("Resume Recording".into()), check: None, words: vec![] };
         assert_eq!(pageless_look(Some("live.pauseRecording"), Some(&pause), &drawn("Pause Recording", true, None), &idle), drawn("Pause Recording", false, None));
         assert_eq!(pageless_look(Some("live.pauseRecording"), Some(&pause), &drawn("Pause Recording", false, None), &recording), drawn("Pause Recording", true, None));
         let paused = CoreState { paused: true, ..recording };
         assert_eq!(pageless_look(Some("live.pauseRecording"), Some(&pause), &drawn("Pause Recording", true, None), &paused).label, "Resume Recording");
-        let auto = CoreItem { when: vec![], state: None, off: None, on: None, check: Some("autoRecord".into()) };
+        let auto = CoreItem { when: vec![], state: None, off: None, on: None, check: Some("autoRecord".into()), words: vec![] };
         assert_eq!(pageless_look(Some("live.autoRecord"), Some(&auto), &drawn("Auto-record", true, Some(false)), &CoreState { auto_record: true, ..idle }).checked, Some(true));
-        let stop_hiding = CoreItem { when: vec!["hiding".into()], state: None, off: None, on: None, check: None };
+        let stop_hiding = CoreItem { when: vec!["hiding".into()], state: None, off: None, on: None, check: None, words: vec![] };
         assert!(!pageless_look(Some("live.stopHiding"), Some(&stop_hiding), &drawn("Stop Hiding", true, None), &idle).enabled);
         assert!(pageless_look(Some("live.stopHiding"), Some(&stop_hiding), &drawn("Stop Hiding", false, None), &CoreState { hiding: true, ..idle }).enabled);
         // Every key the core follows holds when its state does; one it doesn't know never does.
-        let all = CoreState { recording: true, paused: true, captions: true, pill_shown: true, auto_record: true, hiding: true, windows_hidden: true, can_record: true, screens_on: true };
+        let all = CoreState { assistant: crate::assist::stop::Assistant::Listening, recording: true, paused: true, captions: true, pill_shown: true, auto_record: true, hiding: true, windows_hidden: true, can_record: true, screens_on: true };
         for key in CORE_KEYS {
-            assert_eq!(all.holds(key), key != "notRecording" && key != "notPaused", "{key}");
+            let off = ["notRecording", "notPaused", "assistantIdle", "assistantPractice", "assistantReconnecting", "assistantArmed", "assistantNoMinutes", "assistantCall"];
+            assert_eq!(all.holds(key), !off.contains(&key), "{key}");
         }
         // Capture screen now is greyed while the recording is paused (as the page's menus grey it).
-        let capture = CoreItem { when: vec!["recording".into(), "screensOn".into(), "notPaused".into()], state: None, off: None, on: None, check: None };
+        let capture = CoreItem { when: vec!["recording".into(), "screensOn".into(), "notPaused".into()], state: None, off: None, on: None, check: None, words: vec![] };
         let capturing = CoreState { recording: true, screens_on: true, ..idle };
         assert!(pageless_look(Some("live.captureScreen"), Some(&capture), &drawn("Capture Screen Now", true, None), &capturing).enabled);
         assert!(!pageless_look(Some("live.captureScreen"), Some(&capture), &drawn("Capture Screen Now", true, None), &CoreState { paused: true, ..capturing }).enabled);
@@ -857,13 +909,64 @@ mod tests {
         assert!(page_draws(Phase::Ready) && page_draws(Phase::Creating));
         assert!(!page_draws(Phase::Closing) && !page_draws(Phase::Absent));
         // Show EchoLedger Windows only while the person's hide is on.
-        let show = CoreItem { when: vec!["windowsHidden".into()], state: None, off: None, on: None, check: None };
+        let show = CoreItem { when: vec!["windowsHidden".into()], state: None, off: None, on: None, check: None, words: vec![] };
         assert!(!pageless_look(Some("live.showWindows"), Some(&show), &drawn("Show EchoLedger Windows", true, None), &idle).enabled);
         assert!(pageless_look(Some("live.showWindows"), Some(&show), &drawn("Show EchoLedger Windows", false, None), &CoreState { windows_hidden: true, ..idle }).enabled);
         let code = include_str!("app_menu.rs").split("#[cfg(test)]").next().unwrap();
         let follow = &code[code.find("pub fn follow(app: &AppHandle)").unwrap()..];
         let follow = &follow[..follow.find("\n    }\n").unwrap()];
         assert!(follow.contains(".take()") && follow.contains("pageless_look("), "taken out of its lock before the menu changes");
+    }
+
+    #[test]
+    fn with_no_page_the_call_menu_s_assistant_items_follow_what_it_is_doing() {
+        use crate::assist::stop::Assistant as A;
+        let words = |pairs: &[(&str, &str)]| pairs.iter().map(|(key, label)| CoreWords { key: key.to_string(), label: label.to_string() }).collect();
+        let start = CoreItem {
+            when: vec!["assistantIdle".into()],
+            state: None,
+            off: Some("Start Call Assistant…".into()),
+            on: None,
+            check: None,
+            words: words(&[
+                ("assistantReconnecting", "Call Assistant is reconnecting…"),
+                ("assistantPractice", "Practice is running"),
+                ("assistantRunning", "Call Assistant is listening"),
+                ("assistantArmed", "Call Assistant is ready for your call"),
+                ("assistantNoMinutes", "No live minutes left this month"),
+                ("assistantCall", "Get Help on This Call"),
+            ]),
+        };
+        let card = CoreItem { when: vec!["assistantRunning".into()], state: Some("assistCardShown".into()), off: Some("Show Assistant Card".into()), on: Some("Hide Assistant Card".into()), check: None, words: vec![] };
+        let stop = CoreItem { when: vec!["assistantStoppable".into()], state: None, off: Some("Stop Call Assistant".into()), on: None, check: None, words: words(&[("assistantPractice", "End Practice"), ("assistantArmed", "Stop Waiting")]) };
+        let drawn = |label: &str| Look { label: label.into(), enabled: true, checked: None };
+        let look = |item: &CoreItem, assistant, label: &str| {
+            let l = pageless_look(Some("live.startAssist"), Some(item), &drawn(label), &CoreState { assistant, ..CoreState::default() });
+            (l.label, l.enabled)
+        };
+        assert_eq!(look(&start, A::Off, "Start Call Assistant…"), ("Start Call Assistant…".into(), true));
+        assert_eq!(look(&start, A::Call, "Start Call Assistant…"), ("Get Help on This Call".into(), true));
+        assert_eq!(look(&start, A::Listening, "Start Call Assistant…"), ("Call Assistant is listening".into(), false));
+        assert_eq!(look(&start, A::Reconnecting, "Start Call Assistant…"), ("Call Assistant is reconnecting…".into(), false), "the first that holds");
+        assert_eq!(look(&start, A::Armed, "x"), ("Call Assistant is ready for your call".into(), false));
+        assert_eq!(look(&start, A::NoMinutes, "x"), ("No live minutes left this month".into(), false));
+        // A state word that no longer holds gives its own label back.
+        assert_eq!(look(&start, A::Off, "Get Help on This Call"), ("Start Call Assistant…".into(), true));
+        assert_eq!(look(&card, A::Listening, "x"), ("Hide Assistant Card".into(), true));
+        assert_eq!(look(&card, A::CardHidden, "x"), ("Show Assistant Card".into(), true));
+        assert_eq!(look(&card, A::Off, "x"), ("Show Assistant Card".into(), false));
+        assert_eq!(look(&stop, A::Practice, "Stop Call Assistant"), ("End Practice".into(), true));
+        assert_eq!(look(&stop, A::Armed, "Stop Call Assistant"), ("Stop Waiting".into(), true));
+        assert_eq!(look(&stop, A::Off, "End Practice"), ("Stop Call Assistant".into(), false));
+        // The page's words for a language come in place, state words too.
+        let bar = |label: &str| -> MenuBar {
+            serde_json::from_value(serde_json::json!({"menus": [{"title": "Call", "role": null, "items": [
+                {"kind": "item", "action": "live.stopAssist", "label": label, "accelerator": null, "enabled": true, "checked": null,
+                 "core": {"when": ["assistantStoppable"], "state": null, "off": null, "on": null, "check": null, "words": [{"key": "assistantPractice", "label": label}]}}]}]}))
+            .unwrap()
+        };
+        assert_eq!(structure(&bar("End Practice")), structure(&bar("مشق ختم کریں")));
+        assert_eq!(cores(&bar("End Practice"))[0].as_ref().unwrap().words[0].label, "End Practice");
     }
 
     #[test]

@@ -35,7 +35,8 @@ function readyPrep(object $test, string $plan = 'pro', string $type = 'interview
 {
     $device = assistPerson($plan);
     $api = (fn () => $this->api(Fx::token($device)))->call($test);
-    $id = $api->postJson('/api/assist/preps', ['meeting_type' => $type])->json('id');
+    // The name Me introduces themself with (the client opening says it; a name nobody gave is left out).
+    $id = $api->postJson('/api/assist/preps', ['meeting_type' => $type, 'my_name' => $type === 'interview' ? 'Ayesha' : 'Hassam'])->json('id');
     $api->postJson("/api/assist/preps/{$id}/items", ['section' => $type === 'interview' ? 'job' : 'my_work',
         'text' => 'Sales Executive at Mehran Foods, Faisalabad. About 40 shops on one route. Route sales up 25% in 2025. Login, product list and payments done.'])->assertCreated();
 
@@ -51,7 +52,7 @@ it('builds an interview preparation from an Urdu voice note and a photo of the C
     $device = assistPerson('pro');
     $api = $this->api(Fx::token($device));
     $id = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->json('id');
-    $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => UploadedFile::fake()->createWithContent('note.m4a', 'audio')], ['Accept' => 'application/json'])->assertCreated();
+    $api->post("/api/assist/preps/{$id}/items/voice", ['section' => 'extra', 'audio' => prepAudio('note.m4a', 'audio')], ['Accept' => 'application/json'])->assertCreated();
     $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPhoto()], ['Accept' => 'application/json'])->assertCreated();
 
     // Accepted at once; the queue is sync here, so it is built by the time the answer comes back.

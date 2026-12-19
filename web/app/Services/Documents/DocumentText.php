@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Documents;
 
+use Closure;
 use RuntimeException;
 use ZipArchive;
 
@@ -68,31 +69,108 @@ final class DocumentText
     }
 
     /**
-     * The text of [$bytes] of [$type]; `model` and `tokens` when a model read it.
+     * The text of [$bytes] of [$type]; `model` and `tokens` (all calls together) when a model read it. A PDF's pages are
+     * qpdf's count, never the model's; one longer than `assist_prep.pdf_part_pages` is read a part at a time, so each
+     * answer stays within its output cap. [$before] runs before every model call (a budget check may stop the reading
+     * there), [$spent] after every call with what it used.
      *
+     * @param  (Closure(): void)|null  $before
+     * @param  (Closure(array{model: string, tokens: array{input: int, cached: int, written: int, output: int}}): void)|null  $spent
      * @return array{text: string, pages: int|null, model: string|null, tokens: array{input: int, cached: int, written: int, output: int}|null}
      */
-    public function read(string $bytes, string $type, string $name): array
+    public function read(string $bytes, string $type, string $name, ?Closure $before = null, ?Closure $spent = null): array
     {
-        if ($type === self::PDF) {
-            $result = $this->reader->pdfText($bytes, $name);
+        $model = null;
+        $tokens = null;
+        $call = function (Closure $ask) use ($before, $spent, &$model, &$tokens): string {
+            $before?->__invoke();
+            $result = $ask();
+            $spent?->__invoke(['model' => $result['model'], 'tokens' => $result['tokens']]);
+            $model = $result['model'];
+            foreach ($result['tokens'] as $key => $count) {
+                $tokens[$key] = ($tokens[$key] ?? 0) + (int) $count;
+            }
 
-            return ['text' => trim($result['text']), 'pages' => $result['pages'], 'model' => $result['model'], 'tokens' => $result['tokens']];
+            return trim($result['text']);
+        };
+        if ($type === self::PDF) {
+            $pdf = app(PdfTool::class);
+            $pages = $pdf->pages($bytes) ?? throw new RuntimeException(self::PDF_PAGES_UNKNOWN);
+            $per = max(1, (int) config('assist_prep.pdf_part_pages', 10));
+            if ($pages <= $per) {
+                $text = $call(fn (): array => $this->reader->pdfText($bytes, $name));
+            } else {
+                $texts = [];
+                for ($from = 1; $from <= $pages; $from += $per) {
+                    $to = min($pages, $from + $per - 1);
+                    $part = $pdf->part($bytes, $from, $to, max(strlen($bytes), 1 << 20)) ?? throw new RuntimeException(self::PDF_PAGES_UNKNOWN);
+                    $texts[] = $call(fn (): array => $this->reader->pdfText($part, $name.' (pages '.$from.'-'.$to.')'));
+                }
+                $text = trim(implode("\n\n", array_filter($texts, fn (string $t): bool => $t !== '')));
+            }
+
+            return ['text' => $text, 'pages' => $pages, 'model' => $model, 'tokens' => $tokens];
         }
         if (self::isImage($type)) {
-            $result = $this->reader->imageText(self::scaledPhoto($bytes), 'image/jpeg', $name);
+            $photo = self::scaledPhoto($bytes);
+            $text = $call(fn (): array => $this->reader->imageText($photo, 'image/jpeg', $name));
 
-            return ['text' => trim($result['text']), 'pages' => null, 'model' => $result['model'], 'tokens' => $result['tokens']];
+            return ['text' => $text, 'pages' => null, 'model' => $model, 'tokens' => $tokens];
         }
         $text = $type === self::DOCX ? self::docxText($bytes) : trim(mb_convert_encoding($bytes, 'UTF-8', 'UTF-8'));
 
         return ['text' => $text, 'pages' => null, 'model' => null, 'tokens' => null];
     }
 
+    /** A PDF whose page count qpdf can't tell (encrypted, broken, or qpdf missing): it is refused, never guessed. */
+    public const PDF_PAGES_UNKNOWN = 'The pages of this PDF could not be counted.';
+
+    /**
+     * What [$bytes] really are, from their first bytes, when that fits the [$declared] type: a PDF's `%PDF-`, a Word
+     * file's zip with `word/document.xml`, a JPEG, PNG or WebP picture (a photo sent with the wrong picture type reads as
+     * the type it is), text as UTF-8 without NUL bytes. Null when they don't fit.
+     */
+    public static function sniff(string $bytes, string $declared): ?string
+    {
+        if ($declared === self::PDF) {
+            return str_contains(substr($bytes, 0, 1024), '%PDF-') ? self::PDF : null;
+        }
+        if ($declared === self::DOCX) {
+            return str_starts_with($bytes, "PK\x03\x04") && str_contains($bytes, 'word/document.xml') ? self::DOCX : null;
+        }
+        if (self::isImage($declared)) {
+            $size = @getimagesizefromstring($bytes);
+            $mime = is_array($size) ? $size['mime'] : '';
+
+            return in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) ? $mime : null;
+        }
+
+        return ! str_contains($bytes, "\0") && mb_check_encoding($bytes, 'UTF-8') ? $declared : null;
+    }
+
+    /** The most pixels a photo may have to be opened (about 40 MP): a small file can otherwise decode into gigabytes. */
+    public const MAX_PHOTO_PIXELS = 40_000_000;
+
+    /** A photo's pixels as its header says, read without decoding it; null when it is no picture. */
+    public static function photoPixels(string $bytes): ?int
+    {
+        $size = @getimagesizefromstring($bytes);
+
+        return is_array($size) && $size[0] > 0 && $size[1] > 0 ? $size[0] * $size[1] : null;
+    }
+
     /** A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size). */
     public static function scaledPhoto(string $bytes, ?int $edge = null): string
     {
         $edge ??= (int) config('assist_prep.photo_edge_px', self::PHOTO_EDGE_PX);
+        // The size is read from the header first: a picture too large to open is refused before it is decoded.
+        $pixels = self::photoPixels($bytes);
+        if ($pixels === null) {
+            throw new RuntimeException('This picture could not be opened.');
+        }
+        if ($pixels > (int) config('assist_prep.photo_max_pixels', self::MAX_PHOTO_PIXELS)) {
+            throw new RuntimeException('This picture is too large to read.');
+        }
         $image = @imagecreatefromstring($bytes);
         if ($image === false) {
             throw new RuntimeException('This picture could not be opened.');
@@ -100,26 +178,19 @@ final class DocumentText
         $width = imagesx($image);
         $height = imagesy($image);
         $scale = min(1.0, $edge / max($width, $height, 1));
-        if ($scale < 1.0) {
-            $scaled = imagescale($image, max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale)));
-            if ($scaled !== false) {
-                imagedestroy($image);
-                $image = $scaled;
-            }
-        }
-        ob_start();
-        imagejpeg($image, null, 85);
+        $w = max(1, (int) round($width * $scale));
+        $h = max(1, (int) round($height * $scale));
+        // Onto white, scaled at once: a transparent PNG would otherwise turn black as a JPEG.
+        $canvas = imagecreatetruecolor($w, $h);
+        imagefill($canvas, 0, 0, (int) imagecolorallocate($canvas, 255, 255, 255));
+        imagealphablending($canvas, true);
+        imagecopyresampled($canvas, $image, 0, 0, 0, 0, $w, $h, $width, $height);
         imagedestroy($image);
+        ob_start();
+        imagejpeg($canvas, null, 85);
+        imagedestroy($canvas);
 
         return (string) ob_get_clean();
-    }
-
-    /** How many pages a PDF has, from its page objects; null when they can't be counted (compressed object streams). */
-    public static function pdfPages(string $pdf): ?int
-    {
-        $count = preg_match_all('~/Type\s*/Page(?![a-z])~i', $pdf);
-
-        return $count > 0 ? $count : null;
     }
 
     /** The words of a Word file: its paragraphs, one per line. */

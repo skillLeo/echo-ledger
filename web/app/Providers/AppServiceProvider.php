@@ -333,6 +333,11 @@ class AppServiceProvider extends ServiceProvider
         // Since v2.0 the console's Ask page counts in the same bucket: a signed-in person is 'u' and their id too.
         RateLimiter::for('ask', fn (Request $request) => Limit::perMinute(20)->by('ask:'.(($u = $request->user()) instanceof Device ? 'u'.$u->user_id
             : ($u instanceof User ? 'u'.$u->id : $request->ip()))));
+        // Get ready (V23-14): building and correcting, and adding files and voice notes, per person on all their devices.
+        foreach (['build', 'upload'] as $kind) {
+            RateLimiter::for('assist-prep-'.$kind, fn (Request $request) => Limit::perMinute((int) config('assist_prep.per_minute.'.$kind, 10))
+                ->by('assist-prep-'.$kind.':'.(($u = $request->user()) instanceof Device ? 'u'.$u->user_id : $request->ip())));
+        }
         // Send to a teammate: 30 sends an hour per person, whichever of their devices sends (an email goes to each address).
         RateLimiter::for('send', function (Request $request) {
             $device = $request->user();

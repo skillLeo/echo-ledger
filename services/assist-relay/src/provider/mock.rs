@@ -77,6 +77,8 @@ pub struct MockProvider {
     warms: Mutex<Vec<String>>,
     /// Each request's picture (its media type and base64 length), in the same order as `requests`.
     images: Mutex<Vec<Option<(&'static str, usize)>>>,
+    /// Each request's whole text, in the same order as `requests` (the mock's memory only, for tests).
+    contexts: Mutex<Vec<String>>,
     stats: Arc<MockStats>,
 }
 
@@ -95,6 +97,7 @@ impl MockProvider {
             options: Mutex::new(Vec::new()),
             outputs: Mutex::new(Vec::new()),
             images: Mutex::new(Vec::new()),
+            contexts: Mutex::new(Vec::new()),
             warms: Mutex::new(Vec::new()),
             stats,
         }
@@ -132,6 +135,11 @@ impl MockProvider {
     /// Every request's picture so far (media type and base64 length), in order.
     pub fn images(&self) -> Vec<Option<(&'static str, usize)>> {
         self.images.lock().map(|i| i.clone()).unwrap_or_default()
+    }
+
+    /// Every request's whole text so far, in order.
+    pub fn contexts(&self) -> Vec<String> {
+        self.contexts.lock().map(|c| c.clone()).unwrap_or_default()
     }
 
     /// Every request's options so far (effort, thinking), in order.
@@ -260,6 +268,9 @@ impl Provider for MockProvider {
         }
         if let Ok(mut outputs) = self.outputs.lock() {
             outputs.push(request.max_output_tokens);
+        }
+        if let Ok(mut contexts) = self.contexts.lock() {
+            contexts.push(request.context.text());
         }
         if let Ok(mut images) = self.images.lock() {
             images.push(request.image.as_ref().map(|image| (image.media_type, image.base64.len())));

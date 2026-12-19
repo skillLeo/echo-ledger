@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -15,9 +16,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // A saved CV is the person's, in every workspace of theirs: a workspace deleted leaves it (workspace_id null).
         Schema::create('assist_library_files', function (Blueprint $table): void {
             $table->ulid('id')->primary();
-            $table->foreignId('workspace_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('workspace_id')->nullable()->constrained()->nullOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->string('kind', 8)->default('cv');
             $table->string('name', 200);
@@ -74,10 +76,34 @@ return new class extends Migration
             $table->boolean('keep')->default(false);
             $table->timestamp('delete_after')->nullable()->index();
             $table->unsignedTinyInteger('corrections_used')->default(0);
+            $table->unsignedSmallInteger('voice_notes_added')->default(0);
+            // Counts every change to the bubbles (and to my_name); a preparation keeps the count it was built from, and
+            // is stale once they differ.
+            $table->unsignedInteger('items_version')->default(0);
+            $table->unsignedInteger('prep_items_version')->nullable();
+        });
+
+        // Voice notes a person added in a month, in every prep: reserved before the engine is asked (a conditional
+        // update), never lowered by a delete.
+        Schema::create('assist_prep_voice_counts', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->char('month', 7);
+            $table->unsignedInteger('count')->default(0);
+            $table->timestamps();
+            $table->unique(['user_id', 'month']);
+        });
+
+        // Preps made before retention existed: 180 days after their meeting, or after their last change.
+        DB::table('assist_preps')->whereNull('delete_after')->orderBy('id')->chunkById(500, function ($preps): void {
+            foreach ($preps as $prep) {
+                $from = $prep->scheduled_at ?? $prep->updated_at ?? now()->toDateTimeString();
+                DB::table('assist_preps')->where('id', $prep->id)->update(['delete_after' => Carbon::parse($from)->addDays(180)]);
+            }
         });
 
         Schema::table('assist_usage', function (Blueprint $table): void {
-            $table->string('assist_session_id', 26)->nullable()->change();
+            $table->ulid('assist_session_id')->nullable()->change();
             $table->foreignUlid('assist_prep_id')->nullable()->after('assist_session_id')->constrained('assist_preps')->nullOnDelete();
         });
     }
@@ -90,13 +116,14 @@ return new class extends Migration
         // Rows that belong to a prep only have no session to keep them under.
         DB::table('assist_usage')->whereNull('assist_session_id')->delete();
         Schema::table('assist_usage', function (Blueprint $table): void {
-            $table->string('assist_session_id', 26)->nullable(false)->change();
+            $table->ulid('assist_session_id')->nullable(false)->change();
         });
         Schema::table('assist_preps', function (Blueprint $table): void {
             $table->dropIndex(['delete_after']);
             $table->dropColumn(['my_name', 'use_project', 'prep_status', 'prep_tier', 'prep_result', 'prep_pack', 'prep_model', 'prep_built_at',
-                'prep_error', 'prep_notice', 'prep_input_hash', 'keep', 'delete_after', 'corrections_used']);
+                'prep_error', 'prep_notice', 'prep_input_hash', 'keep', 'delete_after', 'corrections_used', 'voice_notes_added', 'items_version', 'prep_items_version']);
         });
+        Schema::dropIfExists('assist_prep_voice_counts');
         Schema::dropIfExists('assist_prep_items');
         Schema::dropIfExists('assist_library_files');
     }
