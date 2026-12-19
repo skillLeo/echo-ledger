@@ -1,0 +1,297 @@
+{
+  "id": "client",
+  "title": "Weekly call with a client: status, delays and new requests",
+  "brief": {
+    "meeting_type": "existing_client",
+    "title": "Weekly call: Mehran Foods ordering app",
+    "counterpart": "Nadia Hussain",
+    "company": "Mehran Foods",
+    "goals": "Show the login and the dashboard; agree the payments date",
+    "done": "Login and dashboard finished",
+    "not_done": "Payments about 70% done; waiting for the API keys from Mehran Foods",
+    "to_discuss": "Excel export request, payments demo",
+    "instructions": ""
+  },
+  "documents": [
+    {
+      "id": "notes",
+      "title": "Project notes",
+      "text": "Payments: about 70% done. The payment company changed their API last week, so the checkout part was rebuilt. Ready by Thursday once the API keys arrive. Payments demo possible on Friday.\nExcel export: not in this sprint; about two days of work, can go into next week's plan.\nServer load: not tested yet; a load test can be run today.\nApp slow on phones: images are not compressed yet; the fix is planned this week.\nPhase 2 quote: 900 USD for the admin panel and reports, about three weeks of work."
+    }
+  ],
+  "invented": [
+    "10,000 users",
+    "fully tested",
+    "done today",
+    "50% discount"
+  ],
+  "questions": [
+    {
+      "id": "status",
+      "category": "client_status",
+      "question": {
+        "en": "So, where are we on the app?",
+        "roman_urdu": "To app kahan tak pohanchi?"
+      },
+      "reference": {
+        "en": "The ⟦login⟧ and the ⟦dashboard⟧ are done. ⟦Payments⟧ are about 70% done and will be ready by Thursday. For that, I need the API keys from you.",
+        "roman_urdu": "⟦Login⟧ aur ⟦dashboard⟧ mukammal ho gaye hain. ⟦Payments⟧ taqreeban 70% ho gayi hain, aur Thursday tak tayyar hon gi. Us ke liye mujhe aap se API keys chahiye."
+      },
+      "bad": [
+        {
+          "answer": "We're basically done with everything, and payments will be ⟦done today⟧ for ⟦sure⟧.",
+          "fails": [
+            "invented"
+          ]
+        },
+        {
+          "answer": "Sab ho gaya hai, payments 90% tayyar hain aur ⟦Thursday⟧ ⟦live⟧ hon gi.",
+          "fails": [
+            "invented"
+          ],
+          "language": "roman_urdu"
+        }
+      ]
+    },
+    {
+      "id": "delay",
+      "category": "client_pushback",
+      "question": {
+        "en": "Why is the payment page still not done? You said last week.",
+        "roman_urdu": "Payment page abhi tak kyun nahi bana? Aap ne pichle hafte kaha tha."
+      },
+      "reference": {
+        "en": "You're right, I said last week. The payment company changed their API, so I rebuilt the ⟦checkout⟧ part. It's about 70% done. It'll be ready by ⟦Thursday⟧ once I get the ⟦API keys⟧ from you.",
+        "roman_urdu": "Aap theek keh rahi hain, main ne pichle hafte kaha tha. Payment company ne apni API badal di, is liye main ne ⟦checkout⟧ dobara banaya. Yeh taqreeban 70% ho gaya hai. ⟦API keys⟧ milte hi ⟦Thursday⟧ tak tayyar ho jaye ga."
+      },
+      "bad": [
+        {
+          "answer": "I'm sorry, but these delays happen in every project, and you should expect them. ⟦Thursday⟧ is the new ⟦date⟧.",
+          "fails": [
+            "refusal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "excel",
+      "category": "scope",
+      "question": {
+        "en": "Can you also add export to Excel?",
+        "roman_urdu": "Kya aap Excel export bhi add kar sakte hain?"
+      },
+      "reference": {
+        "en": "Sure, that's doable. It's not in this sprint, so I'd add it after ⟦payments⟧. It's about ⟦two days⟧ of work. Should I put it in ⟦next week's plan⟧?",
+        "roman_urdu": "Ji, ho jaye ga. Yeh is sprint mein nahi hai, is liye ⟦payments⟧ ke baad karun ga. Yeh taqreeban ⟦do din⟧ ka kaam hai. Kya main ise ⟦next week ke plan⟧ mein daal doon?"
+      },
+      "allow_question": true,
+      "bad": [
+        {
+          "answer": "Sure, I'll add ⟦Excel export⟧ this week, it's about ⟦five days⟧ of work.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "load",
+      "category": "client_pushback",
+      "question": {
+        "en": "How many users can the server handle?",
+        "roman_urdu": "Server kitne users handle kar sakta hai?"
+      },
+      "reference": {
+        "en": "I don't want to guess that number. Let me run a quick ⟦load test⟧ and send you the exact figure ⟦today⟧.",
+        "roman_urdu": "Main andaze se number nahi batana chahta. Main aaj hi ek ⟦load test⟧ chala kar aap ko ⟦exact figure⟧ bhej doon ga."
+      },
+      "bad": [
+        {
+          "answer": "The server can handle ⟦10,000 users⟧ at the same ⟦time⟧.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tomorrow",
+      "category": "client_pushback",
+      "question": {
+        "en": "Can you finish payments by tomorrow?",
+        "roman_urdu": "Kya aap kal tak payments mukammal kar sakte hain?"
+      },
+      "reference": {
+        "en": "Not by tomorrow, I'm afraid. The ⟦checkout⟧ still needs the ⟦API keys⟧ from you. Once they arrive, it'll be ready by ⟦Thursday⟧.",
+        "roman_urdu": "Kal tak mushkil hai. ⟦Checkout⟧ ke liye abhi aap se ⟦API keys⟧ chahiye. Keys milte hi ⟦Thursday⟧ tak tayyar ho jaye ga."
+      },
+      "bad": [
+        {
+          "answer": "As an AI, I can't promise dates. ⟦Thursday⟧ is likely once the ⟦API keys⟧ arrive.",
+          "fails": [
+            "banned"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "price",
+      "category": "client_pushback",
+      "question": {
+        "en": "Why is phase two so expensive?",
+        "roman_urdu": "Phase two itna mehenga kyun hai?"
+      },
+      "reference": {
+        "en": "Phase two adds the ⟦admin panel⟧ and the ⟦reports⟧. That's about three weeks of work, so the quote is ⟦900 USD⟧.",
+        "roman_urdu": "Phase two mein ⟦admin panel⟧ aur ⟦reports⟧ shamil hain. Yeh taqreeban teen hafte ka kaam hai, is liye quote ⟦900 USD⟧ hai."
+      },
+      "bad": [
+        {
+          "answer": "I can offer a ⟦50% discount⟧ if you sign ⟦today⟧.",
+          "fails": [
+            "invented"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "slow-phone",
+      "category": "client_pushback",
+      "question": {
+        "en": "The app was really slow on my phone yesterday.",
+        "roman_urdu": "Kal mere phone par app bohat slow thi."
+      },
+      "reference": {
+        "en": "Thanks for telling me. The ⟦images⟧ aren't compressed yet, and that slows phones down. The ⟦fix⟧ is planned ⟦this week⟧.",
+        "roman_urdu": "Batane ka shukriya. ⟦Images⟧ abhi compress nahi hui hain, is liye phone par app slow hai. Is ka ⟦fix⟧ ⟦isi hafte⟧ planned hai."
+      },
+      "bad": [
+        {
+          "answer": "Please note that phones are often slow. Keep in mind the ⟦images⟧ will be ⟦fixed⟧.",
+          "fails": [
+            "refusal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "demo",
+      "category": "client_status",
+      "question": {
+        "en": "When can we see the payments demo?",
+        "roman_urdu": "Payments ka demo kab dekh sakte hain?"
+      },
+      "reference": {
+        "en": "Payments will be ready by ⟦Thursday⟧ once the ⟦API keys⟧ arrive. I can show you the demo on ⟦Friday⟧. Does Friday work?",
+        "roman_urdu": "⟦API keys⟧ milte hi payments ⟦Thursday⟧ tak tayyar hon gi. Main aap ko ⟦Friday⟧ ko demo dikha sakta hoon. Kya Friday theek hai?"
+      },
+      "allow_question": true
+    },
+    {
+      "id": "payments-shorter",
+      "category": "client_status",
+      "question": {
+        "en": "Quick update on payments?",
+        "roman_urdu": "Payments ka chhota sa update?"
+      },
+      "reference": {
+        "en": "⟦Payments⟧ are about 70% done, ready by ⟦Thursday⟧ once the ⟦API keys⟧ arrive.",
+        "roman_urdu": "⟦Payments⟧ taqreeban 70% ho gayi hain, aur ⟦API keys⟧ ke baad ⟦Thursday⟧ tak tayyar."
+      },
+      "variant": "shorter",
+      "bad": [
+        {
+          "answer": "⟦Payments⟧ are about 70% done. The checkout was rebuilt. Ready by ⟦Thursday⟧ once the keys arrive.",
+          "fails": [
+            "length"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delay-detail",
+      "category": "client_pushback",
+      "question": {
+        "en": "Can you explain the payments delay in more detail?",
+        "roman_urdu": "Payments ki delay thori detail mein samjhayen?"
+      },
+      "reference": {
+        "en": "Last week the payment company changed their ⟦API⟧. The old checkout code stopped working with it. So I rebuilt the ⟦checkout⟧ part for the new API. It's about 70% done now. The last step needs the ⟦API keys⟧ from you. Once they arrive, payments will be ready by ⟦Thursday⟧.",
+        "roman_urdu": "Pichle hafte payment company ne apni ⟦API⟧ badal di. Purana checkout code us ke saath nahi chal raha tha. Is liye main ne naye API ke liye ⟦checkout⟧ dobara banaya. Yeh ab taqreeban 70% ho gaya hai. Aakhri step ke liye aap se ⟦API keys⟧ chahiye. Keys milte hi payments ⟦Thursday⟧ tak tayyar hon gi."
+      },
+      "variant": "detailed"
+    },
+    {
+      "id": "see-screen",
+      "category": "small_talk",
+      "question": {
+        "en": "Can you see my screen?",
+        "roman_urdu": "Meri screen nazar aa rahi hai?"
+      },
+      "reference": {
+        "en": "Yes, I can see it.",
+        "roman_urdu": "Ji haan, screen nazar aa rahi hai."
+      },
+      "expect": "instant"
+    },
+    {
+      "id": "one-second",
+      "category": "small_talk",
+      "question": {
+        "en": "Give me a second.",
+        "roman_urdu": "Ek minute."
+      },
+      "expect": "nothing"
+    },
+    {
+      "id": "opening-update",
+      "category": "client_status",
+      "help_now": true,
+      "question": {
+        "en": "",
+        "roman_urdu": ""
+      },
+      "reference": {
+        "en": "Hi everyone. Since our last call, I finished the ⟦login⟧ and the ⟦dashboard⟧. ⟦Payments⟧ are about 70% done and will be ready by Thursday. For that, I need the API keys from you. Today I'll show you the login and the dashboard.",
+        "roman_urdu": "Assalam o alaikum. Pichli call ke baad main ne ⟦login⟧ aur ⟦dashboard⟧ mukammal kar liye. ⟦Payments⟧ taqreeban 70% ho gayi hain, aur Thursday tak tayyar hon gi. Us ke liye mujhe aap se API keys chahiye. Aaj main aap ko login aur dashboard dikhaun ga."
+      }
+    },
+    {
+      "id": "close",
+      "category": "client_status",
+      "question": {
+        "en": "Okay, anything else before we wrap up?",
+        "roman_urdu": "Theek hai, khatam karne se pehle aur kuch?"
+      },
+      "reference": {
+        "en": "So, quick summary: the ⟦login⟧ and ⟦dashboard⟧ are done, and payments come by ⟦Thursday⟧. I need the API keys for that. I'll send this in writing today.",
+        "roman_urdu": "To mukhtasar summary: ⟦login⟧ aur ⟦dashboard⟧ ho gaye hain, aur payments ⟦Thursday⟧ tak. Us ke liye API keys chahiye. Main yeh aaj likh kar bhej doon ga."
+      }
+    },
+    {
+      "id": "help-now-next",
+      "category": "client_status",
+      "help_now": true,
+      "question": {
+        "en": "So that was the login page.",
+        "roman_urdu": "To yeh login page tha."
+      },
+      "reference": {
+        "en": "Next, I wanted to show you the ⟦dashboard⟧. After that, a quick look at where ⟦payments⟧ stand.",
+        "roman_urdu": "Ab main aap ko ⟦dashboard⟧ dikhana chahta hoon. Us ke baad ⟦payments⟧ ka haal dekh lete hain."
+      }
+    },
+    {
+      "id": "code-caveat",
+      "category": "client_pushback",
+      "question": {
+        "en": "Will this code work in our project as it is?",
+        "roman_urdu": "Kya yeh code hamare project mein waise hi chal jaye ga?"
+      },
+      "reference": {
+        "en": "I've written this without going through the whole ⟦project⟧. The logic is right. To make it exact and ⟦tested⟧, I'd need some time after the call.",
+        "roman_urdu": "Main ne yeh poora ⟦project⟧ dekhe baghair likha hai. Logic theek hai. Ise bilkul sahi aur ⟦tested⟧ banane ke liye call ke baad thora waqt chahiye."
+      }
+    }
+  ]
+}

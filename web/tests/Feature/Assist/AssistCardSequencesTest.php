@@ -261,6 +261,8 @@ function assistWrittenSoFar(): int
 it('streams what the file\'s first sequence says: a suggestion token by token, ending done', function () {
     fakeAssistModels()->on('claude-haiku-5-5', ['Yes, ', '4,200 holds.', ['usage' => [300, 0, 0, 20]]]);
     [$api, $id] = httpSession($this);
+    // A classic style, so the model's words reach the app as they come (the natural style, the default, makes them plain).
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
 
     $events = assistLive($api, $id, ASSIST_Q1);
 

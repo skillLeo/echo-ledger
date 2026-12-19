@@ -14,7 +14,7 @@ use std::fmt;
 use std::fmt::Write as _;
 
 use crate::config::{ContextConfig, TranscriptScope};
-use crate::domain::{Channel, HintLevel, LanguageHelp};
+use crate::domain::{AnswerLanguage, Channel, HintLevel, LanguageHelp};
 use crate::pack::{NONE, Pack};
 use crate::protocol::{Brief, Document, Fact};
 use crate::text::estimate_tokens;
@@ -27,9 +27,12 @@ pub mod asks {
         "(Me asked for help now, before Them said anything: suggest how Me can open the call, from the brief.)";
     pub const REGENERATE: &str = "Write a different suggestion for these words. Do not repeat the previous one.";
     pub const SHORTER: &str = "Make the previous suggestion shorter: the first line only, at most 12 words, and at most one bullet.";
+    pub const SHORTER_NATURAL: &str = "Make the previous suggestion shorter: keep its main point, in 1 or 2 short sentences.";
     pub const FORMAL: &str = "Rewrite the previous suggestion in a more formal, polite tone. Keep the same facts; do not make it longer.";
     pub const DETAILED: &str =
         "Make the previous suggestion more detailed: add the reason, or one example or number from the brief, the documents or the call.";
+    pub const DEEPER: &str = "Go deeper on the previous suggestion: explain how and why, from the brief, the documents, the project memory and the call.";
+    pub const SIMPLER: &str = "Say the previous suggestion again in simpler words, for someone still learning English.";
     pub const HUMANIZE: &str = "Rewrite the previous suggestion the way Me would say it out loud: one short spoken paragraph, in Me's own voice.";
     /// `{language}` is "Urdu", "Roman Urdu" or "Arabic".
     pub const TRANSLATE: &str =
@@ -39,20 +42,37 @@ pub mod asks {
     pub const REWRITE_NOW: &str = "\n\n## Now\nRewrite the previous suggestion below. This is not a new answer: do not \
 output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n\
 ## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
+    // The rewrite targets. `{language}` is the answer language ("English", "Roman Urdu", "Urdu", "Arabic").
     pub const REWRITE_REGENERATE: &str =
-        "Language: English. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.";
-    /// The natural style: a different suggestion in the same one spoken paragraph.
-    pub const REWRITE_REGENERATE_NATURAL: &str = "Language: English. Write a different suggestion in the natural style: one \
-short spoken paragraph of plain sentences, at most 45 words, first person, with contractions. No bullets, no bold, no headings, no lists.";
+        "Language: {language}. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.";
+    /// The natural style: a different suggestion in the same spoken paragraph.
+    pub const REWRITE_REGENERATE_NATURAL: &str = "Language: {language}. Write a different answer in the natural style: start with \
+the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question \
+back. No bullets, no bold, no headings, no lists.";
     /// Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now.
-    pub const NATURAL_NOW: &str = " (one spoken paragraph of plain sentences: no bullets, no bold, no headings, no lists)";
-    pub const REWRITE_SHORTER: &str = "Language: English. Only a first line of at most 12 words, and at most one bullet.";
-    pub const REWRITE_FORMAL: &str = "Language: English. A formal, polite tone; the same shape and length as the previous suggestion.";
-    pub const REWRITE_DETAILED: &str = "Language: English. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: \
+    pub const NATURAL_NOW: &str =
+        " (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)";
+    pub const REWRITE_SHORTER: &str = "Language: {language}. Only a first line of at most 12 words, and at most one bullet.";
+    pub const REWRITE_SHORTER_NATURAL: &str = "Language: {language}. The natural style, shorter: 1 or 2 short sentences, at most \
+20 words in all, with the main point and 2 or 3 key words in ⟦ ⟧. No bullets, no bold, no question back.";
+    pub const REWRITE_FORMAL: &str = "Language: {language}. A formal, polite tone; the same shape and length as the previous suggestion.";
+    pub const REWRITE_FORMAL_NATURAL: &str = "Language: {language}. A professional, polite tone, still spoken and plain: the \
+same facts, 2 to 4 sentences, at most 45 words, 2 to 4 key words in ⟦ ⟧. Start with the point. No bullets, no bold, no question back.";
+    pub const REWRITE_DETAILED: &str = "Language: {language}. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: \
 the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.";
-    pub const REWRITE_HUMANIZE: &str = "Language: English. The natural style: one short spoken paragraph of at most 45 words, first person, \
-with contractions. Open with a light thinking-aloud start such as \"Hmm, yeah, so…\" or \"Right, I'd say…\", and use at most 2 fillers in \
-all, never one in every sentence. Sound like a calm, competent professional thinking it through. No bullets, no bold, no lists.";
+    pub const REWRITE_DETAILED_NATURAL: &str = "Language: {language}. More detail in the natural style: 4 to 6 spoken \
+sentences, at most 90 words in all, with one concrete example from the brief, the documents or the call, and 2 to 4 key words in ⟦ ⟧. \
+Start with the point; plain sentences in one paragraph, no bullets, no bold, no question back.";
+    pub const REWRITE_DEEPER: &str = "Language: {language}. Go deeper: lean on the brief, the documents and the project memory, \
+and explain how and why, with one concrete example. Spoken sentences first, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧, \
+no bullets and no bold. When code helps, put it after the spoken part: a line \"Code:\", then the code, at most 15 lines.";
+    /// `{simple}` is "Simple English" for an English answer, "Simple, everyday words" otherwise.
+    pub const REWRITE_SIMPLER: &str = "Language: {language}. {simple}: short, common words (A2 to B1 level), 2 to 4 sentences \
+of at most 12 words each, at most 45 words in all, the same facts, 2 to 4 key words in ⟦ ⟧. Start with the point. No bullets, no \
+bold, no question back.";
+    pub const REWRITE_HUMANIZE: &str = "Language: {language}. Rewrite it in the natural style. Start with the point: 2 to 4 \
+short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No filler \
+opener, no bullets, no bold, no lists.";
     /// `{language}` is "Urdu", "Roman Urdu" or "Arabic".
     pub const REWRITE_TRANSLATE: &str = "Language: {language}, then English. First one or two simple lines in {language} that \
 start with \"{language}:\" and explain the previous suggestion; then one line that starts with \"Say:\" and gives the \
@@ -199,6 +219,8 @@ pub struct CallContext {
     /// `None`: the meeting type's default from the pack.
     pub hint_level: Option<HintLevel>,
     pub language_help: LanguageHelp,
+    /// The language Me answers in (English unless the session says otherwise).
+    pub answer_language: AnswerLanguage,
     pub documents: Vec<Document>,
     pub memory: String,
     pub facts: Vec<Fact>,
@@ -387,11 +409,20 @@ impl Transcript {
 /// A rewrite of an earlier suggestion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RewriteKind {
+    /// New answer.
     Regenerate,
     Shorter,
+    /// Professional tone.
     Formal,
+    /// More detail.
     Detailed,
+    /// Go deeper: the prep's context, a stronger model where the plan allows, code when it helps.
+    Deeper,
+    /// Simple English.
+    Simpler,
+    /// The natural style (older apps' Humanize).
     Humanize,
+    /// Explain in Urdu (or Roman Urdu or Arabic): for Me to read, not to say.
     Translate(LanguageHelp),
 }
 
@@ -477,14 +508,19 @@ impl ContextBuilder<'_> {
         segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(7, &latest.join("\n"))));
         let hint = call.hint_level.unwrap_or(template.default_hint_level);
         let now = match task {
-            Task::Rewrite { kind, .. } => rewrite_now(kind, hint),
+            Task::Rewrite { kind, .. } => rewrite_now(kind, hint, call.answer_language),
             _ => {
                 let natural = if hint == HintLevel::Natural { asks::NATURAL_NOW } else { "" };
-                format!("{}{}{natural}{}{}{}", piece(8), hint_name(hint), piece(9), language_name(call.language_help), piece(10))
+                // English, the default, adds nothing: the Now block is then the server renderer's, word for word.
+                let answer = match call.answer_language {
+                    AnswerLanguage::English => String::new(),
+                    other => format!("\nAnswer language: {}", other.label()),
+                };
+                format!("{}{}{natural}{}{}{answer}{}", piece(8), hint_name(hint), piece(9), language_name(call.language_help), piece(10))
             }
         };
         segments.push(Segment::new(SegmentKind::Now, Role::User, now));
-        segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task), piece(11))));
+        segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task, hint), piece(11))));
         Context { segments, plain: crate::plain::applies(&task, hint) }
     }
 }
@@ -512,22 +548,31 @@ fn language_name(language: LanguageHelp) -> &'static str {
     }
 }
 
-/// A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in.
-fn rewrite_now(kind: RewriteKind, hint: HintLevel) -> String {
+/// A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in. At the natural level the
+/// rewrites keep the natural style; Go deeper, Simple English and Humanize are natural at every level.
+fn rewrite_now(kind: RewriteKind, hint: HintLevel, language: AnswerLanguage) -> String {
+    let natural = hint == HintLevel::Natural;
     let target = match kind {
-        RewriteKind::Regenerate if hint == HintLevel::Natural => asks::REWRITE_REGENERATE_NATURAL.to_owned(),
-        RewriteKind::Regenerate => asks::REWRITE_REGENERATE.to_owned(),
-        RewriteKind::Shorter => asks::REWRITE_SHORTER.to_owned(),
-        RewriteKind::Formal => asks::REWRITE_FORMAL.to_owned(),
-        RewriteKind::Detailed => asks::REWRITE_DETAILED.to_owned(),
-        RewriteKind::Humanize => asks::REWRITE_HUMANIZE.to_owned(),
-        RewriteKind::Translate(language) => asks::REWRITE_TRANSLATE.replace("{language}", language.label()),
+        RewriteKind::Regenerate if natural => asks::REWRITE_REGENERATE_NATURAL,
+        RewriteKind::Regenerate => asks::REWRITE_REGENERATE,
+        RewriteKind::Shorter if natural => asks::REWRITE_SHORTER_NATURAL,
+        RewriteKind::Shorter => asks::REWRITE_SHORTER,
+        RewriteKind::Formal if natural => asks::REWRITE_FORMAL_NATURAL,
+        RewriteKind::Formal => asks::REWRITE_FORMAL,
+        RewriteKind::Detailed if natural => asks::REWRITE_DETAILED_NATURAL,
+        RewriteKind::Detailed => asks::REWRITE_DETAILED,
+        RewriteKind::Deeper => asks::REWRITE_DEEPER,
+        RewriteKind::Simpler => asks::REWRITE_SIMPLER,
+        RewriteKind::Humanize => asks::REWRITE_HUMANIZE,
+        RewriteKind::Translate(help) => return asks::REWRITE_NOW.replace("{target}", &asks::REWRITE_TRANSLATE.replace("{language}", help.label())),
     };
+    let simple = if language == AnswerLanguage::English { "Simple English" } else { "Simple, everyday words" };
+    let target = target.replace("{language}", language.label()).replace("{simple}", simple);
     asks::REWRITE_NOW.replace("{target}", &target)
 }
 
 /// The question block: Them's words, and for help now and the rewrites what Me asked for.
-fn question(task: Task<'_>) -> String {
+fn question(task: Task<'_>, hint: HintLevel) -> String {
     match task {
         Task::Answer { text, partial: false, .. } => text.trim().to_owned(),
         Task::Answer { text, partial: true, .. } => format!("{}\n{}", text.trim(), asks::PARTIAL),
@@ -536,9 +581,12 @@ fn question(task: Task<'_>) -> String {
         Task::Rewrite { kind, question, previous } => {
             let ask = match kind {
                 RewriteKind::Regenerate => asks::REGENERATE.to_owned(),
+                RewriteKind::Shorter if hint == HintLevel::Natural => asks::SHORTER_NATURAL.to_owned(),
                 RewriteKind::Shorter => asks::SHORTER.to_owned(),
                 RewriteKind::Formal => asks::FORMAL.to_owned(),
                 RewriteKind::Detailed => asks::DETAILED.to_owned(),
+                RewriteKind::Deeper => asks::DEEPER.to_owned(),
+                RewriteKind::Simpler => asks::SIMPLER.to_owned(),
                 RewriteKind::Humanize => asks::HUMANIZE.to_owned(),
                 RewriteKind::Translate(language) => asks::TRANSLATE.replace("{language}", language.label()),
             };
@@ -692,7 +740,8 @@ mod tests {
         let text = context.text();
         assert!(!text.contains("{{"), "a placeholder was left");
         assert!(text.contains("## The brief\n"));
-        assert!(text.contains("Hint level: full\nLanguage help: off"));
+        assert!(text.contains("Hint level: natural (one spoken paragraph"), "the natural style is the default");
+        assert!(text.contains("Language help: off\n\nAt hint level natural"), "English adds no answer-language line");
         assert!(text.ends_with("What is your notice period?\n"));
         assert!(text.matches(NONE).count() >= 7);
     }

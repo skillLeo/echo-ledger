@@ -83,7 +83,7 @@ it('rewrites the latest finished suggestion in the way asked, as a new suggestio
     expect($kept->kind)->toBe($type)->and($kept->replaces)->toBe($first)->and($kept->text)->toBe('Shorter.');
 })->with([
     'regenerate' => ['regenerate', 'Do not repeat the previous one.'],
-    'shorter' => ['shorter', 'at most 12 words'],
+    'shorter' => ['shorter', '1 or 2 short sentences, at most 20 words'],
     'formal' => ['formal', 'more formal, polite tone'],
     'translate' => ['translate', 'Language: Roman Urdu, then English'],
 ]);

@@ -73,7 +73,7 @@ final class RelayToken
         $plan = $this->plans->for($session->workspace_id);
         $modes = $this->plans->modes($session->workspace_id, $session->practice);
 
-        return [
+        $claims = [
             'iss' => self::ISSUER,
             'aud' => self::AUDIENCE,
             'sub' => (string) $session->user_id,
@@ -89,6 +89,11 @@ final class RelayToken
             'exp' => $expiresAt,
             'jti' => (string) Str::ulid(),
         ];
+        // Since CA-A10: screen help's looks left this month (the relay allows no more, and fewer when its per-session
+        // count is lower). The relay takes no picture without it, so the super admin's carries a large number.
+        $claims['screen_looks_left'] = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);
+
+        return $claims;
     }
 
     /**

@@ -90,6 +90,8 @@ describe('GET /api/me/entitlements', function () {
                 'uploads_per_day' => ['limit' => 50, 'used' => 1], 'ai_usd_month' => ['limit' => 0, 'used' => 0],
                 // Since 2.0.0-ar: the month's live Live Assist time in seconds.
                 'assist_seconds' => ['limit' => app(AssistPlans::class)->allowance($device->workspace_id, false)['seconds'], 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
+                // Since CA-A10: screen help's looks this month (a plan the config does not name has Free's 5).
+                'screen_looks' => ['limit' => 5, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
             ])
             ->and($body['engines'])->toBe(['own_groq', 'on_device'])
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])

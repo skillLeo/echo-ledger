@@ -49,6 +49,7 @@ fn interview() -> CallContext {
         },
         hint_level: None,
         language_help: LanguageHelp::Urdu,
+        answer_language: Default::default(),
         documents: vec![Document {
             id: "01JD".into(),
             title: "CV".into(),

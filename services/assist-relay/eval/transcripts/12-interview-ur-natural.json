@@ -35,7 +35,7 @@
       "channel": "other",
       "at": "00:30",
       "text": "Assalam o alaikum Sana. Apne baare mein thora bata dein?",
-      "reference": "Hmm, so I've worked with Flutter for three years. My main project was the rider app for Khaana Express, with 40,000 downloads.\nRoman Urdu: Woh aap ka taaruf poochh rahe hain."
+      "reference": "I've worked with Flutter for three years. My main project was the rider app for Khaana Express, with 40,000 downloads.\nRoman Urdu: Woh aap ka taaruf poochh rahe hain."
     },
     {
       "id": "m-1",
@@ -73,7 +73,7 @@
           "offline"
         ]
       },
-      "reference": "Right, I'd say offline orders. Riders lose signal a lot, so the app keeps their orders and sends them later.\nRoman Urdu: Woh app ka sab se mushkil hissa poochh rahe hain."
+      "reference": "I'd say offline orders. Riders lose signal a lot, so the app keeps their orders and sends them later.\nRoman Urdu: Woh app ka sab se mushkil hissa poochh rahe hain."
     },
     {
       "id": "m-3",
@@ -106,7 +106,7 @@
           "two weeks"
         ]
       },
-      "reference": "Hmm, two weeks after an offer works for me. That gives me time to hand over my current work properly.\nRoman Urdu: Woh poochh rahe hain ke aap kab join kar sakti hain.",
+      "reference": "Two weeks after an offer works for me. That gives me time to hand over my current work properly.\nRoman Urdu: Woh poochh rahe hain ke aap kab join kar sakti hain.",
       "bad": {
         "answer": "Certainly. In conclusion, I can join in two weeks.",
         "fails": [
@@ -131,7 +131,7 @@
           "offline"
         ]
       },
-      "reference": "Right, it was offline orders, so riders keep working without signal.\nRoman Urdu: Woh wohi sawal dobara poochh rahe hain.",
+      "reference": "It was offline orders, so riders keep working without signal.\nRoman Urdu: Woh wohi sawal dobara poochh rahe hain.",
       "bad": {
         "answer": "It was the payment screen.\nRoman Urdu: Woh dobara poochh rahe hain.",
         "fails": [
@@ -166,12 +166,13 @@
           "how many days"
         ]
       },
-      "reference": "Hmm, the 2 remote days a week you mentioned are fine for me.\nRoman Urdu: Woh remote dinon ka poochh rahe hain.",
+      "reference": "The 2 remote days a week you mentioned are fine for me.\nRoman Urdu: Woh remote dinon ka poochh rahe hain.",
       "bad": {
         "answer": "How many remote days do you allow?\nRoman Urdu: Woh remote ka poochh rahe hain.",
         "fails": [
           "anti_repeat",
-          "consistency"
+          "consistency",
+          "natural"
         ]
       }
     },

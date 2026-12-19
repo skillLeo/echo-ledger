@@ -152,6 +152,11 @@
             "limit": 144000,
             "used": 0,
             "resets_at": "2027-01-01T00:00:00+00:00"
+        },
+        "screen_looks": {
+            "limit": 200,
+            "used": 0,
+            "resets_at": "2027-01-01T00:00:00+00:00"
         }
     },
     "engines": [

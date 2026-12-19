@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-at (2026-12-18; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-au (2026-12-19; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-au (proposed 2026-12-19, accepted when merged; plan CA-A10 and CA-C6, built on 2.0.0-at): screen help's looks. `GET /api/me/entitlements` gains `limits.screen_looks` `{"limit", "used", "resets_at"}`: the pictures of a window a person may send to the Live Assist model this month (Admin › Plans, defaults Free 5, Pro 60, Business 200 per person), how many they sent (never above `limit`) and when the count starts again (the same moment as `limits.assist_seconds.resets_at`); `limit: null` for the server's super admin (no limit, `used` the looks really sent), `limit: 0` = no screen help in the plan. The relay token (docs/API_ASSIST.md, services/assist-relay/PROTOCOL.md) gains the claim `screen_looks_left` (the month's looks left, never below 0; the relay takes no picture without it, so the super admin's carries a large number, `assist.super_admin_screen_looks`, 100,000). The server counts a look from each usage record of `kind` `screen_help` with `trigger` `screen_look` and `outcome` `done` or `partial`; `screen_text`, `screen_repeat`, and an `error`, `cancelled` or `superseded` look are not looks. `ui_flags` gains `ca_screen_help` (off, or everyone; the admin's lists): the console shows the looks on its meter only while it is on, and the apps show screen help only while it is on. `GET /api/config/call-sites` (CA-A6) serves the web calling sites, as `GET /api/config/share-bars` serves its patterns. Words for the apps: "Screen help: 3 of 5 looks left", "Screen help: No limit". Additions only: older apps ignore them.
 2.0.0-at (proposed 2026-12-18, accepted when merged; built on 2.0.0-as): `limits.assist_seconds` in `GET /api/me/entitlements` has `limit: null` for the server's super admin (no Live Assist limit), with `used` the seconds really used this month; the apps and the console say "Live Assist: No time limit" with no bar. Customers unchanged.
 2.0.0-as (proposed 2026-12-18, accepted when merged; built on 2.0.0-ar): `limits.monthly_minutes.resets_at` in `GET /api/me/entitlements` is the end of the month the minutes are counted in, the 1st of next month in the console's time zone (Admin › Settings › display time zone), the same moment as `limits.assist_seconds.resets_at`; it was the 1st in Asia/Karachi whatever the console's zone.
 2.0.0-ar (proposed 2026-12-18, accepted when merged; PR-H02 and PR-H09, built on 2.0.0-aq; see "Free-plan meter, feedback and WhatsApp support (since 2.0.0-ar)"): `GET /api/me/entitlements` gains `limits.assist_seconds` `{"limit", "used", "resets_at"}`, the month's live Live Assist time in seconds; `GET /api/config` gains `support` `{"whatsapp", "whatsapp_url"}`, the WhatsApp support number and its wa.me link (both `null` when the server has none); the new `POST /api/v1/feedback` keeps what a person writes with Send feedback (`201 {"id"}`, 10 an hour per person). Additions only: apps that ignore them are unaffected.
@@ -770,6 +771,14 @@ computer (docs/research/screen-share-privacy.md, docs/SCREEN_SHARE_MATRIX.md). T
   whose owner name and title both match. The file is web/resources/data/share-bars.json, the one copy for both the
   server and the desktop app's fallback. The desktop
   app keeps the last answer and ships the same file as its fallback.
+- `GET /api/config/call-sites` (since 2.0.0-au, CA-A6) — `config:read`: the web calling sites (and AI chat sites) the
+  desktop's "Record?" prompt names → `200 {"version": 1, "updated_at": "…", "sites": [{"id": "google_meet", "kind":
+  "call", "name": "Google Meet", "domains": ["meet.google.com"], "titles": ["Google Meet", "Meet"], "source_app":
+  "google_meet"}]}`, served as share-bars is: a strong `ETag` of the file's bytes, `Cache-Control: private,
+  max-age=300`, `304` to a matching `If-None-Match`. `kind`: `call` (named by `name`) | `ai` (`name` null: named by its
+  host). A host matches a site when it is one of its `domains` or under one; `titles` are whole parts of a tab's title,
+  at its start or end, any case; `source_app` is the source it records as, or null. The file is
+  web/resources/data/call-sites.json, the same list the desktop app ships as its fallback; the app uses the newer one.
 
 ### Payment receipts (since v1.7)
 A paid plan is bought by bank transfer. After `POST /api/upgrade-requests` the customer pays, sends a receipt (a
@@ -1193,7 +1202,9 @@ PR-H02 (the apps' "52 of 120 free minutes left this month" and "Live Assist: 12 
   below 0, never above `limit`), and `resets_at` the start of the next assist month (the 1st, in the console's time
   zone). `limit: 0` = no live Live Assist in the plan; `limit: null` = no limit (show no bar and no "left"): since 2.0.0-at
   the server's super admin gets it, with `used` the seconds their live sessions really ran this month, and the apps say
-  "Live Assist: No time limit" (Live Assist › Sessions' words). Words for
+  "Live Assist: No time limit" (Live Assist › Sessions' words). Since 2.0.0-au `limits` also has
+  `"screen_looks": {"limit": 60, "used": 4, "resets_at": "2027-01-01T00:00:00+05:00"}`: screen help's looks this month
+  (`limit: null` for the super admin: "Screen help: No limit", no bar). Words for
   the apps, with `monthly_minutes` (`limit` and `used` are minutes): "52 of 120 free minutes left this month" on Free,
   "52 of 600 minutes left this month" on other plans, "340 minutes used this month" without a limit; "Live Assist: 12
   of 15 minutes left" (seconds rounded down to whole minutes left).
