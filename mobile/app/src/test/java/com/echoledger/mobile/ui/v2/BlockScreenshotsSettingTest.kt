@@ -45,11 +45,11 @@ class BlockScreenshotsSettingTest : ScreenTest() {
         "On: EchoLedger's own screens can't be captured and are hidden in Recents."
     private val title = "Screen shares and recordings"
     private val note =
-        "In a call, the recording pill, the captions, Live Assist and Live Translate start Private: hidden in screen " +
+        "In a call, the recording pill, the captions, Call Assistant and Live Translate start Private: hidden in screen " +
             "shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible until " +
             "it closes or the call ends. The after-call card always shows."
     private val noteOld =
-        "In a call, the recording pill, the captions, Live Assist and Live Translate start Private: hidden in screen " +
+        "In a call, the recording pill, the captions, Call Assistant and Live Translate start Private: hidden in screen " +
             "shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to " +
             "make it Visible until it closes or the call ends. The after-call card always shows."
 

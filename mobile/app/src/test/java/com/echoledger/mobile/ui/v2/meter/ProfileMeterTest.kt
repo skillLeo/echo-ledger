@@ -74,11 +74,11 @@ class ProfileMeterTest {
     @Test
     fun liveAssistShowsOnlyWhenThePlanSetsALimit() {
         val withAssist = meter(plan("free", LimitDto(120, 68), LimitDto(1800, 1080)))
-        assertEquals("Live Assist: 12 of 30 minutes left", ProfileMeters.assistLine(en, withAssist))
-        assertEquals("لائیو اسسٹ: 30 میں سے 12 منٹ باقی ہیں", ProfileMeters.assistLine(ur, withAssist))
+        assertEquals("Call Assistant: 12 of 30 min left", ProfileMeters.assistLine(en, withAssist))
+        assertEquals("کال اسسٹنٹ: 30 میں سے 12 منٹ باقی ہیں", ProfileMeters.assistLine(ur, withAssist))
         // Part of a minute used still leaves the whole minute's floor: 1,799 s left is 29 minutes.
         assertEquals(
-            "Live Assist: 29 of 30 minutes left",
+            "Call Assistant: 29 of 30 min left",
             ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 0), LimitDto(1800, 1))))
         )
         assertNull(ProfileMeters.assistLine(en, meter(plan("free", LimitDto(120, 68)))))
@@ -89,8 +89,8 @@ class ProfileMeterTest {
     fun theSuperAdminsLiveAssistHasNoTimeLimit() {
         // The server sends no limit for the super admin: the words of Live Assist › Sessions, and no bar.
         val m = meter(plan("pro", LimitDto(3000, 68), LimitDto(null, 11700)))
-        assertEquals("Live Assist: No time limit", ProfileMeters.assistLine(en, m))
-        assertEquals("لائیو اسسٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, m))
+        assertEquals("Call Assistant: No time limit", ProfileMeters.assistLine(en, m))
+        assertEquals("کال اسسٹنٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, m))
         assertEquals(true, m.assistNoLimit)
         assertEquals(false, meter(plan("free", LimitDto(120, 68), LimitDto(1800, 1080))).assistNoLimit)
     }
@@ -103,11 +103,11 @@ class ProfileMeterTest {
         assertNull(ProfileMeters.minutesLine(en, admin))
         assertNull(admin.share)
         assertNull(ProfileMeters.resetsLine(en, admin, zone, today))
-        assertEquals("Live Assist: No time limit", ProfileMeters.assistLine(en, admin))
-        assertEquals("لائیو اسسٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, admin))
+        assertEquals("Call Assistant: No time limit", ProfileMeters.assistLine(en, admin))
+        assertEquals("کال اسسٹنٹ: وقت کی کوئی حد نہیں", ProfileMeters.assistLine(ur, admin))
         val customer = meter(plan("free", LimitDto(0, 0), LimitDto(1800, 1080)))
         assertNull(ProfileMeters.minutesLine(en, customer))
-        assertEquals("Live Assist: 12 of 30 minutes left", ProfileMeters.assistLine(en, customer))
+        assertEquals("Call Assistant: 12 of 30 min left", ProfileMeters.assistLine(en, customer))
     }
 
     @Test
@@ -140,7 +140,7 @@ class ProfileMeterTest {
         assertEquals(LimitDto(1800, 1080, "2027-01-01T00:00:00+05:00"), e.limits["assist_seconds"])
         val m = meter(PlanState.withEntitlements(PlanState(), e))
         assertEquals("52 of 120 free minutes left this month", ProfileMeters.minutesLine(en, m))
-        assertEquals("Live Assist: 12 of 30 minutes left", ProfileMeters.assistLine(en, m))
+        assertEquals("Call Assistant: 12 of 30 min left", ProfileMeters.assistLine(en, m))
         // Unlimited Live Assist is a null limit.
         val open = ApiJson.decodeFromString(EntitlementsDto.serializer(), """{"limits":{"assist_seconds":{"limit":null,"used":30}}}""")
         assertEquals(LimitDto(null, 30, null), open.limits["assist_seconds"])

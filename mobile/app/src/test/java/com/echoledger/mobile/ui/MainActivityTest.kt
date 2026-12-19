@@ -151,7 +151,7 @@ class MainActivityTest : AppTest() {
         runBlocking { app.graph.settings.update { it.copy(uiFlags = mapOf("ui_v2.shell" to true)) } }
         launch(preload = true)
         // The v2 bar: Library · Projects · Record · Live · Ask, with no Home tab.
-        pumpUntil("the v2 shell") { listOf("Library", "Projects", "Ask", "Live").all { present(it) } }
+        pumpUntil("the v2 shell") { listOf("Library", "Projects", "Ask", "Assistant").all { present(it) } }
 
         assertFalse("no Home tab in the v2 bar", present("Home"))
         // "Switch back to classic": the classic screens again, and the v2 tabs gone.
