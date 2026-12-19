@@ -599,9 +599,9 @@ pub(crate) struct Engine {
     /// warm while the session is quiet.
     last_answer_at: Instant,
     deeper_used: Option<(String, toml::Table, Instant)>,
-    /// The client opening may still be shown (the session's first connection, before anyone spoke), and was shown.
+    /// The client opening may still be shown (the session's first connection; whether it was shown, and whether the
+    /// other side spoke, are in the ledger).
     opening_due: bool,
-    opening_sent: bool,
     /// Practice: the level, the app's language, the next prepared question (in practice_order()), prepared questions
     /// since the last follow-up, whether Tough's question outside the role was asked, the current question, my final
     /// turns since it was asked (words and audio times), my earlier attempt at it, and feedback or English being
@@ -713,7 +713,6 @@ impl Engine {
             outage_first_at: None,
             deeper_used: None,
             opening_due: false,
-            opening_sent: false,
             practice_level: PracticeLevel::default(),
             ui_language: UiLanguage::default(),
             practice_prepared_next: 0,
@@ -1184,6 +1183,10 @@ impl Engine {
         }
         // A newer line from the other side, a question or not: a held question's moment has passed.
         self.pending = None;
+        if !self.ledger.other_spoke {
+            self.ledger.other_spoke = true;
+            self.save_ledger();
+        }
         let spec = self.spec.take().filter(|spec| spec.turn_id == turn.turn_id);
         let mut replaces = None;
         if let Some(spec) = spec {
@@ -1263,6 +1266,11 @@ impl Engine {
         while self.history.len() > HISTORY {
             self.history.pop_front();
         }
+    }
+
+    /// Whether the other side has said anything in this session (on this connection or an earlier one).
+    fn other_spoke(&self) -> bool {
+        self.ledger.other_spoke || self.transcript.last_from(Channel::Other).is_some()
     }
 
     /// Me's prepared answer for Them's words, when they match one of the prepared questions (`prepared.match_score`).
@@ -1372,14 +1380,15 @@ impl Engine {
     /// The client opening (pack 2.1): at the session's first connection, for a meeting that isn't an interview, once
     /// the preparation with an opening is known and before Them said anything. No model call.
     fn maybe_opening(&mut self) {
-        if !self.opening_due || self.opening_sent || self.claims.practice || self.call.brief.meeting_type == MeetingType::Interview {
+        if !self.opening_due || self.ledger.opening_sent || self.claims.practice || self.call.brief.meeting_type == MeetingType::Interview {
             return;
         }
         let opening = self.call.prep.opening.trim().to_owned();
-        if opening.is_empty() || self.transcript.last_from(Channel::Other).is_some() || !self.suggestions_on() {
+        if opening.is_empty() || self.other_spoke() || !self.suggestions_on() {
             return;
         }
-        self.opening_sent = true;
+        self.ledger.opening_sent = true;
+        self.save_ledger();
         self.show_prepared(SuggestionKind::Opening, None, String::new(), opening, false, Instant::now(), None);
     }
 
@@ -1389,7 +1398,7 @@ impl Engine {
         if turn_id.is_none()
             && self.call.brief.meeting_type == MeetingType::Interview
             && !intro.is_empty()
-            && self.transcript.last_from(Channel::Other).is_none()
+            && !self.other_spoke()
             && self.suggestions_on()
         {
             let intro = intro.to_owned();
@@ -3285,6 +3294,7 @@ impl Engine {
         }));
         let question = current.text.clone();
         let first = current.attempt == 1;
+        let prepared = current.prepared;
         if first {
             self.practice_asked.push(question.clone());
             self.practice_earlier = None;
@@ -3294,10 +3304,16 @@ impl Engine {
         let turn = TranscriptTurn { turn_id: turn_id.clone(), channel: Channel::Other, text: question.clone(), start_ms: None };
         self.background_line(turn.line());
         self.transcript.push(turn);
-        // A hint for the question, as for any question, unless I paused suggestions (a retry has seen it already).
-        if first && self.suggestions_on() {
-            self.answer_final(turn_id, question, Instant::now(), None);
+        // A hint for a question the model wrote, as for any question, unless I paused suggestions (a retry has seen it
+        // already). A prepared question gets none: Me answers first, and Me's prepared answer comes with the feedback.
+        if first && !prepared && self.suggestions_on() {
+            self.start(Origin::Final { turn_id, text: question }, Instant::now(), None);
         }
+    }
+
+    /// Me's prepared answer to a prepared question (by its words).
+    fn prepared_answer_of(&self, question: &str) -> Option<String> {
+        self.call.prep.questions.iter().find(|q| q.q.trim() == question.trim()).map(|q| q.answer.trim().to_owned()).filter(|a| !a.is_empty())
     }
 
     /// "Try again": the same question once more, with no model call; the next feedback compares the attempts.
@@ -3351,6 +3367,7 @@ impl Engine {
             };
             let kind = TaskKind::PracticeFeedback {
                 id,
+                prepared_answer: current.prepared.then(|| self.prepared_answer_of(&current.text)).flatten(),
                 question_id: current.question_id.clone(),
                 attempt: current.attempt,
                 words,
@@ -3432,7 +3449,7 @@ impl Engine {
                 let total = self.config().practice.questions.max(u32::try_from(self.practice_order().len()).unwrap_or(u32::MAX));
                 self.ask_practice(PracticeCurrent { question_id, text: question, index, total, attempt: 1, prepared: false, follow_up });
             }
-            TaskKind::PracticeFeedback { question_id, attempt, words, wpm, fillers, .. } => match background::parse_feedback(&outcome.text) {
+            TaskKind::PracticeFeedback { question_id, attempt, words, wpm, fillers, prepared_answer, .. } => match background::parse_feedback(&outcome.text) {
                 Some((good, tip, better_answer, english_fix)) => {
                     self.emit(ServerMessage::PracticeFeedback(PracticeFeedback {
                         question_id,
@@ -3444,6 +3461,7 @@ impl Engine {
                         words,
                         wpm,
                         fillers,
+                        prepared_answer: prepared_answer.map(|a| self.for_app(a)),
                     }));
                 }
                 None => self.error(ErrorMessage::new("provider_unavailable", plain_error(ProviderError::Protocol)).retry()),

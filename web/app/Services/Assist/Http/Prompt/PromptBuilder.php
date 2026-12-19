@@ -149,14 +149,28 @@ final class PromptBuilder
         return new Prompt($segments, PlainText::applies($origin->kind, $hint));
     }
 
-    /** Your preparation's text: `context_update.prep.pack` (a plain string is taken as the pack too). */
-    private static function prep(mixed $prep): string
+    /**
+     * Your preparation's text (`context_update.prep.pack`; a plain string is taken as the pack too), as the relay puts
+     * it in its block (context.rs `prep_block`): without its own "## Your preparation" heading, and every other line
+     * that starts a Markdown heading made a plain line.
+     */
+    public static function prep(mixed $prep): string
     {
-        if (is_string($prep)) {
-            return $prep;
+        $pack = is_string($prep) ? $prep : (is_array($prep) && is_string($prep['pack'] ?? null) ? $prep['pack'] : '');
+        $lines = [];
+        $first = true;
+        foreach (preg_split('/\r\n|\n|\r/', $pack) ?: [] as $line) {
+            $trimmed = ltrim($line);
+            if ($first && $trimmed !== '') {
+                $first = false;
+                if (str_starts_with($trimmed, '#') && strcasecmp(trim(ltrim($trimmed, '#')), 'your preparation') === 0) {
+                    continue;
+                }
+            }
+            $lines[] = str_starts_with($trimmed, '#') ? ltrim(ltrim($trimmed, '#')) : $line;
         }
 
-        return is_array($prep) && is_string($prep['pack'] ?? null) ? $prep['pack'] : '';
+        return trim(implode("\n", $lines));
     }
 
     /** @return list<string> */

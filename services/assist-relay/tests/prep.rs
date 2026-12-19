@@ -94,7 +94,7 @@ async fn a_draft_on_the_card_longer_than_1_5_s_is_followed_by_better_ready_never
 
     // Every model's first word after 2 s (the hedge too): the person may be reading the prepared answer by then.
     all_late(&h, Duration::from_secs(2));
-    s.send(final_turn("o-1", "other", "How big was the route you covered?")).await;
+    s.send(final_turn("o-1", "other", "How big was the route?")).await;
     let seen = s.until("better_ready").await;
     let starts = of_type(&seen, "suggestion_start");
     assert_eq!(starts.len(), 1, "only the prepared answer reached the card: {seen:?}");
@@ -254,4 +254,53 @@ async fn a_cancel_keeps_the_prepared_answer_and_drops_the_fitted_one() {
     s.send(json!({"type": "cancel"})).await;
     let after = s.drain(Duration::from_secs(3)).await;
     assert!(of_type(&after, "suggestion_start").is_empty() && of_type(&after, "better_ready").is_empty(), "{after:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_opening_and_the_introduction_never_come_again_after_the_session_ended_and_a_reconnect() {
+    let h = harness(config());
+    let token = claims("s-opening-ledger");
+    let mut s = h.connect(token.clone());
+    started(&mut s).await;
+    s.send(client_prep("Hi everyone, quick update.")).await;
+    assert_eq!(s.next().await["kind"], "opening");
+    drop(s);
+    // Past the 120 s resume grace: a new session on the same ledger.
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    let mut again = h.connect(token);
+    assert_eq!(again.next().await["resumed"], false, "a new session");
+    again.send(client_prep("Hi everyone, quick update.")).await;
+    assert!(of_type(&again.drain(Duration::from_millis(500)).await, "suggestion_start").is_empty());
+
+    // The introduction: the other side spoke before the session ended, so help now asks the model after it.
+    let token = claims("s-intro-ledger");
+    let mut s = h.connect(token.clone());
+    started(&mut s).await;
+    s.send(interview_prep()).await;
+    s.drain(Duration::from_millis(200)).await;
+    s.send(final_turn("o-1", "other", "Okay, let's begin.")).await;
+    s.drain(Duration::from_secs(2)).await;
+    drop(s);
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    let mut again = h.connect(token);
+    started(&mut again).await;
+    again.send(interview_prep()).await;
+    again.drain(Duration::from_millis(200)).await;
+    again.send(json!({"type": "help_now"})).await;
+    let seen = again.until("suggestion_start").await;
+    assert_eq!(seen.last().unwrap()["kind"], "help_now");
+}
+
+#[tokio::test(start_paused = true)]
+async fn near_misses_show_no_prepared_answer() {
+    let h = harness(config());
+    let mut s = h.connect(claims("s-near-miss"));
+    started(&mut s).await;
+    s.send(interview_prep()).await;
+    s.drain(Duration::from_millis(200)).await;
+    for (turn, asked) in [("o-1", "Describe yourself in one word?"), ("o-2", "Is the salary negotiable?"), ("o-3", "What went wrong on your route?")] {
+        s.send(final_turn(turn, "other", asked)).await;
+        let seen = s.drain(Duration::from_secs(2)).await;
+        assert!(of_type(&seen, "suggestion_start").iter().all(|m| m["kind"] != "prepared"), "{asked}: {seen:?}");
+    }
 }

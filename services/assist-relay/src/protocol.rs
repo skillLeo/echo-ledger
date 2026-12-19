@@ -593,6 +593,8 @@ pub struct PracticeFeedback {
     pub words: u32,
     pub wpm: Option<u32>,
     pub fillers: u32,
+    /// For one of Me's prepared questions: Me's prepared answer, shown only now that Me has answered.
+    pub prepared_answer: Option<String>,
 }
 
 impl fmt::Debug for PracticeFeedback {

@@ -136,14 +136,13 @@ Done: Sent the CV
 Not done: Salary not discussed
 To discuss: Notice period, start date
 Me's instructions: Keep answers short
-<<< system | your preparation | ~101 tokens >>>
+<<< system | your preparation | ~96 tokens >>>
 
 
 ## Your preparation
 What Me prepared with the app before the call: the role's scope, Me's honest strengths and gaps, Me's stories and
 Me's prepared answers to likely questions.
 
-## Your preparation
 Meeting: job interview for Backend developer at Acme
 Prepared answers (start from these; keep their facts):
 Q: Tell me about yourself.

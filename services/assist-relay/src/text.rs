@@ -375,23 +375,25 @@ static MATCH_STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
 /// A phrasing group: its tag, and its phrases as normalised words.
 type Phrasing = (&'static str, Vec<Vec<String>>);
 
-/// Ways of asking the same thing: a phrase of a group counts as one shared word, so "introduce yourself" matches
-/// "Tell me about yourself".
+/// Ways of asking the same thing: a phrase of a group counts as one shared term, so "introduce yourself" matches
+/// "Tell me about yourself". Every phrase is two words or more: a single word ("salary", "yourself") is only a word,
+/// so "Is the salary negotiable?" is not "What is your expected salary?".
 static PHRASINGS: LazyLock<Vec<Phrasing>> = LazyLock::new(|| {
     let groups: [(&'static str, &[&str]); 11] = [
-        ("~intro", &["about yourself", "introduce yourself", "walk me through your background", "your background", "yourself",
+        ("~intro", &["about yourself", "introduce yourself", "walk me through your background", "your background",
             "apne baare mein", "apna taaruf", "apna introduction", "اپنے بارے میں", "اپنا تعارف"]),
-        ("~strength", &["your strengths", "strong points", "good at", "strength"]),
-        ("~weakness", &["your weaknesses", "weak points", "areas to improve", "area of improvement", "weakness"]),
+        ("~strength", &["your strengths", "your strength", "strong points", "good at"]),
+        ("~weakness", &["your weaknesses", "your weakness", "weak points", "areas to improve", "area of improvement"]),
         ("~why", &["why this role", "why do you want", "why are you interested", "interested in this", "why should we hire",
             "why us", "why this company", "why join"]),
-        ("~salary", &["salary", "expected salary", "salary expectation", "how much do you expect", "pay expectation",
-            "tankhwah", "tankhah", "تنخواہ"]),
+        ("~salary", &["expected salary", "salary expectation", "salary expectations", "salary do you expect", "how much do you expect",
+            "pay expectation", "tankhwah kitni", "kitni tankhwah", "salary kitni", "kitni salary", "تنخواہ کتنی", "کتنی تنخواہ"]),
         ("~notice", &["notice period", "when can you join", "when can you start", "start date", "joining date", "kab join"]),
-        ("~status", &["update", "status", "progress", "where are we", "how is it going", "kahan tak", "کہاں تک"]),
+        ("~status", &["the status of", "status of", "what is left", "what's left", "whats left", "where are we", "how is it going",
+            "kahan tak", "کہاں تک"]),
         ("~ask", &["any questions", "questions for us", "anything to ask", "anything you want to ask"]),
-        ("~time", &["tell me about a time", "a time when", "difficult situation", "challenge", "challenging"]),
-        ("~used", &["have you used", "have you worked with", "worked with", "experience with", "experience in", "familiar with", "used"]),
+        ("~time", &["tell me about a time", "a time when", "difficult situation"]),
+        ("~used", &["have you used", "have you worked with", "worked with", "experience with", "experience in", "familiar with"]),
         ("~leave", &["why are you leaving", "why leave", "why did you leave", "leaving your", "job change", "naukri kyun"]),
     ];
     groups
@@ -399,6 +401,36 @@ static PHRASINGS: LazyLock<Vec<Phrasing>> = LazyLock::new(|| {
         .map(|(tag, phrases)| (tag, phrases.iter().map(|p| normalize(p).split(' ').map(str::to_owned).collect()).collect()))
         .collect()
 });
+
+/// Words that say something is wrong: a question with one the prepared question lacks is a different question
+/// ("Payments are failing on live" is not "When is payments live?").
+static PROBLEM_WORDS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    set(&[
+        "fail", "fails", "failing", "failed", "failure", "error", "errors", "bug", "bugs", "broken", "break", "breaks", "crash",
+        "crashed", "crashing", "issue", "issues", "problem", "problems", "down", "wrong", "stuck", "masla", "masle", "masail",
+        "kharab", "مسئلہ", "مسائل", "خراب",
+    ])
+});
+
+static PROBLEM_PHRASES: LazyLock<Vec<Vec<String>>> = LazyLock::new(|| {
+    ["not working", "doesn't work", "does not work", "isn't working", "nahi chal", "nahin chal", "kaam nahi", "نہیں چل"]
+        .iter()
+        .map(|p| normalize(p).split(' ').map(str::to_owned).collect())
+        .collect()
+});
+
+/// The problem words and phrases in a text.
+fn problems_in(text: &str) -> HashSet<String> {
+    let normalized = normalize(text);
+    let all = words(&normalized);
+    let mut found: HashSet<String> = all.iter().filter(|w| PROBLEM_WORDS.contains(**w)).map(|w| stem(w)).collect();
+    for phrase in PROBLEM_PHRASES.iter() {
+        if contains_sequence(&all, phrase) {
+            found.insert(phrase.join(" "));
+        }
+    }
+    found
+}
 
 /// A word as it is compared: a plural, a past or an -ing form folded to its stem ("routes", "routing" → "rout").
 fn stem(word: &str) -> String {
@@ -412,33 +444,44 @@ fn stem(word: &str) -> String {
 }
 
 /// What a question is about, for matching: its words less the stop words, stemmed, plus a tag for each phrasing group
-/// it uses.
+/// it uses (the phrase's own words then count only as the tag).
 fn question_terms(text: &str) -> HashSet<String> {
     let normalized = normalize(text);
     let all = words(&normalized);
     let mut terms: HashSet<String> = all.iter().filter(|w| !MATCH_STOP.contains(**w) && w.chars().count() > 1).map(|w| stem(w)).collect();
     for (tag, phrases) in PHRASINGS.iter() {
-        if phrases.iter().any(|phrase| contains_sequence(&all, phrase)) {
+        let used: Vec<&Vec<String>> = phrases.iter().filter(|phrase| contains_sequence(&all, phrase)).collect();
+        if !used.is_empty() {
             terms.insert((*tag).to_owned());
-            // The phrase's own words are the tag now, so "yourself" doesn't count twice.
-            for phrase in phrases {
-                for word in phrase {
-                    terms.remove(&stem(word));
-                }
+            for word in used.into_iter().flatten() {
+                terms.remove(&stem(word));
             }
         }
     }
     terms
 }
 
+/// Of what Them asked, the share a prepared question must cover.
+const MIN_COVERAGE: f64 = 0.75;
+
 /// How well what Them asked matches a prepared question, from 0 to 1: the shared terms over both questions' terms
-/// (Dice), after stop words, with common phrasings as one term.
+/// (Dice), after stop words, with common phrasings as one term. Zero, whatever is shared, when the asked question:
+/// - has too little to go on: one word that is no phrasing ("Salary?"), or nothing;
+/// - is not mostly covered: less than three quarters of its own terms are in the prepared question;
+/// - says something is wrong (fail, error, bug, down, not working, masla…) that the prepared question doesn't.
 pub fn prepared_score(asked: &str, prepared: &str) -> f64 {
     let (a, b) = (question_terms(asked), question_terms(prepared));
-    if a.is_empty() || b.is_empty() {
+    let tagged = a.iter().any(|t| t.starts_with('~'));
+    if a.is_empty() || b.is_empty() || (a.len() < 2 && !tagged) {
+        return 0.0;
+    }
+    if !problems_in(asked).is_subset(&problems_in(prepared)) {
         return 0.0;
     }
     let shared = a.intersection(&b).count();
+    if (shared as f64) < MIN_COVERAGE * a.len() as f64 {
+        return 0.0;
+    }
     2.0 * shared as f64 / (a.len() + b.len()) as f64
 }
 
@@ -625,7 +668,13 @@ mod tests {
         assert_eq!(best_prepared("Could you introduce yourself?", prepared, 0.6).map(|m| m.0), Some(0));
         assert_eq!(best_prepared("Walk me through your background", prepared, 0.6).map(|m| m.0), Some(0));
         assert_eq!(best_prepared("Apne baare mein batayen", prepared, 0.6).map(|m| m.0), Some(0));
-        assert_eq!(best_prepared("So how big was the route you covered?", prepared, 0.6).map(|m| m.0), Some(1));
+        assert_eq!(best_prepared("So how big was the route?", prepared, 0.6).map(|m| m.0), Some(1));
+        // Near misses: a problem the prepared question doesn't have, a single word, too little covered.
+        assert_eq!(best_prepared("Payments are failing on live", ["When is payments live?"], 0.6), None);
+        assert_eq!(best_prepared("Describe yourself in one word", prepared, 0.6), None);
+        assert_eq!(best_prepared("Is the salary negotiable?", ["What is your expected salary?"], 0.6), None);
+        assert_eq!(best_prepared("Salary?", ["What is your expected salary?"], 0.6), None);
+        assert_eq!(best_prepared("How big was the route you covered last year in Lahore?", prepared, 0.6), None);
         assert_eq!(best_prepared("What is your notice period?", prepared, 0.6), None);
         assert_eq!(best_prepared("", prepared, 0.6), None);
         assert!((prepared_score("Tell me about yourself", "Tell me about yourself.") - 1.0).abs() < 1e-9);
