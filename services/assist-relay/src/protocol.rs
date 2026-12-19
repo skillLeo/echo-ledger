@@ -441,8 +441,12 @@ pub enum ServerMessage {
     TokenRefreshed(TokenRefreshed),
     PracticeQuestion(PracticeQuestion),
     PracticeDone(PracticeDone),
-    /// Go deeper ran on a lighter model than asked: the plan doesn't have the heavier one. A code; the app holds the words.
+    /// Go deeper ran on a lighter model than asked, or was refused: the plan doesn't have the heavier one
+    /// (`tier_locked`), or this month's Go deeper is used up (`deeper_used_up`). A code; the app holds the words.
     UpgradeHint(UpgradeHint),
+    /// Something about the plan's limits the card says in one line: `budget_light` (the budget stepped the deep jobs
+    /// down to Light), `live_minutes_used` (the month's live minutes and their grace are over). A code only.
+    Notice(Notice),
     /// A better answer is ready (the automatic upgrade, or a fallback's answer while I speak): shown when I tap it,
     /// never swapped in by itself.
     BetterReady(BetterReady),
@@ -503,6 +507,12 @@ pub struct Ready {
 pub struct UpgradeHint {
     pub code: &'static str,
     pub tier: &'static str,
+}
+
+/// `notice`: a code the app shows as one line (`budget_light`, `live_minutes_used`).
+#[derive(Debug, Clone, Serialize)]
+pub struct Notice {
+    pub code: &'static str,
 }
 
 /// `better_ready`: a finished better answer for the card's suggestion `for_suggestion`.

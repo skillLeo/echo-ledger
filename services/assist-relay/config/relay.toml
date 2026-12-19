@@ -40,6 +40,9 @@ upgrade_share = 0.3
 # A question turned away while background calls or other suggestions held the budget starts when they finish, if
 # within this many milliseconds of the question (and no newer line came from the other side, and Me hasn't spoken).
 hold_max_ms = 5000
+# The month's live minutes running out during a call never cut it: Light answers go on for at most this many minutes,
+# then the app gets the code live_minutes_used and captions continue.
+grace_minutes = 10
 
 [session]
 # A session survives a dropped connection this long; a reconnect with a valid token resumes it.

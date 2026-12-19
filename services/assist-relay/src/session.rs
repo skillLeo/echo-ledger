@@ -29,7 +29,7 @@ use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryRe
 use crate::pack::Pack;
 use crate::protocol::{
     BetterReady, ClientMessage, ContextUpdate, EndStatus, ErrorMessage, Latency, ModeChanged, ModeReason, NewQuestion, PROTOCOL_VERSION, Ready,
-    UpgradeHint,
+    Notice, UpgradeHint,
     ReadyLimits, ServerMessage, Skip, SuggestionEnd, SuggestionKind, SuggestionStart, ThinkingInfo, TokenChunk, TokenRefreshed,
     Fact, PracticeDone, PracticeQuestion, TurnMessage, UsageReport,
 };
@@ -290,6 +290,9 @@ struct Active {
     usage_complete: bool,
     /// A hidden answer that comes as `better_ready` whatever was said meanwhile (a fallback's answer while I spoke).
     better: bool,
+    /// A Go deeper's units in tenths (Standard 10, Best 25; 0 otherwise), counted once its first words are shown.
+    deeper_units: u32,
+    counted: bool,
 }
 
 impl Active {
@@ -540,6 +543,10 @@ pub(crate) struct Engine {
     deeper_tier: DeeperTier,
     /// The last Go deeper (`deeper_gap_ms` apart).
     last_deeper_at: Option<Instant>,
+    /// The month's live minutes ran out during the call: Light answers go on until this moment (`grace_minutes`).
+    grace_until: Option<Instant>,
+    /// Every model has failed since this moment (the first failed answer's start): time not charged once it ends.
+    outage_since: Option<Instant>,
     /// The last request to the answer model, and Go deeper's model and its last use: their cached prefixes are kept
     /// warm while the session is quiet.
     last_answer_at: Instant,
@@ -624,6 +631,8 @@ impl Engine {
             deeper_tier: DeeperTier::default(),
             last_deeper_at: None,
             last_answer_at: Instant::now(),
+            grace_until: None,
+            outage_since: None,
             deeper_used: None,
         }
     }
@@ -734,12 +743,18 @@ impl Engine {
     /// earlier) from where it first arrived. The caller has checked that it is not older than the newest one.
     fn take_token(&mut self, claims: Claims) {
         if claims.token_key() != self.ledger.token_key {
-            let (spent, connected) = (self.spent, self.connected_time());
-            self.ledger.switch_to(claims.token_key(), spent, connected);
+            let (spent, charged) = (self.spent, self.charged_time());
+            self.ledger.switch_to(claims.token_key(), spent, charged);
         }
         self.claims = claims;
         self.token_deadline = Some(deadline_for(self.claims.exp));
-        self.assist_used_up = self.time_left().is_zero();
+        if self.time_left().is_zero() {
+            // A call already in its grace keeps it; otherwise no live minutes, no suggestions.
+            self.assist_used_up = self.grace_until.is_none();
+        } else {
+            self.assist_used_up = false;
+            self.grace_until = None;
+        }
         self.save_ledger();
     }
 
@@ -753,9 +768,14 @@ impl Engine {
         }
     }
 
+    /// Connected time less the time lost to our own failures: what counts as assist time.
+    fn charged_time(&self) -> Duration {
+        self.connected_time().saturating_sub(self.ledger.uncharged)
+    }
+
     /// Assist time left on the current token.
     fn time_left(&self) -> Duration {
-        let used = self.connected_time().saturating_sub(self.ledger.time_base);
+        let used = self.charged_time().saturating_sub(self.ledger.time_base);
         Duration::from_secs(self.claims.budget.seconds_left).saturating_sub(used)
     }
 
@@ -782,6 +802,7 @@ impl Engine {
     }
 
     fn shutdown(&mut self) {
+        self.close_outage("relay_restart");
         if let Some(conn) = self.conn.take() {
             let _ = conn.out.try_send(Outbound::Close { code: close::SERVICE_RESTART, reason: "relay restarting" });
         }
@@ -790,6 +811,7 @@ impl Engine {
 
     fn end(&mut self) {
         self.cancel_all();
+        self.close_outage("provider_outage");
         self.deps.telemetry.event(&SessionEvent::Ended {
             session: self.session_id.clone(),
             suggestions: self.suggestions,
@@ -1167,10 +1189,7 @@ impl Engine {
             self.error(ErrorMessage::new("nothing_to_rewrite", "There is no finished suggestion to go deeper on yet."));
             return;
         };
-        let has = |tier: DeeperTier| {
-            let mode = if tier == DeeperTier::Best { Mode::Deep } else { Mode::Balanced };
-            self.claims.plan.allows(mode) && self.model_allowed(&self.deeper_model(tier))
-        };
+        let has = |tier: DeeperTier| self.tier_allowed(tier) && self.model_allowed(&self.deeper_model(tier));
         // The budget ladder steps the deep jobs down first: a mode stepped down for budget lowers the tier quietly.
         let budget_cap = self.effective.mode().map_or(DeeperTier::Light, mode_tier);
         let tier = match self.deeper_choice {
@@ -1188,7 +1207,19 @@ impl Engine {
                 DeeperTier::Light
             }
         };
-        self.deeper_tier = if self.budget_limited { tier.min(budget_cap) } else { tier };
+        let mut tier = if self.budget_limited { tier.min(budget_cap) } else { tier };
+        // The month's Go deeper (Standard 1 unit, Best 2.5): Best steps to Standard when only Standard's unit is
+        // left; nothing left, refused at once. Fast answers go on.
+        if let Some(left) = self.deeper_units_left() {
+            if tier == DeeperTier::Best && left < deeper_units(DeeperTier::Best) && has(DeeperTier::Standard) {
+                tier = DeeperTier::Standard;
+            }
+            if left < deeper_units(tier) {
+                self.emit(ServerMessage::UpgradeHint(UpgradeHint { code: "deeper_used_up", tier: tier.as_str() }));
+                return;
+            }
+        }
+        self.deeper_tier = tier;
         self.last_deeper_at = Some(at);
         let origin = Origin::Rewrite { kind: RewriteKind::Deeper, turn_id: target.turn_id, question: target.question, previous: target.text };
         self.start(origin, at, Some(target.id));
@@ -1397,7 +1428,15 @@ impl Engine {
             self.last_answered = Some((text.clone(), t0, turn_id.clone(), id.clone()));
         }
         let upgrade_id = upgrade.as_ref().map(|_| self.next_id());
+        let units = match &origin {
+            Origin::Rewrite { kind: RewriteKind::Deeper, .. } if model == config.routes.deeper_best.model => deeper_units(DeeperTier::Best),
+            Origin::Rewrite { kind: RewriteKind::Deeper, .. } if model == config.routes.deeper_standard.model => deeper_units(DeeperTier::Standard),
+            _ => 0,
+        };
         self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, model, fallback, context.clone(), t0, upgrade_id.clone(), lane);
+        if let Some(active) = self.active.get_mut(&id) {
+            active.deeper_units = u32::try_from(units).unwrap_or(0);
+        }
         if let (Some(model), Some(upgrade_id)) = (upgrade, upgrade_id) {
             self.suggestions += 1;
             let lane = self.lane(RouteKind::Upgrade, &model, mode, &origin);
@@ -1460,6 +1499,8 @@ impl Engine {
             lane,
             usage_complete: false,
             better: false,
+            deeper_units: 0,
+            counted: false,
         };
         self.active.insert(id, active);
     }
@@ -1725,9 +1766,64 @@ impl Engine {
             return;
         }
         self.emit(ServerMessage::Token(TokenChunk { suggestion_id: id.to_owned(), text }));
+        let mut units = 0;
         if let Some(active) = self.active.get_mut(id) {
             active.first_sent_at.get_or_insert_with(Instant::now);
+            if active.deeper_units > 0 && !active.counted {
+                active.counted = true;
+                units = active.deeper_units;
+            }
         }
+        // A Go deeper's first words are on the card: it counts against the month's Go deeper, whatever happens next.
+        if units > 0 {
+            self.ledger.deeper_units = self.ledger.deeper_units.saturating_add(units);
+            self.save_ledger();
+        }
+    }
+
+    /// Go deeper units (tenths) the current token still allows: its `deeper_left` less what this session counted since
+    /// it arrived. None: not counted (no claim).
+    fn deeper_units_left(&self) -> Option<i64> {
+        let left = self.claims.deeper_left?;
+        let used = i64::from(self.ledger.deeper_units.saturating_sub(self.ledger.deeper_base));
+        Some((left * 10.0).round() as i64 - used)
+    }
+
+    /// Whether the plan gives a Go deeper tier: the token's `tiers` when it has them, otherwise the plan's modes.
+    fn tier_allowed(&self, tier: DeeperTier) -> bool {
+        match &self.claims.tiers {
+            Some(tiers) => tiers.iter().any(|t| t == tier.as_str()),
+            None => match tier {
+                DeeperTier::Light => true,
+                DeeperTier::Standard => self.claims.plan.allows(Mode::Balanced),
+                DeeperTier::Best => self.claims.plan.allows(Mode::Deep),
+            },
+        }
+    }
+
+    /// Whether the plan has a feature (`screen_help`, `project_folder`): every one when the token lists none.
+    fn has_feature(&self, feature: &str) -> bool {
+        self.claims.features.as_ref().is_none_or(|features| features.iter().any(|f| f == feature))
+    }
+
+    /// The time since every model started failing is ours, not charged: posted as uncharged seconds and left out of
+    /// the token's assist time.
+    fn close_outage(&mut self, reason: &'static str) {
+        let Some(since) = self.outage_since.take() else { return };
+        let lost = since.elapsed();
+        if lost.is_zero() {
+            return;
+        }
+        self.ledger.uncharged += lost;
+        self.save_ledger();
+        let id = format!("uncharged-{}", self.next_id());
+        self.deps.reports.report(Report::Uncharged(crate::internal::UnchargedTime {
+            id,
+            session_id: self.session_id.clone(),
+            seconds: lost.as_secs().max(1),
+            reason,
+            at: iso8601(unix_now()),
+        }));
     }
 
     fn on_attempt_error(&mut self, id: &str, error: ProviderError) {
@@ -2008,12 +2104,17 @@ impl Engine {
                 (if superseded { Outcome::Superseded } else { Outcome::Cancelled }, None)
             }
             Finish::Error(error) => {
+                // Every model failed on our side: from this answer's start the time isn't charged, until one answers.
+                if !matches!(error, ProviderError::Declined | ProviderError::Invalid | ProviderError::ImageRejected) {
+                    self.outage_since.get_or_insert(active.t0);
+                }
                 let message = ErrorMessage::new(error.code(), plain_error(error)).for_suggestion(&active.id);
                 self.emit(ServerMessage::Error(if retryable(error) { message.retry() } else { message }));
                 (Outcome::Error, Some(error.code()))
             }
         };
         if outcome == Outcome::Done {
+            self.close_outage("provider_outage");
             self.report_text(&active, None);
         }
         // A draft that will not stay on the card needs no upgrade.
@@ -2133,7 +2234,9 @@ impl Engine {
             mode: active.mode,
             kind: self.config().usage_kind(kind),
             trigger: trigger.as_str(),
-            deeper: false,
+            deeper: active.deeper_units > 0,
+            deeper_units: if active.counted { f64::from(active.deeper_units) / 10.0 } else { 0.0 },
+            grace: self.grace_until.is_some(),
             outcome: outcome.as_str(),
             fallback: active.fallback_used,
             tokens: UsageRecord::tokens_of(&usage),
@@ -2299,7 +2402,15 @@ impl Engine {
         }
         let fixed = self.fixed();
         let config = self.config();
-        let allowed = allowed_modes(&config, &self.claims);
+        let mut allowed = allowed_modes(&config, &self.claims);
+        if self.grace_until.is_some() {
+            // The grace after the month's live minutes: Light answers only, told as the assist time's change.
+            allowed.retain(|m| *m == Mode::Fast);
+            let reserve = config.budget.reserve_suggestions;
+            let (mode, _) =
+                choose_mode(Mode::Fast, &allowed, self.budget_left(), reserve, |m| self.estimate(m, fixed.tokens), |m| self.mode_worst(m, fixed));
+            return (mode, None);
+        }
         let reserve = config.budget.reserve_suggestions;
         let (mode, cause) = choose_mode(
             self.requested,
@@ -2334,6 +2445,11 @@ impl Engine {
         self.effective = next;
         self.budget_limited = matches!(reason, ModeReason::Budget);
         self.emit(ServerMessage::ModeChanged(ModeChanged { from: previous, to: next, reason }));
+        // The budget stepped the deep jobs down (Best, then Standard, then Light): one line on the card.
+        let tier = |mode: EffectiveMode| mode.mode().map_or(DeeperTier::Light, mode_tier);
+        if reason == ModeReason::Budget && next.mode().is_some() && tier(next) < tier(previous) {
+            self.emit(ServerMessage::Notice(Notice { code: "budget_light" }));
+        }
         // Another model: its own expected waits.
         if next.mode().is_some() {
             self.emit(ServerMessage::Thinking(self.thinking_info()));
@@ -2346,16 +2462,28 @@ impl Engine {
         });
     }
 
-    /// When the token's assist time runs out (assist time is wall-clock time with the relay connected).
+    /// When the token's assist time runs out (assist time is wall-clock time with the relay connected, less the time
+    /// lost to our failures), or the grace after it.
     fn assist_deadline(&self) -> Option<Instant> {
         if self.assist_used_up || self.connected_since.is_none() {
             return None;
         }
-        Some(Instant::now() + self.time_left())
+        Some(self.grace_until.unwrap_or_else(|| Instant::now() + self.time_left()))
     }
 
+    /// The month's live minutes ran out. During a call that never cuts it: Light answers go on for `grace_minutes`;
+    /// when that is over too (or there is no grace), suggestions stop with the code `live_minutes_used` and captions
+    /// continue.
     fn on_assist_time_up(&mut self) {
-        self.assist_used_up = true;
+        let grace = Duration::from_secs(self.config().budget.grace_minutes.saturating_mul(60));
+        match self.grace_until {
+            None if !grace.is_zero() && self.conn.is_some() => self.grace_until = Some(Instant::now() + grace),
+            Some(until) if Instant::now() < until => return,
+            _ => {
+                self.assist_used_up = true;
+                self.emit(ServerMessage::Notice(Notice { code: "live_minutes_used" }));
+            }
+        }
         self.evaluate_mode(Why::Spend);
     }
 
@@ -2644,6 +2772,8 @@ impl Engine {
             kind: suggestion_kind,
             trigger: kind.trigger(),
             deeper: false,
+            deeper_units: 0.0,
+            grace: self.grace_until.is_some(),
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&report),
@@ -2811,6 +2941,15 @@ fn add_usage(a: Usage, b: Usage) -> Usage {
 fn deadline_for(exp: i64) -> Instant {
     let left = exp.saturating_add(crate::auth::LEEWAY_SECS).saturating_sub(unix_now()).max(0);
     Instant::now() + Duration::from_secs(left.unsigned_abs())
+}
+
+/// A Go deeper tier's units in tenths: Standard 1, Best 2.5, the fast model none.
+fn deeper_units(tier: DeeperTier) -> i64 {
+    match tier {
+        DeeperTier::Light => 0,
+        DeeperTier::Standard => 10,
+        DeeperTier::Best => 25,
+    }
 }
 
 /// The Go deeper tier a mode stands for: Best for `deep` and `max`, Standard for `balanced`, the fast model for `fast`.

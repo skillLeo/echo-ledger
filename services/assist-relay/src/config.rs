@@ -209,6 +209,14 @@ pub struct BudgetConfig {
     /// How long a question the budget gate held may still start once budget frees up (milliseconds).
     #[serde(default = "default_hold_max_ms")]
     pub hold_max_ms: u64,
+    /// When the month's live minutes run out during a call, Light answers go on until the call ends, for at most this
+    /// many minutes.
+    #[serde(default = "default_grace_minutes")]
+    pub grace_minutes: u64,
+}
+
+fn default_grace_minutes() -> u64 {
+    10
 }
 
 impl BudgetConfig {

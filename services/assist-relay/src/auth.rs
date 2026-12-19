@@ -27,7 +27,7 @@ pub const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_ID_CHARS: usize = 128;
 const MAX_MODELS: usize = 32;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Claims {
     pub iss: String,
     pub aud: String,
@@ -50,6 +50,17 @@ pub struct Claims {
     /// Screen-help pictures left this month (the server's count); absent: the relay's per-session limit only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen_looks_left: Option<u32>,
+    /// The deep-model tiers the plan gives (`light`, `standard`, `best`); absent: the plan's modes decide. A tier this
+    /// relay doesn't know is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<Vec<String>>,
+    /// Go deeper units left this month (a Standard answer is 1, a Best one 2.5); absent: the relay doesn't count them
+    /// (the super admin, or a server before these claims).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deeper_left: Option<f64>,
+    /// The plan's features (`screen_help`, `project_folder`); absent: all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
     pub iat: i64,
     pub exp: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -320,6 +331,9 @@ mod tests {
             },
             practice: false,
             screen_looks_left: None,
+            tiers: None,
+            deeper_left: None,
+            features: None,
             iat: NOW - 10,
             exp: NOW + 600,
             jti: Some("01JTOKEN".into()),

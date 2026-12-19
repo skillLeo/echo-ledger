@@ -52,6 +52,13 @@ pub struct Ledger {
     pub last_frame: Option<[u8; 32]>,
     /// Screen Go deeper answers in this session (counted once their words were shown), against `deeper_per_session`.
     pub deepers: u32,
+    /// Go deeper units in tenths (Standard 10, Best 25), every kind of Go deeper together, and their count when the
+    /// current token first arrived: the token's `deeper_left` counts down from there.
+    pub deeper_units: u32,
+    pub deeper_base: u32,
+    pub deeper_bases: BTreeMap<TokenKey, u32>,
+    /// Time lost to our own failures (a provider outage, the relay restarting): not charged as assist time.
+    pub uncharged: Duration,
 }
 
 impl Ledger {
@@ -65,6 +72,7 @@ impl Ledger {
         self.newest_iat = self.newest_iat.max(key.0);
         let (spend_base, time_base) = *self.bases.entry(key.clone()).or_insert((spent, connected));
         self.look_base = *self.look_bases.entry(key.clone()).or_insert(self.looks);
+        self.deeper_base = *self.deeper_bases.entry(key.clone()).or_insert(self.deeper_units);
         self.token_key = key;
         self.spend_base = spend_base;
         self.time_base = time_base;
@@ -73,6 +81,7 @@ impl Ledger {
             let Some(oldest) = self.bases.keys().next().cloned() else { break };
             self.bases.remove(&oldest);
             self.look_bases.remove(&oldest);
+            self.deeper_bases.remove(&oldest);
         }
     }
 }
