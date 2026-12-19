@@ -280,6 +280,15 @@ pub struct UsageRecord {
     pub mode: Mode,
     pub kind: SuggestionKind,
     pub trigger: &'static str,
+    /// The route the admin counts speed and cost by: `answer`, `shorter`, `go_deeper`, `rewrite`, `upgrade`, `screen`,
+    /// `screen_go_deeper`, `practice`, `facts`, `summary` (V23-19 and V23-20 add `opening` and `prepared`).
+    pub route: &'static str,
+    /// The error code the app got, when it ended with one. Sent only then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<&'static str>,
+    /// A model refused on the way: the refusal's category (`unspecified` when the provider gave none). Sent only then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
     /// A Go deeper (text or screen): counted against the plan's Go deeper (`deeper_left`). Sent only when true.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub deeper: bool,

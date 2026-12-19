@@ -56,10 +56,10 @@ pub mod close {
 /// How long one `me_speaking {on: true}` holds without a refresh.
 const ME_SPEAKING_TTL: Duration = Duration::from_secs(4);
 
-/// What this relay can do beyond protocol 1, in `ready.features`.
 /// The charged live time a session needs before the month's minutes running out gives it a grace.
 const GRACE_AFTER: Duration = Duration::from_secs(60);
 
+/// What this relay can do beyond protocol 1, in `ready.features`.
 const FEATURES: [&str; 4] = ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits"];
 
 /// A model's warm-up key among the reservations.
@@ -189,6 +189,17 @@ impl Origin {
         }
     }
 
+    /// The route the admin's speed and cost are counted by: `answer` (help now too), `shorter`, `go_deeper`, or
+    /// `rewrite` for the other rewrites.
+    fn route(&self) -> &'static str {
+        match self {
+            Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. } => "answer",
+            Origin::Rewrite { kind: RewriteKind::Shorter, .. } => "shorter",
+            Origin::Rewrite { kind: RewriteKind::Deeper, .. } => "go_deeper",
+            Origin::Rewrite { .. } => "rewrite",
+        }
+    }
+
     fn kind(&self) -> SuggestionKind {
         match self {
             Origin::Speculative { .. } | Origin::Final { .. } => SuggestionKind::Answer,
@@ -305,6 +316,8 @@ struct Active {
     hedge_spent: bool,
     /// The provider's server-side fallback answered: each attempt's model and counts, each priced by its own model.
     attempts: Option<Vec<(String, Usage)>>,
+    /// A model refused on the way (handed over to a fallback, or the answer ended): its category, for the counts.
+    refusal: Option<String>,
 }
 
 impl Active {
@@ -1440,7 +1453,7 @@ impl Engine {
         for (model, fallback, route) in candidates {
             let fallback = fallback.filter(|f| self.model_allowed(f));
             let lane = self.lane(route, &model, mode, &origin);
-            let base = self.worst_case(&model, fallback.as_deref(), &context, lane.max_output_tokens);
+            let base = self.lane_worst(&model, fallback.as_deref(), &context, lane.max_output_tokens, has_server_fallback(&lane.options));
             let upgrade_worst = upgrade.as_deref().map_or(0, |m| self.worst_case(m, None, &context, self.lane(RouteKind::Upgrade, m, mode, &origin).max_output_tokens));
             if base.saturating_add(upgrade_worst) <= free {
                 chosen = Some((model, fallback, lane, upgrade.clone()));
@@ -1530,7 +1543,7 @@ impl Engine {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
         // Held back from the budget until the suggestion is charged (charge() releases it).
-        let worst = self.worst_case(&model, fallback.as_deref(), &context, lane.max_output_tokens);
+        let worst = self.lane_worst(&model, fallback.as_deref(), &context, lane.max_output_tokens, has_server_fallback(&lane.options));
         self.reserved.insert(id.clone(), worst);
         // A slow first word on the fast lane: the fallback is asked too after `hedge_after_ms`.
         let hedge = fallback
@@ -1573,6 +1586,7 @@ impl Engine {
             hedge: None,
             hedge_spent: false,
             attempts: None,
+            refusal: None,
         };
         self.active.insert(id, active);
     }
@@ -1626,7 +1640,8 @@ impl Engine {
                 let first = async {
                     loop {
                         match stream.next().await {
-                            Some(Ok(StreamEvent::Usage(usage))) => early.push(Item::Event(StreamEvent::Usage(usage))),
+                            // Counts and refusal marks before the first word are held, not taken for it.
+                            Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_)))) => early.push(Item::Event(event)),
                             Some(Ok(StreamEvent::Thinking)) => {}
                             other => return other,
                         }
@@ -1648,7 +1663,7 @@ impl Engine {
                             loop {
                                 tokio::select! {
                                     item = stream.next() => match item {
-                                        Some(Ok(StreamEvent::Usage(usage))) => primary_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                        Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_)))) => primary_items.push(Item::Event(event)),
                                         Some(Ok(StreamEvent::Thinking)) => {}
                                         // The first model failed: the hedge already running answers (no new attempt).
                                         Some(Err(_)) | None => {
@@ -1658,7 +1673,7 @@ impl Engine {
                                             };
                                             loop {
                                                 match second.next().await {
-                                                    Some(Ok(StreamEvent::Usage(usage))) => second_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                                    Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_)))) => second_items.push(Item::Event(event)),
                                                     Some(Ok(StreamEvent::Thinking)) => {}
                                                     other => return (true, other, primary_items, second_items, Some(failed), None),
                                                 }
@@ -1667,7 +1682,7 @@ impl Engine {
                                         other => return (false, other, primary_items, second_items, None, None),
                                     },
                                     item = second.next() => match item {
-                                        Some(Ok(StreamEvent::Usage(usage))) => second_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                        Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_)))) => second_items.push(Item::Event(event)),
                                         Some(Ok(StreamEvent::Thinking)) => {}
                                         // The hedge failed: the first model goes on alone.
                                         Some(Err(_)) | None => {
@@ -1790,6 +1805,11 @@ impl Engine {
                     }
                     // Never forwarded by the attempt (it keeps the wait alive there).
                     Item::Event(StreamEvent::Thinking) => {}
+                    Item::Event(StreamEvent::Refusal(category)) => {
+                        if let Some(active) = self.active.get_mut(&id) {
+                            active.refusal.get_or_insert(category);
+                        }
+                    }
                     Item::Event(StreamEvent::Attempts(attempts)) => {
                         if let Some(active) = self.active.get_mut(&id) {
                             active.attempts = Some(attempts);
@@ -2018,6 +2038,11 @@ impl Engine {
     }
 
     fn on_attempt_error(&mut self, id: &str, error: ProviderError) {
+        if error == ProviderError::Declined
+            && let Some(active) = self.active.get_mut(id)
+        {
+            active.refusal.get_or_insert_with(|| crate::provider::anthropic::refusal_category(None));
+        }
         let Some(active) = self.active.get(id) else {
             return;
         };
@@ -2426,6 +2451,9 @@ impl Engine {
             mode: active.mode,
             kind: self.config().usage_kind(kind),
             trigger: trigger.as_str(),
+            route: if active.visibility == Visibility::Upgrade { "upgrade" } else { active.origin.route() },
+            error,
+            refusal: active.refusal.clone(),
             deeper: active.deeper_units > 0,
             deeper_units: if active.counted { f64::from(active.deeper_units) / 10.0 } else { 0.0 },
             grace: self.in_grace(),
@@ -2476,7 +2504,16 @@ impl Engine {
             .chain(routes.answer.fallback.as_deref())
             .map(|m| bound(m, self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() })))
             .fold(0u64, u64::saturating_add);
-        let deeper = self.mode_deeper(mode).map_or(0, |(model, output)| bound(&model, output));
+        // On a route with the server-side fallback, the dearest known model's bound (the fallback may be dearer).
+        let server_fallback = match mode_tier(mode) {
+            DeeperTier::Best => has_server_fallback(&routes.deeper_best.options),
+            DeeperTier::Standard => has_server_fallback(&routes.deeper_standard.options),
+            DeeperTier::Light => false,
+        };
+        let deeper = self.mode_deeper(mode).map_or(0, |(model, output)| {
+            let own = bound(&model, output);
+            if server_fallback { config.models.keys().map(|m| bound(m, output)).fold(own, u64::max) } else { own }
+        });
         answer.saturating_add(deeper)
     }
 
@@ -2497,11 +2534,17 @@ impl Engine {
 
     /// A model's worst case for a context: no cache, the longest answer; with its fallback, both (both can bill).
     fn worst_case(&self, model: &str, fallback: Option<&str>, context: &Context, max_output_tokens: u32) -> u64 {
+        self.lane_worst(model, fallback, context, max_output_tokens, false)
+    }
+
+    /// As `worst_case`; on a route with the provider's server-side fallback (`fallbacks`), the model may hand over to
+    /// one this relay doesn't price, so its part is held at the dearest known model's worst case (at least its own).
+    fn lane_worst(&self, model: &str, fallback: Option<&str>, context: &Context, max_output_tokens: u32, server_fallback: bool) -> u64 {
         let config = self.config();
-        std::iter::once(model)
-            .chain(fallback)
-            .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| worst_micros(spec, context, max_output_tokens)))
-            .fold(0u64, u64::saturating_add)
+        let worst = |m: &str| config.model(m).map_or(u64::MAX / 16, |spec| worst_micros(spec, context, max_output_tokens));
+        let dearest = || config.models.values().map(|spec| worst_micros(spec, context, max_output_tokens)).max().unwrap_or(0);
+        let first = if server_fallback { worst(model).max(dearest()) } else { worst(model) };
+        fallback.map_or(0, worst).saturating_add(first)
     }
 
     fn charge(&mut self, active: &Active) -> UsageReport {
@@ -2510,11 +2553,22 @@ impl Engine {
         let (usage, estimated) = active.usage();
         let config = self.config();
         let cost = match &active.attempts {
-            // Server-side fallback: every attempt billed at its own model's price.
-            Some(attempts) if active.usage_complete => attempts.iter().fold(0u64, |sum, (model, usage)| sum.saturating_add(priced(&config, model, usage))),
-            _ => config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage)),
+            // Server-side fallback: every attempt billed at its own model's price, and spent on that model.
+            Some(attempts) if active.usage_complete => {
+                let mut total = 0u64;
+                for (model, usage) in attempts {
+                    let one = priced(&config, model, usage);
+                    self.add_spend(one, if model.is_empty() { &active.model } else { model });
+                    total = total.saturating_add(one);
+                }
+                total
+            }
+            _ => {
+                let cost = config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
+                self.add_spend(cost, &active.model);
+                cost
+            }
         };
-        self.add_spend(cost, &active.model);
         // Abandoned attempts were charged when they were given up; the report counts them too.
         let (usage, cost, estimated) = match active.abandoned {
             Some((before, before_cost)) => (add_usage(before, usage), cost.saturating_add(before_cost), true),
@@ -2998,6 +3052,13 @@ impl Engine {
             mode: Mode::Fast,
             kind: suggestion_kind,
             trigger: kind.trigger(),
+            route: match kind {
+                TaskKind::PracticeQuestion { .. } => "practice",
+                TaskKind::Facts { .. } => "facts",
+                TaskKind::Summary { .. } => "summary",
+            },
+            error: None,
+            refusal: None,
             deeper: false,
             deeper_units: 0.0,
             grace: self.in_grace(),
@@ -3168,6 +3229,11 @@ fn add_usage(a: Usage, b: Usage) -> Usage {
 fn deadline_for(exp: i64) -> Instant {
     let left = exp.saturating_add(crate::auth::LEEWAY_SECS).saturating_sub(unix_now()).max(0);
     Instant::now() + Duration::from_secs(left.unsigned_abs())
+}
+
+/// Whether a route's options ask for the provider's server-side fallback (`fallbacks`, other than `"none"`).
+fn has_server_fallback(options: &toml::Table) -> bool {
+    options.get("fallbacks").is_some_and(|value| value.as_str() != Some("none"))
 }
 
 /// What `usage` costs on `model`; a model this relay doesn't know (a provider's fallback model) is priced as the most
