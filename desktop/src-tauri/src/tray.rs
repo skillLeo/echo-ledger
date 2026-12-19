@@ -302,6 +302,8 @@ struct MenuShape {
 pub struct ShareWindows {
     pub windows: Vec<ShareWindow>,
     pub line: &'static str,
+    /// The assistant's new name (`ca_names`): the card is the "Assistant card", else the "Live Assist card".
+    pub names: bool,
 }
 
 /// What the submenu claims of the unticked windows (pure): never more than the read-back and the last check show. A
@@ -318,7 +320,8 @@ pub fn unticked_line(windows: &[ShareWindow], reach: crate::privacy::share::Reac
         Reach::MeasuredVisible | Reach::RemoteDesktop | Reach::Nothing => UNTICKED_MAY_SHOW,
     }
 }
-pub const UNTICKED_NOT_CHECKED: &str = "Unticked windows are private · not checked yet";
+/// A Mac whose Share Check never ran: the windows' own line's words (`share::ShareLine::NotChecked`).
+pub const UNTICKED_NOT_CHECKED: &str = "Not checked on this Mac";
 pub const UNTICKED_MAY_SHOW: &str = "Unticked windows may still show";
 pub const UNTICKED_FAILED: &str = "An unticked window couldn't be hidden";
 
@@ -1351,7 +1354,7 @@ pub(crate) mod tests {
             ShareWindow { which: Pinned::Card, shown: false, open: false, held: true },
         ];
         let line = unticked_line(&windows, crate::privacy::share::Reach::Covered);
-        let shape = MenuShape { recording: true, main_share: Some(MainShare::Shown), share_windows: Some(ShareWindows { windows: windows.clone(), line }), names: true, ..MenuShape::default() };
+        let shape = MenuShape { recording: true, main_share: Some(MainShare::Shown), share_windows: Some(ShareWindows { windows: windows.clone(), line, names: true }), names: true, ..MenuShape::default() };
         for (macos, title, words) in [
             (true, "Show in Screen Shares", ["Main Window", "Recording Controls", "Captions", "Assistant Card"]),
             (false, "Show in screen shares", ["Main window", "Recording controls", "Captions", "Assistant card"]),
@@ -1400,7 +1403,7 @@ pub(crate) mod tests {
         // The line claims no more than the read-back and the last check show.
         use crate::privacy::share::Reach;
         assert_eq!(unticked_line(&windows, Reach::Covered), "Unticked windows are private");
-        assert_eq!(unticked_line(&windows, Reach::NotChecked), "Unticked windows are private · not checked yet");
+        assert_eq!(unticked_line(&windows, Reach::NotChecked), crate::privacy::share::ShareLine::NotChecked.words(), "the windows' own words");
         for reach in [Reach::MeasuredVisible, Reach::RemoteDesktop, Reach::Nothing] {
             assert_eq!(unticked_line(&windows, reach), "Unticked windows may still show");
         }
@@ -1793,7 +1796,7 @@ pub(crate) mod tests {
             ShareWindow { which: Pinned::Card, shown: false, open: true, held: true },
         ];
         for (platform, macos) in [("mac", true), ("windows", false)] {
-            let share = ShareWindows { windows: windows.clone(), line: UNTICKED_PRIVATE };
+            let share = ShareWindows { windows: windows.clone(), line: UNTICKED_PRIVATE, names: true };
             let shape = MenuShape { recording: true, names: true, share_windows: Some(share), ..MenuShape::default() };
             let Some(Entry::Submenu { label, items }) = menu_entries_for(&shape, macos).into_iter().find(|e| matches!(e, Entry::Submenu { .. })) else { continue };
             let mut lines = vec![serde_json::json!({"kind": "title", "label": label})];

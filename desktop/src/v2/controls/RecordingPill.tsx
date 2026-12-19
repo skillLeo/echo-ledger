@@ -17,6 +17,7 @@ import { ShareLine, ShareToggle } from "../../components/ShareVisibility";
 export const SHARE_LINE_MS = 2000;
 import { sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
+import { assistantName } from "../../lib/assistantName";
 import { t, tc, useLanguage } from "../../i18n";
 import { Button, Icons } from "../components";
 import { TIP_DELAY_MS } from "../components/Tip";
@@ -511,7 +512,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           {model.shareWindows.windows.map((w) => (
             <button key={w.which} type="button" role="menuitemcheckbox" aria-checked={w.shown} aria-disabled={!w.open || undefined} className="el-pill-menu__item"
               onClick={w.open ? pick(() => actions.onShareWindow?.(w.which, !w.shown)) : undefined} data-testid={`pill-share-${w.which}`}>
-              <span className="el-pill-menu__mark" aria-hidden="true">{w.shown ? <Icons.CheckIcon /> : null}</span>{SHARE_WINDOW_WORDS[w.which]}
+              <span className="el-pill-menu__mark" aria-hidden="true">{w.shown ? <Icons.CheckIcon /> : null}</span>{assistantName(SHARE_WINDOW_WORDS[w.which], !!model.shareWindows?.names)}
             </button>
           ))}
           <span className="el-pill-menu__note" role="none">{model.shareWindows.line}</span>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { api, errorMessage } from "../../lib/ipc";
 import { usePrivacyStatus } from "../../lib/privacy";
-import { LucideEyeIcon } from "../../components/Icons";
+import { LucideEyeIcon, LucideLockIcon } from "../../components/Icons";
 import { StateBanner } from "../../components/StateBanner";
 import { HideFromSharesButton } from "../../components/ShareVisibility";
 import { t } from "../../i18n";
@@ -34,7 +34,7 @@ export function PrivateCallsNotice({ text }: { text: string | null | undefined }
   if (!text || gone) return null;
   const close = () => void api.privateCallsNoticeDismiss().then(() => setGone(true)).catch((e) => setProblem(errorMessage(e)));
   return (
-    <StateBanner id="private-calls" slot="private-calls" state={text} tone="info" testId="private-calls-notice" icon={<LucideEyeIcon size={16} />}
+    <StateBanner id="private-calls" slot="private-calls" state={text} tone="info" testId="private-calls-notice" icon={<LucideLockIcon size={16} />}
       onClose={close}
       actions={<button type="button" className="btn compact" onClick={() => void api.privacyOpenShareSettings().catch((e) => setProblem(errorMessage(e)))}>{t("Settings")}</button>}>
       <span className="banner-text"><b>{t(text)}</b></span>

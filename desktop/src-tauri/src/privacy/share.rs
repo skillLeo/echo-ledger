@@ -25,16 +25,21 @@ pub const CALL_GONE_AFTER_MS: i64 = 5_000;
 /// The one-time line on the main window after the update (with its Hide button).
 pub const SHARE_NOTICE: &str = "EchoLedger now shows in screen shares unless you hide it.";
 /// Said once after `ca_privacy_v2` turned "Private during calls" on for someone who had the live words shown (V23-11).
-pub const PRIVATE_CALLS_NOTICE: &str = "Private during calls is now on for all EchoLedger windows. Turn it off in Settings.";
+pub const PRIVATE_CALLS_NOTICE: &str = "Private during calls is now on: the main window, recording controls, captions and assistant card are left out of screen shares in calls. Turn it off in Settings.";
 
 /// V23-11's one-time migration with `ca_privacy_v2` (pure): someone whose live words were shown (`hide_from_sharing`
 /// off) gets "Private during calls" on once, and is told so; anyone else keeps theirs. Marked done either way, so a
-/// later choice is never overridden. True when it turned the switch on.
-pub fn migrate_private_calls(settings: &mut crate::settings::Settings) -> bool {
+/// later choice is never overridden. `account_did`: the account's own marker (`call_prefs::PRIVATE_CALLS_MIGRATED`,
+/// none while the account's choices aren't kept): another device of it did it already, so this one doesn't. True when
+/// it turned the switch on.
+pub fn migrate_private_calls(settings: &mut crate::settings::Settings, account_did: Option<bool>) -> bool {
     if settings.private_calls_migrated {
         return false;
     }
     settings.private_calls_migrated = true;
+    if account_did == Some(true) {
+        return false;
+    }
     if settings.hide_from_sharing != crate::settings::ShareHiding::Off {
         return false;
     }
@@ -763,25 +768,25 @@ mod tests {
         use crate::settings::{Settings, ShareHiding};
         // Shown before: on once, and told.
         let mut shown = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
-        assert!(migrate_private_calls(&mut shown));
+        assert!(migrate_private_calls(&mut shown, None));
         assert_eq!(shown.hide_from_sharing, ShareHiding::All);
         assert!(shown.private_calls_notice && shown.private_calls_migrated);
         // Never again, whatever they choose after.
         shown.hide_from_sharing = ShareHiding::Off;
         shown.private_calls_notice = false;
-        assert!(!migrate_private_calls(&mut shown));
+        assert!(!migrate_private_calls(&mut shown, None));
         assert_eq!(shown.hide_from_sharing, ShareHiding::Off);
         assert!(!shown.private_calls_notice);
         // Already private: nothing to say, but marked done.
         let mut private = Settings::default();
-        assert!(!migrate_private_calls(&mut private));
+        assert!(!migrate_private_calls(&mut private, None));
         assert!(private.private_calls_migrated && !private.private_calls_notice);
-        assert_eq!(PRIVATE_CALLS_NOTICE, "Private during calls is now on for all EchoLedger windows. Turn it off in Settings.");
+        assert_eq!(PRIVATE_CALLS_NOTICE, "Private during calls is now on: the main window, recording controls, captions and assistant card are left out of screen shares in calls. Turn it off in Settings.");
         // It runs when the flag turns on; the account's switch follows and the main window says it once.
         let code = include_str!("mod.rs");
         let changed = &code[code.find("pub fn flag_changed<").unwrap()..];
         let changed = &changed[..changed.find("\n}\n").unwrap()];
-        assert!(changed.contains("turned_on = share::migrate_private_calls(s);"));
+        assert!(changed.contains("turned_on = share::migrate_private_calls(s, None);"));
         assert!(changed.contains("crate::call_prefs::queue(app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(true));"));
         let commands = include_str!("../commands.rs");
         assert!(commands.contains("private_calls_notice: (settings.private_calls_notice && crate::privacy::privacy_v2(app)).then_some(crate::privacy::share::PRIVATE_CALLS_NOTICE),"));

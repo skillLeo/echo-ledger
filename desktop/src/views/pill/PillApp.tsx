@@ -738,7 +738,8 @@ export default function PillApp() {
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onShareToggle: share.toggle,
-              onShareWindow: (which, shown) => void run("shares", () => api.privacyWindowShareSet(shown, which), FAILED.shares),
+              // Through the core, as the menu bar's pick (the pill's own command changes only the pill).
+              onShareWindow: (which) => void run("shares", () => api.pillShareWindow(which), FAILED.shares),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

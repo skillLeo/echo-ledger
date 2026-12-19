@@ -163,14 +163,8 @@ export function setAssistantNames(on: boolean) {
   assistantNamesOn = on;
 }
 
-/**
- * Words with the assistant's name as the flag says (pure), before they are translated: without `ca_names`, "Live Assist"
- * as before (the core's assist::stop::named, the same).
- */
-export function assistantName(words: string, names: boolean): string {
-  if (names) return words;
-  return words.replace("Assistant card", "Live Assist card").replace("assistant card", "Live Assist card").replace("Call Assistant", "Live Assist");
-}
+export { assistantName } from "../../lib/assistantName";
+import { assistantName } from "../../lib/assistantName";
 
 /** Whether the menus use the new name: the context's state says it (the menu bar's), else the window's flag. */
 export const namesIn = (ctx?: ActionContext) => (typeof ctx?.state?.assistantNames === "boolean" ? ctx.state.assistantNames : assistantNamesOn);

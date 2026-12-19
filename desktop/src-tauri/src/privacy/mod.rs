@@ -953,10 +953,12 @@ fn flag_held_here<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, pro
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = (app, pass);
+        let _ = pass;
         let set = window.set_content_protected(protect).is_ok();
         let wanted = if protect { share::Read::Hidden } else { share::Read::Shown };
-        set && read_flag_here(window) == Some(wanted)
+        let held = set && read_flag_here(window) == Some(wanted);
+        note_flag(app, window.label(), held);
+        held
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
@@ -985,10 +987,24 @@ fn enforce<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: b
     {
         let _ = (settings, pass);
         let refused = window.set_content_protected(protect).is_err();
-        if let Some(privacy) = app.try_state::<Privacy>() {
-            let mut failed = lock(&privacy.set_failed);
-            if refused { failed.insert(window.label().to_string()) } else { failed.remove(window.label()) };
+        note_flag(app, window.label(), !refused);
+        // Read back on the main thread too (the pill, the main window: every window, as the card's and the captions'
+        // gate does), so the menus' line and the badges never claim a flag the system didn't keep (V23-11).
+        #[cfg(target_os = "macos")]
+        if !refused {
+            let (app, label, read) = (app.clone(), window.label().to_string(), window.clone());
+            let wanted = if protect { share::Read::Hidden } else { share::Read::Shown };
+            let _ = window.run_on_main_thread(move || note_flag(&app, &label, read_flag_here(&read) == Some(wanted)));
         }
+    }
+}
+
+/// What the last setting of `label`'s flag came to (macOS): kept for the badges and the menus' line ([`SystemFlag`]).
+#[cfg(not(windows))]
+fn note_flag<R: Runtime>(app: &AppHandle<R>, label: &str, held: bool) {
+    if let Some(privacy) = app.try_state::<Privacy>() {
+        let mut failed = lock(&privacy.set_failed);
+        if held { failed.remove(label) } else { failed.insert(label.to_string()) };
     }
 }
 
@@ -1379,10 +1395,15 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
         if let Some(state) = app.try_state::<crate::AppState>() {
             let settings = if on {
                 // V23-11: "Private during calls" on once for someone whose live words were shown, and they are told.
+                // With the account's choices kept (call_rules), the account's answer decides it (`call_prefs::follow`),
+                // so a second device never does it again; without them, this computer alone.
+                let local_only = !crate::call_rules::flag_on(&state);
                 state
                     .update_settings(|s| {
                         grow_caption_place(s);
-                        turned_on = share::migrate_private_calls(s);
+                        if local_only {
+                            turned_on = share::migrate_private_calls(s, None);
+                        }
                     })
                     .unwrap_or_else(|_| state.settings())
             } else {
@@ -1394,6 +1415,7 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
         if turned_on && let Some(app) = (&app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
             // The account's switch follows (a sync would turn it back otherwise), and the window says so once.
             crate::call_prefs::queue(app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(true));
+            crate::call_prefs::queue(app, crate::call_prefs::PRIVATE_CALLS_MIGRATED, serde_json::Value::Bool(true));
             let _ = app.emit("settings:changed", &app.state::<crate::AppState>().settings());
             crate::actions::emit_status(app);
         }

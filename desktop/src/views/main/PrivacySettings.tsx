@@ -10,7 +10,7 @@ import { setting } from "../../lib/settingsRegistry";
 import { prettyShortcut } from "../../lib/format";
 import { ActionRow, InfoRow, LinkRow, Section, SelectRow, SwitchRow, Tag, useCopied } from "./SettingsControls";
 import { PrivacyBadgeView } from "../../components/PrivacyBadge";
-import { MainShareControl, PinnedShareControl, mainShareValue, usePrivacyV2 } from "../../components/ShareVisibility";
+import { MainShareControl, PinnedShareControl, mainShareValue, usePrivacyV2, useWindowShare } from "../../components/ShareVisibility";
 import { StateBanner } from "../../components/StateBanner";
 import { AlertIcon } from "../../components/Icons";
 import { t, tc } from "../../i18n";
@@ -43,10 +43,13 @@ export const SHARE_PRIVACY_MAIN = "The main window shows in screen shares unless
 /** The four windows' rule with `ca_privacy_v2` (CA-A4). */
 export const SHARE_PRIVACY_MAIN_V2 = "In calls and with the Assistant these windows are private. A choice lasts until that window closes or the call ends.";
 export const SHARE_PRIVACY_MAIN_V2_OFF = "Private during calls is off, so these windows show in calls. A choice lasts until that window closes or the call ends.";
+/** The same during a call (it keeps the switch as it started): off from the next one. */
+export const SHARE_PRIVACY_MAIN_V2_OFF_NEXT = "Private during calls is off from your next call; this call stays as it started. A choice lasts until that window closes or the call ends.";
 /** The footnote under the windows' rows: the main window's line, then this system's honest line, once (two whole
  * sentences, each in the window's language). */
-export function shareFootnote(platform: string | null | undefined, v2 = false, safetyNet: { permission?: boolean; shareOneWindow?: boolean } = {}, accountPrivate = true): string {
-  const main = t(v2 ? (accountPrivate ? SHARE_PRIVACY_MAIN_V2 : SHARE_PRIVACY_MAIN_V2_OFF) : SHARE_PRIVACY_MAIN);
+export function shareFootnote(platform: string | null | undefined, v2 = false, safetyNet: { permission?: boolean; shareOneWindow?: boolean } = {}, accountPrivate = true, inCall = false): string {
+  const off = inCall ? SHARE_PRIVACY_MAIN_V2_OFF_NEXT : SHARE_PRIVACY_MAIN_V2_OFF;
+  const main = t(v2 ? (accountPrivate ? SHARE_PRIVACY_MAIN_V2 : off) : SHARE_PRIVACY_MAIN);
   const honest = platform === "macos" ? macLine(v2, safetyNet.permission, safetyNet.shareOneWindow) : platform === "windows" ? HONEST_LINE.windows : null;
   return honest ? `${main} ${t(honest)}` : main;
 }
@@ -207,6 +210,7 @@ export function displaysValue(floatingOpen: boolean, moved: boolean): string {
 export function SharePrivacyPage({ settings, patch, onCheck }: { settings: Settings; patch: Patch; onCheck: () => void }) {
   const status = usePrivacyStatus();
   const privacyV2 = usePrivacyV2();
+  const [mainView] = useWindowShare("main");
   const [copied, copy] = useCopied();
   const [moved, setMoved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -228,7 +232,7 @@ export function SharePrivacyPage({ settings, patch, onCheck }: { settings: Setti
   return (
     <div data-testid="share-privacy">
       <p className="set-intro"><bdi>{SHARE_PRIVACY_LEAD}</bdi></p>
-      <Section footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow }, accountPrivate)}</bdi></p>}>
+      <Section footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow }, accountPrivate, !!mainView?.inCall)}</bdi></p>}>
         {privacyV2 ? (
           <>
             {TOGGLED_WINDOWS.map((which) => <InfoRow key={which} id={SHARE_ANCHOR[which]} title={setting(SHARE_ANCHOR[which]).title}><PinnedShareControl which={which} /></InfoRow>)}

@@ -712,6 +712,7 @@ pub fn run() {
             commands::privacy_open_check,
             commands::privacy_open_share_settings,
             commands::privacy_share_windows,
+            commands::pill_share_window,
             commands::privacy_diagnostics,
             commands::privacy_move_to_other_display,
             commands::privacy_main_hide,

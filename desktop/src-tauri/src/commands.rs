@@ -99,7 +99,16 @@ pub fn share_windows_now(app: &AppHandle) -> Option<crate::tray::ShareWindows> {
         })
         .collect();
     let line = crate::tray::unticked_line(&windows, crate::privacy::reach_now(app));
-    Some(crate::tray::ShareWindows { windows, line })
+    Some(crate::tray::ShareWindows { windows, line, names: crate::assist::stop::names(app) })
+}
+
+/// The pill's More › Show in screen shares › one of the four windows (V23-11): the same pick as the menu bar's, run by the
+/// core (`native_menu::CoreStep::ToggleShare`), so the pill changes another window's switch only through the core's
+/// routing, never through a window's own command.
+#[tauri::command]
+pub async fn pill_share_window(app: AppHandle, which: crate::privacy::share::Pinned) -> AppResult<()> {
+    let Some(id) = crate::native_menu::item_id(&crate::native_menu::Pick::of(crate::native_menu::share_action(which))) else { return Ok(()) };
+    crate::native_menu::picked(&app, &id).await
 }
 
 /// [`share_windows_now`] for the pill's More (V23-11).

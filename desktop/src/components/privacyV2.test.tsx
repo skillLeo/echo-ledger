@@ -10,7 +10,7 @@ import { SharePrivacyPageV2 } from "../v2/settings/pages/SharePrivacyV2";
 import { MAC_STEP_AWAY_LINE, HONEST_LINE, macLine } from "../views/main/PrivacySettings";
 import { RecordingPill as RecordingPillV2, SHARE_LINE_MS } from "../v2/controls/RecordingPill";
 import { ShareLine, privacyModeOf } from "./ShareVisibility";
-import { SharePrivacyPage, SHARE_PRIVACY_INTRO_V2, SHARE_PRIVACY_INTRO_V2_OFF, SHARE_PRIVACY_MAIN_V2, SHARE_PRIVACY_MAIN_V2_OFF, APPLIES_NEXT_CALL, shareFootnote, sharePrivacyTop } from "../views/main/PrivacySettings";
+import { SharePrivacyPage, SHARE_PRIVACY_INTRO_V2, SHARE_PRIVACY_INTRO_V2_OFF, SHARE_PRIVACY_MAIN_V2, SHARE_PRIVACY_MAIN_V2_OFF, SHARE_PRIVACY_MAIN_V2_OFF_NEXT, APPLIES_NEXT_CALL, shareFootnote, sharePrivacyTop } from "../views/main/PrivacySettings";
 import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2, CAPTIONS_SHARE_LINE_V2_OFF, captionsShareLine } from "../views/main/CaptureSettings";
 import { CAPTURE_HELP, CAPTURE_HELP_V2, CAPTURE_HELP_V2_OFF, captureHelp } from "../views/main/HelpDialog";
 import { PrivateCallsNotice } from "../views/main/ShareDefaultNotice";
@@ -129,6 +129,7 @@ describe("Settings with ca_privacy_v2", () => {
     expect(sharePrivacyTop("off", null, null, true)[0]).toBe(SHARE_PRIVACY_INTRO_V2_OFF);
     expect(shareFootnote("windows", true, {}, true)).toContain(SHARE_PRIVACY_MAIN_V2);
     expect(shareFootnote("windows", true, {}, false)).toContain(SHARE_PRIVACY_MAIN_V2_OFF);
+    expect(shareFootnote("windows", true, {}, false, true)).toContain(SHARE_PRIVACY_MAIN_V2_OFF_NEXT);
     for (const off of [SHARE_PRIVACY_INTRO_V2_OFF, SHARE_PRIVACY_MAIN_V2_OFF, CAPTIONS_SHARE_LINE_V2_OFF, CAPTURE_HELP_V2_OFF]) {
       expect(off.startsWith("Private during calls is off")).toBe(true);
       expect(off).not.toMatch(/(are|is) private\b/);
@@ -138,7 +139,8 @@ describe("Settings with ca_privacy_v2", () => {
     respondWith("privacy_window_share", (args) => view({ which: (args as { which: PinnedWindow | null }).which ?? "main", accountPrivate: false, inCall: true }));
     render(<div className="el-root"><SharePrivacyPageV2 settings={makeSettings({ hideFromSharing: "off" })} patch={async () => true} onCheck={() => undefined} /></div>);
     await act(flushAsync);
-    expect(screen.getByTestId("share-privacy-footnote")).toHaveTextContent(SHARE_PRIVACY_MAIN_V2_OFF);
+    // In a call: off from the next one (this call keeps the switch as it started).
+    expect(screen.getByTestId("share-privacy-footnote")).toHaveTextContent(SHARE_PRIVACY_MAIN_V2_OFF_NEXT);
     expect(screen.getByTestId("share-privacy").querySelector('[data-setting="share_privacy.calls"]')).toHaveTextContent(APPLIES_NEXT_CALL);
     expect(within(screen.getByTestId("share-privacy").querySelector('[data-setting="share_privacy.calls"]') as HTMLElement).getByRole("switch")).not.toBeChecked();
   });
@@ -158,9 +160,9 @@ describe("Settings with ca_privacy_v2", () => {
   });
 
   it("V23-11: says once that Private during calls is now on, with Settings, and closing it clears it", async () => {
-    render(<PrivateCallsNotice text="Private during calls is now on for all EchoLedger windows. Turn it off in Settings." />);
+    render(<PrivateCallsNotice text="Private during calls is now on: the main window, recording controls, captions and assistant card are left out of screen shares in calls. Turn it off in Settings." />);
     const notice = screen.getByTestId("private-calls-notice");
-    expect(notice).toHaveTextContent("Private during calls is now on for all EchoLedger windows. Turn it off in Settings.");
+    expect(notice).toHaveTextContent("Private during calls is now on: the main window, recording controls, captions and assistant card are left out of screen shares in calls. Turn it off in Settings.");
     fireEvent.click(within(notice).getByRole("button", { name: "Settings" }));
     expect(callsOf("privacy_open_share_settings")).toHaveLength(1);
     fireEvent.click(within(notice).getByRole("button", { name: /close|dismiss/i }));

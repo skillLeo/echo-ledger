@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, resetTauriMock, respondAll } from "../../test/tauri";
 import { RecordingPill, pillLabel, type PillActions, type PillModel } from "./RecordingPill";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -243,13 +243,19 @@ describe("one layout for every recording", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
     const menu = screen.getByRole("menu", { name: "Show in screen shares" });
-    expect(items(menu)).toEqual(["‹Show in screen shares", "Main window", "Recording controls", "Captions", "Assistant card", "Check what a share shows…"]);
+    expect(items(menu)).toEqual(["‹Show in screen shares", "Main window", "Recording controls", "Captions", "Live Assist card", "Check what a share shows…"], "without ca_names, as the tray says it");
     expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
     expect(within(menu).getByText("Unticked windows are private")).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Captions" }));
     expect(a.onShareWindow.mock.calls).toEqual([["captions", false]]);
     // A closed window can't be picked.
-    expect(within(menu).getByRole("menuitemcheckbox", { name: "Assistant card" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "Live Assist card" })).toHaveAttribute("aria-disabled", "true");
+    cleanup();
+    render(<RecordingPill model={{ ...CALL, shareWindows: { ...shareWindows, names: true } }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
+    expect(within(screen.getByRole("menu", { name: "Show in screen shares" })).getByRole("menuitemcheckbox", { name: "Assistant card" })).toBeInTheDocument();
   });
 
   it("More always opens on its own list, even when it opens again while it is still closing", () => {

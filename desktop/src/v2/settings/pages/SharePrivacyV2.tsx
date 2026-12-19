@@ -62,7 +62,7 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
   return (
     <div className="el-settings-v2" data-testid="share-privacy">
       <div className="el-share-top"><p className="el-secondary"><bdi>{t(SHARE_PRIVACY_LEAD)}</bdi></p></div>
-      <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow }, settings.hideFromSharing !== "off")}</bdi></p>}>
+      <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow }, settings.hideFromSharing !== "off", !!mainView?.inCall)}</bdi></p>}>
         {privacyV2 ? (
           <>
             {/* V23-11: the account's switch first; it decides the four windows' default during calls only. */}

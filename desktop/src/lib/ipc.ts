@@ -2213,7 +2213,7 @@ export interface WindowShareView {
 /** One of the four windows in screen shares (V23-11): shown (ticked), open (a closed one greyed), its flag held. */
 export interface ShareWindowNow { which: PinnedWindow; shown: boolean; open: boolean; held: boolean }
 /** The four windows and the line under them ("Unticked windows are private"). */
-export interface ShareWindows { windows: ShareWindowNow[]; line: string }
+export interface ShareWindows { windows: ShareWindowNow[]; line: string; /** ca_names: "Assistant card", else "Live Assist card". */ names?: boolean }
 
 export interface PrivacyStatus {
   platform: string;
@@ -2449,6 +2449,8 @@ export const api = {
   /** Settings › Screen-share privacy at the account's switch (a window's "Set for your account · Change"). */
   privacyOpenShareSettings: () => invoke<void>("privacy_open_share_settings"),
   privacyShareWindows: () => invoke<ShareWindows | null>("privacy_share_windows"),
+  /** The pill's Show in screen shares › one window: the menu bar's pick, run by the core. */
+  pillShareWindow: (which: PinnedWindow) => invoke<void>("pill_share_window", { which }),
   /** CA-A5 (the Live Assist card only): whether this session's card shows the Mac tip, true once per session. */
   privacyShareTipOnce: (session: string) => invoke<boolean>("privacy_share_tip_once", { session }),
   privacyDiagnostics: () => invoke<string>("privacy_diagnostics"),

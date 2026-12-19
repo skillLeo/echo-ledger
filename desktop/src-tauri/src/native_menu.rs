@@ -354,6 +354,17 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
     })
 }
 
+/// Show in Screen Shares › one window's action (pure): the menu bar's, the tray's and the pill's pick, one per window.
+pub fn share_action(which: crate::privacy::share::Pinned) -> &'static str {
+    use crate::privacy::share::Pinned;
+    match which {
+        Pinned::Main => "live.shareMain",
+        Pinned::Pill => "live.sharePill",
+        Pinned::Captions => "live.shareCaptions",
+        Pinned::Card => "live.shareCard",
+    }
+}
+
 /// What an assistant command does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssistantDoes {
@@ -987,6 +998,15 @@ mod tests {
     #[test]
     fn show_in_screen_shares_items_flip_each_window_s_own_switch_in_the_core() {
         use crate::privacy::share::Pinned;
+        // The pill's More picks through the core as the menu bar does (a window's own command may only change itself).
+        for which in Pinned::ALL {
+            assert_eq!(core_step(share_action(which)), Some(CoreStep::ToggleShare(which)));
+        }
+        let commands = include_str!("commands.rs");
+        let pill = &commands[commands.find("pub async fn pill_share_window(").unwrap()..];
+        let pill = &pill[..pill.find("\n}\n").unwrap()];
+        assert!(pill.contains("crate::native_menu::picked(&app, &id).await") && pill.contains("crate::native_menu::share_action(which)"));
+        assert!(!pill.contains("set_shown_in_shares"), "never around the core's routing");
         for (action, which) in [("live.shareMain", Pinned::Main), ("live.sharePill", Pinned::Pill), ("live.shareCaptions", Pinned::Captions), ("live.shareCard", Pinned::Card)] {
             assert_eq!(core_step(action), Some(CoreStep::ToggleShare(which)));
             assert_eq!(route(action, crate::lifecycle::Phase::Absent), Route::Core, "{action}: page or not");
