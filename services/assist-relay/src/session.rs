@@ -22,8 +22,10 @@ use tokio::time::Instant;
 use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
-use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
+use crate::context::{CallContext, Context, ContextBuilder, Reader, RewriteKind, Task, Transcript, TranscriptTurn};
+use crate::domain::{
+    AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, MeetingType, Mode, PracticeLevel, ProviderKind, Thinking, UiLanguage,
+};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
@@ -31,14 +33,17 @@ use crate::protocol::{
     BetterReady, ClientMessage, ContextUpdate, EndStatus, ErrorMessage, Latency, ModeChanged, ModeReason, NewQuestion, PROTOCOL_VERSION, Ready,
     Notice, UpgradeHint,
     ReadyLimits, ServerMessage, Skip, SuggestionEnd, SuggestionKind, SuggestionStart, ThinkingInfo, TokenChunk, TokenRefreshed,
-    Fact, PracticeDone, PracticeQuestion, TurnMessage, UsageReport,
+    Fact, PracticeDone, PracticeEnglish, PracticeFeedback, PracticeQuestion, PreparedQuestion, TurnMessage, UsageReport,
 };
 use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage};
 use crate::registry::{Ledger, Registry};
 use crate::plain::Plain;
 use crate::skip::{GateEnd, SkipGate, is_skip};
 use crate::telemetry::{Outcome, SessionEvent, SuggestionRecord, TelemetrySink, Trigger};
-use crate::text::{SmallTalk, estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, small_talk, upper_tokens, words};
+use crate::text::{
+    SmallTalk, best_prepared, estimate_tokens, filler_count, has_phrase, is_backchannel, looks_like_question, normalize, prepared_score, same_question,
+    small_talk, upper_tokens, words,
+};
 use crate::time::{iso8601, ms, unix_now};
 
 mod screen;
@@ -60,7 +65,12 @@ const ME_SPEAKING_TTL: Duration = Duration::from_secs(4);
 const GRACE_AFTER: Duration = Duration::from_secs(60);
 
 /// What this relay can do beyond protocol 1, in `ready.features`.
-const FEATURES: [&str; 4] = ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits"];
+/// Since pack 2.1: `prep` (context_update.prep), `prepared` (prepared answers at once), `opening` (the client opening at
+/// the start) and `practice_feedback` (practice_answered, practice_retry, practice_in_english).
+const FEATURES: [&str; 8] = ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback"];
+
+/// The model name of a suggestion the relay shows with no model call: Me's prepared answer, intro or opening.
+pub const PREPARED: &str = "prepared";
 
 /// A model's warm-up key among the reservations.
 fn warm_key(model: &str) -> String {
@@ -269,6 +279,9 @@ enum Visibility {
     Shown,
     /// Balanced's upgrade, held until it is complete.
     Upgrade,
+    /// The answer fitted to a question that showed Me's prepared answer: unseen until its first words, then it replaces
+    /// the prepared answer (on the card for `swap_ms` or less, Me not speaking) or comes as `better_ready`.
+    Tailored,
 }
 
 struct Active {
@@ -316,6 +329,8 @@ struct Active {
     hedge_spent: bool,
     /// The provider's server-side fallback answered: each attempt's model and counts, each priced by its own model.
     attempts: Option<Vec<(String, Usage)>>,
+    /// A fitted answer: when its prepared draft (`linked`) reached the card.
+    draft_shown_at: Option<Instant>,
     /// A model refused on the way (handed over to a fallback, or the answer ended): its category, for the counts.
     refusal: Option<String>,
 }
@@ -584,6 +599,34 @@ pub(crate) struct Engine {
     /// warm while the session is quiet.
     last_answer_at: Instant,
     deeper_used: Option<(String, toml::Table, Instant)>,
+    /// The client opening may still be shown (the session's first connection, before anyone spoke), and was shown.
+    opening_due: bool,
+    opening_sent: bool,
+    /// Practice: the level, the app's language, the next prepared question (in practice_order()), prepared questions
+    /// since the last follow-up, whether Tough's question outside the role was asked, the current question, my final
+    /// turns since it was asked (words and audio times), my earlier attempt at it, and feedback or English being
+    /// written.
+    practice_level: PracticeLevel,
+    ui_language: UiLanguage,
+    practice_prepared_next: usize,
+    practice_since_follow: u32,
+    practice_out_of_scope: bool,
+    practice_current: Option<PracticeCurrent>,
+    practice_answer: Vec<(String, Option<u64>, Option<u64>)>,
+    practice_earlier: Option<String>,
+    practice_side_busy: bool,
+}
+
+/// The practice question being answered.
+#[derive(Debug, Clone)]
+struct PracticeCurrent {
+    question_id: String,
+    text: String,
+    index: u32,
+    total: u32,
+    attempt: u32,
+    prepared: bool,
+    follow_up: bool,
 }
 
 async fn next_inbound(conn: &mut Option<Attached>) -> Option<Inbound> {
@@ -669,6 +712,17 @@ impl Engine {
             outage_failures: 0,
             outage_first_at: None,
             deeper_used: None,
+            opening_due: false,
+            opening_sent: false,
+            practice_level: PracticeLevel::default(),
+            ui_language: UiLanguage::default(),
+            practice_prepared_next: 0,
+            practice_since_follow: 0,
+            practice_out_of_scope: false,
+            practice_current: None,
+            practice_answer: Vec::new(),
+            practice_earlier: None,
+            practice_side_busy: false,
         }
     }
 
@@ -774,6 +828,9 @@ impl Engine {
         };
         self.emit(ServerMessage::Ready(Box::new(ready)));
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
+        // The opening belongs to the session's first connection only: a reconnect never shows it again.
+        self.opening_due = !resumed;
+        self.maybe_opening();
     }
 
     /// Counts from a token's first arrival: a new token from now, a token seen before (a reconnect, or one used
@@ -918,7 +975,7 @@ impl Engine {
             ClientMessage::Auth(_) => {
                 self.error(ErrorMessage::new("bad_message", "The connection is signed in already; use token_refresh for a new token."));
             }
-            ClientMessage::ContextUpdate(update) => self.on_context(update),
+            ClientMessage::ContextUpdate(update) => self.on_context(*update),
             ClientMessage::TurnPartial(turn) => self.on_partial(turn, at),
             ClientMessage::TurnFinal(turn) => self.on_final(turn, at),
             ClientMessage::HelpNow(help) => self.on_help_now(help.turn_id, at),
@@ -938,12 +995,22 @@ impl Engine {
             ClientMessage::ScreenHelp(request) => self.on_screen_help(request, at),
             ClientMessage::GoDeeper(deeper) => self.on_go_deeper(deeper.turn_id, None, at),
             ClientMessage::MeSpeaking(speaking) => self.me_speaking_until = speaking.on.then(|| at + ME_SPEAKING_TTL),
+            ClientMessage::PracticeAnswered(answered) => self.on_practice_answered(answered.question_id, false),
+            ClientMessage::PracticeInEnglish(answered) => self.on_practice_answered(answered.question_id, true),
+            ClientMessage::PracticeRetry(_) => self.on_practice_retry(),
         }
         self.replying_to = None;
     }
 
-    fn on_context(&mut self, update: ContextUpdate) {
+    fn on_context(&mut self, mut update: ContextUpdate) {
         let mut fixed_changed = false;
+        let prep = update.take_prep();
+        if let Some(prep) = prep
+            && prep != self.call.prep
+        {
+            self.call.prep = prep;
+            fixed_changed = true;
+        }
         if let Some(brief) = update.brief
             && brief != self.call.brief
         {
@@ -995,6 +1062,12 @@ impl Engine {
             if let Some(key_words) = settings.key_words {
                 self.key_words = key_words;
             }
+            if let Some(level) = settings.practice_level {
+                self.practice_level = level;
+            }
+            if let Some(language) = settings.ui_language {
+                self.ui_language = language;
+            }
             if let Some(assist) = settings.assist {
                 self.set_paused(assist == crate::domain::AssistState::Paused);
             }
@@ -1020,6 +1093,7 @@ impl Engine {
             self.fixed = None;
             self.warm();
         }
+        self.maybe_opening();
     }
 
     fn set_paused(&mut self, paused: bool) {
@@ -1031,6 +1105,9 @@ impl Engine {
             self.spec = None;
             for id in self.shown_ids() {
                 self.finish_shown(&id, Finish::Cancelled);
+            }
+            for id in self.tailored_ids() {
+                self.discard_upgrade(&id);
             }
         }
     }
@@ -1080,6 +1157,8 @@ impl Engine {
             && !is_backchannel(&turn.text)
             && small_talk(&turn.text).is_none()
             && !self.repeats(&turn.turn_id, &turn.text, at)
+            // One of Me's prepared questions waits for the end of the turn: its prepared answer comes at once then.
+            && self.prepared_for(&turn.text).is_none()
         {
             self.start(Origin::Speculative { turn_id: turn.turn_id, text: turn.text }, at, None);
         }
@@ -1098,6 +1177,9 @@ impl Engine {
         self.transcript.push(final_turn);
         if turn.channel == Channel::Me {
             self.last_me_speech = Some(at);
+            if self.claims.practice && self.practice_current.is_some() && self.practice_answer.len() < 200 {
+                self.practice_answer.push((text, turn.start_ms, turn.end_ms));
+            }
             return;
         }
         // A newer line from the other side, a question or not: a held question's moment has passed.
@@ -1125,7 +1207,7 @@ impl Engine {
             Some(kind @ (SmallTalk::HearMe | SmallTalk::SeeScreen)) => self.instant(turn.turn_id, text, kind, at),
             // "Hello", "one second": nothing to answer.
             Some(SmallTalk::Other) => {}
-            None => self.start(Origin::Final { turn_id: turn.turn_id, text }, at, replaces),
+            None => self.answer_final(turn.turn_id, text, at, replaces),
         }
     }
 
@@ -1183,7 +1265,140 @@ impl Engine {
         }
     }
 
+    /// Me's prepared answer for Them's words, when they match one of the prepared questions (`prepared.match_score`).
+    fn prepared_for(&self, text: &str) -> Option<String> {
+        let questions = &self.call.prep.questions;
+        if questions.is_empty() {
+            return None;
+        }
+        let (index, _) = best_prepared(text, questions.iter().map(|q| q.q.as_str()), self.config().prepared.match_score)?;
+        questions.get(index).map(|q| q.answer.trim().to_owned()).filter(|answer| !answer.is_empty())
+    }
+
+    /// The end of Them's question: when it matches a prepared question, Me's prepared answer at once (a draft, no model
+    /// call), then the answer fitted to Them's words (`Visibility::Tailored`); otherwise a suggestion as usual.
+    fn answer_final(&mut self, turn_id: String, text: String, at: Instant, replaces: Option<String>) {
+        let Some(answer) = self.prepared_for(&text) else {
+            self.start(Origin::Final { turn_id, text }, at, replaces);
+            return;
+        };
+        let speaking = self.speaking();
+        if !speaking {
+            for id in self.shown_ids() {
+                self.finish_shown(&id, Finish::Superseded);
+            }
+        }
+        for id in self.tailored_ids() {
+            self.discard_upgrade(&id);
+        }
+        let Some(draft) = self.show_prepared(SuggestionKind::Prepared, Some(turn_id.clone()), text.clone(), answer, true, at, replaces) else {
+            return;
+        };
+        self.start_with(Origin::Final { turn_id, text }, at, None, Some((draft, Instant::now())));
+    }
+
+    /// A suggestion the relay shows with no model call, no cost and no usage (Me's prepared answer, introduction or
+    /// opening): start, its words, end at once; kept for the rewrites like any other. While Me speaks a prepared answer
+    /// is announced beside the card (`new_question`) and replaces nothing. Its id, or none with suggestions off.
+    #[allow(clippy::too_many_arguments)]
+    fn show_prepared(
+        &mut self,
+        kind: SuggestionKind,
+        turn_id: Option<String>,
+        question: String,
+        text: String,
+        draft: bool,
+        at: Instant,
+        replaces: Option<String>,
+    ) -> Option<String> {
+        let mode = self.effective.mode()?;
+        let id = self.next_id();
+        let replaces = if self.speaking() {
+            if turn_id.is_some() {
+                self.emit(ServerMessage::NewQuestion(NewQuestion { suggestion_id: id.clone(), turn_id: turn_id.clone() }));
+            }
+            None
+        } else {
+            replaces
+        };
+        self.emit(ServerMessage::SuggestionStart(SuggestionStart {
+            suggestion_id: id.clone(),
+            turn_id: turn_id.clone(),
+            kind,
+            mode,
+            model: PREPARED.to_owned(),
+            speculative: false,
+            draft,
+            replaces,
+        }));
+        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: id.clone(), text: self.for_app(text.clone()) }));
+        let shown = ms(at.elapsed());
+        self.emit(ServerMessage::SuggestionEnd(SuggestionEnd {
+            suggestion_id: id.clone(),
+            status: EndStatus::Done,
+            model: PREPARED.to_owned(),
+            latency: Latency {
+                end_of_turn_to_request_ms: 0.0,
+                request_to_first_token_ms: None,
+                end_of_turn_to_first_token_ms: Some(shown),
+                relay_overhead_ms: Some(shown),
+                total_ms: shown,
+            },
+            usage: UsageReport::default(),
+            answer: Some(Box::new(crate::protocol::AnswerParts::of(&text, false))),
+        }));
+        // The call's report on the server keeps what the card showed.
+        self.deps.reports.report(Report::Suggestion(SuggestionText {
+            suggestion_id: id.clone(),
+            session_id: self.session_id.clone(),
+            turn_id: turn_id.clone(),
+            kind,
+            mode,
+            model: PREPARED.to_owned(),
+            replaces: None,
+            text: crate::marks::unmarked(&text),
+            at: iso8601(unix_now()),
+        }));
+        if let Some(turn) = &turn_id {
+            self.last_answered = Some((question.clone(), at, turn.clone(), id.clone()));
+        }
+        self.history.push_back(Finished { id: id.clone(), turn_id, question, text, hidden: false });
+        while self.history.len() > HISTORY {
+            self.history.pop_front();
+        }
+        Some(id)
+    }
+
+    /// The client opening (pack 2.1): at the session's first connection, for a meeting that isn't an interview, once
+    /// the preparation with an opening is known and before Them said anything. No model call.
+    fn maybe_opening(&mut self) {
+        if !self.opening_due || self.opening_sent || self.claims.practice || self.call.brief.meeting_type == MeetingType::Interview {
+            return;
+        }
+        let opening = self.call.prep.opening.trim().to_owned();
+        if opening.is_empty() || self.transcript.last_from(Channel::Other).is_some() || !self.suggestions_on() {
+            return;
+        }
+        self.opening_sent = true;
+        self.show_prepared(SuggestionKind::Opening, None, String::new(), opening, false, Instant::now(), None);
+    }
+
     fn on_help_now(&mut self, turn_id: Option<String>, at: Instant) {
+        // An interview before anyone spoke: Me's prepared introduction, at once.
+        let intro = self.call.prep.intro.trim();
+        if turn_id.is_none()
+            && self.call.brief.meeting_type == MeetingType::Interview
+            && !intro.is_empty()
+            && self.transcript.last_from(Channel::Other).is_none()
+            && self.suggestions_on()
+        {
+            let intro = intro.to_owned();
+            for id in self.shown_ids() {
+                self.finish_shown(&id, Finish::Superseded);
+            }
+            self.show_prepared(SuggestionKind::Prepared, None, String::new(), intro, false, at, None);
+            return;
+        }
         let turn = match &turn_id {
             Some(id) => self.transcript.find(id),
             None => self.transcript.last_from(Channel::Other),
@@ -1302,6 +1517,12 @@ impl Engine {
         // I am there and pressing things: an outage (if any) is over, whether or not something was being written.
         self.close_outage("provider_outage");
         self.screen_cancel(suggestion_id.as_deref());
+        // A cancel also drops a fitted answer still being written for a prepared one: the card keeps what it shows.
+        for id in self.tailored_ids() {
+            if suggestion_id.is_none() || self.active.get(&id).and_then(|a| a.linked.as_deref()) == suggestion_id.as_deref() {
+                self.discard_upgrade(&id);
+            }
+        }
         let ids = match suggestion_id {
             Some(id) => vec![id],
             None => self.shown_ids(),
@@ -1396,6 +1617,12 @@ impl Engine {
     }
 
     fn start(&mut self, origin: Origin, t0: Instant, replaces: Option<String>) {
+        self.start_with(origin, t0, replaces, None);
+    }
+
+    /// Starts a suggestion; with [`tailor`] (a prepared draft's id and when it reached the card) the answer is written
+    /// unseen and fitted in later (`Visibility::Tailored`).
+    fn start_with(&mut self, origin: Origin, t0: Instant, replaces: Option<String>, tailor: Option<(String, Instant)>) {
         // A newer question replaces whatever was waiting for budget.
         self.pending = None;
         self.evaluate_mode(Why::Request);
@@ -1420,12 +1647,20 @@ impl Engine {
                 self.finish_shown(&id, Finish::Superseded);
             }
         }
+        // A fitted answer for an earlier prepared one would only come late now.
+        if new_question {
+            for id in self.tailored_ids() {
+                self.discard_upgrade(&id);
+            }
+        }
         let config = self.config();
         let pack = self.deps.pack.get();
         let builder = ContextBuilder { pack: &pack, config: &config.context };
         // Routes, not modes: the whole transcript (its closed blocks stay cached), one fast model for answers and
         // rewrites; Go deeper on its tier's model, a lighter tier when the budget free can't take the heavier one.
-        let context = Arc::new(builder.build(&self.call, &self.transcript, origin.task(), TranscriptScope::Full));
+        // With a preparation, the fast route reads it and not the documents; Go deeper reads both.
+        let reader = if matches!(origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. }) { Reader::Deep } else { Reader::Fast };
+        let context = Arc::new(builder.build_for(&self.call, &self.transcript, origin.task(), TranscriptScope::Full, reader));
         let mut candidates: Vec<(String, Option<String>, RouteKind)> = match &origin {
             Origin::Rewrite { kind: RewriteKind::Deeper, .. } => {
                 let tier = self.deeper_tier;
@@ -1443,7 +1678,8 @@ impl Engine {
         // A hard question in Balanced also goes to the upgrade model, when the automatic upgrade is on: never on an
         // early start, never for Go deeper or a rewrite.
         let upgrade = config.modes.get(mode).upgrade.clone().filter(|model| {
-            config.upgrade.automatic
+            tailor.is_none()
+                && config.upgrade.automatic
                 && matches!(origin, Origin::Final { .. } | Origin::HelpNow { .. })
                 && self.model_allowed(model)
                 && self.is_hard(origin.question())
@@ -1477,6 +1713,17 @@ impl Engine {
         };
         let id = self.next_id();
         self.suggestions += 1;
+        if let Some((draft, shown_at)) = tailor {
+            // Unseen until its first words (resolve_tailored); the prepared draft holds the card meanwhile.
+            if lane.route == RouteKind::Answer {
+                self.last_answer_at = Instant::now();
+            }
+            self.launch(id.clone(), Visibility::Tailored, origin, mode, model, fallback, context, t0, Some(draft), lane);
+            if let Some(active) = self.active.get_mut(&id) {
+                active.draft_shown_at = Some(shown_at);
+            }
+            return;
+        }
         // While I speak, nothing takes the card's place: a new question is announced, and nothing carries `replaces`.
         let replaces = if self.speaking() {
             if matches!(origin, Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. }) {
@@ -1548,7 +1795,7 @@ impl Engine {
         // A slow first word on the fast lane: the fallback is asked too after `hedge_after_ms`.
         let hedge = fallback
             .clone()
-            .filter(|_| lane.route == RouteKind::Answer && visibility == Visibility::Shown && config.routes.hedge_after_ms > 0)
+            .filter(|_| lane.route == RouteKind::Answer && visibility != Visibility::Upgrade && config.routes.hedge_after_ms > 0)
             .map(|model| {
                 let lane = self.lane(RouteKind::Answer, &model, mode, &origin);
                 (model, lane)
@@ -1587,6 +1834,7 @@ impl Engine {
             hedge_spent: false,
             attempts: None,
             refusal: None,
+            draft_shown_at: None,
         };
         self.active.insert(id, active);
     }
@@ -1905,10 +2153,60 @@ impl Engine {
         if active.visibility == Visibility::Upgrade || holds {
             return;
         }
+        let tailored = active.visibility == Visibility::Tailored;
         let Some(release) = active.gate.feed(text) else {
             return;
         };
+        if tailored && !self.resolve_tailored(id) {
+            return;
+        }
         self.send_text(id, release);
+    }
+
+    /// A fitted answer's first words are here (or its whole answer, held): it replaces the prepared draft when the draft
+    /// has been on the card for `swap_ms` or less, is still the card's answer, and Me is not speaking; otherwise it is
+    /// written on unseen and comes as `better_ready` (Me may be reading the draft). A draft no longer on the card drops
+    /// it. True when it is now shown.
+    fn resolve_tailored(&mut self, id: &str) -> bool {
+        let swap = Duration::from_millis(self.config().prepared.swap_ms);
+        let speaking = self.speaking();
+        let Some(active) = self.active.get(id) else {
+            return false;
+        };
+        let draft = active.linked.clone().unwrap_or_default();
+        let on_card = self.history.back().is_some_and(|h| h.id == draft)
+            && !self.active.values().any(|a| a.visibility == Visibility::Shown && a.id != id);
+        if !on_card {
+            self.discard_upgrade(id);
+            return false;
+        }
+        let fresh = active.draft_shown_at.is_some_and(|at| Instant::now().saturating_duration_since(at) <= swap);
+        if fresh && !speaking {
+            let start = SuggestionStart {
+                suggestion_id: id.to_owned(),
+                turn_id: active.origin.turn_id().map(str::to_owned),
+                kind: active.origin.kind(),
+                mode: active.mode,
+                model: active.model.clone(),
+                speculative: false,
+                draft: false,
+                replaces: Some(draft),
+            };
+            if let Some(active) = self.active.get_mut(id) {
+                active.visibility = Visibility::Shown;
+            }
+            self.emit(ServerMessage::SuggestionStart(start));
+            return true;
+        }
+        if let Some(active) = self.active.get_mut(id) {
+            active.visibility = Visibility::Upgrade;
+            active.better = true;
+        }
+        false
+    }
+
+    fn tailored_ids(&self) -> Vec<String> {
+        self.active.values().filter(|a| a.visibility == Visibility::Tailored).map(|a| a.id.clone()).collect()
     }
 
     /// Sends the next words to the app: with the key-word marks only to an app that asked for them.
@@ -2109,6 +2407,11 @@ impl Engine {
             }
             return;
         }
+        if active.visibility == Visibility::Tailored {
+            // The prepared answer stays on the card.
+            self.discard_upgrade(id);
+            return;
+        }
         if active.visibility == Visibility::Shown
             && let Some(fallback) = active.fallback.clone()
         {
@@ -2187,12 +2490,26 @@ impl Engine {
         let rest = active.plain.as_mut().map(Plain::finish).unwrap_or_default();
         if !rest.is_empty() {
             active.text.push_str(&rest);
-            if active.visibility == Visibility::Shown
+            let tailored = active.visibility == Visibility::Tailored;
+            if (active.visibility == Visibility::Shown || tailored)
                 && !holds
                 && let Some(release) = active.gate.feed(&rest)
+                && (!tailored || self.resolve_tailored(id))
             {
                 self.send_text(id, release);
             }
+        }
+        let Some(active) = self.active.get_mut(id) else {
+            return;
+        };
+        if active.visibility == Visibility::Tailored {
+            // Nothing was released yet: a SKIP or nothing leaves the prepared answer as it is; a short or held answer
+            // is fitted in now.
+            if is_skip(&active.text) || active.text.trim().is_empty() {
+                self.discard_upgrade(id);
+                return;
+            }
+            self.resolve_tailored(id);
         }
         let Some(active) = self.active.get_mut(id) else {
             return;
@@ -2624,7 +2941,7 @@ impl Engine {
         let pack = self.deps.pack.get();
         let empty = Transcript::new(&config.context);
         let builder = ContextBuilder { pack: &pack, config: &config.context };
-        let context = builder.build(&self.call, &empty, Task::HelpNow { latest: None }, TranscriptScope::Recent);
+        let context = builder.build_for(&self.call, &empty, Task::HelpNow { latest: None }, TranscriptScope::Recent, Reader::Fast);
         let tokens = context.cacheable_tokens();
         let fixed = Fixed { tokens, upper: context.upper_cacheable_tokens() };
         self.fixed = Some(fixed);
@@ -2866,6 +3183,22 @@ impl Engine {
         }
     }
 
+    /// Me's prepared questions in the order practice asks them: Gentle the introduction first and nothing outside the
+    /// role, Real in order and nothing outside the role, Tough all of them in order.
+    fn practice_order(&self) -> Vec<usize> {
+        let questions = &self.call.prep.questions;
+        let outside = |q: &PreparedQuestion| q.kind == "out_of_scope";
+        let mut order: Vec<usize> = (0..questions.len()).filter(|i| self.practice_level == PracticeLevel::Tough || !outside(&questions[*i])).collect();
+        if self.practice_level == PracticeLevel::Gentle {
+            let intro = |q: &PreparedQuestion| q.kind == "intro" || prepared_score("Tell me about yourself", &q.q) >= 0.6;
+            if let Some(position) = order.iter().position(|i| intro(&questions[*i])) {
+                let first = order.remove(position);
+                order.insert(0, first);
+            }
+        }
+        order
+    }
+
     fn on_practice_next(&mut self) {
         if !self.claims.practice {
             self.error(ErrorMessage::new("not_practice", "This is not a practice session."));
@@ -2876,7 +3209,8 @@ impl Engine {
             return;
         }
         let config = self.config();
-        let total = config.practice.questions;
+        let order = self.practice_order();
+        let total = config.practice.questions.max(u32::try_from(order.len()).unwrap_or(u32::MAX));
         let asked = u32::try_from(self.practice_asked.len()).unwrap_or(u32::MAX);
         if asked >= total || self.practice_stopped {
             self.emit(ServerMessage::PracticeDone(PracticeDone { asked }));
@@ -2887,15 +3221,146 @@ impl Engine {
             return;
         }
         let index = asked + 1;
-        let lines: Vec<String> = self.transcript.latest().iter().map(TranscriptTurn::line).collect();
-        let context = background::practice_context(&self.call, &self.practice_asked, &lines, index, total);
         let question_id = format!("pq-{}", self.next_id());
+        // Real follows up after every second prepared question, Tough after each, on an answer Me gave; Tough asks one
+        // question outside the role (when the preparation has none) from the third on. Gentle never.
+        let answered = !self.practice_answer.is_empty();
+        let follow_up = answered
+            && self.practice_current.as_ref().is_some_and(|c| !c.follow_up)
+            && match self.practice_level {
+                PracticeLevel::Gentle => false,
+                PracticeLevel::Real => self.practice_since_follow >= 2,
+                PracticeLevel::Tough => self.practice_since_follow >= 1,
+            };
+        let has_outside = self.call.prep.questions.iter().any(|q| q.kind == "out_of_scope");
+        let outside = !follow_up && self.practice_level == PracticeLevel::Tough && !has_outside && !self.practice_out_of_scope && asked >= 2;
+        if !follow_up && !outside && let Some(&next) = order.get(self.practice_prepared_next) {
+            // A prepared question: asked at once, with no model call.
+            self.practice_prepared_next += 1;
+            self.practice_since_follow += 1;
+            let text = self.call.prep.questions[next].q.trim().to_owned();
+            self.ask_practice(PracticeCurrent { question_id, text, index, total, attempt: 1, prepared: true, follow_up: false });
+            return;
+        }
+        let ask = if follow_up {
+            background::PracticeAsk::FollowUp
+        } else if outside {
+            background::PracticeAsk::OutOfScope
+        } else {
+            background::PracticeAsk::Next
+        };
+        let lines: Vec<String> = self.transcript.latest().iter().map(TranscriptTurn::line).collect();
+        let context = background::practice_context_for(&self.call, &self.practice_asked, &lines, index, total, ask);
         if self.background_models().is_empty() {
             self.error(ErrorMessage::new("provider_not_configured", plain_error(ProviderError::NotConfigured(ProviderKind::Anthropic))));
             return;
         }
-        self.practice_busy = self.spawn_task(TaskKind::PracticeQuestion { question_id, index }, context, index.to_string(), config.practice.max_output_tokens);
+        let kind = TaskKind::PracticeQuestion { question_id, index, follow_up };
+        self.practice_busy = self.spawn_task(kind, context, index.to_string(), config.practice.max_output_tokens);
         if !self.practice_busy {
+            self.error(ErrorMessage::new("budget_exhausted", "Practice is off: this session's allowance is used up."));
+            return;
+        }
+        if follow_up {
+            self.practice_since_follow = 0;
+        }
+        if outside {
+            self.practice_out_of_scope = true;
+        }
+    }
+
+    /// Asks a practice question: shown to the app, kept in the transcript as Them's turn, and a hint for it as in a
+    /// live call (Me's prepared answer at once when it is one of theirs).
+    fn ask_practice(&mut self, current: PracticeCurrent) {
+        let turn_id = if current.attempt > 1 { format!("q-{}-{}", current.index, current.attempt) } else { format!("q-{}", current.index) };
+        self.emit(ServerMessage::PracticeQuestion(PracticeQuestion {
+            question_id: current.question_id.clone(),
+            turn_id: turn_id.clone(),
+            index: current.index,
+            total: current.total,
+            text: current.text.clone(),
+            prepared: current.prepared,
+            follow_up: current.follow_up,
+            attempt: current.attempt,
+        }));
+        let question = current.text.clone();
+        let first = current.attempt == 1;
+        if first {
+            self.practice_asked.push(question.clone());
+            self.practice_earlier = None;
+        }
+        self.practice_answer.clear();
+        self.practice_current = Some(current);
+        let turn = TranscriptTurn { turn_id: turn_id.clone(), channel: Channel::Other, text: question.clone(), start_ms: None };
+        self.background_line(turn.line());
+        self.transcript.push(turn);
+        // A hint for the question, as for any question, unless I paused suggestions (a retry has seen it already).
+        if first && self.suggestions_on() {
+            self.answer_final(turn_id, question, Instant::now(), None);
+        }
+    }
+
+    /// "Try again": the same question once more, with no model call; the next feedback compares the attempts.
+    fn on_practice_retry(&mut self) {
+        let Some(mut current) = self.practice_current.clone().filter(|_| self.claims.practice) else {
+            self.error(ErrorMessage::new("nothing_to_retry", "There is no practice question to try again yet."));
+            return;
+        };
+        let answer = self.practice_answer_text();
+        if !answer.is_empty() {
+            self.practice_earlier = Some(answer);
+        }
+        current.attempt += 1;
+        self.ask_practice(current);
+    }
+
+    /// My answer to the current practice question so far: my final turns since it was asked.
+    fn practice_answer_text(&self) -> String {
+        self.practice_answer.iter().map(|(text, _, _)| text.as_str()).collect::<Vec<_>>().join(" ").trim().to_owned()
+    }
+
+    /// `practice_answered` (feedback) or `practice_in_english`: one model call on my answer, its numbers counted here.
+    fn on_practice_answered(&mut self, question_id: Option<String>, english: bool) {
+        let current = self.practice_current.clone().filter(|_| self.claims.practice);
+        let Some(current) = current.filter(|c| question_id.as_ref().is_none_or(|id| *id == c.question_id)) else {
+            self.error(ErrorMessage::new("not_practice", "There is no practice question with that id."));
+            return;
+        };
+        if self.practice_side_busy {
+            self.error(ErrorMessage::new("practice_busy", "The feedback is on its way.").retry());
+            return;
+        }
+        let answer = self.practice_answer_text();
+        if answer.is_empty() {
+            self.error(ErrorMessage::new("no_answer", "Answer the question out loud first."));
+            return;
+        }
+        let config = self.config();
+        let id = format!("pf-{}", self.next_id());
+        let (kind, context) = if english {
+            (TaskKind::PracticeEnglish { id, question_id: current.question_id.clone() }, background::english_context(&self.call, &current.text, &answer))
+        } else {
+            let normalized = normalize(&answer);
+            let words = u32::try_from(words(&normalized).len()).unwrap_or(u32::MAX);
+            // Words a minute from the audio clock: the first of my turns' start to the last one's end.
+            let start = self.practice_answer.iter().find_map(|(_, start, _)| *start);
+            let end = self.practice_answer.iter().rev().find_map(|(_, start, end)| end.or(*start));
+            let wpm = match (start, end) {
+                (Some(start), Some(end)) if end >= start + 1000 => u32::try_from(u64::from(words) * 60_000 / (end - start)).ok(),
+                _ => None,
+            };
+            let kind = TaskKind::PracticeFeedback {
+                id,
+                question_id: current.question_id.clone(),
+                attempt: current.attempt,
+                words,
+                wpm,
+                fillers: filler_count(&answer),
+            };
+            (kind, background::feedback_context(&self.call, self.ui_language, &current.text, self.practice_earlier.as_deref(), &answer))
+        };
+        self.practice_side_busy = self.spawn_task(kind, context, answer, config.practice.feedback_max_output_tokens);
+        if !self.practice_side_busy {
             self.error(ErrorMessage::new("budget_exhausted", "Practice is off: this session's allowance is used up."));
         }
     }
@@ -2905,6 +3370,7 @@ impl Engine {
         self.retry_due = true;
         match &kind {
             TaskKind::PracticeQuestion { .. } => self.practice_busy = false,
+            TaskKind::PracticeFeedback { .. } | TaskKind::PracticeEnglish { .. } => self.practice_side_busy = false,
             TaskKind::Facts { .. } => self.facts_busy = false,
             TaskKind::Summary { .. } => self.summary_busy = false,
         }
@@ -2931,8 +3397,13 @@ impl Engine {
                     cost_micros: abandoned_cost,
                     error: Some(error.code()),
                 });
-                if let TaskKind::PracticeQuestion { .. } = kind {
-                    self.practice_failed(ErrorMessage::new(error.code(), plain_error(error)), retryable(error));
+                match kind {
+                    TaskKind::PracticeQuestion { .. } => self.practice_failed(ErrorMessage::new(error.code(), plain_error(error)), retryable(error)),
+                    TaskKind::PracticeFeedback { .. } | TaskKind::PracticeEnglish { .. } => {
+                        let message = ErrorMessage::new(error.code(), plain_error(error));
+                        self.error(if retryable(error) { message.retry() } else { message });
+                    }
+                    TaskKind::Facts { .. } | TaskKind::Summary { .. } => {}
                 }
                 self.evaluate_mode(Why::Spend);
                 return;
@@ -2952,29 +3423,35 @@ impl Engine {
         );
         let now = iso8601(unix_now());
         match kind {
-            TaskKind::PracticeQuestion { question_id, index } => {
+            TaskKind::PracticeQuestion { question_id, index, follow_up } => {
                 let Some(question) = background::clean_question(&outcome.text) else {
                     self.practice_failed(ErrorMessage::new("provider_unavailable", plain_error(ProviderError::Protocol)), true);
                     return;
                 };
                 self.practice_failures = 0;
-                let turn_id = format!("q-{index}");
-                self.emit(ServerMessage::PracticeQuestion(PracticeQuestion {
-                    question_id,
-                    turn_id: turn_id.clone(),
-                    index,
-                    total: self.config().practice.questions,
-                    text: question.clone(),
-                }));
-                self.practice_asked.push(question.clone());
-                let turn = TranscriptTurn { turn_id: turn_id.clone(), channel: Channel::Other, text: question.clone(), start_ms: None };
-                self.background_line(turn.line());
-                self.transcript.push(turn);
-                // A hint for the question, as for any question, unless I paused suggestions.
-                if self.suggestions_on() {
-                    self.start(Origin::Final { turn_id, text: question }, Instant::now(), None);
-                }
+                let total = self.config().practice.questions.max(u32::try_from(self.practice_order().len()).unwrap_or(u32::MAX));
+                self.ask_practice(PracticeCurrent { question_id, text: question, index, total, attempt: 1, prepared: false, follow_up });
             }
+            TaskKind::PracticeFeedback { question_id, attempt, words, wpm, fillers, .. } => match background::parse_feedback(&outcome.text) {
+                Some((good, tip, better_answer, english_fix)) => {
+                    self.emit(ServerMessage::PracticeFeedback(PracticeFeedback {
+                        question_id,
+                        attempt,
+                        good,
+                        tip,
+                        better_answer: self.for_app(better_answer),
+                        english_fix,
+                        words,
+                        wpm,
+                        fillers,
+                    }));
+                }
+                None => self.error(ErrorMessage::new("provider_unavailable", plain_error(ProviderError::Protocol)).retry()),
+            },
+            TaskKind::PracticeEnglish { question_id, .. } => match background::clean_english(&outcome.text) {
+                Some(text) => self.emit(ServerMessage::PracticeEnglish(PracticeEnglish { question_id, text })),
+                None => self.error(ErrorMessage::new("provider_unavailable", plain_error(ProviderError::Protocol)).retry()),
+            },
             TaskKind::Facts { .. } => {
                 let limit = self.config().limits.max_facts;
                 let known: Vec<String> = self.call.facts.iter().map(|f| crate::text::normalize(&f.text)).collect();
@@ -3033,6 +3510,8 @@ impl Engine {
     ) {
         let suggestion_kind = match kind {
             TaskKind::PracticeQuestion { .. } => SuggestionKind::PracticeQuestion,
+            TaskKind::PracticeFeedback { .. } => SuggestionKind::PracticeFeedback,
+            TaskKind::PracticeEnglish { .. } => SuggestionKind::PracticeEnglish,
             TaskKind::Facts { .. } => SuggestionKind::Facts,
             TaskKind::Summary { .. } => SuggestionKind::Summary,
         };
@@ -3050,10 +3529,10 @@ impl Engine {
             model: model.to_owned(),
             provider,
             mode: Mode::Fast,
-            kind: suggestion_kind,
+            kind: self.config().usage_kind(suggestion_kind),
             trigger: kind.trigger(),
             route: match kind {
-                TaskKind::PracticeQuestion { .. } => "practice",
+                TaskKind::PracticeQuestion { .. } | TaskKind::PracticeFeedback { .. } | TaskKind::PracticeEnglish { .. } => "practice",
                 TaskKind::Facts { .. } => "facts",
                 TaskKind::Summary { .. } => "summary",
             },
@@ -3143,7 +3622,9 @@ impl Engine {
         };
         let pack = self.deps.pack.get();
         let builder = ContextBuilder { pack: &pack, config: &config.context };
-        let context = builder.build(&self.call, &self.transcript, Task::HelpNow { latest: None }, TranscriptScope::Full);
+        // The answer model's prefix as the fast route reads it; Go deeper's with the documents.
+        let reader = if model == config.routes.answer.model { Reader::Fast } else { Reader::Deep };
+        let context = builder.build_for(&self.call, &self.transcript, Task::HelpNow { latest: None }, TranscriptScope::Full, reader);
         let request = CompletionRequest {
             model: model.to_owned(),
             context: Arc::new(context),

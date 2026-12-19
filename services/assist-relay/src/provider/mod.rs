@@ -71,8 +71,11 @@ pub enum Purpose {
     Simpler,
     Translate,
     Warm,
-    /// The relay's own calls: a practice question, new facts, the running summary.
+    /// The relay's own calls: a practice question, practice feedback and "Say it in English", new facts, the running
+    /// summary.
     PracticeQuestion,
+    PracticeFeedback,
+    PracticeEnglish,
     Facts,
     Summary,
     /// Screen help: a picture of one window and a question (src/vision).
@@ -94,6 +97,8 @@ impl fmt::Debug for Purpose {
             Purpose::Translate => "Translate",
             Purpose::Warm => "Warm",
             Purpose::PracticeQuestion => "PracticeQuestion",
+            Purpose::PracticeFeedback => "PracticeFeedback",
+            Purpose::PracticeEnglish => "PracticeEnglish",
             Purpose::Facts => "Facts",
             Purpose::Summary => "Summary",
             Purpose::ScreenHelp => "ScreenHelp",

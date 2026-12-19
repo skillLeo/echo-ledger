@@ -215,6 +215,15 @@ pub fn mock_reply(purpose: Purpose, question: &str) -> String {
             let index: usize = question.trim().parse().unwrap_or(1);
             PRACTICE[(index.max(1) - 1) % PRACTICE.len()].to_owned()
         }
+        // `question` is Me's answer: feedback from its first words, as JSON, nothing invented.
+        Purpose::PracticeFeedback => serde_json::json!({
+            "good": "You answered the question directly.",
+            "tip": "Add one result from your own work.",
+            "better_answer": format!("I'd say this: {}", question.lines().last().unwrap_or("").trim()),
+            "english_fix": null,
+        })
+        .to_string(),
+        Purpose::PracticeEnglish => format!("In simple English: {}", question.lines().last().unwrap_or("").trim()),
         // `question` is the new lines of the call: each line with a number becomes a fact.
         Purpose::Facts => {
             let facts: Vec<String> =

@@ -608,3 +608,161 @@ async fn the_reserved_suggestions_worst_case_counts_the_documents() {
     // With room for both, it runs.
     assert_eq!(facts_beside_a_document(60, "s-doc-room", true).await, ("balanced".to_owned(), 1));
 }
+
+// ---- Practice from the preparation (pack 2.1) -----------------------------------------------------------------------
+
+fn practice_prep(level: &str) -> serde_json::Value {
+    json!({"type": "context_update", "brief": {"meeting_type": "interview", "title": "Sales Executive at Mehran Foods"},
+        "settings": {"practice_level": level, "ui_language": "ur"},
+        "prep": {"pack": "## Your preparation\nMeeting: job interview for Sales Executive at Mehran Foods",
+            "questions": [
+                {"q": "How big was your route?", "answer": "About 40 shops on one route.", "type": "duty"},
+                {"q": "Tell me about yourself.", "answer": "I'm Ayesha, a sales executive.", "type": "intro"},
+                {"q": "Have you used SAP?", "answer": "Not yet; I'd learn it.", "type": "out_of_scope"},
+                {"q": "Why do you want this role?", "answer": "To sell food brands I believe in.", "type": "motive"}
+            ]}})
+}
+
+fn practice_reports(h: &Harness, kind: assist_relay::protocol::SuggestionKind) -> Vec<assist_relay::internal::UsageRecord> {
+    h.reports
+        .reports()
+        .into_iter()
+        .filter_map(|r| match r {
+            Report::Usage(usage) if usage.kind == kind => Some(usage),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn gentle_practice_asks_the_prepared_questions_introduction_first_with_no_model_call_and_nothing_outside_the_role() {
+    let h = harness(config_with(3));
+    let mut s = h.connect(practice_claims("s-prep-gentle"));
+    ready_now(&mut s).await;
+    s.send(practice_prep("gentle")).await;
+    s.drain(Duration::from_millis(200)).await;
+
+    let mut asked = Vec::new();
+    for _ in 0..3 {
+        s.send(json!({"type": "practice_next"})).await;
+        let question = s.until("practice_question").await.pop().unwrap();
+        assert_eq!((question["prepared"].as_bool(), question["follow_up"].as_bool(), question["attempt"].as_u64()), (Some(true), Some(false), Some(1)));
+        asked.push(question["text"].as_str().unwrap().to_owned());
+        // The hint is Me's prepared answer, at once.
+        let hint = s.until("suggestion_start").await.pop().unwrap();
+        assert_eq!(hint["kind"], "prepared");
+        s.until("suggestion_end").await;
+        s.drain(Duration::from_secs(2)).await;
+        s.send(final_turn("m-1", "me", "I covered forty shops on one route.")).await;
+    }
+    assert_eq!(asked, ["Tell me about yourself.", "How big was your route?", "Why do you want this role?"]);
+    // Three prepared questions plus none outside the role: the total is the prepared list's.
+    s.send(json!({"type": "practice_next"})).await;
+    assert_eq!(s.until("practice_done").await.pop().unwrap()["asked"], 3);
+    assert!(practice_reports(&h, assist_relay::protocol::SuggestionKind::PracticeQuestion).is_empty(), "no model wrote a question");
+}
+
+#[tokio::test(start_paused = true)]
+async fn real_practice_follows_up_on_an_answer_after_two_prepared_questions() {
+    let h = harness(config_with(8));
+    let mut s = h.connect(practice_claims("s-prep-real"));
+    ready_now(&mut s).await;
+    s.send(practice_prep("real")).await;
+    s.drain(Duration::from_millis(200)).await;
+
+    let mut kinds = Vec::new();
+    for _ in 0..3 {
+        s.send(json!({"type": "practice_next"})).await;
+        let question = s.until("practice_question").await.pop().unwrap();
+        kinds.push((question["prepared"].as_bool().unwrap(), question["follow_up"].as_bool().unwrap()));
+        s.drain(Duration::from_secs(2)).await;
+        s.send(final_turn("m-1", "me", "We grew the route by visiting every shop each week.")).await;
+    }
+    assert_eq!(kinds, [(true, false), (true, false), (false, true)]);
+    let written = practice_reports(&h, assist_relay::protocol::SuggestionKind::PracticeQuestion);
+    assert_eq!(written.len(), 1, "only the follow-up was written by a model");
+}
+
+#[tokio::test(start_paused = true)]
+async fn feedback_counts_its_numbers_and_comes_in_the_app_s_language_with_no_score() {
+    let h = harness(config_with(8));
+    let mut s = h.connect(practice_claims("s-prep-feedback"));
+    ready_now(&mut s).await;
+    s.send(practice_prep("gentle")).await;
+    s.drain(Duration::from_millis(200)).await;
+    s.send(json!({"type": "practice_next"})).await;
+    let question = s.until("practice_question").await.pop().unwrap();
+    s.drain(Duration::from_secs(2)).await;
+
+    // 21 words over ten seconds of audio, two of them fillers: 126 words a minute.
+    let answer = "Um I am Ayesha and I sold textiles for two years matlab I visited forty shops on one route every week";
+    s.send(json!({"type": "turn_final", "turn_id": "m-1", "channel": "me", "text": answer, "start_ms": 10_000, "end_ms": 20_000})).await;
+    s.send(json!({"type": "practice_answered", "question_id": question["question_id"]})).await;
+    let feedback = s.until("practice_feedback").await.pop().unwrap();
+    assert_eq!((feedback["words"].as_u64(), feedback["wpm"].as_u64(), feedback["fillers"].as_u64()), (Some(21), Some(126), Some(2)));
+    assert_eq!(feedback["attempt"], 1);
+    assert!(!feedback["good"].as_str().unwrap().is_empty() && !feedback["tip"].as_str().unwrap().is_empty());
+    assert!(feedback["better_answer"].as_str().unwrap().split_whitespace().count() <= 70);
+    assert!(feedback.get("score").is_none());
+    // The rules ask for the app's language (Urdu here); the numbers are never asked of the model.
+    let anthropic = h.mock(assist_relay::domain::ProviderKind::Anthropic);
+    let asked = anthropic.requests().into_iter().zip(anthropic.contexts()).find(|((_, p), _)| *p == Purpose::PracticeFeedback).unwrap().1;
+    assert!(asked.contains("Write good and tip in Urdu (Urdu script)") && asked.contains("Never give a score") && !asked.contains("126"));
+    let billed = practice_reports(&h, assist_relay::protocol::SuggestionKind::PracticeQuestion);
+    assert!(billed.iter().any(|u| u.trigger == "practice" && u.cost_usd > 0.0), "billed to practice (as practice_question until the server takes the kind)");
+}
+
+#[tokio::test(start_paused = true)]
+async fn try_again_asks_the_same_question_with_no_model_call_and_the_next_feedback_sees_both_attempts() {
+    let h = harness(config_with(8));
+    let mut s = h.connect(practice_claims("s-prep-retry"));
+    ready_now(&mut s).await;
+    s.send(practice_prep("gentle")).await;
+    s.drain(Duration::from_millis(200)).await;
+    s.send(json!({"type": "practice_next"})).await;
+    let first = s.until("practice_question").await.pop().unwrap();
+    s.drain(Duration::from_secs(2)).await;
+    s.send(final_turn("m-1", "me", "I am Ayesha.")).await;
+    s.send(json!({"type": "practice_answered"})).await;
+    s.until("practice_feedback").await;
+
+    let questions = |h: &Harness| h.mock(assist_relay::domain::ProviderKind::Anthropic).requests().into_iter().filter(|(_, p)| *p == Purpose::PracticeQuestion).count();
+    let requests = questions(&h);
+    s.send(json!({"type": "practice_retry"})).await;
+    let again = s.until("practice_question").await.pop().unwrap();
+    assert_eq!((again["question_id"].clone(), again["text"].clone(), again["attempt"].as_u64()), (first["question_id"].clone(), first["text"].clone(), Some(2)));
+    assert_eq!(questions(&h), requests, "no model call for the question");
+    s.drain(Duration::from_millis(500)).await;
+    s.send(final_turn("m-2", "me", "I am Ayesha, and I grew my route to forty shops.")).await;
+    s.send(json!({"type": "practice_answered"})).await;
+    let feedback = s.until("practice_feedback").await.pop().unwrap();
+    assert_eq!(feedback["attempt"], 2);
+    let anthropic = h.mock(assist_relay::domain::ProviderKind::Anthropic);
+    let last = anthropic.requests().into_iter().zip(anthropic.contexts()).rfind(|((_, p), _)| *p == Purpose::PracticeFeedback).unwrap().1;
+    assert!(last.contains("## Me's earlier attempt\nI am Ayesha.") && last.contains("## Me's answer\nI am Ayesha, and I grew my route"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_urdu_answer_comes_back_as_simple_english_from_my_words() {
+    let h = harness(config_with(8));
+    let mut s = h.connect(practice_claims("s-prep-english"));
+    ready_now(&mut s).await;
+    s.send(practice_prep("gentle")).await;
+    s.drain(Duration::from_millis(200)).await;
+    s.send(json!({"type": "practice_answered"})).await;
+    assert_eq!(s.next().await["code"], "not_practice", "no question yet");
+    s.send(json!({"type": "practice_next"})).await;
+    let question = s.until("practice_question").await.pop().unwrap();
+    s.drain(Duration::from_secs(2)).await;
+    s.send(json!({"type": "practice_in_english"})).await;
+    assert_eq!(s.next().await["code"], "no_answer");
+
+    s.send(final_turn("m-1", "me", "میں نے دو سال کپڑے کی سیلز کی")).await;
+    s.send(json!({"type": "practice_in_english", "question_id": question["question_id"]})).await;
+    let english = s.until("practice_english").await.pop().unwrap();
+    assert_eq!(english["question_id"], question["question_id"]);
+    assert!(english["text"].as_str().unwrap().contains("میں نے دو سال"), "the mock echoes my words: {english}");
+    let anthropic = h.mock(assist_relay::domain::ProviderKind::Anthropic);
+    let asked = anthropic.requests().into_iter().zip(anthropic.contexts()).find(|((_, p), _)| *p == Purpose::PracticeEnglish).unwrap().1;
+    assert!(asked.contains("Use only what Me said and Your preparation") && asked.contains("Meeting: job interview for Sales Executive"));
+}

@@ -139,7 +139,7 @@ return [
     // The usage kinds the relay reports (1.9.0-h): a suggestion's (`suggestion`, or the relay's own kind of it) and its
     // background calls. `report` is the server's own: the post-call report (L7). `screen_help`: a screen answer (plan
     // CA-C2), its `trigger` `screen_look` when a picture went to the model (one look of the month) or `screen_text`.
-    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'deeper', 'simpler', 'translate', 'upgrade', 'practice_question', 'facts', 'summary', 'report', 'ask', 'screen_help', 'prep_read', 'prep_build', 'prep_update'],
+    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'deeper', 'simpler', 'translate', 'upgrade', 'practice_question', 'practice_feedback', 'practice_english', 'facts', 'summary', 'report', 'ask', 'screen_help', 'prep_read', 'prep_build', 'prep_update'],
 
     // The post-call report (L7): the model that writes its words (from the catalog above, for its price), how much of the
     // transcript it reads, and the coaching numbers' settings.

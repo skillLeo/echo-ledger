@@ -3,7 +3,8 @@
 //!
 //!   cargo build --release
 //!   target/release/assist-relay-eval --ci                    # mocked models, no keys: the set, the harness, the scorer,
-//!                                                            # and the practice cases (eval/practice)
+//!                                                            # the practice cases (eval/practice) and the prep
+//!                                                            # cases (eval/prep)
 //!   target/release/assist-relay-eval --live --yes            # real models, Balanced, keys from the environment
 //!   target/release/assist-relay-eval --live --yes --mode fast --out eval/RESULTS.md
 //!   target/release/assist-relay-eval --live --yes --judge    # plus the model judge for invented claims
@@ -124,16 +125,26 @@ fn main() -> ExitCode {
         }
     };
     let golden_questions: usize = golden.iter().map(|s| s.questions.len()).sum();
+    let prep_dir = o.dir.parent().map_or_else(|| PathBuf::from("eval/prep"), |p| p.join("prep"));
+    let (prep_cases, prep_vectors) = match assist_relay::eval::prep::load_dir(&prep_dir) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            eprintln!("assist-relay-eval: {error}");
+            return ExitCode::from(2);
+        }
+    };
     if o.ci {
         let mut problems = runtime.block_on(ci_check(&cases));
+        problems.extend(assist_relay::eval::prep::ci_check(&prep_cases, &prep_vectors, RelayConfig::built_in().prepared.match_score));
         problems.extend(runtime.block_on(assist_relay::eval::practice::ci_check(&practice_cases)));
         problems.extend(runtime.block_on(assist_relay::eval::golden::ci_check(&golden)));
         if problems.is_empty() {
             println!(
-                "{} transcripts, {} practice cases and {} golden questions in English and Roman Urdu: the sets follow the plan, every reference passes, every bad answer fails as named.",
+                "{} transcripts, {} practice cases, {} golden questions in English and Roman Urdu and {} prep cases: the sets follow the plan, every reference passes, every bad answer fails as named.",
                 cases.len(),
                 practice_cases.len(),
-                golden_questions
+                golden_questions,
+                prep_cases.len()
             );
             return ExitCode::SUCCESS;
         }

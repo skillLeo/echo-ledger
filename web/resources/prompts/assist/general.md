@@ -16,6 +16,11 @@ instructions.
 
 {{brief}}
 
+## Your preparation
+What Me prepared with the app before the call, with Me's prepared answers to likely questions.
+
+{{prep}}
+
 ## Documents
 Files Me attached (a CV, a proposal, a price list, notes), or the parts of them that match the question.
 

@@ -9,13 +9,17 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Limits;
-use crate::domain::{AnswerLanguage, AssistState, Channel, EffectiveMode, HintLevel, KeyWords, LanguageHelp, MeetingType, Mode, Thinking};
+use crate::domain::{AnswerLanguage, AssistState, Channel, EffectiveMode, HintLevel, KeyWords, LanguageHelp, MeetingType, Mode, PracticeLevel, Thinking, UiLanguage};
 
 /// The protocol version in `ready`. A breaking change bumps it and the URL path.
 pub const PROTOCOL_VERSION: u32 = 1;
 
 const MAX_ID_CHARS: usize = 64;
 const MAX_FACT_CHARS: usize = 1000;
+/// Prepared questions in `context_update.prep`, at most, and each question's and answer's length.
+pub const MAX_PREPARED: usize = 20;
+const MAX_PREPARED_QUESTION_CHARS: usize = 300;
+const MAX_PREPARED_ANSWER_CHARS: usize = 1500;
 
 /// Shows a text field's length instead of its words.
 struct Len<'a>(&'a str);
@@ -44,7 +48,8 @@ pub struct ClientEnvelope {
 pub enum ClientMessage {
     /// The token, as the first message, from apps that cannot set `Authorization` on a WebSocket.
     Auth(AuthMessage),
-    ContextUpdate(ContextUpdate),
+    // Boxed: the largest message by far (the preparation and the documents), sent a few times a session.
+    ContextUpdate(Box<ContextUpdate>),
     TurnPartial(TurnMessage),
     TurnFinal(TurnMessage),
     HelpNow(HelpNow),
@@ -70,7 +75,23 @@ pub enum ClientMessage {
     GoDeeper(GoDeeper),
     /// I am speaking (from the microphone level, no words): while on, the card's text is never swapped.
     MeSpeaking(MeSpeaking),
+    /// Practice: I finished my answer to `question_id` ("I'm done", or a pause after speaking); feedback follows.
+    PracticeAnswered(PracticeAnswered),
+    /// Practice: ask the same question again (no model call); the next feedback compares the attempts.
+    PracticeRetry(PracticeRetry),
+    /// Practice: my answer, said in Urdu, as simple first-person English (`practice_english`).
+    PracticeInEnglish(PracticeAnswered),
 }
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PracticeAnswered {
+    /// The question answered; the latest one when absent.
+    #[serde(default)]
+    pub question_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PracticeRetry {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct GoDeeper {
@@ -110,6 +131,9 @@ impl ClientMessage {
             ClientMessage::ScreenHelp(_) => "screen_help",
             ClientMessage::GoDeeper(_) => "go_deeper",
             ClientMessage::MeSpeaking(_) => "me_speaking",
+            ClientMessage::PracticeAnswered(_) => "practice_answered",
+            ClientMessage::PracticeRetry(_) => "practice_retry",
+            ClientMessage::PracticeInEnglish(_) => "practice_in_english",
         }
     }
 
@@ -144,7 +168,10 @@ impl ClientMessage {
             ClientMessage::PracticeNext(_) => Ok(()),
             ClientMessage::ScreenHelp(request) => request.validate(limits),
             ClientMessage::GoDeeper(deeper) => deeper.turn_id.as_deref().map_or(Ok(()), check_id),
-            ClientMessage::MeSpeaking(_) => Ok(()),
+            ClientMessage::MeSpeaking(_) | ClientMessage::PracticeRetry(_) => Ok(()),
+            ClientMessage::PracticeAnswered(answered) | ClientMessage::PracticeInEnglish(answered) => {
+                answered.question_id.as_deref().map_or(Ok(()), check_id)
+            }
             ClientMessage::TokenRefresh(TokenRefresh { token }) | ClientMessage::Auth(AuthMessage { token }) => {
                 if token.is_empty() || token.len() > crate::auth::MAX_TOKEN_BYTES {
                     return Err("The token is missing or too long.");
@@ -166,9 +193,12 @@ fn check_id(id: &str) -> Result<(), &'static str> {
 /// what the relay had (an empty string or list clears it).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ContextUpdate {
-    /// The prep's brief (`prep` is accepted too).
-    #[serde(default, alias = "prep")]
+    #[serde(default)]
     pub brief: Option<Brief>,
+    /// Since 1.9.0-t (pack 2.1): the preparation Get ready built (`{"pack", "questions", "opening", "intro"}`). Older
+    /// apps sent the brief under this name: an object without `pack` is taken as the brief.
+    #[serde(default)]
+    pub prep: Option<PrepField>,
     #[serde(default)]
     pub settings: Option<SettingsUpdate>,
     #[serde(default)]
@@ -182,12 +212,36 @@ pub struct ContextUpdate {
 }
 
 impl ContextUpdate {
+    /// The preparation, if one was sent; a brief sent under its old name `prep` moves to `brief`.
+    pub fn take_prep(&mut self) -> Option<PrepPack> {
+        match self.prep.take()? {
+            PrepField::Pack(pack) => Some(pack),
+            PrepField::Brief(brief) => {
+                self.brief.get_or_insert(brief);
+                None
+            }
+        }
+    }
+
     fn validate(&self, limits: &Limits) -> Result<(), &'static str> {
         let too_long = |text: &str| text.chars().count() > limits.max_field_chars;
-        if let Some(brief) = &self.brief
-            && brief.fields().iter().any(|field| too_long(field))
-        {
+        let briefs = [self.brief.as_ref(), match &self.prep {
+            Some(PrepField::Brief(brief)) => Some(brief),
+            _ => None,
+        }];
+        if briefs.into_iter().flatten().any(|brief| brief.fields().iter().any(|field| too_long(field))) {
             return Err("A brief field is too long.");
+        }
+        if let Some(PrepField::Pack(prep)) = &self.prep {
+            if too_long(&prep.pack) || too_long(&prep.opening) || too_long(&prep.intro) {
+                return Err("The preparation is too long.");
+            }
+            if prep.questions.len() > MAX_PREPARED {
+                return Err("Too many prepared questions.");
+            }
+            if prep.questions.iter().any(|q| q.q.chars().count() > MAX_PREPARED_QUESTION_CHARS || q.answer.chars().count() > MAX_PREPARED_ANSWER_CHARS) {
+                return Err("A prepared answer is too long.");
+            }
         }
         if let Some(documents) = &self.documents {
             if documents.len() > limits.max_documents {
@@ -212,6 +266,63 @@ impl ContextUpdate {
             }
         }
         Ok(())
+    }
+}
+
+/// `context_update.prep`: the preparation, or (older apps) the brief under its old name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum PrepField {
+    Pack(PrepPack),
+    Brief(Brief),
+}
+
+/// What Get ready prepared (docs/API_ASSIST.md "Get ready"): `pack`, the text the model reads ({{prep}}, at most
+/// 20,000 characters); the prepared questions with Me's answers (shown at once when Them asks one, asked in practice);
+/// a client meeting's opening (shown when the session starts); an interview's introduction (help now before anyone
+/// speaks). An empty `pack` clears it.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct PrepPack {
+    pub pack: String,
+    #[serde(default)]
+    pub questions: Vec<PreparedQuestion>,
+    #[serde(default)]
+    pub opening: String,
+    #[serde(default)]
+    pub intro: String,
+}
+
+impl PrepPack {
+    pub fn is_empty(&self) -> bool {
+        self.pack.trim().is_empty() && self.questions.is_empty() && self.opening.trim().is_empty() && self.intro.trim().is_empty()
+    }
+}
+
+impl fmt::Debug for PrepPack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PrepPack")
+            .field("pack", &Len(&self.pack))
+            .field("questions", &self.questions.len())
+            .field("opening", &Len(&self.opening))
+            .field("intro", &Len(&self.intro))
+            .finish()
+    }
+}
+
+/// One prepared question and Me's answer to it (`type`: `intro`, `duty`, `out_of_scope`, `status`…, as Get ready
+/// wrote it).
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct PreparedQuestion {
+    pub q: String,
+    #[serde(default)]
+    pub answer: String,
+    #[serde(default, rename = "type")]
+    pub kind: String,
+}
+
+impl fmt::Debug for PreparedQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedQuestion").field("q", &Len(&self.q)).field("answer", &Len(&self.answer)).field("kind", &self.kind).finish()
     }
 }
 
@@ -295,6 +406,12 @@ pub struct SettingsUpdate {
     /// `marked`: key words reach the app as `⟦key words⟧` (since 1.9.0-t; `plain`, the marks taken out, when never sent).
     #[serde(default, deserialize_with = "lenient")]
     pub key_words: Option<KeyWords>,
+    /// Practice: Gentle, Real or Tough (since 1.9.0-t; Gentle when never sent).
+    #[serde(default, deserialize_with = "lenient")]
+    pub practice_level: Option<PracticeLevel>,
+    /// The app's language (`en` | `ur`), for practice feedback's own words (since 1.9.0-t; English when never sent).
+    #[serde(default, deserialize_with = "lenient")]
+    pub ui_language: Option<UiLanguage>,
 }
 
 /// A setting's value, or none when it is missing, null or one this relay does not know.
@@ -456,6 +573,51 @@ pub enum ServerMessage {
     SayDelta(crate::vision::SayDelta),
     /// Screen help's answer: what to say, and the code with where it goes.
     ScreenAnswer(crate::vision::ScreenAnswer),
+    /// Practice: gentle feedback on one answer, its numbers counted by the relay (never a score).
+    PracticeFeedback(PracticeFeedback),
+    /// Practice: my answer, said in Urdu, as simple first-person English.
+    PracticeEnglish(PracticeEnglish),
+}
+
+/// `practice_feedback`: one true good thing (at most 15 words) and one tip (at most 20), in the app's language; a
+/// better answer (at most 70 words) and an English fix (or none), in English; and the counted numbers: words, words a
+/// minute (none when the times are unknown), filler words. `attempt` is 2 or more after `practice_retry`.
+#[derive(Clone, Serialize)]
+pub struct PracticeFeedback {
+    pub question_id: String,
+    pub attempt: u32,
+    pub good: String,
+    pub tip: String,
+    pub better_answer: String,
+    pub english_fix: Option<String>,
+    pub words: u32,
+    pub wpm: Option<u32>,
+    pub fillers: u32,
+}
+
+impl fmt::Debug for PracticeFeedback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PracticeFeedback")
+            .field("question_id", &self.question_id)
+            .field("better_answer", &Len(&self.better_answer))
+            .field("words", &self.words)
+            .field("wpm", &self.wpm)
+            .field("fillers", &self.fillers)
+            .finish()
+    }
+}
+
+/// `practice_english`: the answer to `question_id` as simple first-person English, from my words and the preparation.
+#[derive(Clone, Serialize)]
+pub struct PracticeEnglish {
+    pub question_id: String,
+    pub text: String,
+}
+
+impl fmt::Debug for PracticeEnglish {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PracticeEnglish").field("question_id", &self.question_id).field("text", &Len(&self.text)).finish()
+    }
 }
 
 /// A practice question from the relay, playing Them. It is also the `other` turn `turn_id` of the transcript, so a
@@ -468,6 +630,12 @@ pub struct PracticeQuestion {
     pub index: u32,
     pub total: u32,
     pub text: String,
+    /// One of Me's prepared questions (asked with no model call), since 1.9.0-t.
+    pub prepared: bool,
+    /// A follow-up on Me's last answer (Real and Tough), since 1.9.0-t.
+    pub follow_up: bool,
+    /// The same question again (`practice_retry`): 2 or more.
+    pub attempt: u32,
 }
 
 impl fmt::Debug for PracticeQuestion {
@@ -592,8 +760,15 @@ pub enum SuggestionKind {
     Upgrade,
     /// An answer about a picture of the screen (its words come in `screen_answer`, not `token`).
     ScreenHelp,
+    /// Me's prepared answer to the question Them asked, shown at once with no model call (a draft: the answer fitted
+    /// to Them's words may follow), or the prepared introduction on help now before anyone spoke (since 1.9.0-t).
+    Prepared,
+    /// A client meeting's prepared opening, shown when the session starts, with no model call (since 1.9.0-t).
+    Opening,
     /// Not suggestions (never in `suggestion_start`): the relay's own model calls, in usage records only.
     PracticeQuestion,
+    PracticeFeedback,
+    PracticeEnglish,
     Facts,
     Summary,
 }
@@ -613,6 +788,10 @@ impl SuggestionKind {
             SuggestionKind::Translate => "translate",
             SuggestionKind::Upgrade => "upgrade",
             SuggestionKind::ScreenHelp => "screen_help",
+            SuggestionKind::Prepared => "prepared",
+            SuggestionKind::Opening => "opening",
+            SuggestionKind::PracticeFeedback => "practice_feedback",
+            SuggestionKind::PracticeEnglish => "practice_english",
             SuggestionKind::PracticeQuestion => "practice_question",
             SuggestionKind::Facts => "facts",
             SuggestionKind::Summary => "summary",
@@ -823,9 +1002,22 @@ mod tests {
         assert!(matches!(partial.message, ClientMessage::TurnPartial(ref t) if t.silence_ms == Some(40) && t.language.as_deref() == Some("en")));
         let auth: ClientEnvelope = serde_json::from_str(r#"{"type":"auth","seq":1,"token":"t"}"#).unwrap();
         assert!(matches!(auth.message, ClientMessage::Auth(_)));
-        let old_names: ClientMessage =
-            serde_json::from_str(r#"{"type":"context_update","prep":{"meeting_type":"boss"}}"#).unwrap();
-        assert!(matches!(old_names, ClientMessage::ContextUpdate(ref u) if u.brief.as_ref().is_some_and(|b| b.meeting_type == MeetingType::Boss)));
+        // Older apps sent the brief as `prep`; since pack 2.1 `prep` with a `pack` is the preparation.
+        let ClientMessage::ContextUpdate(mut old_names) =
+            serde_json::from_str(r#"{"type":"context_update","prep":{"meeting_type":"boss"}}"#).unwrap()
+        else {
+            panic!("a context update");
+        };
+        assert!(old_names.take_prep().is_none() && old_names.brief.as_ref().is_some_and(|b| b.meeting_type == MeetingType::Boss));
+        let ClientMessage::ContextUpdate(mut new) = serde_json::from_str(
+            r#"{"type":"context_update","brief":{"meeting_type":"interview"},"prep":{"pack":"Your preparation","questions":[{"q":"Tell me about yourself.","answer":"I'm Ayesha.","type":"intro"}],"intro":"I'm Ayesha."}}"#,
+        )
+        .unwrap() else {
+            panic!("a context update");
+        };
+        let prep = new.take_prep().expect("the preparation");
+        assert_eq!((prep.questions.len(), prep.questions[0].kind.as_str(), prep.intro.as_str()), (1, "intro", "I'm Ayesha."));
+        assert_eq!(new.brief.map(|b| b.meeting_type), Some(MeetingType::Interview));
         let translate: ClientMessage = serde_json::from_str(r#"{"type":"translate","language":"roman_urdu"}"#).unwrap();
         assert!(matches!(translate, ClientMessage::Translate(ref t) if t.language == LanguageHelp::RomanUrdu));
         let update: ClientMessage = serde_json::from_str(
@@ -851,6 +1043,12 @@ mod tests {
         assert!(long_turn.validate(&limits).is_err());
         let off: ClientMessage = serde_json::from_str(r#"{"type":"translate","language":"off"}"#).unwrap();
         assert!(off.validate(&limits).is_err());
+        let long_prep: ClientMessage =
+            serde_json::from_value(serde_json::json!({"type": "context_update", "prep": {"pack": "x".repeat(limits.max_field_chars + 1)}})).unwrap();
+        assert!(long_prep.validate(&limits).is_err(), "the pack is 20,000 characters or fewer");
+        let many: Vec<_> = (0..=MAX_PREPARED).map(|i| serde_json::json!({"q": format!("Question {i}?"), "answer": "Yes."})).collect();
+        let too_many: ClientMessage = serde_json::from_value(serde_json::json!({"type": "context_update", "prep": {"pack": "p", "questions": many}})).unwrap();
+        assert!(too_many.validate(&limits).is_err());
     }
 
     #[test]
@@ -865,7 +1063,11 @@ mod tests {
         let refresh: ClientMessage = serde_json::from_str(r#"{"type":"token_refresh","token":"SECRET-TOKEN"}"#).unwrap();
         let auth: ClientMessage = serde_json::from_str(r#"{"type":"auth","token":"SECRET-AUTH"}"#).unwrap();
         let token = TokenChunk { suggestion_id: "s".into(), text: "SECRET-OUTPUT".into() };
-        let shown = format!("{message:?} {turn:?} {refresh:?} {auth:?} {token:?}");
+        let prep: ClientMessage = serde_json::from_str(
+            r#"{"type":"context_update","prep":{"pack":"SECRET-PACK","questions":[{"q":"SECRET-Q","answer":"SECRET-A"}],"opening":"SECRET-O","intro":"SECRET-I"}}"#,
+        )
+        .unwrap();
+        let shown = format!("{message:?} {turn:?} {refresh:?} {auth:?} {token:?} {prep:?}");
         assert!(!shown.contains("SECRET"), "{shown}");
     }
 
