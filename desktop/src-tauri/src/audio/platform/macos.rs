@@ -538,8 +538,9 @@ fn audio_processes() -> Vec<AudioProcess> {
     read_audio_processes().unwrap_or_default()
 }
 
-/// Whether an app other than EchoLedger runs audio output now (`kAudioProcessPropertyIsRunningOutput`). Reads the
-/// process list and each one's pid and is-running-output only (no bundle names), stopping at the first that plays;
+/// Whether an app other than EchoLedger runs audio output now (`kAudioProcessPropertyIsRunningOutput`; EchoLedger's web
+/// view's sounds are its own). Reads the process list and each one's pid and is-running-output only (no bundle names),
+/// stopping at the first that plays;
 /// callers ask it at most every 5 s (`audio::health::PlayingCache`). False when Core Audio does not answer.
 pub fn others_playing() -> bool {
     let own = std::process::id();
@@ -561,7 +562,7 @@ pub fn others_playing() -> bool {
         }
         ids.into_iter().any(|id| {
             get_u32(id, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal, None) == Some(1)
-                && get_u32(id, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal, None).is_some_and(|pid| pid != own)
+                && get_u32(id, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal, None).is_some_and(|pid| pid != own && responsible_for(pid) != Some(own))
         })
     }
 }
@@ -807,37 +808,93 @@ fn tab_urls(application: &str, safari: bool) -> Vec<String> {
     crate::detect::sites::parse_osascript_list(&text)
 }
 
+/// The processes macOS says EchoLedger is responsible for are its own (its web view's GPU, content and network
+/// processes): `responsibility_get_pid_responsible_for_pid` in libSystem, looked up once; none when this macOS has no such call.
+fn responsible_for(pid: u32) -> Option<u32> {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::sync::OnceLock;
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+    type Responsible = unsafe extern "C" fn(c_int) -> c_int;
+    static CALL: OnceLock<Option<usize>> = OnceLock::new();
+    // SAFETY: looks up a symbol by name among the loaded libraries; a missing one is a null pointer.
+    let address: Option<usize> = *CALL.get_or_init(|| {
+        let symbol = unsafe { dlsym(RTLD_DEFAULT, c"responsibility_get_pid_responsible_for_pid".as_ptr()) };
+        (!symbol.is_null()).then_some(symbol as usize)
+    });
+    let address = address?;
+    // SAFETY: the symbol has this signature (pid) → pid, and answers -1 for a pid it doesn't know.
+    let call = unsafe { std::mem::transmute::<usize, Responsible>(address) };
+    let answer = unsafe { call(pid as c_int) };
+    (answer > 0).then_some(answer as u32)
+}
+
+/// A process's parents, its own parent first, up to launchd (`proc_pidinfo`, public in libproc); empty when unknown.
+fn ancestors(pid: u32) -> Vec<u32> {
+    use std::ffi::{c_char, c_int, c_void};
+    #[repr(C)]
+    struct ShortInfo {
+        pid: u32,
+        ppid: u32,
+        pgid: u32,
+        status: u32,
+        comm: [c_char; 16],
+        flags: u32,
+        uid: u32,
+        gid: u32,
+        ruid: u32,
+        rgid: u32,
+        svuid: u32,
+        svgid: u32,
+        rfu: u32,
+    }
+    unsafe extern "C" {
+        fn proc_pidinfo(pid: c_int, flavor: c_int, arg: u64, buffer: *mut c_void, size: c_int) -> c_int;
+    }
+    const PROC_PIDT_SHORTBSDINFO: c_int = 13;
+    let mut out = Vec::new();
+    let mut at = pid;
+    while out.len() < 32 {
+        // SAFETY: proc_pidinfo writes at most `size` bytes into the zeroed struct it was given.
+        let mut info: ShortInfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<ShortInfo>() as c_int;
+        let wrote = unsafe { proc_pidinfo(at as c_int, PROC_PIDT_SHORTBSDINFO, 0, (&mut info as *mut ShortInfo).cast(), size) };
+        if wrote != size || info.ppid == 0 || info.ppid == at {
+            break;
+        }
+        out.push(info.ppid);
+        if info.ppid == 1 {
+            break;
+        }
+        at = info.ppid;
+    }
+    out
+}
+
+/// Whether a process Core Audio lists is EchoLedger's own (`detect::own::is_own`).
+fn own_process(p: &AudioProcess, own: u32) -> bool {
+    crate::detect::own::is_own(p.pid, &p.bundle, own, responsible_for(p.pid), &ancestors(p.pid))
+}
+
 /// The applications that hold a microphone, grouped with their helper processes by bundle id, each with whether
-/// it also plays audio. Tab URLs are read only when `read_urls` (Settings → browser automation) is on.
+/// it also plays audio; EchoLedger's own processes, its web view's included, are left out (`detect::own`). Tab URLs are
+/// read only when `read_urls` (Settings → browser automation) is on.
 /// NOT VERIFIED ON HARDWARE: docs/MANUAL_QA.md lists the check.
 pub fn observe_trees(read_urls: bool) -> Vec<crate::detect::decide::TreeAudio> {
-    use crate::detect::classify::{app_bundle_id, browser_script, is_browser_bundle};
-    use crate::detect::decide::TreeAudio;
+    use crate::detect::classify::{browser_script, is_browser_bundle};
+    use crate::detect::own::{AudioUse, trees};
 
     let own = std::process::id();
-    let processes: Vec<AudioProcess> = audio_processes().into_iter().filter(|p| p.pid != own).collect();
-    if !processes.iter().any(|p| p.input) {
+    let processes = audio_processes();
+    if !processes.iter().any(|p| p.input && p.pid != own) {
         return Vec::new();
     }
-    let key = |p: &AudioProcess| if p.bundle.is_empty() { format!("pid:{}", p.pid) } else { app_bundle_id(&p.bundle).to_ascii_lowercase() };
-    let mut trees: Vec<(String, TreeAudio)> = Vec::new();
-    for p in processes.iter().filter(|p| p.input) {
-        let k = key(p);
-        match trees.iter_mut().find(|(group, _)| *group == k) {
-            Some((_, tree)) => tree.root_pid = tree.root_pid.min(p.pid),
-            None => {
-                let name = if p.bundle.is_empty() { "a protected process".to_string() } else { app_bundle_id(&p.bundle).to_string() };
-                trees.push((k, TreeAudio { root_pid: p.pid, name, pfn: None, capture_active: true, render_active: false, titles: Vec::new(), urls: Vec::new() }));
-            }
-        }
-    }
-    for p in processes.iter().filter(|p| p.output) {
-        let k = key(p);
-        if let Some((_, tree)) = trees.iter_mut().find(|(group, _)| *group == k) {
-            tree.render_active = true;
-        }
-    }
-    let mut out: Vec<TreeAudio> = trees.into_iter().map(|(_, t)| t).collect();
+    let active: Vec<&AudioProcess> = processes.iter().filter(|p| p.input || p.output).collect();
+    let mine: Vec<u32> = active.iter().filter(|p| own_process(p, own)).map(|p| p.pid).collect();
+    let uses: Vec<AudioUse> = active.iter().map(|p| AudioUse { pid: p.pid, bundle: p.bundle.clone(), input: p.input, output: p.output }).collect();
+    let mut out = trees(&uses, |u| mine.contains(&u.pid));
     if read_urls {
         for tree in out.iter_mut().filter(|t| is_browser_bundle(&t.name)) {
             if let Some((application, safari)) = browser_script(&tree.name) {
@@ -845,13 +902,24 @@ pub fn observe_trees(read_urls: bool) -> Vec<crate::detect::decide::TreeAudio> {
             }
         }
     }
-    out.sort_by_key(|t| t.root_pid);
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn echoledger_s_own_processes_are_read_from_the_system_and_left_out_of_call_detection() {
+        // This test's process: macOS knows who is responsible for it, and its parent.
+        assert!(responsible_for(std::process::id()).is_some());
+        let parents = ancestors(std::process::id());
+        assert!(parents.first().is_some_and(|p| *p > 0), "{parents:?}");
+        let code = include_str!("macos.rs");
+        let observe = &code[code.find("pub fn observe_trees(").unwrap()..];
+        let observe = &observe[..observe.find("\n}\n").unwrap()];
+        assert!(observe.contains("own_process(p, own)") && observe.contains("trees(&uses, |u| mine.contains(&u.pid))"), "{observe}");
+    }
 
     #[test]
     fn the_microphone_is_found_among_the_aggregate_s_buffers() {

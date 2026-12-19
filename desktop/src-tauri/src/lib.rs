@@ -59,6 +59,7 @@ pub mod sharing;
 pub mod shortcuts;
 pub mod skipped;
 pub mod smoke;
+pub mod start_log;
 pub mod stall;
 pub mod storage;
 pub mod spaces;

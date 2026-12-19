@@ -47,7 +47,7 @@ pub fn run_jump_task(app: &AppHandle, args: &[String]) -> bool {
     let Some(id) = crate::native_menu::item_id(&crate::native_menu::Pick::of(action)) else { return false };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = crate::native_menu::picked(&app, &id).await {
+        if let Err(e) = crate::start_log::by(crate::start_log::StartedBy::JumpList, crate::native_menu::picked(&app, &id)).await {
             crate::refusal::say(&app, &e.to_string(), crate::refusal::Asked::Other);
         }
     });
