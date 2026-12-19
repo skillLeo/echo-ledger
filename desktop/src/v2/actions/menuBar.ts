@@ -7,7 +7,7 @@
 // The menus' and items' words are the window's language (D-248), Title Case in English only; useMenuBar draws the bar
 // again when the language changes. macOS's own items get their words too (the core may draw them with them); every word
 // the core draws has its "&" written "&&" (nativeWords: the core's menus take a single "&" for a mnemonic marker).
-import { ACTIONS, accelerator, actionLabel, available, canRun, findAction, nativeWords, personKeys, type ActionContext } from "./registry";
+import { ACTIONS, accelerator, actionLabel, available, canRun, findAction, namesIn, nativeWords, personKeys, type ActionContext } from "./registry";
 import { t } from "../../i18n";
 
 /** One place in the layout: an action, a line, or a sub-menu (its own title, or an action's; its choices from the page). */
@@ -67,10 +67,12 @@ export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items
     ],
   },
   {
-    title: "Live",
+    // The recording's controls and the assistant's items, which follow what it is doing (V23-01): "Live" until the
+    // assistant has its new name (ca_names).
+    title: "Call",
     items: [
       "live.stopRecording", "live.pauseRecording", "live.captureScreen", LINE,
-      "live.startAssist", "live.practice", "live.pastReports",
+      "live.startAssist", "live.assistCard", "live.stopAssist", "live.practice", "live.pastReports",
       "live.translate", "live.captions", "live.dictation", LINE,
       "live.autoRecord", LINE,
       { action: "live.hideFromShares", items: ["live.hide15", "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", LINE, "live.stopHiding"] },
@@ -107,10 +109,10 @@ export const CORE_ACTIONS: ReadonlySet<string> = new Set(["app.settings", "app.q
  * so they are enabled by their conditions alone; with no page the core keeps their words, greying and ticks in step.
  */
 export const CORE_RUNS: readonly string[] = [
-  "file.newRecording", "file.newVoiceNote", "live.startAssist",
+  "file.newRecording", "file.newVoiceNote", "live.startAssist", "live.assistCard", "live.stopAssist",
   "live.stopRecording", "live.pauseRecording", "live.captureScreen", "live.captions", "live.autoRecord", "live.hideFromShares",
   "live.hide15", "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", "live.stopHiding", "live.hideWindowsNow", "live.showWindows",
-  "window.pill",
+  "window.pill", "window.assistCard",
 ];
 
 /**
@@ -123,12 +125,22 @@ function itemKeys(id: string, mac: string | null, at: ActionContext): string | n
   return own === undefined ? menuKey(mac) : own;
 }
 
-/** A core command's look rule for the core (app_menu.rs CoreItem): its conditions, the state its words follow, its tick. */
+/**
+ * A core command's look rule for the core (app_menu.rs CoreItem): its conditions, the state its words follow, its tick,
+ * and its state words (the assistant's), each said as it would be with only its state on.
+ */
 function coreItem(id: string, at: ActionContext) {
   const a = findAction(id)!;
   const key = a.state?.key ?? null;
   const words = (on: boolean) => (key ? nativeWords(actionLabel(id, { ...at, state: { ...at.state, [key]: on } })) : null);
-  return { when: [...a.when], state: key, off: words(false), on: words(true), check: a.state?.check ?? null };
+  const none = Object.fromEntries((a.state?.words ?? []).map((w) => [w.key, false]));
+  const alone = (state: string) => ({ ...none, [state]: true });
+  // With state words and no state key, `off` is its own label (none of them on).
+  const own = a.state?.words && !key ? nativeWords(actionLabel(id, { ...at, state: { ...at.state, ...none } })) : null;
+  return {
+    when: [...a.when], state: key, off: key ? words(false) : own, on: words(true), check: a.state?.check ?? null,
+    ...(a.state?.words ? { words: a.state.words.map((w) => ({ key: w.key, label: nativeWords(actionLabel(id, { ...at, state: { ...at.state, ...alone(w.key) } })) })) } : {}),
+  };
 }
 
 /**
@@ -174,7 +186,8 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
   };
   // Start Dictation, Emoji & Symbols and AutoFill are macOS's own: it adds them to the menu with the edit items,
   // whatever its title (checked on macOS 27 with the Urdu bar: ترمیم gets them), so none are sent from here (D-252).
-  return { menus: MENU_BAR.map((m) => ({ title: menuTitle(m.title), ...(m.role ? { role: m.role } : {}), items: m.items.map(entry) })) };
+  const title = (m: (typeof MENU_BAR)[number]) => menuTitle(m.title === "Call" && !namesIn(ctx) ? "Live" : m.title);
+  return { menus: MENU_BAR.map((m) => ({ title: title(m), ...(m.role ? { role: m.role } : {}), items: m.items.map(entry) })) };
 }
 
 /** Every action id the layout names (for its own checks). */

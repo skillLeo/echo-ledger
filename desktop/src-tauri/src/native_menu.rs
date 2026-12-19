@@ -220,10 +220,12 @@ pub fn acts_outside_main(action: &str) -> bool {
 /// recording's, the captions', the pill's, Auto-record, hiding from screen shares (Hide from Screen Shares is its
 /// times' sub-menu), and the person's Hide EchoLedger Windows and Show EchoLedger Windows. The page enables them by
 /// their conditions alone (v2/actions/menuBar.ts CORE_RUNS, the same list).
-pub const CORE_RUNS: [&str; 17] = [
+pub const CORE_RUNS: [&str; 20] = [
     "file.newRecording",
     "file.newVoiceNote",
     "live.startAssist",
+    "live.assistCard",
+    "live.stopAssist",
     "live.stopRecording",
     "live.pauseRecording",
     "live.captureScreen",
@@ -238,6 +240,7 @@ pub const CORE_RUNS: [&str; 17] = [
     "live.hideWindowsNow",
     "live.showWindows",
     "window.pill",
+    "window.assistCard",
 ];
 
 /// Hide from Screen Shares ›, one set in every menu (the menu bar's from actions.json, the same words; the menu bar
@@ -279,8 +282,14 @@ pub enum CoreStep {
     NewRecording,
     /// A voice note into the microphone, or its stop.
     NewVoiceNote,
-    /// The main window on Live, opened quietly (what keeps it off still does), as an in-window command is.
-    OpenLive,
+    /// Start Call Assistant… (the Jump List's Call Assistant): the running session's card, opened up; a start on the call
+    /// being recorded (Get Help on This Call); else the main window on Live, opened quietly (what keeps it off still
+    /// does), as an in-window command is.
+    Assistant,
+    /// Show or Hide Assistant Card (`assist::stop::toggle_card`).
+    AssistantCard,
+    /// Stop Call Assistant, End Practice or Stop Waiting (`assist::stop::stop`).
+    StopAssistant,
     StopRecording,
     TogglePause,
     /// Live › Capture screen now: as the pill's Capture screen now and its shortcut (MOM-01).
@@ -304,7 +313,9 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
     Some(match action {
         "file.newRecording" => CoreStep::NewRecording,
         "file.newVoiceNote" => CoreStep::NewVoiceNote,
-        "live.startAssist" => CoreStep::OpenLive,
+        "live.startAssist" => CoreStep::Assistant,
+        "live.assistCard" | "window.assistCard" => CoreStep::AssistantCard,
+        "live.stopAssist" => CoreStep::StopAssistant,
         "live.stopRecording" => CoreStep::StopRecording,
         "live.pauseRecording" => CoreStep::TogglePause,
         "live.captureScreen" => CoreStep::CaptureScreen,
@@ -333,7 +344,25 @@ async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()
         }
         CoreStep::NewRecording => crate::actions::record_now(app).await,
         CoreStep::NewVoiceNote => crate::actions::toggle_mic_note(app).await,
-        CoreStep::OpenLive => {
+        CoreStep::Assistant if state.assist.session_id().is_some() => {
+            crate::assist::live::show_card(app);
+            crate::assist::stop::refresh(app);
+            Ok(())
+        }
+        CoreStep::Assistant if crate::assist::stop::now(app) == crate::assist::stop::Assistant::Call => {
+            let started = crate::assist::live::open_for_call(app).await;
+            crate::assist::stop::refresh(app);
+            started
+        }
+        CoreStep::AssistantCard => {
+            crate::assist::stop::toggle_card(app);
+            Ok(())
+        }
+        CoreStep::StopAssistant => {
+            crate::assist::stop::stop(app);
+            Ok(())
+        }
+        CoreStep::Assistant => {
             crate::lifecycle::show_main_quietly(app);
             let payload = crate::commands::NavigatePayload { view: "live".into(), pending_id: None, rename: false, recording_id: None, link: None, section: None };
             crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
@@ -770,7 +799,7 @@ mod tests {
             for action in ["go.library", "file.importAudio", "view.sidebar", "live.practice", "live.pastReports"] {
                 assert_eq!(route(action, phase), Route::OpenQuietly, "{action} {phase:?}");
             }
-            for action in ["window.captions", "window.assistCard", "live.translate", "live.dictation"] {
+            for action in ["window.captions", "live.translate", "live.dictation"] {
                 assert_eq!(route(action, phase), Route::Drop, "{action} {phase:?}");
             }
         }

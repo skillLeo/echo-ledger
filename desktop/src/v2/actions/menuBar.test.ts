@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTIONS, CONDITIONS, actionLabel, registerAction, shortcutClashes, type ActionContext } from "./registry";
 import { CORE_RUNS, MENU_BAR, menuBarModel, menuBarProblems, type NativeEntry } from "./menuBar";
+import { assistantMenuState, type AssistantNow } from "./menuState";
 
 const mac: ActionContext = { platform: "macos" };
 const offs: (() => void)[] = [];
@@ -147,7 +148,7 @@ describe("the Mac menu bar (FIX-05)", () => {
     const known = [...appMenu.slice(appMenu.indexOf("pub const CORE_KEYS"), appMenu.indexOf("];", appMenu.indexOf("pub const CORE_KEYS"))).matchAll(/"(\w+)"/g)].map((m) => m[1]);
     for (const id of CORE_RUNS) {
       const a = ACTIONS.find((x) => x.id === id)!;
-      for (const key of [...a.when, a.state?.key, a.state?.check].filter(Boolean) as string[]) expect(known, `${id}: ${key}`).toContain(key);
+      for (const key of [...a.when, a.state?.key, a.state?.check, ...(a.state?.words ?? []).map((w) => w.key)].filter(Boolean) as string[]) expect(known, `${id}: ${key}`).toContain(key);
       for (const key of a.when) expect(Object.keys(CONDITIONS), `${id}: ${key}`).toContain(key);
     }
   });
@@ -218,5 +219,70 @@ describe("the Mac menu bar (FIX-05)", () => {
     ]);
     // A sub-menu with nothing to choose is greyed.
     expect(find(model.menus.find((m) => m.title === "Recording")!.items, "recording.labels")).toMatchObject({ kind: "submenu", enabled: false });
+  });
+
+  describe("the Call menu's assistant items follow what it is doing (V23-01)", () => {
+    const at = (now: AssistantNow, names = true, more: ActionContext["state"] = {}) => ({ ...mac, state: { ...assistantMenuState(now), assistantNames: names, ...more } });
+    const call = (now: AssistantNow, names = true) => menu(names ? "Call" : "Live", at(now, names)).items;
+    const item = (now: AssistantNow, id: string, names = true) => find(call(now, names), id) as Extract<NativeEntry, { kind: "item" }>;
+    const look = (now: AssistantNow, id: string, names = true) => ({ label: item(now, id, names).label, enabled: item(now, id, names).enabled });
+
+    it("is titled Call with the new name, Live before it, and keeps the recording's controls", () => {
+      expect(menuBarModel(at("off")).menus.map((m) => m.title)).toEqual(["EchoLedger", "File", "Edit", "View", "Go", "Recording", "Call", "Window", "Help"]);
+      expect(menuBarModel(at("off", false)).menus.map((m) => m.title)).toContain("Live");
+      expect(labels(call("off")).slice(0, 7)).toEqual(["Stop Recording", "Pause Recording", "Capture Screen Now", "—", "Start Call Assistant…", "Show Assistant Card", "Stop Call Assistant"]);
+      expect(ACTIONS.filter((a) => a.menu === "Live")).toEqual([]);
+    });
+
+    it("says Start only while nothing runs, the state's line while it does, and Stop as the moment needs", () => {
+      expect(look("off", "live.startAssist")).toEqual({ label: "Start Call Assistant…", enabled: true });
+      expect(look("off", "live.startAssist", false)).toEqual({ label: "Start Live Assist…", enabled: true });
+      expect(look("call", "live.startAssist")).toEqual({ label: "Get Help on This Call", enabled: true });
+      expect(look("listening", "live.startAssist")).toEqual({ label: "Call Assistant is listening", enabled: false });
+      expect(look("listening", "live.startAssist", false)).toEqual({ label: "Live Assist is listening", enabled: false });
+      expect(look("reconnecting", "live.startAssist")).toEqual({ label: "Call Assistant is reconnecting…", enabled: false });
+      expect(look("armed", "live.startAssist")).toEqual({ label: "Call Assistant is ready for your call", enabled: false });
+      expect(look("no_minutes", "live.startAssist")).toEqual({ label: "No live minutes left this month", enabled: false });
+      expect(look("practice", "live.startAssist")).toEqual({ label: "Practice is running", enabled: false });
+      expect(look("listening", "live.assistCard")).toEqual({ label: "Hide Assistant Card", enabled: true });
+      expect(look("card_hidden", "live.assistCard")).toEqual({ label: "Show Assistant Card", enabled: true });
+      expect(look("card_hidden", "live.assistCard", false)).toEqual({ label: "Show Live Assist Card", enabled: true });
+      expect(look("off", "live.assistCard")).toEqual({ label: "Show Assistant Card", enabled: false });
+      expect(look("listening", "live.stopAssist")).toEqual({ label: "Stop Call Assistant", enabled: true });
+      expect(look("practice", "live.stopAssist")).toEqual({ label: "End Practice", enabled: true });
+      expect(look("armed", "live.stopAssist")).toEqual({ label: "Stop Waiting", enabled: true });
+      expect(look("off", "live.stopAssist")).toEqual({ label: "Stop Call Assistant", enabled: false });
+      for (const now of ["armed", "listening", "card_hidden", "practice", "reconnecting"] as const) {
+        for (const names of [true, false]) expect(labels(call(now, names)).filter((l) => l.startsWith("Start") && /Assist/.test(l)), now).toEqual([]);
+      }
+      // Window › Show Assistant Card follows the same state.
+      expect(find(menu("Window", at("listening")).items, "window.assistCard")).toMatchObject({ label: "Hide Assistant Card", enabled: true });
+      expect(find(menu("Window", at("off")).items, "window.assistCard")).toMatchObject({ label: "Show Assistant Card", enabled: false });
+    });
+
+    it("hands the core each state's words, so they follow with no page (app_menu.rs CoreItem words)", () => {
+      expect(item("off", "live.startAssist").core).toMatchObject({
+        when: ["assistantIdle"], state: null, off: "Start Call Assistant…",
+        words: expect.arrayContaining([{ key: "assistantRunning", label: "Call Assistant is listening" }, { key: "assistantCall", label: "Get Help on This Call" }]),
+      });
+      expect(item("off", "live.stopAssist").core).toMatchObject({ off: "Stop Call Assistant", words: [{ key: "assistantPractice", label: "End Practice" }, { key: "assistantArmed", label: "Stop Waiting" }] });
+      expect(item("off", "live.assistCard").core).toMatchObject({ state: "assistCardShown", off: "Show Assistant Card", on: "Hide Assistant Card" });
+      expect(item("off", "live.assistCard", false).core).toMatchObject({ off: "Show Live Assist Card", on: "Hide Live Assist Card" });
+      // Every state key the core reads is the page's.
+      const appMenu = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "src-tauri", "src", "app_menu.rs"), "utf8");
+      for (const key of Object.keys(assistantMenuState("off"))) expect(appMenu).toContain(`"${key}" =>`);
+      for (const key of ["assistantIdle", "assistantRunning", "assistantStoppable"]) expect(Object.keys(CONDITIONS)).toContain(key);
+    });
+
+    it("the main window says the assistant's state and name to the menus (MainApp useMenuPart)", () => {
+      const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "views", "main", "MainApp.tsx"), "utf8");
+      expect(main).toContain("...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,");
+      expect(assistantMenuState("card_hidden")).toEqual({
+        assistantRunning: true, assistantPractice: false, assistantReconnecting: false, assistantArmed: false, assistantNoMinutes: false, assistantCall: false, assistCardShown: false,
+      });
+      expect(assistantMenuState(undefined).assistantRunning).toBe(false);
+      // Without a state (another menu), Start can still run.
+      expect(CONDITIONS.assistantIdle({ platform: "macos" })).toBe(true);
+    });
   });
 });

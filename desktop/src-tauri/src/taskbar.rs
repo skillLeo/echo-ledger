@@ -1,7 +1,7 @@
 //! FIX-12 (PLAN_V2_1_POLISH): EchoLedger on Windows' taskbar and in its notification area.
 //!
 //! - The taskbar's right click (Jump List): a fixed Tasks list, Record now · New voice note · Import audio files… ·
-//!   Start Live Assist, each starting EchoLedger.exe with `--action=…`; the single-instance plugin hands a second start's
+//!   Call Assistant, each starting EchoLedger.exe with `--action=…`; the single-instance plugin hands a second start's
 //!   arguments to the running app, a first start reads its own. Each runs as the menu bar's command does
 //!   (`native_menu::picked`), so the core records with the window closed.
 //! - The taskbar icon: a small red dot while recording (never animated), and the progress of a long import.
@@ -22,8 +22,18 @@ pub const JUMP_TASKS: [(&str, &str, &str); 4] = [
     ("new-recording", "Record now", "file.newRecording"),
     ("new-voice-note", "New voice note", "file.newVoiceNote"),
     ("import", "Import audio files…", "file.importAudio"),
-    ("live-assist", "Start Live Assist", "live.startAssist"),
+    ("live-assist", ASSISTANT_TASK, "live.startAssist"),
 ];
+
+/// The Jump List's assistant task: it can't follow the moment, so one fixed item, "Call Assistant", that opens the
+/// running session's card or the window's assistant page (`native_menu::CoreStep::Assistant`).
+pub const ASSISTANT_TASK: &str = "Call Assistant";
+
+/// A task's words as the Jump List shows them (pure), before translation: without `ca_names` the assistant's is "Start
+/// Live Assist", as before.
+pub fn jump_title(title: &str, names: bool) -> &str {
+    if title == ASSISTANT_TASK && !names { "Start Live Assist" } else { title }
+}
 
 /// The command a start's arguments ask for (pure): `--action=new-recording` and so on, only as the start's one argument
 /// (the Jump List's task starts `EchoLedger.exe --action=…` and nothing else); none otherwise.
@@ -422,7 +432,8 @@ fn write_jump_list(app: &AppHandle, request: u64, candidates: &[crate::net::mode
     let signed_in = state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
     let candidates = recent_listed(candidates, signed_in);
     let app_id = app.config().identifier.clone();
-    match win::set_jump_list(&app_id, candidates, app_lock) {
+    let names = crate::assist::stop::names(app);
+    match win::set_jump_list(&app_id, candidates, app_lock, names) {
         Ok(()) => *RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()) = Some(recent_entries(candidates, &[], RECENT_MAX, "", app_lock)),
         Err(e) => eprintln!("[echoledger] the taskbar's Jump List was not set: {e}"),
     }
@@ -488,7 +499,7 @@ mod win {
         }
     }
 
-    pub fn set_jump_list(app_id: &str, candidates: &[crate::net::models::LibraryItem], app_lock: bool) -> windows::core::Result<()> {
+    pub fn set_jump_list(app_id: &str, candidates: &[crate::net::models::LibraryItem], app_lock: bool, names: bool) -> windows::core::Result<()> {
         // SAFETY: COM on this thread of our own, initialised here and, only when that succeeded, uninitialised at its
         // end; every interface is created and released through the windows crate's owned wrappers.
         unsafe {
@@ -516,7 +527,7 @@ mod win {
                 let tasks: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
                 for (arg, title, _) in JUMP_TASKS {
                     // In the window's language (D-252, `words`), as last kept.
-                    let title = crate::words::tr(title);
+                    let title = crate::words::tr(super::jump_title(title, names));
                     tasks.AddObject(&entry(&exe, &format!("--action={arg}"), &title, false)?)?;
                 }
                 let array: IObjectArray = tasks.cast()?;
@@ -589,7 +600,7 @@ mod tests {
         let write = &code[code.find("fn write_jump_list(app: &AppHandle, request: u64, candidates: &[crate::net::models::LibraryItem]) {").unwrap()..];
         let write = &write[..write.find("\n}\n").unwrap()];
         let lock = write.find("JUMP_LIST.lock()").expect("the lock");
-        assert!(lock < write.find("still_latest(request,").unwrap() && write.find("still_latest(request,").unwrap() < write.find("win::set_jump_list(&app_id, candidates, app_lock)").unwrap());
+        assert!(lock < write.find("still_latest(request,").unwrap() && write.find("still_latest(request,").unwrap() < write.find("win::set_jump_list(&app_id, candidates, app_lock, names)").unwrap());
         for caller in ["pub fn register(app: &AppHandle) {", "pub fn jump_list_again(app: &AppHandle) {", "pub fn recent_maybe_changed(app: &AppHandle", "pub fn recent_now(app: &AppHandle) {"] {
             let body = &code[code.find(caller).unwrap()..];
             let body = &body[..body.find("\n}\n").unwrap()];
@@ -599,7 +610,7 @@ mod tests {
         }
         let set = &code[code.find("pub fn set_jump_list(app_id: &str,").unwrap()..];
         let lines = set.find("for (arg, title, _) in JUMP_TASKS {").unwrap();
-        assert!(set[lines..].find("crate::words::tr(title)").is_some_and(|at| at < 200), "each title read as it is written");
+        assert!(set[lines..].find("crate::words::tr(super::jump_title(title, names))").is_some_and(|at| at < 200), "each title read as it is written");
     }
 
     #[test]
@@ -616,7 +627,15 @@ mod tests {
         assert_eq!(jump_action(&with(&["--action=import", r"C:\Users\me\Call.m4a"])), None);
         assert_eq!(jump_action(&with(&["--autostart", "--action=new-recording"])), None);
         assert_eq!(jump_action(&with(&[])), None);
-        assert_eq!(JUMP_TASKS.map(|(_, title, _)| title), ["Record now", "New voice note", "Import audio files…", "Start Live Assist"]);
+        assert_eq!(JUMP_TASKS.map(|(_, title, _)| title), ["Record now", "New voice note", "Import audio files…", "Call Assistant"]);
+        // One fixed item: the running session's card, or the assistant's page; "Start Live Assist" without ca_names.
+        assert_eq!(jump_title(ASSISTANT_TASK, true), "Call Assistant");
+        assert_eq!(jump_title(ASSISTANT_TASK, false), "Start Live Assist");
+        assert_eq!(jump_title("Record now", false), "Record now");
+        assert_eq!(crate::native_menu::core_step("live.startAssist"), Some(crate::native_menu::CoreStep::Assistant));
+        let menu = include_str!("native_menu.rs");
+        let step = &menu[menu.find("CoreStep::Assistant if state.assist.session_id().is_some() => {").expect("a running session's card first")..];
+        assert!(step[..step.find("}").unwrap()].contains("crate::assist::live::show_card(app)"));
         // Each is a command of the action list, with the menu bar's id; recording ones run in the core.
         for (_, _, action) in JUMP_TASKS {
             assert!(crate::native_menu::item_id(&crate::native_menu::Pick::of(action)).is_some(), "{action}");

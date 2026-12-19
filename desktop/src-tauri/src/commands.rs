@@ -71,6 +71,8 @@ pub struct AppStatus {
     pub storage: Option<crate::storage::StorageSpace>,
     /// The recordings kept on this computer because the storage is full: how many, and their size.
     pub storage_held: crate::storage::HeldSummary,
+    /// What the assistant is doing, as the menus say it (`assist::stop`): the menu bar's Call menu follows it.
+    pub assistant: crate::assist::stop::Assistant,
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -117,6 +119,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
         hidden,
         translate: crate::translate::is_running(),
         storage: crate::storage::tray_line(storage.as_ref()),
+        assistant: crate::assist::stop::said(),
+        names: crate::assist::stop::names(app),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -163,6 +167,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
         storage,
         storage_held: crate::storage::held_summary(&queue),
+        assistant: switches.assistant,
     }
 }
 

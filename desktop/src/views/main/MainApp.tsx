@@ -33,9 +33,9 @@ import { SignInView } from "./SignInView";
 import { RestartToUpdate, UpdateBanner } from "./UpdateSettings";
 import { MenuBar } from "../../v2/actions/useMenuBar";
 import { CoreWords } from "../../lib/coreWords";
-import { listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
+import { assistantMenuState, listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
-import { registerAction } from "../../v2/actions/registry";
+import { registerAction, setAssistantNames } from "../../v2/actions/registry";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
@@ -455,7 +455,11 @@ export default function MainApp() {
     paused: !!status?.paused, captionsShown: !!status?.captionsLive, pillShown: !!status?.recording && !status.pillHidden,
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
     screensOn: !!status?.recording && !!status.screensOn, captureScreenShortcut: privacyNow.captureScreenShortcut,
+    // The Call menu's assistant items follow what it is doing (V23-01), with its name as ca_names says.
+    ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,
   } });
+  // Every menu made from the catalogue (⌘K, right-click menus) says the assistant's name as the flag does.
+  setAssistantNames(ui.flags.ca_names);
   useEffect(() => {
     let alive = true;
     let expiry = 0;

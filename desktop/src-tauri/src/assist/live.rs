@@ -864,7 +864,9 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 emit(app, &value);
             }
         }
-        AssistEvent::Connected { .. } | AssistEvent::Reconnecting { .. } => {}
+        // The menus say when the connection drops and when it is back (`stop::Assistant::Reconnecting`).
+        AssistEvent::Connected { .. } => super::stop::note_connection(id, false),
+        AssistEvent::Reconnecting { .. } => super::stop::note_connection(id, true),
         // Stopped by the app: `end` tells the card.
         AssistEvent::Ended(EndReason::Closed) => {}
         AssistEvent::Ended(reason) => {
