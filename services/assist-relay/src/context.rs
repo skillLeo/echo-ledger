@@ -1,14 +1,16 @@
 //! Building what a model reads: the pack's template for the meeting type with every block filled, in the template's
 //! cache order, and cut into segments at the blocks:
 //!
-//! 1. the system rules (cache point; the same for every session), the meeting's lines and the brief, the documents,
-//!    the project memory (cache point), then the facts ledger and the running summary;
+//! 1. the system rules (cache point; the same for every session), the meeting's lines and the brief, Your
+//!    preparation (pack 2.1), the documents, the project memory (cache point), then the facts ledger and the running
+//!    summary;
 //! 2. the older transcript in blocks of about 1,500 tokens (cache point after the last full block);
 //! 3. the last turns word for word, "Now" (hint level and language help), and the question.
 //!
 //! Everything above the question changes rarely and a full transcript block never changes again, so each request
 //! re-reads most of its input from the provider's cache. Fast mode leaves the older blocks out; every mode gets the
-//! facts and the summary. Joined, the segments are exactly what the server's renderer makes of the same blocks.
+//! facts and the summary. With a preparation, the fast answer route reads it in place of the documents ([`Reader`]);
+//! Go deeper reads both. Joined, the segments are exactly what the server's renderer makes of the same blocks.
 
 use std::fmt;
 use std::fmt::Write as _;
@@ -16,7 +18,7 @@ use std::fmt::Write as _;
 use crate::config::{ContextConfig, TranscriptScope};
 use crate::domain::{AnswerLanguage, Channel, HintLevel, LanguageHelp};
 use crate::pack::{NONE, Pack};
-use crate::protocol::{Brief, Document, Fact};
+use crate::protocol::{Brief, Document, Fact, PrepPack};
 use crate::text::estimate_tokens;
 
 /// The relay's own lines for asks the pack has no wording for (help now and the rewrites).
@@ -81,6 +83,8 @@ English words to say.";
     pub const EARLIER_DROPPED: &str = "(The earliest parts of the call are left out; the running summary covers them.)";
     /// Fast mode leaves the older transcript out.
     pub const OLDER_LEFT_OUT: &str = "(not included in this mode; the running summary covers it)";
+    /// The fast answers read Your preparation instead of the documents (Go deeper reads them).
+    pub const DOCUMENTS_IN_PREP: &str = "(left out of quick answers: Your preparation covers them)";
 }
 
 /// Where a segment goes in a provider request: the fixed system part, or the user message.
@@ -94,6 +98,7 @@ pub enum Role {
 pub enum SegmentKind {
     Rules,
     Brief,
+    Prep,
     Documents,
     Memory,
     Facts,
@@ -109,6 +114,7 @@ impl SegmentKind {
         match self {
             SegmentKind::Rules => "system rules",
             SegmentKind::Brief => "meeting and brief",
+            SegmentKind::Prep => "your preparation",
             SegmentKind::Documents => "documents",
             SegmentKind::Memory => "project memory",
             SegmentKind::Facts => "facts ledger",
@@ -225,6 +231,8 @@ pub struct CallContext {
     pub memory: String,
     pub facts: Vec<Fact>,
     pub summary: String,
+    /// What Get ready prepared (pack 2.1; empty without one).
+    pub prep: PrepPack,
 }
 
 /// One final turn.
@@ -446,6 +454,14 @@ impl fmt::Debug for Task<'_> {
     }
 }
 
+/// Who reads a request: the fast answer route (with a preparation, it reads Your preparation and not the documents)
+/// or a deeper one (Go deeper, the automatic upgrade: both).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    Fast,
+    Deep,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ContextBuilder<'a> {
     pub pack: &'a Pack,
@@ -453,17 +469,29 @@ pub struct ContextBuilder<'a> {
 }
 
 impl ContextBuilder<'_> {
+    /// Everything, documents too (Go deeper, the upgrade, the tests of the server renderer's text).
     pub fn build(&self, call: &CallContext, transcript: &Transcript, task: Task<'_>, scope: TranscriptScope) -> Context {
+        self.build_for(call, transcript, task, scope, Reader::Deep)
+    }
+
+    pub fn build_for(&self, call: &CallContext, transcript: &Transcript, task: Task<'_>, scope: TranscriptScope, reader: Reader) -> Context {
         let template = self.pack.template(call.brief.meeting_type);
         let piece = |i: usize| template.pieces[i].as_str();
         let block = |i: usize, value: &str| format!("{}{}", piece(i), or_none(value));
+        let has_documents = call.documents.iter().any(|d| !d.text.trim().is_empty());
+        let documents_text = if reader == Reader::Fast && !call.prep.pack.trim().is_empty() && has_documents {
+            asks::DOCUMENTS_IN_PREP.to_owned()
+        } else {
+            documents(&call.documents)
+        };
         let mut segments = vec![
             Segment::new(SegmentKind::Rules, Role::System, format!("{}{}", piece(0), self.pack.system_rules())).cached(),
             Segment::new(SegmentKind::Brief, Role::System, block(1, &brief(&call.brief))),
-            Segment::new(SegmentKind::Documents, Role::System, block(2, &documents(&call.documents))),
-            Segment::new(SegmentKind::Memory, Role::System, block(3, &call.memory)).cached(),
-            Segment::new(SegmentKind::Facts, Role::User, block(4, &facts(&call.facts))),
-            Segment::new(SegmentKind::Summary, Role::User, block(5, &call.summary)),
+            Segment::new(SegmentKind::Prep, Role::System, block(2, &prep_block(&call.prep.pack))),
+            Segment::new(SegmentKind::Documents, Role::System, block(3, &documents_text)),
+            Segment::new(SegmentKind::Memory, Role::System, block(4, &call.memory)).cached(),
+            Segment::new(SegmentKind::Facts, Role::User, block(5, &facts(&call.facts))),
+            Segment::new(SegmentKind::Summary, Role::User, block(6, &call.summary)),
         ];
         let mut blocks: Vec<(String, bool)> = Vec::new();
         if scope == TranscriptScope::Full {
@@ -483,10 +511,10 @@ impl ContextBuilder<'_> {
         if blocks.is_empty() {
             let older = transcript.in_blocks > 0;
             let value = if older && scope == TranscriptScope::Recent { asks::OLDER_LEFT_OUT } else { NONE };
-            segments.push(Segment::new(SegmentKind::TranscriptBlock, Role::User, format!("{}{value}", piece(6))));
+            segments.push(Segment::new(SegmentKind::TranscriptBlock, Role::User, format!("{}{value}", piece(7))));
         } else {
             for (index, (text, full)) in blocks.into_iter().enumerate() {
-                let text = if index == 0 { format!("{}{text}", piece(6)) } else { format!("\n\n{text}") };
+                let text = if index == 0 { format!("{}{text}", piece(7)) } else { format!("\n\n{text}") };
                 let mut segment = Segment::new(SegmentKind::TranscriptBlock, Role::User, text);
                 segment.cache_after = full;
                 segments.push(segment);
@@ -505,7 +533,7 @@ impl ContextBuilder<'_> {
         };
         let latest: Vec<String> =
             transcript.latest().iter().filter(|t| Some(t.turn_id.as_str()) != skip_turn).map(TranscriptTurn::line).collect();
-        segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(7, &latest.join("\n"))));
+        segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(8, &latest.join("\n"))));
         let hint = call.hint_level.unwrap_or(template.default_hint_level);
         let now = match task {
             Task::Rewrite { kind, .. } => rewrite_now(kind, hint, call.answer_language),
@@ -516,13 +544,32 @@ impl ContextBuilder<'_> {
                     AnswerLanguage::English => String::new(),
                     other => format!("\nAnswer language: {}", other.label()),
                 };
-                format!("{}{}{natural}{}{}{answer}{}", piece(8), hint_name(hint), piece(9), language_name(call.language_help), piece(10))
+                format!("{}{}{natural}{}{}{answer}{}", piece(9), hint_name(hint), piece(10), language_name(call.language_help), piece(11))
             }
         };
         segments.push(Segment::new(SegmentKind::Now, Role::User, now));
-        segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task, hint), piece(11))));
+        segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task, hint), piece(12))));
         Context { segments, plain: crate::plain::applies(&task, hint) }
     }
+}
+
+/// The preparation as it goes into its block: without its own "## Your preparation" heading (the template has it),
+/// and with every other line that starts a Markdown heading made a plain line, so nothing in it reads as a section of
+/// the prompt. The server's renderer does the same (PromptBuilder::prep).
+pub fn prep_block(pack: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    let mut first = true;
+    for line in pack.lines() {
+        let trimmed = line.trim_start();
+        if first && !trimmed.is_empty() {
+            first = false;
+            if trimmed.trim_start_matches('#').trim().eq_ignore_ascii_case("your preparation") && trimmed.starts_with('#') {
+                continue;
+            }
+        }
+        lines.push(if trimmed.starts_with('#') { trimmed.trim_start_matches('#').trim_start() } else { line });
+    }
+    lines.join("\n").trim().to_owned()
 }
 
 fn or_none(value: &str) -> &str {
@@ -743,6 +790,7 @@ mod tests {
         assert!(text.contains("Hint level: natural (one spoken paragraph"), "the natural style is the default");
         assert!(text.contains("Language help: off\n\nAt hint level natural"), "English adds no answer-language line");
         assert!(text.ends_with("What is your notice period?\n"));
-        assert!(text.matches(NONE).count() >= 7);
+        assert!(text.matches(NONE).count() >= 8);
+        assert!(text.contains("## Your preparation\n"), "pack 2.1");
     }
 }

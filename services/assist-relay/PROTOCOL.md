@@ -101,14 +101,24 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
            "goals": "…", "done": "…", "not_done": "…", "to_discuss": "…", "instructions": "…"},
  "settings": {"mode": "balanced", "hint_level": "natural", "language_help": "urdu", "assist": "on", "thinking": "less",
               "answer_language": "english", "key_words": "marked"},
+ "prep": {"pack": "## Your preparation\n…", "questions": [{"q": "Tell me about yourself.", "answer": "I'm Ayesha…", "type": "intro"}],
+          "opening": "", "intro": "I'm Ayesha, a sales executive…"},
  "documents": [{"id": "01JD…", "title": "CV", "text": "…"}],
  "memory": "…",
  "facts": [{"id": "f1", "text": "Budget: 5,000 USD (minute 2)"}],
  "summary": "…"}
 ```
 
-- `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general` (default). `prep` is accepted
-  for `brief`.
+- `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general` (default).
+- `prep` (since 1.9.0-t, pack 2.1; `ready.features` has `prep`): what Get ready prepared (docs/API_ASSIST.md "Get
+  ready"). `pack` (at most 20,000 characters) fills the pack's **Your preparation** block, between the brief and the
+  documents; with it, the quick answers (answers, help now, the rewrites) read Your preparation and not the documents,
+  and Go deeper reads both. The pack's own "## Your preparation" heading is dropped (the template has it) and any
+  other line that starts a Markdown heading is made a plain line. `questions` (at most 20, each `q` at most 300 characters and `answer` 1,500): Me's
+  prepared answers, shown at once when Them asks one (`suggestion_start` `kind: "prepared"`) and asked in practice.
+  `opening`: a client or boss meeting's opening, shown when the session starts (`kind: "opening"`). `intro`: an
+  interview's introduction, shown on `help_now` before Them said anything. An empty `prep` clears it. Older apps sent
+  the brief under the name `prep`: an object without `pack` is still taken as the brief.
 - `settings.mode`: `fast` | `balanced` | `deep` | `max` (default `balanced`). The relay runs the most capable allowed
   mode at or below it and sends `mode_changed` when that changes. **Since the fast lane (V23-06) a mode no longer
   picks the answer's model**: every answer, help now and rewrite runs on the answer route (relay.toml `[routes]`:
@@ -138,7 +148,8 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   `key_words` (since 1.9.0-t): `plain` (default) | `marked`. With `marked` the key words reach the app as
   `⟦key words⟧` in the `token` text, for the card to tint them; with `plain` (every app before 1.9.0-t) the relay
   takes the marks out as the words stream, so an older card reads plain sentences. `suggestion_end` lists the key
-  words either way.
+  words either way. `practice_level` (since 1.9.0-t): `gentle` (default) | `real` | `tough` (see `practice_next`).
+  `ui_language` (since 1.9.0-t): `en` (default) | `ur`, the language of practice feedback's own words.
 - Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
   running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
   wins).
@@ -171,6 +182,8 @@ The speech engine's text for one turn. The partials and the final of one turn sh
 ### `help_now`
 
 `{"type": "help_now", "seq": 9}` or with `"turn_id": "o-12"`: a suggestion now, for the latest turns (or that one).
+In an interview with a prepared `intro`, help now before Them said anything shows the introduction at once
+(`kind: "prepared"`, `model: "prepared"`, no model call).
 
 ### `regenerate`, `shorter`, `detailed`, `deeper`, `formal`, `simpler`, `humanize`, `translate`
 
@@ -337,9 +350,27 @@ side's shared screen) and a question about it. The relay answers with `suggestio
   the cheaper model alone; when that doesn't either, `error budget_exhausted` (`retry: true`). In `captions_only`:
   `error budget_exhausted` (`retry: false`).
 
-### `practice_next` (practice sessions)
+### `practice_next`, `practice_answered`, `practice_retry`, `practice_in_english` (practice sessions)
 
 `{"type": "practice_next", "seq": 14}`: in a session whose token has `practice: true`, the next practice question.
+With a preparation (pack 2.1) the questions are Me's prepared ones, in order and **with no model call**; the level
+(`settings.practice_level`) decides the rest: `gentle` asks the introduction first and nothing outside the role, with no
+follow-ups; `real` asks them in order and follows up on Me's answer after every second one; `tough` follows up after
+each and asks one question outside the role (the prepared one, or one the model writes). A model writes a question only
+for a follow-up, Tough's question outside the role, or after the prepared list ends. A prepared question gets no hint:
+Me answers first, and Me's prepared answer comes with the feedback (`practice_feedback.prepared_answer`); a question
+the model wrote gets a hint as before. `total` is the larger of the
+setting and the prepared list (less the questions the level leaves out).
+
+`{"type": "practice_answered", "question_id": "pq-…"}` (the latest question when absent), from "I'm done" or a pause
+after Me spoke: gentle feedback on Me's answer (the `me` finals since the question) as `practice_feedback`. The numbers
+are counted by the relay, not asked of the model; there is no score. `{"type": "practice_retry"}`: the same question
+again (`practice_question` with the same `question_id` and `attempt` 2, 3…, no model call); the next feedback sees
+both attempts. `{"type": "practice_in_english", "question_id": "pq-…"}`: Me answered in Urdu or Roman Urdu; the answer
+comes back as simple first-person English (`practice_english`), from Me's words and Your preparation only. Both bill
+the Practice allowance (usage kinds `practice_feedback` and `practice_english`; `practice_question` for a server that
+doesn't take them yet). Errors: `not_practice` (no such question), `no_answer` (Me said nothing yet), `practice_busy`
+(`retry: true`), `budget_exhausted`; a model failure gets its code with `retry`.
 Send it to start, and again when the person has finished answering (the app decides when: the answer may be several
 `me` finals). Answer: `practice_question`, or `practice_done` when every question was asked. Errors: `not_practice`
 (a live session), `practice_busy` (the last one is still being written; `retry: true`), `budget_exhausted` (the
@@ -359,7 +390,7 @@ The first message on every connection.
  "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 40},
  "thinking": {"level": "less", "model": "claude-haiku-5-5",
               "first_words_ms": {"less": 800, "medium": 1500, "more": 3000, "measured": false}},
- "features": ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits"]}
+ "features": ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback"]}
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
@@ -367,8 +398,9 @@ The first message on every connection.
 the rewrite messages this relay takes (`["regenerate", "shorter", "detailed", "deeper", "formal", "simpler",
 "humanize", "translate"]`) and `key_words: true` says it marks key words for an app that asks.
 `features` (since V23-06): what this relay can do beyond protocol 1 (`plan_limits` since V23-21: the plan claims,
-`notice` and the grace); an app sends `go_deeper` and `me_speaking` only
-to a relay that lists them.
+`notice` and the grace; since pack 2.1 `prep`, `prepared`, `opening` and `practice_feedback`); an app sends
+`go_deeper` and `me_speaking` only to a relay that lists them, and `prep` and the practice messages only to one that
+lists `prep` and `practice_feedback`.
 
 ### `token_refreshed`
 
@@ -382,7 +414,8 @@ to a relay that lists them.
 ```
 
 - `kind`: `answer` (the other person's words) | `help_now` | `regenerate` | `shorter` | `formal` | `detailed` |
-  `deeper` | `simpler` | `humanize` | `translate` | `screen_help` (its words come in `screen_answer`, not `token`).
+  `deeper` | `simpler` | `humanize` | `translate` | `screen_help` (its words come in `screen_answer`, not `token`) |
+  `prepared` | `opening` (since pack 2.1; below).
 - `model`: the model that answers; `instant` for a tech check ("Can you hear me?", "Can you see my screen?") answered
   at once with no model call (one `token`, `usage` all zero).
 - `speculative`: started on a partial, before the end of the turn.
@@ -391,6 +424,27 @@ to a relay that lists them.
   after a broken answer; see below). A fallback keeps the `kind` of what it replaces and is recognised by `replaces`.
 - Every `suggestion_start` is followed by exactly one of `suggestion_end`, `skip` or `error` with its
   `suggestion_id`.
+- **Prepared answers (since pack 2.1).** When a final `other` turn matches one of `prep.questions` (shared words after
+  filler words, in English, Roman Urdu and Urdu, with common phrasings of two words or more as one: "introduce
+  yourself" is "Tell me about yourself"; a score of at least `[prepared] match_score`, 0.6, tuned on `eval/prep`), the
+  relay sends Me's prepared
+  answer at once: `kind: "prepared"`, `model: "prepared"`, `draft: true`, one `token`, `suggestion_end` with `usage`
+  all zero, before any model word. A partial of such a question starts nothing early. The answer fitted to Them's
+  words is written meanwhile, unseen. At its first word: if the prepared answer has been on the card for 1.5 s or less
+  (`[prepared] swap_ms`) and Me is not speaking, it comes as a `suggestion_start` (`kind: "answer"`) with `replaces`
+  set to the prepared one; otherwise (Me may be reading it silently, or is speaking) it is finished unseen and comes as
+  `better_ready` for the prepared one, never replacing it. A SKIP, a failure, or a newer question drops it and the
+  prepared answer stays. Never a match: a question of one word that is no phrasing ("Salary?"), one whose own terms
+  are less than three quarters in the prepared question ("Is the salary negotiable?"), or one that says something is
+  wrong (fail, error, bug, broken, down, not working, nahi chal, masla…) when the prepared question doesn't ("Payments
+  are failing on live" is not "When is payments live?"). The same vectors (`eval/prep/match.json`) hold the server's
+  HTTP mode to the same matches.
+- **The opening (since pack 2.1).** On the session's first connection (`ready.resumed: false`) of a meeting that isn't
+  an interview, once `prep.opening` is known and before Them said anything, the relay sends it as a suggestion with
+  `kind: "opening"`, no `turn_id`, `model: "prepared"` and no model call; the card captions it "Your opening".
+  Rewrites (Shorter…) work on it as on any suggestion. A reconnect never sends it again, nor does a new session on
+  the same ledger after the resume grace (the ledger keeps that it was sent and that Them has spoken; the interview
+  introduction on help now follows the same "Them has spoken").
 
 ### `token`
 
@@ -590,9 +644,20 @@ carries the calm line as `say` (the look counted when the first words were shown
 
 ```json
 {"type": "practice_question", "seq": 40, "question_id": "pq-1f3a-9", "turn_id": "q-1", "index": 1, "total": 8,
- "text": "Tell me about a project you are proud of, and what your part in it was?"}
+ "text": "Tell me about a project you are proud of, and what your part in it was?", "prepared": false,
+ "follow_up": false, "attempt": 1}
+{"type": "practice_feedback", "seq": 52, "question_id": "pq-1f3a-9", "attempt": 1, "good": "…", "tip": "…",
+ "better_answer": "…", "english_fix": null, "words": 84, "wpm": 126, "fillers": 2}
+{"type": "practice_english", "seq": 60, "question_id": "pq-1f3a-9", "text": "I did sales for two years…"}
 {"type": "practice_done", "seq": 90, "asked": 8}
 ```
+
+`prepared`: one of Me's prepared questions; `follow_up`: a follow-up on Me's last answer; `attempt`: 2 or more after
+`practice_retry` (same `question_id`, turn `q-N-2`…). `practice_feedback`: `good` (at most 15 words) and `tip` (at most
+20) in `settings.ui_language`; `better_answer` (at most 70 words, first person, only facts from Me's answer and the
+preparation) and `english_fix` (one sentence with its fix, or null) in English; `words`, `wpm` (from the `me` finals'
+`start_ms` and `end_ms`; null without them) and `fillers` (um, uh, "you know", matlab, yaani…) counted by the relay;
+`prepared_answer`: Me's prepared answer for a prepared question (null otherwise).
 
 The relay plays Them for the brief's meeting type (the interviewer, the manager, the client) and writes each question
 from the brief and the documents (the job description or the client's brief), one or two sentences, from easier to

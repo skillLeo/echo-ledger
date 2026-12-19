@@ -13,8 +13,9 @@ use App\Services\Assist\PromptPack;
  * Building what a model reads (services/assist-relay/src/context.rs `ContextBuilder`): the pack's template for the
  * meeting type with every block filled, in the template's cache order, cut into segments at the blocks:
  *
- * 1. the system rules (cache point; the same for every session), the meeting's lines and the brief, the documents, the
- *    project memory (cache point), then the facts ledger and the running summary;
+ * 1. the system rules (cache point; the same for every session), the meeting's lines and the brief, Your preparation
+ *    (pack 2.1; empty until HTTP mode sends it, V23-20), the documents, the project memory (cache point), then the
+ *    facts ledger and the running summary;
  * 2. the older transcript in blocks of about 1,500 tokens (cache point after the last full block);
  * 3. the last turns word for word, "Now" (hint level and language help), and the question.
  *
@@ -103,10 +104,11 @@ final class PromptBuilder
         $segments = [
             self::segment('rules', 'system', $piece[0].$this->pack->systemRules(), true),
             self::segment('brief', 'system', $block(1, self::brief($brief))),
-            self::segment('documents', 'system', $block(2, self::documents((array) ($call['documents'] ?? [])))),
-            self::segment('memory', 'system', $block(3, (string) ($call['memory'] ?? '')), true),
-            self::segment('facts', 'user', $block(4, implode("\n", $facts))),
-            self::segment('summary', 'user', $block(5, (string) ($call['summary'] ?? ''))),
+            self::segment('prep', 'system', $block(2, self::prep($call['prep'] ?? null))),
+            self::segment('documents', 'system', $block(3, self::documents((array) ($call['documents'] ?? [])))),
+            self::segment('memory', 'system', $block(4, (string) ($call['memory'] ?? '')), true),
+            self::segment('facts', 'user', $block(5, implode("\n", $facts))),
+            self::segment('summary', 'user', $block(6, (string) ($call['summary'] ?? ''))),
         ];
         $blocks = [];
         if ($scope === 'full') {
@@ -117,7 +119,7 @@ final class PromptBuilder
         }
         if ($blocks === []) {
             $value = $transcript->hasOlder() && $scope === 'recent' ? self::OLDER_LEFT_OUT : self::PARTIAL_NONE;
-            $segments[] = self::segment('transcript', 'user', $piece[6].$value);
+            $segments[] = self::segment('transcript', 'user', $piece[7].$value);
         } else {
             // Only the last closed block is a cache point (the earlier ones are inside its prefix).
             $lastClosed = null;
@@ -127,24 +129,48 @@ final class PromptBuilder
                 }
             }
             foreach ($blocks as $i => $b) {
-                $text = $i === 0 ? $piece[6].$b['text'] : "\n\n".$b['text'];
+                $text = $i === 0 ? $piece[7].$b['text'] : "\n\n".$b['text'];
                 $segments[] = self::segment('transcript', 'user', $text, $i === $lastClosed);
             }
         }
         $skip = $origin->kind === Origin::ANSWER ? $origin->turnId : null;
         $latest = array_map(Transcript::line(...), array_values(array_filter($transcript->latest(), fn (array $t): bool => $t['id'] !== $skip)));
-        $segments[] = self::segment('last_turns', 'user', $block(7, implode("\n", $latest)));
+        $segments[] = self::segment('last_turns', 'user', $block(8, implode("\n", $latest)));
         $hint = in_array($settings['hint_level'] ?? null, $this->pack->hintLevels(), true) ? (string) $settings['hint_level'] : $this->pack->defaultHintLevel($meeting);
         $language = in_array($settings['language_help'] ?? null, $this->pack->languageHelp(), true) ? (string) $settings['language_help'] : 'off';
         $natural = $hint === 'natural' ? self::NATURAL_NOW : '';
         $answer = self::ANSWER_LANGUAGES[(string) ($settings['answer_language'] ?? '')] ?? 'English';
         // English, the default, adds nothing: the Now block is then the pack's, word for word.
         $answerLine = $answer === 'English' ? '' : "\nAnswer language: {$answer}";
-        $now = $origin->isRewrite() ? self::rewriteNow($origin, $hint, $answer) : $piece[8].$hint.$natural.$piece[9].$language.$answerLine.$piece[10];
+        $now = $origin->isRewrite() ? self::rewriteNow($origin, $hint, $answer) : $piece[9].$hint.$natural.$piece[10].$language.$answerLine.$piece[11];
         $segments[] = self::segment('now', 'user', $now);
-        $segments[] = self::segment('question', 'user', self::question($origin, $hint).$piece[11]);
+        $segments[] = self::segment('question', 'user', self::question($origin, $hint).$piece[12]);
 
         return new Prompt($segments, PlainText::applies($origin->kind, $hint));
+    }
+
+    /**
+     * Your preparation's text (`context_update.prep.pack`; a plain string is taken as the pack too), as the relay puts
+     * it in its block (context.rs `prep_block`): without its own "## Your preparation" heading, and every other line
+     * that starts a Markdown heading made a plain line.
+     */
+    public static function prep(mixed $prep): string
+    {
+        $pack = is_string($prep) ? $prep : (is_array($prep) && is_string($prep['pack'] ?? null) ? $prep['pack'] : '');
+        $lines = [];
+        $first = true;
+        foreach (preg_split('/\r\n|\n|\r/', $pack) ?: [] as $line) {
+            $trimmed = ltrim($line);
+            if ($first && $trimmed !== '') {
+                $first = false;
+                if (str_starts_with($trimmed, '#') && strcasecmp(trim(ltrim($trimmed, '#')), 'your preparation') === 0) {
+                    continue;
+                }
+            }
+            $lines[] = str_starts_with($trimmed, '#') ? ltrim(ltrim($trimmed, '#')) : $line;
+        }
+
+        return trim(implode("\n", $lines));
     }
 
     /** @return list<string> */
