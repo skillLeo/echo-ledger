@@ -138,13 +138,16 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   marked `⟦like this⟧`, no question back (but one to clarify an unclear question, or in a client or boss call to agree
   a date or a yes), no filler opener, no stock phrases, nothing the brief, the documents or the call don't say
   (missing experience is bridged: "I haven't used X in production, but I've used Y, which is similar"; a question
-  outside a loaded job description starts "That's a bit outside this role, but here's how I'd approach it"). Since pack 1.1.1 the
+  outside a loaded job description starts "That's a bit outside this role, but here's how I'd approach it", in Roman Urdu "Yeh is role ki list se thora bahar
+  hai, lekin main bataata hoon"). Since pack 1.1.1 the
   paragraph is a promise: a list, bold, a heading or "Say next:" the model still wrote is made plain sentences before
   any `token` (src/plain.rs). Since pack 2.0 the same filter also makes what can't be said speakable (src/spoken.rs):
   a label ("Answer:") or quotation marks around the answer, a thinking sound or a first sentence that only praises the
   question go; dashes used as punctuation become commas, "3-4 weeks" "3 to 4 weeks", a semicolon a full stop,
-  brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+` "more than 5", "e.g." "for example", "etc."
-  "and so on", a markdown link its text, an emoji or "(laughs)" nothing. It never changes words, numbers or names,
+  brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+` "5 or more", "e.g." "for example", "etc."
+  "and so on", a markdown link its text, an emoji or "(laughs)" nothing. A range becomes "3 to 4" only before a unit
+  ("3-4 weeks"; a score or a date stays). An answer in Urdu or Arabic script gets its own words ("30 فیصد", "3 سے 4
+  ہفتے", "30 بالمئة") and keeps the English abbreviations. Quotation marks go only when they wrap the whole answer. It never changes words, numbers or names,
   and the server's copy passes the same cases. Every level is short: at most 35 words in all (natural 45), the
   language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default) |
   `medium` | `more`, still accepted from older apps and told back with `thinking` (below), but **live answers never

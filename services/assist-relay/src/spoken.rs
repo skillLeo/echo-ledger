@@ -4,16 +4,59 @@
 //! At the start of the answer: a label ("Answer:", "You could say:"), quotation marks around the whole answer, a
 //! thinking sound ("Hmm,", "Um…") and a first sentence that only praises the question ("Great question!") go. In the
 //! answer: dashes used as punctuation become commas, "3-4 weeks" becomes "3 to 4 weeks", a semicolon a full stop,
-//! brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+ years` "more than 5 years", `→` "to", "e.g."
+//! brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+ years` "5 or more years", `→` "to", "e.g."
 //! "for example", "i.e." "that is", "etc." "and so on", "vs." "versus", a markdown link its text, an emoji or a stage
 //! direction ("(laughs)") nothing, and an ellipsis a comma (a full stop at the end). The language line stays as it is.
+//! In an Urdu or Arabic answer the symbols become Urdu or Arabic words (`30%` "30 فیصد", "3-4 ہفتے" "3 سے 4 ہفتے") and
+//! the English abbreviations stay. A range is one only before a unit ("3-4 weeks"); a score or a date stays.
 //!
 //! The start is held only while it could still be one of those openings, and the rest word by word, so the first words
 //! reach the card at once. The server's copy (web `PlainText`) does the same, step for step, and both pass
 //! `tests/fixtures/plain_cases.json` whole and in every split.
 
+/// The words symbols become, in the answer's script (an Urdu or Arabic answer gets its own words; the English
+/// abbreviations are left alone there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Script {
+    #[default]
+    Latin,
+    Urdu,
+    Arabic,
+}
+
+impl Script {
+    pub fn of(language: crate::domain::AnswerLanguage) -> Script {
+        match language {
+            crate::domain::AnswerLanguage::Urdu => Script::Urdu,
+            crate::domain::AnswerLanguage::Arabic => Script::Arabic,
+            crate::domain::AnswerLanguage::English | crate::domain::AnswerLanguage::RomanUrdu => Script::Latin,
+        }
+    }
+
+    /// `and`, ` percent`, `about `, ` or more`, ` to ` (between two numbers), `to` (for an arrow).
+    fn words(self) -> [&'static str; 6] {
+        match self {
+            Script::Latin => ["and", " percent", "about ", " or more", " to ", "to"],
+            Script::Urdu => ["اور", " فیصد", "تقریباً ", " یا زیادہ", " سے ", "سے"],
+            Script::Arabic => ["و", " بالمئة", "حوالي ", " أو أكثر", " إلى ", "إلى"],
+        }
+    }
+}
+
+/// The words that make "3-4" a range ("3-4 weeks"): a unit after it. Anything else (a score, a date) stays.
+const UNITS: [&str; 62] = [
+    "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "year", "years", "sprint",
+    "sprints", "working", "business", "people", "person", "developers", "engineers", "screens", "pages", "times", "percent",
+    "lakh", "crore", "thousand", "million", "dollars", "rupees", "usd", "pkr", "orders", "hafte", "haftay", "din",
+    "mahine", "saal", "ghante", "minat", "log", "منٹ", "گھنٹے", "گھنٹوں", "دن", "دنوں", "ہفتے", "ہفتوں", "مہینے", "مہینوں",
+    "سال", "لوگ", "لاکھ", "ہزار", "فیصد", "دقائق", "ساعات", "أيام", "أسابيع", "أشهر", "سنوات", "بالمئة",
+];
+
 /// Labels a model puts before the answer (with their colon).
 const LABELS: [&str; 7] = ["answer:", "suggested answer:", "suggestion:", "response:", "reply:", "you could say:", "me:"];
+
+/// Scripted fillers taken off after a thinking sound (with what follows them up to the next word).
+const FILLERS: [&str; 10] = ["yeah, so,", "yeah, so ", "yeah so ", "right, so ", "right so ", "okay, so ", "okay so ", "ok, so ", "ok so ", "so yeah, "];
 
 /// First sentences that only praise the question or the speaker.
 const PRAISE: [&str; 18] = [
@@ -61,6 +104,11 @@ pub struct Spoken {
     /// across what was sent and what follows.
     prev: Option<char>,
     head: String,
+    /// The answer's script, for the words symbols become.
+    script: Script,
+    /// The answer opened with a quotation mark: everything is held until it is known whether a closing one ends the
+    /// whole answer (then both go) or more follows it (then both stay).
+    quote_hold: bool,
     changed: bool,
 }
 
@@ -75,12 +123,18 @@ impl Default for Spoken {
             sent: false,
             prev: None,
             head: String::new(),
+            script: Script::Latin,
+            quote_hold: false,
             changed: false,
         }
     }
 }
 
 impl Spoken {
+    pub fn new(script: Script) -> Self {
+        Spoken { script, ..Spoken::default() }
+    }
+
     pub fn changed(&self) -> bool {
         self.changed
     }
@@ -111,12 +165,27 @@ impl Spoken {
             self.language = true;
             return;
         }
+        if self.quote_hold {
+            self.pending.push(c);
+            // A closing quotation mark with more after it: the quotes are part of the answer, not around it.
+            let chars: Vec<char> = self.pending.chars().collect();
+            if let Some(close) = chars.iter().skip(1).position(|c| matches!(c, '"' | '”')).map(|p| p + 1)
+                && chars[close + 1..].iter().any(|c| !c.is_whitespace())
+            {
+                self.quote_hold = false;
+                self.quoted = false;
+                self.emit(out);
+            }
+            return;
+        }
         if let Some(start) = self.start.as_mut() {
             start.push(c);
             if let Some(rest) = self.settle_start(false) {
                 self.start = None;
                 self.pending.push_str(&rest);
-                self.emit(out);
+                if !self.quote_hold {
+                    self.emit(out);
+                }
             }
             return;
         }
@@ -129,11 +198,10 @@ impl Spoken {
         let start = self.start.clone().unwrap_or_default();
         let mut rest: &str = &start;
         let mut taken = false;
-        // A quotation mark around the whole answer.
-        if let Some(after) = rest.strip_prefix(['"', '“']) {
-            rest = after;
-            self.quoted = true;
-            taken = true;
+        // A quotation mark at the start: kept for now (it goes only when a closing one ends the whole answer).
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '“'));
+        if let Some(q) = quote {
+            rest = &rest[q.len_utf8()..];
         }
         // A label.
         match prefix_of(rest, &LABELS, end) {
@@ -150,6 +218,12 @@ impl Spoken {
             Match::Whole(len) => {
                 rest = &rest[len..];
                 taken = true;
+                // A scripted filler right after it ("Hmm, yeah, so…").
+                match prefix_of(rest, &FILLERS, end) {
+                    Match::Undecided => return None,
+                    Match::Whole(len) => rest = rest[len..].trim_start(),
+                    Match::No => {}
+                }
             }
             Match::No => {}
         }
@@ -161,6 +235,15 @@ impl Spoken {
                 taken = true;
             }
             Match::No => {}
+        }
+        if let Some(q) = quote {
+            self.quoted = true;
+            self.quote_hold = true;
+            let rest = if taken { capitalized(rest) } else { rest.to_owned() };
+            if taken {
+                self.changed = true;
+            }
+            return Some(format!("{q}{rest}"));
         }
         if !taken {
             return Some(start);
@@ -186,12 +269,12 @@ impl Spoken {
     /// `segment` made speakable, read after the last character sent (a rule may look one character back).
     fn made_speakable(&self, segment: &str, last: bool) -> String {
         if let Some(prev) = self.prev.filter(|_| self.sent) {
-            let text = transform(&format!("{prev}{segment}"), last, true);
+            let text = transform(&format!("{prev}{segment}"), last, true, self.script);
             if let Some(rest) = text.strip_prefix(prev) {
                 return rest.to_owned();
             }
         }
-        transform(segment, last, self.sent)
+        transform(segment, last, self.sent, self.script)
     }
 
     /// The end of the answer's words (the language line, if any, follows as it is).
@@ -201,13 +284,20 @@ impl Spoken {
             self.start = None;
             self.pending.push_str(&rest);
         }
-        let segment = std::mem::take(&mut self.pending);
-        let mut text = self.made_speakable(&segment, true);
-        // The closing quotation mark of a quoted answer, when no other quotation mark was written.
-        if self.quoted && self.quotes == 0 && text.chars().filter(|c| is_quote(*c)).count() == 1 && text.ends_with(['"', '”']) {
-            text.pop();
-            text = text.trim_end().to_owned();
+        let mut segment = std::mem::take(&mut self.pending);
+        // Quotation marks around the whole answer, and no other: both go.
+        if self.quote_hold {
+            self.quote_hold = false;
+            let trimmed = segment.trim_end();
+            let inner = trimmed.chars().skip(1).collect::<String>();
+            if trimmed.chars().count() > 1 && inner.ends_with(['"', '”']) && inner.chars().filter(|c| is_quote(*c)).count() == 1 {
+                let mut inner = inner;
+                inner.pop();
+                segment = capitalized(inner.trim());
+                self.changed = true;
+            }
         }
+        let text = self.made_speakable(&segment, true);
         self.send(&text, &segment, out);
     }
 
@@ -384,8 +474,22 @@ fn last_cut(pending: &str, head: &str) -> Option<usize> {
             cut = start;
             continue;
         }
+        // A range ("3-4") waits for the whole word after it: only a unit makes it one.
+        let before = pending[..start].trim_end_matches(char::is_whitespace);
+        let previous_start = before.rfind(char::is_whitespace).map_or(0, |i| i + before[i..].chars().next().map_or(1, char::len_utf8));
+        if start > 0 && is_range(&before[previous_start..]) {
+            cut = previous_start;
+            continue;
+        }
         return Some(trimmed);
     }
+}
+
+/// "3-4": one to three digits, a hyphen, one to three digits.
+fn is_range(word: &str) -> bool {
+    let mut parts = word.splitn(2, '-');
+    let digits = |p: Option<&str>| p.is_some_and(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()));
+    digits(parts.next()) && digits(parts.next())
 }
 
 /// Where a bracket that is still open starts in `text`.
@@ -405,13 +509,13 @@ fn open_bracket(text: &str) -> Option<usize> {
 }
 
 /// The speakable form of a piece of the answer (`last`: the end of the answer's words).
-pub fn transform(text: &str, last: bool, continued: bool) -> String {
+pub fn transform(text: &str, last: bool, continued: bool, script: Script) -> String {
     let mut s: Vec<char> = text.chars().collect();
     s = links(&s);
     s = brackets(&s, continued);
     s = dashes(&s, continued);
-    s = ranges(&s);
-    s = symbols(&s, last);
+    s = ranges(&s, script);
+    s = symbols(&s, last, script);
     s = semicolons(&s);
     s = ellipses(&s, last);
     s.retain(|c| !is_emoji(*c));
@@ -526,7 +630,7 @@ fn dashes(s: &[char], continued: bool) -> Vec<char> {
 
 /// "3-4 weeks" → "3 to 4 weeks": one to three digits on each side, a space or a letter after; dates and phone numbers
 /// (longer runs, or more hyphens) stay.
-fn ranges(s: &[char]) -> Vec<char> {
+fn ranges(s: &[char], script: Script) -> Vec<char> {
     let mut out: Vec<char> = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
@@ -536,9 +640,18 @@ fn ranges(s: &[char]) -> Vec<char> {
             if (1..=3).contains(&a) && s.get(dash) == Some(&'-') {
                 let b = s[dash + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
                 let after = s.get(dash + 1 + b);
-                if (1..=3).contains(&b) && after.is_none_or(|c| *c == ' ' || c.is_alphabetic()) {
+                // A unit after it ("3-4 weeks", "10-20%"): a score or a date stays as it is.
+                let unit = match after {
+                    Some('%') => true,
+                    Some(' ') => {
+                        let word: String = s[dash + 2 + b..].iter().take_while(|c| c.is_alphabetic()).collect::<String>().to_lowercase();
+                        UNITS.contains(&word.as_str())
+                    }
+                    _ => false,
+                };
+                if (1..=3).contains(&b) && unit {
                     out.extend_from_slice(&s[i..dash]);
-                    out.extend(" to ".chars());
+                    out.extend(script.words()[4].chars());
                     out.extend_from_slice(&s[dash + 1..dash + 1 + b]);
                     i = dash + 1 + b;
                     continue;
@@ -554,16 +667,17 @@ fn ranges(s: &[char]) -> Vec<char> {
     out
 }
 
-/// & → and, N% → N percent, ~N or ≈N → about N, N+ years → more than N years, → or -> → to, e.g. → for example,
+/// & → and, N% → N percent, ~N or ≈N → about N, N+ years → N or more years, → or -> → to, e.g. → for example,
 /// i.e. → that is, etc. → and so on, vs. → versus.
-fn symbols(s: &[char], last: bool) -> Vec<char> {
+fn symbols(s: &[char], last: bool, script: Script) -> Vec<char> {
+    let [and, percent, about, or_more, _, arrow] = script.words();
     let mut out: Vec<char> = Vec::with_capacity(s.len());
     let boundary = |i: usize| i == 0 || !s[i - 1].is_alphanumeric();
     let mut i = 0;
     while i < s.len() {
         let c = s[i];
         if c == '&' && i > 0 && s[i - 1] == ' ' && s.get(i + 1) == Some(&' ') {
-            out.extend("and".chars());
+            out.extend(and.chars());
             i += 1;
             continue;
         }
@@ -571,14 +685,14 @@ fn symbols(s: &[char], last: bool) -> Vec<char> {
             if out.last() == Some(&' ') {
                 out.pop();
             }
-            out.extend(" percent".chars());
+            out.extend(percent.chars());
             i += 1;
             continue;
         }
         if matches!(c, '~' | '≈') && boundary(i) {
             let digit = if s.get(i + 1) == Some(&' ') { i + 2 } else { i + 1 };
             if s.get(digit).is_some_and(char::is_ascii_digit) {
-                out.extend("about ".chars());
+                out.extend(about.chars());
                 i = digit;
                 continue;
             }
@@ -586,8 +700,8 @@ fn symbols(s: &[char], last: bool) -> Vec<char> {
         if c.is_ascii_digit() && boundary(i) {
             let n = s[i..].iter().take_while(|c| c.is_ascii_digit()).count();
             if s.get(i + n) == Some(&'+') && s.get(i + n + 1) == Some(&' ') {
-                out.extend("more than ".chars());
                 out.extend_from_slice(&s[i..i + n]);
+                out.extend(or_more.chars());
                 i += n + 1;
                 continue;
             }
@@ -597,17 +711,17 @@ fn symbols(s: &[char], last: bool) -> Vec<char> {
         }
         if i > 0 && s[i - 1] == ' ' {
             if c == '→' && s.get(i + 1) == Some(&' ') {
-                out.extend("to".chars());
+                out.extend(arrow.chars());
                 i += 1;
                 continue;
             }
             if c == '-' && s.get(i + 1) == Some(&'>') && s.get(i + 2) == Some(&' ') {
-                out.extend("to".chars());
+                out.extend(arrow.chars());
                 i += 2;
                 continue;
             }
         }
-        if boundary(i) {
+        if boundary(i) && script == Script::Latin {
             let words: [(&str, &str); 4] = [("e.g.", "for example"), ("i.e.", "that is"), ("vs.", "versus"), ("etc.", "and so on")];
             if let Some((from, to)) = words.iter().find(|(from, _)| s[i..].starts_with(&from.chars().collect::<Vec<_>>())) {
                 out.extend(to.chars());
@@ -743,7 +857,7 @@ mod tests {
             ("I worked at Tamarind (a delivery app) for four years.", "I worked at Tamarind, a delivery app, for four years."),
             ("We cut costs by 30% & time by half.", "We cut costs by 30 percent and time by half."),
             ("It took ~2 weeks, e.g. for the cart.", "It took about 2 weeks, for example for the cart."),
-            ("I have 5+ years of React.", "I have more than 5 years of React."),
+            ("I have 5+ years of React.", "I have 5 or more years of React."),
             ("We shipped it on time 🎉", "We shipped it on time"),
             ("(laughs) Yes, that was a hard week.", "Yes, that was a hard week."),
             ("Check [the docs](https://example.com) first.", "Check the docs first."),

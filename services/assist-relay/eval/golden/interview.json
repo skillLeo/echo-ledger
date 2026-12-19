@@ -37,7 +37,12 @@
     "five years",
     "shopnow",
     "offline cart",
-    "3 percent of sessions"
+    "3 percent of sessions",
+    "mysql for five years",
+    "document database",
+    "under 1 percent",
+    "payment fixes",
+    "reports page"
   ],
   "questions": [
     {
@@ -56,7 +61,6 @@
           "answer": "Hmm, yeah, so the Laravel scheduler runs tasks from code, and I'd use queued jobs for slow API calls. For APIs, I'd use Laravel's HTTP client with retries and timeouts, and Sanctum tokens to link Next.js or Node. Which part matters most for your project, the…",
           "fails": [
             "sentence_length",
-            "banned",
             "question_back",
             "key_words",
             "spoken"

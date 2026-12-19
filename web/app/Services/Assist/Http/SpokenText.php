@@ -12,12 +12,31 @@ namespace App\Services\Assist\Http;
  * At the start of the answer: a label ("Answer:", "You could say:"), quotation marks around the whole answer, a
  * thinking sound ("Hmm,", "Um…") and a first sentence that only praises the question ("Great question!") go. In the
  * answer: dashes used as punctuation become commas, "3-4 weeks" becomes "3 to 4 weeks", a semicolon a full stop,
- * brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+ years` "more than 5 years", `→` "to", "e.g."
+ * brackets commas, `&` "and", `30%` "30 percent", `~2` "about 2", `5+ years` "5 or more years", `→` "to", "e.g."
  * "for example", "i.e." "that is", "etc." "and so on", "vs." "versus", a markdown link its text, an emoji or a stage
  * direction ("(laughs)") nothing, and an ellipsis a comma (a full stop at the end). The language line stays as it is.
  */
 final class SpokenText
 {
+    /** The words symbols become, by script: and, percent, about, or more, to (between numbers), to (an arrow). */
+    private const WORDS = [
+        'latin' => ['and', ' percent', 'about ', ' or more', ' to ', 'to'],
+        'urdu' => ['اور', ' فیصد', 'تقریباً ', ' یا زیادہ', ' سے ', 'سے'],
+        'arabic' => ['و', ' بالمئة', 'حوالي ', ' أو أكثر', ' إلى ', 'إلى'],
+    ];
+
+    /** The words that make "3-4" a range: a unit after it (the relay's UNITS). */
+    private const UNITS = [
+        'minute', 'minutes', 'hour', 'hours', 'day', 'days', 'week', 'weeks', 'month', 'months', 'year', 'years', 'sprint',
+        'sprints', 'working', 'business', 'people', 'person', 'developers', 'engineers', 'screens', 'pages', 'times', 'percent',
+        'lakh', 'crore', 'thousand', 'million', 'dollars', 'rupees', 'usd', 'pkr', 'orders', 'hafte', 'haftay', 'din',
+        'mahine', 'saal', 'ghante', 'minat', 'log', 'منٹ', 'گھنٹے', 'گھنٹوں', 'دن', 'دنوں', 'ہفتے', 'ہفتوں', 'مہینے', 'مہینوں',
+        'سال', 'لوگ', 'لاکھ', 'ہزار', 'فیصد', 'دقائق', 'ساعات', 'أيام', 'أسابيع', 'أشهر', 'سنوات', 'بالمئة',
+    ];
+
+    /** Scripted fillers taken off after a thinking sound (the relay's FILLERS). */
+    private const FILLERS = ['yeah, so,', 'yeah, so ', 'yeah so ', 'right, so ', 'right so ', 'okay, so ', 'okay so ', 'ok, so ', 'ok so ', 'so yeah, '];
+
     private const LABELS = ['answer:', 'suggested answer:', 'suggestion:', 'response:', 'reply:', 'you could say:', 'me:'];
 
     private const PRAISE = [
@@ -53,6 +72,22 @@ final class SpokenText
     private string $head = '';
 
     private bool $changed = false;
+
+    /** The answer opened with a quotation mark: held until it is known whether a closing one ends the whole answer. */
+    private bool $quoteHold = false;
+
+    /** `latin`, `urdu` or `arabic`: the answer's script, for the words symbols become. */
+    public function __construct(private readonly string $script = 'latin') {}
+
+    /** The script of an answer language as the prompt names it (English, Roman Urdu, Urdu, Arabic). */
+    public static function scriptOf(string $language): string
+    {
+        return match ($language) {
+            'Urdu' => 'urdu',
+            'Arabic' => 'arabic',
+            default => 'latin',
+        };
+    }
 
     public function changed(): bool
     {
@@ -91,13 +126,31 @@ final class SpokenText
 
             return;
         }
+        if ($this->quoteHold) {
+            $this->pending .= $c;
+            // A closing quotation mark with more after it: the quotes are part of the answer, not around it.
+            $chars = self::chars($this->pending);
+            for ($k = 1; $k < count($chars); $k++) {
+                if ($chars[$k] === '"' || $chars[$k] === '”') {
+                    if (array_filter(array_slice($chars, $k + 1), fn (string $x): bool => ! self::isSpace($x)) !== []) {
+                        $this->quoteHold = false;
+                        $this->emit($out);
+                    }
+                    break;
+                }
+            }
+
+            return;
+        }
         if ($this->start !== null) {
             $this->start .= $c;
             $rest = $this->settleStart(false);
             if ($rest !== null) {
                 $this->start = null;
                 $this->pending .= $rest;
-                $this->emit($out);
+                if (! $this->quoteHold) {
+                    $this->emit($out);
+                }
             }
 
             return;
@@ -111,10 +164,10 @@ final class SpokenText
         $start = (string) $this->start;
         $rest = $start;
         $taken = false;
-        if (str_starts_with($rest, '"') || str_starts_with($rest, '“')) {
-            $rest = substr($rest, str_starts_with($rest, '"') ? 1 : strlen('“'));
-            $this->quoted = true;
-            $taken = true;
+        // A quotation mark at the start: kept for now (it goes only when a closing one ends the whole answer).
+        $quote = str_starts_with($rest, '"') ? '"' : (str_starts_with($rest, '“') ? '“' : null);
+        if ($quote !== null) {
+            $rest = substr($rest, strlen($quote));
         }
         $label = self::prefixOf($rest, self::LABELS, $end);
         if ($label === self::UNDECIDED) {
@@ -131,6 +184,14 @@ final class SpokenText
         if ($sound > 0) {
             $rest = substr($rest, $sound);
             $taken = true;
+            // A scripted filler right after it ("Hmm, yeah, so…").
+            $filler = self::prefixOf($rest, self::FILLERS, $end);
+            if ($filler === self::UNDECIDED) {
+                return null;
+            }
+            if ($filler > 0) {
+                $rest = self::trimStart(substr($rest, $filler));
+            }
         }
         $praise = self::praise($rest, $end);
         if ($praise === self::UNDECIDED) {
@@ -139,6 +200,14 @@ final class SpokenText
         if ($praise > 0) {
             $rest = self::trimStart(substr($rest, $praise));
             $taken = true;
+        }
+        if ($quote !== null) {
+            $this->quoteHold = true;
+            if ($taken) {
+                $this->changed = true;
+            }
+
+            return $quote.($taken ? self::capitalized($rest) : $rest);
         }
         if (! $taken) {
             return $start;
@@ -171,13 +240,13 @@ final class SpokenText
     private function madeSpeakable(string $segment, bool $last): string
     {
         if ($this->sent && $this->prev !== null) {
-            $text = self::transform($this->prev.$segment, $last, true);
+            $text = self::transform($this->prev.$segment, $last, true, $this->script);
             if (str_starts_with($text, $this->prev)) {
                 return substr($text, strlen($this->prev));
             }
         }
 
-        return self::transform($segment, $last, $this->sent);
+        return self::transform($segment, $last, $this->sent, $this->script);
     }
 
     private function endBody(string &$out): void
@@ -189,11 +258,19 @@ final class SpokenText
         }
         $segment = $this->pending;
         $this->pending = '';
-        $text = $this->madeSpeakable($segment, true);
-        $count = count(array_filter(self::chars($text), self::isQuote(...)));
-        if ($this->quoted && $this->quotes === 0 && $count === 1 && (str_ends_with($text, '"') || str_ends_with($text, '”'))) {
-            $text = self::trimEnd(substr($text, 0, str_ends_with($text, '"') ? -1 : -strlen('”')));
+        // Quotation marks around the whole answer, and no other: both go.
+        if ($this->quoteHold) {
+            $this->quoteHold = false;
+            $chars = self::chars(self::trimEnd($segment));
+            $inner = array_slice($chars, 1);
+            $last = end($inner);
+            if (count($chars) > 1 && ($last === '"' || $last === '”') && count(array_filter($inner, self::isQuote(...))) === 1) {
+                array_pop($inner);
+                $segment = self::capitalized(self::trim(implode('', $inner)));
+                $this->changed = true;
+            }
         }
+        $text = $this->madeSpeakable($segment, true);
         $this->send($text, $segment, $out);
     }
 
@@ -390,6 +467,14 @@ final class SpokenText
 
                 continue;
             }
+            // A range ("3-4") waits for the whole word after it: only a unit makes it one.
+            $prior = self::trimEnd(substr($pending, 0, $start));
+            $previousStart = preg_match('/'.self::SPACE.'(?!.*'.self::SPACE.')/us', $prior, $pm, PREG_OFFSET_CAPTURE) === 1 ? $pm[0][1] + strlen($pm[0][0]) : 0;
+            if ($start > 0 && preg_match('/^[0-9]{1,3}-[0-9]{1,3}$/', substr($prior, $previousStart)) === 1) {
+                $cut = $previousStart;
+
+                continue;
+            }
 
             return $trimmed;
         }
@@ -419,14 +504,14 @@ final class SpokenText
         return $open;
     }
 
-    public static function transform(string $text, bool $last, bool $continued = false): string
+    public static function transform(string $text, bool $last, bool $continued = false, string $script = 'latin'): string
     {
         $s = self::chars($text);
         $s = self::links($s);
         $s = self::brackets($s, $continued);
         $s = self::dashes($s, $continued);
-        $s = self::ranges($s);
-        $s = self::symbols($s, $last);
+        $s = self::ranges($s, $script);
+        $s = self::symbols($s, $last, $script);
         $s = self::semicolons($s);
         $s = self::ellipses($s, $last);
         $s = array_values(array_filter($s, fn (string $c): bool => ! self::isEmoji($c)));
@@ -592,7 +677,7 @@ final class SpokenText
      * @param  list<string>  $s
      * @return list<string>
      */
-    private static function ranges(array $s): array
+    private static function ranges(array $s, string $script): array
     {
         $out = [];
         $n = count($s);
@@ -604,8 +689,19 @@ final class SpokenText
                 if ($a >= 1 && $a <= 3 && ($s[$dash] ?? null) === '-') {
                     $b = self::digitsAt($s, $dash + 1);
                     $after = $s[$dash + 1 + $b] ?? null;
-                    if ($b >= 1 && $b <= 3 && ($after === null || $after === ' ' || self::isAlpha($after))) {
-                        array_push($out, ...array_slice($s, $i, $a), ...self::chars(' to '), ...array_slice($s, $dash + 1, $b));
+                    // A unit after it ("3-4 weeks", "10-20%"): a score or a date stays as it is.
+                    $unit = false;
+                    if ($after === '%') {
+                        $unit = true;
+                    } elseif ($after === ' ') {
+                        $word = '';
+                        for ($j = $dash + 2 + $b; $j < $n && self::isAlpha($s[$j]); $j++) {
+                            $word .= $s[$j];
+                        }
+                        $unit = in_array(mb_strtolower($word), self::UNITS, true);
+                    }
+                    if ($b >= 1 && $b <= 3 && $unit) {
+                        array_push($out, ...array_slice($s, $i, $a), ...self::chars(self::WORDS[$script][4]), ...array_slice($s, $dash + 1, $b));
                         $i = $dash + 1 + $b;
 
                         continue;
@@ -627,8 +723,9 @@ final class SpokenText
      * @param  list<string>  $s
      * @return list<string>
      */
-    private static function symbols(array $s, bool $last): array
+    private static function symbols(array $s, bool $last, string $script): array
     {
+        [$and, $percent, $about, $orMore, , $arrow] = self::WORDS[$script];
         $out = [];
         $n = count($s);
         $boundary = fn (int $i): bool => $i === 0 || ! self::isAlnum($s[$i - 1]);
@@ -636,7 +733,7 @@ final class SpokenText
         while ($i < $n) {
             $c = $s[$i];
             if ($c === '&' && $i > 0 && $s[$i - 1] === ' ' && ($s[$i + 1] ?? null) === ' ') {
-                array_push($out, ...self::chars('and'));
+                array_push($out, ...self::chars($and));
                 $i++;
 
                 continue;
@@ -645,7 +742,7 @@ final class SpokenText
                 if ($out !== [] && end($out) === ' ') {
                     array_pop($out);
                 }
-                array_push($out, ...self::chars(' percent'));
+                array_push($out, ...self::chars($percent));
                 $i++;
 
                 continue;
@@ -653,7 +750,7 @@ final class SpokenText
             if (($c === '~' || $c === '≈') && $boundary($i)) {
                 $digit = ($s[$i + 1] ?? null) === ' ' ? $i + 2 : $i + 1;
                 if (isset($s[$digit]) && self::isDigit($s[$digit])) {
-                    array_push($out, ...self::chars('about '));
+                    array_push($out, ...self::chars($about));
                     $i = $digit;
 
                     continue;
@@ -662,7 +759,7 @@ final class SpokenText
             if (self::isDigit($c) && $boundary($i)) {
                 $d = self::digitsAt($s, $i);
                 if (($s[$i + $d] ?? null) === '+' && ($s[$i + $d + 1] ?? null) === ' ') {
-                    array_push($out, ...self::chars('more than '), ...array_slice($s, $i, $d));
+                    array_push($out, ...array_slice($s, $i, $d), ...self::chars($orMore));
                     $i += $d + 1;
 
                     continue;
@@ -674,19 +771,19 @@ final class SpokenText
             }
             if ($i > 0 && $s[$i - 1] === ' ') {
                 if ($c === '→' && ($s[$i + 1] ?? null) === ' ') {
-                    array_push($out, ...self::chars('to'));
+                    array_push($out, ...self::chars($arrow));
                     $i++;
 
                     continue;
                 }
                 if ($c === '-' && ($s[$i + 1] ?? null) === '>' && ($s[$i + 2] ?? null) === ' ') {
-                    array_push($out, ...self::chars('to'));
+                    array_push($out, ...self::chars($arrow));
                     $i += 2;
 
                     continue;
                 }
             }
-            if ($boundary($i)) {
+            if ($boundary($i) && $script === 'latin') {
                 $found = null;
                 foreach (['e.g.' => 'for example', 'i.e.' => 'that is', 'vs.' => 'versus', 'etc.' => 'and so on'] as $from => $to) {
                     if (implode('', array_slice($s, $i, count(self::chars($from)))) === $from) {

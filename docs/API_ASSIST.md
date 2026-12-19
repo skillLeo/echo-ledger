@@ -11,10 +11,12 @@ asked for) and `documents[].kind` (`job_description` | `cv` | `client_requiremen
 default; an unknown kind is `other`); an app that sends none loses nothing. Help now before Them said anything asks for
 the opening update in a client or boss meeting (a hello, Me's name when it helps, what is done, what is left only when
 something is, one ask, a hand-over), a short hello in an interview. A question outside a loaded job description opens
-"That's a bit outside this role, but here's how I'd approach it." Every live answer and rewrite in the natural style
+"That's a bit outside this role, but here's how I'd approach it." (in Roman Urdu "Yeh is role ki list se thora bahar hai,
+lekin main bataata hoon."). Every live answer and rewrite in the natural style
 is also made speakable before any `token`: a label ("Answer:"), quotes around the answer, a thinking sound or a
-praise opener go; dashes used as punctuation, semicolons, brackets, `&`, `%`, `~`, `5+`, "e.g.", "etc.", markdown links,
-emojis and stage directions become what can be said; words, numbers and names never change. The interview reminder
+praise opener go; dashes used as punctuation, semicolons, brackets, `&`, `%`, `~`, `5+` ("5 or more"), a range before a
+unit ("3-4 weeks"), "e.g.", "etc.", markdown links, emojis and stage directions become what can be said, in an Urdu or
+Arabic answer in its own words ("30 فیصد", "3 سے 4 ہفتے"); words, numbers and names never change. The interview reminder
 and `reminder_kind` in the manifest are unchanged; the prompt never repeats it.
 
 1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,

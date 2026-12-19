@@ -1,5 +1,5 @@
 {
- "note": "The natural style's plain filter and its speakable stage: services/assist-relay/src/plain.rs with src/spoken.rs, and web/app/Services/Assist/Http/PlainText.php, both pass every case, whole and in every split.",
+ "note": "The natural style's plain filter and its speakable stage: services/assist-relay/src/plain.rs with src/spoken.rs, and web/app/Services/Assist/Http/PlainText.php with SpokenText.php, both pass every case, whole and in every split. `changed_by_language` holds answers in Urdu or Arabic script, made speakable in their own words.",
  "unchanged": [
   "Right, I'd say one month. I could start on the first of March.",
   "SKIP",
@@ -18,7 +18,11 @@
   "Absolutely, I'm happy to travel.",
   "Good morning, thanks for having me.",
   "From 2023-2025 I was at Bazaar, on ⟦payments⟧.",
-  "Urdu: وہ پوچھ رہی ہیں کہ آپ کا notice period کتنا ہے۔"
+  "Urdu: وہ پوچھ رہی ہیں کہ آپ کا notice period کتنا ہے۔",
+  "The score went from 3-4 to 5-2 in the final.",
+  "We met on 12-03 and agreed the plan.",
+  "\"Fast\" is the word I'd use for it.",
+  "\"Fast\" is the word, but \"cheap\" matters too."
  ],
  "changed": [
   [
@@ -95,7 +99,7 @@
   ],
   [
    "Hmm, yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day.",
-   "Yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day."
+   "I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day."
   ],
   [
    "So the short answer is 2024, when we moved to queues - it halved the wait.",
@@ -147,7 +151,7 @@
   ],
   [
    "I have 5+ years of React.",
-   "I have more than 5 years of React."
+   "I have 5 or more years of React."
   ],
   [
    "We shipped it on time 🎉",
@@ -180,6 +184,48 @@
   [
    "You could say: I'd start on the 3rd; it's flexible.",
    "I'd start on the 3rd. It's flexible."
+  ],
+  [
+   "\"Three weeks, I'd say.\" ",
+   "Three weeks, I'd say."
+  ],
+  [
+   "Right, so it's about 10-20% faster.",
+   "Right, so it's about 10 to 20 percent faster."
+  ],
+  [
+   "Um, right, so one month.",
+   "One month."
   ]
- ]
+ ],
+ "changed_by_language": {
+  "urdu": [
+   [
+    "میرا تجربہ 5+ سال کا ہے۔",
+    "میرا تجربہ 5 یا زیادہ سال کا ہے۔"
+   ],
+   [
+    "یہ کام 3-4 ہفتے لے گا۔",
+    "یہ کام 3 سے 4 ہفتے لے گا۔"
+   ],
+   [
+    "ہم نے خرچ 30% کم کیا & وقت آدھا۔",
+    "ہم نے خرچ 30 فیصد کم کیا اور وقت آدھا۔"
+   ],
+   [
+    "یہ ~2 ہفتے لے گا، e.g. cart کے لیے۔",
+    "یہ تقریباً 2 ہفتے لے گا، e.g. cart کے لیے۔"
+   ]
+  ],
+  "arabic": [
+   [
+    "خفضنا التكلفة 30% & الوقت إلى النصف.",
+    "خفضنا التكلفة 30 بالمئة و الوقت إلى النصف."
+   ],
+   [
+    "سيستغرق ذلك 3-4 أسابيع.",
+    "سيستغرق ذلك 3 إلى 4 أسابيع."
+   ]
+  ]
+ }
 }

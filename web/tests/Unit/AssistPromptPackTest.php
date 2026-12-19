@@ -123,7 +123,8 @@ it('reminds an interview to check that AI help is allowed (natural by default), 
 
     expect($pack->reminder('interview'))->toBe('Some interviews don\'t allow AI help. Check the rules.')
         ->and($pack->defaultHintLevel('interview'))->toBe('natural')
-        ->and($pack->raw('interview'))->toContain('"Some interviews don\'t allow AI help. Check the rules."')
+        // The app shows it; the prompt never repeats it.
+        ->and($pack->raw('interview'))->not->toContain('Some interviews don\'t allow AI help')->toContain('Do not add any reminder about AI help.')
         // The reminder and its kind stay in the manifest as they were (the relay's copy is the same file).
         ->and($pack->manifest()['templates']['interview']['reminder'])->toBe('Some interviews don\'t allow AI help. Check the rules.')
         ->and($pack->manifest()['templates']['interview']['reminder_kind'])->toBe('interview')

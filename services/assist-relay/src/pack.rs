@@ -1,7 +1,8 @@
 //! The Live Assist pack, the same files as the server's `resources/prompts/assist` (manifest.json, system.md and one
 //! template per meeting type). A template's `{{name}}` placeholders are the context blocks in cache order, what never
-//! changes first and the question last; the relay fills them as the server's renderer does (an empty block is
-//! `(none)`) and cuts the result into cacheable segments at the blocks.
+//! changes first and the settings and task (`now`) last; `{{sid}}`, the session's random id in the material tags, is
+//! not a block. The relay fills them as the server's renderer does (an empty block is `(none)`) and cuts the result
+//! into cacheable segments at the blocks. A pack of another shape (a 1.x pack, with other blocks) is refused at load.
 //!
 //! The relay carries a copy of pack 2.0.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
 //! folder of the same shape, and the server's own copy replaces it once the internal endpoint for it exists.
@@ -244,6 +245,9 @@ mod tests {
         let manifest: serde_json::Value = serde_json::from_str(BUILT_IN[0].1).unwrap();
         assert_eq!(manifest["templates"]["interview"]["reminder"], "Some interviews don't allow AI help. Check the rules.");
         assert_eq!(manifest["templates"]["interview"]["reminder_kind"], "interview");
+        // The app shows it; the prompt never repeats it.
+        let interview = pack.template(MeetingType::Interview).pieces.concat();
+        assert!(!interview.contains("Some interviews don't allow") && interview.contains("Do not add any reminder about AI help."));
         for rule in ["<live_assist_rules version=\"2.0\">", "at most 45 words", "⟦", "Say next:", "exactly SKIP", "Never invent", "<material>"] {
             assert!(pack.system_rules().contains(rule), "{rule}");
         }

@@ -109,7 +109,7 @@ These examples show the voice and the length. They are not templates. Do not reu
 <example>
 <example_facts>CV: backend developer, five years of Laravel and MySQL. No MongoDB.</example_facts>
 <them>Do you have experience with MongoDB?</them>
-<me>Not at work, no. I've used ⟦MySQL⟧ for five years, and I'm comfortable picking up a ⟦document database⟧ when a project needs one.</me>
+<me>No, I haven't used it. I've used ⟦MySQL⟧ for five years, and I'm comfortable picking up a ⟦document database⟧ when a project needs one.</me>
 </example>
 
 <example>

@@ -1573,7 +1573,7 @@ impl Engine {
             held: false,
             first_sent_at: None,
             gate: SkipGate::default(),
-            plain: context.plain.then(Plain::new),
+            plain: context.plain.then(|| Plain::for_language(context.answer_language)),
             text: String::new(),
             usage: None,
             context,
@@ -2105,7 +2105,7 @@ impl Engine {
                 active.text.clear();
                 active.gate = SkipGate::default();
                 if active.plain.is_some() {
-                    active.plain = Some(Plain::new());
+                    active.plain = Some(Plain::for_language(active.context.answer_language));
                 }
                 active.usage = None;
                 active.provider_first_token_at = None;

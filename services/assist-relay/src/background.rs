@@ -192,6 +192,7 @@ pub fn practice_context(call: &CallContext, asked: &[String], lines: &[String], 
             segment(SegmentKind::Question, Role::User, format!("\n\nAsk question {index} of {total}."), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 
@@ -205,6 +206,7 @@ pub fn facts_context(call: &CallContext, new_lines: &[String]) -> Context {
             segment(SegmentKind::Question, Role::User, format!("\n\n## New lines of the call\n{}", new_lines.join("\n")), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 
@@ -219,6 +221,7 @@ pub fn summary_context(call: &CallContext, new_lines: &[String]) -> Context {
             segment(SegmentKind::Question, Role::User, format!("\n\n## New lines of the call\n{}", new_lines.join("\n")), false),
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     }
 }
 

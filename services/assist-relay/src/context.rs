@@ -40,7 +40,7 @@ pub mod asks {
     pub const SHORTER_STYLE: &str = "Rewrite the previous answer shorter: only a first line of at most 12 words, and at most one line that starts with \"- \". This is a rewrite: do not output SKIP.";
     pub const DETAILED: &str = "Rewrite the previous answer fuller, for when Them wants more. Keep its first sentence or its idea. Add what it is missing from these: the reason or how it worked, one concrete example or number from the brief, the documents or the call, and the result or what it means for Them. Use 4 to 6 spoken sentences in one paragraph, at most 90 words, with 2 to 4 key words in ⟦ ⟧. Add nothing that is not in the brief, the documents, the memory or the call. This is a rewrite: do not output SKIP.";
     pub const DETAILED_STYLE: &str = "Rewrite the previous answer fuller, in the {style} style of the rules: a first line Me can say at once, then at most 4 lines that start with \"- \", with the reason and one concrete example or number from the brief, the documents or the call. At most 70 words in all. This is a rewrite: do not output SKIP.";
-    pub const DEEPER: &str = "Go deeper: write a stronger answer to the same question. Use everything you have: the job description and the CV, or what the client expects and Me's work status, the brief, the documents and the project memory, the facts and the whole call. Work out what Them really wants to know and which of Me's real experience fits best, then write the answer in Me's voice, ready to say. Start with a direct first sentence. Then give the reasoning and one or two concrete details from the material, and when it helps, one honest trade-off or limit. For technical questions, be precise and correct, and prefer a simple true statement to an impressive vague one. Use spoken sentences, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧. Make it better than the previous answer, not just longer. Invent nothing: when the material lacks a fact, say so in Me's honest words. When code helps, put it after the spoken part: a line \"Code:\", then the code, at most 15 lines. This is a rewrite: do not output SKIP. Think the problem through before you answer.";
+    pub const DEEPER: &str = "Go deeper: write a stronger answer to the same question. Use everything you have: the job description and the CV, or what the client expects and Me's work status, the brief, the documents and the project memory, the facts and the whole call. Work out what Them really wants to know and which of Me's real experience fits best, then write the answer in Me's voice, ready to say. Start with a direct first sentence. Then give the reasoning and one or two concrete details from the material, and when it helps, one honest trade-off or limit. For technical questions, be precise and correct, and prefer a simple true statement to an impressive vague one. Use spoken sentences, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧. Make it better than the previous answer, not just longer. Invent nothing: when the material lacks a fact, say so in Me's honest words. When code helps, put it after the spoken part: a line \"Code:\", then the code, at most 15 lines. This is a rewrite: do not output SKIP.";
     pub const FORMAL: &str = "Rewrite the previous answer for a formal setting. Keep the same facts, the same meaning and the first person. Use polished, complete sentences. Replace casual words, such as yeah, stuff, kind of or gonna, with plain professional ones, and drop any thinking sounds. Use fewer contractions, but keep it warm and natural, not stiff. Do not add jargon or long words. Keep the same length or shorter, with 2 to 4 key words in ⟦ ⟧. This is a rewrite: do not output SKIP.";
     pub const FORMAL_STYLE: &str = "Rewrite the previous answer in a formal, polite tone, in the same {style} style and the same length or shorter. This is a rewrite: do not output SKIP.";
     /// `{simple}` is "Simple English" for an English answer, "Simple, everyday words" otherwise.
@@ -134,6 +134,8 @@ pub struct Context {
     pub segments: Vec<Segment>,
     /// The answer must be one plain paragraph (the natural style, or Humanize): see `plain`.
     pub plain: bool,
+    /// The language the answer is written in (its symbols are made speakable in that script's words).
+    pub answer_language: AnswerLanguage,
 }
 
 impl Context {
@@ -497,7 +499,7 @@ impl ContextBuilder<'_> {
         segments.push(Segment::new(SegmentKind::Question, Role::User, question));
         let now = format!("{}{}{}", open(10), now(call, task, hint), pieces[11]);
         segments.push(Segment::new(SegmentKind::Now, Role::User, now));
-        Context { segments, plain: crate::plain::applies(&task, hint) }
+        Context { segments, plain: crate::plain::applies(&task, hint), answer_language: call.answer_language }
     }
 }
 
@@ -642,7 +644,9 @@ fn documents(documents: &[Document]) -> String {
         let title = if document.title.trim().is_empty() { document.id.as_str() } else { document.title.trim() };
         // The title is the app's text: no quote or angle bracket can end the tag early.
         let title: String = title.chars().map(|c| if matches!(c, '"' | '<' | '>') { '\'' } else { c }).collect();
-        let _ = write!(text, "<document kind=\"{}\" title=\"{title}\">\n{}\n</document>", document.kind.as_str(), document.text.trim());
+        // The text is the app's too: its own document tags can't open or close one.
+        let body = document.text.trim().replace("</document", "&lt;/document").replace("<document", "&lt;document");
+        let _ = write!(text, "<document kind=\"{}\" title=\"{title}\">\n{body}\n</document>", document.kind.as_str());
     }
     text
 }

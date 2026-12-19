@@ -70,9 +70,10 @@ final class PlainText
     /** What can't be said, made speakable, after the marks (SpokenText, the relay's src/spoken.rs). */
     private SpokenText $spoken;
 
-    public function __construct()
+    /** $language: the answer language as the prompt names it (English, Roman Urdu, Urdu, Arabic). */
+    public function __construct(string $language = 'English')
     {
-        $this->spoken = new SpokenText;
+        $this->spoken = new SpokenText(SpokenText::scriptOf($language));
     }
 
     /** Whether a suggestion's words must be one plain paragraph: the natural style, and the Humanize rewrite. */
