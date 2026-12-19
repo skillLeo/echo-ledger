@@ -18,6 +18,7 @@ const OverlayApp = lazy(() => import("./views/overlay/OverlayApp"));
 const DictationApp = lazy(() => import("./views/dictation/DictationApp"));
 const PillApp = lazy(() => import("./views/pill/PillApp"));
 const ReviewApp = lazy(() => import("./views/review/ReviewApp"));
+const MicPromptApp = lazy(() => import("./views/micprompt/MicPromptApp"));
 const TranslateOverlayApp = lazy(() => import("./views/translate/TranslateOverlayApp"));
 const ShareCheckWindow = lazy(() => import("./views/sharecheck/ShareCheckWindow"));
 // Live Assist's card (v1.9 L4), a window the core opens for a session; it draws nothing unless its flags are on.
@@ -32,6 +33,8 @@ const WINDOW_VIEWS = new Map<string, React.ComponentType>([
   ["dictation", DictationApp],
   ["pill", PillApp],
   ["review", ReviewApp],
+  // CA-A6: the "Record?" prompt's own window.
+  ["mic-prompt", MicPromptApp],
   ["translate", TranslateOverlayApp],
   // Share Check (since v1.8.1): its test window, its control and the guided test's card.
   ["share-check-test", ShareCheckTest],

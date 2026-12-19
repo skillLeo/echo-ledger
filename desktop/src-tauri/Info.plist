@@ -7,7 +7,7 @@
   <key>NSAudioCaptureUsageDescription</key>
   <string>EchoLedger captures the other participants' audio during calls so the transcript includes both sides.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>EchoLedger reads the address of the browser tab that uses your microphone, to tell a call from dictation.</string>
+  <string>To tell which website is using your mic (like Google Meet), EchoLedger reads the address of the open tab. Only the address, only when a browser uses the mic.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

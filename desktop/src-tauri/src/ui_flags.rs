@@ -45,6 +45,8 @@ pub const KNOWN: [&str; 21] = [
     "v21_aftercall_card",
     // UX-17 (PLAN_V2_1_POLISH): the Library's preview pane, a row opening beside the list from 1280 px.
     "v21_preview_pane",
+    // CA-A6 (PLAN_CALL_ASSISTANT): the "Record?" prompt's second look (detect::PROMPT_FLAG).
+    "ca_mic_prompt_v2",
     // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle (privacy::share).
     "ca_privacy_v2",
     // CA-A1: the assistant's new name, "Call Assistant", in the menus (the tray, the Dock, the menu bar's Call menu and
