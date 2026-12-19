@@ -62,6 +62,12 @@ pub struct Running {
     pub ready: bool,
     /// A Help me now waits for the relay to be ready: another one before then is not queued again.
     pub help_queued: bool,
+    /// The rewrites the relay takes (its `ready.rewrites`, 1.9.0-t); none from an older relay.
+    pub rewrites: Option<Vec<String>>,
+    /// Card v2 is on for this session (`ca_card_v2`): it tints key words, so it may ask the relay to mark them.
+    pub card_v2: bool,
+    /// The relay was asked to mark key words (card v2, and its `ready.key_words`): every settings send says `marked`.
+    pub marked: bool,
     /// The recording this session started (its `client_ref`); none when the person's own recording was running.
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.

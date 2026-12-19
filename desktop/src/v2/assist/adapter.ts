@@ -66,15 +66,21 @@ export type Prep = PrepDraft & { id: string; status: PrepStatus; documents: Prep
 export type AssistStarted = { session_id: string; auto_saved: boolean; mode: AssistMode | "captions_only"; allowed_modes: AssistMode[]; seconds_left: number | null };
 
 export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
-export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel";
+export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
+  /** Card v2: Go deeper (more detail, thought through more), Explain the question in Roman Urdu or Arabic. */
+  | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export type LiveMode = AssistMode | "captions_only";
 
 /** What the card receives: the relay's messages it needs (1.9.0-f) and three of the core's own. */
 export type AssistMessage =
   /** The core's: the session is registered on this computer. The card comes on with it, before the relay's `ready`
    * (which waits for the relay connection), and says it listens until the call says something. */
-  | { type: "started"; session_id: string; practice: boolean; mode: LiveMode; allowed_modes?: AssistMode[]; meeting_type?: MeetingType | null }
-  | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null }
+  | { type: "started"; session_id: string; practice: boolean; mode: LiveMode; allowed_modes?: AssistMode[]; meeting_type?: MeetingType | null;
+      /** Card v2's header: the session's name (the prep's title, or who the call is with), the call's app, its start. */
+      title?: string | null; source_app?: string | null; started_at?: string | null }
+  | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
+      /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
+      rewrites?: string[] | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }

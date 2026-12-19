@@ -620,6 +620,7 @@ export interface Settings {
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
+  assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
@@ -1015,7 +1016,8 @@ export interface AssistStarted {
   seconds_left: number | null;
   practice: boolean;
 }
-export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel";
+export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
+  | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;

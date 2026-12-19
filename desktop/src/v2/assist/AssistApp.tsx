@@ -17,6 +17,7 @@ import { useKeptLanguage } from "../../i18n/language";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
+import { AssistCardV2 } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
@@ -207,18 +208,30 @@ export default function AssistApp() {
     </div>
   ) : null;
   // Esc over the card hides it, as its × does (PILL-06).
-  useEscape(showing, onHide);
+  // The card's own Esc first (card v2's ⋯ closes before the card hides).
+  const escapeFirst = useRef<(() => boolean) | null>(null);
+  const registerEscape = useCallback((first: (() => boolean) | null) => { escapeFirst.current = first; }, []);
+  useEscape(showing, () => {
+    if (escapeFirst.current?.()) return;
+    onHide();
+  });
 
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
+  // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
+  const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
+  // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
+  const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
   return (
     <div className="el-root el-embedded el-assist-root">
-      <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now}
+      <h1 className="el-visually-hidden">{featureName}</h1>
+      <Card state={state} hint={local.hint} muted={local.mutedUntil > now}
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
-        reveal={reveal} helpWaiting={helpWaiting}
+        reveal={reveal} helpWaiting={helpWaiting} name={featureName}
         actions={{
+          onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
+          registerEscape,
           onSend: (kind: SendKind) => {
             if (kind === "help_now" && state.sessionId && !state.connected) {
               if (helpWaiting) return;

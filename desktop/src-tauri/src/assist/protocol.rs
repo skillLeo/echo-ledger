@@ -102,6 +102,10 @@ pub struct Settings {
     pub assist: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
+    /// `marked` (1.9.0-t): the relay marks key words ⟦like this⟧ in `token` text; sent only to a relay whose `ready`
+    /// says `key_words: true`, and only for card v2 (which tints them).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_words: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -206,6 +210,11 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
+    /// Go deeper (1.9.0-t): sent only to a relay whose `ready.rewrites` lists it.
+    Deeper {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion_id: Option<String>,
+    },
     Translate {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
@@ -232,6 +241,7 @@ impl ClientMessage {
             Self::Formal { .. } => "formal",
             Self::Detailed { .. } => "detailed",
             Self::Humanize { .. } => "humanize",
+            Self::Deeper { .. } => "deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
             Self::TokenRefresh { .. } => "token_refresh",
@@ -281,6 +291,13 @@ pub struct Ready {
     /// The thinking level and each level's wait (1.9.0-s); none from a relay before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<Box<Thinking>>,
+    /// The rewrites this relay takes (1.9.0-t: `shorter`, `detailed`, `deeper`…); none from a relay before it. A card
+    /// shows a rewrite's button only when it is listed, and the app sends `deeper` only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewrites: Option<Vec<String>>,
+    /// The relay marks key words when asked (1.9.0-t: `settings.key_words: "marked"`); none from an older relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_words: Option<bool>,
 }
 
 /// `ready.thinking` and the `thinking` message (1.9.0-s): the level in use (`less` | `medium` | `more`), the model

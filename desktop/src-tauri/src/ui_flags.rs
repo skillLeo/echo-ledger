@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 22] = [
+pub const KNOWN: [&str; 23] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -49,6 +49,8 @@ pub const KNOWN: [&str; 22] = [
     "ca_mic_prompt_v2",
     // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle (privacy::share).
     "ca_privacy_v2",
+    // CA-A2 (PLAN_CALL_ASSISTANT): the Call Assistant's card v2, Natural first, fewer buttons.
+    "ca_card_v2",
     // CA-A1: the assistant's new name, "Call Assistant", in the menus (the tray, the Dock, the menu bar's Call menu and
     // the Jump List; assist::stop::named).
     "ca_names",
