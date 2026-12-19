@@ -460,13 +460,15 @@ shares, screenshots and recordings. You still see them as usual.
   (it says **Visible**); turn it on again to make it private. Settings › Screen-share privacy has the same switches.
 - A private window has a dashed border and the line "Private · only you can see this" at its foot. A visible one has
   a solid border and "Visible · others can see this in screen shares and recordings".
-- Your choice lasts until that window closes or the call ends; the next call starts private again. Outside calls the
+- Your choice lasts until that window closes; a window you made **Visible** is private again when the call ends. Outside calls the
   main window is visible, as any other app.
 - The after-call card and the dictation box always show.
 - On a Mac, if the Share Check has not run yet the line says "Not checked on this Mac" with **Run Share Check**; if it
   saw EchoLedger in a capture, the line says "Whole-screen shares may show this · share one window or a tab". When you
   share your whole screen in a meeting app EchoLedger hasn't confirmed, the private windows step off your screen until
-  the share ends, and no EchoLedger notification appears meanwhile; the Live Assist card says so when it comes back.
+  the share ends, and EchoLedger's notifications wait until it is over; the Live Assist card says so when it comes back.
+  During a call that includes the main window: to keep it on your screen while you share your whole screen, make it
+  **Visible** first (or share one window or a tab).
 - On Windows 10 before version 2004 the line says "Others see a black box here".
 
 EchoLedger hides its windows from screen sharing and checks on this computer whether it works. It tells you what the

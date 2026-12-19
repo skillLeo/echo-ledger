@@ -19,15 +19,20 @@ line each window says, and the manual checks for the device slot, with their res
 - "In a call" is any call or meeting recording (any recording), a meeting app's call EchoLedger detects, or a Live
   Assist session (`privacy::in_call_now`). The core looks every second (`spawn_call_watch`) and at a recording's start,
   so a recording's windows are private as they come.
-- A choice made on a toggle lasts until that window closes or a call starts or ends; the next call starts private
-  again (`Privacy::forget_own`, `forget_all_own`). A choice that is the default now is not kept (`share::choice_to_keep`).
-  Nothing is saved in the settings file.
+- A choice made on a switch lasts until that window closes (`Privacy::forget_own`). A Visible choice also goes when a
+  call starts or ends and that has held for 3 s (`CALL_SETTLE`, so a meeting detection that blinks never resets it):
+  the next call starts private again (`forget_visible_own`). A choice to hide never goes by itself. A choice that is the
+  default now is not kept (`share::choice_to_keep`). Nothing is saved in the settings file. The recording's start and
+  the 1 s watch share one note of the call (`Privacy::note_in_call`), so one change is one reset.
 - The toggle is one component, `PrivacyToggle` (`ShareToggle`), on every window and in Settings: a real switch
   (`role="switch"`, `aria-checked` while private, the label "Hide this window from screen shares"), a lock and "Private"
   or an eye and "Visible". The window's border is dashed while private and solid while visible. The pill is too small
   for a line: it has the lock (its border dashed while private) and a tooltip, and its line shows under it for 2 s after
   a press. The main window says its line at its foot, and has its frame, during a call or while private.
-- Without the flag the table below holds as before, except that the card's and the captions' badges are this switch.
+- Without the flag everything is as before (the table below): the card's and the captions' badge and its menu,
+  Settings' rows, the captions' size; the main window may only hide the card or the captions from Settings. The flag
+  turning on or off sets every flag at once (`privacy::flag_changed`); turning on, the captions grow by their line
+  (18 px) and a captions place saved before grows by it once (`caption_place_share_line`).
 
 **Decision record:** 2026-12-19, owner: everything private in calls by default; the pill and the main window get their
 own toggle; replaces I-02.
@@ -53,11 +58,15 @@ tests: `share::the_line_never_claims_more_than_the_system_keeps`.
 ### Mac: when hiding can't work (CA-A5)
 
 - The safety net (`privacy/watch.rs`) steps every private window off the screen during a whole-screen share in a
-  meeting app not confirmed to leave it out: the card, the captions, Live Translate, and with the flag the pill and the
+  meeting app not confirmed to leave it out (it needs Screen Recording allowed and a sharing bar it knows: Zoom, Meet,
+  Teams, Slack, WhatsApp; it is off while "I share one window or a tab" is on, and Settings' Mac line says so only while
+  it can work): the card, the captions, Live Translate, and with the flag the pill and the
   main window too (the main window comes back if the person opens it, with its notice). A window the person made
   visible stays. Window and tab shares never trigger it (`watch::should_hide`; its tests).
-- While it holds EchoLedger off the screen, nothing of EchoLedger appears, not even a notification
-  (`privacy::notifications_held`: the notifications and the after-call card's notification wait).
+- While it holds EchoLedger off the screen, nothing of EchoLedger appears, not even a notification: the notifications
+  and the after-call card's notification wait and show once the share is over (`privacy::after_share`, at most 3 h).
+- During a call the main window is private, so a whole-screen share steps it away too, unless the person made it
+  Visible first (the guide says so).
 - Before a share, on a Mac whose Share Check failed or never ran, the card says once per session: "On this Mac, share one
   window or a tab, not the whole screen. Then only you can see the Assistant." [How] opens Check screen-share privacy
   (the 3-picture guide is to come) and [Got it]. After a share the card comes back with "Your Assistant was hidden while
@@ -67,15 +76,18 @@ tests: `share::the_line_never_claims_more_than_the_system_keeps`.
 
 - `SetWindowDisplayAffinity` is set on each top-level window and read back. Its child windows (WebView2's content
   among them) are drawn into it and follow it. The windows it owns (a menu, a tooltip, a dialog of this process) are
-  top-level windows of their own: they get the same affinity when it is set and at the 5 s check
-  (`win::owned_windows`, `win::apply_owned`). A window another process made (WebView2's own pop-ups, such as a list's
+  top-level windows of their own: they get the same affinity when it is set and at the 5 s check, the top-level windows
+  listed once per pass and EchoLedger's own registered windows left to their own flag (`win::owned_windows`,
+  `win::apply_owned`); a mismatch is logged once. A window another process made (WebView2's own pop-ups, such as a list's
   drop-down) can't be set from EchoLedger and may show in a share while it is open.
 - Before build 19041 the call gives `WDA_MONITOR`: a black box ("Others see a black box here"); the card and the captions
   are a black box at least whatever "On this Windows version" says, and their owned windows get the same.
 
 ### Downgrades
 
-Nothing of this is saved, so an older build reads nothing new and a newer build starts from the defaults above.
+The choices are never saved. The one thing written is `captionPlaceShareLine` (a captions place grown by the line
+once); an older build drops the key, so after a downgrade and an upgrade again a place saved meanwhile grows once more
+(18 px more room, nothing hidden).
 
 ## Before `ca_privacy_v2` (2.0.14)
 
