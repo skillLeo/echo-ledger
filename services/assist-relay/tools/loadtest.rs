@@ -140,6 +140,7 @@ fn token(signer: &TokenSigner, session: &str) -> String {
         models: MODELS.iter().map(|m| (*m).to_owned()).collect(),
         budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
         practice: false,
+        screen_looks_left: None,
         iat: now,
         exp: now + 900,
         jti: Some(format!("load-{session}-{now}")),

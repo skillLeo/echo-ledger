@@ -1,0 +1,13 @@
+{
+  "id": "c20-write-js-form-check",
+  "title": "Write: check a signup form before it is sent",
+  "set": "coding",
+  "question": "Can you write JavaScript that checks the signup form's email and password before it is sent?",
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "javascript"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd check the form on ⟦submit⟧ and stop it when something is wrong. The email needs an at sign and a dot, and the ⟦password⟧ needs eight characters.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: javascript\nNOTE: plain messages next to the fields\nCODE:\nconst form = document.querySelector(\"#signup\");\n\nform.addEventListener(\"submit\", (event) => {\n  const email = form.email.value.trim();\n  const password = form.password.value;\n  const errors = [];\n  if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) errors.push(\"Please enter a valid email.\");\n  if (password.length < 8) errors.push(\"The password needs at least 8 characters.\");\n  form.querySelector(\".errors\").textContent = errors.join(\" \");\n  if (errors.length) event.preventDefault();\n});\nEND CODE"
+}

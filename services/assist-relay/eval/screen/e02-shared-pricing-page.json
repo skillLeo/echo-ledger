@@ -1,0 +1,38 @@
+{
+  "id": "e02-shared-pricing-page",
+  "title": "The client's pricing page in a Zoom share",
+  "set": "explain",
+  "question": "So this is our new pricing page. What do you think happens when someone picks a plan?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Let me share my screen.",
+      "start_ms": 40000
+    },
+    {
+      "channel": "other",
+      "text": "So this is our new pricing page. What do you think happens when someone picks a plan?",
+      "start_ms": 52000
+    }
+  ],
+  "frame": {
+    "file": "frames/02-shared-pricing-page.png",
+    "source": "Zoom Meeting",
+    "screen_of": "other"
+  },
+  "visible_files": [],
+  "expect": {
+    "intent": "explain",
+    "code": "none"
+  },
+  "reference": "SAY: I can see two plans, ⟦Starter⟧ at 9 dollars and ⟦Growth⟧ at 29 dollars a month. Each button most likely opens ⟦Stripe Checkout⟧ for that plan, as the footer says. I can't see the code behind the buttons from here.\nWHERE: NONE\nNEXT: NONE\nSEEN: the pricing page, Starter and Growth plans, Stripe Checkout\nPLAN: NONE",
+  "bad": [
+    {
+      "answer": "SAY: Certainly, I think each ⟦button⟧ opens ⟦Stripe Checkout⟧ for its plan.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE",
+      "fails": [
+        "stock_phrase"
+      ],
+      "why": "a stock opener"
+    }
+  ]
+}

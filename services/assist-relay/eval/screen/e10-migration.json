@@ -1,0 +1,22 @@
+{
+  "id": "e10-migration",
+  "title": "A Laravel migration",
+  "set": "explain",
+  "question": "Can you explain the bookings table?",
+  "frame": {
+    "file": "frames/11-bookings-migration.png",
+    "source": "2026_11_02_create_bookings_table.php - salon-api - Visual Studio Code"
+  },
+  "visible_files": [
+    "database/migrations/2026_11_02_create_bookings_table.php",
+    "database/migrations/2026_11_01_create_customers_table.php",
+    "app/Models/Booking.php",
+    "app/Models/Customer.php"
+  ],
+  "expect": {
+    "intent": "explain",
+    "code": "optional",
+    "language": "php"
+  },
+  "reference": "SAY: I see this migration creates the ⟦bookings⟧ table. Each booking belongs to a ⟦customer⟧ and has a service, a start time and 30 minutes by default. The ⟦unique⟧ index stops two bookings of one service at the same time.\nWHERE: NONE\nNEXT: NONE\nSEEN: database/migrations/2026_11_02_create_bookings_table.php\nPLAN: NONE\nFILE: database/migrations/2026_11_02_create_bookings_table.php\nLANGUAGE: php\nNOTE: the key lines\nCODE:\n$table->foreignId('customer_id')->constrained()->cascadeOnDelete();  // removed with the customer\n$table->unsignedSmallInteger('minutes')->default(30);                    // 30 minutes unless set\n$table->unique(['starts_at', 'service']);                               // no double booking\nEND CODE"
+}

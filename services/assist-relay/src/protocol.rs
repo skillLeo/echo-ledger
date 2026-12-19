@@ -64,6 +64,8 @@ pub enum ClientMessage {
     TokenRefresh(TokenRefresh),
     /// Practice sessions: ask the next question.
     PracticeNext(PracticeNext),
+    /// A picture of one window and a question about it (src/vision).
+    ScreenHelp(crate::vision::ScreenHelpRequest),
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -88,6 +90,7 @@ impl ClientMessage {
             ClientMessage::Cancel(_) => "cancel",
             ClientMessage::TokenRefresh(_) => "token_refresh",
             ClientMessage::PracticeNext(_) => "practice_next",
+            ClientMessage::ScreenHelp(_) => "screen_help",
         }
     }
 
@@ -120,6 +123,7 @@ impl ClientMessage {
             }
             ClientMessage::Cancel(cancel) => cancel.suggestion_id.as_deref().map_or(Ok(()), check_id),
             ClientMessage::PracticeNext(_) => Ok(()),
+            ClientMessage::ScreenHelp(request) => request.validate(limits),
             ClientMessage::TokenRefresh(TokenRefresh { token }) | ClientMessage::Auth(AuthMessage { token }) => {
                 if token.is_empty() || token.len() > crate::auth::MAX_TOKEN_BYTES {
                     return Err("The token is missing or too long.");
@@ -412,6 +416,10 @@ pub enum ServerMessage {
     TokenRefreshed(TokenRefreshed),
     PracticeQuestion(PracticeQuestion),
     PracticeDone(PracticeDone),
+    /// Screen help's spoken part while it is written, sentence by sentence.
+    SayDelta(crate::vision::SayDelta),
+    /// Screen help's answer: what to say, and the code with where it goes.
+    ScreenAnswer(crate::vision::ScreenAnswer),
 }
 
 /// A practice question from the relay, playing Them. It is also the `other` turn `turn_id` of the transcript, so a
@@ -501,6 +509,8 @@ pub enum SuggestionKind {
     Translate,
     /// The balanced mode's better answer, replacing the draft.
     Upgrade,
+    /// An answer about a picture of the screen (its words come in `screen_answer`, not `token`).
+    ScreenHelp,
     /// Not suggestions (never in `suggestion_start`): the relay's own model calls, in usage records only.
     PracticeQuestion,
     Facts,
@@ -521,6 +531,7 @@ impl SuggestionKind {
             SuggestionKind::Simpler => "simpler",
             SuggestionKind::Translate => "translate",
             SuggestionKind::Upgrade => "upgrade",
+            SuggestionKind::ScreenHelp => "screen_help",
             SuggestionKind::PracticeQuestion => "practice_question",
             SuggestionKind::Facts => "facts",
             SuggestionKind::Summary => "summary",

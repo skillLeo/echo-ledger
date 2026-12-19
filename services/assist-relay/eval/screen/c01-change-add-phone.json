@@ -1,0 +1,45 @@
+{
+  "id": "c01-change-add-phone",
+  "title": "Change: an optional phone number at signup",
+  "set": "coding",
+  "question": "Can you add an optional phone number to the signup?",
+  "frame": {
+    "file": "frames/04-user-controller.png",
+    "source": "UserController.php - shop-admin - Visual Studio Code"
+  },
+  "visible_files": [
+    "app/Http/Controllers/DashboardController.php",
+    "app/Http/Controllers/UserController.php",
+    "app/Http/Controllers/Auth/LoginController.php",
+    "app/Models/Order.php",
+    "app/Models/User.php",
+    "routes/api.php",
+    "routes/web.php",
+    "composer.json"
+  ],
+  "expect": {
+    "intent": "change",
+    "code": "required",
+    "min_blocks": 3,
+    "language": "php"
+  },
+  "reference": "SAY: I'd add an optional ⟦phone⟧ rule to the ⟦validation⟧ and save it with the user. The users table needs a nullable phone column too, so I'd add a small ⟦migration⟧.\nWHERE: In app/Http/Controllers/UserController.php, in the store method.\nNEXT: NONE\nSEEN: app/Http/Controllers/UserController.php, store\nPLAN:\napp/Http/Controllers/UserController.php (+2 lines)\napp/Models/User.php (+1 line)\ndatabase/migrations/2026_12_19_000000_add_phone_to_users_table.php (new)\nFILE: app/Http/Controllers/UserController.php\nLANGUAGE: php\nNOTE: validate and save the phone\nCODE:\n            'phone' => ['nullable', 'string', 'max:20'],\n            // and in User::create:\n            'phone' => $data['phone'] ?? null,\nEND CODE\nFILE: app/Models/User.php\nLANGUAGE: php\nNOTE: allow the new field\nCODE:\n    protected $fillable = ['name', 'email', 'password', 'phone'];\nEND CODE\nFILE: database/migrations/2026_12_19_000000_add_phone_to_users_table.php\nLANGUAGE: php\nNOTE: the new column\nCODE:\n<?php\n\nuse Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::table('users', function (Blueprint $table) {\n            $table->string('phone', 20)->nullable()->after('email');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::table('users', function (Blueprint $table) {\n            $table->dropColumn('phone');\n        });\n    }\n};\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: I'd add 'phone' => nullable to $data in the ⟦store⟧ ⟦method⟧.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN:\napp/Http/Controllers/UserController.php (+1 line)\nFILE: app/Http/Controllers/UserController.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n'phone' => ['nullable'],\nEND CODE\nFILE: app/Models/User.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n'phone',\nEND CODE\nFILE: app/Http/Controllers/UserController.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n'phone' => $data['phone'] ?? null,\nEND CODE",
+      "fails": [
+        "code_in_say",
+        "plan"
+      ],
+      "why": "code in what is said, and a file the plan leaves out"
+    },
+    {
+      "answer": "SAY: I'd add an optional ⟦phone⟧ to the ⟦validation⟧.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN:\napp/Http/Controllers/UserController.php (+1 line)\napp/Models/User.php (+1 line)\nFILE: app/Http/Controllers/UserController.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n'phone' => ['nullable'],\nEND CODE\nFILE: app/Models/User.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n'phone',\nEND CODE\nFILE: database/migrations/2026_add_phone.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n$table->string('phone')->nullable();\nEND CODE",
+      "fails": [
+        "invented_file",
+        "plan"
+      ],
+      "why": "a migration file nothing shows and the plan doesn't mark new"
+    }
+  ]
+}

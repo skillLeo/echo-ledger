@@ -1,0 +1,13 @@
+{
+  "id": "c17-write-php-slug",
+  "title": "Write: a URL slug from a title in PHP",
+  "set": "coding",
+  "question": "Can you write a PHP function that makes a URL slug from a post title?",
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "php"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd lower-case the title and turn every run of other characters into one ⟦dash⟧. Then I'd trim dashes from the ends, so the ⟦slug⟧ stays clean.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: php\nNOTE: lower case, dashes between words\nCODE:\nfunction slugify(string $title): string\n{\n    $slug = strtolower(trim($title));\n    $slug = preg_replace('/[^a-z0-9]+/', '-', $slug);\n    return trim($slug, '-');\n}\nEND CODE"
+}

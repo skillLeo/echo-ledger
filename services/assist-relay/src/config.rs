@@ -51,6 +51,9 @@ pub struct RelayConfig {
     /// How many tokens each kind of live answer may write.
     #[serde(default)]
     pub answers: AnswersConfig,
+    /// Screen help (src/vision): its models per plan, its limits.
+    #[serde(default)]
+    pub screen_help: crate::vision::ScreenHelpConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -459,11 +462,19 @@ impl RelayConfig {
 
     /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,
     /// `humanize`) or 1.9.0-t (`deeper`, `simpler`) a server that hasn't said it takes them would refuse, so it is
-    /// still billed whatever the deploy order.
+    /// still billed whatever the deploy order. Screen help is billed as `help_now` by a server that doesn't take
+    /// `screen_help` yet.
     pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
-        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::Deeper | SuggestionKind::Simpler);
+        let new = matches!(
+            kind,
+            SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::Deeper | SuggestionKind::Simpler | SuggestionKind::ScreenHelp
+        );
         let taken = self.usage_kinds.as_ref().is_some_and(|kinds| kinds.iter().any(|k| k == kind.as_str()));
-        if new && !taken { SuggestionKind::Regenerate } else { kind }
+        match kind {
+            SuggestionKind::ScreenHelp if !taken => SuggestionKind::HelpNow,
+            _ if new && !taken => SuggestionKind::Regenerate,
+            _ => kind,
+        }
     }
 
     /// These settings with the server's models and mode map in place, checked like the file.

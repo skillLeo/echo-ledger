@@ -98,6 +98,35 @@ translate = 200
 language_line = 80
 roman_urdu = 60
 
+[screen_help]
+# Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Standard and Best (every mode but
+# Fast) ask `models`, Light (Fast: Free, Practice, or a budget stepped down) asks `light_models`: the first model the
+# token allows answers, the next is its fallback. Anthropic vision models only.
+models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
+light_models = ["claude-haiku-5-5"]
+# Pictures per session and plan (Business is ultra), when the token carries no month count (screen_looks_left). The
+# month's defaults are the same numbers, counted by the server from the usage records (trigger screen_look).
+looks_per_session = { free = 5, pro = 60, ultra = 200 }
+# The longest answer per kind: a short spoken explanation with key lines, or a change or new code across a few files.
+max_output_tokens = { explain = 500, change = 1500, write = 1500 }
+# A picture: at most this many bytes decoded (its base64 fits in one 2 MiB message), 8,000 px a side, and this many
+# input tokens in the budget's worst case.
+max_frame_bytes = 1400000
+max_frame_edge = 8000
+image_tokens_max = 4800
+# Reading a picture takes longer: added to each model's first-token timeout. The whole answer within answer_timeout_secs.
+first_token_extra_ms = 3000
+answer_timeout_secs = 45
+# Requests closer together than this get rate_limited.
+min_gap_ms = 1000
+# The call's last seconds the model reads with the picture (at most recent_turns turns).
+transcript_secs = 30
+recent_turns = 8
+# The spoken part is sent sentence by sentence (say_delta) before the code is written, also from models held until
+# complete (Sonnet, Opus): a hold never holds back the first words (plan CA-A8). A refusal at the end replaces what was
+# shown at once with a calm line. false: those models answer whole.
+stream_held_models = true
+
 # Mode -> model. Each plan's modes come from the assist token; Max is Ultra only.
 [modes.fast]
 primary = "claude-haiku-5-5"

@@ -40,6 +40,8 @@ use crate::telemetry::{Outcome, SessionEvent, SuggestionRecord, TelemetrySink, T
 use crate::text::{SmallTalk, estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, small_talk, upper_tokens, words};
 use crate::time::{iso8601, ms, unix_now};
 
+mod screen;
+
 /// WebSocket close codes the relay uses.
 pub mod close {
     pub const TOO_BIG: u16 = 1009;
@@ -319,6 +321,9 @@ enum Feed {
     Stream { id: String, attempt: u32, at: Instant, item: Item },
     Warmed { model: String, result: Result<Usage, ProviderError> },
     Task { kind: TaskKind, run: TaskRun },
+    Screen { id: String, run: crate::vision::VisionRun },
+    ScreenSay { id: String, attempt: usize, text: String },
+    ScreenRefused { id: String, model: String },
 }
 
 /// A guard's last word to its session, from a destructor: at once when the channel has room, otherwise from a task
@@ -478,6 +483,8 @@ pub(crate) struct Engine {
     summary_busy: bool,
     /// The running summary is written again from this moment.
     summary_due: Instant,
+    /// Screen help (session/screen.rs).
+    screen: screen::ScreenState,
 }
 
 async fn next_inbound(conn: &mut Option<Attached>) -> Option<Inbound> {
@@ -552,6 +559,7 @@ impl Engine {
             summary_lines: LineBuffer::default(),
             summary_busy: false,
             summary_due: Instant::now() + summary_every,
+            screen: screen::ScreenState::default(),
         }
     }
 
@@ -794,6 +802,7 @@ impl Engine {
             ClientMessage::Cancel(cancel) => self.on_cancel(cancel.suggestion_id),
             ClientMessage::TokenRefresh(refresh) => self.on_token_refresh(&refresh.token),
             ClientMessage::PracticeNext(_) => self.on_practice_next(),
+            ClientMessage::ScreenHelp(request) => self.on_screen_help(request, at),
         }
         self.replying_to = None;
     }
@@ -1064,6 +1073,7 @@ impl Engine {
     }
 
     fn on_cancel(&mut self, suggestion_id: Option<String>) {
+        self.screen_cancel(suggestion_id.as_deref());
         let ids = match suggestion_id {
             Some(id) => vec![id],
             None => self.shown_ids(),
@@ -1292,6 +1302,7 @@ impl Engine {
             options: spec.map(|s| s.options.clone()).unwrap_or_default(),
             purpose: origin.purpose(),
             question: origin.question().to_owned(),
+            image: None,
         };
         let feed = self.feed_tx.clone();
         let id = id.to_owned();
@@ -1332,6 +1343,9 @@ impl Engine {
         match feed {
             Feed::Warmed { model, result } => self.on_warmed(model, result),
             Feed::Task { kind, run } => self.on_task(kind, run),
+            Feed::Screen { id, run } => self.on_screen_result(&id, run),
+            Feed::ScreenSay { id, attempt, text } => self.on_screen_say(&id, attempt, text),
+            Feed::ScreenRefused { id, model } => self.on_screen_refused(&id, &model),
             Feed::Stream { id, attempt, at, item } => {
                 if self.active.get(&id).is_none_or(|active| active.attempt != attempt) {
                     return;
@@ -1420,7 +1434,7 @@ impl Engine {
             // unprocessed (rate limited, or no key): that bills nothing.
             let config = self.config();
             let abandoned = match error {
-                ProviderError::NotConfigured(_) | ProviderError::RateLimited => None,
+                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected => None,
                 _ => {
                     let (usage, _) = active.usage();
                     Some((usage, config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage))))
@@ -1721,6 +1735,7 @@ impl Engine {
 
     /// Stops every suggestion (the connection went, or a new one took over).
     fn cancel_all(&mut self) {
+        self.screen_stop(EndStatus::Cancelled);
         for id in self.shown_ids() {
             self.finish_shown(&id, Finish::Cancelled);
         }
@@ -2327,6 +2342,7 @@ impl Engine {
             options: spec.options.clone(),
             purpose: Purpose::Warm,
             question: String::new(),
+            image: None,
         };
         // The warm-up spends too (a cache write): it starts only when its worst case fits what is free, and holds it.
         let tokens = request.context.upper_tokens();
@@ -2353,7 +2369,9 @@ impl Engine {
         self.retry_due = true;
         let (cost, error) = match result {
             Ok(usage) => (self.config().model(&model).map_or(0, |spec| cost_micros(spec, &usage)), None),
-            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited)) => (0, Some(error.code())),
+            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected)) => {
+                (0, Some(error.code()))
+            }
             Err(error) => (estimate, Some(error.code())),
         };
         if cost > 0 {
@@ -2414,6 +2432,8 @@ fn plain_error(error: ProviderError) -> String {
         ProviderError::NotConfigured(_) => "Live Assist is not set up on the server yet. Ask your admin.".to_owned(),
         ProviderError::Timeout => "The model did not answer in time. Try again.".to_owned(),
         ProviderError::Declined => "The model declined to answer this one.".to_owned(),
+        ProviderError::Invalid => "The model couldn't take this request.".to_owned(),
+        ProviderError::ImageRejected => "The model couldn't read the screen picture. Take a new one.".to_owned(),
         ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => {
             "The model is not available right now. Try again in a moment.".to_owned()
         }

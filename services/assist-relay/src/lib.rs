@@ -25,6 +25,7 @@ pub mod skip;
 pub mod telemetry;
 pub mod text;
 pub mod time;
+pub mod vision;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

@@ -152,6 +152,7 @@ async fn run(o: Options, config: RelayConfig, spec: assist_relay::config::ModelS
         options: spec.options.clone(),
         purpose,
         question: o.question.clone(),
+        image: None,
     };
 
     if o.warm {

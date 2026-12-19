@@ -50,6 +50,8 @@ pub enum MockBehavior {
     Late(Duration),
     /// The usual answer's first this-many words, then a dropped connection.
     Break(usize),
+    /// This text, word by word, then this error (a refusal at the end, as Claude's `stop_reason: "refusal"`).
+    ReplyThenFail(String, ProviderError),
     /// The usual answer, complete, but no token counts (some providers send none).
     NoUsage,
     /// The stream panics when it is first read (a bug in a provider client).
@@ -69,6 +71,8 @@ pub struct MockProvider {
     options: Mutex<Vec<toml::Table>>,
     /// Each request's output limit, in the same order as `requests`.
     outputs: Mutex<Vec<u32>>,
+    /// Each request's picture (its media type and base64 length), in the same order as `requests`.
+    images: Mutex<Vec<Option<(&'static str, usize)>>>,
     stats: Arc<MockStats>,
 }
 
@@ -86,6 +90,7 @@ impl MockProvider {
             requests: Mutex::new(Vec::new()),
             options: Mutex::new(Vec::new()),
             outputs: Mutex::new(Vec::new()),
+            images: Mutex::new(Vec::new()),
             stats,
         }
     }
@@ -112,6 +117,11 @@ impl MockProvider {
     /// Every request's output limit so far, in order.
     pub fn outputs(&self) -> Vec<u32> {
         self.outputs.lock().map(|o| o.clone()).unwrap_or_default()
+    }
+
+    /// Every request's picture so far (media type and base64 length), in order.
+    pub fn images(&self) -> Vec<Option<(&'static str, usize)>> {
+        self.images.lock().map(|i| i.clone()).unwrap_or_default()
     }
 
     /// Every request's options so far (effort, thinking), in order.
@@ -194,6 +204,10 @@ pub fn mock_reply(purpose: Purpose, question: &str) -> String {
             if facts.is_empty() { "NONE".to_owned() } else { facts.join("\n") }
         }
         Purpose::Summary => format!("The call so far: {} new lines, starting with {}.", question.lines().count(), topic),
+        // Screen help's labelled shape (src/vision), naming nothing it could not have seen.
+        Purpose::ScreenHelp => format!(
+            "SAY: I can see the ⟦window⟧ you shared, so I'll keep this short. I'd start with ⟦{topic}⟧ and go from there.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE"
+        ),
     }
 }
 
@@ -235,6 +249,9 @@ impl Provider for MockProvider {
         if let Ok(mut outputs) = self.outputs.lock() {
             outputs.push(request.max_output_tokens);
         }
+        if let Ok(mut images) = self.images.lock() {
+            images.push(request.image.as_ref().map(|image| (image.media_type, image.base64.len())));
+        }
         let latency = self.latency_for(&request.model);
         let behavior = self.script.lock().ok().and_then(|mut script| script.pop_front());
         let mut first = Duration::from_millis(latency.first_token_ms);
@@ -275,6 +292,20 @@ impl Provider for MockProvider {
                     Err(ProviderError::Unavailable)
                 });
                 return texts.chain(broken).boxed();
+            }
+            Some(MockBehavior::ReplyThenFail(text, error)) => {
+                let next = Duration::from_millis(latency.token_ms);
+                let chunks: Vec<String> = text.split_inclusive(char::is_whitespace).map(str::to_owned).collect();
+                let guard = CancelGuard { stats: self.stats.clone(), finished: false };
+                let texts = stream::iter(chunks.into_iter().enumerate()).then(move |(i, chunk)| async move {
+                    tokio::time::sleep(if i == 0 { first } else { next }).await;
+                    Ok(StreamEvent::Text(chunk))
+                });
+                let failed = stream::once(async move {
+                    let _guard = guard;
+                    Err(error)
+                });
+                return texts.chain(failed).boxed();
             }
             Some(MockBehavior::Panic) => {
                 return stream::poll_fn(|_| -> std::task::Poll<Option<Result<StreamEvent, ProviderError>>> {
