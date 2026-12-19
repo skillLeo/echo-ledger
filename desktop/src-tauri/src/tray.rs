@@ -583,7 +583,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             let app = app.clone();
             let id = event.id.as_ref().to_string();
-            tauri::async_runtime::spawn(async move {
+            // A recording the menu starts is logged as the menu's (start_log).
+            tauri::async_runtime::spawn(crate::start_log::by(crate::start_log::StartedBy::Menu, async move {
                 let result = match id.as_str() {
                     "open" => {
                         open_here(&app);
@@ -659,7 +660,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                     crate::refusal::say(&app, &e.to_string(), crate::refusal::asked_by_menu(&id, recording));
                 }
                 crate::actions::emit_status(&app);
-            });
+            }));
         })
         .on_tray_icon_event(|tray, event| {
             tauri_plugin_positioner::on_tray_event(tray.app_handle(), &event);

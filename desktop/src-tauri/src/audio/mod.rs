@@ -691,7 +691,7 @@ mod no_sound_tests {
         let actions = include_str!("../actions.rs");
         let ticker = &actions[actions.find("take_device_notices(&app);").expect("the ticker")..];
         let ticker = &ticker[..ticker.find("emit_recording_state(&app);").unwrap()];
-        assert!(ticker.contains("state.capture.no_sound_for(Instant::now())") && ticker.contains(".set_no_sound(quiet);"), "{ticker}");
+        assert!(ticker.contains("state.capture.no_sound_for(Instant::now())") && ticker.contains(".set_no_sound(no_sound_line_now);"), "{ticker}");
     }
 
     #[test]

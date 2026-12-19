@@ -104,6 +104,66 @@ impl Watchdog {
     }
 }
 
+/// A recording that started by itself and has had no sound at all this long (its devices deliver nothing) is stopped.
+/// Far longer than a headset that reconnects or a device that takes a moment to start.
+pub const AUTO_NO_SOUND_STOP_MS: u64 = 2 * 60 * 1_000;
+
+/// Whether the running recording ends now for want of any sound (pure): one that started by itself (`by_itself`: auto
+/// mode or the watchdog, not the "Record?" chip) whose recorder has had no audio at all, silence included, for
+/// [`AUTO_NO_SOUND_STOP_MS`], where its devices send packets in silence ([`sends_in_silence`]). `no_sound_ms` is none
+/// when nothing records, it is paused, or its sound is not watched. A recording the person started keeps going: its pill
+/// says no sound comes in, and Stop is theirs.
+pub fn ends_for_no_sound(by_itself: bool, no_sound_ms: Option<u64>, sends_in_silence: bool) -> bool {
+    by_itself && sends_in_silence && no_sound_ms.is_some_and(|ms| ms >= AUTO_NO_SOUND_STOP_MS)
+}
+
+/// Whether the recording's devices send packets while all is quiet, so that none at all means nothing comes in (pure).
+/// On a Mac the microphone and the system tap both do. On Windows only the microphone does (loopback sends none while
+/// nothing plays), so only while the recording takes it (`mic`) and it is neither lost (`mic_lost`) nor not allowed
+/// (`mic_missing`): a call recording the other side only goes quiet on hold.
+pub fn sends_in_silence(mac: bool, mic: bool, mic_lost: bool, mic_missing: bool) -> bool {
+    mac || (mic && !mic_lost && !mic_missing)
+}
+
+/// A gap between two looks this long means the computer slept (Windows' clock goes on in sleep): the silence is counted
+/// again from the wake.
+pub const ASLEEP_AFTER_MS: u64 = 5_000;
+
+/// The silence the no-sound stop counts (the recording ticker's, once a second): never time asleep, and never from
+/// before the devices sent packets in silence again ([`sends_in_silence`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QuietCount {
+    last: Option<std::time::Instant>,
+    /// Counted from here: a wake, or the moment the devices send packets in silence again.
+    from: Option<std::time::Instant>,
+    /// Whether they did at the last look.
+    sent: Option<bool>,
+}
+
+impl QuietCount {
+    /// `silent_ms` as the recorder counts it, no longer than the time since the last wake or since `sends` (whether the
+    /// devices send packets in silence now) turned true. A Windows microphone that comes back is said before its first
+    /// packet (a Bluetooth reconnect takes seconds): the minutes it was lost are not counted against it.
+    pub fn tick(&mut self, now: std::time::Instant, silent_ms: Option<u64>, sends: bool) -> Option<u64> {
+        let woke = self.last.is_some_and(|last| now.saturating_duration_since(last).as_millis() as u64 > ASLEEP_AFTER_MS);
+        if woke || (sends && self.sent == Some(false)) {
+            self.restart(now);
+        }
+        self.last = Some(now);
+        self.sent = Some(sends);
+        let counted = self.from.map(|from| now.saturating_duration_since(from).as_millis() as u64);
+        silent_ms.map(|ms| counted.map_or(ms, |counted| ms.min(counted)))
+    }
+
+    /// The silence is counted again from `now`.
+    pub fn restart(&mut self, now: std::time::Instant) {
+        self.from = Some(now);
+    }
+}
+
+/// What the recording's notes and the start log say when the no-sound stop ends it.
+pub const NO_SOUND_STOP_NOTE: &str = "Stopped by itself: no sound came in for 2 minutes";
+
 /// What the after-call check says: a title, why, and how to fix it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -196,8 +256,84 @@ pub fn start_notice(plan: &RecordNow) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     const ALLOWED: Permissions = Permissions { microphone: Access::Allowed, system_audio: Access::Allowed, screen: Access::Allowed };
+
+    #[test]
+    fn a_recording_started_by_itself_that_hears_nothing_at_all_ends_by_itself() {
+        // The Mac whose capture handed over nothing: a recording that started by itself ran 46 minutes saying
+        // "No sound coming in", until someone stopped it.
+        let mac = sends_in_silence(true, true, false, false);
+        assert!(ends_for_no_sound(true, Some(46 * 60_000), mac), "never kept going for 46 minutes");
+        assert!(ends_for_no_sound(true, Some(AUTO_NO_SOUND_STOP_MS), mac));
+        assert!(!ends_for_no_sound(true, Some(AUTO_NO_SOUND_STOP_MS - 1), mac), "a moment without sound is no reason");
+        assert!(!ends_for_no_sound(true, None, mac), "nothing records, it is paused, or its sound is not watched");
+        assert!(!ends_for_no_sound(false, Some(46 * 60_000), mac), "one the person started is theirs to stop: the pill says no sound comes in");
+        // A headset that reconnects, or a device that takes a while to start, is a few seconds of nothing.
+        assert!(AUTO_NO_SOUND_STOP_MS >= 10 * crate::audio::devices::NO_SOUND_AFTER.as_millis() as u64);
+        // Windows with its microphone open: the microphone sends packets in silence, so none at all means nothing comes in.
+        assert!(ends_for_no_sound(true, Some(AUTO_NO_SOUND_STOP_MS), sends_in_silence(false, true, false, false)));
+    }
+
+    #[test]
+    fn a_windows_call_whose_microphone_is_lost_keeps_going_while_the_far_side_is_quiet() {
+        // "No microphone: recording the other side only", then a waiting room or a hold: Windows' loopback sends no
+        // packets while nothing plays, so minutes of none are no sign that nothing comes in.
+        let lost = sends_in_silence(false, true, true, false);
+        assert!(!lost);
+        assert!(!ends_for_no_sound(true, Some(46 * 60_000), lost), "the rest of the meeting is still recorded");
+        assert!(!sends_in_silence(false, true, false, true), "the microphone not allowed");
+        assert!(!sends_in_silence(false, false, false, false), "no microphone in the recording");
+        // On a Mac the tap sends packets in silence too.
+        assert!(sends_in_silence(true, true, true, true));
+    }
+
+    #[test]
+    fn a_windows_microphone_that_comes_back_gets_a_full_2_minutes_before_its_first_packet_counts() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut count = QuietCount::default();
+        // A call whose microphone was lost for 10 minutes, the far side quiet: nothing counted, nothing stopped.
+        for s in 0..=600 {
+            let silent = count.tick(at(s), Some(s * 1_000), false);
+            assert!(!ends_for_no_sound(true, silent, false));
+        }
+        // The microphone is back (its notice comes before its first packet; a Bluetooth reconnect can take 10 s): the
+        // recorder still counts 10 minutes without a packet, the stop counts from the return.
+        for s in 601..=720 {
+            let silent = count.tick(at(s), Some(s * 1_000), true);
+            assert_eq!(silent, Some((s - 601) * 1_000));
+            assert!(!ends_for_no_sound(true, silent, true), "{s} s");
+        }
+        // Still nothing a full 2 minutes after it came back: then it is nothing coming in.
+        let silent = count.tick(at(721), Some(721_000), true);
+        assert!(ends_for_no_sound(true, silent, true));
+        // A recording that starts with its microphone open counts from its start, as before.
+        let mut fresh = QuietCount::default();
+        let silent = (0..=120).map(|s| fresh.tick(at(s), Some(s * 1_000), true)).last().flatten();
+        assert!(ends_for_no_sound(true, silent, true));
+    }
+
+    #[test]
+    fn time_asleep_is_not_counted_as_silence() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut count = QuietCount::default();
+        assert_eq!(count.tick(at(0), Some(0), true), Some(0));
+        assert_eq!(count.tick(at(1), Some(1_000), true), Some(1_000));
+        assert_eq!(count.tick(at(2), None, true), None, "nothing watched");
+        // The computer slept 3 hours between two ticks (Windows' clock goes on in sleep): counted again from the wake.
+        assert_eq!(count.tick(at(2 + 3 * 3_600), Some(3 * 3_600_000), true), Some(0));
+        assert_eq!(count.tick(at(3 + 3 * 3_600), Some(3 * 3_600_000 + 1_000), true), Some(1_000));
+        // Ticks a second or two apart are no sleep.
+        let mut steady = QuietCount::default();
+        for s in 0..=150 {
+            assert_eq!(steady.tick(at(s), Some(s * 1_000), true), Some(s * 1_000));
+        }
+        // Sound coming in after the wake counts from there, as before.
+        assert_eq!(count.tick(at(4 + 3 * 3_600), Some(200), true), Some(200));
+    }
 
     #[test]
     fn record_now_records_the_meeting_on_screen_else_the_people_in_the_room() {
