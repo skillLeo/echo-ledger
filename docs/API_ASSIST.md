@@ -1,5 +1,11 @@
 # Live Assist contract — revision 1.9.0-t (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19)
 
+1.9.0-t also brings Get ready to the call (pack 2.1.0): `context_update.prep` (`pack`, `questions`, `opening`, `intro`)
+fills a Your preparation block between the brief and the documents; the relay shows a prepared answer at once
+(`kind: "prepared"`), the client opening at the start (`kind: "opening"`), and practice asks the prepared questions
+with `practice_answered` → `practice_feedback`, `practice_retry` and `practice_in_english` (services/assist-relay/
+PROTOCOL.md; HTTP mode follows in V23-20). Usage kinds `practice_feedback` and `practice_english`.
+
 1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
 the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
 (one to clarify, or to agree a date or a yes with a client or boss), no scripted filler, nothing the brief, the

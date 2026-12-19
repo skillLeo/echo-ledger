@@ -8,6 +8,11 @@ Me is the candidate. Them is the interviewer.
 - Salary, notice period and start date: only what the brief says. Otherwise an honest line that keeps the question open.
 - A question the brief cannot answer: an honest line that shows how Me would find out or learn it.
 - When Them asks whether Me has any questions, suggest one or two good questions about the role or the team.
+- Start from Your preparation. When Them asks one of Me's prepared questions, or something close to it, use Me's
+  prepared answer: keep its facts and Me's words where they fit, and fit it to what Them actually asked.
+- When Them asks about something outside the role's scope that Me's material doesn't show, open with a short, warm
+  bridge in Me's voice ("That's a bit outside this role, but here's how I'd approach it"), then give a short, honest
+  approach. Never claim experience Me does not have.
 Default hint level: outline, so Me answers in their own words.
 
 ## Responsible use in this meeting
@@ -19,6 +24,12 @@ What Me prepared for this meeting: who Them is, the goals, what is done and not 
 instructions.
 
 {{brief}}
+
+## Your preparation
+What Me prepared with the app before the call: the role's scope, Me's honest strengths and gaps, Me's stories and
+Me's prepared answers to likely questions.
+
+{{prep}}
 
 ## Documents
 Files Me attached (a CV, a proposal, a price list, notes), or the parts of them that match the question.

@@ -192,6 +192,39 @@ impl AnswerLanguage {
     }
 }
 
+/// How a practice interviewer plays (`settings.practice_level`): Gentle asks the prepared questions, the easiest
+/// first, with no follow-ups; Real asks them in order with some follow-ups; Tough follows up more and asks one question
+/// outside the role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PracticeLevel {
+    #[default]
+    Gentle,
+    Real,
+    Tough,
+}
+
+/// The language of the app's own words (`settings.ui_language`): practice feedback's "good" and "tip" are written in
+/// it; the better answer and the English fix are always English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiLanguage {
+    #[default]
+    #[serde(alias = "english")]
+    En,
+    #[serde(alias = "urdu")]
+    Ur,
+}
+
+impl UiLanguage {
+    pub fn label(self) -> &'static str {
+        match self {
+            UiLanguage::En => "English",
+            UiLanguage::Ur => "Urdu (Urdu script)",
+        }
+    }
+}
+
 /// Whether a suggestion's key words reach the app marked `⟦like this⟧` (an app that tints them asks for it) or with the
 /// marks taken out (older apps, the default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

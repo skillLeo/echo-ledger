@@ -3,7 +3,7 @@
 //! changes first and the question last; the relay fills them as the server's renderer does (an empty block is
 //! `(none)`) and cuts the result into cacheable segments at the blocks.
 //!
-//! The relay carries a copy of pack 1.2.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
+//! The relay carries a copy of pack 2.1.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
 //! folder of the same shape, and the server's own copy replaces it once the internal endpoint for it exists.
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,9 +15,10 @@ use crate::config::ConfigError;
 use crate::domain::{HintLevel, LanguageHelp, MeetingType};
 
 /// The blocks the relay fills, in the order every template must name them.
-pub const PLACEHOLDERS: [&str; 11] = [
+pub const PLACEHOLDERS: [&str; 12] = [
     "system_rules",
     "brief",
+    "prep",
     "documents",
     "project_memory",
     "facts_ledger",
@@ -89,7 +90,7 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// The copy built into the relay (pack 1.2.0). Checked by the tests, so it cannot fail in a release.
+    /// The copy built into the relay (pack 2.1.0). Checked by the tests, so it cannot fail in a release.
     pub fn built_in() -> Self {
         let files: HashMap<&str, &str> = BUILT_IN.into_iter().collect();
         Self::from_files(|name| files.get(name).map(|text| (*text).to_owned()).ok_or_else(|| missing(name)))
@@ -215,9 +216,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_built_in_pack_is_1_2_0_for_contract_1_9_0_t() {
+    fn the_built_in_pack_is_2_1_0_for_contract_1_9_0_t() {
         let pack = Pack::built_in();
-        assert_eq!(pack.version, "1.2.0");
+        assert_eq!(pack.version, "2.1.0");
         assert_eq!(pack.contract, "1.9.0-t");
         assert_eq!(
             pack.consent_line,
@@ -231,13 +232,18 @@ mod tests {
         }
         assert_eq!(pack.template(MeetingType::Interview).reminder, "Some interviews don't allow AI help. Check the rules.");
         assert_eq!(pack.template(MeetingType::General).reminder, pack.consent_line);
+        // Pack 2.1: Your preparation, between the brief and the documents, with the interview's and the client's rules.
+        let interview = pack.template(MeetingType::Interview).pieces.join("");
+        assert!(interview.contains("## Your preparation") && interview.contains("use Me's\n  prepared answer") && interview.contains("That's a bit outside this role"));
+        let client = pack.template(MeetingType::ExistingClient).pieces.join("");
+        assert!(client.contains("Do not suggest it again unless Them asks for an update") && client.contains("use Your preparation exactly"));
         for rule in ["At most 20 words", "at most 2 bullets", "At most 35 words in all", "- natural:", "## Natural answers", "⟦", "**bold**", "Say next:", "exactly SKIP", "Never invent"] {
             assert!(pack.system_rules().contains(rule), "{rule}");
         }
     }
 
     #[test]
-    fn every_template_is_cut_into_twelve_pieces() {
+    fn every_template_is_cut_into_thirteen_pieces() {
         let pack = Pack::built_in();
         for meeting in MEETINGS {
             let template = pack.template(meeting);

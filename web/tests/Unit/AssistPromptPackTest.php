@@ -10,8 +10,8 @@ use App\Services\Assist\PromptPack;
  * is called and no key is held.
  */
 
-/** The context blocks in the plan's cache order (PLAN_V1_9 L2): what never changes first, the question last. */
-const ASSIST_CACHE_ORDER = ['system_rules', 'brief', 'documents', 'project_memory', 'facts_ledger', 'running_summary', 'transcript_blocks', 'last_turns', 'question'];
+/** The context blocks in the plan's cache order (PLAN_V1_9 L2; pack 2.1 adds Your preparation): what never changes first, the question last. */
+const ASSIST_CACHE_ORDER = ['system_rules', 'brief', 'prep', 'documents', 'project_memory', 'facts_ledger', 'running_summary', 'transcript_blocks', 'last_turns', 'question'];
 
 function assistPack(): PromptPack
 {
@@ -209,7 +209,7 @@ it('says what is wrong with a broken pack, and calls nothing', function () {
     rmdir($dir);
 
     expect($problems)->toHaveCount(2)
-        ->and($problems[0])->toStartWith('boss: placeholders system_rules, brief, documents, project_memory, running_summary, facts_ledger')
+        ->and($problems[0])->toStartWith('boss: placeholders system_rules, brief, prep, documents, project_memory, running_summary, facts_ledger')
         ->and($problems[1])->toBe('The prompt pack has no general.md.');
     $code = (string) file_get_contents(dirname(__DIR__, 2).'/app/Services/Assist/PromptPack.php');
     expect($code)->not->toContain('Http::')->not->toContain('curl_')->not->toContain('Credential');
