@@ -939,9 +939,15 @@ button.el-step__head { cursor: pointer; }
 }
 .el-pill__assist:hover { filter: brightness(0.96); }
 .el-pill__assist > svg { flex: none; inline-size: var(--el-space-16); block-size: var(--el-space-16); }
-/* The face held at its width while a problem is in its name's place: the line gives way with an ellipsis. */
-.el-pill__summary--held { overflow: hidden; }
-.el-pill__summary--held .el-pill__name { max-inline-size: none; flex: 1 1 auto; white-space: nowrap; }
+/* Beside a call's Live Assist button the name and the short statuses share one place (one grid cell), the widest
+   setting it, so the face keeps its width whatever it says. A status is whole, never cut: its icon and its word. */
+.el-pill__slot { display: inline-grid; flex: none; min-inline-size: 0; }
+.el-pill__slot > * { grid-area: 1 / 1; justify-self: start; align-self: center; }
+.el-pill__sizer { visibility: hidden; }
+.el-pill__status { display: inline-flex; align-items: center; gap: var(--el-space-4); white-space: nowrap; }
+.el-pill__status > svg { flex: none; inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-pill__status > span:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
+.el-pill__slot > .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); }
 /* A failed control's short row under the pill: one line, cut with an ellipsis, Retry beside it, inside the closed window. */
 .el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
 .el-pill-problem .el-pill-warning__text:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }

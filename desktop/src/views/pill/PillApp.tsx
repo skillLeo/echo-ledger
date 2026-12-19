@@ -712,8 +712,8 @@ export default function PillApp() {
             model={{
               elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice: banner ? null : notice,
               // One calm line: a failed control first (Retry), then what the recording is missing right now.
-              problem: failed ? { text: failed.line, retry: failed.retry ?? true, click: true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false }
-                : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
+              problem: failed ? { text: failed.line, retry: failed.retry ?? true, click: true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false, kind: "device" }
+                : farSide && running ? { text: "Not hearing the other side", retry: false, kind: "no_sound" } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,

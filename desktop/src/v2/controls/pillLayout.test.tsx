@@ -555,30 +555,48 @@ describe("the Live Assist button on a call's pill", () => {
     expect(document.getElementById("el-pill-controls")).toBeNull();
   });
 
-  it("what the recording misses is said in a face held at its width, cut with an ellipsis, whole in its tooltip: the button stays under the pointer", () => {
-    // "Not hearing the other side" in the name's place widened the face and took the button from under the pointer.
-    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const right = this.classList.contains("el-pill__summary") ? 150 : 352;
-      return { x: 0, y: 0, top: 0, left: 0, bottom: 40, right, width: right, height: 40, toJSON: () => ({}) } as DOMRect;
-    });
+  it("what the recording misses is a short status that fits whole with its icon, never a cut sentence; the sentence in its tooltip and name", () => {
+    // "Not hearing the other side" cut to "Not hea…" in a face held at its width: nobody could read it.
+    const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
+    const face = () => document.querySelector<HTMLElement>(".el-pill__summary")!;
+    const status = () => face().querySelector<HTMLElement>(".el-pill__status:not(.el-pill__sizer)");
+    expect(status(), "the name while nothing is missing").toBeNull();
+    const cases = [
+      { problem: { text: "Not hearing the other side", retry: false, kind: "no_sound" as const }, word: "No sound", whole: "Not hearing the other side" },
+      { problem: { text: "No sound coming in", detail: "No sound is coming in. Check the microphone.", retry: false, kind: "device" as const }, word: "Check mic", whole: "No sound is coming in. Check the microphone." },
+      { problem: { text: "No microphone: recording the other side only.", retry: false, kind: "device" as const }, word: "Check mic", whole: "No microphone: recording the other side only." },
+    ];
+    for (const { problem, word, whole } of cases) {
+      rerender(<RecordingPill model={{ ...LIVE, problem }} actions={actions()} />);
+      expect(status()).toHaveTextContent(word);
+      expect(status()!.textContent).toBe(word);
+      expect(status()!.querySelector("svg"), "with its icon").not.toBeNull();
+      expect(face()).toHaveAttribute("data-tip", whole);
+      expect(face().getAttribute("aria-label")).toContain(whole);
+      expect(face().textContent, "never cut with an ellipsis").not.toMatch(/…$/);
+      expect(order()).toEqual(["face", "assist"]);
+      expect(screen.queryByTestId("pill-problem")).toBeNull();
+    }
+    // The face keeps one width whatever it says: the name and every status share one place, the widest setting it.
+    const slot = face().querySelector(".el-pill__slot")!;
+    expect([...slot.querySelectorAll("[aria-hidden=true].el-pill__sizer")].map((el) => el.textContent)).toEqual(["No sound", "Check mic", "Didn't work"]);
+  });
+
+  it("in Urdu the status is Urdu, whole, in the Urdu face", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
     try {
-      const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
-      const face = () => document.querySelector<HTMLElement>(".el-pill__summary")!;
-      expect(face().style.inlineSize, "nothing held while the name shows").toBe("");
-      for (const problem of [{ text: "Not hearing the other side", retry: false }, { text: "Microphone lost: reopening it.", detail: "The microphone was unplugged. Reopening it as soon as it is back.", retry: false }]) {
-        rerender(<RecordingPill model={{ ...LIVE, problem }} actions={actions()} />);
-        expect(face().style.inlineSize, "held at the width it had").toBe("150px");
-        expect(face().style.maxInlineSize).toBe("150px");
-        expect(face()).toHaveClass("el-pill__summary--held");
-        expect(face()).toHaveTextContent(problem.text);
-        expect(face()).toHaveAttribute("data-tip", problem.detail ?? problem.text);
-        expect(order(), "nothing before the face, nothing between it and the button").toEqual(["face", "assist"]);
-        expect(screen.queryByTestId("pill-problem"), "no row under the pill: the window never grows for it").toBeNull();
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      for (const [kind, word] of [["no_sound", "No sound"], ["device", "Check mic"]] as const) {
+        expect(ur[word], word).toMatch(/^[\u0600-\u06FF ]+$/);
+        const { unmount } = render(<RecordingPill model={{ ...LIVE, problem: { text: "Not hearing the other side", retry: false, kind } }} actions={actions()} />);
+        const status = document.querySelector<HTMLElement>(".el-pill__status:not(.el-pill__sizer)")!;
+        expect(status.textContent).toBe(ur[word]);
+        expect(status.querySelector("[lang=ur]")).not.toBeNull();
+        unmount();
       }
-      rerender(<RecordingPill model={LIVE} actions={actions()} />);
-      expect(face().style.inlineSize, "let go when the name is back").toBe("");
     } finally {
-      rect.mockRestore();
+      resetLanguageForTests();
     }
   });
 
@@ -605,7 +623,21 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.queryByTestId("pill-problem")).toBeNull();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(within(screen.getByTestId("missing-permission")).getByRole("button", { name: "Open System Settings" })).toBeInTheDocument();
-    expect(face(), "the failure in the face meanwhile").toHaveTextContent(failed.text);
+    expect(face().querySelector(".el-pill__status:not(.el-pill__sizer)"), "the failure in the face meanwhile, as a short status").toHaveTextContent("Didn't work");
+    expect(face()).toHaveAttribute("data-tip", failed.text);
+    // More's menu, the start banner or the reminder under the pill: the row gives way to them, the failure in the face.
+    rerender(<RecordingPill model={{ ...LIVE, problem: failed, assistHelp: true }} actions={{ ...a, onAssistNow: vi.fn() }} />);
+    expect(screen.getByTestId("pill-problem")).toBeInTheDocument();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("pill-problem"), "the menu has the room under the pill").toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    for (const under of [{ banner: true }, { reminder: true }]) {
+      rerender(<RecordingPill model={{ ...LIVE, problem: failed, ...under }} actions={a} />);
+      expect(screen.queryByTestId("pill-problem"), JSON.stringify(under)).toBeNull();
+      expect(face().querySelector(".el-pill__status:not(.el-pill__sizer)")).toHaveTextContent("Didn't work");
+    }
     // Without the button a problem is in the face, Retry before it, as before.
     rerender(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't stop", retry: true } }} actions={a} />);
     expect(screen.queryByTestId("pill-problem")).toBeNull();

@@ -335,6 +335,8 @@ export const LucideMonitorIcon = (p: IconProps) => (
   <Svg {...p}><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></Svg>
 );
 /** The monitor slashed (Lucide monitor-off): screens are off for this recording (SCR-01). */
+export const LucideVolumeXIcon = L(["M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z", "m22 9-6 6", "m16 9 6 6"]);
+export const LucideMicOffIcon = L(["m2 2 20 20", "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2", "M5 10v2a7 7 0 0 0 12 5", "M15 9.34V5a3 3 0 0 0-5.68-1.33", "M9 9v3a3 3 0 0 0 5.12 2.12", "M12 19v3"]);
 export const LucideMonitorOffIcon = L(["M17 17H4a2 2 0 0 1-2-2V5c0-1.5 1-2 1-2", "M22 15V5a2 2 0 0 0-2-2H9", "M8 21h8", "M12 17v4", "m2 2 20 20"]);
 /** The camera with a warning mark where its lens is: screen capture needs the system's permission (MOM-01). */
 export const LucideCameraWarningIcon = L(["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", "M12 10v3.5", "M12 16.5h.01"]);

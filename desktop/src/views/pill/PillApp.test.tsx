@@ -1630,7 +1630,8 @@ describe("the Live Assist button on a call's pill", () => {
     await emitEvent("capture:far_side", { silent: true, seconds: 30 });
     await flushAsync();
     const face = screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary")!;
-    expect(face).toHaveTextContent("Not hearing the other side");
+    expect(face.querySelector(".el-pill__status:not(.el-pill__sizer)")).toHaveTextContent("No sound");
+    expect(face).toHaveAttribute("data-tip", "Not hearing the other side");
     expect(screen.queryByTestId("pill-problem")).toBeNull();
     expect(callsOf("pill_expanded").slice(before), "no resize, no restack").toEqual([]);
   });
