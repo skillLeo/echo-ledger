@@ -67,6 +67,46 @@ pub fn builtin_rules() -> Vec<SiteRule> {
     ]
 }
 
+/// The assessment group (V23-13): test and exam pages, where the "Record?" prompt offers recording only and screen help
+/// is refused. The same list as web/resources/data/call-sites.json's group "assessment" (a test compares them); this
+/// copy holds where the file can't be read. A path names only those pages of a site.
+pub const ASSESSMENT: [&str; 14] = [
+    "hackerrank.com",
+    "codility.com",
+    "coderpad.io",
+    "codesignal.com",
+    "testgorilla.com",
+    "hirevue.com",
+    "leetcode.com/assessment",
+    "hackerearth.com",
+    "mettl.com",
+    "karat.com",
+    "imocha.io",
+    "examity.com",
+    "proctoru.com",
+    "honorlock.com",
+];
+
+/// Whether an address or a host is a test or exam page: the known sites' assessment group, else the built-in copy.
+pub fn is_assessment(url_or_host: &str) -> bool {
+    let sites = super::web_calls::now();
+    if sites.sites.iter().any(|s| s.kind == super::web_calls::SiteKind::Assessment) {
+        return sites.is_assessment(url_or_host);
+    }
+    let fallback = super::web_calls::CallSites {
+        version: 0,
+        sites: vec![super::web_calls::KnownSite {
+            id: "assessment".into(),
+            kind: super::web_calls::SiteKind::Assessment,
+            name: None,
+            domains: ASSESSMENT.iter().map(|d| d.to_string()).collect(),
+            titles: Vec::new(),
+            source_app: None,
+        }],
+    };
+    fallback.is_assessment(url_or_host)
+}
+
 /// Window-title suffixes browsers append (Edge puts a zero-width space inside "Microsoft Edge").
 const BROWSER_SUFFIXES: [&str; 8] = [
     " - Google Chrome",

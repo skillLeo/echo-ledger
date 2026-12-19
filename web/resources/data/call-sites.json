@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updated_at": "2026-12-19",
+  "version": 2,
+  "updated_at": "2026-12-20",
   "sites": [
     { "id": "google_meet", "kind": "call", "name": "Google Meet", "domains": ["meet.google.com"], "titles": ["Google Meet", "Meet"], "source_app": "google_meet" },
     { "id": "zoom", "kind": "call", "name": "Zoom", "domains": ["zoom.us", "zoom.com"], "titles": ["Zoom", "Zoom Meeting", "Zoom Workplace"], "source_app": "zoom" },
@@ -28,7 +28,9 @@
     { "id": "streamyard", "kind": "call", "name": "StreamYard", "domains": ["streamyard.com"], "titles": ["StreamYard"], "source_app": null },
     { "id": "justcall", "kind": "call", "name": "JustCall", "domains": ["justcall.io"], "titles": ["JustCall"], "source_app": null },
     { "id": "cloudtalk", "kind": "call", "name": "CloudTalk", "domains": ["cloudtalk.io"], "titles": ["CloudTalk"], "source_app": null },
+    { "id": "upwork", "kind": "call", "name": "Upwork", "domains": ["upwork.com"], "titles": ["Upwork"], "source_app": null },
     { "id": "openphone", "kind": "call", "name": "OpenPhone", "domains": ["openphone.com"], "titles": ["OpenPhone"], "source_app": null },
+    { "id": "assessment", "kind": "assessment", "name": null, "domains": ["hackerrank.com", "codility.com", "coderpad.io", "codesignal.com", "testgorilla.com", "hirevue.com", "leetcode.com/assessment", "hackerearth.com", "mettl.com", "karat.com", "imocha.io", "examity.com", "proctoru.com", "honorlock.com"], "titles": [], "source_app": null },
     { "id": "claude", "kind": "ai", "name": null, "domains": ["claude.ai"], "titles": ["Claude"], "source_app": null },
     { "id": "chatgpt", "kind": "ai", "name": null, "domains": ["chatgpt.com", "chat.openai.com"], "titles": ["ChatGPT"], "source_app": null },
     { "id": "gemini", "kind": "ai", "name": null, "domains": ["gemini.google.com"], "titles": ["Gemini", "Google Gemini"], "source_app": null },

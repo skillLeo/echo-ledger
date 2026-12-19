@@ -25,6 +25,12 @@ pub enum SiteKind {
     Call,
     /// An AI chat or voice site: named by its host, its prompt offers "Never for" first.
     Ai,
+    /// A test or exam page (V23-13's assessment group): the prompt offers recording only, never the Assistant, and screen
+    /// help is refused there. A domain may name a path ("leetcode.com/assessment").
+    Assessment,
+    /// A kind a later list adds: its sites are left out.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One known site.
@@ -62,10 +68,14 @@ impl CallSites {
     /// A list as the server sends it; the sites that don't read (no domain, a domain with capitals or no dot) are left out.
     pub fn parse(body: &str) -> Result<Self, String> {
         let file: FileDto = serde_json::from_str(body).map_err(|e| e.to_string())?;
+        let readable = |s: &KnownSite, d: &String| {
+            let (host, path) = d.split_once('/').map_or((d.as_str(), None), |(h, p)| (h, Some(p)));
+            host.contains('.') && *d == d.to_ascii_lowercase() && path.is_none_or(|p| s.kind == SiteKind::Assessment && !p.is_empty() && !p.contains(['?', '#']))
+        };
         let sites = file
             .sites
             .into_iter()
-            .filter(|s| !s.domains.is_empty() && s.domains.iter().all(|d| d.contains('.') && *d == d.to_ascii_lowercase() && !d.contains('/')))
+            .filter(|s| s.kind != SiteKind::Unknown && !s.domains.is_empty() && s.domains.iter().all(|d| readable(s, d)))
             .collect();
         Ok(Self { version: file.version, sites })
     }
@@ -75,10 +85,38 @@ impl CallSites {
         Self::parse(FALLBACK).expect("web/resources/data/call-sites.json reads")
     }
 
-    /// The known site a host belongs to, with the domain it matched.
+    /// The known site a host belongs to, with the domain it matched. A domain with a path is matched only by the same
+    /// entry, as [`Self::assessment_entry`] keeps it from a tab's address.
     pub fn by_host(&self, host: &str) -> Option<(&KnownSite, &str)> {
         let host = site_host(host);
-        self.sites.iter().find_map(|s| s.domains.iter().find(|d| under(&host, d)).map(|d| (s, d.as_str())))
+        self.sites.iter().find_map(|s| s.domains.iter().find(|d| if d.contains('/') { host == **d } else { under(&host, d) }).map(|d| (s, d.as_str())))
+    }
+
+    /// The assessment entry with a path a tab's address is on (`https://leetcode.com/assessment/42` →
+    /// `leetcode.com/assessment`): the list's own words, never the rest of the address.
+    pub fn assessment_entry(&self, url: &str) -> Option<String> {
+        let host = super::sites::url_host(url)?;
+        let rest = url.trim().split_once("://").map_or(url.trim(), |(_, r)| r);
+        let path = rest.split_once('/').map_or("", |(_, p)| p).split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+        self.sites.iter().filter(|s| s.kind == SiteKind::Assessment).flat_map(|s| s.domains.iter()).find_map(|d| {
+            let (want, want_path) = d.split_once('/')?;
+            let on = under(&site_host(&host), want) && (path == want_path || path.strip_prefix(want_path).is_some_and(|r| r.starts_with('/')));
+            on.then(|| d.clone())
+        })
+    }
+
+    /// Whether an address or a host is a test or exam page (the assessment group).
+    pub fn is_assessment(&self, url_or_host: &str) -> bool {
+        if self.assessment_entry(url_or_host).is_some() {
+            return true;
+        }
+        let host = super::sites::url_host(url_or_host).unwrap_or_default();
+        let entry = url_or_host.trim().to_ascii_lowercase();
+        self.sites
+            .iter()
+            .filter(|s| s.kind == SiteKind::Assessment)
+            .flat_map(|s| s.domains.iter())
+            .any(|d| if d.contains('/') { entry == *d } else { under(&site_host(&host), d) })
     }
 
     /// The known site a window title names: its name, whole, as the title's first or last part.
@@ -204,22 +242,28 @@ pub struct TabSite {
     pub source_app: Option<String>,
     /// An AI chat or voice site: "Never for" comes first.
     pub ai: bool,
+    /// A test or exam page: recording only, never the Assistant.
+    pub assessment: bool,
 }
 
 impl TabSite {
     fn known(site: &KnownSite, domain: &str) -> Self {
-        Self { host: domain.to_string(), product: site.name.clone().filter(|n| !n.trim().is_empty()), source_app: site.source_app.clone(), ai: site.kind == SiteKind::Ai }
+        // A path entry is kept by its host ("leetcode.com/assessment" → leetcode.com).
+        let host = domain.split('/').next().unwrap_or(domain).to_string();
+        let product = site.name.clone().filter(|n| !n.trim().is_empty());
+        Self { host, product, source_app: site.source_app.clone(), ai: site.kind == SiteKind::Ai, assessment: site.kind == SiteKind::Assessment }
     }
 }
 
 /// The site of a browser's tab using the microphone (pure), from its tabs' hosts (`hosts`: one per window, the tab in
-/// front) or its windows' titles: a calling site first, as the tab in a call is the one using the microphone; then a
-/// known AI site; else the one site its tabs show. None when nothing can be read, or when its windows show several
+/// front) or its windows' titles: a test or exam page first (the Assistant must stay off there), then a calling site,
+/// as the tab in a call is the one using the microphone; then a known AI site; else the one site its tabs show. None when nothing can be read, or when its windows show several
 /// other sites (which of them uses the microphone can't be told).
 pub fn tab_site(sites: &CallSites, hosts: &[String], titles: &[String]) -> Option<TabSite> {
     let known: Vec<(&KnownSite, &str)> = hosts.iter().filter_map(|h| sites.by_host(h)).collect();
     let titled: Vec<&KnownSite> = titles.iter().filter_map(|t| sites.by_title(t)).collect();
-    for kind in [SiteKind::Call, SiteKind::Ai] {
+    // A test or exam page open in any of its windows first: recording only, never the Assistant.
+    for kind in [SiteKind::Assessment, SiteKind::Call, SiteKind::Ai] {
         if let Some((site, domain)) = known.iter().find(|(s, _)| s.kind == kind) {
             return Some(TabSite::known(site, domain));
         }
@@ -231,7 +275,7 @@ pub fn tab_site(sites: &CallSites, hosts: &[String], titles: &[String]) -> Optio
     seen.sort();
     seen.dedup();
     match seen.as_slice() {
-        [one] => Some(TabSite { host: one.clone(), product: None, source_app: None, ai: false }),
+        [one] => Some(TabSite { host: one.clone(), product: None, source_app: None, ai: false, assessment: false }),
         _ => None,
     }
 }
@@ -271,15 +315,48 @@ mod tests {
     }
 
     #[test]
+    fn the_assessment_group_is_the_one_list_matched_by_host_and_by_path() {
+        let list = CallSites::fallback();
+        let group: Vec<&str> = list.sites.iter().filter(|s| s.kind == SiteKind::Assessment).flat_map(|s| s.domains.iter().map(String::as_str)).collect();
+        assert_eq!(group, crate::detect::sites::ASSESSMENT, "the file's group and the built-in fallback are the same list");
+        for entry in crate::detect::sites::ASSESSMENT {
+            let url = format!("https://{entry}/test/42");
+            assert!(list.is_assessment(&url), "{entry}");
+            let site = tab_site(&list, &crate::detect::hosts_only(&[url]), &[]).unwrap();
+            assert!(site.assessment && !site.ai, "{entry}");
+        }
+        assert!(list.is_assessment("www.hackerrank.com"));
+        assert!(list.is_assessment("https://app.codesignal.com/x"));
+        // leetcode.com only on its assessment pages.
+        assert!(!list.is_assessment("https://leetcode.com/problems/two-sum"));
+        assert!(list.is_assessment("https://leetcode.com/assessment"));
+        assert!(!list.is_assessment("https://leetcode.com/assessments-blog"));
+        assert_eq!(list.assessment_entry("https://leetcode.com/assessment/abc?id=1").as_deref(), Some("leetcode.com/assessment"));
+        // An assessment page open beside a call: recording only.
+        let both = tab_site(&list, &crate::detect::hosts_only(&["https://meet.google.com/x".to_string(), "https://www.hackerrank.com/test/1".to_string()]), &[]).unwrap();
+        assert_eq!((both.host.as_str(), both.assessment), ("hackerrank.com", true));
+        let leet = tab_site(&list, &crate::detect::hosts_only(&["https://leetcode.com/assessment/7".to_string()]), &[]).unwrap();
+        assert_eq!((leet.host.as_str(), leet.assessment), ("leetcode.com", true));
+        assert!(!tab_site(&list, &crate::detect::hosts_only(&["https://leetcode.com/problems/1".to_string()]), &[]).unwrap().assessment);
+    }
+
+    #[test]
+    fn upwork_is_a_calling_site() {
+        assert_eq!(product(&["www.upwork.com"], &[]).as_deref(), Some("Upwork"));
+    }
+
+    #[test]
     fn a_list_that_doesn_t_read_is_refused_and_bad_sites_are_left_out() {
         assert!(CallSites::parse("not json").is_err());
         let list = CallSites::parse(r#"{"version": 9, "sites": [
             {"id": "a", "kind": "call", "name": "A", "domains": ["a.example"]},
             {"id": "b", "kind": "call", "name": "B", "domains": []},
             {"id": "c", "kind": "call", "name": "C", "domains": ["C.example"]},
-            {"id": "d", "kind": "call", "name": "D", "domains": ["d.example/path"]}
+            {"id": "d", "kind": "call", "name": "D", "domains": ["d.example/path"]},
+            {"id": "e", "kind": "assessment", "domains": ["e.example/test"]},
+            {"id": "f", "kind": "something_new", "name": "F", "domains": ["f.example"]}
         ]}"#).unwrap();
-        assert_eq!((list.version, list.sites.iter().map(|s| s.id.as_str()).collect::<Vec<_>>()), (9, vec!["a"]));
+        assert_eq!((list.version, list.sites.iter().map(|s| s.id.as_str()).collect::<Vec<_>>()), (9, vec!["a", "e"]), "a path only in the assessment group; a later kind left out");
     }
 
     #[test]

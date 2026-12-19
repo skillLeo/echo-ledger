@@ -811,6 +811,14 @@ pub fn ask_tab_urls(bundle_id: &str) -> Option<Vec<String>> {
     run_tab_script(application, safari, std::time::Duration::from_secs(120))
 }
 
+/// The script that reads a browser's tab addresses (pure): the tab in front of each window, never a private window's
+/// where the browser can tell them apart (Chrome, Edge and Brave's `mode` "incognito"; Safari and Arc don't say).
+pub fn tab_script(application: &str, safari: bool) -> String {
+    let tab = if safari { "current tab" } else { "active tab" };
+    let windows = if safari || application == "Arc" { "every window".to_string() } else { "(every window whose mode is not \"incognito\")".to_string() };
+    format!("tell application \"{application}\" to get URL of {tab} of {windows}")
+}
+
 /// Runs `get URL of <tab> of every window` for a browser: its output read, or none when the script failed (not allowed)
 /// or took longer than `wait`.
 fn run_tab_script(application: &str, safari: bool, wait: std::time::Duration) -> Option<Vec<String>> {
@@ -818,8 +826,7 @@ fn run_tab_script(application: &str, safari: bool, wait: std::time::Duration) ->
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let tab = if safari { "current tab" } else { "active tab" };
-    let script = format!("tell application \"{application}\" to get URL of {tab} of every window");
+    let script = tab_script(application, safari);
     let mut child = Command::new("/usr/bin/osascript").arg("-e").arg(&script).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let deadline = Instant::now() + wait;
     loop {
@@ -934,10 +941,18 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
         out = crate::detect::prompt::name_web_processes(out, |pid| responsible_app(pid).map(|(bundle, _)| bundle));
     }
     if read_urls {
-        // Only a browser using the microphone: never one that only plays sound.
+        use std::sync::{Mutex, OnceLock};
+        static READS: Mutex<Option<crate::detect::prompt::TabReads>> = Mutex::new(None);
+        static START: OnceLock<std::time::Instant> = OnceLock::new();
+        let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+        let mut guard = READS.lock().unwrap_or_else(|p| p.into_inner());
+        let reads = guard.get_or_insert_with(Default::default);
+        // Only a browser using the microphone, never one that only plays sound; read again at most every 15 s.
+        let holding: Vec<String> = out.iter().filter(|t| t.capture_active && is_browser_bundle(&t.name)).map(|t| t.name.clone()).collect();
+        reads.keep_only(&holding.iter().map(String::as_str).collect::<Vec<_>>());
         for tree in out.iter_mut().filter(|t| t.capture_active && is_browser_bundle(&t.name)) {
             if let Some((application, safari)) = browser_script(&tree.name) {
-                tree.urls = tab_urls(application, safari);
+                tree.urls = reads.get(&tree.name, now, || tab_urls(application, safari));
             }
         }
     }
@@ -958,6 +973,17 @@ mod tests {
         let observe = &code[code.find("pub fn observe_trees(").unwrap()..];
         let observe = &observe[..observe.find("\n}\n").unwrap()];
         assert!(observe.contains("own_process(p, own)") && observe.contains("trees(&uses, |u| mine.contains(&u.pid))"), "{observe}");
+    }
+
+    #[test]
+    fn a_private_window_s_tab_is_never_read_where_the_browser_can_tell() {
+        assert_eq!(tab_script("Google Chrome", false), r#"tell application "Google Chrome" to get URL of active tab of (every window whose mode is not "incognito")"#);
+        assert_eq!(tab_script("Safari", true), r#"tell application "Safari" to get URL of current tab of every window"#);
+        assert_eq!(tab_script("Arc", false), r#"tell application "Arc" to get URL of active tab of every window"#);
+        // The tabs are read at most every 15 s, never each second (the detection loop's).
+        let code = include_str!("macos.rs");
+        let observe = &code[code.find("pub fn observe_trees(").unwrap()..];
+        assert!(observe.contains("reads.get(&tree.name, now, || tab_urls(application, safari))"));
     }
 
     #[test]

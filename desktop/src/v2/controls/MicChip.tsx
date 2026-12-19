@@ -10,20 +10,22 @@
 // - Enter is the main button and Esc is Not now, read from the system once the pointer has moved onto it (the window
 //   never takes the keyboard; overlay::PromptKeys). A line along its foot shows its 12 s, standing still while anything
 //   holds it (`held`: the pointer, its menu, the Automation dialog; the core's). Its time is the core's alone: it goes on
-//   the core's ask:hide, which counts as Not now.
+//   the core's ask:hide, which counts as Not now. The keyboard's focus in it holds it too.
+// - On a test or exam page (the assessment group) it offers recording only. After Never for …, it says
+//   "claude.ai won't be asked about again." with Undo for 5 s (the core takes it away).
 // Nothing moves under the pointer: an error shows under the buttons, the menu under the card. It speaks the main
 // window's language (Urdu: Nastaliq, right to left), as the whole after-call window does.
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type AskAnswer, type AskPayload } from "../../lib/ipc";
 import { useEscape } from "../../lib/callChoice";
-import { chipChoices, chipIcon, chipSeconds, chipSecondLine, chipTitle, chipTitleLine } from "../../lib/micChip";
+import { chipChoices, chipIcon, chipSeconds, chipSecondLine, chipTitle, chipTitleLine, neverLine } from "../../lib/micChip";
 import { SourceLogo } from "../../components/SourceLogos";
 import { GlobeIcon, LucideMicIcon } from "../../components/Icons";
 import { lineDir, t, withParts } from "../../i18n";
 import { Button, Icon, Icons } from "../components";
 
-/** Its menu open, told to the core once each time it changes (the pointer over it the core knows itself). */
+/** Its menu open or the keyboard's focus in it, told to the core once each time it changes (the pointer over it the core knows itself). */
 function useHold(id: string, held: boolean) {
   const told = useRef(false);
   useEffect(() => {
@@ -69,11 +71,14 @@ function ChipMark({ ask }: { ask: AskPayload }) {
 export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; held: boolean; onClose: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // Never for …: "claude.ai won't be asked about again." with Undo, until the core takes it away (5 s).
+  const [never, setNever] = useState(false);
   const busy = useRef(false);
   const menuId = useId();
   const firstItem = useRef<HTMLButtonElement | null>(null);
-  const held = coreHeld || menu;
-  useHold(ask.id, menu);
+  const held = coreHeld || menu || focused;
+  useHold(ask.id, menu || focused);
 
   const answer = useCallback(async (value: AskAnswer) => {
     if (busy.current) return;
@@ -82,7 +87,8 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
     setMenu(false);
     try {
       await api.askAnswer(ask.id, value);
-      onClose(ask.id);
+      if (value === "never") setNever(true);
+      else onClose(ask.id);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -90,14 +96,25 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
     }
   }, [ask.id, onClose]);
 
+  const undo = async () => {
+    try {
+      await api.askUndo(ask.id);
+      onClose(ask.id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
   const { buttons, menu: items } = chipChoices(ask);
   // Esc: the menu first, then Not now. Enter: the main button.
-  useEscape(true, () => (menu ? setMenu(false) : void answer("ignore")));
+  useEscape(!never, () => (menu ? setMenu(false) : void answer("ignore")));
   useEnter(() => {
-    if (!menu && buttons[0]) void answer(buttons[0].answer);
+    if (!menu && !never && buttons[0]) void answer(buttons[0].answer);
   });
+  const stack = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (menu) firstItem.current?.focus();
+    // A menu item that held the focus is gone with the menu (no blur comes): the focus is read again.
+    else setFocused(!!stack.current && stack.current.contains(document.activeElement));
   }, [menu]);
 
   const { line, subject } = chipTitleLine(ask);
@@ -118,8 +135,29 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
     }
   };
 
+  // Focus inside it (a keyboard, a screen reader) holds its time as the pointer does; leaving it lets go.
+  const focusHandlers = {
+    onFocus: () => setFocused(true),
+    onBlur: (e: FocusEvent<HTMLDivElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+    },
+  };
+  if (never) {
+    const line = neverLine(ask);
+    return (
+      <div className="el-root el-embedded el-mic-chip-stack" {...focusHandlers}>
+        <section className="el-mic-chip el-mic-chip--done" data-hit data-testid="mic-chip-never" role="status" aria-label={line}>
+          <div className="el-mic-chip__done">
+            <p className="el-mic-chip__title" dir={lineDir(line)}>{line}</p>
+            <Button variant="quiet" size="sm" onClick={() => void undo()}>{t("Undo")}</Button>
+          </div>
+          {error && <p className="el-mic-chip__error" role="alert" dir={lineDir(error)}>{error}</p>}
+        </section>
+      </div>
+    );
+  }
   return (
-    <div className="el-root el-embedded el-mic-chip-stack">
+    <div className="el-root el-embedded el-mic-chip-stack" ref={stack} {...focusHandlers}>
       <section className={`el-mic-chip${held ? " el-mic-chip--held" : ""}`} data-hit data-testid="mic-chip" aria-label={label}>
         <div className="el-mic-chip__head">
           <ChipMark ask={ask} />

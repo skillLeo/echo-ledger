@@ -3166,5 +3166,6 @@
   "Always record :name": ":name ہمیشہ ریکارڈ کریں",
   "Never for :name": ":name کے لیے کبھی نہیں",
   "More choices": "مزید اختیارات",
-  "chip_context.record": "ریکارڈ کریں"
+  "chip_context.record": "ریکارڈ کریں",
+  ":name won't be asked about again.": ":name کے بارے میں دوبارہ نہیں پوچھا جائے گا۔"
 }

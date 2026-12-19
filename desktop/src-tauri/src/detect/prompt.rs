@@ -226,6 +226,36 @@ impl AskClock {
     }
 }
 
+/// How often a browser holding the microphone has its tab addresses read again (macOS, Apple Events): never every
+/// second, as `osascript` starts a process each time.
+pub const TAB_READ_EVERY_MS: u64 = 15_000;
+
+/// The tab addresses last read for each browser holding the microphone, and when (pure but for `read`).
+#[derive(Clone, Debug, Default)]
+pub struct TabReads {
+    kept: std::collections::HashMap<String, (u64, Vec<String>)>,
+}
+
+impl TabReads {
+    /// The addresses of `bundle`'s tabs at `now`: read again only when none were read or they are older than
+    /// [`TAB_READ_EVERY_MS`].
+    pub fn get(&mut self, bundle: &str, now: u64, read: impl FnOnce() -> Vec<String>) -> Vec<String> {
+        match self.kept.get(bundle) {
+            Some((at, urls)) if now.saturating_sub(*at) < TAB_READ_EVERY_MS => urls.clone(),
+            _ => {
+                let urls = read();
+                self.kept.insert(bundle.to_string(), (now, urls.clone()));
+                urls
+            }
+        }
+    }
+
+    /// Forgets the browsers no longer holding the microphone.
+    pub fn keep_only(&mut self, holding: &[&str]) {
+        self.kept.retain(|bundle, _| holding.contains(&bundle.as_str()));
+    }
+}
+
 /// The sites of tab addresses (pure): the host of each web page, never the rest of its address; other pages (a new
 /// tab, settings, a file) are left out.
 pub fn hosts_only(urls: &[String]) -> Vec<String> {
@@ -235,7 +265,8 @@ pub fn hosts_only(urls: &[String]) -> Vec<String> {
             // An address bar shows a page without its scheme ("claude.ai/new"); a typed search has a space.
             matches!(scheme.as_deref(), Some("http" | "https")) || (scheme.is_none() && !u.trim().contains(' ') && u.contains('.'))
         })
-        .filter_map(|u| sites::url_host(u))
+        // A test or exam page on a site's path keeps the group's own entry ("leetcode.com/assessment"), never the rest.
+        .filter_map(|u| super::web_calls::now().assessment_entry(u).or_else(|| sites::url_host(u)))
         .collect()
 }
 
@@ -436,6 +467,25 @@ mod tests {
         let mut plain = AskClock::new(0, ASK_SECONDS);
         plain.set(2_000, Hold::Menu, false);
         assert_eq!(plain.left(2_000), Some(6_000));
+    }
+
+    #[test]
+    fn a_browser_s_tabs_are_read_at_most_every_15_s_while_it_holds_the_microphone() {
+        let mut reads = TabReads::default();
+        let mut count = 0;
+        for second in 0..30u64 {
+            reads.get("com.google.Chrome", second * 1_000, || {
+                count += 1;
+                vec!["https://meet.google.com/x".into()]
+            });
+        }
+        assert_eq!(count, 2, "at 0 s and 15 s, not 30 times");
+        reads.keep_only(&[]);
+        reads.get("com.google.Chrome", 31_000, || {
+            count += 1;
+            Vec::new()
+        });
+        assert_eq!(count, 3, "let go and held again: read again");
     }
 
     #[test]

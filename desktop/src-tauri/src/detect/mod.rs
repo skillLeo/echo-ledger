@@ -255,6 +255,8 @@ pub struct DetectState {
     watchdog: Mutex<crate::call_guard::Watchdog>,
     /// The apps not recorded and when, newest first ([`keep_not_recorded`]), for "Why a call wasn't recorded".
     missed: Mutex<Vec<NotRecorded>>,
+    /// Never for …'s change while its Undo shows.
+    undo: Mutex<Option<NeverUndo>>,
     /// Windows: the hosts each browser tree holding the microphone shows ([`fill_address_hosts`]).
     address_hosts: Mutex<HashMap<u32, AddressRead>>,
 }
@@ -315,9 +317,11 @@ pub fn ask_payload(id: &str, name: &str, chip: &ChipSubject, v2: bool, assist: b
         mark: chip.mark.clone(),
         can_rule: chip.can_rule,
         ai: chip.site.as_ref().is_some_and(|s| s.ai),
+        assessment: chip.site.as_ref().is_some_and(|s| s.assessment),
         v2,
-        assist: v2 && assist,
-        prep: prep.filter(|_| v2 && assist).map(|(id, title)| crate::commands::PromptPrep { id: id.clone(), title: title.clone() }),
+        // Never on a test or exam page.
+        assist: v2 && assist && !chip.site.as_ref().is_some_and(|s| s.assessment),
+        prep: prep.filter(|_| v2 && assist && !chip.site.as_ref().is_some_and(|s| s.assessment)).map(|(id, title)| crate::commands::PromptPrep { id: id.clone(), title: title.clone() }),
         seconds: if v2 { PROMPT_SECONDS } else { ASK_SECONDS },
     }
 }
@@ -656,6 +660,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         let ask_os = asks_automation(cfg!(target_os = "macos"), v2, chip.browser, scriptable, settings.browser_automation, settings.browser_automation_asked);
         let target = AskTarget { root_pid: pid, name: tree.name.clone(), tree: tree.clone(), system, chip, clock: AskClock::new(steady_ms(), seconds), v2, prep };
         let payload = target_payload(&id, &target, assist);
+        // A new prompt takes the window: an Undo still showing is over.
+        *lock(&detect.undo) = None;
         lock(&detect.asks).insert(id.clone(), target);
         show_target(app, payload);
         expire_ask_later(app, id.clone());
@@ -686,13 +692,20 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     }
     let state = app.state::<crate::AppState>();
     let target = lock(&state.detect.asks).remove(id);
-    hide_target(app, target.as_ref());
-    let keep = |rule: Option<SiteRule>| -> AppResult<()> {
-        if let Some(rule) = rule {
-            let settings = state.update_settings(|s| s.site_rules = with_site_rule(&s.site_rules, rule))?;
-            let _ = app.emit("settings:changed", &settings);
-        }
-        Ok(())
+    // Never for … in the second look: the prompt says so for 5 s, with Undo ([`undo_never`]), then goes.
+    let confirms = answer == "never" && target.as_ref().is_some_and(|t| t.v2);
+    if !confirms {
+        hide_target(app, target.as_ref());
+    }
+    let keep = |rule: Option<SiteRule>| -> AppResult<Option<(Vec<SiteRule>, Vec<SiteRule>)>> {
+        let Some(rule) = rule else { return Ok(None) };
+        let mut before = Vec::new();
+        let settings = state.update_settings(|s| {
+            before = s.site_rules.clone();
+            s.site_rules = with_site_rule(&s.site_rules, rule);
+        })?;
+        let _ = app.emit("settings:changed", &settings);
+        Ok(Some((before, settings.site_rules.clone())))
     };
     match answer {
         "record" | "record_assist" | "assist" | "always_record" => {
@@ -720,18 +733,81 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
             // what it always did (a host, else a page's title); the second the site by host or the app.
             if let Some(t) = &target {
                 lock(&state.detect.ask).suppress(t.root_pid);
-                let id = uuid::Uuid::new_v4().to_string();
+                let rule_id = uuid::Uuid::new_v4().to_string();
                 let rule = if t.v2 {
-                    never_rule_for(id, &t.name, &t.chip)
+                    never_rule_for(rule_id, &t.name, &t.chip)
                 } else {
                     let host = t.tree.urls.iter().find_map(|u| sites::url_host(u));
                     let title = t.tree.titles.iter().map(|s| strip_browser_suffix(s).trim().to_string()).find(|s| !s.is_empty());
-                    first_look_rule(id, &t.name, is_browser_tree(&t.tree), host.as_deref(), title.as_deref())
+                    first_look_rule(rule_id, &t.name, is_browser_tree(&t.tree), host.as_deref(), title.as_deref())
                 };
-                keep(rule)?;
+                let kept = keep(rule)?;
+                if confirms {
+                    let (before, after) = kept.unwrap_or_default();
+                    *lock(&state.detect.undo) = Some(NeverUndo { id: id.to_string(), before, after });
+                    hide_after_undo_time(app, id.to_string());
+                }
             }
         }
     }
+    Ok(())
+}
+
+/// How long "… won't be asked about again. Undo" stays after Never for ….
+pub const UNDO_SECONDS: u64 = 5;
+
+/// What Never for … changed, kept while its Undo shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NeverUndo {
+    pub id: String,
+    pub before: Vec<SiteRule>,
+    pub after: Vec<SiteRule>,
+}
+
+/// The rules after Undo (pure): as they were before Never for … when nothing changed them since; else only what it added
+/// taken away and what it took away put back.
+pub fn undone_rules(now: &[SiteRule], undo: &NeverUndo) -> Vec<SiteRule> {
+    if now == undo.after.as_slice() {
+        return undo.before.clone();
+    }
+    let added: Vec<&str> = undo.after.iter().filter(|r| !undo.before.contains(r)).map(|r| r.id.as_str()).collect();
+    let mut rules: Vec<SiteRule> = now.iter().filter(|r| !added.contains(&r.id.as_str())).cloned().collect();
+    for removed in undo.before.iter().filter(|r| !undo.after.contains(r)) {
+        if !rules.iter().any(|r| r.id == removed.id) {
+            rules.push(removed.clone());
+        }
+    }
+    rules
+}
+
+/// The prompt goes [`UNDO_SECONDS`] after Never for …, unless Undo or a new prompt came first.
+fn hide_after_undo_time(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(UNDO_SECONDS)).await;
+        let state = app.state::<crate::AppState>();
+        let mine = {
+            let mut undo = lock(&state.detect.undo);
+            if undo.as_ref().is_some_and(|u| u.id == id) { undo.take() } else { None }
+        };
+        if mine.is_some() {
+            crate::overlay::hide_prompt(&app);
+        }
+    });
+}
+
+/// Undo on "… won't be asked about again": the rules as they were, and the prompt goes.
+pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let undo = {
+        let mut kept = lock(&state.detect.undo);
+        if kept.as_ref().is_some_and(|u| u.id == id) { kept.take() } else { None }
+    };
+    if let Some(undo) = undo {
+        let settings = state.update_settings(|s| s.site_rules = undone_rules(&s.site_rules, &undo))?;
+        let _ = app.emit("settings:changed", &settings);
+    }
+    crate::overlay::hide_prompt(app);
     Ok(())
 }
 
@@ -902,9 +978,9 @@ mod tests {
             .collect()
     }
 
-    /// The seven cases of CA-A6, as the prompt's page is told them.
+    /// The seven cases of CA-A6 and V23-13's eighth (Screen Recording not granted), as the prompt's page is told them.
     #[test]
-    fn the_prompt_names_the_site_or_the_app_in_the_plan_s_seven_cases() {
+    fn the_prompt_names_the_site_or_the_app_in_the_plan_s_eight_cases() {
         let said = |p: &crate::commands::AskPayload| (p.app.clone(), p.browser, p.site.clone(), p.product.clone(), p.can_rule, p.ai);
         let s = |v: &str| Some(v.to_string());
         // 1. Meet in Chrome (a Mac with tab addresses read).
@@ -926,10 +1002,13 @@ mod tests {
         // 6. Two browser windows on two other sites: which one can't be told.
         let two = payload(&browser("com.google.Chrome", &["https://docs.example.com/d/1", "https://notes.example.org/n"], &[]), None, true);
         assert_eq!(said(&two), (s("Google Chrome"), true, None, None, false, false));
+        // 8. Screen Recording not granted: nothing is read from window titles on a Mac either; the app's name.
+        let no_screen = payload(&browser("com.apple.Safari", &[], &[]), None, true);
+        assert_eq!(said(&no_screen), (s("Safari"), true, None, None, false, false));
         // 7. The Automation permission denied: no addresses, so the same.
         let denied = payload(&browser("com.google.Chrome", &[], &[]), None, true);
         assert_eq!(said(&denied), (s("Google Chrome"), true, None, None, false, false));
-        for p in [&meet, &zoom, &teams, &claude, &unknown, &two, &denied] {
+        for p in [&meet, &zoom, &teams, &claude, &unknown, &two, &denied, &no_screen] {
             assert_eq!(identities_shown(p), Vec::<String>::new());
             assert_eq!((p.v2, p.seconds, p.prep.as_ref().map(|p| p.title.as_str())), (true, PROMPT_SECONDS, Some("Mehran Foods call")));
         }
@@ -999,6 +1078,26 @@ mod tests {
         fill_address_hosts(&mut filled, &mut HashMap::new(), &mut read_room);
         assert_eq!(decide(&filled[0], &[rule("never")], true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
         assert_eq!(decide(&filled[0], &[rule("other")], true, true), Verdict::Record(SourceApp::Other));
+    }
+
+    #[test]
+    fn undo_puts_the_rules_back_as_they_were() {
+        let rule = |id: &str, host: &str, app: &str| SiteRule { id: id.into(), app: app.into(), host: Some(host.into()), title_prefix: None, title_contains: None, title_equals: None, priority: 100, enabled: true, label: None };
+        let before = vec![rule("a", "slack.com", "other")];
+        let after = vec![rule("n", "slack.com", "never")];
+        let undo = NeverUndo { id: "p".into(), before: before.clone(), after: after.clone() };
+        assert_eq!(undone_rules(&after, &undo), before, "nothing changed since: as before");
+        // A rule added meanwhile in Settings stays.
+        let mut later = after.clone();
+        later.push(rule("x", "example.org", "never"));
+        assert_eq!(undone_rules(&later, &undo), vec![rule("x", "example.org", "never"), rule("a", "slack.com", "other")]);
+    }
+
+    #[test]
+    fn a_test_or_exam_page_offers_recording_only() {
+        let p = payload(&browser("com.google.Chrome", &["https://www.hackerrank.com/test/abc"], &[]), None, true);
+        assert_eq!((p.site.as_deref(), p.assessment, p.assist, p.prep.is_some()), (Some("hackerrank.com"), true, false, false));
+        assert!(sites::is_assessment("https://leetcode.com/assessment/1") && !sites::is_assessment("https://leetcode.com/problems/1"));
     }
 
     #[test]

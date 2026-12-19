@@ -2064,6 +2064,8 @@ export interface AskPayload {
   canRule: boolean;
   /** An AI chat or voice site: "Never for" comes first. */
   ai: boolean;
+  /** A test or exam page (the assessment group): recording only, never the Assistant. */
+  assessment: boolean;
   /** The second look (ca_mic_prompt_v2): at the top right, Record + Assistant, 12 s that count as Not now. */
   v2: boolean;
   /** Whether the Assistant can start with it (Live Assist on). */
@@ -2755,6 +2757,8 @@ export const api = {
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
   /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
   askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
+  /** Undo on "… won't be asked about again": the rules as they were before Never for …. */
+  askUndo: (id: string) => invoke<void>("ask_undo", { id }),
   markMoment: (tag: string | null = null, note: string | null = null) => invoke<MarkPayload>("mark_moment", { tag, note }),
   tagLastMark: (tag: string | null, note: string | null = null) => invoke<void>("tag_last_mark", { tag, note }),
   undoMark: () => invoke<void>("undo_mark"),
