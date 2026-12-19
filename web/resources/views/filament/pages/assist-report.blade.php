@@ -1,6 +1,8 @@
 {{--
     A Live Assist session's report (v1.9 L7/L8, App\Filament\Pages\LiveAssist\AssistReportPage): the summary, the Q&A
     table, coaching, mistakes, promises, action items and the follow-up email. Being made: it looks again every 5 s.
+    Since V23-30, after the summary: a client or boss call's follow-up message (Copy, Open WhatsApp, Open email), an
+    interview's questions to practise again, and what came up from the prep with "Use again for the next round".
 --}}
 @php
     use App\Services\Assist\AssistRecords;
@@ -67,6 +69,60 @@
                     @if (is_array($r['summary_translation'] ?? null))
                         <p style="margin:.75rem 0 0;white-space:pre-line" @if (($r['summary_translation']['language'] ?? '') !== 'roman_urdu') dir="auto" @endif
                            lang="{{ ['urdu' => 'ur', 'roman_urdu' => 'ur-Latn', 'arabic' => 'ar'][$r['summary_translation']['language']] ?? '' }}">{{ $r['summary_translation']['text'] }}</p>
+                    @endif
+                </x-filament::section>
+            @endif
+
+            @if (is_array($r['follow_up'] ?? null))
+                @php
+                    $followUp = (string) $r['follow_up']['message'];
+                    $subject = $r['follow_up_email']['subject'] ?? (filled($r['title'] ?? null) ? $r['title'] : __('Following up on our call'));
+                    $copyFollowUp = '{ text: '.\Illuminate\Support\Js::from($followUp).', copied: '.\Illuminate\Support\Js::from(__('Copied')).' }';
+                @endphp
+                <x-filament::section :heading="__('Follow-up message')" :description="__('A draft from what was said in the call. Read it, then send it.')" data-assist-follow-up>
+                    <p style="margin:0;white-space:pre-line" dir="auto">{{ $followUp }}</p>
+                    <div style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem">
+                        <x-filament::button size="sm" icon="heroicon-o-clipboard" :x-data="$copyFollowUp"
+                            x-on:click="window.navigator.clipboard.writeText(text); $tooltip(copied, { timeout: 1500 })">{{ __('Copy') }}</x-filament::button>
+                        <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-chat-bubble-left-right" target="_blank" rel="noopener noreferrer"
+                            :href="'https://wa.me/?text='.rawurlencode($followUp)">{{ __('Open WhatsApp') }}</x-filament::button>
+                        <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-envelope"
+                            :href="'mailto:?subject='.rawurlencode((string) $subject).'&body='.rawurlencode($followUp)">{{ __('Open email') }}</x-filament::button>
+                    </div>
+                </x-filament::section>
+            @endif
+
+            @if (($r['practice_again'] ?? []) !== [])
+                @php($better = collect($r['qa'] ?? [])->keyBy('index'))
+                <x-filament::section :heading="count($r['practice_again']) === 1 ? __('Practice this question again') : __('Practice the :count hardest questions again', ['count' => count($r['practice_again'])])"
+                    :description="__('Say your answers out loud in Practice on the desktop or phone app.')" data-assist-practice-again>
+                    <ol style="margin:0;padding-inline-start:1.25rem;list-style:decimal;display:flex;flex-direction:column;gap:.5rem">
+                        @foreach ($r['practice_again'] as $q)
+                            <li>
+                                <span dir="auto">{{ $q['question'] }}</span>
+                                @if (filled($better[$q['index']]['better_answer'] ?? null))
+                                    <p style="{{ $muted }}margin:.25rem 0 0" dir="auto">{{ __('Try: :answer', ['answer' => $better[$q['index']]['better_answer']]) }}</p>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ol>
+                </x-filament::section>
+            @endif
+
+            @if (is_array($r['prep_coverage'] ?? null) || $canUseAgain)
+                <x-filament::section :heading="__('From your prep')" data-assist-from-prep>
+                    @if (is_array($r['prep_coverage'] ?? null))
+                        <p style="margin:0">{{ __(':came of :total questions came up', ['came' => (int) $r['prep_coverage']['came_up'], 'total' => (int) $r['prep_coverage']['total']]) }}</p>
+                        @if (($r['prep_coverage']['questions'] ?? []) !== [])
+                            <ul style="margin:.5rem 0 0;padding-inline-start:1.25rem;list-style:disc;{{ $muted }}">
+                                @foreach ($r['prep_coverage']['questions'] as $q)
+                                    <li>{{ $q }}</li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    @endif
+                    @if ($canUseAgain)
+                        <div style="margin-top:.75rem">{{ $this->useAgainAction }}</div>
                     @endif
                 </x-filament::section>
             @endif
@@ -153,7 +209,7 @@
                 @endif
             @endforeach
 
-            @if (is_array($r['follow_up_email'] ?? null))
+            @if (is_array($r['follow_up_email'] ?? null) && ! is_array($r['follow_up'] ?? null))
                 @php($copyEmail = '{ text: '.\Illuminate\Support\Js::from($r['follow_up_email']['subject']."\n\n".$r['follow_up_email']['body']).', copied: '.\Illuminate\Support\Js::from(__('Copied')).' }')
                 <x-filament::section :heading="__('Follow-up email')">
                     <p style="margin:0 0 .5rem;font-weight:600">{{ $r['follow_up_email']['subject'] }}</p>

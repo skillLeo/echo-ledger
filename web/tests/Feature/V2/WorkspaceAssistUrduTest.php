@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\WorkspaceSettings;
@@ -28,12 +29,14 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 const WORKSPACE_ASSIST_FILES = [
     'app/Filament/Pages/WorkspaceSettings.php',
     'app/Filament/Pages/LiveAssist/AssistPreps.php',
+    'app/Filament/Pages/LiveAssist/AssistPrepPage.php',
     'app/Filament/Pages/LiveAssist/AssistReportPage.php',
     'app/Filament/Pages/LiveAssist/AssistSessions.php',
     'app/Filament/Pages/LiveAssist/AssistSettings.php',
     'resources/views/filament/pages/workspace-invitations.blade.php',
     'resources/views/filament/pages/live-assist-now.blade.php',
     'resources/views/filament/pages/assist-report.blade.php',
+    'resources/views/filament/pages/assist-prep.blade.php',
     'resources/views/filament/pages/workspaces-overview.blade.php',
 ];
 
@@ -99,7 +102,13 @@ it('has an Urdu line for every word of the Workspace and Live Assist pages', fun
     // The labels the pages translate from their lists (a prep's meeting type, mode, hints and language help, a verdict,
     // a prep's status, a report's state, how long an invitation works).
     $lists = [AssistRecords::MEETING_TYPES, AssistRecords::MODES, AssistRecords::HINT_LEVELS, AssistRecords::LANGUAGE_HELP, AssistRecords::VERDICTS,
-        AssistPreps::STATUS_LABELS, array_diff(AssistSessions::REPORT_LABELS, ['—']), WorkspaceSettings::DAY_OPTIONS];
+        AssistPreps::STATUS_LABELS, array_diff(AssistSessions::REPORT_LABELS, ['—']), WorkspaceSettings::DAY_OPTIONS, AssistPrepPage::TIERS, [AssistPrepPage::NOTES_HEADING]];
+    // The Get ready page's boxes: each one's heading and hint.
+    foreach (AssistPrepPage::BOXES as $boxes) {
+        foreach ($boxes as $box) {
+            array_push($keys, ...$box);
+        }
+    }
     foreach ($lists as $labels) {
         array_push($keys, ...array_values($labels));
     }
@@ -247,4 +256,20 @@ it('shows Live Assist preps in Urdu in the new frame, and in English otherwise',
     Livewire::test(AssistPreps::class)
         ->callAction('create', ['meeting_type' => 'boss', 'title' => 'Review', 'mode' => 'balanced', 'hint_level' => 'keywords', 'language_help' => 'off'])
         ->assertHasNoActionErrors()->assertNotified('تیاری محفوظ ہو گئی');
+});
+
+it('shows the Get ready page in Urdu in the new frame, and in English otherwise', function () {
+    $prep = AssistPrep::query()->withoutGlobalScopes()->where('user_id', $this->owner->id)->sole();
+    $prep->items()->create(['workspace_id' => $prep->workspace_id, 'user_id' => $prep->user_id, 'section' => 'cv', 'kind' => 'text',
+        'text' => 'میں نے دو سال Flutter میں کام کیا ہے۔', 'status' => 'ready', 'tokens' => 10]);
+    $url = AssistPrepPage::getUrl(['prep' => $prep->id], panel: 'app');
+
+    $ur = workspaceAssistPage($this, $url, 'ur');
+    expect($ur)->toContain('نوکری (اختیاری)')->toContain('آپ کے بارے میں')->toContain('تیاری کریں')->toContain('فائل لگائیں')
+        ->toContain('میں نے دو سال Flutter میں کام کیا ہے۔')
+        ->not->toContain('The job (optional)')->not->toContain('About you')->not->toContain('Attach');
+
+    $en = workspaceAssistPage($this, $url, 'en');
+    expect($en)->toContain('The job (optional)')->toContain('About you')->toContain('Get ready')->toContain('Attach')
+        ->not->toContain('نوکری (اختیاری)');
 });

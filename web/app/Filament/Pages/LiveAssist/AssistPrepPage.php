@@ -1,0 +1,440 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Pages\LiveAssist;
+
+use App\Exceptions\ApiError;
+use App\Filament\Concerns\LiveAssistOnly;
+use App\Filament\Support\Notice as Notification;
+use App\Models\AssistLibraryFile;
+use App\Models\AssistPrep;
+use App\Models\AssistPrepItem;
+use App\Models\Scopes\WorkspaceScope;
+use App\Models\User;
+use App\Services\Assist\AssistPrepBuild;
+use App\Services\Assist\AssistPrepWork;
+use App\Services\Assist\AssistRecords;
+use App\Services\Assist\PrepLimits;
+use App\Services\SettingsRepository;
+use App\Services\Workspaces\CurrentWorkspace;
+use Closure;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
+use Filament\Pages\Page;
+use Filament\Panel;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+/**
+ * One prep's Get ready page (V23-30, plan CA-B2/B3; docs/API_ASSIST.md "Get ready"): the two boxes of its kind of call,
+ * each a column of bubbles (typed or pasted text, files and photos, the saved CV; voice notes come from the apps), the
+ * name the person introduces themself with, the tier the plan allows, Get ready, and "Here's what I understood" to read
+ * and fix (an answer in the person's own words, "Something wrong? Tell me", the quick questions). The same prep, bubbles
+ * and preparation the apps read; the limits are PrepLimits', and the server's codes are worded here. Only the person's
+ * own prep in this workspace opens; anyone else's id is the same 404 as an unknown one; the small read-only console
+ * reads it and changes nothing. While a file is read or Get ready works, the page looks again every 2 seconds.
+ */
+class AssistPrepPage extends Page
+{
+    use LiveAssistOnly;
+    use WithFileUploads;
+
+    protected static bool $shouldRegisterNavigation = false;
+
+    protected static ?string $slug = 'live-assist/preps/{prep}';
+
+    protected string $view = 'filament.pages.assist-prep';
+
+    /** The two boxes of each kind of call (plan CA-B2): their heading and the hint in the empty field. */
+    public const BOXES = [
+        'interview' => [
+            'job' => ['The job (optional)', 'Paste the job post or attach it.'],
+            'cv' => ['About you', 'Attach your CV, or tell me about your work and your projects.'],
+        ],
+        'client' => [
+            'client_asked' => ['What did they ask for?', 'Type it, paste the requirements, or attach the brief.'],
+            'my_work' => ['What have you done, and what’s left?', 'e.g. Login done. Payments 70%. Waiting for the API keys.'],
+        ],
+    ];
+
+    /** The box the answers to the quick questions go to; it shows once it holds something. */
+    public const NOTES = ['interview' => 'extra', 'client' => 'notes'];
+
+    public const NOTES_HEADING = 'Your notes';
+
+    /** The tiers' names, as the apps say them. */
+    public const TIERS = ['light' => 'Light', 'standard' => 'Standard', 'best' => 'Best'];
+
+    #[Locked]
+    public string $prepId = '';
+
+    /** @var array<string, string> what is typed in each box and not added yet */
+    public array $drafts = [];
+
+    /** @var array<string, TemporaryUploadedFile|null> a file chosen or dropped on a box */
+    public array $uploads = [];
+
+    public string $myName = '';
+
+    public string $tier = '';
+
+    public string $correction = '';
+
+    /** @var array<int|string, string> the answers to the quick questions, by their place */
+    public array $quick = [];
+
+    public static function getRelativeRouteName(Panel $panel): string
+    {
+        return 'live-assist.prep';
+    }
+
+    public function mount(string $prep): void
+    {
+        $own = $this->own($prep);
+        $this->prepId = $own->id;
+        $person = auth()->user();
+        $this->myName = (string) ($own->my_name ?? ($person instanceof User ? $person->name : ''));
+        $limits = $this->limits();
+        $this->tier = in_array($own->prep_tier, $limits['tiers'], true) ? (string) $own->prep_tier : $limits['default_tier'];
+    }
+
+    public function getTitle(): string
+    {
+        $title = $this->prep()->title;
+
+        return $title !== null && trim($title) !== '' ? $title : __('Get ready');
+    }
+
+    public function getSubheading(): string
+    {
+        $prep = $this->prep();
+        $parts = [__(AssistRecords::MEETING_TYPES[$prep->meeting_type] ?? 'General')];
+        if ($prep->counterpart !== null && trim($prep->counterpart) !== '') {
+            $parts[] = __('with :name', ['name' => $prep->counterpart]);
+        }
+        if ($prep->scheduled_at !== null) {
+            $parts[] = $prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y · g:i A');
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        return [AssistPreps::getUrl() => __('Live Assist preps'), __('Get ready')];
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('details')->label(__('Details'))->icon(Heroicon::OutlinedPencilSquare)->color('gray')
+                ->visible(fn (): bool => self::canChange())
+                ->modalHeading(__('Edit prep'))->modalWidth('3xl')
+                ->fillForm(fn (): array => AssistPreps::formData($this->prep()))
+                ->schema(fn (): array => AssistPreps::form())
+                ->modalSubmitActionLabel(__('Save prep'))
+                ->action(function (array $data): void {
+                    AssistPreps::save($this->prep(), $data);
+                    Notification::make()->title(__('Prep saved'))->success()->send();
+                }),
+            Action::make('useAgain')->label(__('Use again for the next round'))->icon(Heroicon::OutlinedDocumentDuplicate)->color('gray')
+                // After the call it was for (the next interview round, the next weekly call).
+                ->visible(fn (): bool => self::canChange() && $this->prep()->currentStatus() === 'done' && $this->prep()->items()->where('status', 'ready')->exists())
+                ->action(fn () => $this->useAgain()),
+            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('gray')
+                ->visible(fn (): bool => self::canChange())
+                ->requiresConfirmation()->modalIconColor('danger')->modalSubmitAction(fn (Action $a) => $a->color('danger'))->modalHeading(__('Delete this prep?'))
+                ->modalDescription(__('Its notes and documents go now. Sessions started from it keep their reports.'))
+                ->action(function (): void {
+                    AssistRecords::erasePrep($this->prep());
+                    Notification::make()->title(__('Prep deleted'))->success()->send();
+                    $this->redirect(AssistPreps::getUrl());
+                }),
+        ];
+    }
+
+    // ---- The boxes -------------------------------------------------------------------------------------------------
+
+    /** Adds what is typed in [$section]'s box as a bubble. */
+    public function send(string $section): void
+    {
+        if (! self::canChange() || ! $this->isBox($section)) {
+            return;
+        }
+        $text = trim((string) ($this->drafts[$section] ?? ''));
+        if ($text === '') {
+            return;
+        }
+        $max = (int) config('assist_prep.item_chars', 20000);
+        if (mb_strlen($text) > $max) {
+            Notification::make()->title(__('This is too long for one message. Attach it as a file instead.'))->danger()->send();
+
+            return;
+        }
+        if ($this->run(fn () => app(AssistPrepWork::class)->addText($this->prep(), $section, $text))) {
+            $this->drafts[$section] = '';
+        }
+    }
+
+    /** A file chosen or dropped on a box: added at once (a PDF or a photo is then read on the prep queue). */
+    public function updatedUploads(mixed $value, string $key): void
+    {
+        $upload = $this->uploads[$key] ?? null;
+        $this->uploads[$key] = null;
+        if (! $upload instanceof TemporaryUploadedFile) {
+            return;
+        }
+        try {
+            if (self::canChange() && $this->isBox($key)) {
+                $this->run(fn () => app(AssistPrepWork::class)->addFile($this->prep(), $key, $upload));
+            }
+        } finally {
+            $upload->delete();
+        }
+    }
+
+    /** The saved CV, as a bubble of About you. */
+    public function useSavedCv(string $id): void
+    {
+        $file = $this->savedCvs()->firstWhere('id', $id);
+        if (! self::canChange() || ! $file instanceof AssistLibraryFile) {
+            return;
+        }
+        $this->run(fn () => app(AssistPrepWork::class)->addSaved($this->prep(), 'cv', $file));
+    }
+
+    public function editItemAction(): Action
+    {
+        return Action::make('editItem')->label(__('Edit'))
+            ->modalHeading(__('Edit this message'))->modalWidth('2xl')
+            ->fillForm(fn (array $arguments): array => ['text' => $this->item((string) ($arguments['item'] ?? ''))?->text])
+            ->schema([Textarea::make('text')->hiddenLabel()->required()->rows(8)->maxLength((int) config('assist_prep.item_chars', 20000))])
+            ->modalSubmitActionLabel(__('Save'))
+            ->action(function (array $data, array $arguments): void {
+                $item = $this->item((string) ($arguments['item'] ?? ''));
+                if (self::canChange() && $item instanceof AssistPrepItem && in_array($item->kind, ['text', 'voice'], true) && trim((string) $data['text']) !== '') {
+                    $this->run(fn () => app(AssistPrepWork::class)->updateItem($item, ['text' => (string) $data['text']]));
+                }
+            });
+    }
+
+    public function deleteItemAction(): Action
+    {
+        return Action::make('deleteItem')->label(__('Delete'))->color('danger')
+            ->requiresConfirmation()->modalHeading(__('Delete this message?'))
+            ->modalDescription(__('It goes now, with its file. Press Get ready again to leave it out of the preparation.'))
+            ->modalSubmitActionLabel(__('Delete'))
+            ->action(function (array $arguments): void {
+                $item = $this->item((string) ($arguments['item'] ?? ''));
+                if (self::canChange() && $item instanceof AssistPrepItem) {
+                    app(AssistPrepWork::class)->deleteItem($item);
+                }
+            });
+    }
+
+    // ---- Get ready -------------------------------------------------------------------------------------------------
+
+    /** Get ready: the name first (it is part of what is prepared), then the tier the plan allows, on the prep queue. */
+    public function getReady(): void
+    {
+        if (! self::canChange()) {
+            return;
+        }
+        $prep = $this->prep();
+        $name = trim(mb_substr($this->myName, 0, 100));
+        if ($name !== trim((string) $prep->my_name)) {
+            $prep->my_name = $name === '' ? null : $name;
+            $prep->save();
+        }
+        $tier = array_key_exists($this->tier, self::TIERS) ? $this->tier : null;
+        $this->run(fn () => app(AssistPrepWork::class)->prepare($prep->refresh(), $tier));
+    }
+
+    /** "Something wrong? Tell me". */
+    public function correct(): void
+    {
+        $text = trim(mb_substr($this->correction, 0, 2000));
+        if (! self::canChange() || $text === '') {
+            return;
+        }
+        if ($this->run(fn () => app(AssistPrepWork::class)->correct($this->prep(), $text))) {
+            $this->correction = '';
+        }
+    }
+
+    /** A quick question's answer, as a bubble of the notes box (Get ready again uses it). */
+    public function answerQuick(int $index): void
+    {
+        $question = $this->prep()->prep_result['missing_info'][$index]['question'] ?? null;
+        $answer = trim((string) ($this->quick[$index] ?? ''));
+        if (! self::canChange() || ! is_string($question) || $answer === '') {
+            return;
+        }
+        $section = self::NOTES[AssistPrepBuild::meeting($this->prep())];
+        if ($this->run(fn () => app(AssistPrepWork::class)->addText($this->prep(), $section, $question."\n".$answer))) {
+            unset($this->quick[$index]);
+        }
+    }
+
+    public function editAnswerAction(): Action
+    {
+        return Action::make('editAnswer')->label(__('Edit'))
+            ->modalHeading(__('Say it your way'))->modalDescription(__('Your words are kept as they are, also when you press Get ready again.'))->modalWidth('2xl')
+            ->fillForm(fn (array $arguments): array => ['text' => $this->prep()->prep_result['questions'][(int) ($arguments['index'] ?? -1)]['answer'] ?? ''])
+            ->schema([Textarea::make('text')->hiddenLabel()->required()->rows(6)->maxLength(900)])
+            ->modalSubmitActionLabel(__('Save'))
+            ->action(function (array $data, array $arguments): void {
+                if (self::canChange() && trim((string) $data['text']) !== '') {
+                    $this->run(fn () => app(AssistPrepWork::class)->editAnswer($this->prep(), (int) ($arguments['index'] ?? -1), (string) $data['text']));
+                }
+            });
+    }
+
+    /** "Use again for the next round": a new prep with these messages' words, opened at once. */
+    public function useAgain(): void
+    {
+        if (! self::canChange()) {
+            return;
+        }
+        $copy = app(AssistPrepWork::class)->copy($this->prep());
+        Notification::make()->title(__('A copy for the next round is ready'))->body(__('Add what changed, then press Get ready.'))->success()->send();
+        $this->redirect(self::getUrl(['prep' => $copy->id]));
+    }
+
+    // ---- What the page shows ---------------------------------------------------------------------------------------
+
+    /** @return array<string, mixed> */
+    protected function getViewData(): array
+    {
+        $prep = $this->prep()->load('items');
+        $meeting = AssistPrepBuild::meeting($prep);
+        /** @var Collection<string, Collection<int, AssistPrepItem>> $bySection */
+        $bySection = $prep->items->groupBy('section');
+        $boxes = [];
+        foreach (self::BOXES[$meeting] as $section => [$heading, $hint]) {
+            $boxes[$section] = ['heading' => __($heading), 'hint' => __($hint), 'items' => $bySection->get($section, collect())];
+        }
+        // Bubbles the apps put in another section of this kind of call, or the quick answers: shown, never lost.
+        foreach (array_diff(AssistPrepItem::SECTIONS, array_keys($boxes)) as $section) {
+            if ($bySection->has($section)) {
+                $boxes[$section] = ['heading' => __(self::NOTES_HEADING), 'hint' => __('Anything else that helps.'), 'items' => $bySection->get($section)];
+            }
+        }
+        $limits = $this->limits();
+        $state = $prep->prepState();
+        $result = is_array($prep->prep_result) && $state !== 'building' && $state !== 'none' ? $prep->prep_result : null;
+
+        return [
+            'prep' => $prep,
+            'meeting' => $meeting,
+            'boxes' => $boxes,
+            'limits' => $limits,
+            'files' => $prep->items->where('kind', 'file')->count(),
+            'reading' => $prep->items->contains('status', 'reading'),
+            'hasWords' => $prep->items->contains('status', 'ready'),
+            'state' => $state,
+            'result' => $result,
+            'failure' => $state === 'failed' ? self::problem((string) $prep->prep_error) : null,
+            'tiers' => array_intersect_key(array_map(fn (string $t): string => __($t), self::TIERS), array_flip($limits['tiers'])),
+            'correctionsLeft' => max(0, $limits['corrections'] - $prep->corrections_used),
+            'savedCvs' => $meeting === 'interview' && ! $prep->items->contains('kind', 'saved_cv') ? $this->savedCvs() : collect(),
+            'canChange' => self::canChange(),
+        ];
+    }
+
+    /**
+     * What a code of the server says, in the console's language (the server sends codes, never sentences).
+     *
+     * @param  array<string, mixed>  $extra  the error's `limit` and `value`
+     */
+    public static function problem(string $code, array $extra = []): string
+    {
+        $value = (int) ($extra['value'] ?? 0);
+
+        return match ($code) {
+            'limit_reached' => match ($extra['limit'] ?? null) {
+                'files' => __('Your plan takes :n files in one prep.', ['n' => $value]),
+                'files_per_box' => __('One box takes :n files.', ['n' => $value]),
+                'pages' => __('This PDF is longer than your plan reads: :n pages.', ['n' => $value]),
+                'saved_cvs' => __('Your plan keeps :n saved CVs.', ['n' => $value]),
+                default => __('You have reached a limit of your plan.'),
+            },
+            'file_too_large' => $value > 0 ? __('This file is too large. The most is :mb MB.', ['mb' => $value]) : __('This file is too large.'),
+            'file_type_not_supported' => __('Add a PDF, Word, text file or a photo.'),
+            'file_unreadable' => __('This file could not be read.'),
+            'pdf_pages_unknown' => __('This PDF could not be read. It may be locked.'),
+            'pdf_not_set_up' => __('PDFs can’t be read here yet. Try a Word or text file.'),
+            'photo_too_large' => __('This picture is too large.'),
+            'budget_exhausted' => __('This month’s preparing is used up. It starts again next month.'),
+            'prep_busy' => __('Wait a moment: your other prep or files are still being read.'),
+            'prep_building' => __('Get ready is still working on this prep.'),
+            'prep_not_ready' => __('Press Get ready first.'),
+            'corrections_used' => __('Press Get ready again.'),
+            'feature_not_in_plan' => __('This choice is not in your plan.'),
+            'storage_full' => __('Your storage is full. Delete something to make room.'),
+            'prep_not_set_up' => __('Get ready isn’t set up on the server yet.'),
+            default => __('Get ready could not finish. Try again.'),
+        };
+    }
+
+    /** Runs a change; a refusal (a code) becomes a notice in the console's language. Whether it went through. */
+    private function run(Closure $change): bool
+    {
+        try {
+            $change();
+
+            return true;
+        } catch (ApiError $e) {
+            Notification::make()->title(self::problem($e->apiCode(), $e->extra()))->danger()->send();
+
+            return false;
+        }
+    }
+
+    /** Whether [$section] is a box of this prep's kind of call, or its notes. */
+    private function isBox(string $section): bool
+    {
+        $meeting = AssistPrepBuild::meeting($this->prep());
+
+        return array_key_exists($section, self::BOXES[$meeting]) || $section === self::NOTES[$meeting];
+    }
+
+    /** @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string} */
+    private function limits(): array
+    {
+        return app(PrepLimits::class)->for((int) CurrentWorkspace::id(), self::personId());
+    }
+
+    /** @return Collection<int, AssistLibraryFile> the person's saved CVs that were read */
+    private function savedCvs(): Collection
+    {
+        return AssistLibraryFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', self::personId())->where('status', 'ready')->orderByDesc('created_at')->get();
+    }
+
+    private function item(string $id): ?AssistPrepItem
+    {
+        $item = AssistPrepItem::query()->withoutGlobalScope(WorkspaceScope::class)->where('assist_prep_id', $this->prepId)->find($id);
+
+        return $item instanceof AssistPrepItem ? $item : null;
+    }
+
+    public function prep(): AssistPrep
+    {
+        return $this->own($this->prepId);
+    }
+
+    private function own(string $id): AssistPrep
+    {
+        $prep = AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->find($id);
+        if (! $prep instanceof AssistPrep) {
+            throw new NotFoundHttpException;
+        }
+
+        return $prep;
+    }
+}
