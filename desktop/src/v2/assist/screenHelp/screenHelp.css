@@ -32,21 +32,27 @@
 .el-sh__tabs > .el-button { margin-inline-start: auto; }
 .el-sh__say { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
 /* ⟦Key words⟧: tinted, never only by colour (they are bold too). */
-.el-sh__key { background: var(--el-role-accent-soft); color: inherit; font-weight: var(--el-text-body-strong-weight); border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); }
+.el-sh__key {
+  background: var(--el-role-accent-soft); color: inherit; font-weight: var(--el-text-body-strong-weight); border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2);
+  text-decoration: underline; text-decoration-color: var(--el-role-accent-text); text-decoration-thickness: var(--el-border-hairline); text-underline-offset: var(--el-space-2);
+}
+/* Dark: the soft tint is faint on the dark card, so the key word's own tint is stronger there. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .el-sh__key { background: color-mix(in srgb, var(--el-role-accent-default) 32%, transparent); } }
+:root[data-theme="dark"] .el-sh__key { background: color-mix(in srgb, var(--el-role-accent-default) 32%, transparent); }
 .el-sh__time { margin: 0; }
 .el-sh__steps { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__steps h3 { margin: 0; font-weight: var(--el-text-body-strong-weight); }
 .el-sh__steps p { margin: 0; }
 .el-sh__plan { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--el-space-2) var(--el-space-12); }
 
-/* A code block: always left to right in the mono face, scrolling sideways rather than wrapping code. */
+/* A code block: always left to right in the mono face; long lines wrap in the narrow card (Copy keeps them whole). */
 .el-sh__file { margin: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); overflow: hidden; }
 .el-sh__file-head { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-2) var(--el-space-4) var(--el-space-2) var(--el-space-8); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-sh__file-name { flex: 1 1 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--el-font-family-mono); font-size: var(--el-text-caption-size); color: var(--el-role-text-secondary); }
 .el-sh__code {
   margin: 0; padding: var(--el-space-8); overflow: auto; max-block-size: calc(var(--el-space-64) * 3.5);
   font-family: var(--el-text-mono-font, var(--el-font-family-mono)); font-size: var(--el-text-mono-size, var(--el-text-caption-size)); line-height: var(--el-text-mono-line, var(--el-text-caption-line));
-  color: var(--el-role-text-primary); text-align: left; tab-size: 4; white-space: pre;
+  color: var(--el-role-text-primary); text-align: left; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 /* Code keeps the mono face whatever the window's language sets on its lines. */
 .el-root .el-sh .el-sh__code, .el-root .el-sh .el-sh__code * { font-family: var(--el-font-family-mono); }

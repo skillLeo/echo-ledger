@@ -90,13 +90,13 @@ function CodeBox({ block, onCopy }: { block: CodeBlock; onCopy: (text: string) =
 /** Apply to my project for an answer's new files: only with a folder connected, Undo after. */
 function ApplyRow({ answer, state, checks, confirming, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions }) {
   const id = answer.suggestion_id;
-  const created = answer.plan.filter((p) => p.change.trim().toLowerCase() === "new").length;
-  if (!created) return null;
-  if (!state.folder) return <p className="el-caption">{t("Connect your project folder to add the new files.")}</p>;
+  // Apply writes what the core kept for this answer: the relay's edits for the connected folder, else its new files.
+  const created = answer.plan.some((p) => p.change.trim().toLowerCase() === "new");
+  if (!state.folder) return created || answer.intent === "change" ? <p className="el-caption">{t("Connect your project folder to apply this.")}</p> : null;
   if (state.applied.includes(id)) {
     return (
       <div className="el-sh__apply" role="status">
-        <span>{tc("Added :count file|Added :count files", created)}</span>
+        <span>{t("Applied to your project")}</span>
         <Button size="sm" variant="quiet" onClick={() => actions.onUndo(id)}>{t("Undo")}</Button>
       </div>
     );
@@ -115,7 +115,7 @@ function ApplyRow({ answer, state, checks, confirming, actions }: { answer: Scre
   return (
     <div className="el-sh__apply">
       <Button size="sm" variant="primary" onClick={() => actions.onApply(id)}>{t("Apply to my project")}</Button>
-      <span className="el-caption">{t("Adds the new files only. Undo takes them back.")}</span>
+      <span className="el-caption">{t("Only you can apply it. Undo puts the files back.")}</span>
     </div>
   );
 }
@@ -125,7 +125,7 @@ function AnswerView({ answer, state, checks, confirming, actions }: { answer: Sc
   const [view, setView] = useState<"say" | "code">("say");
   const shown = hasCode ? view : "say";
   const laidOut = !!answer.where || answer.plan.length > 0;
-  const cut = answer.truncated && <p className="el-caption" role="note">{t("The code may be cut off. Tap Go deeper for the full version.")}</p>;
+  const cut = answer.truncated && <p className="el-caption" role="note">{t("The code may be cut off: ask again for the rest")}</p>;
   return (
     <div className="el-sh__answer">
       <div className="el-sh__tabs">
@@ -151,7 +151,7 @@ function AnswerView({ answer, state, checks, confirming, actions }: { answer: Sc
             <h3 className="el-caption">{t("The change")}</h3>
             {answer.plan.length > 0 && (
               <ul className="el-sh__plan" aria-label={t("Files to change")}>
-                {answer.plan.map((f) => <li key={f.file}><span dir="ltr">{f.file}</span> <span className="el-caption">{changeWords(f.change, t)}</span></li>)}
+                {answer.plan.map((f) => <li key={f.file}><span dir="ltr">{f.file}</span> <span className="el-caption"><bdi dir="ltr">{changeWords(f.change, t)}</bdi></span></li>)}
               </ul>
             )}
             {answer.code.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
@@ -301,7 +301,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
               <span dir="auto">{w.meeting ? t("Meeting window · :app", { app: w.app }) : `${w.app} · ${w.title}`}</span>
             </Button>
           ))}
-          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onPickSystem(); }}>{t("Choose another window")}</Button>
+          {state.system_picker && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onPickSystem(); }}>{t("Choose another window")}</Button>}
           <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onTurnOff(); }}>{t("Turn off screen help")}</Button>
         </div>
       )}
@@ -313,6 +313,11 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         </p>
       )}
       {state.busy && state.window && <p className="el-caption" role="status">{t("Looking at :window", { window: state.window.app || state.window.title })}</p>}
+      {state.nudge && !state.busy && (
+        <p className="el-caption" role="status">
+          {state.hotkey ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
+        </p>
+      )}
       {state.notice && <p className="el-caption" role="status" dir={lineDir(state.notice)}>{t(state.notice)}</p>}
       {errorLine && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>}
       {!unavailable && (

@@ -139,9 +139,10 @@ const PLAIN_ENDINGS: [&str; 34] = [
     "htm", "css", "scss", "sass", "less", "md", "txt", "json", "yaml", "yml", "xml", "csv",
 ];
 /// Files tools run or read as instructions, matched exactly (lower case).
-const TOOL_FILES: [&str; 19] = [
+const TOOL_FILES: [&str; 25] = [
     "makefile", "gnumakefile", "rakefile", "gemfile", "package.json", "composer.json", "pyproject.toml", "setup.py", "setup.cfg", "conftest.py",
-    "pom.xml", "cargo.toml", "build.rs", "cmakelists.txt", "jenkinsfile", "procfile", "vagrantfile", "justfile", "taskfile.yml",
+    "pom.xml", "cargo.toml", "build.rs", "cmakelists.txt", "jenkinsfile", "procfile", "vagrantfile", "justfile", "taskfile.yml", "gulpfile.js",
+    "gruntfile.js", "lefthook.yml", "noxfile.py", "tasks.py", "fabfile.py",
 ];
 
 /// Whether writing `path` needs the person's second click (pure). It is written without asking only when every part
@@ -215,6 +216,10 @@ fn write_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
     let cant = || "The project folder can't be written.".to_string();
     let parent = full.parent().ok_or_else(cant)?;
     ensure_dir(root, parent)?;
+    // Replacing a file: it must be there, a plain file (a new one goes through `create_safely`, never a rename).
+    if !fs::symlink_metadata(full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+        return Err("A file has changed since, so nothing was written.".to_string());
+    }
     let temp = parent.join(format!(".echoledger-{}.tmp", uuid::Uuid::new_v4().simple()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -229,15 +234,89 @@ fn write_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
         let _ = fs::remove_file(&temp);
         return Err(cant());
     }
-    let target_ok = match fs::symlink_metadata(full) {
-        Ok(meta) => meta.is_file() && !meta.file_type().is_symlink(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    };
+    let target_ok = fs::symlink_metadata(full).is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink());
     if !target_ok || fs::rename(&temp, full).is_err() {
         let _ = fs::remove_file(&temp);
         return Err(if target_ok { cant() } else { "A file is a link out of the project folder, so nothing was written.".to_string() });
     }
     Ok(())
+}
+
+/// Creates a new file `full` (inside `root`) with `text`: its folders made and checked, then the file opened with
+/// `create_new` on its own name (never an existing file or a link: someone else's file made meanwhile stays theirs).
+fn create_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let cant = || "The project folder can't be written.".to_string();
+    ensure_dir(root, full.parent().ok_or_else(cant)?)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = match options.open(full) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err("A new file already exists, so nothing was written.".to_string()),
+        Err(_) => return Err(cant()),
+    };
+    if file.write_all(text.as_bytes()).and_then(|_| file.sync_all()).is_err() {
+        drop(file);
+        let _ = fs::remove_file(full);
+        return Err(cant());
+    }
+    Ok(())
+}
+
+/// Removes the plain file `full` (inside `root`): the folder it is in opened first and its real place checked to be
+/// inside `root` (macOS: through the open handle, `F_GETPATH`), then the file removed by name relative to that handle,
+/// so a folder swapped for a link meanwhile is never followed.
+fn remove_safely(root: &Path, full: &Path) -> Result<(), String> {
+    let cant = || "The project folder can't be written.".to_string();
+    let changed = || "A file has changed since, so nothing was undone.".to_string();
+    let parent = full.parent().ok_or_else(cant)?;
+    let name = full.file_name().ok_or_else(cant)?;
+    existing_dir(root, parent)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::OpenOptionsExt;
+        let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(parent).map_err(|_| changed())?;
+        let mut buf = vec![0u8; libc::PATH_MAX as usize];
+        // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
+        if unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+            return Err(changed());
+        }
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        let real = PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end]));
+        if !real.starts_with(root) {
+            return Err(changed());
+        }
+        let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| cant())?;
+        // SAFETY: a plain stat of `name` inside the open folder, not following a link.
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(dir.as_raw_fd(), name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW) } != 0 || stat.st_mode & libc::S_IFMT != libc::S_IFREG {
+            return Err(changed());
+        }
+        // SAFETY: removes `name` inside the open folder.
+        if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+            return Err(cant());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        if !fs::symlink_metadata(full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+            return Err(changed());
+        }
+        let real = fs::canonicalize(parent).map_err(|_| changed())?;
+        if !real.starts_with(root) {
+            return Err(changed());
+        }
+        fs::remove_file(full).map_err(|_| cant())
+    }
 }
 
 /// One search result: the file, and the first line that matched its content (none for a match on the path).
@@ -465,7 +544,7 @@ impl Folder {
 
     /// Every edit checked against the files as they are now, applied in memory in order: the new text of each file
     /// touched, or the first reason none can be written.
-    fn planned(&self, edits: &[Edit]) -> Result<Vec<(PathBuf, String, bool)>, String> {
+    pub(crate) fn planned(&self, edits: &[Edit]) -> Result<Vec<(PathBuf, String, bool)>, String> {
         if edits.is_empty() {
             return Err("There's nothing to apply.".into());
         }
@@ -484,9 +563,17 @@ impl Folder {
             let index = match out.iter().position(|(p, _, _)| *p == full) {
                 Some(i) => i,
                 None => {
-                    let current = match fs::read(&full) {
-                        Ok(bytes) => Some(String::from_utf8(bytes).map_err(|_| "A file isn't a text file, so nothing was written.".to_string())?),
-                        Err(_) => None,
+                    // New only when nothing has that name; anything there that can't be read refuses the edit.
+                    let unreadable = || "A file can't be read, so nothing was written.".to_string();
+                    let current = match fs::symlink_metadata(&full) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                        Err(_) => return Err(unreadable()),
+                        Ok(meta) if meta.file_type().is_symlink() => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
+                        Ok(meta) if !meta.is_file() => return Err(unreadable()),
+                        Ok(_) => {
+                            let bytes = fs::read(&full).map_err(|_| unreadable())?;
+                            Some(String::from_utf8(bytes).map_err(|_| "A file isn't a text file, so nothing was written.".to_string())?)
+                        }
                     };
                     let exists = current.is_some();
                     out.push((full.clone(), current.unwrap_or_default(), exists));
@@ -528,10 +615,16 @@ impl Folder {
     /// `.gitignore` so it is never committed), then each file through a temporary file beside it, renamed over it.
     /// What was written and what it replaced come back for [`Folder::undo`]. Nothing is ever written outside the folder.
     pub fn apply(&self, edits: &[Edit], id: &str) -> Result<Applied, String> {
+        let planned = self.planned(edits)?;
+        self.write_planned(planned, id)
+    }
+
+    /// The writing half of [`Folder::apply`]: the undo copies, then each file (a new one with `create_new`, a changed
+    /// one through a temporary file); when one can't be written, the ones written before it are put back.
+    pub(crate) fn write_planned(&self, planned: Vec<(PathBuf, String, bool)>, id: &str) -> Result<Applied, String> {
         if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err("There's nothing to apply.".into());
         }
-        let planned = self.planned(edits)?;
         let cant = |_| "The project folder can't be written.".to_string();
         // The undo copy: every folder on its way checked (never a link), an earlier copy of the same id removed.
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(id);
@@ -540,19 +633,39 @@ impl Folder {
             fs::remove_dir_all(&undo_dir).map_err(cant)?;
         }
         ensure_dir(&self.root, &undo_dir)?;
-        write_safely(&self.root, &self.root.join(UNDO_ROOT).join(".gitignore"), "*\n")?;
+        let ignore = self.root.join(UNDO_ROOT).join(".gitignore");
+        match fs::symlink_metadata(&ignore) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_safely(&self.root, &ignore, "*\n")?,
+            Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => write_safely(&self.root, &ignore, "*\n")?,
+            _ => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
+        }
         let mut files = Vec::new();
         for (full, after, existed) in planned {
             let rel = self.relative(&full);
             let before = if existed { Some(fs::read_to_string(&full).map_err(cant)?) } else { None };
             if let Some(before) = &before {
                 let copy = undo_dir.join(safe_relative(&rel).ok_or("The project folder can't be written.")?);
-                write_safely(&self.root, &copy, before)?;
+                create_safely(&self.root, &copy, before)?;
             }
             files.push(AppliedFile { path: rel, before, after });
         }
-        for file in &files {
-            write_safely(&self.root, &self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?), &file.after)?;
+        for (i, file) in files.iter().enumerate() {
+            let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
+            let written = match &file.before {
+                Some(_) => write_safely(&self.root, &full, &file.after),
+                None => create_safely(&self.root, &full, &file.after),
+            };
+            if let Err(why) = written {
+                // All or none: what was written before this one goes back as it was.
+                for done in &files[..i] {
+                    let done_full = self.root.join(&done.path);
+                    let _ = match &done.before {
+                        Some(before) => write_safely(&self.root, &done_full, before),
+                        None => remove_safely(&self.root, &done_full),
+                    };
+                }
+                return Err(why);
+            }
         }
         Ok(Applied { id: id.to_string(), files })
     }
@@ -572,14 +685,7 @@ impl Folder {
             let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
             match &file.before {
                 Some(before) => write_safely(&self.root, &full, before)?,
-                None => {
-                    // Checked again right before: no folder on the way became a link, and the file isn't one.
-                    existing_dir(&self.root, full.parent().ok_or("The project folder can't be written.")?)?;
-                    if !fs::symlink_metadata(&full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
-                        return Err("A file has changed since, so nothing was undone.".to_string());
-                    }
-                    fs::remove_file(&full).map_err(|_| "The project folder can't be written.".to_string())?
-                }
+                None => remove_safely(&self.root, &full)?,
             }
         }
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&applied.id);
@@ -587,6 +693,38 @@ impl Folder {
             let _ = fs::remove_dir_all(undo_dir);
         }
         Ok(())
+    }
+
+    /// The names of the listed files that may matter for a question (names only: no file is read): the pinned ones,
+    /// then the ones the window's title or the question names, [`FILES_PER_QUESTION`] at most.
+    pub fn names_for(&self, question: &str, window_title: &str, pinned: &[String]) -> Vec<String> {
+        let asked = words(&format!("{question} {window_title}"));
+        let mut chosen: Vec<String> = pinned.iter().filter(|p| self.files.contains(p)).cloned().collect();
+        let mut scored: Vec<(i32, &String)> = self
+            .files
+            .iter()
+            .filter(|f| !chosen.contains(f))
+            .filter_map(|f| {
+                let (name, stem) = (base_name(f).to_lowercase(), stem(f).to_lowercase());
+                let mut score = 0;
+                if asked.iter().any(|w| *w == name || w.ends_with(&format!("/{name}"))) {
+                    score += 100;
+                }
+                if stem.len() >= 4 && asked.contains(&stem) {
+                    score += 50;
+                }
+                (score > 0).then_some((score, f))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())));
+        chosen.extend(scored.into_iter().map(|(_, f)| f.clone()));
+        chosen.truncate(FILES_PER_QUESTION);
+        chosen
+    }
+
+    /// The text of listed files (each once, small enough, text): the pinned files that go whole with a question.
+    pub fn read_all(&self, paths: &[String]) -> Vec<(String, String)> {
+        paths.iter().filter(|p| self.files.contains(p)).filter_map(|p| self.read(p).map(|t| (p.clone(), t))).collect()
     }
 
     fn relative(&self, full: &Path) -> String {
@@ -771,6 +909,48 @@ mod tests {
         }
         let edits = [Edit { path: ".envrc".into(), find: String::new(), replace: "x".into() }, Edit { path: "a.php".into(), find: String::new(), replace: "x".into() }];
         assert!(edits_need_confirm(&edits) && !edits_need_confirm(&edits[1..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_file_that_can_t_be_read_is_never_taken_for_a_new_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, folder) = project();
+        let routes = dir.path().join("acme-api/routes/web.php");
+        fs::set_permissions(&routes, fs::Permissions::from_mode(0o000)).unwrap();
+        let as_new = Edit { path: "routes/web.php".into(), find: String::new(), replace: "WRITTEN".into() };
+        let changed = Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "WRITTEN".into() };
+        let new_err = folder.apply(&[as_new], "sh-1").unwrap_err();
+        let change_err = folder.apply(&[changed], "sh-2").unwrap_err();
+        fs::set_permissions(&routes, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(new_err.contains("can't be read") || new_err.contains("already exists"), "{new_err}");
+        assert!(change_err.contains("can't be read"), "{change_err}");
+        assert!(fs::read_to_string(&routes).unwrap().contains("Route::get"));
+    }
+
+    #[test]
+    fn a_new_file_made_meanwhile_by_someone_else_is_never_written_over() {
+        let (dir, folder) = project();
+        let edits = [
+            Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() },
+            Edit { path: "app/Chat/ChatController.php".into(), find: String::new(), replace: "<?php // ours\n".into() },
+        ];
+        let planned = folder.planned(&edits).unwrap();
+        // Between the check and the write, the person's editor makes the same file.
+        let racing = dir.path().join("acme-api/app/Chat/ChatController.php");
+        fs::create_dir_all(racing.parent().unwrap()).unwrap();
+        fs::write(&racing, "<?php // theirs\n").unwrap();
+        assert!(folder.write_planned(planned, "sh-3").unwrap_err().contains("already exists"));
+        assert_eq!(fs::read_to_string(&racing).unwrap(), "<?php // theirs\n", "never written over");
+        assert!(fs::read_to_string(dir.path().join("acme-api/routes/web.php")).unwrap().contains("Route::get"), "all or none: the other file is back");
+    }
+
+    #[test]
+    fn names_for_a_question_come_from_the_list_alone() {
+        let (_dir, folder) = project();
+        assert_eq!(folder.names_for("What does index return?", "UserController.php — acme-api", &["routes/web.php".into()]), ["routes/web.php", "app/Http/Controllers/UserController.php"]);
+        assert!(folder.names_for("Route::get", "", &[]).is_empty(), "no file is read for names");
+        assert_eq!(folder.read_all(&["routes/web.php".into(), ".env".into(), "missing.php".into()]).len(), 1);
     }
 
     #[cfg(unix)]

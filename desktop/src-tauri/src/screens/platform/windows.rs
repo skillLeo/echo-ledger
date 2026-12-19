@@ -208,34 +208,10 @@ pub fn windows_list(meeting: Option<&super::MeetingTree>) -> Vec<SysWindow> {
     wins.into_iter().map(|w| SysWindow { id: w.hwnd, meeting: in_tree(w.pid), displays: displays_of(w.frame, w.monitor, &monitors), bundle: None, size: None, facts: w.facts }).collect()
 }
 
-/// The Windows.Graphics.Capture picker for one window, owned by EchoLedger's window in front (the card the person just
-/// pressed): what they picked, by its title (Windows gives the picked item, not its window), to be found among
-/// [`windows_list`]; none when they cancelled.
+/// No system picker on Windows: the Windows.Graphics.Capture picker can't leave out the apps the person keeps out of
+/// screens, so screen help offers its own list there (`super::pickable`).
 pub fn system_pick(_excluded: &[String]) -> Result<Option<super::SystemPick>, String> {
-    use windows::Graphics::Capture::GraphicsCapturePicker;
-    use windows::Win32::UI::Shell::IInitializeWithWindow;
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    thread_init();
-    if !supported() {
-        return Err("Windows.Graphics.Capture is not available.".into());
-    }
-    let owner = unsafe { GetForegroundWindow() };
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(owner, Some(&mut pid)) };
-    if owner.0.is_null() || pid != std::process::id() {
-        return Err("No EchoLedger window is in front to own the picker.".into());
-    }
-    let failed = |e: windows::core::Error| format!("The window picker failed: {}", e.message());
-    let picker = GraphicsCapturePicker::new().map_err(failed)?;
-    let init: IInitializeWithWindow = picker.cast().map_err(failed)?;
-    unsafe { init.Initialize(owner) }.map_err(failed)?;
-    let item = picker.PickSingleItemAsync().and_then(|op| op.join());
-    match item {
-        Ok(item) => Ok(Some(super::SystemPick { id: None, title: item.DisplayName().ok().map(|t| t.to_string()), size: None })),
-        // A cancelled picker answers with no item.
-        Err(e) if e.code().is_ok() || e.code() == windows::Win32::Foundation::E_POINTER => Ok(None),
-        Err(e) => Err(failed(e)),
-    }
+    Err("Choose a window from the list.".into())
 }
 
 pub fn open(target: Target) -> Result<Box<dyn Grab>, String> {

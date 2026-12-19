@@ -72,16 +72,18 @@ describe("what the card keeps of screen help", () => {
   });
 
   it("shows a Say's first words at once, then the whole answer in their place", () => {
-    let s = answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "1f3a-3", text: "This is the " } as never);
-    s = answersReducer(s, { type: "say_delta", suggestion_id: "1f3a-3", text: "⟦orders page⟧." } as never);
-    expect(s.list).toEqual([expect.objectContaining({ suggestion_id: "1f3a-3", say: "This is the ⟦orders page⟧.", partial: true })]);
+    let s = answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "1f3a-3", text: "This is the ⟦orders page⟧.", n: 1 } as never);
+    s = answersReducer(s, { type: "say_delta", suggestion_id: "1f3a-3", text: "It loads the newest first.", n: 2 } as never);
+    expect(s.list).toEqual([expect.objectContaining({ suggestion_id: "1f3a-3", say: "This is the ⟦orders page⟧. It loads the newest first.", partial: true })]);
+    // The same sentence heard twice (read back, then live) is kept once.
+    expect(answersReducer(s, { type: "say_delta", suggestion_id: "1f3a-3", text: "It loads the newest first.", n: 2 } as never)).toBe(s);
     s = answersReducer(s, { type: "screen_answer", ...EXPLAIN, suggestion_id: "1f3a-3" } as never);
     expect(s.list[0].partial).toBeUndefined();
     expect(answersReducer(s, { type: "say_delta", suggestion_id: "1f3a-3", text: "late" } as never)).toBe(s);
     // A reset starts the Say again: the earlier attempt's words are gone at once.
-    let again = answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "r", text: "First try, wrong" } as never);
-    again = answersReducer(again, { type: "say_delta", suggestion_id: "r", text: "Second", reset: true } as never);
-    expect(again.list[0].say).toBe("Second");
+    let again = answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "r", text: "First try, wrong.", n: 1 } as never);
+    again = answersReducer(again, { type: "say_delta", suggestion_id: "r", text: "Second try.", reset: true, n: 2 } as never);
+    expect(again.list[0].say).toBe("Second try.");
     const failed = answersReducer(answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "x", text: "Th" } as never), { type: "screen_error", code: "provider_timeout", message: "m", retry: true, suggestion_id: "x" } as never);
     expect(failed.list).toEqual([]);
   });
@@ -140,7 +142,7 @@ describe("the screen help panel", () => {
   });
 
   it("the chip's menu lists the windows, the meeting first, and the system's picker", () => {
-    const a = panel({ windows: [{ id: 3, app: "Zoom", title: "Zoom Meeting", meeting: true }, { id: 1, app: "Code", title: "routes/web.php", meeting: false }] });
+    const a = panel({ state: { ...ON, system_picker: true }, windows: [{ id: 3, app: "Zoom", title: "Zoom Meeting", meeting: true }, { id: 1, app: "Code", title: "routes/web.php", meeting: false }] });
     fireEvent.click(screen.getByRole("button", { name: /Screen help: Visual Studio Code/ }));
     const items = screen.getAllByRole("menuitem").map((b) => b.textContent);
     expect(items).toEqual(["Meeting window · Zoom", "Code · routes/web.php", "Choose another window", "Turn off screen help"]);
@@ -216,14 +218,20 @@ describe("the screen help panel", () => {
     expect(steps).toHaveTextContent("In app/Http/Controllers/UserController.php, in the store method.");
     expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php +2", "database/migrations/add_phone.php (new)"]);
     expect(document.querySelectorAll("pre.el-sh__code")).toHaveLength(2);
-    expect(screen.getByText("Connect your project folder to add the new files.")).toBeInTheDocument();
+    expect(screen.getByText("Connect your project folder to apply this.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
   });
 
   it("an answer cut at its longest says the code may be cut off", () => {
     panel({ answers: answered({ ...EXPLAIN, truncated: true }) });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
-    expect(screen.getByText("The code may be cut off. Tap Go deeper for the full version.")).toBeInTheDocument();
+    expect(screen.getByText("The code may be cut off: ask again for the rest")).toBeInTheDocument();
+  });
+
+  it("they asked about the screen: a line asks for a press of Look at screen; nothing is sent by itself", () => {
+    const a = panel({ state: { ...ON, nudge: true } });
+    expect(screen.getByText("They asked about the screen. Press Look at screen (⌃⌥⌘L).")).toBeInTheDocument();
+    expect(a.onLook).not.toHaveBeenCalled();
   });
 
   it("few screen looks left: said quietly", () => {
@@ -259,7 +267,7 @@ describe("the screen help panel", () => {
     const folder = { name: "acme-api", files: 214, capped: false };
     const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], applied: ["1f3a-2"] }, checks: { "1f3a-2": null } });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
-    expect(screen.getByText("Added 1 file")).toBeInTheDocument();
+    expect(screen.getByText("Applied to your project")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(a.onUndo).toHaveBeenCalledWith("1f3a-2");
   });
@@ -311,7 +319,8 @@ describe("the screen help panel", () => {
       "A file has changed since, so nothing was written.", "The text to change is in a file more than once, so nothing was written.",
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "No screen looks are left on your plan. Questions without the screen still work.", "Ask a question or pick a window first.",
-      "The code may be cut off. Tap Go deeper for the full version.", CONFIRM_LINE, "Apply anyway", "A new file already exists, so nothing was written.",
+      "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
+      "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);

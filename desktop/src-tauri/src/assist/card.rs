@@ -466,6 +466,7 @@ mod tests {
             scroll_down: false,
             estimate: None,
             looks_left: Some(3),
+            edits: vec![],
             truncated: false,
         };
         let sent = relay_message(&ServerMessage::ScreenAnswer(Box::new(answer)), None).unwrap();

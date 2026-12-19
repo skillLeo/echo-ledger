@@ -419,7 +419,20 @@ static OBSERVER: Mutex<Option<Sendable<Retained<PickerObserver>>>> = Mutex::new(
 /// (`super::picked_window`).
 pub fn system_pick(excluded: &[String]) -> Result<Option<super::SystemPick>, String> {
     let (tx, rx) = mpsc::channel();
-    let bundles: Vec<String> = excluded.iter().filter(|e| e.contains('.')).cloned().collect();
+    // The picker leaves apps out by bundle id only: each app kept out of screens (by its name or its bundle id) is
+    // looked up among the running apps for its bundle id. One picked by a name missed here is still refused after
+    // (`super::picked_window`).
+    let mut bundles: Vec<String> = excluded.iter().filter(|e| e.contains('.')).cloned().collect();
+    autoreleasepool(|_| {
+        if let Some(content) = shareable() {
+            for app in unsafe { content.applications() }.iter() {
+                let (name, bundle) = (unsafe { app.applicationName() }.to_string(), unsafe { app.bundleIdentifier() }.to_string());
+                if !bundle.is_empty() && (is_excluded(&name, excluded) || is_excluded(&bundle, excluded)) && !bundles.contains(&bundle) {
+                    bundles.push(bundle);
+                }
+            }
+        }
+    });
     dispatch2::DispatchQueue::main().exec_async(move || {
         let observer = PickerObserver::new(tx);
         let names: Vec<Retained<objc2_foundation::NSString>> = bundles.iter().map(|b| objc2_foundation::NSString::from_str(b)).collect();

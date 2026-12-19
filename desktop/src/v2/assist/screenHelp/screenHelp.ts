@@ -21,6 +21,10 @@ export type ScreenHelpState = {
   applied: string[];
   /** The answers whose new files can be written to the connected folder. */
   appliable: string[];
+  /** They asked about the screen: the panel asks for a press of Look at screen (never sent on its own). */
+  nudge: boolean;
+  /** The system's own window picker is offered (macOS). */
+  system_picker: boolean;
   /** Screen looks left, only when few. */
   looks_left: number | null;
   notice: string | null;
@@ -44,17 +48,19 @@ export type ScreenAnswer = {
   looks_left: number | null;
   truncated?: boolean;
   partial?: boolean;
+  /** The number of the last Say sentence taken (the core numbers them). */
+  lastN?: number;
 };
 export type FileHit = { path: string; line: number | null; text: string | null };
 
 /** What the card hears about screen help on `assist:message`. */
 export type ScreenMessage =
   | ({ type: "screen_answer" } & ScreenAnswer)
-  | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean }
+  | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean; n?: number }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
-  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], looks_left: null, notice: null, hotkey: null, permission: true,
+  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], nudge: false, system_picker: false, looks_left: null, notice: null, hotkey: null, permission: true,
 };
 
 /** The switch's one line (CA-C1), shown the first time it is turned on and beside it in the card's More. */
@@ -89,7 +95,11 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     const at = state.list.find((a) => a.suggestion_id === d.suggestion_id);
     if (at && !at.partial) return state;
     // `reset`: a new attempt; the words of the one before are never shown, copied or read out again.
-    const grown: ScreenAnswer = at ? { ...at, say: d.reset ? d.text : at.say + d.text } : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true };
+    // Each delta is a whole sentence: joined with a space. A number at or below the last one taken is a repeat (a
+    // window reading the session back while it hears it live).
+    if (at && d.n != null && at.lastN != null && d.n <= at.lastN) return state;
+    const joined = at && !d.reset && at.say ? `${at.say} ${d.text.trimStart()}` : d.text;
+    const grown: ScreenAnswer = at ? { ...at, say: joined, lastN: d.n ?? at.lastN } : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true, lastN: d.n };
     return { list: keep([...state.list.filter((a) => a.suggestion_id !== d.suggestion_id), grown]), error: null };
   }
   if (m.type === "screen_answer") {

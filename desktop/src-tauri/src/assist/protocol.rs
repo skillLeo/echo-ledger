@@ -241,6 +241,22 @@ pub struct ScreenHelp {
     pub trigger: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<ScreenFrame>,
+    /// The connected project folder: `connected` lets the answer carry `edits`; `files` are the ones the person pinned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<ScreenProject>,
+}
+
+/// `screen_help.project`: at most 8 files and 48 KB of text in all.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenProject {
+    pub connected: bool,
+    pub files: Vec<ScreenFile>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenFile {
+    pub path: String,
+    pub text: String,
 }
 
 /// The window's picture: `media_type` `image/jpeg` | `image/png`, `data` base64, the window's name (`source`) and
@@ -506,6 +522,9 @@ pub struct ScreenAnswer {
     pub estimate: Option<Estimate>,
     #[serde(default)]
     pub looks_left: Option<u32>,
+    /// The changes to the connected folder, applied only by the person's Apply (only when the request said `connected`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<Edit>,
     /// Cut at the model's longest answer: the code may be incomplete.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
@@ -686,15 +705,19 @@ mod tests {
     #[test]
     fn a_screen_help_request_has_the_relay_s_shape() {
         let frame = ScreenFrame { media_type: "image/jpeg".into(), data: "AAAA".into(), width: 1280, height: 800, source: "UserController.php - shop-admin - Visual Studio Code".into(), screen_of: "me".into() };
-        let request = ScreenHelp { question: Some("Can you add an optional phone number to the signup?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame) };
+        let request = ScreenHelp { question: Some("Can you add an optional phone number to the signup?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame), project: None };
         assert_eq!(
             sent(&ClientMessage::ScreenHelp(Box::new(request.clone())), 15),
             json!({"type": "screen_help", "seq": 15, "question": "Can you add an optional phone number to the signup?", "intent": "auto", "trigger": "tap",
                    "frame": {"media_type": "image/jpeg", "data": "AAAA", "width": 1280, "height": 800, "source": "UserController.php - shop-admin - Visual Studio Code", "screen_of": "me"}})
         );
-        // Code asked for with no window: no frame; the other side's words: no question (the relay reads their line).
-        let bare = ScreenHelp { question: None, frame: None, trigger: "auto".into(), ..request };
-        assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(bare)), 16), json!({"type": "screen_help", "seq": 16, "intent": "auto", "trigger": "auto"}));
+        // Code asked for with no window: no frame; always a press (`tap`), never sent on its own.
+        let bare = ScreenHelp { frame: None, ..request.clone() };
+        assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(bare)), 16)["trigger"], "tap");
+        // A connected folder with the pinned files.
+        let project = ScreenProject { connected: true, files: vec![ScreenFile { path: "routes/web.php".into(), text: "<?php".into() }] };
+        let with = ScreenHelp { frame: None, project: Some(project), ..request };
+        assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(with)), 17)["project"], json!({"connected": true, "files": [{"path": "routes/web.php", "text": "<?php"}]}));
     }
 
     #[test]
@@ -705,12 +728,14 @@ mod tests {
             "say":"I'd add an optional ⟦phone⟧ rule.","where":"In app/Http/Controllers/UserController.php, in the store method.",
             "plan":[{"file":"app/Http/Controllers/UserController.php","change":"+2 lines"},{"file":"database/migrations/x.php","change":"new"}],
             "code":[{"language":"php","code":"'phone' => ['nullable']","file_hint":"app/Http/Controllers/UserController.php","note":"Validate the phone."}],
-            "open_next":null,"scroll_down":false,"estimate":{"min_minutes":30,"max_minutes":60},"looks_left":59}"#).unwrap();
+            "open_next":null,"scroll_down":false,"estimate":{"min_minutes":30,"max_minutes":60},"looks_left":59,
+            "edits":[{"path":"app/Http/Controllers/UserController.php","find":"'email' => 1,","replace":"'email' => 1,\n'phone' => 2,"}]}"#).unwrap();
         let ServerMessage::ScreenAnswer(answer) = answer else { panic!("{answer:?}") };
         assert_eq!((answer.suggestion_id.as_str(), answer.intent.as_str(), answer.plan.len(), answer.looks_left), ("1f3a-9", "change", 2, Some(59)));
         assert_eq!(answer.place.as_deref(), Some("In app/Http/Controllers/UserController.php, in the store method."));
         assert_eq!(answer.code[0].file_hint.as_deref(), Some("app/Http/Controllers/UserController.php"));
         assert_eq!(answer.estimate, Some(Estimate { min_minutes: 30, max_minutes: 60 }));
+        assert_eq!(answer.edits.len(), 1);
         assert_eq!(serde_json::to_value(&answer).unwrap()["where"], "In app/Http/Controllers/UserController.php, in the store method.", "written back in the relay's words");
         let (_, least) = parse(r#"{"type":"screen_answer","suggestion_id":"s","say":"Okay."}"#).unwrap();
         assert!(matches!(least, ServerMessage::ScreenAnswer(ref a) if a.code.is_empty() && a.place.is_none() && a.estimate.is_none() && !a.truncated));
@@ -731,6 +756,7 @@ mod tests {
             intent: "auto".into(),
             trigger: "tap".into(),
             frame: Some(ScreenFrame { media_type: "image/jpeg".into(), data: "SECRET-FRAME".into(), width: 1, height: 1, source: "SECRET-TITLE".into(), screen_of: "me".into() }),
+            project: Some(ScreenProject { connected: true, files: vec![ScreenFile { path: "x".into(), text: "SECRET-FILE".into() }] }),
         }));
         let (_, answer) = parse(r#"{"type":"screen_answer","suggestion_id":"s","say":"SECRET-SAY","code":[{"language":"sql","code":"SECRET-CODE"}]}"#).unwrap();
         let frame = ScreenFrame { media_type: "image/png".into(), data: "SECRET".into(), width: 1, height: 1, source: "SECRET".into(), screen_of: "other".into() };

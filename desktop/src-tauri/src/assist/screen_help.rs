@@ -27,7 +27,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::project::{Applied, Folder, Hit};
-use super::protocol::{ClientMessage, Edit, EndStatus, ScreenAnswer, ScreenFrame, ScreenHelp, ServerMessage, SuggestionKind};
+use super::protocol::{ClientMessage, Edit, EndStatus, ScreenAnswer, ScreenFile, ScreenFrame, ScreenHelp, ScreenProject, ServerMessage, SuggestionKind};
 use crate::error::{AppError, AppResult};
 use crate::screens::detect::Luma;
 use crate::screens::platform::{Frame, Pickable, ScreenSystem, SysWindow, Target};
@@ -50,6 +50,8 @@ pub const FEW_LOOKS: u32 = 5;
 pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
 /// The window is sampled this often while screen help is on.
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
+/// The picked window is found again among the system's windows this often while sampling.
+pub const RELIST_EVERY: Duration = Duration::from_secs(5);
 /// A question is cut here.
 pub const MAX_QUESTION: usize = 4_000;
 /// The edits of this many answers are kept for Apply.
@@ -59,6 +61,7 @@ pub const NOT_AVAILABLE: &str = "Screen help isn't available yet.";
 pub const NOT_RUNNING: &str = "Live Assist isn't running.";
 pub const PICK_FIRST: &str = "Pick a window first.";
 pub const BUSY: &str = "Still looking at the last one.";
+pub const RECONNECTING: &str = "Live Assist is reconnecting. Try again in a moment.";
 pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
 pub const NO_ANSWER: &str = "Screen help didn't answer. Try again.";
@@ -215,6 +218,8 @@ struct Done {
 #[derive(Clone, Debug)]
 struct Waiting {
     suggestion_id: Option<String>,
+    /// The `seq` it left with (the client says it): the relay's errors about it name it in `in_reply_to`.
+    seq: Option<u64>,
     at: Instant,
 }
 
@@ -238,9 +243,15 @@ pub struct Helper {
     done: Vec<Done>,
     looks_left: Option<u32>,
     notice: Option<String>,
+    /// The other side asked about the screen and the window changed: the panel asks the person to press Look at screen.
+    nudge: bool,
     hotkey: Option<String>,
     /// The sampling thread runs for this call.
     running: bool,
+    /// The relay connection is up (its `ready`, until it drops): only then does a request go.
+    connected: bool,
+    /// Numbers the Say's sentences in arrival order ([`Route::Numbered`]).
+    deltas: u64,
 }
 
 /// The panel's state for the card.
@@ -260,6 +271,10 @@ pub struct HelpState {
     /// Screen looks left, said only when few ([`FEW_LOOKS`]).
     pub looks_left: Option<u32>,
     pub notice: Option<String>,
+    /// They asked about the screen: the panel asks for a press of Look at screen (never sent on its own).
+    pub nudge: bool,
+    /// The system's own window picker is offered (macOS); Windows offers the app's list only.
+    pub system_picker: bool,
     /// The Look at screen shortcut as people read it, while it is held.
     pub hotkey: Option<String>,
     /// macOS lets EchoLedger capture the screen.
@@ -308,6 +323,8 @@ pub enum Route {
     Swallow,
     /// Screen help's error, for its panel.
     Screen(serde_json::Value),
+    /// A Say's next sentence for the card, numbered in arrival order.
+    Numbered(u64),
 }
 
 impl Helper {
@@ -339,6 +356,20 @@ impl Helper {
     /// The relay's `ready`: a request in flight on a dropped connection gets no answer.
     pub fn ready(&mut self) {
         self.busy = None;
+        self.connected = true;
+    }
+
+    /// The connection dropped: nothing goes until the next `ready`.
+    pub fn disconnected(&mut self) {
+        self.connected = false;
+        self.busy = None;
+    }
+
+    /// The client's `seq` for the request that just left.
+    pub fn sent_as(&mut self, seq: u64) {
+        if let Some(waiting) = self.busy.as_mut().filter(|w| w.seq.is_none()) {
+            waiting.seq = Some(seq);
+        }
     }
 
     pub fn available(&self) -> bool {
@@ -361,11 +392,15 @@ impl Helper {
         if !self.on || !self.available() {
             return Err(NOT_AVAILABLE);
         }
+        if !self.connected {
+            return Err(RECONNECTING);
+        }
         if self.busy.as_ref().is_some_and(|w| now.duration_since(w.at) < ANSWER_WAIT) {
             return Err(BUSY);
         }
-        self.busy = Some(Waiting { suggestion_id: None, at: now });
+        self.busy = Some(Waiting { suggestion_id: None, seq: None, at: now });
         self.notice = None;
+        self.nudge = false;
         Ok(())
     }
 
@@ -410,14 +445,24 @@ impl Helper {
                 }
                 Route::Swallow
             }
-            ServerMessage::SayDelta(_) => Route::Card,
+            ServerMessage::SayDelta(_) => {
+                self.deltas += 1;
+                Route::Numbered(self.deltas)
+            }
             ServerMessage::Skip(skip) if self.ids.contains(&skip.suggestion_id) => {
                 self.finish(&skip.suggestion_id);
                 Route::Swallow
             }
             ServerMessage::Error(error) => {
                 let ours = error.suggestion_id.as_ref().is_some_and(|id| self.ids.contains(id));
-                let about_request = error.suggestion_id.is_none() && self.busy.as_ref().is_some_and(|w| w.suggestion_id.is_none()) && REQUEST_ERRORS.contains(&error.code.as_str());
+                // About the request itself: its `in_reply_to` is the request's `seq`. A transport that can't say the
+                // seq (no `Sent`) falls back to the error codes screen help's requests get.
+                let about_request = error.suggestion_id.is_none()
+                    && self.busy.as_ref().is_some_and(|w| match (w.seq, error.in_reply_to) {
+                        (Some(seq), Some(reply)) => seq == reply,
+                        (Some(_), None) => false,
+                        (None, _) => w.suggestion_id.is_none() && REQUEST_ERRORS.contains(&error.code.as_str()),
+                    });
                 if !(ours || about_request) {
                     return Route::Card;
                 }
@@ -449,7 +494,8 @@ impl Helper {
         }
         self.supported = Some(true);
         self.looks_left = answer.looks_left;
-        let files = new_files(answer);
+        // The relay's edits for the connected folder; without them, the new files the answer plans.
+        let files = if answer.edits.is_empty() { new_files(answer) } else { answer.edits.clone() };
         if !files.is_empty() {
             self.edits.push_back((answer.suggestion_id.clone(), files));
             while self.edits.len() > KEPT_ANSWERS {
@@ -497,6 +543,8 @@ impl Helper {
             appliable: if self.folder.is_some() { self.edits.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() },
             looks_left: self.looks_left.filter(|n| *n <= FEW_LOOKS),
             notice: self.notice.clone(),
+            nudge: self.nudge,
+            system_picker: cfg!(target_os = "macos"),
             hotkey: self.hotkey.clone(),
             permission,
         }
@@ -513,15 +561,15 @@ pub fn default_window(listed: &[Pickable], person_shares: bool) -> Option<Picked
     listed.iter().find(|p| p.meeting).map(|p| to(p, Kind::Meeting))
 }
 
-/// The request for one look (pure): `tap` for the person's own presses, `auto` for the other side's words (then no
-/// question: the relay reads their line). The connected project's file names that matter go after a typed question,
-/// within the relay's 4,000 characters.
-pub fn request(trigger: Trigger, question: &str, frame: Option<Encoded>, window: Option<&Picked>, project: &[String]) -> ScreenHelp {
+/// The request for one look (pure): always a press of the person's (`tap`); a picture is never sent on its own. A typed
+/// question carries the connected project's file names that may matter (names only) within the relay's 4,000
+/// characters; `project` carries the files the person pinned.
+pub fn request(question: &str, frame: Option<Encoded>, window: Option<&Picked>, names: &[String], project: Option<ScreenProject>) -> ScreenHelp {
     let typed: String = question.trim().chars().take(MAX_QUESTION).collect();
-    let question = (trigger != Trigger::Question && !typed.is_empty()).then(|| {
+    let question = (!typed.is_empty()).then(|| {
         let mut out = typed;
-        if !project.is_empty() {
-            let note = format!("\n\nFiles in my project that may matter: {}.", project.join(", "));
+        if !names.is_empty() {
+            let note = format!("\n\nFiles in my project that may matter: {}.", names.join(", "));
             if out.chars().count() + note.chars().count() <= MAX_QUESTION {
                 out.push_str(&note);
             }
@@ -539,7 +587,23 @@ pub fn request(trigger: Trigger, question: &str, frame: Option<Encoded>, window:
             Kind::Meeting => "other".into(),
         },
     });
-    ScreenHelp { question, turn_id: None, intent: "auto".into(), trigger: if trigger == Trigger::Question { "auto" } else { "tap" }.into(), frame }
+    ScreenHelp { question, turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame, project }
+}
+
+/// The pinned files as the relay takes them (pure): at most 8 and 48 KB of text in all, whole files only.
+pub fn pinned_files(files: Vec<(String, String)>) -> Vec<ScreenFile> {
+    const MOST_FILES: usize = 8;
+    const MOST_BYTES: usize = 48 * 1024;
+    let mut out = Vec::new();
+    let mut bytes = 0;
+    for (path, text) in files.into_iter().take(MOST_FILES) {
+        if path.chars().count() > 300 || bytes + text.len() > MOST_BYTES {
+            continue;
+        }
+        bytes += text.len();
+        out.push(ScreenFile { path, text });
+    }
+    out
 }
 
 // ---- The app's side ----------------------------------------------------------------------------------------------
@@ -708,14 +772,12 @@ fn resolve(app: &AppHandle, picked: &Picked) -> Result<(Target, Picked), &'stati
     }
 }
 
-/// What starts a look.
+/// What starts a look: always one of the person's presses. The other side's words never send a picture ([`heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trigger {
     Button,
     Hotkey,
     HelpNow,
-    /// The other side's words pointed at the screen.
-    Question,
 }
 
 impl Trigger {
@@ -724,7 +786,6 @@ impl Trigger {
             Trigger::Button => "button",
             Trigger::Hotkey => "hotkey",
             Trigger::HelpNow => "help_now",
-            Trigger::Question => "question",
         }
     }
 
@@ -733,16 +794,15 @@ impl Trigger {
             "button" => Trigger::Button,
             "hotkey" => Trigger::Hotkey,
             "help_now" => Trigger::HelpNow,
-            "question" => Trigger::Question,
             _ => return None,
         })
     }
 }
 
-/// One look (blocking: captures, encodes, reads the project's file names): a frame of the window (none when no window
-/// is picked and the person asked a question) and the question go to the relay. Every problem is said on the panel;
-/// nothing is sent then.
-pub fn look(app: &AppHandle, trigger: Trigger, question: &str) -> HelpState {
+/// One look, at a press of the person's (blocking: captures and encodes): a frame of the window (none when no window
+/// is picked and the person typed a question), the question with the project's file names that may matter, and the
+/// files they pinned go to the relay. Every problem is said on the panel; nothing is sent then.
+pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
     let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
     let (picked, folder, pinned) = {
         let h = current(app);
@@ -753,12 +813,7 @@ pub fn look(app: &AppHandle, trigger: Trigger, question: &str) -> HelpState {
             drop(h);
             return note(app, PICK_FIRST);
         }
-        // The other side's words send a frame only when the window changed since the last one sent.
-        if trigger == Trigger::Question && (h.window().is_none() || !h.changed() || h.is_busy()) {
-            drop(h);
-            return state(app);
-        }
-        (h.window().cloned(), h.folder.clone(), h.pinned.clone())
+        (h.window().cloned(), h.folder.clone().filter(|_| flag_on(app, FOLDER_FLAG)), h.pinned.clone())
     };
     if let Err(why) = current(app).begin(Instant::now()) {
         return note(app, why);
@@ -795,8 +850,10 @@ pub fn look(app: &AppHandle, trigger: Trigger, question: &str) -> HelpState {
         }
     };
     let title = seen.as_ref().map(|p| p.title.clone()).unwrap_or_default();
-    let project: Vec<String> = folder.map(|f| f.context(question, &title, &pinned).files.into_iter().map(|f| f.path).collect()).unwrap_or_default();
-    let message = request(trigger, question, frame, seen.as_ref(), &project);
+    // Names only from the folder's list (no file is read for them); the pinned files go whole.
+    let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
+    let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
+    let message = request(question, frame, seen.as_ref(), &names, project);
     if !handle.send(ClientMessage::ScreenHelp(Box::new(message))) {
         return fail(NOT_RUNNING);
     }
@@ -820,20 +877,22 @@ pub fn look(app: &AppHandle, trigger: Trigger, question: &str) -> HelpState {
     state(app)
 }
 
-/// A final line of the call: the other side's words pointing at the screen send a frame when the window changed.
+/// A final line of the call: the other side's words pointing at the screen, with the window changed since the last
+/// look, ask the person to press Look at screen. Nothing is ever sent without a press.
 pub fn heard(app: &AppHandle, channel: crate::audio::types::Channel, text: &str) {
     if channel == crate::audio::types::Channel::Mic || !refers_to_screen(text) {
         return;
     }
-    let ready = {
-        let h = current(app);
-        h.is_on() && h.window().is_some() && !h.is_busy() && h.available() && h.changed()
+    let nudged = {
+        let mut h = current(app);
+        let nudge = h.is_on() && h.window().is_some() && !h.is_busy() && h.available() && h.changed();
+        if nudge {
+            h.nudge = true;
+        }
+        nudge
     };
-    if ready {
-        let (app, text) = (app.clone(), text.to_string());
-        tauri::async_runtime::spawn_blocking(move || {
-            look(&app, Trigger::Question, &text);
-        });
+    if nudged {
+        emit_state(app);
     }
 }
 
@@ -841,7 +900,45 @@ pub fn heard(app: &AppHandle, channel: crate::audio::types::Channel, text: &str)
 /// screen). False when screen help can't take it, and Help me now goes as it is.
 pub fn takes_help_now(app: &AppHandle) -> bool {
     let h = current(app);
-    h.is_on() && h.window().is_some() && h.available() && !h.is_busy()
+    h.is_on() && h.window().is_some() && h.available() && !h.is_busy() && h.connected
+}
+
+/// The connection of session `id` dropped.
+pub fn disconnected(app: &AppHandle, id: &str) {
+    let mut h = helper();
+    if h.session() == Some(id) {
+        h.disconnected();
+        drop(h);
+        emit_state(app);
+    }
+}
+
+/// A screen help request of session `id` left with `seq`.
+pub fn sent_as(app: &AppHandle, id: &str, seq: u64) {
+    let _ = app;
+    let mut h = helper();
+    if h.session() == Some(id) {
+        h.sent_as(seq);
+    }
+}
+
+/// Session `id` ended: everything of its screen help is forgotten, and its shortcut let go (only when it holds it).
+pub fn session_ended(app: &AppHandle, id: &str) {
+    let owned = {
+        let mut h = helper();
+        if h.session() != Some(id) {
+            return;
+        }
+        let owned = h.hotkey.is_some();
+        h.follow(None);
+        owned
+    };
+    // Let go on a worker: unregistering waits for the main thread, and the caller may hold the session's lock.
+    if owned {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::shortcuts::unregister_live_only(&app, crate::shortcuts::Action::LookAtScreen));
+    }
+    emit_state(app);
 }
 
 /// What the relay of session `id` said, for screen help first ([`Helper::route`]); the panel hears its state when it
@@ -877,41 +974,68 @@ fn start_sampling(app: &AppHandle) {
         .name("screen-help".into())
         .spawn(move || {
             run(&app, session.as_deref());
-            let_go_hotkey(&app);
+            // The shortcut is let go only when this call's screen help still holds it.
+            let owned = {
+                let h = current(&app);
+                h.session() == session.as_deref() && h.hotkey.is_some() && !h.is_on()
+            };
+            if owned {
+                let_go_hotkey(&app);
+            }
         })
         .ok();
 }
 
 /// Once a second while screen help is on in this call: a small sample of the window, kept only as brightness cells to
-/// tell whether it changed. A window that closed is said once. Ends with the call or when screen help is turned off.
+/// tell whether it changed. The window is found again among the windows every [`RELIST_EVERY`] (listing them costs
+/// more than a sample). A window that closed is said once. Ends with the call, when screen help is turned off, or when
+/// the server turns its flag off (screen help goes off then).
 fn run(app: &AppHandle, session: Option<&str>) {
     let app_state = app.state::<crate::AppState>();
     let system = app_state.screens.system();
     system.thread_init();
     let mut open: Option<(isize, Box<dyn crate::screens::platform::Grab>)> = None;
+    let mut resolved: Option<(Picked, isize, Instant)> = None;
     let mut misses = 0;
     loop {
         std::thread::sleep(SAMPLE_EVERY);
+        let flag = flag_on(app, FLAG);
         let picked = {
             let mut h = current(app);
+            if h.session() == session && h.is_on() && !flag {
+                h.set_on(false);
+            }
             if h.session() != session || !h.is_on() {
                 if h.session() == session {
                     h.running = false;
+                }
+                drop(h);
+                if !flag {
+                    emit_state(app);
                 }
                 return;
             }
             h.window().cloned()
         };
         let Some(picked) = picked else { continue };
-        let target = match resolve(app, &picked) {
-            Ok((Target::Window(id), _)) => id,
-            Ok(_) => continue,
+        let cached = resolved.as_ref().filter(|(p, _, at)| *p == picked && at.elapsed() < RELIST_EVERY).map(|(_, id, _)| *id);
+        let target = match cached.map(Ok).unwrap_or_else(|| resolve(app, &picked).map(|(t, _)| t).and_then(|t| match t {
+            Target::Window(id) => Ok(id),
+            Target::Display(_) => Err(WINDOW_GONE),
+        })) {
+            Ok(id) => {
+                if cached.is_none() {
+                    resolved = Some((picked.clone(), id, Instant::now()));
+                }
+                id
+            }
             Err(why) => {
                 misses += 1;
                 if misses == 3 {
                     note(app, why);
                 }
                 open = None;
+                resolved = None;
                 continue;
             }
         };
@@ -952,14 +1076,18 @@ pub fn hotkey_pressed(app: &AppHandle) {
 /// Connects the folder the person picked (listed on a worker thread); only while screen help is on and the
 /// `ca_project_folder` flag is on.
 pub fn connect_folder(app: &AppHandle, path: &std::path::Path) -> AppResult<HelpState> {
-    if !flag_on(app, FOLDER_FLAG) {
-        return Err(AppError::msg("Connecting a project folder isn't available yet."));
+    folder_allowed(app)?;
+    if !current(app).is_on() {
+        return Err(AppError::msg(NOT_AVAILABLE));
     }
     let folder = Folder::index(path).map_err(AppError::msg)?;
     {
         let mut h = current(app);
         h.folder = Some(Arc::new(folder));
         h.pinned.clear();
+        // Another folder: the edits and the undo of the last one are not for it.
+        h.edits.clear();
+        h.done.clear();
         h.notice = None;
     }
     emit_state(app);
@@ -977,7 +1105,19 @@ pub fn forget_folder(app: &AppHandle) -> HelpState {
     state(app)
 }
 
+/// The project folder may be used: both flags on.
+fn folder_allowed(app: &AppHandle) -> AppResult<()> {
+    if flag_on(app, FLAG) && flag_on(app, FOLDER_FLAG) {
+        Ok(())
+    } else {
+        Err(AppError::msg("Connecting a project folder isn't available yet."))
+    }
+}
+
 pub fn search(app: &AppHandle, query: &str) -> Vec<Hit> {
+    if folder_allowed(app).is_err() {
+        return Vec::new();
+    }
     let folder = current(app).folder.clone();
     folder.map(|f| f.search(query, 30)).unwrap_or_default()
 }
@@ -1019,6 +1159,7 @@ pub fn apply(app: &AppHandle, request_id: &str, confirmed: bool) -> AppResult<Ve
     if !valid_id(request_id) {
         return Err(AppError::msg("There's nothing to apply."));
     }
+    folder_allowed(app)?;
     let (folder, edits) = folder_and_edits(app, request_id)?;
     // A file tools run on their own, or a dot file: only after the person's second click.
     if !confirmed && super::project::edits_need_confirm(&edits) {
@@ -1037,6 +1178,7 @@ pub fn apply(app: &AppHandle, request_id: &str, confirmed: bool) -> AppResult<Ve
 
 /// Undo of an Apply: the files as they were before, unless they changed since.
 pub fn undo(app: &AppHandle, request_id: &str) -> AppResult<()> {
+    folder_allowed(app)?;
     let (folder, done) = {
         let h = current(app);
         let folder = h.folder.clone().ok_or_else(|| AppError::msg("Connect your project folder first."))?;
@@ -1147,6 +1289,7 @@ mod tests {
         let mut h = Helper::default();
         h.follow(Some("as-1"));
         h.set_on(true);
+        h.ready();
         h
     }
 
@@ -1177,6 +1320,7 @@ mod tests {
             scroll_down: false,
             estimate: None,
             looks_left: Some(4),
+            edits: vec![],
             truncated: false,
         }
     }
@@ -1187,6 +1331,7 @@ mod tests {
         h.follow(Some("as-1"));
         assert_eq!(h.begin(Instant::now()), Err(NOT_AVAILABLE), "off");
         h.set_on(true);
+        h.ready();
         let now = Instant::now();
         assert_eq!(h.begin(now), Ok(()), "a relay is tried: it says when it has no screen help");
         assert_eq!(h.begin(now), Err(BUSY));
@@ -1271,22 +1416,67 @@ mod tests {
     }
 
     #[test]
-    fn a_request_has_the_relay_s_shape() {
+    fn a_request_is_always_a_press_and_has_the_relay_s_shape() {
         let window = Picked { kind: Kind::Meeting, id: 3, title: "Zoom Meeting".into(), app: "Zoom".into() };
         let frame = Encoded { data: "AA".into(), width: 1280, height: 800 };
-        let tap = request(Trigger::Button, "  what is this?  ", Some(frame.clone()), Some(&window), &["routes/web.php".into()]);
+        let tap = request("  what is this?  ", Some(frame.clone()), Some(&window), &["routes/web.php".into()], None);
         assert_eq!(tap.question.as_deref(), Some("what is this?\n\nFiles in my project that may matter: routes/web.php."));
         assert_eq!((tap.trigger.as_str(), tap.intent.as_str()), ("tap", "auto"));
         let f = tap.frame.unwrap();
         assert_eq!((f.media_type.as_str(), f.screen_of.as_str(), f.source.as_str(), f.width), ("image/jpeg", "other", "Zoom Meeting", 1280));
-        let auto = request(Trigger::Question, "Can you explain this code?", Some(frame), Some(&Picked { kind: Kind::Window, ..window.clone() }), &[]);
-        assert_eq!((auto.trigger.as_str(), auto.question, auto.frame.map(|f| f.screen_of)), ("auto", None, Some("me".into())), "the relay reads their line");
-        let write = request(Trigger::Button, &"x".repeat(MAX_QUESTION + 50), None, Some(&window), &["a.php".into()]);
+        let plain = request("", Some(frame), Some(&Picked { kind: Kind::Window, ..window.clone() }), &[], None);
+        assert_eq!((plain.trigger.as_str(), plain.question, plain.frame.map(|f| f.screen_of)), ("tap", None, Some("me".into())), "no question: the relay reads their line");
+        let write = request(&"x".repeat(MAX_QUESTION + 50), None, Some(&window), &["a.php".into()], None);
         assert!(write.frame.is_none());
         assert_eq!(write.question.map(|q| q.chars().count()), Some(MAX_QUESTION), "cut, and no room for the file names");
-        for word in ["button", "hotkey", "help_now", "question"] {
+        for word in ["button", "hotkey", "help_now"] {
             assert_eq!(Trigger::parse(word).map(Trigger::as_str), Some(word));
         }
+        assert_eq!(Trigger::parse("question"), None, "nothing is sent without a press");
+        let files = pinned_files(vec![("a.php".into(), "x".repeat(40 * 1024)), ("b.php".into(), "y".repeat(10 * 1024)), ("c.php".into(), "z".into())]);
+        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.php", "c.php"], "48 KB in all");
+    }
+
+    #[test]
+    fn their_words_about_the_screen_only_ask_for_a_press() {
+        let source = include_str!("screen_help.rs");
+        let heard = &source[source.find("pub fn heard(").unwrap()..];
+        let heard = &heard[..heard.find("\n}\n").unwrap()];
+        assert!(!heard.contains("look(") && heard.contains("h.nudge = true"), "{heard}");
+        let mut h = on_helper();
+        h.nudge = true;
+        assert!(h.state(true).nudge);
+        h.begin(Instant::now()).unwrap();
+        assert!(!h.state(true).nudge, "a press answers the nudge");
+    }
+
+    #[test]
+    fn nothing_goes_while_the_connection_is_down() {
+        let mut h = on_helper();
+        h.disconnected();
+        assert_eq!(h.begin(Instant::now()), Err(RECONNECTING));
+        h.ready();
+        assert_eq!(h.begin(Instant::now()), Ok(()));
+    }
+
+    #[test]
+    fn an_error_is_the_request_s_only_when_it_replies_to_its_seq() {
+        let mut h = on_helper();
+        h.begin(Instant::now()).unwrap();
+        h.sent_as(15);
+        let reply = |code: &str, to: Option<u64>| ServerMessage::Error(RelayError { code: code.into(), message: String::new(), retry: true, suggestion_id: None, in_reply_to: to, fatal: false });
+        assert_eq!(h.route(&reply("rate_limited", Some(14))), Route::Card, "a reply to another message");
+        assert_eq!(h.route(&reply("rate_limited", None)), Route::Card);
+        assert!(h.is_busy());
+        assert!(matches!(h.route(&reply("rate_limited", Some(15))), Route::Screen(_)));
+        assert!(!h.is_busy());
+    }
+
+    #[test]
+    fn the_say_s_sentences_are_numbered_in_arrival_order() {
+        let mut h = on_helper();
+        let delta = ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "s".into(), text: "A.".into(), reset: false });
+        assert_eq!((h.route(&delta), h.route(&delta)), (Route::Numbered(1), Route::Numbered(2)));
     }
 
     /// A window that hands over its first frame after two tries.

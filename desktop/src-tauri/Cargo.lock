@@ -1169,6 +1169,7 @@ dependencies = [
  "hound",
  "image",
  "keyring",
+ "libc",
  "mac-notification-sys",
  "muda",
  "objc2",
