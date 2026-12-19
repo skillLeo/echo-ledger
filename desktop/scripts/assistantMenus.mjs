@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "v23-01-menus");
+/** V23-11's tray submenu, Show in Screen Shares ›, goes with its own pictures. */
+const shareOut = join(desktop, "..", "docs", "design", "screens", "desktop", "v23-11-share");
 const linesFile = process.argv[2];
 if (!linesFile) throw new Error("usage: node scripts/assistantMenus.mjs <menu-lines.json>");
 const core = JSON.parse(await readFile(linesFile, "utf8"));
@@ -77,6 +79,7 @@ function html(lines, { platform, title, rtl }) {
 }
 
 await mkdir(out, { recursive: true });
+await mkdir(shareOut, { recursive: true });
 const browser = await chromium.launch();
 try {
   /** Every picture: its file name, its platform's look, and its lines in each language. */
@@ -86,6 +89,10 @@ try {
   }
   for (const state of ["none", "card-shown"]) pictures.push({ name: `dock-mac-${state}`, platform: "mac", en: core[`dock-mac-${state}`] });
   pictures.push({ name: "jumplist-windows", platform: "windows", en: core["jumplist-windows"], title: "Tasks" });
+  for (const platform of ["mac", "windows"]) {
+    const lines = core[`share-submenu-${platform}`];
+    if (lines) pictures.push({ name: `tray-show-in-shares-${platform}`, platform, en: lines.slice(1), title: lines[0].label, dir: shareOut });
+  }
   for (const [name, now] of [["menubar-call-mac-none", "off"], ["menubar-call-mac-card-shown", "listening"], ["menubar-call-mac-card-hidden", "card_hidden"]]) {
     pictures.push({ name, platform: "mac", call: now });
   }
@@ -104,7 +111,7 @@ try {
         await page.setContent(`<!doctype html><html lang="${lang}" class="${theme}"><head><style>${STYLE}</style></head><body>
           <div class="menu ${picture.platform === "mac" ? "mac" : "win"}" dir="${dir}">${html(lines, { platform: picture.platform === "mac" ? "mac" : "win", title, rtl: dir === "rtl" })}</div></body></html>`);
         await page.evaluate(() => document.fonts.ready);
-        await page.locator(".menu").screenshot({ path: join(out, `${picture.name}-${lang}-${theme}.png`), omitBackground: true });
+        await page.locator(".menu").screenshot({ path: join(picture.dir ?? out, `${picture.name}-${lang}-${theme}.png`), omitBackground: true });
         await page.close();
       }
     }

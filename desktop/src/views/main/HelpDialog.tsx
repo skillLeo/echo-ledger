@@ -12,7 +12,7 @@ import { Sheet } from "./ProjectDialogs";
  * The keys of the main window (they work while EchoLedger is in front, never while typing in a field). `threeLevels`:
  * the rail · panel · page layout (ui_v2.library), whose keys replace the sidebar's "[".
  */
-import { usePrivacyV2 } from "../../components/ShareVisibility";
+import { usePrivacyMode } from "../../components/ShareVisibility";
 export function windowKeys(platform: string, threeLevels = false, zoom = false): readonly (readonly [string, string])[] {
   const mod = platform === "macos" ? "⌘" : "Ctrl+";
   const keys: [string, string][] = [
@@ -60,6 +60,10 @@ export const GLOBAL_SHORTCUTS: readonly (readonly [ShortcutAction, string])[] = 
 export const CAPTURE_HELP = "EchoLedger's windows show in your screenshots; only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics (Settings › Screen-share privacy).";
 /** The same with `ca_privacy_v2` (CA-A4): every window private in calls. */
 export const CAPTURE_HELP_V2 = "In calls and with the Assistant, EchoLedger's windows are private: left out of screenshots, screen shares and recordings. Each has its own Private toggle. For support, send Copy diagnostics (Settings › Screen-share privacy).";
+/** The same while the account's "Private during calls" is off (V23-11). */
+export const CAPTURE_HELP_V2_OFF = "Private during calls is off: EchoLedger's windows show in screen shares and recordings during calls. Each has its own Private toggle. For support, send Copy diagnostics (Settings › Screen-share privacy).";
+/** Help's capture line for the pages' privacy mode (usePrivacyMode). */
+export const captureHelp = (mode: "legacy" | "private" | "shown") => (mode === "legacy" ? CAPTURE_HELP : mode === "private" ? CAPTURE_HELP_V2 : CAPTURE_HELP_V2_OFF);
 
 export function HelpDialog({ platform, onClose, onSettings, threeLevels = false, zoom = false }: {
   platform: string; onClose: () => void; onSettings: (page: string) => void;
@@ -69,7 +73,7 @@ export function HelpDialog({ platform, onClose, onSettings, threeLevels = false,
   zoom?: boolean;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const v2 = usePrivacyV2();
+  const privacyMode = usePrivacyMode();
   useEffect(() => {
     api.settings().then(setSettings).catch(() => undefined);
   }, []);
@@ -91,7 +95,7 @@ export function HelpDialog({ platform, onClose, onSettings, threeLevels = false,
           ))}
         </dl>
         <p className="small muted">Change the shortcuts in Settings › Keyboard shortcuts. Answers to common questions are in Settings › Help.</p>
-        <p className="small muted" data-testid="capture-help">{v2 ? CAPTURE_HELP_V2 : CAPTURE_HELP}</p>
+        <p className="small muted" data-testid="capture-help">{captureHelp(privacyMode)}</p>
       </div>
       <div className="row sheet-actions help-actions">
         <button type="button" className="btn ghost" onClick={() => go("shortcuts")}>Keyboard shortcuts</button>

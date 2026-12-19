@@ -8,7 +8,7 @@ import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
-import { ShareLine, ShareToggle, useShareToggle } from "../../components/ShareVisibility";
+import { ShareLine, ShareToggle, useShareToggle, useShareWindows } from "../../components/ShareVisibility";
 import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
 import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
@@ -167,6 +167,8 @@ export default function PillApp() {
   const [shareHide, setShareHide] = useState<PillModel["shareHide"]>(null);
   /** The pill's own lock (CA-A4, with ca_privacy_v2), and its line for a moment after a press (the classic look). */
   const share = useShareToggle(null);
+  // V23-11: More's Show in screen shares › (the four windows, with ca_privacy_v2).
+  const shareWindows = useShareWindows();
   const [shareSaid, setShareSaid] = useState(false);
   useEffect(() => {
     if (!shareSaid) return;
@@ -724,7 +726,7 @@ export default function PillApp() {
               problem: failed ? { text: failed.line, retry: failed.retry ?? true, click: true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false, kind: deviceNote.device === "mic" ? "mic" : "no_sound" }
                 : farSide && running ? { text: "Not hearing the other side", retry: false, kind: "no_sound" } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, screensAuto: live.screensAuto,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, shareWindows, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
               assistButton: !!live.assistButton, assistRunning: !!live.assistRunning, assistBusy: assistPending || !!live.assistStarting,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
@@ -736,6 +738,8 @@ export default function PillApp() {
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onShareToggle: share.toggle,
+              // Through the core, as the menu bar's pick (the pill's own command changes only the pill).
+              onShareWindow: (which) => void run("shares", () => api.pillShareWindow(which), FAILED.shares),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

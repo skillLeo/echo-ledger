@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type FeedbackKind, type HelpGuide, type HelpGuideHit, type Settings, type SupportContact, type WhatsNewRelease } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { CAPTURE_HELP, CAPTURE_HELP_V2, GLOBAL_SHORTCUTS, windowKeys } from "../../views/main/HelpDialog";
-import { usePrivacyV2 } from "../../components/ShareVisibility";
+import { GLOBAL_SHORTCUTS, captureHelp, windowKeys } from "../../views/main/HelpDialog";
+import { usePrivacyMode } from "../../components/ShareVisibility";
 import { rowDate, sentenceDate } from "../../lib/format";
 import { Button, Card, Checkbox, Chip, EmptyState, Icons, List, ListRow, Loading, SearchField, Sheet, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
 import { Markdown } from "./markdown";
@@ -70,7 +70,7 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
  * Settings, and how to get a screenshot of EchoLedger and what to send for support.
  */
 function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: { platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean }) {
-  const privacyV2 = usePrivacyV2();
+  const privacyMode = usePrivacyMode();
   const { t } = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState(false);
@@ -101,7 +101,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: 
       {onSettings && <Button size="sm" variant="quiet" onClick={() => onSettings("shortcuts")}>{t("Change them in Keyboard shortcuts")}</Button>}
       <Card className="el-help-keys__tip">
         <h2 className="el-body-strong">{t("Screenshots and support")}</h2>
-        <p className="el-caption" data-testid="capture-help">{t(privacyV2 ? CAPTURE_HELP_V2 : CAPTURE_HELP)}</p>
+        <p className="el-caption" data-testid="capture-help">{t(captureHelp(privacyMode))}</p>
         {onSettings && <Button size="sm" onClick={() => onSettings("share_privacy")}>{t("Open Screen-share privacy")}</Button>}
       </Card>
     </div>

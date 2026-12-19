@@ -7,11 +7,11 @@
 // The menus' and items' words are the window's language (D-248), Title Case in English only; useMenuBar draws the bar
 // again when the language changes. macOS's own items get their words too (the core may draw them with them); every word
 // the core draws has its "&" written "&&" (nativeWords: the core's menus take a single "&" for a mnemonic marker).
-import { ACTIONS, accelerator, actionLabel, available, canRun, findAction, namesIn, nativeWords, personKeys, type ActionContext } from "./registry";
+import { ACTIONS, CONDITIONS, accelerator, actionLabel, available, canRun, findAction, namesIn, nativeWords, personKeys, type ActionContext } from "./registry";
 import { t } from "../../i18n";
 
 /** One place in the layout: an action, a line, or a sub-menu (its own title, or an action's; its choices from the page). */
-type Layout = string | { title?: string; action?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[] };
+type Layout = string | { title?: string; action?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[]; only?: "privacyV2" | "notPrivacyV2" };
 const LINE = "-";
 
 /** The menus, in the plan's order (3b, FIX-05). */
@@ -75,7 +75,10 @@ export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items
       "live.startAssist", "live.assistCard", "live.stopAssist", "live.practice", "live.pastReports",
       "live.translate", "live.captions", "live.dictation", LINE,
       "live.autoRecord", LINE,
-      { action: "live.hideFromShares", items: ["live.hide15", "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", LINE, "live.stopHiding"] },
+      // With ca_privacy_v2 (V23-11) the four windows' own switches, as the tray's and the pill's; before it, the main
+      // window's timed hide (now in Settings).
+      { action: "live.hideFromShares", items: ["live.hide15", "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", LINE, "live.stopHiding"], only: "notPrivacyV2" },
+      { action: "live.showInShares", items: ["live.shareMain", "live.sharePill", "live.shareCaptions", "live.shareCard"], only: "privacyV2" },
       "live.hideWindowsNow", "live.showWindows", "live.shareCheck",
     ],
   },
@@ -112,7 +115,7 @@ export const CORE_RUNS: readonly string[] = [
   "file.newRecording", "file.newVoiceNote", "live.startAssist", "live.assistCard", "live.stopAssist", "live.openAssistant", "live.practice",
   "live.stopRecording", "live.pauseRecording", "live.captureScreen", "live.captions", "live.autoRecord", "live.hideFromShares",
   "live.hide15", "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", "live.stopHiding", "live.hideWindowsNow", "live.showWindows",
-  "window.pill", "window.assistCard",
+  "window.pill", "window.assistCard", "live.showInShares", "live.shareMain", "live.sharePill", "live.shareCaptions", "live.shareCard",
 ];
 
 /**
@@ -187,7 +190,9 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
   // Start Dictation, Emoji & Symbols and AutoFill are macOS's own: it adds them to the menu with the edit items,
   // whatever its title (checked on macOS 27 with the Urdu bar: ترمیم gets them), so none are sent from here (D-252).
   const title = (m: (typeof MENU_BAR)[number]) => menuTitle(m.title === "Call" && !namesIn(ctx) ? "Live" : m.title);
-  return { menus: MENU_BAR.map((m) => ({ title: title(m), ...(m.role ? { role: m.role } : {}), items: m.items.map(entry) })) };
+  // A layout for one side of a flag only (Show in screen shares › or the timed hide).
+  const here = (l: Layout) => typeof l !== "object" || !l.only || (CONDITIONS[l.only]?.(ctx) ?? false);
+  return { menus: MENU_BAR.map((m) => ({ title: title(m), ...(m.role ? { role: m.role } : {}), items: m.items.filter(here).map(entry) })) };
 }
 
 /** Every action id the layout names (for its own checks). */

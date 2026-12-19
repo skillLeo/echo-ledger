@@ -1014,6 +1014,13 @@ describe("MainApp main:navigate", () => {
     expect(screen.getByRole("heading", { name: "Record" })).toBeInTheDocument();
   });
 
+  it("the menus' Call Assistant goes to Home in the classic shell, where the assistant's start is", async () => {
+    await renderPaired();
+    expect(screen.getByRole("heading", { name: "Library" })).toBeInTheDocument();
+    await emitEvent("main:navigate", makeNavigate({ view: "coach", section: "practice" }));
+    expect(await screen.findByRole("heading", { name: "Record" })).toBeInTheDocument();
+  });
+
   it("ignores an unknown view", async () => {
     await renderPaired();
     await emitEvent("main:navigate", { view: "elsewhere", pendingId: null, rename: false });

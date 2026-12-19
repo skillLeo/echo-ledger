@@ -106,10 +106,14 @@ export interface AppStatus {
   afterCallNotice?: string | null;
   /** Said once after the v2.0 update: the main window now shows in screen shares unless the person hides it. */
   shareNotice?: string | null;
+  /** Said once after "Private during calls" was turned on for someone who had the live words shown (V23-11). */
+  privateCallsNotice?: string | null;
   /** The account's storage (STO-C, `GET /api/v1/storage`): null while signed out, before it is read, or from an older server. */
   storage?: StorageSpace | null;
   /** Recordings kept on this computer because the storage was full, and their size. */
   storageHeld?: StorageHeld;
+  /** The four windows in screen shares now, with ca_privacy_v2 (V23-11): Show in screen shares › follows it. */
+  shareWindows?: ShareWindows | null;
   /** What the assistant is doing, as the menus say it (assist/stop.rs): the Call menu follows it (menuState.ts). */
   assistant?: "off" | "call" | "armed" | "listening" | "card_hidden" | "practice" | "reconnecting" | "reconnecting_card_hidden" | "no_minutes";
 }
@@ -623,6 +627,8 @@ export interface Settings {
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
+  privateCallsMigrated: boolean; // "Private during calls" was turned on once for someone who had the live words shown (V23-11)
+  privateCallsNotice: boolean; // the one-time line after that, until closed
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
@@ -2198,7 +2204,18 @@ export interface WindowShareView {
   lineWords: string;
   badge: string;
   switchLabel: string;
+  /** Why it is private when the person didn't choose it there (V23-11): the account's switch, or a screen picture. */
+  reason?: "account" | "shield" | null;
+  /** The reason's English words ("Set for your account"); the window says them through t(). */
+  reasonWords?: string | null;
+  /** The account's "Private during calls" as set now (V23-11): the pages' honest lines follow it. */
+  accountPrivate?: boolean;
 }
+
+/** One of the four windows in screen shares (V23-11): shown (ticked), open (a closed one greyed), its flag held. */
+export interface ShareWindowNow { which: PinnedWindow; shown: boolean; open: boolean; held: boolean }
+/** The four windows and the line under them ("Unticked windows are private"). */
+export interface ShareWindows { windows: ShareWindowNow[]; line: string; /** ca_names: "Assistant card", else "Live Assist card". */ names?: boolean }
 
 export interface PrivacyStatus {
   platform: string;
@@ -2421,6 +2438,7 @@ export const api = {
   /** That window's own switch: shown in screen shares only from its own badge; the main window may only hide it. */
   privacyWindowShareSet: (shown: boolean, which: PinnedWindow | null = null) => invoke<WindowShareView>("privacy_window_share_set", { which, shown }),
   shareNoticeDismiss: () => invoke<void>("share_notice_dismiss"),
+  privateCallsNoticeDismiss: () => invoke<void>("private_calls_notice_dismiss"),
   /** The latency probe (development only): word `id` is on screen. */
   captionProbePainted: (id: number) => invoke<void>("caption_probe_painted", { id }),
   privacyConcealed: () => invoke<boolean>("privacy_concealed"),
@@ -2430,6 +2448,11 @@ export const api = {
   /** "Hide EchoLedger windows" (`hidden`) or "Show EchoLedger windows". */
   privacySetHidden: (hidden: boolean) => invoke<void>("privacy_set_hidden", { hidden }),
   privacyOpenCheck: () => invoke<void>("privacy_open_check"),
+  /** Settings › Screen-share privacy at the account's switch (a window's "Set for your account · Change"). */
+  privacyOpenShareSettings: () => invoke<void>("privacy_open_share_settings"),
+  privacyShareWindows: () => invoke<ShareWindows | null>("privacy_share_windows"),
+  /** The pill's Show in screen shares › one window: the menu bar's pick, run by the core. */
+  pillShareWindow: (which: PinnedWindow) => invoke<void>("pill_share_window", { which }),
   /** CA-A5 (the Live Assist card only): whether this session's card shows the Mac tip, true once per session. */
   privacyShareTipOnce: (session: string) => invoke<boolean>("privacy_share_tip_once", { session }),
   privacyDiagnostics: () => invoke<string>("privacy_diagnostics"),
