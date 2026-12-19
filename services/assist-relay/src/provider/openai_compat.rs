@@ -61,7 +61,8 @@ impl OpenAiCompatible {
 /// The request body.
 pub fn body(request: &CompletionRequest) -> Value {
     let joined = |role: Role| request.context.segments.iter().filter(|s| s.role == role).map(|s| s.text.as_str()).collect::<String>();
-    let (system, user) = (joined(Role::System), joined(Role::User));
+    // The Now block last, after the question (Claude gets it as a mid-conversation system message instead).
+    let (system, user) = (joined(Role::System), super::user_text_now_last(&request.context));
     let mut messages = Vec::new();
     if !system.is_empty() {
         messages.push(json!({"role": "system", "content": system}));

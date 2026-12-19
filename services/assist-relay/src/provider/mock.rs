@@ -42,6 +42,8 @@ impl MockStats {
 pub enum MockBehavior {
     /// Fail before the first token.
     Fail(ProviderError),
+    /// Fail after this long, with no token sent (a model that gives up while a hedge is racing it).
+    FailAfter(Duration, ProviderError),
     /// Never send a token, so the relay's first-token timeout fires.
     Stall,
     /// Stream this text instead of the usual answer.
@@ -71,6 +73,8 @@ pub struct MockProvider {
     options: Mutex<Vec<toml::Table>>,
     /// Each request's output limit, in the same order as `requests`.
     outputs: Mutex<Vec<u32>>,
+    /// The model of every warm-up, in order.
+    warms: Mutex<Vec<String>>,
     /// Each request's picture (its media type and base64 length), in the same order as `requests`.
     images: Mutex<Vec<Option<(&'static str, usize)>>>,
     stats: Arc<MockStats>,
@@ -91,6 +95,7 @@ impl MockProvider {
             options: Mutex::new(Vec::new()),
             outputs: Mutex::new(Vec::new()),
             images: Mutex::new(Vec::new()),
+            warms: Mutex::new(Vec::new()),
             stats,
         }
     }
@@ -117,6 +122,11 @@ impl MockProvider {
     /// Every request's output limit so far, in order.
     pub fn outputs(&self) -> Vec<u32> {
         self.outputs.lock().map(|o| o.clone()).unwrap_or_default()
+    }
+
+    /// The model of every warm-up so far, in order.
+    pub fn warms(&self) -> Vec<String> {
+        self.warms.lock().map(|w| w.clone()).unwrap_or_default()
     }
 
     /// Every request's picture so far (media type and base64 length), in order.
@@ -225,6 +235,8 @@ impl Drop for CancelGuard {
 }
 
 struct Streaming {
+    /// The input side, sent at once as providers do at the start of a stream.
+    early: Option<Usage>,
     chunks: VecDeque<String>,
     first: Duration,
     next: Duration,
@@ -258,6 +270,13 @@ impl Provider for MockProvider {
         let text = match behavior {
             Some(MockBehavior::Fail(error)) => {
                 let delay = first / 4;
+                return stream::once(async move {
+                    tokio::time::sleep(delay).await;
+                    Err(error)
+                })
+                .boxed();
+            }
+            Some(MockBehavior::FailAfter(delay, error)) => {
                 return stream::once(async move {
                     tokio::time::sleep(delay).await;
                     Err(error)
@@ -334,7 +353,9 @@ impl Provider for MockProvider {
         let chunks: VecDeque<String> = text.split_inclusive(char::is_whitespace).map(str::to_owned).collect();
         let mut usage = self.account(&request.model, &request.context);
         usage.output_tokens = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
+        let early = Some(Usage { output_tokens: 0, ..usage });
         let state = Streaming {
+            early,
             chunks,
             first,
             next: Duration::from_millis(latency.token_ms),
@@ -343,6 +364,9 @@ impl Provider for MockProvider {
             guard: CancelGuard { stats: self.stats.clone(), finished: false },
         };
         stream::unfold(state, |mut state| async move {
+            if let Some(early) = state.early.take() {
+                return Some((Ok(StreamEvent::Usage(early)), state));
+            }
             if let Some(chunk) = state.chunks.pop_front() {
                 tokio::time::sleep(if state.started { state.next } else { state.first }).await;
                 state.started = true;
@@ -357,6 +381,9 @@ impl Provider for MockProvider {
 
     fn warm(&self, request: CompletionRequest) -> BoxFuture<'static, Result<Usage, ProviderError>> {
         self.stats.warmed.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut warms) = self.warms.lock() {
+            warms.push(request.model.clone());
+        }
         let mut usage = self.account(&request.model, &request.context);
         // A warm-up sends the cached prefix and a one-line placeholder, and asks for no output.
         usage.input_tokens = 8;

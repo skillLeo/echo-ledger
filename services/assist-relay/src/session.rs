@@ -23,12 +23,13 @@ use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
 use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{AnswerLanguage, Channel, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
+use crate::domain::{AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
 use crate::protocol::{
-    ClientMessage, ContextUpdate, EndStatus, ErrorMessage, Latency, ModeChanged, ModeReason, PROTOCOL_VERSION, Ready,
+    BetterReady, ClientMessage, ContextUpdate, EndStatus, ErrorMessage, Latency, ModeChanged, ModeReason, NewQuestion, PROTOCOL_VERSION, Ready,
+    UpgradeHint,
     ReadyLimits, ServerMessage, Skip, SuggestionEnd, SuggestionKind, SuggestionStart, ThinkingInfo, TokenChunk, TokenRefreshed,
     Fact, PracticeDone, PracticeQuestion, TurnMessage, UsageReport,
 };
@@ -52,8 +53,16 @@ pub mod close {
     pub const REPLACED: u16 = 4409;
 }
 
-/// The warm-up's key among the reservations.
-const WARM_KEY: &str = "warm";
+/// How long one `me_speaking {on: true}` holds without a refresh.
+const ME_SPEAKING_TTL: Duration = Duration::from_secs(4);
+
+/// What this relay can do beyond protocol 1, in `ready.features`.
+const FEATURES: [&str; 3] = ["go_deeper", "me_speaking", "task_lines_v2"];
+
+/// A model's warm-up key among the reservations.
+fn warm_key(model: &str) -> String {
+    format!("warm:{model}")
+}
 /// The longest a cache warm-up may take.
 const WARM_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -70,6 +79,35 @@ const HISTORY: usize = 20;
 /// or while one is still being written, the press is answered `rate_limited` with `retry`.
 const REWRITE_GAP: Duration = Duration::from_millis(1500);
 
+/// Which route a request runs on (`[routes]`): the fast lane for answers and rewrites, Go deeper, or the automatic
+/// upgrade (the mode's upgrade model, when it is turned on).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RouteKind {
+    Answer,
+    Deeper,
+    Upgrade,
+}
+
+impl RouteKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            RouteKind::Answer => "answer",
+            RouteKind::Deeper => "deeper",
+            RouteKind::Upgrade => "upgrade",
+        }
+    }
+}
+
+/// How one request runs on its model: the pinned options, the longest answer, the wait for the first words, and
+/// whether it streams even from a model held until complete.
+#[derive(Debug, Clone)]
+struct Lane {
+    route: RouteKind,
+    options: toml::Table,
+    max_output_tokens: u32,
+    first_token_timeout: Duration,
+    stream: bool,
+}
 /// The question and task lines, for estimates before the request is built.
 const QUESTION_TOKENS: u32 = 80;
 
@@ -226,8 +264,6 @@ struct Active {
     mode: Mode,
     model: String,
     provider: ProviderKind,
-    /// The most tokens it may write (its kind's cap): the fallback gets the same.
-    max_output_tokens: u32,
     fallback: Option<String>,
     fallback_used: bool,
     attempt: u32,
@@ -251,12 +287,23 @@ struct Active {
     /// Attempts given up for the fallback model: their (estimated) usage and cost, already in the spend, added to this
     /// suggestion's usage report.
     abandoned: Option<(Usage, u64)>,
+    /// How it runs on its model (route, options, output, waits).
+    lane: Lane,
+    /// The provider sent its final counts (the stream ended): until then `usage` holds the input side only.
+    usage_complete: bool,
+    /// A hidden answer that comes as `better_ready` whatever was said meanwhile (a fallback's answer while I spoke).
+    better: bool,
+    /// The hedge model asked beside it, while the race lasts: charged if the answer ends first.
+    hedge: Option<String>,
 }
 
 impl Active {
     fn usage(&self) -> (Usage, bool) {
         match self.usage {
-            Some(usage) => (usage, false),
+            Some(usage) if self.usage_complete => (usage, false),
+            // Cancelled after the provider counted the input (cache read, cache write, the rest): those numbers, and
+            // the words so far as output.
+            Some(usage) => (Usage { output_tokens: usage.output_tokens.max(estimate_tokens(&self.text)), ..usage }, true),
             // Cancelled before the provider counted: everything as uncached input, the words so far as output.
             None => (
                 Usage {
@@ -307,6 +354,8 @@ struct Finished {
     turn_id: Option<String>,
     question: String,
     text: String,
+    /// A `better_ready` answer the card may never have shown: never a target of Go deeper.
+    hidden: bool,
 }
 
 /// A speculative start, until the end of the turn.
@@ -388,6 +437,14 @@ enum Item {
     Event(StreamEvent),
     Error(ProviderError),
     End,
+    /// The hedge was asked (no first word after `hedge_after_ms`): until the race ends, a cancel charges it too.
+    HedgeStarted { model: String },
+    /// The hedge spoke first (or the first model failed meanwhile): the answer goes on with `model`; the first model's
+    /// request was cancelled (its input side when it had counted it), charged unless the provider turned it away.
+    Hedged { model: String, abandoned: Option<Usage>, charge: bool },
+    /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled, charged unless the
+    /// provider turned it away. `spent`: the fallback was tried this way, so it isn't asked again.
+    HedgeLost { model: String, spent: bool, charge: bool },
 }
 
 /// How a shown suggestion ends.
@@ -485,6 +542,18 @@ pub(crate) struct Engine {
     summary_due: Instant,
     /// Screen help (session/screen.rs).
     screen: screen::ScreenState,
+    /// I am speaking (`me_speaking`) until this moment: the card's text is never swapped meanwhile. The app refreshes
+    /// it while I speak; without a refresh it lapses, so a lost `on: false` never sticks.
+    me_speaking_until: Option<Instant>,
+    /// The model Go deeper uses, as I chose it (`settings.deeper`), and the tier the next one runs on.
+    deeper_choice: DeeperTier,
+    deeper_tier: DeeperTier,
+    /// The last Go deeper (`deeper_gap_ms` apart).
+    last_deeper_at: Option<Instant>,
+    /// The last request to the answer model, and Go deeper's model and its last use: their cached prefixes are kept
+    /// warm while the session is quiet.
+    last_answer_at: Instant,
+    deeper_used: Option<(String, toml::Table, Instant)>,
 }
 
 async fn next_inbound(conn: &mut Option<Attached>) -> Option<Inbound> {
@@ -560,6 +629,12 @@ impl Engine {
             summary_busy: false,
             summary_due: Instant::now() + summary_every,
             screen: screen::ScreenState::default(),
+            me_speaking_until: None,
+            deeper_choice: DeeperTier::default(),
+            deeper_tier: DeeperTier::default(),
+            last_deeper_at: None,
+            last_answer_at: Instant::now(),
+            deeper_used: None,
         }
     }
 
@@ -568,6 +643,7 @@ impl Engine {
             let token_deadline = self.token_deadline;
             let grace_deadline = self.grace_deadline;
             let assist_deadline = self.assist_deadline();
+            let refresh_deadline = self.refresh_deadline();
             tokio::select! {
                 biased;
                 message = control.recv() => match message {
@@ -584,6 +660,7 @@ impl Engine {
                 Some(feed) = self.feed_rx.recv() => self.on_feed(feed),
                 () = sleep_until(token_deadline) => self.on_token_expired(),
                 () = sleep_until(assist_deadline) => self.on_assist_time_up(),
+                () = sleep_until(refresh_deadline) => self.on_refresh(),
                 () = sleep_until(grace_deadline) => {
                     match self.registry.finish(&self.session_id, self.generation, &mut control) {
                         Some(Control::Attach(connection)) => self.attach(*connection),
@@ -633,6 +710,8 @@ impl Engine {
         }
         self.cancel_all();
         self.stop_clock();
+        // A new connection starts with nobody speaking.
+        self.me_speaking_until = None;
         self.take_token(connection.claims);
         self.grace_deadline = None;
         self.conn = Some(Attached { out: connection.out, inbound: connection.inbound });
@@ -655,10 +734,11 @@ impl Engine {
                 messages_per_second: config.limits.messages_per_second,
             },
             thinking: self.thinking_info(),
+            features: FEATURES.to_vec(),
             rewrites: crate::protocol::REWRITES.to_vec(),
             key_words: true,
         };
-        self.emit(ServerMessage::Ready(ready));
+        self.emit(ServerMessage::Ready(Box::new(ready)));
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
     }
 
@@ -794,7 +874,7 @@ impl Engine {
             ClientMessage::Formal(rewrite) => self.on_rewrite(RewriteKind::Formal, rewrite.suggestion_id, at),
             ClientMessage::Detailed(rewrite) => self.on_rewrite(RewriteKind::Detailed, rewrite.suggestion_id, at),
             ClientMessage::Humanize(rewrite) => self.on_rewrite(RewriteKind::Humanize, rewrite.suggestion_id, at),
-            ClientMessage::Deeper(rewrite) => self.on_rewrite(RewriteKind::Deeper, rewrite.suggestion_id, at),
+            ClientMessage::Deeper(rewrite) => self.on_go_deeper(None, rewrite.suggestion_id, at),
             ClientMessage::Simpler(rewrite) => self.on_rewrite(RewriteKind::Simpler, rewrite.suggestion_id, at),
             ClientMessage::Translate(translate) => {
                 self.on_rewrite(RewriteKind::Translate(translate.language), translate.suggestion_id, at);
@@ -803,6 +883,8 @@ impl Engine {
             ClientMessage::TokenRefresh(refresh) => self.on_token_refresh(&refresh.token),
             ClientMessage::PracticeNext(_) => self.on_practice_next(),
             ClientMessage::ScreenHelp(request) => self.on_screen_help(request, at),
+            ClientMessage::GoDeeper(deeper) => self.on_go_deeper(deeper.turn_id, None, at),
+            ClientMessage::MeSpeaking(speaking) => self.me_speaking_until = speaking.on.then(|| at + ME_SPEAKING_TTL),
         }
         self.replying_to = None;
     }
@@ -857,6 +939,9 @@ impl Engine {
             }
             if let Some(assist) = settings.assist {
                 self.set_paused(assist == crate::domain::AssistState::Paused);
+            }
+            if let Some(tier) = settings.deeper {
+                self.deeper_choice = tier;
             }
             if let Some(level) = settings.thinking {
                 // Older apps still send it: kept and told back, and it changes nothing in a request (live answers
@@ -1034,7 +1119,7 @@ impl Engine {
             answer: Some(Box::new(crate::protocol::AnswerParts::of(&text, false))),
         }));
         self.last_answered = Some((question.clone(), at, turn_id.clone(), id.clone()));
-        self.history.push_back(Finished { id, turn_id: Some(turn_id), question, text });
+        self.history.push_back(Finished { id, turn_id: Some(turn_id), question, text, hidden: false });
         while self.history.len() > HISTORY {
             self.history.pop_front();
         }
@@ -1069,6 +1154,63 @@ impl Engine {
         }
         self.last_rewrite_at = Some(at);
         let origin = Origin::Rewrite { kind, turn_id: target.turn_id, question: target.question, previous: target.text };
+        self.start(origin, at, Some(target.id));
+    }
+
+    /// Go deeper (`go_deeper` with a turn, or the `deeper` rewrite with a suggestion): the card's answer made fuller on
+    /// the heavier model, streamed, one at a time and `deeper_gap_ms` apart. The tier is my choice within what the plan
+    /// and the token allow; with no heavier model, the fast one answers with the Go deeper task and the app gets
+    /// `upgrade_hint`.
+    fn on_go_deeper(&mut self, turn_id: Option<String>, suggestion_id: Option<String>, at: Instant) {
+        let config = self.config();
+        let gap = Duration::from_millis(config.routes.deeper_gap_ms);
+        let running = self.active.values().any(|a| matches!(a.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. }));
+        if running || self.last_deeper_at.is_some_and(|last| at.saturating_duration_since(last) < gap) {
+            self.error(ErrorMessage::new("rate_limited", "One Go deeper at a time: try again in a moment.").retry());
+            return;
+        }
+        // The card's answer to go deeper on: the one named, the one for that turn, or the card's current answer. A newer
+        // answer still being written is not there yet: ask again in a moment.
+        if suggestion_id.is_none()
+            && turn_id.is_none()
+            && self.active.values().any(|a| a.visibility == Visibility::Shown && !matches!(a.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. }))
+        {
+            self.error(ErrorMessage::new("nothing_to_rewrite", "The answer is still being written: try again in a moment.").retry());
+            return;
+        }
+        let shown = self.history.iter().rev().filter(|h| !h.hidden);
+        let target = match (&suggestion_id, &turn_id) {
+            (Some(id), _) => shown.clone().find(|h| &h.id == id),
+            (None, Some(turn)) => shown.clone().find(|h| h.turn_id.as_deref() == Some(turn.as_str())),
+            (None, None) => shown.clone().next(),
+        };
+        let Some(target) = target.cloned() else {
+            self.error(ErrorMessage::new("nothing_to_rewrite", "There is no finished suggestion to go deeper on yet."));
+            return;
+        };
+        let has = |tier: DeeperTier| {
+            let mode = if tier == DeeperTier::Best { Mode::Deep } else { Mode::Balanced };
+            self.claims.plan.allows(mode) && self.model_allowed(&self.deeper_model(tier))
+        };
+        // The budget ladder steps the deep jobs down first: a mode stepped down for budget lowers the tier quietly.
+        let budget_cap = self.effective.mode().map_or(DeeperTier::Light, mode_tier);
+        let tier = match self.deeper_choice {
+            DeeperTier::Best if has(DeeperTier::Best) => DeeperTier::Best,
+            DeeperTier::Best | DeeperTier::Standard if has(DeeperTier::Standard) => {
+                if self.deeper_choice == DeeperTier::Best {
+                    self.emit(ServerMessage::UpgradeHint(UpgradeHint { code: "tier_locked", tier: "best" }));
+                }
+                DeeperTier::Standard
+            }
+            choice => {
+                if choice != DeeperTier::Light {
+                    self.emit(ServerMessage::UpgradeHint(UpgradeHint { code: "tier_locked", tier: "standard" }));
+                }
+                DeeperTier::Light
+            }
+        };
+        self.deeper_tier = if self.budget_limited { tier.min(budget_cap) } else { tier };
+        let origin = Origin::Rewrite { kind: RewriteKind::Deeper, turn_id: target.turn_id, question: target.question, previous: target.text };
         self.start(origin, at, Some(target.id));
     }
 
@@ -1123,6 +1265,50 @@ impl Engine {
         self.start(origin, t0, replaces);
     }
 
+    /// How `model` runs on `route` (`[routes]`; the upgrade on its mode's settings). Answers and rewrites always at the
+    /// thinking level Less, whatever the card asks: one effort for the whole session keeps the cache valid.
+    fn lane(&self, route: RouteKind, model: &str, mode: Mode, origin: &Origin) -> Lane {
+        let config = self.config();
+        let routes = &config.routes;
+        // The kind's cap (`[answers]`, with the language rooms); Go deeper's within its route's.
+        let cap = self.answer_tokens(origin);
+        let Some(spec) = config.model(model) else {
+            return Lane { route, options: toml::Table::new(), max_output_tokens: cap, first_token_timeout: Duration::from_secs(5), stream: false };
+        };
+        let on = |r: &crate::config::Route| Lane {
+            route,
+            options: r.options_with(spec),
+            // Go deeper: its visible cap within the route's, and room for its thinking on top (held by the budget too).
+            max_output_tokens: if route == RouteKind::Deeper { cap.min(r.max_output_tokens).saturating_add(r.thinking_tokens) } else { cap },
+            first_token_timeout: r.first_token_timeout(spec),
+            stream: r.stream,
+        };
+        match route {
+            RouteKind::Answer => on(&routes.answer),
+            RouteKind::Deeper if model == routes.deeper_best.model => on(&routes.deeper_best),
+            RouteKind::Deeper if model == routes.deeper_standard.model => on(&routes.deeper_standard),
+            // Go deeper on the fast model (no heavier one in the plan): its options, Go deeper's room.
+            RouteKind::Deeper => Lane { max_output_tokens: cap.min(routes.deeper_standard.max_output_tokens), ..on(&routes.answer) },
+            RouteKind::Upgrade => Lane {
+                route,
+                options: spec.options.clone(),
+                max_output_tokens: config.modes.get(mode).max_output_tokens,
+                first_token_timeout: spec.first_token_timeout(),
+                stream: false,
+            },
+        }
+    }
+
+    /// Go deeper's model for a tier.
+    fn deeper_model(&self, tier: DeeperTier) -> String {
+        let routes = &self.config().routes;
+        match tier {
+            DeeperTier::Light => routes.answer.model.clone(),
+            DeeperTier::Standard => routes.deeper_standard.model.clone(),
+            DeeperTier::Best => routes.deeper_best.model.clone(),
+        }
+    }
+
     fn start(&mut self, origin: Origin, t0: Instant, replaces: Option<String>) {
         // A newer question replaces whatever was waiting for budget.
         self.pending = None;
@@ -1140,58 +1326,59 @@ impl Engine {
             }
             return;
         };
-        // One answer on the card at a time.
-        for id in self.shown_ids() {
-            self.finish_shown(&id, Finish::Superseded);
+        // One answer on the card at a time; but while I speak, the answer I'm reading finishes, and the new question's
+        // answer is announced beside it (`new_question`).
+        let new_question = matches!(origin, Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. });
+        if !(self.speaking() && new_question) {
+            for id in self.shown_ids() {
+                self.finish_shown(&id, Finish::Superseded);
+            }
         }
         let config = self.config();
         let pack = self.deps.pack.get();
         let builder = ContextBuilder { pack: &pack, config: &config.context };
-        // A hard gate on the budget actually free (background calls and other suggestions in flight held back): this
-        // suggestion's worst case must fit. If the mode's doesn't, a cheaper allowed mode takes this one suggestion,
-        // without mode_changed (it passes as the reservations are released); if none fits, it is refused for now.
-        let cheaper = allowed_modes(&config, &self.claims).into_iter().filter(|m| *m < mode);
+        // Routes, not modes: the whole transcript (its closed blocks stay cached), one fast model for answers and
+        // rewrites; Go deeper on its tier's model, a lighter tier when the budget free can't take the heavier one.
+        let context = Arc::new(builder.build(&self.call, &self.transcript, origin.task(), TranscriptScope::Full));
+        let mut candidates: Vec<(String, Option<String>, RouteKind)> = match &origin {
+            Origin::Rewrite { kind: RewriteKind::Deeper, .. } => {
+                let tier = self.deeper_tier;
+                let tiers = [DeeperTier::Best, DeeperTier::Standard, DeeperTier::Light].into_iter().filter(|t| *t <= tier);
+                tiers
+                    .map(|t| {
+                        let fallback = (t == DeeperTier::Light).then(|| config.routes.answer.fallback.clone()).flatten();
+                        (self.deeper_model(t), fallback, RouteKind::Deeper)
+                    })
+                    .collect()
+            }
+            _ => vec![(config.routes.answer.model.clone(), config.routes.answer.fallback.clone(), RouteKind::Answer)],
+        };
+        candidates.retain(|(model, _, _)| self.model_allowed(model));
+        // A hard question in Balanced also goes to the upgrade model, when the automatic upgrade is on: never on an
+        // early start, never for Go deeper or a rewrite.
+        let upgrade = config.modes.get(mode).upgrade.clone().filter(|model| {
+            config.upgrade.automatic
+                && matches!(origin, Origin::Final { .. } | Origin::HelpNow { .. })
+                && self.model_allowed(model)
+                && self.is_hard(origin.question())
+        });
+        let free = self.remaining();
         let mut chosen = None;
-        // Each mode's models in turn; Go deeper tries its stronger model first, then the mode's own when the budget
-        // free doesn't cover the stronger one.
-        let mut tries: Vec<(Mode, String, Option<String>)> = Vec::new();
-        for candidate in std::iter::once(mode).chain(cheaper) {
-            let plan = config.modes.get(candidate);
-            let own = (plan.primary.clone(), plan.fallback.clone().filter(|model| self.model_allowed(model)));
-            if let Origin::Rewrite { kind: RewriteKind::Deeper, .. } = origin {
-                let deeper = self.deeper_models(candidate);
-                if deeper.0 != own.0 {
-                    tries.push((candidate, deeper.0, deeper.1));
-                }
-            }
-            tries.push((candidate, own.0, own.1));
-        }
-        for (candidate, primary, fallback) in tries {
-            let plan = config.modes.get(candidate);
-            if !self.model_allowed(&primary) {
-                continue;
-            }
-            let context = Arc::new(builder.build(&self.call, &self.transcript, origin.task(), plan.transcript));
-            let upgrade = plan.upgrade.clone().filter(|model| {
-                matches!(origin, Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. })
-                    && self.model_allowed(model)
-                    && self.is_hard(origin.question())
-            });
-            let output = self.answer_tokens(&origin);
-            let base = self.worst_case(&primary, fallback.as_deref(), &context, output);
-            let with_upgrade = base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, output)));
-            let free = self.remaining();
-            if with_upgrade <= free {
-                chosen = Some((candidate, primary, context, upgrade, fallback));
+        for (model, fallback, route) in candidates {
+            let fallback = fallback.filter(|f| self.model_allowed(f));
+            let lane = self.lane(route, &model, mode, &origin);
+            let base = self.worst_case(&model, fallback.as_deref(), &context, lane.max_output_tokens);
+            let upgrade_worst = upgrade.as_deref().map_or(0, |m| self.worst_case(m, None, &context, self.lane(RouteKind::Upgrade, m, mode, &origin).max_output_tokens));
+            if base.saturating_add(upgrade_worst) <= free {
+                chosen = Some((model, fallback, lane, upgrade.clone()));
                 break;
             }
             if base <= free {
-                // No room for the upgrade beside the draft: the draft alone, in this mode.
-                chosen = Some((candidate, primary, context, None, fallback));
+                chosen = Some((model, fallback, lane, None));
                 break;
             }
         }
-        let Some((mode, primary, context, upgrade, fallback)) = chosen else {
+        let Some((model, fallback, lane, upgrade)) = chosen else {
             if origin.explicit() {
                 // The person asked: they hear why and may ask again.
                 self.error(ErrorMessage::new("budget_exhausted", "Not enough budget is free for a suggestion right now. Try again in a moment.").retry());
@@ -1204,12 +1391,21 @@ impl Engine {
         };
         let id = self.next_id();
         self.suggestions += 1;
+        // While I speak, nothing takes the card's place: a new question is announced, and nothing carries `replaces`.
+        let replaces = if self.speaking() {
+            if matches!(origin, Origin::Speculative { .. } | Origin::Final { .. } | Origin::HelpNow { .. }) {
+                self.emit(ServerMessage::NewQuestion(NewQuestion { suggestion_id: id.clone(), turn_id: origin.turn_id().map(str::to_owned) }));
+            }
+            None
+        } else {
+            replaces
+        };
         self.emit(ServerMessage::SuggestionStart(SuggestionStart {
             suggestion_id: id.clone(),
             turn_id: origin.turn_id().map(str::to_owned),
             kind: origin.kind(),
             mode,
-            model: primary.clone(),
+            model: model.clone(),
             speculative: matches!(origin, Origin::Speculative { .. }),
             draft: upgrade.is_some(),
             replaces,
@@ -1217,35 +1413,22 @@ impl Engine {
         if let Origin::Speculative { turn_id, text } = &origin {
             self.spec = Some(Speculation { turn_id: turn_id.clone(), text: text.clone(), started: t0, suggestion_id: id.clone() });
         }
+        if lane.route == RouteKind::Deeper {
+            // Go deeper's 5 s gap counts from an answer that started, not from a press the budget refused.
+            self.last_deeper_at = Some(t0);
+            self.deeper_used = Some((model.clone(), lane.options.clone(), Instant::now()));
+        } else {
+            self.last_answer_at = Instant::now();
+        }
         if let Origin::Speculative { turn_id, text } | Origin::Final { turn_id, text } = &origin {
             self.last_answered = Some((text.clone(), t0, turn_id.clone(), id.clone()));
         }
         let upgrade_id = upgrade.as_ref().map(|_| self.next_id());
-        self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, primary, fallback, context.clone(), t0, upgrade_id.clone());
+        self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, model, fallback, context.clone(), t0, upgrade_id.clone(), lane);
         if let (Some(model), Some(upgrade_id)) = (upgrade, upgrade_id) {
             self.suggestions += 1;
-            self.launch(upgrade_id, Visibility::Upgrade, origin, mode, model, None, context, t0, Some(id));
-        }
-    }
-
-    /// Go deeper's model and its fallback in `mode`: a stronger model where the plan allows (the Deep mode's model when
-    /// the token allows Deep, else this mode's upgrade model), the mode's own model in Deep and Max; the mode's model
-    /// is then the fallback. Without a stronger model, the mode's model and its fallback, with more room to write.
-    fn deeper_models(&self, mode: Mode) -> (String, Option<String>) {
-        let config = self.config();
-        let plan = config.modes.get(mode);
-        let deep_allowed = allowed_modes(&config, &self.claims).contains(&Mode::Deep);
-        let stronger = if mode >= Mode::Deep {
-            None
-        } else {
-            [deep_allowed.then(|| config.modes.get(Mode::Deep).primary.clone()), plan.upgrade.clone()]
-                .into_iter()
-                .flatten()
-                .find(|model| model != &plan.primary && self.model_allowed(model))
-        };
-        match stronger {
-            Some(model) => (model, Some(plan.primary.clone()).filter(|m| self.model_allowed(m))),
-            None => (plan.primary.clone(), plan.fallback.clone().filter(|m| self.model_allowed(m))),
+            let lane = self.lane(RouteKind::Upgrade, &model, mode, &origin);
+            self.launch(upgrade_id, Visibility::Upgrade, origin, mode, model, None, context, t0, Some(id), lane);
         }
     }
 
@@ -1261,14 +1444,22 @@ impl Engine {
         context: Arc<Context>,
         t0: Instant,
         linked: Option<String>,
+        lane: Lane,
     ) {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
-        let max_output_tokens = self.answer_tokens(&origin);
         // Held back from the budget until the suggestion is charged (charge() releases it).
-        let worst = self.worst_case(&model, fallback.as_deref(), &context, max_output_tokens);
+        let worst = self.worst_case(&model, fallback.as_deref(), &context, lane.max_output_tokens);
         self.reserved.insert(id.clone(), worst);
-        let task = self.spawn_attempt(&id, 1, &model, &context, max_output_tokens, &origin);
+        // A slow first word on the fast lane: the fallback is asked too after `hedge_after_ms`.
+        let hedge = fallback
+            .clone()
+            .filter(|_| lane.route == RouteKind::Answer && visibility == Visibility::Shown && config.routes.hedge_after_ms > 0)
+            .map(|model| {
+                let lane = self.lane(RouteKind::Answer, &model, mode, &origin);
+                (model, lane)
+            });
+        let task = self.spawn_attempt(&id, 1, &model, &context, &lane, &origin, hedge);
         let active = Active {
             id: id.clone(),
             visibility,
@@ -1276,7 +1467,6 @@ impl Engine {
             mode,
             model,
             provider,
-            max_output_tokens,
             fallback,
             fallback_used: false,
             attempt: 1,
@@ -1294,26 +1484,47 @@ impl Engine {
             task,
             linked,
             abandoned: None,
+            lane,
+            usage_complete: false,
+            better: false,
+            hedge: None,
         };
         self.active.insert(id, active);
     }
 
-    /// Streams one attempt in its own task. Aborting the task drops the provider stream, which cancels the request.
-    /// Every live answer runs the model's plain options: no extended thinking, no reasoning beyond the model's least.
-    fn spawn_attempt(&self, id: &str, attempt: u32, model: &str, context: &Arc<Context>, max_output_tokens: u32, origin: &Origin) -> JoinHandle<()> {
-        let config = self.config();
-        let spec = config.model(model);
-        let provider = self.deps.providers.get(spec.map_or(ProviderKind::Anthropic, |s| s.provider));
-        let first_token_timeout = self.first_token_timeout(model);
-        let request = CompletionRequest {
+    fn request(&self, model: &str, context: &Arc<Context>, lane: &Lane, origin: &Origin) -> CompletionRequest {
+        CompletionRequest {
             model: model.to_owned(),
             context: context.clone(),
-            max_output_tokens,
-            options: spec.map(|s| s.options.clone()).unwrap_or_default(),
+            max_output_tokens: lane.max_output_tokens,
+            options: lane.options.clone(),
             purpose: origin.purpose(),
             question: origin.question().to_owned(),
             image: None,
-        };
+        }
+    }
+
+    /// Streams one attempt in its own task. Aborting the task drops the provider stream, which cancels the request.
+    /// With `hedge`, the hedge model is asked too when the first word hasn't come after `hedge_after_ms`; whichever
+    /// speaks first goes on, and the other request is cancelled.
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_attempt(
+        &self,
+        id: &str,
+        attempt: u32,
+        model: &str,
+        context: &Arc<Context>,
+        lane: &Lane,
+        origin: &Origin,
+        hedge: Option<(String, Lane)>,
+    ) -> JoinHandle<()> {
+        let config = self.config();
+        let provider_of = |model: &str| self.deps.providers.get(config.model(model).map_or(ProviderKind::Anthropic, |s| s.provider));
+        let provider = provider_of(model);
+        let first_token_timeout = lane.first_token_timeout;
+        let request = self.request(model, context, lane, origin);
+        let hedge = hedge.map(|(model, lane)| (provider_of(&model), self.request(&model, context, &lane, origin), model));
+        let hedge_after = Duration::from_millis(config.routes.hedge_after_ms);
         let feed = self.feed_tx.clone();
         let id = id.to_owned();
         tokio::spawn(async move {
@@ -1321,15 +1532,140 @@ impl Engine {
             // A panic (or an abort) ends the attempt with an error item, so the suggestion and its reservation are
             // never left hanging; for an attempt the session gave up, the item is ignored.
             let mut guard = AttemptGuard { feed: feed.clone(), id: Some(id.clone()), attempt };
+            let started = Instant::now();
             let mut stream = provider.stream(request);
+            // Items read before the first word (the input counts), held until it is known who speaks first.
+            let mut early: Vec<Item> = Vec::new();
             let mut waiting_for_text = true;
+            if let Some((hedge_provider, hedge_request, hedge_model)) = hedge {
+                let first = async {
+                    loop {
+                        match stream.next().await {
+                            Some(Ok(StreamEvent::Usage(usage))) => early.push(Item::Event(StreamEvent::Usage(usage))),
+                            Some(Ok(StreamEvent::Thinking)) => {}
+                            other => return other,
+                        }
+                    }
+                };
+                let first = tokio::time::timeout(hedge_after, first).await;
+                let item = match first {
+                    Ok(item) => Some(item),
+                    Err(_) => {
+                        // No first word yet: ask the hedge as well, and keep whichever speaks first. The session hears
+                        // of it at once, so a race cut short (a new question, a cancel) still charges the hedge.
+                        let started_at = Instant::now();
+                        let _ = feed.send(Feed::Stream { id: id.clone(), attempt, at: started_at, item: Item::HedgeStarted { model: hedge_model.clone() } }).await;
+                        let mut second = hedge_provider.stream(hedge_request);
+                        let left = first_token_timeout.saturating_sub(started.elapsed());
+                        let race = async {
+                            let mut primary_items = Vec::new();
+                            let mut second_items = Vec::new();
+                            loop {
+                                tokio::select! {
+                                    item = stream.next() => match item {
+                                        Some(Ok(StreamEvent::Usage(usage))) => primary_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                        Some(Ok(StreamEvent::Thinking)) => {}
+                                        // The first model failed: the hedge already running answers (no new attempt).
+                                        Some(Err(_)) | None => {
+                                            let failed = match item {
+                                                Some(Err(error)) => error,
+                                                _ => ProviderError::Unavailable,
+                                            };
+                                            loop {
+                                                match second.next().await {
+                                                    Some(Ok(StreamEvent::Usage(usage))) => second_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                                    Some(Ok(StreamEvent::Thinking)) => {}
+                                                    other => return (true, other, primary_items, second_items, Some(failed), None),
+                                                }
+                                            }
+                                        }
+                                        other => return (false, other, primary_items, second_items, None, None),
+                                    },
+                                    item = second.next() => match item {
+                                        Some(Ok(StreamEvent::Usage(usage))) => second_items.push(Item::Event(StreamEvent::Usage(usage))),
+                                        Some(Ok(StreamEvent::Thinking)) => {}
+                                        // The hedge failed: the first model goes on alone.
+                                        Some(Err(_)) | None => {
+                                            let failed = match item {
+                                                Some(Err(error)) => error,
+                                                _ => ProviderError::Unavailable,
+                                            };
+                                            let next = stream.next().await;
+                                            return (false, next, primary_items, second_items, None, Some(failed));
+                                        }
+                                        other => return (true, other, primary_items, second_items, None, None),
+                                    },
+                                }
+                            }
+                        };
+                        // A request the provider turned away unprocessed costs nothing.
+                        let unprocessed = |error: Option<ProviderError>| {
+                            matches!(error, Some(ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected))
+                        };
+                        match tokio::time::timeout(left, race).await {
+                            Err(_) => {
+                                // Neither spoke in time: the fallback was asked already, so the answer ends here.
+                                early.push(Item::HedgeLost { model: hedge_model.clone(), spent: true, charge: true });
+                                Some(Some(Err(ProviderError::Timeout)))
+                            }
+                            Ok((false, item, primary_items, _, _, hedge_failed)) => {
+                                early.extend(primary_items);
+                                early.push(Item::HedgeLost {
+                                    model: hedge_model.clone(),
+                                    spent: hedge_failed.is_some(),
+                                    charge: !unprocessed(hedge_failed),
+                                });
+                                drop(second);
+                                Some(item)
+                            }
+                            Ok((true, item, primary_items, second_items, first_failed, _)) => {
+                                let abandoned = primary_items.iter().chain(early.iter()).rev().find_map(|i| match i {
+                                    Item::Event(StreamEvent::Usage(usage)) => Some(*usage),
+                                    _ => None,
+                                });
+                                early.clear();
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed) });
+                                early.extend(second_items);
+                                stream = second;
+                                Some(item)
+                            }
+                        }
+                    }
+                };
+                if let Some(item) = item {
+                    let at = Instant::now();
+                    let item = match item {
+                        None => Item::End,
+                        Some(Ok(event)) => {
+                            waiting_for_text = !matches!(event, StreamEvent::Text(_));
+                            Item::Event(event)
+                        }
+                        Some(Err(error)) => Item::Error(error),
+                    };
+                    early.push(item);
+                    for item in early.drain(..) {
+                        let last = matches!(item, Item::End | Item::Error(_));
+                        if last {
+                            guard.id = None;
+                        }
+                        if feed.send(Feed::Stream { id: id.clone(), attempt, at, item }).await.is_err() || last {
+                            return;
+                        }
+                    }
+                }
+            }
             loop {
-                let wait = if waiting_for_text { first_token_timeout } else { STALL_TIMEOUT };
+                let wait = if waiting_for_text { first_token_timeout.saturating_sub(started.elapsed()).max(Duration::from_millis(1)) } else { STALL_TIMEOUT };
                 let next = tokio::time::timeout(wait, stream.next()).await;
                 let at = Instant::now();
                 let item = match next {
                     Err(_) => Item::Error(ProviderError::Timeout),
                     Ok(None) => Item::End,
+                    // Thinking is never shown: it only keeps the wait for the first words alive, as a stall's.
+                    Ok(Some(Ok(StreamEvent::Thinking))) => {
+                        waiting_for_text = false;
+                        continue;
+                    }
                     Ok(Some(Ok(event))) => {
                         if matches!(event, StreamEvent::Text(_)) {
                             waiting_for_text = false;
@@ -1367,8 +1703,17 @@ impl Engine {
                             active.usage = Some(usage);
                         }
                     }
+                    // Never forwarded by the attempt (it keeps the wait alive there).
+                    Item::Event(StreamEvent::Thinking) => {}
                     Item::Error(error) => self.on_attempt_error(&id, error),
                     Item::End => self.on_attempt_end(&id),
+                    Item::HedgeStarted { model } => {
+                        if let Some(active) = self.active.get_mut(&id) {
+                            active.hedge = Some(model);
+                        }
+                    }
+                    Item::Hedged { model, abandoned, charge } => self.on_hedged(&id, model, abandoned, charge),
+                    Item::HedgeLost { model, spent, charge } => self.on_hedge_lost(&id, &model, spent, charge),
                 }
             }
         }
@@ -1376,12 +1721,61 @@ impl Engine {
 
     /// Whether a model's words wait for the end of its answer before any is shown (`hold_until_complete`): a model
     /// with safety classifiers can end in a refusal after streaming words, and a refusal is never shown.
+    /// I am speaking: `me_speaking` was on and refreshed within the last few seconds.
+    fn speaking(&self) -> bool {
+        self.me_speaking_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    fn holds(&self, active: &Active) -> bool {
+        !active.lane.stream && self.holds_text(&active.model)
+    }
+
+    /// The hedge spoke first: the answer goes on with its model; the first request is charged (its input side, or the
+    /// whole context as input when it hadn't counted it) and kept in the usage report.
+    fn on_hedged(&mut self, id: &str, model: String, abandoned: Option<Usage>, charge: bool) {
+        let config = self.config();
+        let Some(active) = self.active.get_mut(id) else {
+            return;
+        };
+        active.hedge = None;
+        let usage = if charge { abandoned.unwrap_or(Usage { input_tokens: active.context.tokens(), ..Usage::default() }) } else { Usage::default() };
+        let cost = config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
+        let first_model = std::mem::replace(&mut active.model, model);
+        active.provider = config.model(&active.model).map_or(active.provider, |spec| spec.provider);
+        active.fallback = None;
+        active.fallback_used = true;
+        active.usage = None;
+        let (before, before_cost) = active.abandoned.unwrap_or_default();
+        active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
+        self.add_spend(cost, &first_model);
+    }
+
+    /// The first model spoke first: the hedge's request was cancelled (charged as its context, uncached, as input).
+    fn on_hedge_lost(&mut self, id: &str, model: &str, spent: bool, charge: bool) {
+        let config = self.config();
+        let Some(active) = self.active.get_mut(id) else {
+            return;
+        };
+        active.hedge = None;
+        if spent {
+            active.fallback = None;
+        }
+        if !charge {
+            return;
+        }
+        let usage = Usage { input_tokens: active.context.tokens(), ..Usage::default() };
+        let cost = config.model(model).map_or(0, |spec| cost_micros(spec, &usage));
+        let (before, before_cost) = active.abandoned.unwrap_or_default();
+        active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
+        self.add_spend(cost, model);
+    }
+
     fn holds_text(&self, model: &str) -> bool {
         self.config().model(model).is_some_and(|spec| spec.hold_until_complete)
     }
 
     fn on_text(&mut self, id: &str, at: Instant, text: &str) {
-        let holds = self.active.get(id).is_some_and(|active| self.holds_text(&active.model));
+        let holds = self.active.get(id).is_some_and(|active| self.holds(active));
         let Some(active) = self.active.get_mut(id) else {
             return;
         };
@@ -1451,8 +1845,9 @@ impl Engine {
                 }
             };
             let attempt = active.attempt + 1;
-            // The fallback writes within the same cap, as held back for it.
-            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, active.max_output_tokens, &active.origin);
+            // The fallback answers on the same route, within what was held back for it.
+            let lane = self.lane(active.lane.route, &fallback, active.mode, &active.origin);
+            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, &lane, &active.origin, None);
             let provider = config.model(&fallback).map_or(active.provider, |spec| spec.provider);
             if let Some(active) = self.active.get_mut(id) {
                 active.task.abort();
@@ -1471,6 +1866,8 @@ impl Engine {
                 active.provider_first_token_at = None;
                 active.provider_last_token_at = None;
                 active.held = false;
+                active.usage_complete = false;
+                active.lane = lane;
                 if let Some((usage, cost)) = abandoned {
                     let (before, before_cost) = active.abandoned.unwrap_or_default();
                     active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
@@ -1489,6 +1886,11 @@ impl Engine {
             self.replace_on_fallback(id, fallback);
             return;
         }
+        if matches!(active.origin, Origin::Rewrite { kind: RewriteKind::Deeper, .. }) && error == ProviderError::Declined {
+            // Go deeper refused with no fallback left: it ends, and the card keeps the fast answer it was to replace.
+            self.finish_shown(id, Finish::Superseded);
+            return;
+        }
         self.finish_shown(id, Finish::Error(error));
     }
 
@@ -1502,10 +1904,24 @@ impl Engine {
         };
         // Taken off the broken draft so that finishing it does not discard the upgrade.
         let upgrade = active.linked.take();
-        let (origin, mode, context, t0) = (active.origin.clone(), active.mode, active.context.clone(), active.t0);
+        let (origin, mode, context, t0, route) = (active.origin.clone(), active.mode, active.context.clone(), active.t0, active.lane.route);
         self.finish_shown(id, Finish::Superseded);
         let new_id = self.next_id();
         self.suggestions += 1;
+        let lane = self.lane(route, &fallback, mode, &origin);
+        if self.speaking() {
+            // While I speak the card's text is never swapped: the fallback writes its answer unseen and it comes as
+            // better_ready for the broken one.
+            if let Some(upgrade) = upgrade {
+                self.discard_upgrade(&upgrade);
+            }
+            self.launch(new_id.clone(), Visibility::Upgrade, origin, mode, fallback, None, context, t0, Some(id.to_owned()), lane);
+            if let Some(active) = self.active.get_mut(&new_id) {
+                active.fallback_used = true;
+                active.better = true;
+            }
+            return;
+        }
         self.emit(ServerMessage::SuggestionStart(SuggestionStart {
             suggestion_id: new_id.clone(),
             turn_id: origin.turn_id().map(str::to_owned),
@@ -1521,7 +1937,7 @@ impl Engine {
         {
             spec.suggestion_id = new_id.clone();
         }
-        self.launch(new_id.clone(), Visibility::Shown, origin, mode, fallback, None, context, t0, upgrade.clone());
+        self.launch(new_id.clone(), Visibility::Shown, origin, mode, fallback, None, context, t0, upgrade.clone(), lane);
         if let Some(upgrade) = upgrade.and_then(|upgrade| self.active.get_mut(&upgrade)) {
             upgrade.linked = Some(new_id.clone());
         }
@@ -1531,10 +1947,12 @@ impl Engine {
     }
 
     fn on_attempt_end(&mut self, id: &str) {
-        let holds = self.active.get(id).is_some_and(|active| self.holds_text(&active.model));
+        let holds = self.active.get(id).is_some_and(|active| self.holds(active));
         let Some(active) = self.active.get_mut(id) else {
             return;
         };
+        // The provider's counts are final now.
+        active.usage_complete = true;
         // The words the plain filter still held (the start of a last line).
         let rest = active.plain.as_mut().map(Plain::finish).unwrap_or_default();
         if !rest.is_empty() {
@@ -1553,8 +1971,7 @@ impl Engine {
             self.finish_upgrade(id, None);
             return;
         }
-        let model = active.model.clone();
-        if self.holds_text(&model) {
+        if holds {
             // The whole answer arrived without a refusal: now it may be shown.
             let Some(active) = self.active.get_mut(id) else {
                 return;
@@ -1691,7 +2108,9 @@ impl Engine {
         self.evaluate_mode(Why::Spend);
     }
 
-    /// An upgrade finished (or failed): it replaces its draft if I have not started speaking.
+    /// A hidden answer finished (or failed): the automatic upgrade, or a fallback's answer while I spoke. It comes as
+    /// `better_ready` for the card's suggestion, never swapping its text: the app shows it when I tap it. An upgrade is
+    /// dropped when it failed, was a SKIP or empty, its draft is gone, or I started speaking after the question.
     fn finish_upgrade(&mut self, id: &str, error: Option<ProviderError>) {
         let Some(upgrade) = self.active.remove(id) else {
             return;
@@ -1700,42 +2119,24 @@ impl Engine {
         let now = Instant::now();
         let report = self.charge(&upgrade);
         let draft = upgrade.linked.clone().unwrap_or_default();
-        let draft_on_card = self.active.contains_key(&draft) || self.history.iter().any(|h| h.id == draft);
-        let i_spoke = self.last_me_speech.is_some_and(|at| at > upgrade.t0);
+        let draft_on_card = upgrade.better || self.active.contains_key(&draft) || self.history.iter().any(|h| h.id == draft);
+        let i_spoke = !upgrade.better && self.last_me_speech.is_some_and(|at| at > upgrade.t0);
         if error.is_some() || is_skip(&upgrade.text) || upgrade.text.trim().is_empty() || i_spoke || !draft_on_card {
             let outcome = if error.is_some() { Outcome::Error } else { Outcome::Discarded };
             self.record(&upgrade, outcome, upgrade.latency(now), report, error.map(ProviderError::code));
             self.evaluate_mode(Why::Spend);
             return;
         }
-        if self.active.contains_key(&draft) {
-            self.finish_shown(&draft, Finish::Superseded);
-        }
-        self.emit(ServerMessage::SuggestionStart(SuggestionStart {
+        self.emit(ServerMessage::BetterReady(BetterReady {
             suggestion_id: upgrade.id.clone(),
-            turn_id: upgrade.origin.turn_id().map(str::to_owned),
-            kind: SuggestionKind::Upgrade,
-            mode: upgrade.mode,
-            model: upgrade.model.clone(),
-            speculative: false,
-            draft: false,
-            replaces: Some(draft),
+            for_suggestion: draft.clone(),
+            text: self.for_app(upgrade.text.clone()),
         }));
-        let whole = self.for_app(upgrade.text.clone());
-        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: upgrade.id.clone(), text: whole }));
         let mut shown = upgrade;
         shown.first_sent_at = Some(Instant::now());
         let latency = shown.latency(now);
-        self.emit(ServerMessage::SuggestionEnd(SuggestionEnd {
-            suggestion_id: shown.id.clone(),
-            status: EndStatus::Done,
-            model: shown.model.clone(),
-            latency,
-            usage: report,
-            answer: Some(Box::new(answer_parts(&shown))),
-        }));
         self.remember(&shown);
-        self.report_text(&shown, shown.linked.clone());
+        self.report_text(&shown, Some(draft));
         self.record(&shown, Outcome::Done, latency, report, None);
         self.evaluate_mode(Why::Spend);
     }
@@ -1785,6 +2186,7 @@ impl Engine {
             turn_id: active.origin.turn_id().map(str::to_owned),
             question: active.origin.question().to_owned(),
             text: active.text.clone(),
+            hidden: active.visibility == Visibility::Upgrade,
         });
         while self.history.len() > HISTORY {
             self.history.pop_front();
@@ -1827,6 +2229,7 @@ impl Engine {
             session: self.session_id.clone(),
             suggestion: active.id.clone(),
             trigger,
+            route: active.lane.route.as_str(),
             outcome,
             mode: active.mode,
             model: active.model.clone(),
@@ -1847,23 +2250,37 @@ impl Engine {
     /// cache, an answer's longest (`[answers]`; the upgrade is not counted: without room, a draft runs without it).
     fn mode_worst(&self, mode: Mode, fixed: Fixed) -> u64 {
         let config = self.config();
-        let plan = config.modes.get(mode);
-        // The longest automatic answer (an answer to Them's words, with its language line).
-        let output = self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() });
-        // Upper bounds throughout, as the gate counts them (`text::upper_tokens`).
+        let routes = &config.routes;
+        // Upper bounds throughout, as the gate counts them (`text::upper_tokens`); the whole transcript, as routes send.
         let fixed = fixed.upper;
         let ledger: u32 =
             self.call.facts.iter().map(|f| upper_tokens(&f.text) + 2).sum::<u32>() + upper_tokens(&self.call.summary);
-        let tokens = fixed + ledger + self.transcript.upper_tokens(plan.transcript) + QUESTION_TOKENS * 2;
+        let tokens = fixed + ledger + self.transcript.upper_tokens(TranscriptScope::Full) + QUESTION_TOKENS * 2;
         // The cacheable part as the context places its breakpoints (`Context::upper_cacheable_tokens`).
-        let cacheable = match plan.transcript {
-            TranscriptScope::Recent => fixed,
-            TranscriptScope::Full => fixed + ledger + self.transcript.upper_full_block_tokens(),
+        let cacheable = fixed + ledger + self.transcript.upper_full_block_tokens();
+        let bound = |model: &str, output: u32| config.model(model).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, output));
+        // One answer on the fast lane (its model and its fallback can both bill), and the mode's Go deeper.
+        let answer = std::iter::once(routes.answer.model.as_str())
+            .chain(routes.answer.fallback.as_deref())
+            .map(|m| bound(m, self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() })))
+            .fold(0u64, u64::saturating_add);
+        let deeper = self.mode_deeper(mode).map_or(0, |(model, output)| bound(&model, output));
+        answer.saturating_add(deeper)
+    }
+
+    /// The Go deeper tier a mode stands for (the budget ladder steps the deep jobs down first: Best, Standard, then
+    /// none), and its model and longest answer when the token allows it.
+    fn mode_deeper(&self, mode: Mode) -> Option<(String, u32)> {
+        let config = self.config();
+        let routes = &config.routes;
+        let route = match mode_tier(mode) {
+            DeeperTier::Best => &routes.deeper_best,
+            DeeperTier::Standard => &routes.deeper_standard,
+            DeeperTier::Light => return None,
         };
-        std::iter::once(plan.primary.as_str())
-            .chain(plan.fallback.as_deref())
-            .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, output)))
-            .fold(0u64, u64::saturating_add)
+        // What a Go deeper request asks for: the visible cap and the thinking room on top (both can bill).
+        let tokens = config.answers.deeper.min(route.max_output_tokens).saturating_add(route.thinking_tokens);
+        self.model_allowed(&route.model).then(|| (route.model.clone(), tokens))
     }
 
     /// A model's worst case for a context: no cache, the longest answer; with its fallback, both (both can bill).
@@ -1884,6 +2301,17 @@ impl Engine {
         // Abandoned attempts were charged when they were given up; the report counts them too.
         let (usage, cost, estimated) = match active.abandoned {
             Some((before, before_cost)) => (add_usage(before, usage), cost.saturating_add(before_cost), true),
+            None => (usage, cost, estimated),
+        };
+        // A hedge still racing when the answer ended (a new question, a cancel): its request was taken, charged as the
+        // context, uncached, as input.
+        let (usage, cost, estimated) = match &active.hedge {
+            Some(model) => {
+                let hedge = Usage { input_tokens: active.context.tokens(), ..Usage::default() };
+                let hedge_cost = self.config().model(model).map_or(0, |spec| cost_micros(spec, &hedge));
+                self.add_spend(hedge_cost, model);
+                (add_usage(usage, hedge), cost.saturating_add(hedge_cost), true)
+            }
             None => (usage, cost, estimated),
         };
         UsageReport {
@@ -1936,11 +2364,8 @@ impl Engine {
         let config = self.config();
         let plan = config.modes.get(mode);
         let ledger: u32 = self.call.facts.iter().map(|f| estimate_tokens(&f.text) + 2).sum::<u32>() + estimate_tokens(&self.call.summary);
-        let tokens = fixed + ledger + self.transcript.tokens(plan.transcript) + QUESTION_TOKENS;
-        let cacheable = match plan.transcript {
-            TranscriptScope::Recent => fixed,
-            TranscriptScope::Full => fixed + ledger + self.transcript.full_block_tokens(),
-        };
+        let tokens = fixed + ledger + self.transcript.tokens(TranscriptScope::Full) + QUESTION_TOKENS;
+        let cacheable = fixed + ledger + self.transcript.full_block_tokens();
         let output = config.budget.expected_output_tokens;
         let one = |model: &str| -> u64 {
             let Some(spec) = config.model(model) else {
@@ -1949,8 +2374,13 @@ impl Engine {
             let warm = self.model_used_at.get(model).is_some_and(|at| at.elapsed() < CACHE_TTL);
             estimate_micros(spec, tokens, cacheable, warm, output)
         };
-        let mut micros = one(&plan.primary);
-        if let Some(upgrade) = &plan.upgrade
+        // Every answer on the fast lane; a share of them asked again on the mode's Go deeper model.
+        let mut micros = one(&config.routes.answer.model);
+        if let Some((model, _)) = self.mode_deeper(mode) {
+            micros = micros.saturating_add((one(&model) as f64 * config.budget.upgrade_share).ceil() as u64);
+        }
+        if config.upgrade.automatic
+            && let Some(upgrade) = &plan.upgrade
             && self.model_allowed(upgrade)
         {
             // Only hard questions go to the upgrade model.
@@ -2333,32 +2763,70 @@ impl Engine {
     // Warm-up
     // -----------------------------------------------------------------------------------------------------------
 
-    /// After the context changes, writes the provider cache for the new fixed part (at most once a minute).
+    /// After the context changes, writes the provider cache for the new fixed part (at most once a minute), for the
+    /// answer route's model.
     fn warm(&mut self) {
-        let Some(mode) = self.effective.mode() else {
-            return;
-        };
-        if self.conn.is_none() {
-            return;
-        }
         let config = self.config();
         let interval = Duration::from_secs(config.session.warm_min_interval_secs);
         if self.last_warm.is_some_and(|at| at.elapsed() < interval) {
             return;
         }
-        let pack = self.deps.pack.get();
-        let plan = config.modes.get(mode);
-        let model = plan.primary.clone();
-        let Some(spec) = config.model(&model).filter(|_| self.model_allowed(&model)) else {
-            return;
+        let route = config.routes.answer.clone();
+        let options = config.model(&route.model).map(|spec| route.options_with(spec)).unwrap_or_default();
+        if self.warm_model(&route.model, options) {
+            self.last_warm = Some(Instant::now());
+        }
+    }
+
+    /// When the next quiet-time refresh is due: the answer model's prefix `idle_refresh_secs` after its last request,
+    /// Go deeper's `deeper_refresh_secs` after its last use. None while nothing could use them.
+    fn refresh_deadline(&self) -> Option<Instant> {
+        if self.conn.is_none() || self.effective.mode().is_none() || self.paused {
+            return None;
+        }
+        let routes = &self.config().routes;
+        let answer = self.last_answer_at + Duration::from_secs(routes.idle_refresh_secs.max(1));
+        let deeper = self.deeper_used.as_ref().map(|(_, _, at)| *at + Duration::from_secs(routes.deeper_refresh_secs.max(1)));
+        Some(deeper.map_or(answer, |deeper| deeper.min(answer)))
+    }
+
+    /// Keeps the cached prefixes warm while the session is quiet (a cache read costs a tenth of an input token).
+    fn on_refresh(&mut self) {
+        let now = Instant::now();
+        let config = self.config();
+        let routes = config.routes.clone();
+        if now >= self.last_answer_at + Duration::from_secs(routes.idle_refresh_secs.max(1)) {
+            self.last_answer_at = now;
+            let options = config.model(&routes.answer.model).map(|spec| routes.answer.options_with(spec)).unwrap_or_default();
+            self.warm_model(&routes.answer.model, options);
+        }
+        if let Some((model, options, at)) = self.deeper_used.clone()
+            && now >= at + Duration::from_secs(routes.deeper_refresh_secs.max(1))
+        {
+            self.deeper_used = Some((model.clone(), options.clone(), now));
+            self.warm_model(&model, options);
+        }
+    }
+
+    /// Writes (or refreshes) `model`'s cache for the session's fixed prefix, with the options its real requests use
+    /// (or the entry would never be read). `max_tokens: 0` without streaming: the prompt-caching page's pre-warming,
+    /// which bills the cache write (or read) and no output. True when it started.
+    fn warm_model(&mut self, model: &str, options: toml::Table) -> bool {
+        if self.effective.mode().is_none() || self.conn.is_none() {
+            return false;
+        }
+        let config = self.config();
+        let Some(spec) = config.model(model).filter(|_| self.model_allowed(model)) else {
+            return false;
         };
+        let pack = self.deps.pack.get();
         let builder = ContextBuilder { pack: &pack, config: &config.context };
-        let context = builder.build(&self.call, &self.transcript, Task::HelpNow { latest: None }, plan.transcript);
+        let context = builder.build(&self.call, &self.transcript, Task::HelpNow { latest: None }, TranscriptScope::Full);
         let request = CompletionRequest {
-            model: model.clone(),
+            model: model.to_owned(),
             context: Arc::new(context),
             max_output_tokens: 0,
-            options: spec.options.clone(),
+            options,
             purpose: Purpose::Warm,
             question: String::new(),
             image: None,
@@ -2366,25 +2834,27 @@ impl Engine {
         // The warm-up spends too (a cache write): it starts only when its worst case fits what is free, and holds it.
         let tokens = request.context.upper_tokens();
         let worst = bound_micros(spec, tokens, tokens, 1);
-        if self.reserved.contains_key(WARM_KEY) || worst > self.remaining() {
-            return;
+        let key = warm_key(model);
+        if self.reserved.contains_key(&key) || worst > self.remaining() {
+            return false;
         }
-        self.reserved.insert(WARM_KEY.to_owned(), worst);
+        self.reserved.insert(key, worst);
         let provider = self.deps.providers.get(spec.provider);
         let feed = self.feed_tx.clone();
-        self.last_warm = Some(Instant::now());
+        let model = model.to_owned();
         tokio::spawn(async move {
             let mut guard = WarmGuard { feed: feed.clone(), model: Some(model.clone()) };
             let result = tokio::time::timeout(WARM_TIMEOUT, provider.warm(request)).await.unwrap_or(Err(ProviderError::Timeout));
             guard.model = None;
             let _ = feed.send(Feed::Warmed { model, result }).await;
         });
+        true
     }
 
     fn on_warmed(&mut self, model: String, result: Result<Usage, ProviderError>) {
         // What it reserved is its estimate: charged when it failed after its request was taken (a timeout, an error,
         // a dropped connection), not when the provider turned it away unprocessed (rate limited, no key).
-        let estimate = self.reserved.remove(WARM_KEY).unwrap_or(0);
+        let estimate = self.reserved.remove(&warm_key(&model)).unwrap_or(0);
         self.retry_due = true;
         let (cost, error) = match result {
             Ok(usage) => (self.config().model(&model).map_or(0, |spec| cost_micros(spec, &usage)), None),
@@ -2437,6 +2907,15 @@ fn add_usage(a: Usage, b: Usage) -> Usage {
 fn deadline_for(exp: i64) -> Instant {
     let left = exp.saturating_add(crate::auth::LEEWAY_SECS).saturating_sub(unix_now()).max(0);
     Instant::now() + Duration::from_secs(left.unsigned_abs())
+}
+
+/// The Go deeper tier a mode stands for: Best for `deep` and `max`, Standard for `balanced`, the fast model for `fast`.
+fn mode_tier(mode: Mode) -> DeeperTier {
+    match mode {
+        Mode::Fast => DeeperTier::Light,
+        Mode::Balanced => DeeperTier::Standard,
+        Mode::Deep | Mode::Max => DeeperTier::Best,
+    }
 }
 
 /// Whether the same request may work a little later.
