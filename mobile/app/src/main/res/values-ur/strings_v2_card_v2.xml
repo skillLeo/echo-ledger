@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Call Assistant's card v2 (CA-A2, V23-10), the desktop's words (desktop/src/v2/assist/AssistCardV2.tsx): values/ is
+     English, values-ur/ Urdu (the desktop's ur.json): keep the keys the same. -->
+<resources>
+    <string name="cv2_more">مزید</string>
+    <string name="cv2_new_answer">نیا جواب</string>
+    <string name="cv2_style">اسٹائل</string>
+    <string name="cv2_style_natural">قدرتی</string>
+    <string name="cv2_style_keywords">صرف اہم الفاظ</string>
+    <string name="cv2_style_professional">پیشہ ورانہ</string>
+    <string name="cv2_explain">سوال سمجھائیں</string>
+    <string name="cv2_urdu">اردو</string>
+    <string name="cv2_roman_urdu">رومن اردو</string>
+    <string name="cv2_arabic">عربی</string>
+    <string name="cv2_copy_answer">جواب کاپی کریں</string>
+    <string name="cv2_copy_notice">ریکارڈنگ کی اطلاع کاپی کریں</string>
+    <string name="cv2_model_light">ماڈل: ہلکا</string>
+    <string name="cv2_model_standard">ماڈل: معیاری</string>
+    <string name="cv2_model_best">ماڈل: بہترین</string>
+    <plurals name="cv2_minutes_left">
+        <item quantity="one">اس مہینے کال اسسٹنٹ کا %1$d منٹ باقی ہے</item>
+        <item quantity="other">اس مہینے کال اسسٹنٹ کے %1$d منٹ باقی ہیں</item>
+    </plurals>
+    <string name="cv2_more_detail">مزید تفصیل</string>
+    <string name="cv2_go_deeper">گہرائی میں</string>
+    <string name="cv2_earlier">پچھلے جوابات (%1$d)</string>
+    <string name="cv2_say_next">اگلا کہیں</string>
+    <string name="cv2_listening">سن رہا ہے…</string>
+    <string name="cv2_waiting">جب وہ آپ سے کچھ پوچھیں گے تو تجاویز یہاں آئیں گی۔</string>
+    <string name="cv2_writing">تجویز لکھی جا رہی ہے</string>
+    <string name="cv2_no_reply">جواب کی ضرورت نہیں</string>
+    <string name="cv2_copied">کاپی ہو گیا</string>
+</resources>

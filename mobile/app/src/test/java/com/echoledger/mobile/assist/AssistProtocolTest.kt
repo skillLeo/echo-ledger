@@ -194,17 +194,46 @@ class AssistProtocolTest {
         assertEquals("keywords", json(paused.body())["settings"]!!.jsonObject.s("hint_level"))
     }
 
+    /** V23-10 (D3): Natural first; a thinking level kept from the card before is never used (live answers never think). */
     @Test
-    fun `a prep's own style wins, else the style last chosen on the card, else outline`() {
-        val remembered = AssistChoice.of("natural", "more")
-        assertEquals(AssistChoice(HintLevel.Natural, ThinkingLevel.More), remembered)
+    fun `a prep's own style wins, else the style last chosen on the card, else natural, and a saved thinking level is ignored`() {
+        val remembered = AssistChoice.of("outline", "more")
+        assertEquals(AssistChoice(HintLevel.Outline, ThinkingLevel.More), remembered)
         val prep = AssistSettings.first(prepHintLevel = "full", remembered = remembered, paused = false)
-        assertEquals(AssistSettings(HintLevel.Full, ThinkingLevel.More, paused = false), prep)
-        assertEquals(HintLevel.Natural, AssistSettings.first(null, remembered, paused = false).hintLevel)
-        assertEquals("a prep without a style", HintLevel.Natural, AssistSettings.first("", remembered, paused = false).hintLevel)
+        assertEquals(AssistSettings(HintLevel.Full, ThinkingLevel.Less, paused = false), prep)
+        assertEquals(HintLevel.Outline, AssistSettings.first(null, remembered, paused = false).hintLevel)
+        assertEquals("a prep without a style", HintLevel.Outline, AssistSettings.first("", remembered, paused = false).hintLevel)
         val fresh = AssistSettings.first(null, AssistChoice(), paused = true)
-        assertEquals(AssistSettings(HintLevel.Outline, ThinkingLevel.Less, paused = true), fresh)
+        assertEquals(AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = true), fresh)
         assertEquals("a value this app doesn't know is not used", AssistChoice(), AssistChoice.of("poetic", "max"))
+    }
+
+    /** Contract 1.9.0-t: `ready.rewrites` lists the rewrites a relay takes, `ready.key_words` says it marks key words. */
+    @Test
+    fun `ready lists the rewrites and whether key words are marked, and the card asks for the marks only then`() {
+        val ready = RelayDecoder.decode(
+            """{"type":"ready","session_id":"s1","mode":"balanced","rewrites":["shorter","detailed","deeper"],"key_words":true}""",
+            0,
+            null
+        ) as RelayEvent.Ready
+        assertEquals(listOf("shorter", "detailed", "deeper"), ready.rewrites)
+        assertTrue(ready.keyWords)
+        val older = RelayDecoder.decode("""{"type":"ready","session_id":"s1"}""", 0, null) as RelayEvent.Ready
+        assertNull("an older relay lists none", older.rewrites)
+        assertFalse(older.keyWords)
+        val marked = AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = false, keyWords = true).forRelay(controls = true)
+        assertEquals("marked", json(marked.body())["settings"]!!.jsonObject.s("key_words"))
+        val plain = AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = false).forRelay(controls = true)
+        assertNull("never asked for unless the card shows them", json(plain.body())["settings"]!!.jsonObject["key_words"])
+    }
+
+    @Test
+    fun `go deeper and each explain language are their own commands`() {
+        assertEquals("deeper", json(ClientMessage.Command(SendKind.Deeper, suggestionId = "g1").body()).s("type"))
+        assertEquals("roman_urdu", SendKind.TranslateRomanUrdu.language)
+        assertEquals("arabic", SendKind.TranslateArabic.language)
+        assertEquals("urdu", SendKind.Translate.language)
+        listOf(SendKind.Translate, SendKind.TranslateRomanUrdu, SendKind.TranslateArabic).forEach { assertEquals("translate", it.wire) }
     }
 
     @Test

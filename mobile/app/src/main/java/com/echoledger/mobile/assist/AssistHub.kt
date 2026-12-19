@@ -84,6 +84,8 @@ object AssistHub {
         remembered: AssistChoice = AssistChoice(),
         /** Keeps a style or thinking level picked on the card for the next call. */
         onChosen: (AssistChoice) -> Unit = {},
+        /** Card v2 (`ca_card_v2`) tints key words: the session asks a relay that marks them for the marks. */
+        markKeyWords: Boolean = false,
         build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist = { server, grant, id, seconds ->
             PhoneAssist(
                 id,
@@ -95,7 +97,8 @@ object AssistHub {
                 autoSuggestions = stereo,
                 prepHintLevel = prepHintLevel,
                 remembered = remembered,
-                onChosen = onChosen
+                onChosen = onChosen,
+                markKeyWords = markKeyWords
             )
         }
     ): Start {

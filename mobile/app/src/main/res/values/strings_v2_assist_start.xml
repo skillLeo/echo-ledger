@@ -14,5 +14,5 @@
     <string name="v2_assist_start_end_other">End it and start here</string>
     <string name="v2_assist_start_no_overlay">To show the card over your call, let EchoLedger appear on top of other apps.</string>
     <string name="v2_assist_start_allow">Allow</string>
-    <string name="v2_assist_auto_paused">Automatic suggestions need both sides of the call recorded separately. Tap Help me now when you need one.</string>
+    <string name="v2_assist_auto_paused">Automatic answers need both sides of the call. Press Help me now.</string>
 </resources>

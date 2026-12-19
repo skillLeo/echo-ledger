@@ -23,14 +23,21 @@ enum class SuggestionKind { Answer, HelpNow, Regenerate, Shorter, Formal, Detail
  * What the phone sends from the card (`help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`; `detailed`
  * and `humanize` since 1.9.0-s, only to a relay that takes them).
  */
-enum class SendKind(val wire: String) {
+enum class SendKind(val wire: String, val language: String? = null) {
     HelpNow("help_now"),
     Regenerate("regenerate"),
     Shorter("shorter"),
     Formal("formal"),
     Detailed("detailed"),
     Humanize("humanize"),
-    Translate("translate"),
+
+    /** Go deeper (1.9.0-t): sent only to a relay whose `ready.rewrites` lists it. */
+    Deeper("deeper"),
+
+    /** Explain the question in Urdu, Roman Urdu or Arabic: one `translate` each, with its `language`. */
+    Translate("translate", "urdu"),
+    TranslateRomanUrdu("translate", "roman_urdu"),
+    TranslateArabic("translate", "arabic"),
     Cancel("cancel");
 
     /** A rewrite of the suggestion on the card (one at a time: never while one is being written). */
@@ -131,7 +138,11 @@ sealed interface AssistMessage {
         /** The thinking level and its waits (1.9.0-s); null from an older relay, which has no answer controls. */
         val thinking: ThinkingInfo? = null,
         /** The core's: the answer style this session uses (the prep's, or the one last chosen on the card). */
-        val hintLevel: HintLevel? = null
+        val hintLevel: HintLevel? = null,
+        /** The rewrites the relay takes (1.9.0-t); null from a relay before it. */
+        val rewrites: List<String>? = null,
+        /** The relay marks key words (`⟦ ⟧`) in this session's answers. */
+        val keyWords: Boolean = false
     ) : AssistMessage
 
     /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
@@ -254,6 +265,12 @@ data class CardState(
     val ended: Boolean = false,
     /** Automatic suggestions are paused (a mono recording): only Help me now asks for one. */
     val autoPaused: Boolean = false,
+    /** The rewrites the relay takes (its `ready.rewrites`, 1.9.0-t); null from a relay before it (card v2's chips). */
+    val rewrites: List<String>? = null,
+    /** The relay marks key words in this session's answers (card v2 tints them). */
+    val keyWords: Boolean = false,
+    /** The model the relay answers with now (its `thinking.model`); null until it says (card v2's ⋯ names it). */
+    val model: String? = null,
     /** The answer style the session uses (the prep's, or the one last chosen on the card). */
     val hintLevel: HintLevel = HintLevel.Outline,
     /** The thinking level: the one the relay answers at, or the one just chosen here until it says so. */
@@ -389,11 +406,18 @@ object AssistCard {
                 // An older relay (no `thinking`) has no answer controls: the card hides them again.
                 thinking = m.thinking?.level ?: state.thinking,
                 waits = m.thinking?.firstWordsMs,
-                hintLevel = m.hintLevel ?: state.hintLevel
+                hintLevel = m.hintLevel ?: state.hintLevel,
+                rewrites = m.rewrites,
+                keyWords = m.keyWords,
+                model = m.thinking?.model?.takeIf { it.isNotBlank() } ?: state.model
             )
         }
 
-        is AssistMessage.Thinking -> state.copy(thinking = m.info.level ?: state.thinking, waits = m.info.firstWordsMs)
+        is AssistMessage.Thinking -> state.copy(
+            thinking = m.info.level ?: state.thinking,
+            waits = m.info.firstWordsMs,
+            model = m.info.model.takeIf { it.isNotBlank() } ?: state.model
+        )
 
         is AssistMessage.Choice -> state.copy(hintLevel = m.hintLevel, thinking = m.thinking)
 
