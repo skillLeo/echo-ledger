@@ -68,19 +68,24 @@ fn a_change_gets_the_caveat_scaled_to_its_size_and_the_model_s_own_is_dropped() 
     let small = parse(
         "SAY: Great question. I'd make the ⟦phone⟧ optional in the ⟦validation⟧. I wrote this without reviewing the project.\nWHERE: NONE\nNEXT: NONE\nFILE: app/Http/Controllers/UserController.php\nLANGUAGE: NONE\nCODE:\n'phone' => ['nullable', 'string', 'max:20'],\nEND CODE",
     );
-    let body = finish(small, Intent::Change, None, ScreenOf::Me).unwrap();
+    let body = finish(small, Intent::Change, None, ScreenOf::Me, None).unwrap();
     assert_eq!(
         body.say,
-        "I'd make the ⟦phone⟧ optional in the ⟦validation⟧. I've written this without going through the whole project. The logic is right. To make it exact and tested, I'd need about 15 to 30 minutes after the call."
+        "I'd make the ⟦phone⟧ optional in the ⟦validation⟧. I've written this without going through the whole project. The logic is right. To fit it into the whole project and test it, I'd need about 30 minutes after the call."
     );
-    assert_eq!(body.estimate, Some(Estimate { min_minutes: 15, max_minutes: 30 }));
+    assert_eq!(body.estimate, Some(Estimate { min_minutes: 30, max_minutes: 30 }));
     assert_eq!(body.where_.as_deref(), Some("In app/Http/Controllers/UserController.php."));
     assert_eq!(body.code[0].language, "php", "from the file's extension");
-    assert_eq!(Estimate::for_lines(20).spoken(), "15 to 30 minutes");
+    assert_eq!(Estimate::for_lines(20).spoken(), "30 minutes");
     assert_eq!(Estimate::for_lines(21).spoken(), "30 to 60 minutes");
     assert_eq!(Estimate::for_lines(100).spoken(), "30 to 60 minutes");
     assert_eq!(Estimate::for_lines(101).spoken(), "1 to 2 hours");
-    let explain = finish(parse("SAY: It's a ⟦controller⟧. I see it loads ⟦orders⟧."), Intent::Explain, None, ScreenOf::Me).unwrap();
+    // Steps but no code: the closing sentence still ends the answer.
+    let steps = finish(parse("SAY: I'd move the ⟦check⟧ into the ⟦middleware⟧."), Intent::Change, None, ScreenOf::Me, None).unwrap();
+    assert!(steps.say.ends_with("The logic is right. To fit it into the whole project and test it, I'd need about 30 minutes after the call."), "{}", steps.say);
+    assert!(!steps.say.contains("I've written this"));
+    assert_eq!(steps.estimate, Some(Estimate { min_minutes: 30, max_minutes: 30 }));
+    let explain = finish(parse("SAY: It's a ⟦controller⟧. I see it loads ⟦orders⟧."), Intent::Explain, None, ScreenOf::Me, None).unwrap();
     assert!(explain.estimate.is_none() && !explain.say.contains("through the whole"));
 }
 
@@ -88,7 +93,7 @@ fn a_change_gets_the_caveat_scaled_to_its_size_and_the_model_s_own_is_dropped() 
 fn the_caveat_counts_every_file_of_the_change() {
     let code = "line();\n".repeat(15);
     let text = format!("SAY: I'd split it in ⟦two⟧ ⟦files⟧.\nFILE: a.php\nCODE:\n{code}END CODE\nFILE: b.php\nCODE:\n{code}END CODE");
-    let body = finish(parse(&text), Intent::Change, None, ScreenOf::Me).unwrap();
+    let body = finish(parse(&text), Intent::Change, None, ScreenOf::Me, None).unwrap();
     assert_eq!(body.estimate, Some(Estimate::for_lines(30)), "30 lines in all");
 }
 
@@ -96,26 +101,26 @@ fn the_caveat_counts_every_file_of_the_change() {
 fn without_a_picture_file_names_not_in_the_call_are_dropped_unless_planned_new() {
     let text = "SAY: I'd group the ⟦orders⟧ by ⟦customer⟧. I'd add it to app/Reports/SalesReport.php for now.\nWHERE: app/Reports/SalesReport.php\nPLAN:\nreports/monthly.sql (new)\nFILE: NONE\nLANGUAGE: sql\nCODE:\nSELECT customer_id, SUM(total) FROM orders GROUP BY customer_id;\nEND CODE\nFILE: reports/monthly.sql\nCODE:\nSELECT 1;\nEND CODE";
     let sources = "Could you write the SQL? We keep orders in an orders table.";
-    let body = finish(parse(text), Intent::Write, Some(sources), ScreenOf::Me).unwrap();
+    let body = finish(parse(text), Intent::Write, Some(sources), ScreenOf::Me, None).unwrap();
     assert_eq!(body.say, "I'd group the ⟦orders⟧ by ⟦customer⟧.", "an existing file nothing names");
     assert!(body.where_.is_none());
     assert_eq!(body.code[0].file_hint, None);
     assert_eq!(body.code[1].file_hint.as_deref(), Some("reports/monthly.sql"), "a new file the plan names");
-    let named = finish(parse(text), Intent::Write, Some("Add it to app/Reports/SalesReport.php please"), ScreenOf::Me).unwrap();
+    let named = finish(parse(text), Intent::Write, Some("Add it to app/Reports/SalesReport.php please"), ScreenOf::Me, None).unwrap();
     assert!(named.say.contains("app/Reports/SalesReport.php") && named.where_.is_some());
 }
 
 #[test]
 fn the_next_step_is_said_for_whose_screen_it_is() {
     let open = "SAY: This is the ⟦repo's⟧ home page. I can't see the ⟦routes⟧ here. Let me open the routes.\nNEXT: OPEN routes/web.php";
-    let mine = finish(parse(open), Intent::Explain, None, ScreenOf::Me).unwrap();
+    let mine = finish(parse(open), Intent::Explain, None, ScreenOf::Me, None).unwrap();
     assert_eq!(mine.say, "This is the ⟦repo's⟧ home page. I can't see the ⟦routes⟧ here. Let me open ⟦routes/web.php⟧ first.");
     assert_eq!(mine.open_next.as_deref(), Some("routes/web.php"));
-    let theirs = finish(parse(open), Intent::Explain, None, ScreenOf::Other).unwrap();
+    let theirs = finish(parse(open), Intent::Explain, None, ScreenOf::Other, None).unwrap();
     assert!(theirs.say.ends_with("Can you open ⟦routes/web.php⟧?"), "{}", theirs.say);
-    let scroll = finish(parse("SAY: The ⟦refund⟧ method is below.\nNEXT: SCROLL"), Intent::Explain, None, ScreenOf::Me).unwrap();
+    let scroll = finish(parse("SAY: The ⟦refund⟧ method is below.\nNEXT: SCROLL"), Intent::Explain, None, ScreenOf::Me, None).unwrap();
     assert!(scroll.scroll_down && scroll.say.ends_with("Let me scroll down a little."));
-    assert!(finish(parse("SAY: NONE\nCODE:\nNONE"), Intent::Explain, None, ScreenOf::Me).is_none(), "nothing usable");
+    assert!(finish(parse("SAY: NONE\nCODE:\nNONE"), Intent::Explain, None, ScreenOf::Me, None).is_none(), "nothing usable");
 }
 
 #[test]
@@ -140,7 +145,7 @@ fn the_last_30_seconds_of_the_call_are_read() {
 #[test]
 fn the_context_carries_the_picture_s_description_the_memory_and_the_task() {
     let info = FrameInfo { width: 1100, height: 660, source: "Zoom Meeting".into(), screen_of: ScreenOf::Other };
-    let context = context(&CallContext::default(), &["[00:10] Them: hi".into()], &["UserController.php, store".into()], "Explain this", Intent::Explain, Some(&info));
+    let context = context(&CallContext::default(), &["[00:10] Them: hi".into()], &["UserController.php, store".into()], "Explain this", Intent::Explain, Some(&info), None);
     let text = context.text();
     assert!(text.starts_with("# Live Assist: screen help"));
     assert!(text.contains("One window: Zoom Meeting, 1100 x 660 pixels, the other side's shared screen"));
@@ -167,6 +172,7 @@ fn debug_output_never_shows_the_picture_the_question_or_the_window() {
         scroll_down: false,
         estimate: None,
         truncated: false,
+        edits: None,
         looks_left: Some(3),
     };
     let info = FrameInfo { width: 1, height: 1, source: "SECRET-SOURCE".into(), screen_of: ScreenOf::Me };
@@ -204,7 +210,7 @@ fn key_word_marks_are_always_well_formed() {
 
 #[test]
 fn with_a_next_step_the_model_keeps_three_key_words() {
-    let body = finish(parse("SAY: I see ⟦a⟧, ⟦b⟧, ⟦c⟧ and ⟦d⟧ here.\nNEXT: OPEN routes/web.php"), Intent::Explain, None, ScreenOf::Me).unwrap();
+    let body = finish(parse("SAY: I see ⟦a⟧, ⟦b⟧, ⟦c⟧ and ⟦d⟧ here.\nNEXT: OPEN routes/web.php"), Intent::Explain, None, ScreenOf::Me, None).unwrap();
     assert_eq!(body.say, "I see ⟦a⟧, ⟦b⟧, ⟦c⟧ and d here. Let me open ⟦routes/web.php⟧ first.");
     assert_eq!(key_words(&body.say).len(), 4);
 }
@@ -226,9 +232,9 @@ fn slashes_in_words_are_not_paths_and_products_are_not_files() {
 #[test]
 fn new_code_s_files_are_new_files() {
     let text = "SAY: I'd keep the ⟦keywords⟧ in a ⟦JSON⟧ file.\nFILE: chatbot/intents.json\nLANGUAGE: json\nCODE:\n{}\nEND CODE";
-    let body = finish(parse(text), Intent::Write, Some("Add a chatbot to this PHP site"), ScreenOf::Me).unwrap();
+    let body = finish(parse(text), Intent::Write, Some("Add a chatbot to this PHP site"), ScreenOf::Me, None).unwrap();
     assert_eq!(body.code[0].file_hint.as_deref(), Some("chatbot/intents.json"));
-    let change = finish(parse(text), Intent::Change, Some("Add a chatbot"), ScreenOf::Me).unwrap();
+    let change = finish(parse(text), Intent::Change, Some("Add a chatbot"), ScreenOf::Me, None).unwrap();
     assert_eq!(change.code[0].file_hint, None, "a change's existing file must be seen");
 }
 
@@ -243,4 +249,31 @@ fn the_spoken_part_streams_one_finished_sentence_at_a_time() {
     let mut plain = SayStream::new(Intent::Write, Some("orders table".into()));
     let got = plain.push("SAY: I'd put it in app/Models/Invoice.php first. I'd group the ⟦orders⟧.\nPLAN: NONE");
     assert_eq!(got, ["I'd group the ⟦orders⟧."], "a file name nothing shows waits for the end");
+}
+
+#[test]
+fn key_word_marks_stay_in_say_balanced_and_at_most_four() {
+    let text = "SAY: I'd add **⟦rate⟧** ⟦limits⟧ to the ⟦login⟧ ⟦form⟧ and the ⟦reset⟧ form.\nWHERE: In the ⟦store⟧ method.\nPLAN:\n⟦routes/web.php⟧ (+1 ⟦line⟧)\nFILE: ⟦routes/web.php⟧\nNOTE: the ⟦limit⟧\nCODE:\nRoute::post('/login')->middleware('throttle:5,1'); // ⟦five⟧ a minute\nEND CODE";
+    let body = finish(parse(text), Intent::Change, None, ScreenOf::Me, None).unwrap();
+    let marks = key_words(&body.say);
+    assert!((2..=4).contains(&marks.len()), "{marks:?}");
+    assert_eq!(body.say.matches('\u{27E6}').count(), body.say.matches('\u{27E7}').count());
+    let elsewhere = format!("{:?}{:?}{}{}", body.where_, body.plan.iter().map(|p| (&p.file, &p.change)).collect::<Vec<_>>(), body.code[0].code, body.code[0].file_hint.clone().unwrap_or_default());
+    assert!(!elsewhere.contains('\u{27E6}') && !elsewhere.contains('\u{27E7}'), "{elsewhere}");
+    assert_eq!(body.code[0].file_hint.as_deref(), Some("routes/web.php"));
+}
+
+#[test]
+fn edits_come_only_for_a_connected_project_and_must_match_its_files() {
+    let file = ProjectFile { path: "app/Http/Controllers/UserController.php".into(), text: "            'email' => ['required'],\n            'password' => ['required'],\n".into() };
+    let text = "SAY: I'd add a ⟦phone⟧ ⟦rule⟧.\nPLAN:\napp/Http/Controllers/UserController.php (+1 line)\nEDIT: app/Http/Controllers/UserController.php\nFIND:\n            'email' => ['required'],\nREPLACE:\n            'email' => ['required'],\n            'phone' => ['nullable'],\nEND EDIT\nEDIT: app/Http/Controllers/UserController.php\nFIND:\n            'name' => ['required'],\nREPLACE:\nx\nEND EDIT\nEDIT: database/migrations/add_phone.php\nFIND:\nREPLACE:\n<?php // new\nEND EDIT\nEDIT: ../outside.php\nFIND:\nREPLACE:\nx\nEND EDIT";
+    let connected = ProjectData { connected: true, files: vec![file.clone()] };
+    let body = finish(parse(text), Intent::Change, None, ScreenOf::Me, Some(&connected)).unwrap();
+    let edits = body.edits.expect("edits for a connected folder");
+    assert_eq!(edits.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["app/Http/Controllers/UserController.php", "database/migrations/add_phone.php"], "a find that isn't in the file, and a path outside the folder, are dropped");
+    assert_eq!(edits[0].replace, "            'email' => ['required'],\n            'phone' => ['nullable'],");
+    assert!(body.say.contains("I've written this"), "edits are written code");
+    let read_only = ProjectData { connected: false, files: vec![file] };
+    assert!(finish(parse(text), Intent::Change, None, ScreenOf::Me, Some(&read_only)).unwrap().edits.is_none());
+    assert!(finish(parse(text), Intent::Change, None, ScreenOf::Me, None).unwrap().edits.is_none());
 }

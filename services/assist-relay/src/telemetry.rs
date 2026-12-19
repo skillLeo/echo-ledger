@@ -108,6 +108,8 @@ pub enum SessionEvent {
         intent: &'static str,
         /// `screen_look` (a new picture), `screen_repeat` (the same picture again) or `screen_text` (none).
         trigger: &'static str,
+        /// A screen Go deeper.
+        deeper: bool,
         model: String,
         frame_bytes: usize,
         width: u32,
@@ -189,7 +191,7 @@ impl TelemetrySink for LogSink {
             SessionEvent::LanguageScript { session, suggestion, model, line } => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "language_line_script", session = %session, suggestion = %suggestion, model = %model, metric = line);
             }
-            SessionEvent::ScreenHelp { session, suggestion, plan, intent, trigger, model, frame_bytes, width, height, cost_micros, outcome, error } => {
+            SessionEvent::ScreenHelp { session, suggestion, plan, intent, trigger, deeper, model, frame_bytes, width, height, cost_micros, outcome, error } => {
                 tracing::info!(
                     target: "assist_relay::telemetry",
                     event = "screen_help",
@@ -198,6 +200,7 @@ impl TelemetrySink for LogSink {
                     plan,
                     intent,
                     trigger,
+                    deeper,
                     model = %model,
                     frame_bytes,
                     width,

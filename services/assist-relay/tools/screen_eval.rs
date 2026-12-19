@@ -3,8 +3,8 @@
 //!
 //!   cargo build --release
 //!   target/release/assist-relay-screen-eval --ci                         # mocked models, no keys
-//!   target/release/assist-relay-screen-eval --live --yes                 # Standard (Claude Sonnet 5.5), a Pro token
-//!   target/release/assist-relay-screen-eval --live --yes --light         # Light (Claude Haiku 5.5)
+//!   target/release/assist-relay-screen-eval --live --yes                 # plain looks (Claude Haiku 5.5), a Pro token
+//!   target/release/assist-relay-screen-eval --live --yes --deeper        # screen Go deeper (Claude Sonnet 5.5)
 //!   target/release/assist-relay-screen-eval --live --yes --out ~/screen-eval.md
 //!
 //! `--live` calls a paid API and sends nothing without `--yes`. The key is read from `ANTHROPIC_API_KEY` at run time
@@ -24,7 +24,7 @@ struct Options {
     ci: bool,
     live: bool,
     yes: bool,
-    light: bool,
+    deeper: bool,
     dir: PathBuf,
     out: Option<PathBuf>,
 }
@@ -34,7 +34,7 @@ fn options() -> Result<Options, String> {
         ci: false,
         live: false,
         yes: false,
-        light: false,
+        deeper: false,
         dir: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval/screen"),
         out: None,
     };
@@ -45,7 +45,7 @@ fn options() -> Result<Options, String> {
             "--ci" => o.ci = true,
             "--live" => o.live = true,
             "--yes" => o.yes = true,
-            "--light" => o.light = true,
+            "--deeper" => o.deeper = true,
             "--dir" => o.dir = PathBuf::from(value()?),
             "--out" => o.out = Some(PathBuf::from(value()?)),
             _ => return Err(format!("unknown option {flag}")),
@@ -61,7 +61,7 @@ fn main() -> ExitCode {
     let o = match options() {
         Ok(o) => o,
         Err(error) => {
-            eprintln!("assist-relay-screen-eval: {error}\nUsage: assist-relay-screen-eval --ci | --live --yes [--light] [--out FILE]");
+            eprintln!("assist-relay-screen-eval: {error}\nUsage: assist-relay-screen-eval --ci | --live --yes [--deeper] [--out FILE]");
             return ExitCode::from(2);
         }
     };
@@ -100,7 +100,7 @@ fn main() -> ExitCode {
         problems.iter().for_each(|p| eprintln!("{p}"));
         return ExitCode::from(2);
     }
-    let (mode, tier) = if o.light { (Mode::Fast, "Light, Claude Haiku 5.5") } else { (Mode::Balanced, "Standard, Claude Sonnet 5.5") };
+    let tier = if o.deeper { "screen Go deeper, Claude Sonnet 5.5" } else { "plain looks, Claude Haiku 5.5" };
     println!("Live screen-help eval: {} cases on {tier}.", cases.len());
     if !o.yes {
         // Nothing is read from the environment before --yes.
@@ -114,7 +114,8 @@ fn main() -> ExitCode {
     let store = Arc::new(ProviderKeys::default());
     store.replace([(ProviderKind::Anthropic, key)].into_iter().collect());
     let providers = Providers::live(store, &Endpoints::default(), Retry::default());
-    let runner = ScreenRunner::live(RelayConfig::built_in(), providers, &o.dir, Plan::Pro, mode);
+    let mut runner = ScreenRunner::live(RelayConfig::built_in(), providers, &o.dir, Plan::Pro, Mode::Balanced);
+    runner.deeper = o.deeper;
     let mut runs = Vec::new();
     for case in &cases {
         let run = runtime.block_on(runner.run_case(case, None));

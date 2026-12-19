@@ -134,9 +134,55 @@ pub struct ScreenHelpRequest {
     pub intent: Intent,
     #[serde(default, deserialize_with = "lenient")]
     pub trigger: Trigger,
+    /// Ask again on the plan's Go deeper model (counted as one Go deeper).
+    #[serde(default)]
+    pub deeper: bool,
+    /// Files from the person's connected project folder (read-only copies): at most 8 files and 48 KB of text. A request
+    /// with files runs on the Go deeper route.
+    #[serde(default)]
+    pub project: Option<ProjectData>,
     /// One picture of the window; absent for a question that needs no screen.
     #[serde(default)]
     pub frame: Option<FrameData>,
+}
+
+/// `screen_help.project`.
+#[derive(Clone, Default, Deserialize)]
+pub struct ProjectData {
+    /// The folder is connected with Apply: only then may the answer carry `edits`.
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
+    pub files: Vec<ProjectFile>,
+}
+
+impl fmt::Debug for ProjectData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProjectData").field("connected", &self.connected).field("files", &self.files).finish()
+    }
+}
+
+/// One file of the project: its path in the folder and its text. Never logged or stored, like pictures.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ProjectFile {
+    pub path: String,
+    pub text: String,
+}
+
+impl fmt::Debug for ProjectFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProjectFile").field("path", &Len(&self.path)).field("text", &Len(&self.text)).finish()
+    }
+}
+
+impl ProjectData {
+    /// Within the settings' limits (8 files, 48 KB of text in all, paths of at most 300 characters).
+    pub fn fits(&self, config: &ScreenHelpConfig) -> bool {
+        let bytes: usize = self.files.iter().map(|f| f.text.len()).sum();
+        self.files.len() <= config.max_project_files
+            && bytes <= config.max_project_bytes
+            && self.files.iter().all(|f| !f.path.trim().is_empty() && f.path.chars().count() <= 300)
+    }
 }
 
 impl fmt::Debug for ScreenHelpRequest {
@@ -146,6 +192,8 @@ impl fmt::Debug for ScreenHelpRequest {
             .field("turn_id", &self.turn_id)
             .field("intent", &self.intent)
             .field("trigger", &self.trigger)
+            .field("deeper", &self.deeper)
+            .field("project", &self.project)
             .field("frame", &self.frame)
             .finish()
     }
@@ -231,6 +279,10 @@ pub struct ScreenAnswer {
     /// The answer reached its output limit, so the code may be incomplete (the card says so).
     #[serde(default)]
     pub truncated: bool,
+    /// Edits to the connected project folder, applied only when the person taps Apply. Present only when the request's
+    /// project was connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits: Option<Vec<Edit>>,
     /// Screen-help pictures still allowed (this session, and this month when the token carries the count).
     pub looks_left: Option<u32>,
 }
@@ -261,6 +313,21 @@ pub struct SayDelta {
 impl fmt::Debug for SayDelta {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SayDelta").field("suggestion_id", &self.suggestion_id).field("text", &Len(&self.text)).field("reset", &self.reset).finish()
+    }
+}
+
+/// One edit to a project file: `find` exactly as the file has it (once), replaced by `replace`; `find` empty for a new
+/// file.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    pub path: String,
+    pub find: String,
+    pub replace: String,
+}
+
+impl fmt::Debug for Edit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edit").field("path", &Len(&self.path)).field("find", &Len(&self.find)).field("replace", &Len(&self.replace)).finish()
     }
 }
 
@@ -304,28 +371,32 @@ impl Estimate {
     /// The time for exact, tested code, by the size of the change (its non-empty lines, every file together).
     pub fn for_lines(lines: usize) -> Estimate {
         let (min_minutes, max_minutes) = match lines {
-            0..=20 => (15, 30),
+            0..=20 => (30, 30),
             21..=100 => (30, 60),
             _ => (60, 120),
         };
         Estimate { min_minutes, max_minutes }
     }
 
-    /// "15 to 30 minutes", "1 to 2 hours".
+    /// "30 minutes", "30 to 60 minutes", "1 to 2 hours".
     pub fn spoken(self) -> String {
-        if self.min_minutes >= 60 && self.min_minutes.is_multiple_of(60) && self.max_minutes.is_multiple_of(60) {
+        if self.min_minutes == self.max_minutes {
+            format!("{} minutes", self.min_minutes)
+        } else if self.min_minutes >= 60 && self.min_minutes.is_multiple_of(60) && self.max_minutes.is_multiple_of(60) {
             format!("{} to {} hours", self.min_minutes / 60, self.max_minutes / 60)
         } else {
             format!("{} to {} minutes", self.min_minutes, self.max_minutes)
         }
     }
 
-    /// The honest lines after a change, in the person's voice.
+    /// The sentence every change answer ends with, in the person's voice.
+    pub fn closing(self) -> String {
+        format!("The logic is right. To fit it into the whole project and test it, I'd need about {} after the call.", self.spoken())
+    }
+
+    /// The honest lines after a change with code: what was written, then the closing sentence.
     pub fn caveat(self) -> String {
-        format!(
-            "I've written this without going through the whole project. The logic is right. To make it exact and tested, I'd need about {} after the call.",
-            self.spoken()
-        )
+        format!("I've written this without going through the whole project. {}", self.closing())
     }
 }
 
@@ -374,11 +445,17 @@ impl PerIntent {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenHelpConfig {
-    /// Standard and Best (every mode but Fast): the first the token allows answers, the next is its fallback.
-    /// Anthropic vision models only (any other is skipped).
+    /// Every plain look, on every plan: the first the token allows answers, the next is its fallback. Anthropic vision
+    /// models only (any other is skipped).
     pub models: Vec<String>,
-    /// Light (Fast: Free, Practice, or a budget stepped down).
-    pub light_models: Vec<String>,
+    /// Screen Go deeper (`deeper: true`, or a request with project files), Standard: the plan's Go deeper model, with
+    /// the plain model as its fallback.
+    pub deeper_models: Vec<String>,
+    /// Screen Go deeper when the person chose Best (mode `deep` or `max`).
+    pub best_models: Vec<String>,
+    /// Project files in one request, at most, and their text in bytes.
+    pub max_project_files: usize,
+    pub max_project_bytes: usize,
     /// Pictures one session may send, per plan, when the token carries no month count (`screen_looks_left`).
     pub looks_per_session: PerPlan<u32>,
     /// The longest answer, per kind.
@@ -408,8 +485,11 @@ pub struct ScreenHelpConfig {
 impl Default for ScreenHelpConfig {
     fn default() -> Self {
         ScreenHelpConfig {
-            models: vec!["claude-sonnet-5-5".to_owned(), "claude-haiku-5-5".to_owned()],
-            light_models: vec!["claude-haiku-5-5".to_owned()],
+            models: vec!["claude-haiku-5-5".to_owned()],
+            deeper_models: vec!["claude-sonnet-5-5".to_owned(), "claude-haiku-5-5".to_owned()],
+            best_models: vec!["claude-opus-5-5".to_owned(), "claude-haiku-5-5".to_owned()],
+            max_project_files: 8,
+            max_project_bytes: 48 * 1024,
             looks_per_session: PerPlan { free: 5, pro: 60, ultra: 200 },
             max_output_tokens: PerIntent { explain: 500, change: 1500, write: 1500 },
             max_frame_bytes: 1_400_000,
@@ -533,6 +613,11 @@ const TASK_WRITE: &str = "Write the new code, SQL, schema or logic asked for, co
 sentences on the approach. Use the names from the question, the call, the brief or the picture; where none are given, \
 choose plain, obvious ones. The language from the brief or the screen. Several files: PLAN lists them, each marked new.";
 
+/// Added to the task when Me's project folder is connected: edits Apply can write.
+const PROJECT_EDITS: &str = " The project folder is connected: after the blocks, write one edit per change to a project \
+file, each as EDIT: the file's path, then FIND: and the exact lines copied from that file (enough to appear once; \
+nothing for a new file), then REPLACE: and the new lines, then END EDIT.";
+
 fn segment(kind: SegmentKind, role: Role, text: String, cache_after: bool) -> Segment {
     Segment { kind, role, tokens: estimate_tokens(&text), text, cache_after }
 }
@@ -563,7 +648,15 @@ pub fn text_sources(call: &CallContext, lines: &[String], question: &str, memory
 /// What the model reads: the rules (cached), the meeting and the brief, what was seen on screen before, the call's
 /// last seconds and the picture's description, then the task and the question. The picture itself goes before the
 /// text of the user turn (the provider places it).
-pub fn context(call: &CallContext, lines: &[String], memory: &[String], question: &str, intent: Intent, frame: Option<&FrameInfo>) -> Context {
+pub fn context(
+    call: &CallContext,
+    lines: &[String],
+    memory: &[String],
+    question: &str,
+    intent: Intent,
+    frame: Option<&FrameInfo>,
+    project: Option<&ProjectData>,
+) -> Context {
     let call_text = if lines.is_empty() { "(nothing yet)".to_owned() } else { lines.join("\n") };
     let seen = if memory.is_empty() { "(nothing yet)".to_owned() } else { memory.join("\n") };
     let screen = match frame {
@@ -583,6 +676,17 @@ pub fn context(call: &CallContext, lines: &[String], memory: &[String], question
         Intent::Write => TASK_WRITE,
     };
     let question = if question.trim().is_empty() { "(none: explain what is on the screen)" } else { question.trim() };
+    let mut task = task.to_owned();
+    let files = match project.filter(|p| !p.files.is_empty()) {
+        Some(project) => {
+            if project.connected {
+                task.push_str(PROJECT_EDITS);
+            }
+            let listed: Vec<String> = project.files.iter().map(|f| format!("### {}\n```\n{}\n```", f.path.trim(), f.text)).collect();
+            format!("\n\n## Files from Me's project (read-only copies)\n{}", listed.join("\n\n"))
+        }
+        None => String::new(),
+    };
     Context {
         segments: vec![
             segment(SegmentKind::Rules, Role::System, RULES.trim_end().to_owned(), true),
@@ -593,7 +697,7 @@ pub fn context(call: &CallContext, lines: &[String], memory: &[String], question
                 false,
             ),
             segment(SegmentKind::Memory, Role::User, format!("## Seen earlier on screen\n{seen}"), false),
-            segment(SegmentKind::LastTurns, Role::User, format!("\n\n## The call's last 30 seconds\n{call_text}\n\n{screen}"), false),
+            segment(SegmentKind::LastTurns, Role::User, format!("\n\n## The call's last 30 seconds\n{call_text}\n\n{screen}{files}"), false),
             segment(SegmentKind::Now, Role::User, format!("\n\n## The task\n{task}"), false),
             segment(SegmentKind::Question, Role::User, format!("\n\n## The question\n{question}"), false),
         ],
@@ -632,6 +736,7 @@ pub struct Parsed {
     pub seen: String,
     pub plan: Vec<PlanItem>,
     pub blocks: Vec<RawBlock>,
+    pub edits: Vec<Edit>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -646,6 +751,7 @@ enum Label {
     Language,
     Note,
     Code,
+    Edit,
 }
 
 /// The label a line starts with ("SAY:", "**Where:**"), and the rest of the line.
@@ -664,6 +770,7 @@ fn label_of(line: &str) -> Option<(Label, &str)> {
         "LANGUAGE" => Label::Language,
         "NOTE" => Label::Note,
         "CODE" => Label::Code,
+        "EDIT" => Label::Edit,
         _ => return None,
     };
     Some((label, rest.trim_start_matches(['*', '_']).trim()))
@@ -724,11 +831,46 @@ pub fn parse(text: &str) -> Parsed {
         }
     };
 
+    // An edit being read: its path, the FIND lines, the REPLACE lines, and which of the two is being read.
+    let mut edit: Option<(String, Vec<&str>, Vec<&str>, bool)> = None;
     for line in text.lines() {
+        if let Some((path, find, replace, in_replace)) = edit.as_mut() {
+            let bare = line.trim().trim_matches(['*', '_']).to_ascii_uppercase();
+            if bare == "END EDIT" || bare == "END_EDIT" {
+                let (find_text, _) = strip_fences(&find.join("\n"));
+                let (replace_text, _) = strip_fences(&replace.join("\n"));
+                parsed.edits.push(Edit { path: std::mem::take(path), find: find_text, replace: replace_text });
+                edit = None;
+            } else if let Some(rest) = line.strip_prefix("FIND:").filter(|_| !*in_replace) {
+                let rest = rest.trim();
+                if !rest.is_empty() {
+                    find.push(rest);
+                }
+            } else if let Some(rest) = line.strip_prefix("REPLACE:") {
+                *in_replace = true;
+                let rest = rest.trim();
+                if !rest.is_empty() {
+                    replace.push(rest);
+                }
+            } else if *in_replace {
+                replace.push(line);
+            } else {
+                find.push(line);
+            }
+            continue;
+        }
         if in_code {
             if is_end_code(line) {
                 in_code = false;
                 flush(&mut parsed, &mut block, &mut code_lines);
+                current = None;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("EDIT:") {
+                // A model that went on to its edits without END CODE.
+                in_code = false;
+                flush(&mut parsed, &mut block, &mut code_lines);
+                edit = Some((rest.trim().trim_matches(['`', '"']).to_owned(), Vec::new(), Vec::new(), false));
                 current = None;
                 continue;
             }
@@ -747,6 +889,10 @@ pub fn parse(text: &str) -> Parsed {
             seen_label = true;
             current = Some(label);
             match label {
+                Label::Edit => {
+                    seen_label = true;
+                    edit = Some((rest.trim_matches(['`', '"']).to_owned(), Vec::new(), Vec::new(), false));
+                }
                 Label::Code => {
                     in_code = true;
                     if !rest.is_empty() {
@@ -1079,6 +1225,8 @@ fn is_dropped_sentence(sentence: &str) -> bool {
         || lower.contains("without going through")
         || lower.contains("exact and tested")
         || lower.contains("tested code")
+        || lower.contains("the logic is right")
+        || lower.contains("fit it into the whole project")
         || (lower.contains("minutes") && lower.contains("after the call"))
         || lower.contains("let me open")
         || lower.contains("can you open")
@@ -1194,6 +1342,8 @@ pub struct AnswerBody {
     pub seen: Option<String>,
     /// The answer reached its output limit: the code may be cut.
     pub truncated: bool,
+    /// Edits to the connected project (`None` when it isn't connected).
+    pub edits: Option<Vec<Edit>>,
 }
 
 impl AnswerBody {
@@ -1209,6 +1359,7 @@ impl AnswerBody {
             scroll_down: self.scroll_down,
             estimate: self.estimate,
             truncated: self.truncated,
+            edits: self.edits,
             looks_left,
         }
     }
@@ -1248,11 +1399,18 @@ fn model_sentences(say: &str, intent: Intent, sources: Option<&str>, new_files: 
 /// model gives that is not in them (and that the answer doesn't mark new) is dropped. With a picture the relay can't
 /// check what the model read; the rules and the eval's lint guard it. `screen_of` decides how the next step is said.
 /// `None` when nothing usable is left.
-pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: ScreenOf) -> Option<AnswerBody> {
+pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: ScreenOf, project: Option<&ProjectData>) -> Option<AnswerBody> {
     let new_files = new_files(&parsed, intent);
     let invented = |text: &str| invented(text, sources, &new_files);
 
-    let plan: Vec<PlanItem> = parsed.plan.iter().filter(|item| !invented(&item.file)).take(MAX_BLOCKS).cloned().collect();
+    let plan: Vec<PlanItem> = parsed
+        .plan
+        .iter()
+        .filter(|item| !invented(&item.file))
+        .take(MAX_BLOCKS)
+        .map(|item| PlanItem { file: unmarked(&item.file), change: unmarked(&item.change) })
+        .collect();
+    let edits = project.filter(|p| p.connected).map(|project| checked_edits(&parsed.edits, project));
     let where_ = Some(spoken(&parsed.where_).replace(['\u{27E6}', '\u{27E7}'], "")).filter(|w| !w.is_empty() && !invented(w));
     let (open_next, scroll_down) = match &parsed.next {
         Next::Open(name) if !invented(name) => (Some(name.clone()), false),
@@ -1272,7 +1430,7 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
                 _ => file_hint.as_deref().and_then(language_of).unwrap_or("text").to_owned(),
             };
             let note = Some(spoken(&block.note).replace(['\u{27E6}', '\u{27E7}'], "")).filter(|n| !n.is_empty());
-            CodeBlock { language, code: block.code.clone(), file_hint, note }
+            CodeBlock { language, code: unmarked(&block.code), file_hint: file_hint.map(|f| unmarked(&f)), note }
         })
         .collect();
 
@@ -1295,12 +1453,14 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
         (None, true, ScreenOf::Other) => add("Can you scroll down a little?".to_owned()),
         _ => {}
     }
-    let estimate = (intent == Intent::Change && !code.is_empty()).then(|| {
-        let lines = code.iter().flat_map(|block| block.code.lines()).filter(|l| !l.trim().is_empty()).count();
-        Estimate::for_lines(lines)
+    // Every change answer ends with the honest line, its time by the size of the change (code and edits together).
+    let estimate = (intent == Intent::Change).then(|| {
+        let changed = code.iter().map(|block| block.code.as_str()).chain(edits.iter().flatten().map(|e| e.replace.as_str()));
+        Estimate::for_lines(changed.flat_map(str::lines).filter(|l| !l.trim().is_empty()).count())
     });
+    let wrote = !code.is_empty() || edits.as_ref().is_some_and(|e| !e.is_empty());
     if let Some(estimate) = estimate {
-        add(estimate.caveat());
+        add(if wrote { estimate.caveat() } else { estimate.closing() });
     }
     // Marks well formed once more over the joined lines, within the cap.
     let say = cap_marks(&fix_marks(&say), MAX_KEY_WORDS);
@@ -1311,7 +1471,30 @@ pub fn finish(parsed: Parsed, intent: Intent, sources: Option<&str>, screen_of: 
         (intent == Intent::Change).then(|| code.iter().find_map(|block| block.file_hint.clone()).map(|f| format!("In {f}."))).flatten()
     });
     let seen = Some(parsed.seen.chars().take(MEMORY_CHARS).collect::<String>()).filter(|s| !s.trim().is_empty());
-    Some(AnswerBody { intent, say, where_, plan, code, open_next, scroll_down, estimate, seen, truncated: false })
+    Some(AnswerBody { intent, say, where_, plan, code, open_next, scroll_down, estimate, seen, truncated: false, edits })
+}
+
+/// Text without key-word marks: they belong in `say` only.
+fn unmarked(text: &str) -> String {
+    text.replace(['\u{27E6}', '\u{27E7}'], "")
+}
+
+/// The edits Apply may write: to a project file, `find` exactly as the file has it, once; a new file (not one of the
+/// project's) with `find` empty. Anything else is dropped. At most `MAX_BLOCKS * 2`.
+fn checked_edits(edits: &[Edit], project: &ProjectData) -> Vec<Edit> {
+    edits
+        .iter()
+        .filter_map(|edit| {
+            let path = unmarked(edit.path.trim());
+            let (find, replace) = (unmarked(&edit.find), unmarked(&edit.replace));
+            let ok = match project.files.iter().find(|f| f.path.trim() == path) {
+                Some(file) => !find.trim().is_empty() && file.text.matches(find.as_str()).count() == 1,
+                None => find.trim().is_empty() && !path.is_empty() && !path.contains("..") && !path.starts_with('/'),
+            };
+            ok.then_some(Edit { path, find, replace })
+        })
+        .take(MAX_BLOCKS * 2)
+        .collect()
 }
 
 /// The spoken part while the model writes it: each finished sentence of SAY, cleaned as `finish` cleans it, so the
