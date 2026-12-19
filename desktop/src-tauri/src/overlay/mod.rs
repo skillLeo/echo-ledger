@@ -32,10 +32,32 @@ pub const PILL: &str = "pill";
 pub const REVIEW: &str = "review";
 
 /// Every overlay-type window: same builder flags, click-through unless the cursor is over a reported region.
-pub const WINDOWS: [&str; 5] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST];
+pub const WINDOWS: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT];
 /// The windows kept on screen when a display goes away or moves (`keep_on_screen`): the overlays and Live Translate,
 /// whose clicks it locks and unlocks itself, so it stays out of the click-through poll's [`WINDOWS`].
-pub const RESCUED: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, crate::translate::WINDOW];
+pub const RESCUED: [&str; 7] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT, crate::translate::WINDOW];
+/// The "Record?" prompt's own window (CA-A6, its second look, `ca_mic_prompt_v2`): small, at the top right of the main
+/// display, hidden from screen shares (privacy's `Floating` kind), never focused, on the screen only with the prompt drawn.
+pub const MIC_PROMPT: &str = "mic-prompt";
+/// Its size: the prompt (two lines and its buttons, taller in Urdu) and its menu under it, with room for their shadow.
+pub const MIC_PROMPT_SIZE: (f64, f64) = (360.0, 320.0);
+/// The prompt's edge is this far from the display's top and right edges.
+pub const PROMPT_EDGE_LOGICAL: f64 = 16.0;
+/// The window's own padding around the prompt (micPrompt's root, v2.css `.el-mic-prompt-root`).
+pub const PROMPT_PADDING_LOGICAL: f64 = 10.0;
+
+/// Where the prompt's window goes (pure): the prompt [`PROMPT_EDGE_LOGICAL`] from the top right of the work area.
+pub fn prompt_spot(area: WorkArea, size: (u32, u32), scale: f64) -> (i32, i32) {
+    dock(area, size, Corner::TopRight, margin_units(scale, PROMPT_EDGE_LOGICAL - PROMPT_PADDING_LOGICAL))
+}
+
+/// Puts the prompt's window at the top right of the main display, wherever the pill is.
+fn place_prompt<R: Runtime>(window: &WebviewWindow<R>) {
+    let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
+    let (area, scale) = desk.primary();
+    put(window, prompt_spot(area, size_at(size, frame_scale(window), scale), scale));
+}
+
 /// The Live Assist card (the privacy service's name for it).
 pub const ASSIST: &str = crate::privacy::ASSIST;
 
@@ -184,6 +206,7 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
         PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
         REVIEW => Some((review_floor().0, review_height())),
         DICTATION => Some(DICTATION_SIZE),
+        MIC_PROMPT => Some(MIC_PROMPT_SIZE),
         _ => None,
     }
 }
@@ -287,6 +310,10 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
             place_beside_pill(app, &window);
             // Moved and grown (a screen check, a text size changed): the windows attached to the pill keep clear of it.
             restack_later(app);
+        }
+    } else if label == MIC_PROMPT {
+        if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_ok() {
+            place_prompt(&window);
         }
     } else if let Some(((x, y), (_, height))) = before {
         // The pill keeps its centre, and its bottom when it grew upwards: size and position in one step, so it is never
@@ -441,6 +468,7 @@ fn title(label: &str) -> &'static str {
         DICTATION => "EchoLedger dictation",
         PILL => "EchoLedger recording controls",
         REVIEW => "EchoLedger after a call",
+        MIC_PROMPT => "EchoLedger microphone prompt",
         ASSIST => "EchoLedger Live Assist",
         _ => "EchoLedger",
     }
@@ -516,7 +544,7 @@ pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
 /// ([`regions_drawn`]), so a frame with nothing in it is never on the screen (after Stop and delete one stood there for
 /// about 4 s, at its old size in the middle of the screen, before its card was placed or drawn).
 pub fn comes_on_when_ready(label: &str) -> bool {
-    label != REVIEW
+    label != REVIEW && label != MIC_PROMPT
 }
 
 /// Whether the floating window `label`, its page drawn, is seen now (pure). `asked` is whether something asks for it on
@@ -530,7 +558,7 @@ pub fn seen_now(label: &str, asked: bool) -> bool {
 /// see-through with nothing (its clicks go through then too: no region for the click-through poll). None for the other
 /// windows, which keep their own way.
 pub fn shown_for_regions(label: &str, regions: &[RectPx]) -> Option<bool> {
-    (label == REVIEW).then_some(!regions.is_empty())
+    (label == REVIEW || label == MIC_PROMPT).then_some(!regions.is_empty())
 }
 
 /// The page of `window` said what it draws (`overlay_set_hit_regions`): the after-call window comes on with a card in
@@ -557,10 +585,14 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     };
     let size = match (label, kept) {
         (_, Some(kept)) => (kept.w.max(place::min_size(label).0), kept.h.max(place::min_size(label).1)),
-        (OVERLAY, _) => caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width),
+        (OVERLAY, _) => {
+            let (w, h) = caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width);
+            (w, h + crate::privacy::caption_line_px(app))
+        }
         (DICTATION, _) => scaled_size(DICTATION_SIZE, text_scale()),
         (PILL, _) => scaled_size(base_now(PILL).unwrap_or(PILL_SIZE), text_scale()),
         (ASSIST, _) => ASSIST_SIZE,
+        (MIC_PROMPT, _) => scaled_size(MIC_PROMPT_SIZE, text_scale()),
         _ => scaled_size(base_now(REVIEW).unwrap_or(REVIEW_SIZE), text_scale()),
     };
     let window = build(app, label, size)?;
@@ -588,6 +620,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         PILL => place_pill(&window, setup.pill_position),
         // Top-centre, under the webcam, until the person drags it elsewhere (L4).
         ASSIST => place_pill(&window, setup.assist_card_position),
+        MIC_PROMPT => place_prompt(&window),
         _ => place_beside_pill(app, &window),
     }
     // In order around the pill (PILL-06): the window just built, and the rest around it.
@@ -1077,6 +1110,7 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
 pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style: &CaptionStyle, corner: Corner, shape_changed: bool) {
     let Some(window) = app.get_webview_window(OVERLAY) else { return };
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
+    let h = h + crate::privacy::caption_line_px(app);
     let placed = app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some());
     if placed {
         if shape_changed && let Some((at, _)) = frame_of(&window) {
@@ -1120,6 +1154,9 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut pill_kept: Option<Vec<RectPx>> = None;
         // Whether Esc was held over each of the other floating windows at the last round.
         let mut escape_over: HashMap<&'static str, bool> = HashMap::new();
+        // The "Record?" prompt's keys and the pointer over it (CA-A6).
+        let mut prompt_keys = PromptKeys::default();
+        let mut prompt_over = false;
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -1202,6 +1239,30 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                         let _ = app.emit_to(label, "window:escape", ());
                     }
                     escape_over.insert(label, escape);
+                }
+                // The "Record?" prompt: the pointer over it holds its time (the core's and its page's), and Enter (its main
+                // button) and Esc (Not now) are read from the system, never while the pointer was only there as it
+                // appeared, nor in its first moment ([`PromptKeys`]); the keys still reach the app in front.
+                if label == MIC_PROMPT {
+                    let shown = regions.contains_key(MIC_PROMPT);
+                    let over = shown && !want_ignore;
+                    let (esc, enter) = if shown { (pointer::escape_held(), pointer::return_held()) } else { (false, false) };
+                    let key = prompt_keys.tick(std::time::Instant::now(), shown, over, esc, enter);
+                    // Held only once the pointer really came onto it (as its keys): not by one resting where it appeared.
+                    let hovering = prompt_keys.arrived();
+                    if hovering != prompt_over {
+                        prompt_over = hovering;
+                        crate::detect::pointer_over_prompt(&app, hovering);
+                    }
+                    match key {
+                        Some(PromptKey::Escape) => {
+                            let _ = app.emit_to(MIC_PROMPT, "window:escape", ());
+                        }
+                        Some(PromptKey::Enter) => {
+                            let _ = app.emit_to(MIC_PROMPT, "window:enter", ());
+                        }
+                        None => {}
+                    }
                 }
                 // The capsule's page hears when the pointer comes onto the capsule and leaves it (its right-click menu
                 // waits under the pointer): a Mac's floating window never hears the mouse itself.
@@ -1329,6 +1390,65 @@ pub const CLOSE_ON_ESCAPE: [&str; 3] = [OVERLAY, ASSIST, DICTATION];
 /// show; a closed pill never reads the keyboard.
 pub fn escape_watched(menu: bool, controls: bool) -> bool {
     menu || controls
+}
+
+/// A key the "Record?" prompt hears from the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptKey {
+    Enter,
+    Escape,
+}
+
+/// How long after the prompt appears no key is read: a key already on its way (typing in the app in front) never answers.
+pub const PROMPT_KEYS_AFTER: Duration = Duration::from_millis(500);
+
+/// When the "Record?" prompt reads Enter and Esc (pure, one look of the click-through poll at a time): only once the
+/// pointer has moved onto it after it appeared (a pointer already there as it appeared doesn't count until it has left
+/// and come back), never in its first [`PROMPT_KEYS_AFTER`], and once per press, a key pressed before any of that never.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PromptKeys {
+    since: Option<std::time::Instant>,
+    arrived: bool,
+    was_over: bool,
+    held: (bool, bool),
+}
+
+impl PromptKeys {
+    /// Whether the pointer moved onto the prompt after it appeared and is still over it: what holds its time.
+    pub fn arrived(&self) -> bool {
+        self.arrived
+    }
+
+    pub fn tick(&mut self, now: std::time::Instant, shown: bool, over: bool, esc: bool, enter: bool) -> Option<PromptKey> {
+        if !shown {
+            *self = Self { held: (esc, enter), ..Self::default() };
+            return None;
+        }
+        if self.since.is_none() {
+            // Appeared now: a pointer already over it has not moved onto it.
+            self.since = Some(now);
+            self.was_over = over;
+        }
+        if over && !self.was_over {
+            self.arrived = true;
+        }
+        if !over {
+            self.arrived = false;
+        }
+        self.was_over = over;
+        let reading = self.arrived && self.since.is_some_and(|s| now.duration_since(s) >= PROMPT_KEYS_AFTER);
+        let key = if !reading {
+            None
+        } else if esc && !self.held.0 {
+            Some(PromptKey::Escape)
+        } else if enter && !self.held.1 {
+            Some(PromptKey::Enter)
+        } else {
+            None
+        };
+        self.held = (esc, enter);
+        key
+    }
 }
 
 /// Whether the pill hears Esc this round (pure): pressed now, while it is open; once per press.
@@ -1459,7 +1579,18 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
     }
 }
 
-/// The "ask" chip for an unrecognised call app shares the after-call window.
+/// The "Record?" prompt's second look, in its own window (built when needed; on the screen once it is drawn).
+pub fn show_prompt<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    lifecycle::show(app, MIC_PROMPT, "ask");
+    lifecycle::emit(app, MIC_PROMPT, "ask:show", payload);
+}
+
+pub fn hide_prompt(app: &AppHandle) {
+    lifecycle::emit(app, MIC_PROMPT, "ask:hide", ());
+    lifecycle::hide(app, MIC_PROMPT, "ask");
+}
+
+/// The "ask" chip for an unrecognised call app (the prompt's first look) shares the after-call window.
 pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
     let small = review_floor() != REVIEW_SIZE;
     REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1615,7 +1746,8 @@ mod tests {
         assert!(use_escape.contains("listen(\"window:escape\", () => latest.current())"));
         for (page, call) in [
             ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
-            ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
+            // Card v2's ⋯, when open, takes the Esc first; then the card hides.
+            ("src/v2/assist/AssistApp.tsx", "if (escapeFirst.current?.()) return;\n    onHide();"),
             // Its right-click menu, when open, takes the Esc first.
             ("src/views/dictation/DictationApp.tsx", "useEscape(escape, cancel);"),
         ] {
@@ -1829,6 +1961,53 @@ mod tests {
         assert!(pill[..pill.find("\n}\n").unwrap()].contains("PILL_OPEN.store(false"), "a pill ends closed");
         let expand = &code[code.find("pub fn set_pill_expanded(").unwrap()..];
         assert!(expand[..expand.find("\n}\n").unwrap()].contains("fit_to_text_size(app, PILL)"), "the pill grows before its menu is drawn");
+    }
+
+    #[test]
+    fn the_prompt_has_its_own_window_at_the_top_right_on_the_screen_only_when_drawn() {
+        // A Mac's main display, in points, under its menu bar: the window keeps 10 of the 16 as its own padding.
+        let area = WorkArea { x: 0, y: 25, w: 1512, h: 920 };
+        assert_eq!(prompt_spot(area, (360, 320), 1.0), (1512 - 360 - 6, 25 + 6));
+        // Windows at 150 %: physical pixels.
+        let area = WorkArea { x: 0, y: 0, w: 2880, h: 1752 };
+        assert_eq!(prompt_spot(area, (540, 480), 1.5), (2880 - 540 - 9, 9));
+        assert!(WINDOWS.contains(&MIC_PROMPT), "click-through but over the prompt");
+        assert!(crate::lifecycle::LABELS.contains(&MIC_PROMPT));
+        assert_eq!(crate::privacy::kind_for(MIC_PROMPT), crate::privacy::Kind::Floating, "hidden from screen shares");
+        assert!(!comes_on_when_ready(MIC_PROMPT), "an empty frame is never on the screen");
+        assert_eq!(shown_for_regions(MIC_PROMPT, &[]), Some(false));
+        assert_eq!(base_now(MIC_PROMPT), Some(MIC_PROMPT_SIZE));
+        assert_ne!(MIC_PROMPT, REVIEW, "never the after-call card's window");
+    }
+
+    #[test]
+    fn the_prompt_reads_enter_and_esc_only_once_the_pointer_moved_onto_it_after_half_a_second() {
+        let t0 = std::time::Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        // Appearing under a resting pointer, Enter typed in the app in front: nothing.
+        let mut keys = PromptKeys::default();
+        assert_eq!(keys.tick(at(0), true, true, false, false), None);
+        assert_eq!(keys.tick(at(600), true, true, false, true), None, "the pointer was there as it appeared");
+        assert!(!keys.arrived(), "nor does it hold the prompt's time");
+        // It leaves and comes back: now it reads, once per press.
+        assert_eq!(keys.tick(at(700), true, false, false, false), None);
+        assert_eq!(keys.tick(at(800), true, true, false, false), None);
+        assert!(keys.arrived());
+        assert_eq!(keys.tick(at(900), true, true, false, true), Some(PromptKey::Enter));
+        assert_eq!(keys.tick(at(950), true, true, false, true), None, "held: once");
+        assert_eq!(keys.tick(at(1000), true, true, true, false), Some(PromptKey::Escape));
+        // Moved onto it at once, a key in its first half second: nothing; after it, read.
+        let mut early = PromptKeys::default();
+        assert_eq!(early.tick(at(0), true, false, false, false), None);
+        assert_eq!(early.tick(at(100), true, true, false, false), None);
+        assert_eq!(early.tick(at(200), true, true, true, false), None, "its first half second");
+        assert_eq!(early.tick(at(600), true, true, true, false), None, "still the same press");
+        assert_eq!(early.tick(at(650), true, true, false, false), None);
+        assert_eq!(early.tick(at(700), true, true, true, false), Some(PromptKey::Escape));
+        // The pointer away: nothing, whatever is pressed; gone and shown again starts over.
+        assert_eq!(early.tick(at(800), true, false, false, true), None);
+        assert_eq!(early.tick(at(900), false, false, false, false), None);
+        assert_eq!(early.tick(at(1000), true, true, false, true), None);
     }
 
     #[test]

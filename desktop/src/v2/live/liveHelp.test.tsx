@@ -12,7 +12,6 @@ import { LiveV2 } from "./LiveV2";
 import { CoachV2, COACH_TITLE, liveAssistOffered } from "./CoachV2";
 import { LivePanel } from "../shell/PlacePanels";
 import { PrepScreen } from "../assist/PrepScreen";
-import { INTERVIEW_NOTE } from "../assist/AssistCard";
 import { RAIL_PLACES, placeName, railItemProps } from "../shell/NavRail";
 import { RecordingPill } from "../controls/RecordingPill";
 import { oneSidedShown, rememberOneSidedDismissed, resetOneSidedForTests } from "../../views/main/oneSided";
@@ -243,10 +242,10 @@ describe("Coach: Live Assist, the interview and meeting coach", () => {
 });
 
 describe("the prep screen", () => {
-  it("an interview says some interviews don't allow AI help", () => {
-    expect(INTERVIEW_NOTE).toBe("Some interviews don't allow AI help. Check the rules.");
+  it("an interview has no warning line about AI help (decision D9)", () => {
     render(<PrepScreen projects={[]} onBack={vi.fn()} onStarted={vi.fn()} />);
-    expect(screen.getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Some interviews don't allow/);
   });
 });
 

@@ -6,6 +6,7 @@ import { resetLanguageForTests, setLanguage } from "../../../i18n";
 import ur from "../../../i18n/ur.json";
 import { EMPTY_CARD, cardReducer } from "../card";
 import { AssistCard } from "../AssistCard";
+import { AssistCardV2 } from "../AssistCardV2";
 import type { AssistMessage } from "../adapter";
 import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import {
@@ -337,10 +338,24 @@ describe("the card carries screen help", () => {
   it("draws the panel under the answer's actions and adds Screen help to More", () => {
     const state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
     const noop = () => undefined;
-    render(<AssistCard state={state} hint="natural" muted={false} screenHelp={<p>PANEL</p>} moreItems={<button type="button" role="menuitemcheckbox" aria-checked={false}>Turn on screen help</button>}
+    const toggle = vi.fn();
+    render(<AssistCard state={state} hint="natural" muted={false} screenHelp={<p>PANEL</p>} screenHelpMenu={{ on: false, onToggle: toggle }}
       actions={{ onSend: noop, onMode: noop, onHint: noop, onThinking: noop, onMute: noop, onHide: noop, onCopyConsent: noop, onStartOffer: noop, onDismissOffer: noop, onEndAndStart: noop, onKeepRunning: noop }} />);
     expect(screen.getByText("PANEL")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menuitemcheckbox", { name: "Turn on screen help" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Turn on screen help" }));
+    expect(toggle).toHaveBeenCalled();
+  });
+
+  it("card v2 carries it too: the row under the chips and Screen help in the menu", () => {
+    const state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    const toggle = vi.fn();
+    const noop = () => undefined;
+    const v2Actions = new Proxy({}, { get: () => noop }) as never;
+    render(<AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<p>PANEL V2</p>} screenHelpMenu={{ on: true, onToggle: toggle }} actions={v2Actions} />);
+    expect(screen.getByText("PANEL V2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Turn off screen help" }));
+    expect(toggle).toHaveBeenCalled();
   });
 });

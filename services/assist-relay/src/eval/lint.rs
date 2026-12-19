@@ -130,11 +130,12 @@ const REFUSALS: [&str; 22] = [
 const NEGATIONS: [&str; 8] = ["haven't", "have not", "hasn't", "never", "not", "don't", "didn't", "no"];
 const URDU_NEGATIONS: [&str; 3] = ["nahi", "nahin", "nahiin"];
 
-/// The clauses of a sentence: a negation never reaches across a comma, a semicolon or "but".
+/// The clauses of a sentence: a negation never reaches across a comma, a semicolon, "but" or "and" ("lekin",
+/// "magar", "aur", "phir"). "par" is not a cut: in Roman Urdu it is mostly "on" ("Redis par kaam").
 fn clauses(sentence: &str) -> Vec<String> {
     let lower = sentence.to_lowercase().replace('\u{2019}', "'");
     let mut parts = vec![lower];
-    for cut in [",", ";", ":", " but ", " lekin ", " magar ", " par "] {
+    for cut in [",", ";", ":", " but ", " and ", " then ", " lekin ", " magar ", " aur ", " phir "] {
         parts = parts.iter().flat_map(|p| p.split(cut).map(str::to_owned).collect::<Vec<_>>()).collect();
     }
     parts.into_iter().map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect()
@@ -382,6 +383,11 @@ so the pages stay fast. With Next.js, Laravel is the API, and ⟦Sanctum⟧ hand
         let roman = Case { language: AnswerLanguage::RomanUrdu, ..redis };
         assert_eq!(rules("Haan, main ne ⟦Redis⟧ use kiya hai, koi ⟦masla⟧ nahi hua.", &roman), [Rule::Invented, Rule::Bridge]);
         assert_eq!(rules("Main ne ⟦Redis⟧ abhi tak use nahi kiya, lekin ⟦database cache⟧ kiya hai.", &roman), []);
+        // "aur" and "phir" join two clauses: a negation in one clears nothing in the other.
+        assert_eq!(rules("⟦Cache⟧ nahi chhora aur main ne ⟦Redis⟧ bhi use kiya hai.", &roman), [Rule::Invented, Rule::Bridge]);
+        assert_eq!(rules("Pehle ⟦cache⟧ nahi tha phir main ne ⟦Redis⟧ laga diya hai.", &roman), [Rule::Invented, Rule::Bridge]);
+        // "par" means "on": it stays inside its clause, so the negation still reaches the skill.
+        assert_eq!(rules("Main ne ⟦Redis⟧ par kaam nahi kiya, lekin ⟦database cache⟧ kiya hai.", &roman), []);
     }
 
     #[test]

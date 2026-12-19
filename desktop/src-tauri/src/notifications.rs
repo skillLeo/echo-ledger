@@ -156,6 +156,15 @@ pub fn send(app: &AppHandle, category: Category, title: &str, body: &str) -> boo
 /// Shows it whatever the switches and the quiet hours say (the Test button), with the category's sound.
 pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> bool {
     use tauri_plugin_notification::NotificationExt;
+    // CA-A5: during a whole-screen share EchoLedger can't exclude its windows from, nothing of it appears (a Mac's
+    // notifications show in screen shares): it waits, and shows once the share is over.
+    if crate::privacy::notifications_held(app) {
+        let (later, settings, title, body) = (app.clone(), settings.clone(), title.to_string(), body.to_string());
+        crate::privacy::after_share(app, move || {
+            show(&later, &settings, category, &title, &body);
+        });
+        return true;
+    }
     let mut builder = app.notification().builder().title(title).body(body);
     if let Some(sound) = sound_name(settings, category, cfg!(target_os = "macos")) {
         builder = builder.sound(sound);

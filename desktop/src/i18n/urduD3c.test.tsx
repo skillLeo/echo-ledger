@@ -20,7 +20,8 @@ import * as PrivacySettings from "../views/main/PrivacySettings";
 import { CUSTOM_RANGE } from "../components/ShareVisibility";
 import { MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN } from "../views/main/ScreenSettings";
 import { NOT_SHOWN } from "../views/main/SecuritySettings";
-import { CAPTIONS_SHARE_LINE } from "../views/main/CaptureSettings";
+import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2 } from "../views/main/CaptureSettings";
+import { CAPTURE_HELP_V2 } from "../views/main/HelpDialog";
 import { BADGE_LABEL } from "../lib/privacy";
 import { mainShareValue } from "../components/ShareVisibility";
 import { clockTime } from "../lib/format";
@@ -54,6 +55,9 @@ const SHOWN_CONSTANTS = [
   PrivacySettings.HIDDEN_WHILE_SHARING, PrivacySettings.ONE_WINDOW_TIP, PrivacySettings.LIMITS, PrivacySettings.GUIDED_ALONE, ...Object.values(PrivacySettings.LINE_FIX_LABEL),
   PrivacySettings.OPEN_SYSTEM_SETTINGS, MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN.trim(), CUSTOM_RANGE, NOT_SHOWN, CAPTIONS_SHARE_LINE, ...Object.values(ROLE_LABEL),
   ...Object.values(BADGE_LABEL), ...navKeys("windows").map(([, what]) => what),
+  // ca_privacy_v2 (CA-A4): the switches' rows, the Mac's line, the captions' line, the help.
+  PrivacySettings.SHARE_PRIVACY_MAIN_V2, PrivacySettings.SHARE_PRIVACY_INTRO_V2, PrivacySettings.MAC_STEP_AWAY_LINE, PrivacySettings.MAIN_DURING_CALLS,
+  PrivacySettings.AFTER_CALL_ALWAYS.title, PrivacySettings.AFTER_CALL_ALWAYS.subtitle, CAPTIONS_SHARE_LINE_V2, CAPTURE_HELP_V2,
 ];
 
 beforeEach(() => {

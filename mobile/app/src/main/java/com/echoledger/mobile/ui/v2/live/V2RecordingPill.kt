@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import com.echoledger.mobile.R
@@ -62,6 +65,10 @@ import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.ShareCapture
+import com.echoledger.mobile.ui.v2.components.ShareCaptureColors
+import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
+import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
 import com.echoledger.mobile.ui.v2.library.PhoneAction
 import com.echoledger.mobile.ui.v2.library.actionId
 import com.echoledger.mobile.ui.v2.shell.sourceName
@@ -87,16 +94,24 @@ fun V2RecordingPill(
     /** Who it is with, when the caller knows better than [PillState.who]; null: the state's. */
     title: String?,
     onEvent: (PillEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /**
+     * Over other apps (D2, CA-A4): the pill's Private or Visible state, its 🔒 switch among the buttons, its outline
+     * (dashed while Private) and, for 2 s after a change, the line under it. None: the pill alone, as in a picture of it.
+     */
+    share: ShareCapture? = null
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         when (state.mode) {
             PillState.Mode.HIDDEN -> Unit
-            PillState.Mode.DOT -> PillDot(state, onEvent, modifier)
-            PillState.Mode.PILL, PillState.Mode.MENU -> PillBody(state, nowMs, title ?: state.who, onEvent, modifier)
+            PillState.Mode.DOT -> PillDot(state, onEvent, modifier, share)
+            PillState.Mode.PILL, PillState.Mode.MENU -> PillBody(state, nowMs, title ?: state.who, onEvent, modifier, share)
         }
     }
 }
+
+/** How long the line under the pill stays after its Private or Visible switch changes. */
+private const val SHARE_LINE_MS = 2_000L
 
 /** The pill's corner: half the small pill's height, so the small pill is round at both ends and the open one is soft. */
 private val PILL_RADIUS = EchoTokens.Layout.controlTouchMin / 2
@@ -108,24 +123,45 @@ private const val HINT_MS = 2_000L
 private const val FADE_MS = 150
 
 @Composable
-private fun PillDot(state: PillState, onEvent: (PillEvent) -> Unit, modifier: Modifier) {
+private fun PillDot(state: PillState, onEvent: (PillEvent) -> Unit, modifier: Modifier, share: ShareCapture?) {
     val c = EchoV2.colors
     val label = stringResource(R.string.v2_live_pill_recording, PillMachine.timer(state.elapsedMs))
+    val shareState = share?.let { stringResource(if (it.hidden) R.string.share_private else R.string.share_visible) }
     Surface(
         onClick = { onEvent(PillEvent.Tap) },
         shape = CircleShape,
         color = c.bgOverlay,
-        border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+        border = if (share == null) BorderStroke(EchoTokens.Border.hairline, c.borderDefault) else null,
         shadowElevation = EchoTokens.Space.s8,
-        modifier = modifier.size(EchoTokens.Layout.controlTouchMin).semantics { contentDescription = label }
+        modifier = modifier
+            .size(EchoTokens.Layout.controlTouchMin)
+            .then(if (share != null) Modifier.shareCaptureBorder(share.hidden, CircleShape) else Modifier)
+            .semantics {
+                contentDescription = label
+                shareState?.let { stateDescription = it }
+            }
     ) {
         Box(contentAlignment = Alignment.Center) { StateDot(state) }
     }
 }
 
 @Composable
-private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (PillEvent) -> Unit, modifier: Modifier) {
+private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (PillEvent) -> Unit, modifier: Modifier, share: ShareCapture?) {
     val c = EchoV2.colors
+    // CA-A4: the pill is too small for a line, so after a change of its switch the line shows under it for 2 s.
+    var shareLine by remember { mutableStateOf(false) }
+    var lastHidden by remember { mutableStateOf(share?.hidden) }
+    LaunchedEffect(share?.hidden) {
+        val now = share?.hidden
+        if (now != null && lastHidden != null && now != lastHidden) {
+            shareLine = true
+            lastHidden = now
+            delay(SHARE_LINE_MS)
+            shareLine = false
+        } else {
+            lastHidden = now
+        }
+    }
     val open = state.mode == PillState.Mode.MENU && !state.discarding
     var hint by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(hint) {
@@ -139,9 +175,11 @@ private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (Pill
         shape = RoundedCornerShape(PILL_RADIUS),
         color = c.bgOverlay,
         contentColor = c.textPrimary,
-        border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+        border = if (share == null) BorderStroke(EchoTokens.Border.hairline, c.borderDefault) else null,
         shadowElevation = EchoTokens.Space.s8,
-        modifier = modifier.widthIn(max = PILL_MAX_WIDTH)
+        modifier = modifier
+            .widthIn(max = PILL_MAX_WIDTH)
+            .then(if (share != null) Modifier.shareCaptureBorder(share.hidden, RoundedCornerShape(PILL_RADIUS)) else Modifier)
     ) {
         Column {
             LabelRow(state, nowMs, who, open, hint, onEvent)
@@ -151,7 +189,7 @@ private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (Pill
                 exit = fadeOut(if (still) snap() else tween(FADE_MS))
             ) {
                 Column {
-                    ButtonRow(state, onEvent, onHint = { hint = it })
+                    ButtonRow(state, onEvent, onHint = { hint = it }, share = share)
                     state.warning?.let {
                         // Said when it comes, as the line above is.
                         Text(
@@ -165,6 +203,18 @@ private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (Pill
                         )
                     }
                 }
+            }
+            if (share != null && shareLine) {
+                ShareCaptureLine(
+                    share.hidden,
+                    Modifier
+                        .widthIn(max = BUTTONS_WIDTH)
+                        .padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s16, bottom = EchoTokens.Space.s8)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    style = EchoV2.type.meta,
+                    privateColor = c.success,
+                    visibleColor = c.warning
+                )
             }
         }
     }
@@ -320,7 +370,7 @@ private fun StateDot(state: PillState) {
 
 /** Pause · Stop · Captions · Take a screenshot · More (a voice note: Pause · Stop · More). */
 @Composable
-private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (String) -> Unit) {
+private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (String) -> Unit, share: ShareCapture? = null) {
     val c = EchoV2.colors
     Row(
         Modifier.padding(start = EchoTokens.Space.s8, end = EchoTokens.Space.s8, bottom = EchoTokens.Space.s4),
@@ -340,7 +390,33 @@ private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (S
         if (state.inCall) {
             PillButton(SCREENSHOT_ICON, stringResource(R.string.v2_pill_screenshot), onHint) { onEvent(PillEvent.CaptureScreen) }
         }
+        if (share != null) PillShareButton(share)
         PillButton(EchoIcons.More, stringResource(R.string.v2_lib_more), onHint, selected = state.more) { onEvent(PillEvent.More) }
+    }
+}
+
+/** The pill's 🔒 switch (CA-A4): "Hide this window from screen shares", on while Private, in the state's colour. */
+@Composable
+private fun PillShareButton(share: ShareCapture) {
+    val name = stringResource(R.string.share_switch)
+    val state = stringResource(if (share.hidden) R.string.share_private else R.string.share_visible)
+    Box(
+        Modifier
+            .size(EchoTokens.Layout.controlTouchMin)
+            .clip(CircleShape)
+            .toggleable(value = share.hidden, role = Role.Switch, onValueChange = { share.onToggle() })
+            .semantics {
+                contentDescription = name
+                stateDescription = state
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (share.hidden) EchoIcons.PrivateWindow else EchoIcons.VisibleWindow,
+            contentDescription = null,
+            modifier = Modifier.size(EchoTokens.Icon.lg),
+            tint = if (share.hidden) ShareCaptureColors.private else ShareCaptureColors.visible
+        )
     }
 }
 

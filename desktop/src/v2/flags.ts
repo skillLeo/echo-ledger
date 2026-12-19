@@ -33,6 +33,15 @@ export const UI_FLAG_NAMES = [
   "v21_preview_pane",
   // Call Assistant screen help (CA-C1, CA-C2) and its project folder (CA-C4): off until the owner turns them on.
   "ca_screen_help", "ca_project_folder",
+  // CA-A6: the "Record?" prompt's second look. The core decides it (detect::PROMPT_FLAG) and says so in the prompt (`v2`).
+  "ca_mic_prompt_v2",
+  // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle. The core decides the
+  // policy (privacy::share); the windows show the toggles it offers (WindowShareView.toggle).
+  "ca_privacy_v2",
+  // CA-A2 (PLAN_CALL_ASSISTANT): the Call Assistant's card v2, Natural first, fewer buttons.
+  "ca_card_v2",
+  // CA-A1: the assistant's new name, "Call Assistant" (the menus first: the menu bar's Call menu, actions.json's words).
+  "ca_names",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

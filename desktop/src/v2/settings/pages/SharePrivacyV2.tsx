@@ -12,9 +12,9 @@ import { setting } from "../../../lib/settingsRegistry";
 import { prettyShortcut } from "../../../lib/format";
 import { useCopied } from "../../../views/main/SettingsControls";
 import { PrivacyBadgeView } from "../../../components/PrivacyBadge";
-import { MainShareControl, SHOW_FROM_BADGE, mainShareValue, pinnedValue, useWindowShare } from "../../../components/ShareVisibility";
+import { MainShareControl, SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle } from "../../../components/ShareVisibility";
 import {
-  ALWAYS_SHOWN, ALWAYS_SHOWN_VALUE, GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIVE_TRANSLATE_SUBTITLE, SHARE_PRIVACY_LEAD, shareFootnote, LIMITS, LINE_FIX_LABEL, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, ZOOM_SETTING,
+  ALWAYS_SHOWN, ALWAYS_SHOWN_VALUE, AFTER_CALL_ALWAYS, MAIN_DURING_CALLS, SHARE_ANCHOR, TOGGLED_WINDOWS, GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIVE_TRANSLATE_SUBTITLE, SHARE_PRIVACY_LEAD, shareFootnote, LIMITS, LINE_FIX_LABEL, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, ZOOM_SETTING,
   displaysValue, hiddenReason, hiddenValue, lastCheckValue, statusValue, useCountdown, versionLine,
 } from "../../../views/main/PrivacySettings";
 import { Badge, Button, Card, Icons, List, ListRow } from "../../components";
@@ -39,6 +39,7 @@ function LineFix({ fix }: { fix: "open_settings" | "hide_again" }) {
 
 export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Settings; patch: Patch; onCheck: () => void }) {
   const status = usePrivacyStatus();
+  const privacyV2 = usePrivacyV2();
   const [copied, copy] = useCopied();
   const [moved, setMoved] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -59,11 +60,21 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
   return (
     <div className="el-settings-v2" data-testid="share-privacy">
       <div className="el-share-top"><p className="el-secondary"><bdi>{t(SHARE_PRIVACY_LEAD)}</bdi></p></div>
-      <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform)}</bdi></p>}>
-        <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
-        {Object.values(ALWAYS_SHOWN).map((row) => <ListRow key={row.id} compact anchor={row.id} title={setting(row.id).title} meta={t(row.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />)}
-        <PinnedRow which="card" />
-        <PinnedRow which="captions" />
+      <Group footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow })}</bdi></p>}>
+        {privacyV2 ? (
+          <>
+            {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} />)}
+            <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
+            <ListRow compact anchor={ALWAYS_SHOWN.dictation.id} title={setting(ALWAYS_SHOWN.dictation.id).title} meta={t(ALWAYS_SHOWN.dictation.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
+          </>
+        ) : (
+          <>
+            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
+            {Object.values(ALWAYS_SHOWN).map((row) => <ListRow key={row.id} compact anchor={row.id} title={setting(row.id).title} meta={t(row.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />)}
+            <LegacyPinnedRow which="card" />
+            <LegacyPinnedRow which="captions" />
+          </>
+        )}
         <SelectSetting<ShareHiding> id="share_privacy.hiding" value={settings.hideFromSharing === "off" ? "off" : "all"} onChange={(v) => void patch({ hideFromSharing: v })}
           meta={t(LIVE_TRANSLATE_SUBTITLE[settings.hideFromSharing === "off" ? "shown" : "hidden"])} />
       </Group>
@@ -129,19 +140,31 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
   );
 }
 
-/** The Live Assist card or the captions: hidden unless shown from that window (its own menu), and while it is shown the
- * button that hides it again. */
-function PinnedRow({ which }: { which: PinnedWindow }) {
-  const [view, setView] = useWindowShare(which);
-  const [problem, setProblem] = useState<string | null>(null);
+/** Without `ca_privacy_v2`: the Live Assist card or the captions as before, hidden unless shown from that window (its
+ * own menu), and while it is shown the button that hides it again. */
+function LegacyPinnedRow({ which }: { which: PinnedWindow }) {
+  const { view, toggle, problem } = useShareToggle(which);
   const anchor = which === "card" ? "share_privacy.card" : "share_privacy.captions";
-  const hide = () => {
-    setProblem(null);
-    void api.privacyWindowShareSet(false, which).then(setView).catch((e) => setProblem(errorMessage(e)));
-  };
   return (
     <ListRow compact anchor={anchor} title={setting(anchor).title} meta={problem ?? SHOW_FROM_BADGE[which]} value={pinnedValue(view)}
-      control={view?.shown ? <Button size="sm" onClick={hide}>{view.switchLabel}</Button> : undefined} />
+      control={view?.shown ? <Button size="sm" onClick={toggle}>{t(view.switchLabel)}</Button> : undefined} />
+  );
+}
+
+/** With `ca_privacy_v2` (CA-A4): one of the four windows, its name, the line (what screen shares and recordings see of it
+ * now) and its switch, the same as on the window. The main window outside a call says when it is private by itself. */
+function WindowShareRow({ which }: { which: PinnedWindow }) {
+  const { view, toggle, problem } = useShareToggle(which);
+  const anchor = SHARE_ANCHOR[which];
+  const meta = problem ?? (view ? (
+    <>
+      <ShareLine view={view} />
+      {which === "main" && !view.inCall && !view.chosen && <span className="el-caption el-secondary">{t(MAIN_DURING_CALLS)}</span>}
+    </>
+  ) : undefined);
+  return (
+    <ListRow compact anchor={anchor} title={setting(anchor).title} meta={meta} metaLines={2}
+      control={view ? <ShareToggle view={view} onToggle={toggle} testId={`share-toggle-${which}`} /> : undefined} />
   );
 }
 

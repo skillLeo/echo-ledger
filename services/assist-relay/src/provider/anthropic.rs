@@ -20,6 +20,18 @@
 //! - [Vision] Images go in a user message as `{"type": "image", "source": {"type": "base64", "media_type": …, "data":
 //!   …}}` blocks (JPEG, PNG, GIF or WebP; at most 5 MB each and 8,000 px a side); one placed before the text about it
 //!   works best. An image costs about width × height / 750 input tokens after the API scales it down.
+//! - [Mid-conversation system messages] A `{"role": "system"}` message in `messages` right after the user turn (and
+//!   ending the array) is applied as a system instruction without touching the cached prefix before it; available on
+//!   Haiku 5.5, Sonnet 5.5 and Opus 5.5. The per-request Now block (settings and task) goes there. It must not be
+//!   the first message, and must carry no untrusted text (the Now block is the relay's own lines).
+//! - [Prompt caching, TTL] `cache_control: {"type": "ephemeral", "ttl": "1h"}` caches for an hour (writes cost 2x
+//!   input instead of 1.25x); Go deeper's prefix uses it (route option `cache_ttl`, never sent as a field).
+//! - [Refusals and fallback, server-side fallback] `fallbacks: "default"` with the `anthropic-beta:
+//!   server-side-fallback-2026-07-01` header retries a declined request on the recommended model, on the same stream:
+//!   a mid-output decline closes the open block, a `fallback` content block (no deltas) marks the handoff, and the
+//!   fallback model continues from the partial text. `usage.iterations` in the last `message_delta` lists every
+//!   attempt (each billed); only a decline with no fallback left ends in `stop_reason: "refusal"`. Haiku 5.5 has no
+//!   server-side fallback.
 //! - [Handling stop reasons] `stop_reason: "refusal"` (Sonnet 5.5 and Opus 5.5 run safety classifiers) arrives in
 //!   `message_delta` at the end of the stream. It is a failed attempt: the session falls back, and a refused answer is
 //!   never kept, reported or rewritten.
@@ -36,12 +48,14 @@ use serde_json::{Map, Value, json};
 
 use super::http::{self, Decoded, Decoder, Retry, SseEvent};
 use super::{CompletionRequest, Provider, ProviderError, StreamEvent, TokenStream, Usage};
-use crate::context::{Context, Role};
+use crate::context::{Context, Role, SegmentKind};
 use crate::domain::ProviderKind;
 use crate::internal::ProviderKeys;
 
 pub const BASE_URL: &str = "https://api.anthropic.com";
 pub const API_VERSION: &str = "2026-10-21";
+/// The beta header for server-side fallback (`fallbacks` in the body).
+pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// The user turn of a warm-up after the cached prefix (nothing is generated).
 const WARM_PLACEHOLDER: &str = "(warm-up: no answer needed)";
 
@@ -66,40 +80,53 @@ impl Anthropic {
     }
 
     fn post(&self, key: &crate::config::Secret, body: &Value) -> reqwest::RequestBuilder {
-        self.http
+        let request = self
+            .http
             .post(format!("{}/v1/messages", self.base))
             .header("x-api-key", String::from_utf8_lossy(key.expose()).into_owned())
             .header("anthropic-version", API_VERSION)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.to_string())
+            .header(reqwest::header::CONTENT_TYPE, "application/json");
+        let request = if body.get("fallbacks").is_some() { request.header("anthropic-beta", FALLBACK_BETA) } else { request };
+        request.body(body.to_string())
     }
 }
 
-fn text_block(text: &str, cache: bool) -> Value {
+fn cache_control(ttl: Option<&str>) -> Value {
+    match ttl {
+        Some(ttl) => json!({"type": "ephemeral", "ttl": ttl}),
+        None => json!({"type": "ephemeral"}),
+    }
+}
+
+fn text_block(text: &str, cache: Option<Option<&str>>) -> Value {
     let mut block = json!({"type": "text", "text": text});
-    if cache {
-        block["cache_control"] = json!({"type": "ephemeral"});
+    if let Some(ttl) = cache {
+        block["cache_control"] = cache_control(ttl);
     }
     block
 }
 
-/// `system` and the user message's blocks, from `segments`. Empty segments are left out (the API refuses an empty
-/// text block); a breakpoint on one moves to the block before it.
-fn blocks(context: &Context, upto: usize) -> (Vec<Value>, Vec<Value>) {
-    let (mut system, mut user): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
+/// `system`, the user message's blocks and the Now block's, from `segments`. Empty segments are left out (the API
+/// refuses an empty text block); a breakpoint on one moves to the block before it.
+fn blocks(context: &Context, upto: usize, ttl: Option<&str>) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let (mut system, mut user, mut now): (Vec<Value>, Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new(), Vec::new());
     for segment in context.segments.iter().take(upto) {
-        let list = if segment.role == Role::System { &mut system } else { &mut user };
+        let list = match (segment.role, segment.kind) {
+            (Role::System, _) => &mut system,
+            (Role::User, SegmentKind::Now) => &mut now,
+            (Role::User, _) => &mut user,
+        };
         if segment.text.is_empty() {
             if segment.cache_after
                 && let Some(last) = list.last_mut()
             {
-                last["cache_control"] = json!({"type": "ephemeral"});
+                last["cache_control"] = cache_control(ttl);
             }
             continue;
         }
-        list.push(text_block(&segment.text, segment.cache_after));
+        list.push(text_block(&segment.text, segment.cache_after.then_some(ttl)));
     }
-    (system, user)
+    (system, user, now)
 }
 
 /// The request body. `stream: false` and `max_tokens: 0` make the warm-up.
@@ -109,9 +136,10 @@ pub fn body(request: &CompletionRequest, warm: bool) -> Value {
     } else {
         request.context.segments.len()
     };
-    let (system, mut user) = blocks(&request.context, upto);
+    let ttl = request.options.get("cache_ttl").and_then(|v| v.as_str());
+    let (system, mut user, now) = blocks(&request.context, upto, ttl);
     if user.is_empty() || warm {
-        user.push(text_block(WARM_PLACEHOLDER, false));
+        user.push(text_block(WARM_PLACEHOLDER, None));
     }
     // [Vision] A picture goes in the user turn as a base64 image block, before the text that asks about it. Never in
     // a warm-up: it is not part of the cached prefix.
@@ -128,12 +156,21 @@ pub fn body(request: &CompletionRequest, warm: bool) -> Value {
     if !system.is_empty() {
         body.insert("system".into(), Value::Array(system));
     }
-    body.insert("messages".into(), json!([{"role": "user", "content": user}]));
+    // [Mid-conversation system messages] The Now block after the user turn, ending the array: never in a warm-up.
+    let mut messages = vec![json!({"role": "user", "content": user})];
+    if !warm && !now.is_empty() {
+        messages.push(json!({"role": "system", "content": now}));
+    }
+    body.insert("messages".into(), Value::Array(messages));
     // The same options for the warm-up and the real request, so both hit one cache entry.
     for (name, value) in &request.options {
         match (name.as_str(), value) {
             // [Versioning] 2026-10-21: sampling parameters are a 400 on every model.
             ("temperature" | "top_p" | "top_k", _) => {}
+            // [Prompt caching, TTL] A route setting read above, never a field of the request.
+            ("cache_ttl", _) => {}
+            // A warm-up answers nothing, so nothing can be refused: no fallback (and no beta header) for it.
+            ("fallbacks", _) if warm => {}
             // [Effort] GA, no beta header; inside output_config, not top-level.
             ("effort", value) => {
                 body.insert("output_config".into(), json!({"effort": http::json_of(value)}));
@@ -186,17 +223,60 @@ impl ApiUsage {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ApiEvent {
     MessageStart { message: MessageStart },
+    ContentBlockStart { content_block: ContentBlock },
     ContentBlockDelta { delta: Delta },
     MessageDelta {
         #[serde(default)]
         delta: MessageDeltaBody,
         #[serde(default)]
-        usage: Option<ApiUsage>,
+        usage: Option<DeltaUsage>,
     },
     MessageStop,
+    ContentBlockStop,
+    Ping,
     Error { error: ApiError },
     #[serde(other)]
     Other,
+}
+
+/// The last `message_delta`'s usage: with server-side fallback, `iterations` lists every attempt (all billed), while the
+/// top-level counts are only the attempt that answered.
+#[derive(Deserialize, Default)]
+struct DeltaUsage {
+    #[serde(flatten)]
+    counts: ApiUsage,
+    #[serde(default)]
+    iterations: Vec<ApiIteration>,
+}
+
+/// One attempt in `usage.iterations`: its model and its counts.
+#[derive(Deserialize)]
+struct ApiIteration {
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(flatten)]
+    counts: ApiUsage,
+}
+
+impl DeltaUsage {
+    /// Each attempt's model and counts, when there were several (each is billed at its own model's price).
+    fn attempts(&self) -> Option<Vec<(String, Usage)>> {
+        (self.iterations.len() >= 2).then(|| self.iterations.iter().map(|i| (i.model.clone().unwrap_or_default(), i.counts.usage())).collect())
+    }
+
+    /// Every attempt's counts added up when there were several, otherwise the counts as sent.
+    fn billed(self) -> ApiUsage {
+        if self.iterations.len() < 2 {
+            return self.counts;
+        }
+        let sum = |field: fn(&ApiUsage) -> Option<u32>| Some(self.iterations.iter().map(|i| &i.counts).filter_map(field).fold(0u32, u32::saturating_add));
+        ApiUsage {
+            input_tokens: sum(|u| u.input_tokens),
+            cache_creation_input_tokens: sum(|u| u.cache_creation_input_tokens),
+            cache_read_input_tokens: sum(|u| u.cache_read_input_tokens),
+            output_tokens: sum(|u| u.output_tokens),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -207,8 +287,44 @@ struct MessageStart {
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+enum ContentBlock {
+    Thinking,
+    RedactedThinking,
+    /// Server-side fallback: the model handed over to another, and why (`trigger`).
+    Fallback {
+        #[serde(default)]
+        trigger: Option<FallbackTrigger>,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct FallbackTrigger {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    category: Option<String>,
+}
+
+/// A refusal's category for the counts: lower-case letters, digits and underscores, at most 32 characters, as the
+/// provider names them (`cyber`); anything else is `unspecified`.
+pub fn refusal_category(category: Option<&str>) -> String {
+    match category {
+        Some(c) if !c.is_empty() && c.len() <= 32 && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') => c.to_owned(),
+        _ => "unspecified".to_owned(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 enum Delta {
-    TextDelta { text: String },
+    #[serde(rename = "text_delta")]
+    Text { text: String },
+    #[serde(rename = "thinking_delta")]
+    Thinking,
+    #[serde(rename = "signature_delta")]
+    Signature,
     #[serde(other)]
     Other,
 }
@@ -239,6 +355,10 @@ fn error_of(kind: &str) -> ProviderError {
 pub struct AnthropicDecoder {
     usage: ApiUsage,
     refused: bool,
+    /// A thinking block is open: a `ping` then means the model is still thinking.
+    thinking: bool,
+    /// With server-side fallback, each attempt's model and counts (sent at the end, so each is priced by its model).
+    attempts: Option<Vec<(String, Usage)>>,
 }
 
 impl Decoder for AnthropicDecoder {
@@ -249,11 +369,34 @@ impl Decoder for AnthropicDecoder {
             return out;
         };
         match parsed {
-            ApiEvent::MessageStart { message } => self.usage.merge(message.usage.unwrap_or_default()),
-            ApiEvent::ContentBlockDelta { delta: Delta::TextDelta { text } } => out.text(&text),
-            ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
+            ApiEvent::MessageStart { message } => {
+                self.usage.merge(message.usage.unwrap_or_default());
+                // The input side is known now (cache read, cache write, the rest): an answer cancelled before its end
+                // is charged with these numbers, its output estimated.
+                out.items.push(Ok(StreamEvent::Usage(self.usage.usage())));
+            }
+            ApiEvent::ContentBlockDelta { delta: Delta::Text { text } } => out.text(&text),
+            // [Adaptive thinking] Thinking is never shown; it only tells the relay the model is working. With the
+            // thinking display omitted there are no thinking deltas, only the block's start and its signature.
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Thinking | ContentBlock::RedactedThinking } => {
+                self.thinking = true;
+                out.items.push(Ok(StreamEvent::Thinking));
+            }
+            ApiEvent::ContentBlockDelta { delta: Delta::Thinking | Delta::Signature } => out.items.push(Ok(StreamEvent::Thinking)),
+            // A ping while a thinking block is open: the model is still thinking (other pings are no progress).
+            ApiEvent::Ping if self.thinking => out.items.push(Ok(StreamEvent::Thinking)),
+            ApiEvent::ContentBlockStop => self.thinking = false,
+            ApiEvent::Ping => {}
+            // A refusal handed over to the fallback model: counted by its category (numbers only).
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Fallback { trigger: Some(trigger) } } if trigger.kind == "refusal" => {
+                out.items.push(Ok(StreamEvent::Refusal(refusal_category(trigger.category.as_deref()))));
+            }
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Other | ContentBlock::Fallback { .. } } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
             ApiEvent::MessageDelta { delta, usage } => {
-                self.usage.merge(usage.unwrap_or_default());
+                if let Some(attempts) = usage.as_ref().and_then(DeltaUsage::attempts) {
+                    self.attempts = Some(attempts);
+                }
+                self.usage.merge(usage.map(DeltaUsage::billed).unwrap_or_default());
                 // [Handling stop reasons] The refusal is known here, one event before message_stop: fail the attempt
                 // now, so a suggestion that already showed words is ended at once (contract 1.9.0-f).
                 if delta.stop_reason.as_deref() == Some("refusal") {
@@ -265,6 +408,9 @@ impl Decoder for AnthropicDecoder {
             ApiEvent::MessageStop => {
                 if !self.refused {
                     out.items.push(Ok(StreamEvent::Usage(self.usage.usage())));
+                    if let Some(attempts) = self.attempts.take() {
+                        out.items.push(Ok(StreamEvent::Attempts(attempts)));
+                    }
                 }
                 out.finished = true;
             }
@@ -421,17 +567,94 @@ mod tests {
     }
 
     #[test]
+    fn the_now_block_is_a_system_message_after_the_question_and_go_deeper_asks_for_server_side_fallback() {
+        let mut request = request("claude-haiku-5-5");
+        let plain = body(&request, false);
+        let messages = plain["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "user");
+        assert!(messages[0]["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().contains("notice period"), "the question ends the user turn");
+        assert_eq!(messages[1]["role"], "system");
+        assert!(messages[1]["content"][0]["text"].as_str().unwrap().contains("## Now"));
+        assert!(!messages[0].to_string().contains("## Now"), "the Now block only once");
+        let warm = body(&request, true);
+        assert_eq!(warm["messages"].as_array().unwrap().len(), 1, "no Now block in a warm-up");
+
+        request.options.insert("fallbacks".into(), toml::Value::String("default".into()));
+        request.options.insert("cache_ttl".into(), toml::Value::String("1h".into()));
+        request.options.insert("thinking".into(), toml::Value::String("adaptive".into()));
+        let deeper = body(&request, false);
+        assert_eq!(deeper["fallbacks"], "default");
+        assert_eq!(deeper["thinking"], json!({"type": "adaptive"}));
+        assert!(deeper.get("cache_ttl").is_none(), "a route setting, not a field");
+        assert_eq!(deeper["system"][0]["cache_control"], json!({"type": "ephemeral", "ttl": "1h"}));
+        let anthropic = Anthropic::new("http://localhost", Arc::default(), super::super::http::client(), Retry::default());
+        let built = anthropic.post(&crate::config::Secret::new("k"), &deeper).build().unwrap();
+        assert_eq!(built.headers()["anthropic-beta"], FALLBACK_BETA);
+        let built = anthropic.post(&crate::config::Secret::new("k"), &plain).build().unwrap();
+        assert!(built.headers().get("anthropic-beta").is_none());
+    }
+
+    #[test]
+    fn a_fallback_on_the_same_stream_continues_and_every_attempt_is_billed() {
+        let mut decoder = AnthropicDecoder::default();
+        let event = |data: &str| SseEvent { event: None, data: data.into() };
+        decoder.decode(event(r#"{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}"#));
+        let first = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Partial "}}"#));
+        assert_eq!(first.items, vec![Ok(StreamEvent::Text("Partial ".into()))]);
+        let marker = decoder.decode(event(
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"fallback","from":{"model":"claude-sonnet-5-5"},"to":{"model":"claude-opus-4-8"},"trigger":{"type":"refusal","category":"cyber"}}}"#,
+        ));
+        assert_eq!(marker.items, vec![Ok(StreamEvent::Refusal("cyber".into()))], "the handoff is no error, only counted");
+        assert!(!marker.finished);
+        assert_eq!(refusal_category(Some("Self Harm!")), "unspecified", "only the provider's plain codes");
+        let more = decoder.decode(event(r#"{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"and the rest."}}"#));
+        assert_eq!(more.items, vec![Ok(StreamEvent::Text("and the rest.".into()))]);
+        decoder.decode(event(
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":90,"output_tokens":20,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":100,"output_tokens":5},{"type":"fallback_message","model":"claude-opus-4-8","input_tokens":90,"output_tokens":20}]}}"#,
+        ));
+        let stop = decoder.decode(event(r#"{"type":"message_stop"}"#));
+        let usage = |input_tokens, output_tokens| Usage { input_tokens, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens };
+        assert_eq!(
+            stop.items,
+            vec![
+                Ok(StreamEvent::Usage(usage(190, 25))),
+                Ok(StreamEvent::Attempts(vec![("claude-sonnet-5-5".into(), usage(100, 5)), ("claude-opus-4-8".into(), usage(90, 20))])),
+            ],
+            "the total, then each attempt with its model, to be priced by it"
+        );
+    }
+
+    #[test]
     fn events_become_text_usage_and_errors() {
         let mut decoder = AnthropicDecoder::default();
         let event = |data: &str| SseEvent { event: None, data: data.into() };
         let start = decoder.decode(event(
             r#"{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0,"output_tokens":1}}}"#,
         ));
-        assert!(start.items.is_empty());
+        assert_eq!(
+            start.items,
+            vec![Ok(StreamEvent::Usage(Usage { input_tokens: 40, cached_input_tokens: 2000, cache_write_tokens: 0, output_tokens: 1 }))],
+            "the input side at once, for an answer cancelled before its end"
+        );
         let text = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Yes"}}"#));
         assert_eq!(text.items, vec![Ok(StreamEvent::Text("Yes".into()))]);
-        let thinking = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}"#));
-        assert!(thinking.items.is_empty());
+        let thinking = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"…"}}"#));
+        assert_eq!(thinking.items, vec![Ok(StreamEvent::Thinking)], "a keep-alive, never words");
+        // With the thinking display omitted, only the block's start and its signature come.
+        for omitted in [
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":"x"}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"c2ln"}}"#,
+        ] {
+            assert_eq!(decoder.decode(event(omitted)).items, vec![Ok(StreamEvent::Thinking)], "{omitted}");
+        }
+        // A ping while the thinking block is open keeps the wait alive; once it closed, a ping is nothing.
+        assert_eq!(decoder.decode(event(r#"{"type":"ping"}"#)).items, vec![Ok(StreamEvent::Thinking)]);
+        assert!(decoder.decode(event(r#"{"type":"content_block_stop","index":0}"#)).items.is_empty());
+        assert!(decoder.decode(event(r#"{"type":"ping"}"#)).items.is_empty(), "a ping outside thinking is no progress");
+        let text_start = decoder.decode(event(r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#));
+        assert!(text_start.items.is_empty());
         decoder.decode(event(r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}"#));
         let stop = decoder.decode(event(r#"{"type":"message_stop"}"#));
         assert!(stop.finished);

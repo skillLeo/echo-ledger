@@ -146,11 +146,14 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistHintLevel: null,
     assistThinking: null,
     assistScreenHelp: false,
+    assistStyleReset: false,
     captionOffset: null,
     captionPlace: null,
+    captionPlaceShareLine: false,
     assistCardPlace: null,
     dictationPlace: null,
     browserAutomation: false,
+    browserAutomationAsked: false,
     autoRecordApps: {},
     captionStyle: { size: "medium", width: "normal", opacity: 85, compact: false, autoHideSeconds: 0, meColor: null, clientColor: null },
     inputDevice: null,
@@ -292,7 +295,10 @@ export function makeAfterCallState(overrides: Partial<AfterCallState> = {}): Aft
 }
 
 export function makeAskPayload(overrides: Partial<AskPayload> = {}): AskPayload {
-  return { id: "ask-1", name: "chrome.exe", site: "call.example.test", seconds: 8, ...overrides };
+  return {
+    id: "ask-1", name: "chrome.exe", app: "Google Chrome", browser: true, site: "call.example.test", product: null, mark: null, canRule: true, ai: false,
+    v2: false, assist: false, prep: null, seconds: 8, ...overrides,
+  };
 }
 
 export function makeUploadItem(id = "up-1", overrides: Partial<UploadItem> = {}): UploadItem {

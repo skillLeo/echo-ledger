@@ -1116,6 +1116,69 @@ button.el-step__head { cursor: pointer; }
 .el-mini-stack .el-button--primary:disabled { background: var(--el-role-hud-selected); }
 .el-mini-stack :focus-visible { outline-color: var(--el-role-hud-accent); }
 
+/* The "Record?" prompt's second look (CA-A6, wireframe 7.6): at the top right of the main display, in the pill's look
+   (role.hud, docs/v2/pill.md), always dark, the small card's radius. The site's or app's mark and what uses the
+   microphone, a quieter line under it; the main button filled, the others quiet, ⌄ at the end; its 12 s run along its
+   foot and stop while the pointer is over it. Its menu opens under it, in the pill menu's look. */
+.el-mic-chip-stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--el-space-4); inline-size: calc(var(--el-space-64) * 5 + var(--el-space-20)); max-inline-size: 100%; }
+.el-mic-chip {
+  position: relative; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--el-space-8);
+  padding: var(--el-space-12) var(--el-space-12) var(--el-space-12);
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text);
+  border: var(--el-border-hairline) solid var(--el-role-hud-border);
+  border-radius: var(--el-radius-sheet);
+  box-shadow: var(--el-component-pill-shadow);
+  font-family: var(--el-component-pill-text-font);
+  font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
+  overflow: hidden;
+  animation: el-aftercall-in var(--el-motion-base) var(--el-motion-ease-out) both;
+}
+.el-mic-chip__head { display: flex; align-items: center; gap: var(--el-space-12); min-inline-size: 0; }
+.el-mic-chip__mark {
+  display: inline-grid; place-items: center; flex: none;
+  inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full);
+  background: var(--el-role-hud-hover); color: var(--el-role-hud-text);
+}
+.el-mic-chip__mark--logo { background: transparent; border-radius: var(--el-radius-md); overflow: hidden; }
+.el-mic-chip__mark--logo .source-logo { inline-size: 100%; block-size: 100%; }
+.el-mic-chip__words { display: flex; flex-direction: column; flex: 1 1 auto; min-inline-size: 0; }
+/* The title keeps its whole sentence (two lines at most) and the site's name whole: never cut to a few letters. */
+.el-mic-chip__title { margin: 0; font-weight: var(--el-component-pill-text-weight); overflow-wrap: anywhere; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.el-mic-chip__subject { font-weight: var(--el-text-body-strong-weight); unicode-bidi: isolate; }
+.el-mic-chip__second { margin: 0; color: var(--el-role-hud-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-mic-chip__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+.el-mic-chip__actions .el-button { flex: none; }
+.el-mic-chip__more { margin-inline-start: auto; }
+.el-mic-chip .el-button--quiet { color: var(--el-role-hud-text); }
+.el-mic-chip .el-button--quiet:hover:not(:disabled), .el-mic-chip .el-button--quiet[aria-expanded="true"] { background: var(--el-role-hud-hover); }
+.el-mic-chip .el-button--quiet:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+.el-mic-chip .el-button--primary { background: var(--el-role-hud-accent); color: var(--el-role-hud-surface); }
+.el-mic-chip .el-button--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 88%, var(--el-role-hud-text)); }
+.el-mic-chip .el-button--primary:active:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 80%, var(--el-role-hud-text)); }
+.el-mic-chip :focus-visible, .el-mic-chip__menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-space-2); }
+.el-mic-chip__error { margin: 0; color: var(--el-role-hud-danger); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.el-mic-chip__line { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: var(--el-space-2); background: var(--el-role-hud-separator); }
+.el-mic-chip__line > span { display: block; block-size: 100%; background: var(--el-role-hud-accent); transform-origin: left center; animation: el-aftercall-line linear both; }
+[dir="rtl"] .el-mic-chip__line > span { transform-origin: right center; }
+.el-mic-chip--held .el-mic-chip__line > span { animation-play-state: paused; background: var(--el-role-hud-text-secondary); }
+.el-mic-chip__menu { align-self: flex-end; }
+.el-mic-chip__item-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Urdu: Nastaliq at the pill's Urdu size; its lines take Nastaliq's height, so nothing is clipped. */
+.el-mic-chip:lang(ur) .el-mic-chip__title { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); font-weight: var(--el-component-pill-text-urdu-weight); }
+.el-mic-chip:lang(ur) .el-mic-chip__second { font-family: var(--el-text-urdu-caption-font); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+.el-mic-chip:lang(ur) .el-button--sm, .el-mic-chip__menu:lang(ur) .el-pill-menu__item { line-height: var(--el-text-urdu-caption-line); }
+/* The lines that clip their overflow give Nastaliq's ink room on every side, as the small card's do (D-262). */
+.el-mic-chip:lang(ur) :is(.el-mic-chip__title, .el-mic-chip__second) {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
+@media (prefers-reduced-motion: reduce) {
+  .el-mic-chip { animation: none; }
+  .el-mic-chip__line { display: none; }
+}
+
 /* The pill's menu (Transcribe this call, Save audio only, Stop and delete) and the start banner, under the pill. */
 .el-pill-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); max-inline-size: 100%; min-inline-size: 0; flex-shrink: 0; }
 .el-pill-stack > * { flex-shrink: 0; }
@@ -1361,6 +1424,46 @@ button.el-step__head { cursor: pointer; }
 @container assist-card (max-height: 400px) {
   .el-assist__question { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+/* ---- Card v2 (CA-A2): the session in the header, the answer large with its key words tinted, three chips and Help me
+   now; the rest in ⋯. Nothing is cut with an ellipsis: lines wrap, and the body scrolls past the window's height. */
+.el-assist--v2 .el-assist__bar { flex-wrap: nowrap; }
+.el-assist__session { display: inline-flex; align-items: center; gap: var(--el-space-4); flex: 1 1 auto; min-inline-size: 0; overflow-wrap: anywhere; font-weight: var(--el-text-body-strong-weight); }
+.el-assist__live { flex: none; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
+.el-assist__live--off { background: var(--el-role-text-secondary); }
+.el-assist__time { flex: none; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.el-assist__title { min-inline-size: 0; }
+.el-assist__privacy { flex: none; display: inline-flex; }
+.el-assist--v2 .el-assist__question { margin: 0; white-space: normal; overflow: visible; }
+.el-assist__answer {
+  margin: 0;
+  font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-body-weight);
+}
+.el-assist__answer:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
+/* A key word: the brand's teal tint behind it, the same weight as the rest (never bold), no brackets. */
+.el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.el-assist__chips { align-items: center; }
+.el-assist__chips > .el-assist__help { margin-inline-start: auto; }
+/* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
+.el-assist__menu--v2 {
+  position: absolute; z-index: var(--el-layer-menu); inset-inline-end: var(--el-space-48); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-2));
+  inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-16));
+  max-block-size: calc(100% - var(--el-space-8) * 2 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
+  flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
+  background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
+}
+.el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
+.el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
+.el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
+.el-assist__item > .el-assist__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
+.el-assist__heading { color: var(--el-role-text-secondary); }
+.el-assist__mark { display: inline-flex; inline-size: var(--el-space-16); justify-content: center; color: var(--el-role-accent-text); }
+.el-assist__sep { display: block; block-size: var(--el-border-hairline); margin: var(--el-space-4) 0; background: var(--el-role-border-default); }
+.el-assist__info { padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.el-assist__earlier { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-assist__disclosure { align-self: flex-start; padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+.el-assist__older { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-assist__older > li { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-assist__older-text { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); color: var(--el-role-text-secondary); }
 .el-assist__first {
   margin: 0;
   font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight);
