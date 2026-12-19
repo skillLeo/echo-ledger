@@ -48,7 +48,7 @@ function recompute() {
 }
 
 /** What the assistant is doing, as the core says it in its status (assist/stop.rs Assistant). */
-export type AssistantNow = "off" | "call" | "armed" | "listening" | "card_hidden" | "practice" | "reconnecting" | "no_minutes";
+export type AssistantNow = "off" | "call" | "armed" | "listening" | "card_hidden" | "practice" | "reconnecting" | "reconnecting_card_hidden" | "no_minutes";
 
 /**
  * The menus' state keys for what the assistant is doing (pure; the core's app_menu.rs CoreState says the same): the
@@ -56,11 +56,12 @@ export type AssistantNow = "off" | "call" | "armed" | "listening" | "card_hidden
  * (registry.ts state words) say what is happening. Window › Show Assistant Card follows assistCardShown too.
  */
 export function assistantMenuState(now: AssistantNow | null | undefined) {
-  const running = now === "listening" || now === "card_hidden" || now === "practice" || now === "reconnecting";
+  const reconnecting = now === "reconnecting" || now === "reconnecting_card_hidden";
+  const running = now === "listening" || now === "card_hidden" || now === "practice" || reconnecting;
   return {
     assistantRunning: running,
     assistantPractice: now === "practice",
-    assistantReconnecting: now === "reconnecting",
+    assistantReconnecting: reconnecting,
     assistantArmed: now === "armed",
     assistantNoMinutes: now === "no_minutes",
     assistantCall: now === "call",

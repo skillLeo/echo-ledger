@@ -143,12 +143,15 @@
       { "key": "assistantNoMinutes", "label": "No live minutes left this month", "line": true },
       { "key": "assistantCall", "label": "Get help on this call" }
     ] } },
-    { "id": "live.assistCard", "label": "Show assistant card", "menu": "Call", "when": ["assistantRunning"], "state": { "key": "assistCardShown", "on": "Hide assistant card" } },
+    { "id": "live.assistCard", "label": "Show assistant card", "menu": "Call", "when": ["assistantRunning"], "state": { "key": "assistCardShown", "on": "Hide assistant card", "words": [
+      { "key": "assistantPractice", "label": "Show practice card" }
+    ] } },
     { "id": "live.stopAssist", "label": "Stop Call Assistant", "menu": "Call", "icon": "StopIcon", "when": ["assistantStoppable"], "state": { "words": [
       { "key": "assistantPractice", "label": "End practice" },
       { "key": "assistantArmed", "label": "Stop waiting" }
     ] } },
-    { "id": "live.practice", "label": "Practice…", "menu": "Call" },
+    { "id": "live.practice", "label": "Practice an interview…", "menu": "Call" },
+    { "id": "live.openAssistant", "label": "Call Assistant", "icon": "SparkleIcon" },
     { "id": "live.pastReports", "label": "Past reports", "menu": "Call" },
     { "id": "live.stopAndDelete", "label": "Stop and delete", "icon": "TrashIcon", "when": ["recording"], "destructive": true },
     { "id": "live.translate", "label": "Start Live Translate", "menu": "Call", "icon": "LanguagesIcon", "state": { "key": "translating", "on": "Stop Live Translate" } },
@@ -170,7 +173,7 @@
     { "id": "window.zoom", "label": "Zoom", "menu": "Window", "native": "maximize" },
     { "id": "window.pill", "label": "Show recording pill", "menu": "Window", "state": { "key": "pillShown", "on": "Hide recording pill" } },
     { "id": "window.captions", "label": "Show captions window", "menu": "Window", "state": { "key": "captionsWindowShown", "on": "Hide captions window" } },
-    { "id": "window.assistCard", "label": "Show assistant card", "menu": "Window", "when": ["assistantRunning"], "state": { "key": "assistCardShown", "on": "Hide assistant card" } },
+    { "id": "window.assistCard", "label": "Show assistant card", "menu": "Window", "when": ["assistantRunning"], "state": { "key": "assistCardShown", "on": "Hide assistant card", "words": [{ "key": "assistantPractice", "label": "Show practice card" }] } },
     { "id": "window.bringAllToFront", "label": "Bring all to front", "menu": "Window", "native": "bringAllToFront" },
 
     { "id": "help.help", "label": "EchoLedger help", "menu": "Help", "icon": "HelpIcon" },

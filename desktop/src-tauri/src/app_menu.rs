@@ -221,10 +221,10 @@ impl CoreState {
             "screensOn" => self.screens_on,
             // The page's menuState.ts assistantMenuState and registry.ts conditions, the same.
             "assistantIdle" => matches!(self.assistant, A::Off | A::Call),
-            "assistantRunning" => matches!(self.assistant, A::Listening | A::CardHidden | A::Practice | A::Reconnecting),
+            "assistantRunning" => matches!(self.assistant, A::Listening | A::CardHidden | A::Practice | A::Reconnecting | A::ReconnectingCardHidden),
             "assistantStoppable" => !matches!(self.assistant, A::Off | A::Call | A::NoMinutes),
             "assistantPractice" => self.assistant == A::Practice,
-            "assistantReconnecting" => self.assistant == A::Reconnecting,
+            "assistantReconnecting" => matches!(self.assistant, A::Reconnecting | A::ReconnectingCardHidden),
             "assistantArmed" => self.assistant == A::Armed,
             "assistantNoMinutes" => self.assistant == A::NoMinutes,
             "assistantCall" => self.assistant == A::Call,

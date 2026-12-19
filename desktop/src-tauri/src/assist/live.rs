@@ -485,6 +485,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             r.card.record(&message);
             message
         });
+        // Time is left after all: the month's minutes are not used (automatic starts and the menus follow).
+        state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).plan_says(plan.seconds_left);
         if let Some(message) = message {
             emit(&plan_app, &message);
         }
@@ -556,6 +558,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         practice,
         settings,
     });
+    // A session started: this month's minutes are not used (a used month noted earlier was the plan before a change).
+    state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).minutes_left();
     // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05). After
     // the session is registered, so a stream that can't open says so on its card.
     state.stream.want(app, crate::stt::one_stream::Feature::Assist);
@@ -1275,6 +1279,10 @@ pub async fn schedule(app: &AppHandle, prep_id: &str, at: &str) -> AppResult<Pre
 
 /// Arms `prep` at [`arm_at`] (at once when that has passed); one armed entry per prep.
 fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {
+    // The menus' Stop Waiting let it go: not armed again.
+    if super::stop::dismissed(&prep.id) {
+        return;
+    }
     let prep_id = prep.id.clone();
     let generation = ARMING.fetch_add(1, Ordering::SeqCst) + 1;
     arming().lock().unwrap_or_else(|p| p.into_inner()).insert(prep_id.clone(), generation);

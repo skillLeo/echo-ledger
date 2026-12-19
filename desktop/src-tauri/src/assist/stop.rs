@@ -24,8 +24,10 @@ pub enum Assistant {
     CardHidden,
     /// A practice runs (no call, no recording).
     Practice,
-    /// The relay connection dropped and is being tried again.
+    /// The relay connection dropped and is being tried again, the card on the screen.
     Reconnecting,
+    /// The same with the card off the screen.
+    ReconnectingCardHidden,
     /// This month's live minutes are used: the line, and Practice an Interview…
     NoMinutes,
 }
@@ -51,7 +53,8 @@ pub struct Facts {
 pub fn assistant_of(f: Facts) -> Assistant {
     match f.practice {
         Some(true) => Assistant::Practice,
-        Some(false) if f.reconnecting => Assistant::Reconnecting,
+        Some(false) if f.reconnecting && f.card_shown => Assistant::Reconnecting,
+        Some(false) if f.reconnecting => Assistant::ReconnectingCardHidden,
         Some(false) if f.card_shown => Assistant::Listening,
         Some(false) => Assistant::CardHidden,
         None if f.armed => Assistant::Armed,
@@ -153,7 +156,7 @@ pub fn items(assistant: Assistant, macos: bool) -> Vec<Item> {
         // A practice's card closing ends the practice (`live::hide_card`), so it is never offered hidden: Show brings it
         // forward, opened up.
         Assistant::Practice => vec![item(CARD, w("Show Practice Card", "Show practice card")), item(STOP, w("End Practice", "End practice"))],
-        Assistant::Reconnecting => vec![line("Call Assistant is reconnecting…"), item(STOP, "Stop Call Assistant")],
+        Assistant::Reconnecting | Assistant::ReconnectingCardHidden => vec![line("Call Assistant is reconnecting…"), item(STOP, "Stop Call Assistant")],
         Assistant::NoMinutes => vec![line("No live minutes left this month"), item(PRACTICE, w("Practice an Interview…", "Practice an interview…"))],
     }
 }
@@ -170,20 +173,46 @@ pub fn stop_assistant(app: &AppHandle) {
     });
 }
 
-/// The menus' Stop: the session that runs ([`stop_assistant`]), or with none a prep that waits for its meeting
-/// ([`stop_waiting`]).
-pub fn stop(app: &AppHandle) {
-    if app.state::<crate::AppState>().assist.session_id().is_some() {
-        stop_assistant(app);
+/// What the menus' Stop does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopping {
+    /// A session runs: it ends ([`stop_assistant`]); the preps waiting stay as they are.
+    Session,
+    /// No session: the preps waiting for their meetings stop waiting ([`stop_waiting_in`]).
+    Waiting,
+}
+
+/// The menus' Stop (pure but for the preps it lets go): the session that runs, or with none the preps that wait.
+pub fn stop_in(registry: &super::Registry) -> Stopping {
+    if registry.session_id().is_some() {
+        Stopping::Session
     } else {
-        stop_waiting(app);
+        stop_waiting_in(registry);
+        Stopping::Waiting
     }
 }
 
-/// Stop Waiting: the preps armed for their meetings no longer offer the assistant when the call starts.
-pub fn stop_waiting(app: &AppHandle) {
-    app.state::<crate::AppState>().assist.armed().clear();
-    refresh(app);
+/// The menus' Stop: the session that runs ([`stop_assistant`]), or with none a prep that waits for its meeting.
+pub fn stop(app: &AppHandle) {
+    match stop_in(&app.state::<crate::AppState>().assist) {
+        Stopping::Session => stop_assistant(app),
+        Stopping::Waiting => refresh(app),
+    }
+}
+
+/// The preps whose waiting was stopped (Stop Waiting): arming them again (at start, a flag turned on) leaves them be.
+static DISMISSED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Whether Stop Waiting let this prep go.
+pub fn dismissed(prep_id: &str) -> bool {
+    DISMISSED.lock().unwrap_or_else(|p| p.into_inner()).contains(prep_id)
+}
+
+/// Stop Waiting: the preps armed for their meetings no longer offer the assistant when the call starts, and are not
+/// armed again.
+pub fn stop_waiting_in(registry: &super::Registry) {
+    let let_go: Vec<String> = registry.armed().drain(..).map(|a| a.prep_id).collect();
+    DISMISSED.lock().unwrap_or_else(|p| p.into_inner()).extend(let_go);
 }
 
 /// Show or Hide Assistant Card: the running session's card comes on the screen, opened up, or goes. A practice's card
@@ -250,6 +279,7 @@ mod tests {
         assert_eq!(assistant_of(running), Assistant::CardHidden);
         assert_eq!(assistant_of(Facts { card_shown: true, ..running }), Assistant::Listening);
         assert_eq!(assistant_of(Facts { card_shown: true, reconnecting: true, ..running }), Assistant::Reconnecting);
+        assert_eq!(assistant_of(Facts { reconnecting: true, ..running }), Assistant::ReconnectingCardHidden, "the card's real place");
         assert_eq!(assistant_of(Facts { practice: Some(true), reconnecting: true, ..running }), Assistant::Practice);
     }
 
@@ -311,10 +341,56 @@ mod tests {
         assert!(body.contains("super::live::end(&app).await"), "the card's own end, for now");
         let stop = &code[code.find("pub fn stop(app: &AppHandle)").unwrap()..];
         let stop = &stop[..stop.find("\n}\n").unwrap()];
-        assert!(stop.contains("assist.session_id().is_some()") && stop.contains("stop_assistant(app)") && stop.contains("stop_waiting(app)"));
+        assert!(stop.contains("Stopping::Session => stop_assistant(app)"));
         // The live connection's events say when it drops and comes back.
         let live = include_str!("live.rs");
         assert!(live.contains("AssistEvent::Reconnecting { .. } => super::stop::note_connection(id, true)"));
         assert!(live.contains("AssistEvent::Connected { .. } => super::stop::note_connection(id, false)"));
     }
+
+    fn armed(prep_id: &str) -> crate::assist::live::Armed {
+        let now = chrono::Utc::now();
+        crate::assist::live::Armed { prep_id: prep_id.into(), title: "Mehran Foods call".into(), at: now, armed_at: now, until: now + chrono::Duration::minutes(10), app: None, person: None }
+    }
+
+    #[test]
+    fn stop_with_no_session_lets_the_waiting_preps_go_for_good() {
+        let registry = crate::assist::Registry::default();
+        registry.armed().extend([armed("prep-stop-1"), armed("prep-stop-2")]);
+        assert_eq!(stop_in(&registry), Stopping::Waiting);
+        assert!(registry.armed().is_empty(), "only the waiting preps");
+        assert!(dismissed("prep-stop-1") && dismissed("prep-stop-2") && !dismissed("prep-stop-3"));
+        // Arming them again leaves them be.
+        let live = include_str!("live.rs");
+        let arm = &live[live.find("fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {").unwrap()..];
+        assert!(arm[..arm.find("let prep_id").unwrap()].contains("if super::stop::dismissed(&prep.id) {"));
+    }
+
+    #[test]
+    fn stop_with_a_session_running_ends_that_and_leaves_the_waiting_preps() {
+        let registry = crate::assist::Registry::default();
+        let (outgoing, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (stop_tx, _stop_rx) = tokio::sync::watch::channel(false);
+        registry.begin(crate::assist::Running {
+            id: "s-stop".into(),
+            handle: crate::assist::client::AssistHandle::from_parts(outgoing, stop_tx),
+            turns: Default::default(),
+            card: crate::assist::card::Card::new(None, None),
+            batch: crate::assist::card::TurnBatch::new(std::time::Instant::now()),
+            budget: crate::assist::card::Budget { left_at_start: None, total: None, started: std::time::Instant::now() },
+            controls: false,
+            ready: false,
+            help_queued: false,
+            started_recording: None,
+            captions_were_on: false,
+            practice: false,
+            settings: Default::default(),
+        });
+        registry.armed().push(armed("prep-stop-kept"));
+        assert_eq!(stop_in(&registry), Stopping::Session);
+        assert_eq!(registry.armed().len(), 1, "the prep waiting is left alone");
+        assert!(!dismissed("prep-stop-kept"));
+        assert_eq!(registry.session_id().as_deref(), Some("s-stop"), "stop_assistant ends it, as the card does");
+    }
+
 }

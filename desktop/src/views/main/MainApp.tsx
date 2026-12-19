@@ -352,6 +352,8 @@ export default function MainApp() {
   const [askProject, setAskProject] = useState<{ id: string | null; seq: number; question?: string }>({ id: null, seq: 0 });
   // The title row's search asks for a place (Ask about "…", UX-20).
   const [placeRequest, setPlaceRequest] = useState<{ place: NavPlace; seq: number } | null>(null);
+  /** Practice an Interview… from a menu: counted, so each pick opens the practice on the assistant's page. */
+  const [coachPractice, setCoachPractice] = useState(0);
   const [livePart, setLivePart] = useState<LivePart>("overview");
   const [filtersRequest, setFiltersRequest] = useState<{ seq: number } | null>(null);
   const [libraryItems, setLibraryItems] = useState<{ items: readonly LibraryItem[]; read: ReadonlySet<string> } | null>(null);
@@ -459,7 +461,7 @@ export default function MainApp() {
     ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,
   } });
   // Every menu made from the catalogue (⌘K, right-click menus) says the assistant's name as the flag does.
-  setAssistantNames(ui.flags.ca_names);
+  useEffect(() => setAssistantNames(ui.flags.ca_names), [ui.flags.ca_names]);
   useEffect(() => {
     let alive = true;
     let expiry = 0;
@@ -669,6 +671,12 @@ export default function MainApp() {
         // A storage notification or the pill's Free up space (STO-C): the sheet over the page that is open.
         if ((nav?.view as string) === "free-up") {
           openFreeUp();
+          return;
+        }
+        // The menus' Call Assistant and Practice an Interview…: the assistant's page, its practice open.
+        if (nav?.view === "coach") {
+          setPlaceRequest((r) => ({ place: "coach", seq: (r?.seq ?? 0) + 1 }));
+          if (nav.section === "practice") setCoachPractice((n) => n + 1);
           return;
         }
         if (!nav || !TABS.includes(nav.view)) return;
@@ -1683,7 +1691,7 @@ export default function MainApp() {
             coach={ui.flags["ui_v2.live"] && assistOffered ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
                 <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                  recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} />
+                  recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} practiceRequest={coachPractice} />
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>

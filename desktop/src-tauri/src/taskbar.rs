@@ -22,7 +22,7 @@ pub const JUMP_TASKS: [(&str, &str, &str); 4] = [
     ("new-recording", "Record now", "file.newRecording"),
     ("new-voice-note", "New voice note", "file.newVoiceNote"),
     ("import", "Import audio files…", "file.importAudio"),
-    ("live-assist", ASSISTANT_TASK, "live.startAssist"),
+    ("live-assist", ASSISTANT_TASK, "live.openAssistant"),
 ];
 
 /// The Jump List's assistant task: it can't follow the moment, so one fixed item, "Call Assistant", that opens the
@@ -619,7 +619,7 @@ mod tests {
         assert_eq!(jump_action(&args("--action=new-recording")), Some("file.newRecording"));
         assert_eq!(jump_action(&args("--action=new-voice-note")), Some("file.newVoiceNote"));
         assert_eq!(jump_action(&args("--action=import")), Some("file.importAudio"));
-        assert_eq!(jump_action(&args("--action=live-assist")), Some("live.startAssist"));
+        assert_eq!(jump_action(&args("--action=live-assist")), Some("live.openAssistant"));
         assert_eq!(jump_action(&args("--action=format-disk")), None);
         assert_eq!(jump_action(&args("--autostart")), None);
         // Only as the start's one argument: never with anything else beside it.
@@ -632,10 +632,12 @@ mod tests {
         assert_eq!(jump_title(ASSISTANT_TASK, true), "Call Assistant");
         assert_eq!(jump_title(ASSISTANT_TASK, false), "Start Live Assist");
         assert_eq!(jump_title("Record now", false), "Record now");
-        assert_eq!(crate::native_menu::core_step("live.startAssist"), Some(crate::native_menu::CoreStep::Assistant));
-        let menu = include_str!("native_menu.rs");
-        let step = &menu[menu.find("CoreStep::Assistant if state.assist.session_id().is_some() => {").expect("a running session's card first")..];
-        assert!(step[..step.find("}").unwrap()].contains("crate::assist::live::show_card(app)"));
+        // The page or the card only: never a start, even during a call.
+        use crate::native_menu::{AssistantDoes, CoreStep, assistant_does, core_step};
+        assert_eq!(core_step("live.openAssistant"), Some(CoreStep::AssistantPage));
+        assert_eq!(assistant_does(CoreStep::AssistantPage, false, true), AssistantDoes::OpenPage(None));
+        assert_eq!(assistant_does(CoreStep::AssistantPage, true, false), AssistantDoes::ShowCard);
+        assert_eq!(crate::native_menu::route("live.openAssistant", crate::lifecycle::Phase::Absent), crate::native_menu::Route::Core);
         // Each is a command of the action list, with the menu bar's id; recording ones run in the core.
         for (_, _, action) in JUMP_TASKS {
             assert!(crate::native_menu::item_id(&crate::native_menu::Pick::of(action)).is_some(), "{action}");

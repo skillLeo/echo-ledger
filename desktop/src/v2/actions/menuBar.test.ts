@@ -255,6 +255,14 @@ describe("the Mac menu bar (FIX-05)", () => {
       for (const now of ["armed", "listening", "card_hidden", "practice", "reconnecting"] as const) {
         for (const names of [true, false]) expect(labels(call(now, names)).filter((l) => l.startsWith("Start") && /Assist/.test(l)), now).toEqual([]);
       }
+      // A practice's card is the practice card; a reconnect keeps the card's real place.
+      expect(look("practice", "live.assistCard")).toEqual({ label: "Show Practice Card", enabled: true });
+      expect(look("reconnecting", "live.assistCard")).toEqual({ label: "Hide Assistant Card", enabled: true });
+      expect(look("reconnecting_card_hidden", "live.assistCard")).toEqual({ label: "Show Assistant Card", enabled: true });
+      expect(look("reconnecting_card_hidden", "live.startAssist")).toEqual({ label: "Call Assistant is reconnecting…", enabled: false });
+      // Practice an Interview…: one label everywhere (the tray's and the Dock's too), run by the core.
+      expect(look("no_minutes", "live.practice")).toEqual({ label: "Practice an Interview…", enabled: true });
+      expect(CORE_RUNS).toEqual(expect.arrayContaining(["live.practice", "live.openAssistant"]));
       // Window › Show Assistant Card follows the same state.
       expect(find(menu("Window", at("listening")).items, "window.assistCard")).toMatchObject({ label: "Hide Assistant Card", enabled: true });
       expect(find(menu("Window", at("off")).items, "window.assistCard")).toMatchObject({ label: "Show Assistant Card", enabled: false });
