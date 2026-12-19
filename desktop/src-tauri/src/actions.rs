@@ -825,6 +825,19 @@ impl AutoHelpBudget {
         self.spent = Some(month.to_string());
         first
     }
+
+    /// A session started, or the server says live time is left (a start's or a token refresh's plan): the minutes are
+    /// not used after all (the plan changed, time was added), so automatic starts and the menus go back to normal.
+    pub fn minutes_left(&mut self) {
+        self.spent = None;
+    }
+
+    /// The server's word on what is left (`seconds_left`): more than nothing clears a used month (pure but for that).
+    pub fn plan_says(&mut self, seconds_left: Option<u64>) {
+        if seconds_left.is_some_and(|left| left > 0) {
+            self.minutes_left();
+        }
+    }
 }
 
 /// Whether a call still gets Live Assist by itself after its start banner: not one chosen to be deleted.
@@ -4190,6 +4203,21 @@ mod help_on_every_call_tests {
         assert!(!budget.refused(&exhausted(), "2026-12"), "never a second notice");
         // A new month starts again.
         assert!(budget.may_start("2027-01"));
+        // Time left after all (the plan changed, time was added): a session that starts, or the server's plan saying so,
+        // clears the used month; a plan with nothing left or none said keeps it.
+        let mut used = AutoHelpBudget::default();
+        used.refused(&exhausted(), "2026-12");
+        used.plan_says(Some(0));
+        used.plan_says(None);
+        assert!(!used.may_start("2026-12"), "nothing left: still used");
+        used.plan_says(Some(1_800));
+        assert!(used.may_start("2026-12"), "the server shows minutes left");
+        used.refused(&exhausted(), "2026-12");
+        used.minutes_left();
+        assert!(used.may_start("2026-12"), "a session started");
+        let live = include_str!("assist/live.rs");
+        assert!(live.contains("state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).minutes_left();"));
+        assert!(live.contains("state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).plan_says(plan.seconds_left);"));
         // Another refusal is not about minutes: said, and nothing is remembered.
         let mut other = AutoHelpBudget::default();
         assert!(other.refused(&AppError::msg("Live Assist isn't on for you yet."), "2026-12"));

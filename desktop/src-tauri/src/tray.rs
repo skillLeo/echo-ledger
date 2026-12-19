@@ -286,6 +286,10 @@ struct MenuShape {
     translate: bool,
     /// "Storage full" or "Storage almost full: 1.9 GB of 2 GB" (contract 2.0.0-al), opening Settings › Storage.
     storage: Option<String>,
+    /// What the assistant is doing ([`crate::assist::stop::Assistant`]): its items follow it.
+    assistant: crate::assist::stop::Assistant,
+    /// The assistant's new name, "Call Assistant" (`ca_names`); "Live Assist" without it.
+    names: bool,
 }
 
 /// The main window in screen shares, as the tray says it (v2.0).
@@ -426,7 +430,7 @@ pub const STATUS_ID: &str = "status";
 
 /// The menu bar icon's menu (FIX-11; Windows' tray shows the same, FIX-12), Apple's way: a click shows a menu. In
 /// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (Record Now or Stop
-/// Recording, Pause or Resume while recording, New Voice Note, Start Live Assist…); Auto-record Calls & Meetings and
+/// Recording, Pause or Resume while recording, New Voice Note, the assistant's items for what it is doing); Auto-record Calls & Meetings and
 /// hiding (Hide from Screen Shares ›, Hide or Show EchoLedger Windows and what took them off); Open EchoLedger and
 /// Settings…; Quit. A Mac's words are in Title Case, Windows' in sentence case. A viewer's menu has the viewer sentence
 /// for its first line and no recording lines; a recording that was already running when the role changed can still be
@@ -472,8 +476,11 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
             enabled: shape.mic_note || !shape.recording,
             checked: None,
         });
-        // The menu bar's command: the core opens the window quietly on Live (what keeps it off still does).
-        entries.push(item("action:live.startAssist", w("Start Live Assist…", "Start Live Assist…")));
+        // The assistant's items for what it is doing (assist::stop::items): never Start while a session runs.
+        for line in crate::assist::stop::items(shape.assistant, macos) {
+            let label = tr(&crate::assist::stop::named(line.words, shape.names));
+            entries.push(Entry::Item { id: line.id, label, enabled: line.enabled, checked: None });
+        }
         entries.push(Entry::Separator);
         entries.push(Entry::Item { id: "auto", label: w("Auto-record Calls & Meetings", "Auto-record calls & meetings"), enabled: !shape.auto_locked, checked: Some(shape.auto) });
     }
@@ -724,6 +731,9 @@ pub struct Switches {
     pub translate: bool,
     /// The storage line ([`crate::storage::tray_line`]): none unless almost full or full.
     pub storage: Option<String>,
+    /// What the assistant is doing, and whether it has its new name (`ca_names`).
+    pub assistant: crate::assist::stop::Assistant,
+    pub names: bool,
 }
 
 /// While Live Translate runs, whatever its window shows (hidden, or every EchoLedger window off the screen): the tray
@@ -750,6 +760,8 @@ pub fn update(app: &AppHandle, generation: u64, state: TrayState, paused: bool, 
         hidden: switches.hidden,
         translate: switches.translate,
         storage: switches.storage,
+        assistant: switches.assistant,
+        names: switches.names,
     };
     // The tray is drawn on the main thread and never waited for: a sync command there (Hide EchoLedger windows, a setting)
     // refreshes the status while other threads (the safety net, uploads) do too, so nobody holds the tray's locks while
@@ -968,7 +980,7 @@ pub(crate) mod tests {
         };
         assert_eq!(line(false), record);
         assert_eq!(line(true), "Record Now");
-        let dock = crate::dock::dock_lines(false, false, true, false);
+        let dock = crate::dock::dock_lines(false, false, true, false, crate::assist::stop::Assistant::Off, false);
         assert!(matches!(&dock[0], crate::dock::DockLine::Item { id: "action:file.newRecording", label } if label == "Record Now"));
         let jump = crate::taskbar::JUMP_TASKS.iter().find(|(_, _, action)| *action == "file.newRecording").unwrap();
         assert_eq!(jump.1, record);
@@ -1045,7 +1057,7 @@ pub(crate) mod tests {
 
     #[test]
     fn recording_says_its_state_and_time_with_stop_pause_and_the_review_queue() {
-        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None };
+        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false };
         let labels = labels(&shape);
         assert_eq!(labels[0], "Paused", "its time comes once a second (tick)");
         assert!(!labels.contains(&"Fix…".to_string()), "while recording the first line is the recording's");
@@ -1158,9 +1170,71 @@ pub(crate) mod tests {
         let shape = MenuShape { recording: true, review: 1, main_share: Some(MainShare::Hidden("Hidden from screen shares until you show it".into())), ..MenuShape::default() };
         let ids: Vec<&str> = menu_entries(&shape).into_iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(id), _ => None }).collect();
         assert_eq!(ids, [STATUS_ID, "record", "pause", "mic_note", "action:live.startAssist", "auto", "share_hidden", "hide_windows", "review", "open", crate::app_menu::SETTINGS, "quit"]);
-        // Start Live Assist… is the menu bar's command: the core opens the window quietly on Live, as the Dock's does.
+        // Start Call Assistant… is the menu bar's command: the core opens the window quietly on Live, as the Dock's does.
         assert_eq!(crate::native_menu::route("live.startAssist", crate::lifecycle::Phase::Absent), crate::native_menu::Route::Core);
         assert!(!include_str!("tray.rs").contains("\"assist\" =>"));
+    }
+
+    #[test]
+    fn the_assistant_s_items_follow_what_it_is_doing_in_every_state_on_both_platforms() {
+        use crate::assist::stop::Assistant as A;
+        // The lines between New Voice Note and the line before Auto-record: the assistant's, and greyed or not.
+        let assistant = |assistant, recording, macos, names| -> Vec<(String, bool)> {
+            let entries = menu_entries_for(&MenuShape { assistant, recording, names, ..MenuShape::default() }, macos);
+            let from = entries.iter().position(|e| matches!(e, Entry::Item { id: "mic_note", .. })).unwrap() + 1;
+            let to = from + entries[from..].iter().position(|e| *e == Entry::Separator).unwrap();
+            entries[from..to].iter().map(|e| match e { Entry::Item { label, enabled, .. } => (label.clone(), *enabled), _ => panic!("{e:?}") }).collect()
+        };
+        let on = |words: &[&str]| words.iter().map(|w| (w.to_string(), true)).collect::<Vec<_>>();
+        assert_eq!(assistant(A::Off, false, true, true), on(&["Start Call Assistant…"]));
+        assert_eq!(assistant(A::Off, false, false, false), on(&["Start Live Assist…"]), "without ca_names, as before");
+        assert_eq!(assistant(A::Call, true, true, true), on(&["Get Help on This Call"]));
+        assert_eq!(assistant(A::Call, true, false, true), on(&["Get help on this call"]));
+        let grey = |w: &str| (w.to_string(), false);
+        assert_eq!(assistant(A::Armed, false, true, true), [grey("Call Assistant is ready for your call"), ("Stop Waiting".into(), true)]);
+        assert_eq!(
+            assistant(A::Listening, true, true, true),
+            [grey("Call Assistant is listening"), ("Hide Assistant Card".into(), true), ("Stop Call Assistant".into(), true)]
+        );
+        assert_eq!(
+            assistant(A::Listening, true, false, true),
+            [grey("Call Assistant is listening"), ("Hide assistant card".into(), true), ("Stop Call Assistant".into(), true)]
+        );
+        assert_eq!(assistant(A::CardHidden, true, true, true), on(&["Show Assistant Card", "Stop Call Assistant"]));
+        assert_eq!(assistant(A::CardHidden, true, false, false), on(&["Show Live Assist card", "Stop Live Assist"]));
+        assert_eq!(assistant(A::Practice, false, true, true), on(&["Show Practice Card", "End Practice"]));
+        assert_eq!(assistant(A::Practice, false, false, true), on(&["Show practice card", "End practice"]));
+        assert_eq!(assistant(A::Reconnecting, true, true, true), [grey("Call Assistant is reconnecting…"), ("Stop Call Assistant".into(), true)]);
+        assert_eq!(assistant(A::NoMinutes, false, true, true), [grey("No live minutes left this month"), ("Practice an Interview…".into(), true)]);
+        assert_eq!(assistant(A::NoMinutes, false, false, true), [grey("No live minutes left this month"), ("Practice an interview…".into(), true)]);
+        // No menu says Start while a session runs or a prep waits, in either name.
+        for state in [A::Armed, A::Listening, A::CardHidden, A::Practice, A::Reconnecting] {
+            for (macos, names) in [(true, true), (true, false), (false, true), (false, false)] {
+                assert!(assistant(state, true, macos, names).iter().all(|(w, _)| !w.starts_with("Start")), "{state:?}");
+            }
+        }
+        // Every word is one the window translates (D-252).
+        let known = crate::words::known();
+        for state in [A::Off, A::Call, A::Armed, A::Listening, A::CardHidden, A::Practice, A::Reconnecting, A::NoMinutes] {
+            for (macos, names) in [(true, true), (true, false), (false, true), (false, false)] {
+                for (w, _) in assistant(state, true, macos, names) {
+                    assert!(known.contains(&w), "{w:?}");
+                }
+            }
+        }
+        // Their picks: Stop and the card through the core (assist::stop), page or not.
+        let ids = |assistant| -> Vec<&'static str> {
+            menu_entries(&MenuShape { assistant, ..MenuShape::default() }).into_iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(id), _ => None }).collect()
+        };
+        assert!(ids(A::Listening).contains(&"action:live.assistCard") && ids(A::Listening).contains(&"action:live.stopAssist"));
+        assert!(!ids(A::Listening).contains(&"action:live.startAssist"));
+        assert_eq!(crate::native_menu::core_step("live.stopAssist"), Some(crate::native_menu::CoreStep::StopAssistant));
+        let menu = include_str!("native_menu.rs");
+        let stop = &menu[menu.find("CoreStep::StopAssistant => {").unwrap()..];
+        assert!(stop[..stop.find('}').unwrap()].contains("crate::assist::stop::stop(app)"));
+        // The tray reads what the menus were last told (worked out off the main thread), and its name flag.
+        let commands = include_str!("commands.rs");
+        assert!(commands.contains("assistant: crate::assist::stop::said(),") && commands.contains("names: crate::assist::stop::names(app),"));
     }
 
     #[test]
@@ -1484,6 +1558,55 @@ pub(crate) mod tests {
         out
     }
 
+    /// `MENU_LINES_OUT=<file> cargo test tray::tests::the_assistant_menus_for_review -- --ignored`: the menu bar icon's
+    /// menu (a Mac's and Windows') with nothing running, with the card shown and with it hidden, the Dock's with nothing
+    /// running and with the card shown, and the Jump List's tasks, as JSON lines for scripts/assistantMenus.mjs to draw
+    /// (each line: its words, and whether it is greyed, a line or a sub-menu). With the new name (ca_names).
+    #[test]
+    #[ignore = "writes the menus' lines for a design review"]
+    fn the_assistant_menus_for_review() {
+        use crate::assist::stop::Assistant as A;
+        let Some(out) = std::env::var_os("MENU_LINES_OUT").map(std::path::PathBuf::from) else { return };
+        fn tray(entries: Vec<Entry>) -> Vec<serde_json::Value> {
+            entries
+                .into_iter()
+                .map(|e| match e {
+                    Entry::Separator => serde_json::json!({"kind": "separator"}),
+                    Entry::Item { label, enabled, checked, .. } => serde_json::json!({"kind": "item", "label": label, "enabled": enabled, "checked": checked}),
+                    Entry::Submenu { label, .. } => serde_json::json!({"kind": "submenu", "label": label, "enabled": true}),
+                })
+                .collect()
+        }
+        fn dock(lines: Vec<crate::dock::DockLine>) -> Vec<serde_json::Value> {
+            use crate::dock::DockLine;
+            lines
+                .into_iter()
+                .map(|l| match l {
+                    DockLine::Separator => serde_json::json!({"kind": "separator"}),
+                    DockLine::Item { label, .. } => serde_json::json!({"kind": "item", "label": label, "enabled": true}),
+                    DockLine::Line { label } => serde_json::json!({"kind": "item", "label": label, "enabled": false}),
+                    DockLine::Submenu { label, .. } => serde_json::json!({"kind": "submenu", "label": label, "enabled": true}),
+                })
+                .collect()
+        }
+        let mut menus = serde_json::Map::new();
+        for (name, assistant, recording) in [("none", A::Off, false), ("card-shown", A::Listening, true), ("card-hidden", A::CardHidden, true)] {
+            let shape = MenuShape { assistant, recording, names: true, auto: true, calls_ready: Some(true), main_share: Some(MainShare::Shown), ..MenuShape::default() };
+            for (platform, macos) in [("mac", true), ("windows", false)] {
+                menus.insert(format!("tray-{platform}-{name}"), tray(menu_entries_for(&shape, macos)).into());
+            }
+        }
+        for (name, assistant, recording) in [("none", A::Off, false), ("card-shown", A::Listening, true)] {
+            menus.insert(format!("dock-mac-{name}"), dock(crate::dock::dock_lines(recording, false, true, false, assistant, true)).into());
+        }
+        let jump: Vec<serde_json::Value> = crate::taskbar::JUMP_TASKS
+            .iter()
+            .map(|(_, title, _)| serde_json::json!({"kind": "item", "label": crate::taskbar::jump_title(title, true), "enabled": true}))
+            .collect();
+        menus.insert("jumplist-windows".into(), jump.into());
+        std::fs::write(out, serde_json::to_string_pretty(&menus).unwrap()).unwrap();
+    }
+
     /// `TRAY_ICONS_OUT=<folder> cargo test tray::tests::the_mac_menu_bar_icons_for_review -- --ignored`: the recording and
     /// paused icons as the menu bar gets them (18 pt at 2x, 36 px), and each next to the idle template icon on a light and
     /// on a dark menu bar (24 pt at 2x, the template tinted as macOS tints it), the strips shown at 200 %.
@@ -1564,7 +1687,8 @@ pub(crate) mod tests {
         let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
         let action = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{id} is in actions.json"));
         let words = if on { &action["state"]["on"] } else { &action["label"] };
-        words.as_str().unwrap_or_else(|| panic!("{id}'s words")).to_string()
+        // The assistant's name as the window says it without ca_names (registry.ts assistantName), as these menus do.
+        crate::assist::stop::named(words.as_str().unwrap_or_else(|| panic!("{id}'s words")), false)
     }
 
     /// The Mac's Title Case of an action's sentence-case words, as the window makes it (registry.ts macTitle, with

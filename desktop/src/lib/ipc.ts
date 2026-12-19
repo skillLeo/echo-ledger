@@ -110,6 +110,8 @@ export interface AppStatus {
   storage?: StorageSpace | null;
   /** Recordings kept on this computer because the storage was full, and their size. */
   storageHeld?: StorageHeld;
+  /** What the assistant is doing, as the menus say it (assist/stop.rs): the Call menu follows it (menuState.ts). */
+  assistant?: "off" | "call" | "armed" | "listening" | "card_hidden" | "practice" | "reconnecting" | "reconnecting_card_hidden" | "no_minutes";
 }
 
 /** `config.app_update`: this version is below the server's minimum; `refused`: its other requests are refused. */
@@ -2076,7 +2078,8 @@ export interface AskPayload {
 }
 
 export interface NavigatePayload {
-  view: "library" | "record" | "settings";
+  /** "coach": the assistant's page (the menus' Call Assistant and Practice an Interview…, section "practice"). */
+  view: "library" | "record" | "settings" | "coach";
   pendingId: string | null;
   rename: boolean;
   /** A recording to open (an OS notification was clicked, B18). */
