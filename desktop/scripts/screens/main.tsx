@@ -736,7 +736,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     const shown = params.get("share") === "visible";
     const name = (which as string | null) ?? (screen.startsWith("controls-assist") ? "card" : screen.startsWith("controls") ? "captions" : "main");
     return {
-      which: name, shown, inCall: true, chosen: shown, toggle: true, state: shown ? "shown" : "hidden",
+      which: name, shown, inCall: true, chosen: shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
       line: shown ? "visible" : "private",
       lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",
       badge: shown ? "Shown in screen shares" : "Hidden from screen shares",
@@ -955,7 +955,8 @@ async function render() {
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
-      <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
+      {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
+      <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
   window.setTimeout(() => {

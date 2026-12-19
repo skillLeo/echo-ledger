@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).core
 vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
 
 const view = (over: Partial<WindowShareView> = {}): WindowShareView => ({
-  which: "card", shown: false, inCall: true, chosen: false, toggle: true, state: "hidden", line: "private", lineWords: "Private · only you can see this",
+  which: "card", shown: false, inCall: true, chosen: false, toggle: true, v2: true, state: "hidden", line: "private", lineWords: "Private · only you can see this",
   badge: "Hidden from screen shares", switchLabel: "Show this card in screen shares", ...over,
 });
 

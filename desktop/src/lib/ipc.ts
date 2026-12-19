@@ -616,6 +616,7 @@ export interface Settings {
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   captionOffset: PillPosition | null; // the same for the captions
+  captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
@@ -2147,6 +2148,8 @@ export interface WindowShareView {
   chosen: boolean;
   /** The window offers its own toggle (the pill's and the main window's with `ca_privacy_v2`). */
   toggle: boolean;
+  /** `ca_privacy_v2` is on: the line at the window's foot and its frame show (CA-A4); off, the windows look as before. */
+  v2: boolean;
   state: WindowShareState;
   line: ShareLineKind;
   /** The line's English words (the window says them through t()). */
@@ -2383,6 +2386,8 @@ export const api = {
   /** "Hide EchoLedger windows" (`hidden`) or "Show EchoLedger windows". */
   privacySetHidden: (hidden: boolean) => invoke<void>("privacy_set_hidden", { hidden }),
   privacyOpenCheck: () => invoke<void>("privacy_open_check"),
+  /** CA-A5 (the Live Assist card only): whether this session's card shows the Mac tip, true once per session. */
+  privacyShareTipOnce: (session: string) => invoke<boolean>("privacy_share_tip_once", { session }),
   privacyDiagnostics: () => invoke<string>("privacy_diagnostics"),
   /** The floating windows to the display that isn't the main one (so the main one can be shared). */
   privacyMoveToOtherDisplay: () => invoke<void>("privacy_move_to_other_display"),

@@ -10,7 +10,7 @@ import { setting } from "../../lib/settingsRegistry";
 import { prettyShortcut } from "../../lib/format";
 import { ActionRow, InfoRow, LinkRow, Section, SelectRow, SwitchRow, Tag, useCopied } from "./SettingsControls";
 import { PrivacyBadgeView } from "../../components/PrivacyBadge";
-import { PinnedShareControl, usePrivacyV2 } from "../../components/ShareVisibility";
+import { MainShareControl, PinnedShareControl, mainShareValue, usePrivacyV2 } from "../../components/ShareVisibility";
 import { StateBanner } from "../../components/StateBanner";
 import { AlertIcon } from "../../components/Icons";
 import { t, tc } from "../../i18n";
@@ -24,30 +24,43 @@ export const SHARE_PRIVACY_LEAD = "What others see when you share your screen.";
 export const SHARE_PRIVACY_INTRO = "Live words (Live Assist, captions, translation) are hidden from screen shares. To show one, use its own window's menu.";
 /** The same with `ca_privacy_v2` (CA-A4): every window private in calls. */
 export const SHARE_PRIVACY_INTRO_V2 = "In calls and with the Assistant, EchoLedger's windows are private. Each has its own toggle to make it visible.";
-/** How hiding works on each system (docs/capture-matrix.md): on a Mac a whole-screen share in a meeting app EchoLedger
- * hasn't confirmed takes the hidden windows off the screen until it ends (the safety net), so nothing hidden is in it. */
+/** How far "hidden" goes on each system (FIX-01b): on macOS 15 and later ScreenCaptureKit can ignore the flag. */
 export const HONEST_LINE: Record<"macos" | "windows", string> = {
-  macos: "If you share your whole screen in a meeting app EchoLedger hasn't confirmed, hidden windows step off the screen until the share ends.",
+  macos: "Hidden from screenshots and most screen shares. If you share your entire screen in some apps, it may still show. Share a single window to be safe.",
   windows: "Hidden from screen shares and recordings (Windows 10 version 2004 or later).",
 };
+/** With `ca_privacy_v2` on a Mac whose safety net works now (Screen Recording allowed, "I share one window or a tab" off):
+ * what it does, with its conditions (the meeting apps whose sharing bar it knows). Otherwise [HONEST_LINE]'s. */
+export const MAC_STEP_AWAY_LINE = "If you share your whole screen in Zoom, Meet, Teams, Slack or WhatsApp and it isn't confirmed on this Mac, private windows step off the screen until the share ends.";
+/** The Mac's line now (pure): the step-away only with the flag and while the safety net can work. */
+export function macLine(v2: boolean, permission: boolean | undefined, shareOneWindow: boolean | undefined): string {
+  return v2 && permission !== false && !shareOneWindow ? MAC_STEP_AWAY_LINE : HONEST_LINE.macos;
+}
 /** The main window's own line (since v2.0). */
 export const SHARE_PRIVACY_MAIN = "The main window shows in screen shares unless you hide it for a while.";
 /** The four windows' rule with `ca_privacy_v2` (CA-A4). */
 export const SHARE_PRIVACY_MAIN_V2 = "In calls and with the Assistant these windows are private. A choice lasts until that window closes or the call ends.";
 /** The footnote under the windows' rows: the main window's line, then this system's honest line, once (two whole
  * sentences, each in the window's language). */
-export function shareFootnote(platform: string | null | undefined, v2 = false): string {
+export function shareFootnote(platform: string | null | undefined, v2 = false, safetyNet: { permission?: boolean; shareOneWindow?: boolean } = {}): string {
   const main = t(v2 ? SHARE_PRIVACY_MAIN_V2 : SHARE_PRIVACY_MAIN);
-  return platform === "macos" || platform === "windows" ? `${main} ${t(HONEST_LINE[platform])}` : main;
+  const honest = platform === "macos" ? macLine(v2, safetyNet.permission, safetyNet.shareOneWindow) : platform === "windows" ? HONEST_LINE.windows : null;
+  return honest ? `${main} ${t(honest)}` : main;
 }
 /** The rows for the windows that are never hidden (I-02: they are in the person's own screenshots and recordings). The
  * dictation box is the stated exception among the live words (decision 8): it shows the person's own words, typed into
  * an app that is in the share anyway. */
 export const ALWAYS_SHOWN_VALUE = "Always shown";
 export const ALWAYS_SHOWN = {
-  controls: { id: "share_privacy.always", subtitle: "It comes after the call" },
+  controls: { id: "share_privacy.always", subtitle: "And the after-call card" },
   dictation: { id: "share_privacy.dictation", subtitle: "It shows your own words as you type them" },
 } as const;
+/** With `ca_privacy_v2` (CA-A4) the recording controls have their own switch: the after-call card is said on its own. */
+export const AFTER_CALL_ALWAYS = { title: "After-call card", subtitle: "It comes after the call" } as const;
+/** Each window's Settings row, by its anchor (the recording controls keep theirs, share_privacy.always). */
+export const SHARE_ANCHOR: Record<"main" | "pill" | "captions" | "card", string> = {
+  main: "share_privacy.main", pill: "share_privacy.always", captions: "share_privacy.captions", card: "share_privacy.card",
+};
 /** The main window's row outside a call, while it follows its default. */
 export const MAIN_DURING_CALLS = "Private by itself in calls and with the Assistant";
 /** The four windows with their own toggle, in the order Settings and the menus list them. */
@@ -207,9 +220,21 @@ export function SharePrivacyPage({ settings, patch, onCheck }: { settings: Setti
   return (
     <div data-testid="share-privacy">
       <p className="set-intro"><bdi>{SHARE_PRIVACY_LEAD}</bdi></p>
-      <Section footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2)}</bdi></p>}>
-        {TOGGLED_WINDOWS.map((which) => <InfoRow key={which} id={`share_privacy.${which}`}><PinnedShareControl which={which} status={status} /></InfoRow>)}
-        {Object.values(ALWAYS_SHOWN).map((row) => <InfoRow key={row.id} id={row.id} value={`${ALWAYS_SHOWN_VALUE} · ${row.subtitle.toLowerCase()}`} />)}
+      <Section footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2, { permission: status?.permission, shareOneWindow: settings.shareOneWindow })}</bdi></p>}>
+        {privacyV2 ? (
+          <>
+            {TOGGLED_WINDOWS.map((which) => <InfoRow key={which} id={SHARE_ANCHOR[which]} title={setting(SHARE_ANCHOR[which]).title}><PinnedShareControl which={which} /></InfoRow>)}
+            <div className="set-row"><span className="set-title">{t(AFTER_CALL_ALWAYS.title)}</span><span className="set-end"><span className="set-value">{`${t(ALWAYS_SHOWN_VALUE)} · ${t(AFTER_CALL_ALWAYS.subtitle).toLowerCase()}`}</span></span></div>
+            <InfoRow id={ALWAYS_SHOWN.dictation.id} value={`${ALWAYS_SHOWN_VALUE} · ${ALWAYS_SHOWN.dictation.subtitle.toLowerCase()}`} />
+          </>
+        ) : (
+          <>
+            <InfoRow id="share_privacy.main" value={mainShareValue(status)}><MainShareControl status={status} /></InfoRow>
+            {Object.values(ALWAYS_SHOWN).map((row) => <InfoRow key={row.id} id={row.id} value={`${ALWAYS_SHOWN_VALUE} · ${row.subtitle.toLowerCase()}`} />)}
+            <InfoRow id="share_privacy.card"><PinnedShareControl which="card" /></InfoRow>
+            <InfoRow id="share_privacy.captions"><PinnedShareControl which="captions" /></InfoRow>
+          </>
+        )}
       </Section>
       <Section footer={footer.length || lines.length ? <>
         {footer.map((l) => <p key={l}>{l}</p>)}

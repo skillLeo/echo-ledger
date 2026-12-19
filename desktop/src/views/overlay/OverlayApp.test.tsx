@@ -346,7 +346,7 @@ describe("caption overlay", () => {
 
   it("draws nothing while EchoLedger's windows are off the screen, and shows its privacy toggle otherwise", async () => {
     respond("privacy_status", { badge: "private", badgeLabel: "Private", platform: "windows" });
-    respond("privacy_window_share", { which: "captions", shown: false, inCall: true, chosen: false, toggle: true, state: "hidden", line: "private", lineWords: "Private · only you can see this", badge: "Hidden from screen shares", switchLabel: "Show captions in screen shares" });
+    respond("privacy_window_share", { which: "captions", shown: false, inCall: true, chosen: false, toggle: true, v2: true, state: "hidden", line: "private", lineWords: "Private · only you can see this", badge: "Hidden from screen shares", switchLabel: "Show captions in screen shares" });
     const { container } = await renderOverlay();
     await act(async () => emitEvent("overlay:visibility", true));
     expect(root(container)).not.toHaveClass("overlay-hidden");

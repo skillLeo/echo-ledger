@@ -1641,6 +1641,7 @@ export default function MainApp() {
                   setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,
               },
             }}
+            meEnd={ui.flags["ui_v2.library"] ? undefined : <MainShareToggle />}
             footStart={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
                 <LibraryFootV2 trashCurrent={tab === "library" && libraryScope.kind === "trash"} onTrash={() => openScope({ kind: "trash" })} />
@@ -1658,7 +1659,6 @@ export default function MainApp() {
             me={account ? { name: account.name || account.email, email: account.email, plan: entitlements?.plan?.name ?? null,
               usage: planMinutes(entitlements?.limits.monthly_minutes?.used, entitlements?.limits.monthly_minutes?.limit), color: account.avatar_color ?? null, photo: avatarPhoto } : null}
             notices={<Suspense fallback={null}><div className="el-root el-embedded">
-              {!ui.flags["ui_v2.library"] && <div className="main-share-row"><MainShareToggle /></div>}
               <AfterCallNoticeV2 text={status.afterCallNotice} onStatus={setStatus} />
               <ShareDefaultNotice text={status.shareNotice} />
             </div></Suspense>}
@@ -1684,10 +1684,11 @@ export default function MainApp() {
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>
             <section ref={contentRef} className={`content page-${tab}`}>{page}</section>
+            {/* CA-A4: the main window's line, a footer under the page (it never covers it). */}
+            <MainShareLine />
           </ShellV2>
         </Suspense>
         {overlays}
-        <MainShareLine />
       </>
     );
   }
@@ -1713,9 +1714,9 @@ export default function MainApp() {
           {banners}
           {page}
         </main>
+        <MainShareLine />
       </div>
       {overlays}
-      <MainShareLine />
     </div>
   );
 }

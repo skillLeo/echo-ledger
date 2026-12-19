@@ -115,12 +115,14 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, shareLine, shareNote, frame = null, actions }: {
+export function AssistCard({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, actions }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
   /** The card's screen-share toggle, in its header. */
   badge?: ReactNode;
+  /** The offer before a session shows the toggle too (CA-A4, with ca_privacy_v2). */
+  offerBadge?: boolean;
   /** The quiet line at its foot: what screen shares and recordings see of the card now. */
   shareLine?: ReactNode;
   /** Its frame: dashed while hidden from screen shares, solid while shown. */
@@ -192,7 +194,7 @@ export function AssistCard({ state, hint, muted, badge, shareLine, shareNote, fr
     return (
       <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-          {badge}
+          {offerBadge && badge}
           <span className="el-assist__budget" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>

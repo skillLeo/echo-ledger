@@ -1,11 +1,11 @@
-// Screen-share visibility per window (Rust `privacy::share`). Since 2.1 four windows have their own toggle, the same on
-// the window and in Settings: the main window, the recording controls, the captions and the Live Assist card. During a
-// call, a recording or Live Assist all four are hidden from screen shares, screenshots and recordings unless the person
-// shows one; the choice is kept until they change it. While hidden a window has a dashed frame and a green line, "Not
-// shown in screen shares or recordings"; shown, a solid frame and a red line. The toggle and the line say what the system
-// reads back, never only the saved choice.
+// Screen-share visibility per window (Rust `privacy::share`). With `ca_privacy_v2` (CA-A4) four windows have one Private
+// switch each, the same on the window and in Settings: the main window, the recording controls, the captions and the
+// Live Assist card. In a call all four are private unless the person makes one visible, until that window closes or the
+// call ends. Private: a lock, a dashed border and "Private · only you can see this"; visible: an eye, a solid border and
+// "Visible · others can see this…". Without the flag the card's and the captions' badge and Settings' rows are as
+// before. The switch and the line say what the system reads back, never only the saved choice.
 import { useEffect, useState } from "react";
-import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type WindowShareView } from "../lib/ipc";
+import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type WindowShareState, type WindowShareView } from "../lib/ipc";
 import { language, t } from "../i18n";
 import { whenParts } from "../lib/format";
 import { LucideEyeIcon, LucideLockIcon } from "./Icons";
@@ -212,10 +212,13 @@ export function ShareLine({ view, className = "" }: { view: WindowShareView; cla
   );
 }
 
-/** The toggle on the window itself (the card's and the captions' header, the pill), as [ShareToggle]. */
+/** The toggle on the window itself (the card's and the captions' header, the pill): with `ca_privacy_v2` the switch
+ * ([ShareToggle]); without it the badge and its menu as before ([LegacyShareBadge]). */
 export function WindowShareBadge({ compact = false }: { compact?: boolean }) {
   const { view, toggle, problem } = useShareToggle(null);
+  const [, setView] = useWindowShare(null);
   if (!view || !view.toggle) return null;
+  if (!view.v2) return <LegacyShareBadge view={view} onChange={setView} />;
   return (
     <span className="window-share" data-hit>
       <ShareToggle view={view} onToggle={toggle} compact={compact} testId="window-share-badge" />
@@ -223,6 +226,48 @@ export function WindowShareBadge({ compact = false }: { compact?: boolean }) {
     </span>
   );
 }
+
+/** The badge's short word (the full sentence is its label). Without `ca_privacy_v2`. */
+export const SHORT: Record<WindowShareState, string> = {
+  get hidden() { return t("Hidden"); },
+  get shown() { return t("Shown"); },
+  get black_box() { return t("Black box"); },
+  get could_not_hide() { return t("Couldn't hide"); },
+  get not_open() { return t("Hidden"); },
+};
+
+/** Without `ca_privacy_v2`: the card's and the captions' badge as before 2.1, what the system reads back; a click opens
+ * the window's own switch. A hit region (`data-hit`), so it stays clickable in a click-through window. */
+export function LegacyShareBadge({ view, onChange, compact = true }: { view: WindowShareView; onChange: (v: WindowShareView) => void; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const flip = () => {
+    setProblem(null);
+    void api.privacyWindowShareSet(!view.shown).then((v) => { onChange(v); setOpen(false); }).catch((e) => setProblem(errorMessage(e)));
+  };
+  return (
+    <span className="window-share" data-hit>
+      <button type="button" className={`window-share-badge ${view.state}`} data-testid="window-share-badge" data-hit aria-label={t(view.badge)} title={t(view.badge)}
+        aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span aria-hidden="true">{view.state === "hidden" || view.state === "not_open" ? "◐" : view.state === "shown" ? "◉" : view.state === "black_box" ? "■" : "!"}</span>
+        {!compact || view.state === "could_not_hide" ? <span className="window-share-label">{view.state === "could_not_hide" ? t(view.badge) : SHORT[view.state]}</span> : null}
+      </button>
+      {open && (
+        <span className="window-share-menu" role="menu" data-hit>
+          <span className="window-share-now">{t(view.badge)}</span>
+          <button type="button" role="menuitem" className="btn compact" onClick={flip}>{t(view.switchLabel)}</button>
+          {problem && <span className="privacy-line warning" role="alert">{problem}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Without `ca_privacy_v2`: where showing the card or the captions is done, on that window's own badge. */
+export const SHOW_FROM_BADGE: Partial<Record<PinnedWindow, string>> = {
+  get card() { return t("Show it from the card's own menu"); },
+  get captions() { return t("Show them from the captions' own menu"); },
+};
 
 /** The card's or the captions' state in a row's value (FIX-01): what the system reads back for it. */
 export function pinnedValue(view: Pick<WindowShareView, "state"> | null): string {
@@ -234,13 +279,22 @@ export function pinnedValue(view: Pick<WindowShareView, "state"> | null): string
   }
 }
 
-/** Settings: one of the four windows' toggle and line, the same as on the window. Without `ca_privacy_v2` the main window
- * keeps its timed hide and the pill shows in shares (no toggle). */
-export function PinnedShareControl({ which, status = null }: { which: PinnedWindow; status?: PrivacyStatus | null }) {
+/** Settings: one of the four windows' toggle and line, the same as on the window (with `ca_privacy_v2`; without it the
+ * card's and the captions' state as before, hidden again from here only). */
+export function PinnedShareControl({ which }: { which: PinnedWindow }) {
   const { view, toggle, problem } = useShareToggle(which);
   if (!view) return null;
-  if (!view.toggle && which === "main") return <><span className="set-value">{mainShareValue(status)}</span><MainShareControl status={status} /></>;
-  if (!view.toggle) return <span className="set-value">{t("Always shown")}</span>;
+  if (!view.v2) {
+    return (
+      <>
+        <span className={`window-share-badge ${view.state}`} data-testid={`window-share-${which}`}>{t(view.badge)}</span>
+        {view.shown
+          ? <button type="button" className="btn compact" onClick={toggle}>{t(view.switchLabel)}</button>
+          : <span className="set-value">{SHOW_FROM_BADGE[which]}</span>}
+        {problem && <span className="privacy-line warning" role="alert">{problem}</span>}
+      </>
+    );
+  }
   return (
     <>
       <ShareLine view={view} className="set-value" />

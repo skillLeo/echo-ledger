@@ -151,6 +151,8 @@ export const assist = {
   /** When a suggestion's first text appeared, from its suggestion_start (1.9.0-n's "shown" report). */
   shown: (suggestionId: string, renderMs: number) => api.assistShown(suggestionId, renderMs),
   hideCard: () => api.assistCardHide(),
+  /** CA-A5: true the first time this session asks (the core keeps it, so a card window built again doesn't repeat it). */
+  shareTipOnce: (session: string) => api.privacyShareTipOnce(session),
   /** A press on the card's bar: the core's drag while it is held; dropped, the card stays there and that place is kept. */
   dragCard: () => api.overlayDrag(),
   /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
