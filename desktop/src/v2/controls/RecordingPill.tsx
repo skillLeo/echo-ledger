@@ -438,7 +438,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   type Said = { word: string; Icon: typeof Icons.CheckIcon };
   const statusOf = (kind: "no_sound" | "mic" | "failed"): Said => kind === "no_sound" ? { word: t("No sound"), Icon: Icons.SoundOffIcon }
     : kind === "mic" ? { word: t("Check mic"), Icon: Icons.MicOffIcon } : { word: t("Didn't work"), Icon: Icons.WarningIcon };
-  const storageOf = (level: "urgent" | "full"): Said => ({ word: level === "full" ? t("Storage full") : t("Storage low"), Icon: Icons.StorageIcon });
+  // The storage words are the same on both apps (STO-C, i18n/overrides.ts): PILL_STORAGE's, in the window's language.
+  const storageOf = (level: "urgent" | "full"): Said => ({ word: t(PILL_STORAGE[level]), Icon: Icons.StorageIcon });
   const noticeOf = (words: string): Said => ({ word: words, Icon: Icons.CheckIcon });
   const faceStatus = assistShown && problemText && !model.saving ? statusOf(model.problem?.kind ?? (model.problem?.click ? "failed" : "mic")) : null;
   /** Everything the face can say beside the Live Assist button, whole: the widest sets the face's one width. */
@@ -590,7 +591,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
                 ) : faceStatus ? (
                   <span className="el-pill__status el-pill__name--problem" title={problemWhole ?? undefined}>{said(faceStatus)}</span>
                 ) : model.storage ? (
-                  <span className={`el-pill__status el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage" title={PILL_STORAGE[model.storage]}>{said(storageOf(model.storage))}</span>
+                  <span className={`el-pill__status el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage" title={t(PILL_STORAGE[model.storage])}>{said(storageOf(model.storage))}</span>
                 ) : <span className="el-pill__name" dir="auto">{model.name}</span>}
               </span>
             </>
