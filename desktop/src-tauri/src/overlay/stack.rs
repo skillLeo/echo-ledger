@@ -10,6 +10,9 @@
 //!
 //! Units are the display's own, as everywhere in `geometry`: points on a Mac, physical pixels on Windows.
 
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::Ordering::SeqCst;
+
 use super::geometry::{PillSide, WorkArea};
 
 /// A window's frame: its top-left corner and its size.
@@ -185,6 +188,76 @@ fn clamp(area: WorkArea, frame: Frame) -> Frame {
 /// Whether any two of `frames` share any area (pure): the smoke test's check of the windows on the screen.
 pub fn any_overlap(frames: &[(&str, Frame)]) -> Option<(String, String)> {
     frames.iter().enumerate().find_map(|(i, (a, fa))| frames[i + 1..].iter().find(|(_, fb)| fa.overlaps(fb)).map(|(b, _)| (a.to_string(), b.to_string())))
+}
+
+/// The asks to put the stack in order (`overlay::restack_later`): one runner at a time, and the last ask always done
+/// after every earlier one. A restack reads every window's frame, then moves the windows, each a trip to the main
+/// thread. On a busy start (six windows built at once on a slow Intel Mac, run 50427600186) one took long enough for the
+/// next to run beside it: the older one had read the after-call window before it was placed, moved the captions last,
+/// and left them over it. Here no lock is held while a restack waits for the main thread: whoever finds no runner
+/// becomes it and goes on until no ask is left; a caller that finds one running leaves its ask to it.
+pub struct Restacks {
+    asked: AtomicU64,
+    done: AtomicU64,
+    running: AtomicBool,
+}
+
+impl Restacks {
+    pub const fn new() -> Self {
+        Self { asked: AtomicU64::new(0), done: AtomicU64::new(0), running: AtomicBool::new(false) }
+    }
+
+    /// Asks for one: its number.
+    pub fn ask(&self) -> u64 {
+        self.asked.fetch_add(1, SeqCst) + 1
+    }
+
+    /// Whether `ask` is still the last one asked for.
+    pub fn latest(&self, ask: u64) -> bool {
+        self.asked.load(SeqCst) == ask
+    }
+
+    /// Does every ask not done yet, one `restack` after another, each starting after the one before ended and covering
+    /// every ask made before it started. Returns at once, false, while another caller is the runner (it sees this ask
+    /// when its restack ends). Where a panic unwinds (debug and test builds), a restack that panics is said and counted
+    /// as done, and the stack stays usable; a release build aborts on a panic (`panic = "abort"`, Cargo.toml), so there
+    /// the catch never runs. Blocks: call it off the async workers.
+    pub fn drain(&self, mut restack: impl FnMut()) -> bool {
+        let mut ran = false;
+        while self.running.compare_exchange(false, true, SeqCst, SeqCst).is_ok() {
+            loop {
+                let noted = self.asked.load(SeqCst);
+                if self.done.load(SeqCst) >= noted {
+                    break;
+                }
+                // Only where panics unwind (debug and test builds); a release build has aborted before this.
+                if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut restack)) {
+                    let why = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
+                    eprintln!("[echoledger] putting the floating windows in order failed: {why}");
+                }
+                ran = true;
+                self.done.fetch_max(noted, SeqCst);
+            }
+            self.running.store(false, SeqCst);
+            // An ask made after the last one was noted, while the runner was stopping: its caller found the runner and
+            // left; it is done here (the loop takes the runner again), never lost.
+            if self.settled() {
+                break;
+            }
+        }
+        ran
+    }
+
+    /// Every restack asked for has run: the windows stand where the last one put them.
+    pub fn settled(&self) -> bool {
+        self.done.load(SeqCst) >= self.asked.load(SeqCst)
+    }
+}
+
+impl Default for Restacks {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(test)]
@@ -439,5 +512,83 @@ mod tests {
             svg.push_str(&format!("<text x='{}' y='{}' fill='#555'>{name}{}</text></svg>", area.x + 10, area.y + area.h as i32 - 12, if rtl { " (right to left)" } else { "" }));
             std::fs::write(dir.join(format!("{name}.svg")), svg).unwrap();
         }
+    }
+
+    #[test]
+    fn captions_put_in_order_from_the_after_call_windows_old_frame_cover_it_where_it_went() {
+        // Intel CI run 50427600186: the after-call window moved 13 pt down while a restack that had read it was still
+        // running; that one moved the captions last, to (730, 462), over the window at (780, 299).
+        let area = WorkArea { x: 0, y: 25, w: 1920, h: 1055 };
+        let top = hub((784, 37), PillSide::Centre, false);
+        let captions = (460, 146);
+        let items = [item(DICTATION), item(captions), item((560, 360))];
+        let (read, now) = (Frame::new((780, 286), (360, 168)), Frame::new((780, 299), (360, 168)));
+        let stale = stack(area, top, &[read], &items, GAP, false);
+        assert_eq!(stale[1].at, (730, 462), "the failed run's captions");
+        assert!(Frame::new(stale[1].at, captions).overlaps(&now), "over the window where it went");
+        // Read after it moved (the restacks one at a time, the last one starting after the others): in order.
+        let fresh = stack(area, top, &[now], &items, GAP, false);
+        in_order(area, top, &[now], &fresh, &items);
+    }
+
+    #[test]
+    fn every_ask_is_done_by_one_runner_and_settles_the_stack() {
+        let restacks = Restacks::new();
+        assert!(restacks.settled(), "nothing asked for");
+        let mut runs = 0;
+        assert!(!restacks.drain(|| runs += 1), "nothing to do");
+        let (first, second) = (restacks.ask(), restacks.ask());
+        assert!(!restacks.settled() && !restacks.latest(first) && restacks.latest(second));
+        assert!(restacks.drain(|| runs += 1));
+        assert_eq!(runs, 1, "one restack covers both asks made before it started");
+        assert!(restacks.settled());
+        assert!(!restacks.drain(|| runs += 1), "done: nothing runs again");
+        restacks.ask();
+        assert!(!restacks.settled(), "asked again");
+    }
+
+    #[test]
+    fn a_restack_asked_for_while_one_runs_starts_after_it_is_done() {
+        use std::sync::mpsc::channel;
+        use std::sync::{Arc, Mutex};
+        let restacks = Arc::new(Restacks::new());
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (tell, started) = channel();
+        let (release, held) = channel::<()>();
+        restacks.ask();
+        let (r, l) = (restacks.clone(), log.clone());
+        let runner = std::thread::spawn(move || {
+            let mut nth = 0;
+            r.drain(|| {
+                nth += 1;
+                l.lock().unwrap().push(format!("{nth} reads"));
+                if nth == 1 {
+                    tell.send(()).unwrap();
+                    // Still moving windows (a busy main thread) when the next one is asked for.
+                    held.recv().unwrap();
+                }
+                l.lock().unwrap().push(format!("{nth} moves"));
+            })
+        });
+        started.recv().unwrap();
+        restacks.ask();
+        // Another caller finds the runner and leaves its ask to it, without waiting.
+        assert!(!restacks.drain(|| log.lock().unwrap().push("beside".into())));
+        assert!(!restacks.settled());
+        release.send(()).unwrap();
+        assert!(runner.join().unwrap());
+        assert_eq!(*log.lock().unwrap(), ["1 reads", "1 moves", "2 reads", "2 moves"], "the last to move read what the first left");
+        assert!(restacks.settled());
+    }
+
+    #[test]
+    fn a_restack_that_panics_is_counted_done_and_the_next_one_runs() {
+        let restacks = Restacks::new();
+        restacks.ask();
+        assert!(restacks.drain(|| panic!("a window went away")));
+        assert!(restacks.settled(), "never left waiting");
+        restacks.ask();
+        let mut ran = false;
+        assert!(restacks.drain(|| ran = true) && ran, "the runner was let go");
     }
 }
