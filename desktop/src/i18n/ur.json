@@ -2575,7 +2575,6 @@
   "Schedule": "وقت طے کریں",
   "Save draft": "مسودہ محفوظ کریں",
   "Start now records the call and starts Live Assist together; it is saved without the after-call card. A scheduled session gets ready 2 minutes early and waits 10 minutes for the meeting.": "“ابھی شروع کریں” کال ریکارڈ کرتا ہے اور ساتھ ہی لائیو اسسٹ شروع کر دیتا ہے؛ یہ کال کے بعد کے کارڈ کے بغیر محفوظ ہوتی ہے۔ طے شدہ سیشن 2 منٹ پہلے تیار ہو جاتا ہے اور میٹنگ کے لیے 10 منٹ انتظار کرتا ہے۔",
-  "Some interviews don't allow AI help. Check the rules.": "کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔",
   "Hide the card": "کارڈ چھپائیں",
   "Minimize the card": "کارڈ چھوٹا کریں",
   "Show the whole card": "پورا کارڈ دکھائیں",
@@ -3170,5 +3169,6 @@
   "Yes. Can it go live on 15 January?": "جی۔ کیا یہ 15 جنوری کو لائیو ہو سکتی ہے؟",
   "That works if I have the product photos by Friday.": "ہو جائے گا، اگر جمعہ تک پروڈکٹ کی تصاویر مل جائیں۔",
   "I'll send them by Friday, no problem.": "میں جمعہ تک بھیج دوں گا، کوئی مسئلہ نہیں۔",
-  "Great. I'll share the price list on Monday, and we check it together on the 14th.": "بہت اچھا۔ میں پیر کو قیمتوں کی فہرست شیئر کر دوں گی، اور 14 تاریخ کو ہم مل کر دیکھ لیں گے۔"
+  "Great. I'll share the price list on Monday, and we check it together on the 14th.": "بہت اچھا۔ میں پیر کو قیمتوں کی فہرست شیئر کر دوں گی، اور 14 تاریخ کو ہم مل کر دیکھ لیں گے۔",
+  "Connecting to :name…": ":name سے رابطہ ہو رہا ہے…"
 }

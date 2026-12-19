@@ -191,6 +191,7 @@ pub fn send_message(kind: &str, controls: bool) -> Option<ClientMessage> {
         "detailed" if controls => ClientMessage::Detailed { suggestion_id: None },
         "humanize" if controls => ClientMessage::Humanize { suggestion_id: None },
         "translate" => ClientMessage::Translate { suggestion_id: None, language: "urdu".into() },
+        "deeper" => ClientMessage::Deeper { suggestion_id: None },
         // Card v2's ⋯ › Explain the question in Roman Urdu or Arabic.
         "translate_roman_urdu" => ClientMessage::Translate { suggestion_id: None, language: "roman_urdu".into() },
         "translate_arabic" => ClientMessage::Translate { suggestion_id: None, language: "arabic".into() },
@@ -558,11 +559,14 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let card_v2 = flags.is_on("ca_card_v2");
     let (remembered, reset_now) = card_style(Remembered::of(&state.settings()), card_v2, state.settings().assist_style_reset);
     if reset_now {
-        let _ = state.update_settings(|s| {
+        let saved = state.update_settings(|s| {
             s.assist_hint_level = remembered.hint_level.clone();
             s.assist_thinking = None;
             s.assist_style_reset = true;
         });
+        if let Err(e) = saved {
+            eprintln!("[echoledger] keeping the card's style set back to Natural: {}", e.code().unwrap_or("error"));
+        }
     }
     let context = first_context(prep.as_ref(), &mode, &remembered);
     let settings = context.settings.clone().unwrap_or_default();
@@ -578,6 +582,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         controls: false,
         ready: false,
         help_queued: false,
+        rewrites: None,
         started_recording,
         captions_were_on,
         practice,
@@ -881,6 +886,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 let controls = ready.thinking.is_some();
                 state.assist.with(id, |r| {
                     r.ready = true;
+                    r.rewrites = ready.rewrites.clone();
                     r.help_queued = false;
                     let gained = controls && !r.controls;
                     r.controls = controls;
@@ -1024,32 +1030,19 @@ where
     done(end().await)
 }
 
-/// Card v2's Go deeper (pure): the latest answer with more detail, thought through at the `more` level for this one
-/// answer, the person's own level back right after it (the relay takes the settings in force when it starts an answer).
-/// None from a relay without the answer controls of 1.9.0-s, which has no thinking levels.
-pub fn deeper_messages(settings: &Settings, controls: bool) -> Option<Vec<ClientMessage>> {
-    if !controls {
-        return None;
-    }
-    let deeper = Settings { thinking: Some("more".into()), ..settings.clone() };
-    let update = |settings: Settings| ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() }));
-    Some(vec![update(deeper), ClientMessage::Detailed { suggestion_id: None }, update(settings.clone())])
+/// Whether a card button's rewrite may go to this relay (pure): `deeper` only when its `ready.rewrites` lists it (an
+/// older relay, or a plan or practice without it, never gets it); every other button as before.
+pub fn rewrite_listed(kind: &str, rewrites: Option<&[String]>) -> bool {
+    kind != "deeper" || rewrites.is_some_and(|listed| listed.iter().any(|r| r == "deeper"))
 }
 
 /// A button on the card.
 pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if kind == "deeper" {
-        return state
-            .assist
-            .with_current(|r| deeper_messages(&r.settings, r.controls).map(|messages| messages.into_iter().for_each(|m| { r.handle.send(m); })))
-            .ok_or_else(|| AppError::msg("Live Assist isn't running."))?
-            .ok_or_else(|| AppError::msg("That isn't something Live Assist can do."));
-    }
     let message = state
         .assist
         .with_current(|r| {
-            let message = send_message(kind, r.controls)?;
+            let message = send_message(kind, r.controls).filter(|_| rewrite_listed(kind, r.rewrites.as_deref()))?;
             let (goes, queued) = help_while_connecting(kind, r.ready, r.help_queued);
             r.help_queued = queued;
             if goes {
@@ -1543,15 +1536,13 @@ mod tests {
     }
 
     #[test]
-    fn go_deeper_is_more_detail_thought_through_at_more_for_that_one_answer() {
-        let mine = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("less".into()) };
-        let sent: Vec<serde_json::Value> = deeper_messages(&mine, true).unwrap().into_iter().map(frame).collect();
-        assert_eq!(sent[0]["type"], "context_update");
-        assert_eq!(sent[0]["settings"]["thinking"], "more", "this answer thinks more");
-        assert_eq!(sent[0]["settings"]["hint_level"], "natural", "in the person's own style");
-        assert_eq!(sent[1], json!({"type": "detailed", "seq": 1}));
-        assert_eq!(sent[2]["settings"]["thinking"], "less", "the person's own level right after");
-        assert!(deeper_messages(&mine, false).is_none(), "a relay without thinking levels: not offered");
+    fn go_deeper_goes_only_to_a_relay_that_lists_it() {
+        assert_eq!(frame(send_message("deeper", true).unwrap()), json!({"type": "deeper", "seq": 1}));
+        let listed = vec!["shorter".to_string(), "detailed".into(), "deeper".into()];
+        assert!(rewrite_listed("deeper", Some(&listed)));
+        assert!(!rewrite_listed("deeper", Some(&listed[..2])), "a plan or a practice without it");
+        assert!(!rewrite_listed("deeper", None), "a relay before 1.9.0-t");
+        assert!(rewrite_listed("shorter", None), "the other buttons as before");
     }
 
     #[test]

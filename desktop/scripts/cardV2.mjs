@@ -29,7 +29,7 @@ try {
         const name = `card-${lang}-${theme}-${view}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2${urdu}${view === "older" ? "&older=1" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names${urdu}${view === "older" ? "&older=1" : ""}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });
@@ -44,6 +44,17 @@ try {
         if (/[⟦⟧]/.test(text) || /…$/m.test(text.replace(/Listening…|Connecting to Live Assist…/g, ""))) problems.push(`${name}: a bracket or a cut line shows`);
         const bold = await page.locator("mark.el-assist__key").first().evaluate((el) => Number(getComputedStyle(el).fontWeight));
         if (bold >= 600) problems.push(`${name}: key words are bold (${bold})`);
+        // The tint shows on the card, and its words read at 4.5:1 or more.
+        const tint = await page.locator("mark.el-assist__key").first().evaluate((el) => {
+          // rgb(…) in 0–255, or color(srgb …) in 0–1 (a color-mix's).
+          const parse = (c) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).map((v) => (c.startsWith("color(") ? v * 255 : v));
+          const lum = (c) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+          const card = el.closest(".el-assist");
+          const bg = parse(getComputedStyle(el).backgroundColor), text = parse(getComputedStyle(el).color), under = parse(getComputedStyle(card).backgroundColor);
+          return { text: ratio(text, bg), shows: ratio(bg, under) };
+        });
+        if (tint.text < 4.5 || tint.shows < 1.2) problems.push(`${name}: key word tint ${JSON.stringify(tint)}`);
         await page.screenshot({ path: join(out, `${name}.png`) });
         console.log(`${name}: ${row.join(" · ")}`);
         await page.close();

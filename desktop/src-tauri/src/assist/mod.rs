@@ -61,6 +61,8 @@ pub struct Running {
     pub ready: bool,
     /// A Help me now waits for the relay to be ready: another one before then is not queued again.
     pub help_queued: bool,
+    /// The rewrites the relay takes (its `ready.rewrites`, 1.9.0-t); none from an older relay.
+    pub rewrites: Option<Vec<String>>,
     /// The recording this session started (its `client_ref`); none when the person's own recording was running.
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.

@@ -1,17 +1,18 @@
 // The Call Assistant's card v2 (PLAN_CALL_ASSISTANT CA-A2, wireframe 7.3), behind `ca_card_v2`: fewer buttons, Natural
 // first. The header says the session (● 5:55 · its name), the window's privacy, ⋯, minimise and hide. The body is the
 // question in one small grey line and the answer in large text, its key words (⟦ ⟧ from the relay) tinted, never
-// bracketed. Under it the chips Shorter · More detail · Go deeper and, on the right, Help me now. Everything else is in ⋯.
+// bracketed. Under it the chips the relay takes (Shorter · More detail · Go deeper) and, on the right, Help me now.
+// Everything else is in ⋯, which the keyboard reaches and Esc closes before the card.
 // Nothing is cut with "…": the card grows to its window, then scrolls. Older answers fold under "Earlier answers (n)";
 // the transcript is hidden until ⋯ › Show transcript. Tab order: header → answer → chips → Help me now.
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import { formatTimer, sourceLabel } from "../../lib/controls";
 import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
-import { CONSENT_LINE, type HintLevel, type SendKind } from "./adapter";
+import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { errorText, modeNote, offerQuestion, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
@@ -63,6 +64,27 @@ const STYLES: readonly { level: HintLevel; words: () => string }[] = [
   { level: "keywords", words: () => t("Key words only") },
   { level: "full", words: () => t("Professional") },
 ];
+/** A style kept from the card before v2 (Outline), shown ticked until another is chosen. */
+const OLDER_STYLE: Partial<Record<HintLevel, () => string>> = { outline: () => t("Outline") };
+
+/** Which of the three chips the relay takes (pure): the ones its `ready.rewrites` lists; from an older relay, Shorter,
+ * and More detail with the answer controls (1.9.0-s). Go deeper only when listed: never on a plan or in a practice
+ * whose relay leaves it out. */
+export function chipsShown(rewrites: readonly string[] | null, controls: boolean): { shorter: boolean; detailed: boolean; deeper: boolean } {
+  if (rewrites) return { shorter: rewrites.includes("shorter"), detailed: rewrites.includes("detailed"), deeper: rewrites.includes("deeper") };
+  return { shorter: true, detailed: controls, deeper: false };
+}
+
+/** The session's time, ticking a second at a time on its own (the rest of the card draws only when it changes). */
+function Elapsed({ startedAt, ended }: { startedAt: number; ended: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (ended) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [ended]);
+  return <><span className="el-assist__time">{formatTimer(Math.max(0, now - startedAt))}</span><span aria-hidden="true"> · </span></>;
+}
 
 const EXPLAIN: readonly { kind: SendKind; words: () => string }[] = [
   { kind: "translate", words: () => t("Urdu") },
@@ -73,6 +95,17 @@ const EXPLAIN: readonly { kind: SendKind; words: () => string }[] = [
 /** A line's language as its letters say (pure): Urdu or Arabic letters keep the window's; Latin ones are English. */
 export function scriptLang(text: string): "en" | undefined {
   return /[\u0600-\u06FF]/.test(text) ? undefined : "en";
+}
+
+/** Earlier answers by the question they answered, newest first (pure): a question asked again keeps its answers together. */
+export function groupByTurn(answers: readonly Suggestion[]): { key: string; turnId: string | null; answers: Suggestion[] }[] {
+  const groups: { key: string; turnId: string | null; answers: Suggestion[] }[] = [];
+  for (const answer of answers) {
+    const same = answer.turnId ? groups.find((g) => g.turnId === answer.turnId) : undefined;
+    if (same) same.answers.push(answer);
+    else groups.push({ key: answer.turnId ?? answer.id, turnId: answer.turnId, answers: [answer] });
+  }
+  return groups;
 }
 
 function Keyed({ text }: { text: string }) {
@@ -107,17 +140,21 @@ function dragStart(e: PointerEvent, actions: AssistCardActions) {
 export type AssistCardV2Actions = AssistCardActions & {
   /** ⋯ › Copy answer: the answer's words, without its marks. */
   onCopy: (text: string) => void;
+  /** The card's Esc before the window's: closes ⋯ first (true when it did). The window asks it before hiding the card. */
+  registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, helpWaiting = false }: {
+export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, helpWaiting = false, name }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
-  /** The window's privacy in screen shares: its badge now, its switch when that comes (fix/share-toggles). */
+  /** The window's privacy in screen shares (its badge). */
   badge?: ReactNode;
   actions: AssistCardV2Actions;
   reveal?: number;
   helpWaiting?: boolean;
+  /** The feature's name as the window says it (`ca_names`: Call Assistant; before it, Live Assist). */
+  name?: string;
 }) {
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
@@ -128,13 +165,50 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
   const [menu, setMenu] = useState<"main" | "style" | "explain" | null>(null);
   const [transcript, setTranscript] = useState(false);
   const [earlier, setEarlier] = useState(false);
-  // The session's time, a second at a time.
-  const [now, setNow] = useState(() => Date.now());
+  const featureName = name ?? t("Live Assist");
+  // ⋯: the first item takes the keyboard when it opens; Esc, a press outside it or a pick closes it, and the keyboard
+  // goes back to ⋯; the arrow keys move between its items.
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const menuEl = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (!state.startedAt || state.ended) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [state.startedAt, state.ended]);
+    if (menu) {
+      menuEl.current?.querySelector<HTMLElement>("[role^=menuitem]:not([disabled])")?.focus();
+      wasOpen.current = true;
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      moreButton.current?.focus();
+    }
+  }, [menu]);
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (e: globalThis.PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!menuEl.current?.contains(target) && !moreButton.current?.contains(target)) setMenu(null);
+    };
+    window.addEventListener("pointerdown", outside, true);
+    return () => window.removeEventListener("pointerdown", outside, true);
+  }, [menu]);
+  const menuOpen = useRef(false);
+  menuOpen.current = menu !== null;
+  useEffect(() => {
+    actions.registerEscape?.(() => {
+      if (!menuOpen.current) return false;
+      setMenu(null);
+      return true;
+    });
+    return () => actions.registerEscape?.(null);
+  }, [actions.registerEscape]);
+  const arrows = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+    const items = [...(menuEl.current?.querySelectorAll<HTMLElement>("[role^=menuitem]:not([disabled])") ?? [])];
+    if (!items.length) return;
+    e.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+      : e.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+    items[next].focus();
+  };
   // The answer takes the room the card gives it, and scrolls past that, ending at a whole line (never "…").
   const body = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -171,7 +245,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
     const offer = state.offer ? offerQuestion(state.offer) : null;
     if (!offer && !sessionActive && !state.error) return null;
     return (
-      <section className="el-assist el-assist--offer el-assist--v2" data-hit aria-label={t("Call Assistant")} data-testid="assist-card">
+      <section className="el-assist el-assist--offer el-assist--v2" data-hit aria-label={featureName} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
           <span className="el-assist__session" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
@@ -191,8 +265,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
     );
   }
 
-  const name = state.title ?? (state.sourceApp && state.sourceApp !== "other" ? sourceLabel(state.sourceApp) : t("This call"));
-  const elapsed = state.startedAt ? formatTimer(Math.max(0, now - state.startedAt)) : null;
+  const sessionName = state.title ?? (state.sourceApp && state.sourceApp !== "other" ? sourceLabel(state.sourceApp) : t("This call"));
   const pick = (run: () => void) => () => {
     setMenu(null);
     run();
@@ -200,21 +273,23 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
   const model = modelLine(state.model);
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : null;
   const hasAnswer = !!s?.text && !writing;
+  const chips = chipsShown(state.rewrites, controls);
+  const asked = Object.keys(state.turns).length > 0;
+  const styles = OLDER_STYLE[hint] ? [...STYLES, { level: hint, words: OLDER_STYLE[hint]! }] : STYLES;
   const send = (kind: SendKind) => actions.onSend(kind);
 
   return (
-    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={t("Call Assistant")} data-testid="assist-card">
+    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {/* ● 5:55 · the session's name: what this card is about, never a button. */}
         <span className="el-assist__session" data-testid="assist-session">
           <span className={`el-assist__live${state.ended ? " el-assist__live--off" : ""}`} aria-hidden="true" />
-          {elapsed && <span className="el-assist__time">{elapsed}</span>}
-          {elapsed && <span aria-hidden="true"> · </span>}
-          <span className="el-assist__title" dir="auto">{name}</span>
+          {state.startedAt && <Elapsed startedAt={state.startedAt} ended={state.ended} />}
+          <span className="el-assist__title" dir="auto">{sessionName}</span>
         </span>
-        {/* The window's privacy in screen shares (its switch comes with fix/share-toggles). */}
+        {/* The window's privacy in screen shares. */}
         <span className="el-assist__privacy">{badge}</span>
-        <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menu !== null}
+        <Button ref={moreButton} size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menu !== null}
           onClick={() => setMenu((open) => (open ? null : "main"))} />
         <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
@@ -223,15 +298,15 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
           title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menu && (
-        <div className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")}>
+        <div ref={menuEl} className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")} onKeyDown={arrows}>
           {menu === "main" ? (
             <>
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer || captionsOnly} onClick={pick(() => send("regenerate"))}>{t("New answer")}</button>
               <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={captionsOnly} onClick={() => setMenu("style")}>
-                {t("Style")}<span className="el-assist__more" aria-hidden="true">{rtlWindow ? " ‹" : " ›"}</span>
+                {t("Style")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
-              <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!hasAnswer || captionsOnly} onClick={() => setMenu("explain")}>
-                {t("Explain the question in")}<span className="el-assist__more" aria-hidden="true">{rtlWindow ? " ‹" : " ›"}</span>
+              <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!asked || captionsOnly} onClick={() => setMenu("explain")}>
+                {t("Explain the question in")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer} onClick={pick(() => s && actions.onCopy(plainAnswer(s.text)))}>{t("Copy answer")}</button>
               <button type="button" role="menuitemcheckbox" aria-checked={transcript} className="el-assist__item" onClick={pick(() => setTranscript((on) => !on))}>
@@ -250,9 +325,9 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
           ) : menu === "style" ? (
             <>
               <button type="button" role="menuitem" className="el-assist__item el-assist__heading" onClick={() => setMenu("main")}>
-                <span aria-hidden="true">{rtlWindow ? "› " : "‹ "}</span>{t("Style")}
+                <span aria-hidden="true">‹ </span>{t("Style")}
               </button>
-              {STYLES.map((style) => (
+              {styles.map((style) => (
                 <button key={style.level} type="button" role="menuitemradio" aria-checked={hint === style.level} className="el-assist__item"
                   onClick={pick(() => actions.onHint(style.level))}>
                   <span className="el-assist__mark" aria-hidden="true">{hint === style.level ? <Icons.CheckIcon /> : null}</span>{style.words()}
@@ -262,7 +337,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
           ) : (
             <>
               <button type="button" role="menuitem" className="el-assist__item el-assist__heading" onClick={() => setMenu("main")}>
-                <span aria-hidden="true">{rtlWindow ? "› " : "‹ "}</span>{t("Explain the question in")}
+                <span aria-hidden="true">‹ </span>{t("Explain the question in")}
               </button>
               {EXPLAIN.map((explain) => (
                 <button key={explain.kind} type="button" role="menuitem" className="el-assist__item" onClick={pick(() => send(explain.kind))}>{explain.words()}</button>
@@ -290,7 +365,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
                     <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>
                   )}
                   <p className="el-caption" role={helpWaiting ? "status" : undefined}>
-                    {state.connected ? t("Suggestions appear here when they ask you something.") : helpWaiting ? t("Will ask once connected") : t("Connecting to Live Assist…")}
+                    {state.connected ? t("Suggestions appear here when they ask you something.") : helpWaiting ? t("Will ask once connected") : t("Connecting to :name…", { name: featureName })}
                   </p>
                 </>
               ) : null}
@@ -308,10 +383,12 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
                 </button>
                 {earlier && (
                   <ol className="el-assist__older">
-                    {older.map((o) => (
-                      <li key={o.id}>
-                        {o.turnId && state.turns[o.turnId] && <p className="el-assist__question el-caption" dir="auto">{state.turns[o.turnId]}</p>}
-                        <p className="el-assist__older-text" dir="auto" lang={scriptLang(o.text)}><Keyed text={answerLines(o.text).map((l) => l.text).join(" ")} /></p>
+                    {groupByTurn(older).map((group) => (
+                      <li key={group.key}>
+                        {group.turnId && state.turns[group.turnId] && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(state.turns[group.turnId])}>{state.turns[group.turnId]}</p>}
+                        {group.answers.map((o) => (
+                          <p key={o.id} className="el-assist__older-text" dir="auto" lang={scriptLang(o.text)}><Keyed text={answerLines(o.text).map((l) => l.text).join(" ")} /></p>
+                        ))}
                       </li>
                     ))}
                   </ol>
@@ -331,9 +408,10 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
         </div>
         {!captionsOnly && (
           <div className="el-assist__actions el-assist__chips">
-            <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>
-            <Button size="sm" disabled={!hasAnswer || !controls} onClick={() => send("detailed")}>{t("More detail")}</Button>
-            <Button size="sm" disabled={!hasAnswer || !controls} onClick={() => send("deeper")}>{t("Go deeper")}</Button>
+            {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
+            {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
+            {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
+            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
@@ -343,4 +421,3 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
   );
 }
 
-export { CONSENT_LINE };

@@ -165,17 +165,26 @@ export default function AssistApp() {
   }, [state.connected]);
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
   // Esc over the card hides it, as its × does (PILL-06).
-  useEscape(showing, onHide);
+  // The card's own Esc first (card v2's ⋯ closes before the card hides).
+  const escapeFirst = useRef<(() => boolean) | null>(null);
+  const registerEscape = useCallback((first: (() => boolean) | null) => { escapeFirst.current = first; }, []);
+  useEscape(showing, () => {
+    if (escapeFirst.current?.()) return;
+    onHide();
+  });
 
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
   // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
   const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
+  // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
+  const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
   return (
     <div className="el-root el-embedded el-assist-root">
-      <h1 className="el-visually-hidden">{ui.flags.ca_card_v2 ? t("Call Assistant") : t("Live Assist")}</h1>
-      <Card state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting}
+      <h1 className="el-visually-hidden">{featureName}</h1>
+      <Card state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting} name={featureName}
         actions={{
           onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
+          registerEscape,
           onSend: (kind: SendKind) => {
             if (kind === "help_now" && state.sessionId && !state.connected) {
               if (helpWaiting) return;

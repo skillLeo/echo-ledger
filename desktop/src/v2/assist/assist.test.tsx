@@ -159,15 +159,38 @@ describe("the card", () => {
     expect(rule(".el-assist__body > *"), "the question never shrinks away").toMatch(/flex-shrink: 0/);
   });
 
-  // CA-A2: the card v2's one row replaces "More rewrites" (its tests are cardV2.test.tsx's); the card before it keeps
-  // its own row while `ca_card_v2` is off.
-  it("the card before ca_card_v2 keeps its row: Help me now and the rewrites, More rewrites for the rest", () => {
+  it("tells the bar's More menu and the rewrites' More rewrites apart, each doing only its own thing", () => {
+    render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={{ ...actions(), onResetPlace: vi.fn() }} />);
+    const menuButton = screen.getByRole("button", { name: "More" });
+    const rewrites = screen.getByRole("button", { name: "More rewrites" });
+    expect(menuButton).not.toBe(rewrites);
+    fireEvent.click(rewrites);
+    expect(screen.queryByRole("menu", { name: "Live Assist" }), "More rewrites opens no menu").toBeNull();
+    expect(screen.getByRole("button", { name: "Fewer rewrites" })).toBeInTheDocument();
+    fireEvent.click(menuButton);
+    const menu = screen.getByRole("menu", { name: "Live Assist" });
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent), "the menu holds no rewrite").toEqual(["Reset position"]);
+  });
+
+  it("the in-call controls: help now and the rewrites in one row, the rest behind More; mode, hints, mute, hide", () => {
     const a = actions();
     render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={a} />);
-    fireEvent.click(screen.getByRole("button", { name: "More rewrites" }));
+    expect(screen.queryByRole("button", { name: "Professional" })).toBeNull();
+    const more = screen.getByRole("button", { name: "More rewrites" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(screen.getByRole("button", { name: "Fewer rewrites" })).toHaveAttribute("aria-expanded", "true");
     for (const name of ["Help me now", "Regenerate", "Shorter", "Detailed", "Professional", "Humanize", "Explain in Urdu"]) fireEvent.click(screen.getByRole("button", { name }));
     expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["help_now", "regenerate", "shorter", "detailed", "formal", "humanize", "translate"]);
+    // All of it inside the card's clickable area: no floating menu outside it.
+    expect(screen.getByRole("button", { name: "Humanize" }).closest("[data-hit]")).toBe(screen.getByTestId("assist-card"));
+    fireEvent.click(screen.getByRole("button", { name: "Mode: Balanced. Change to Fast" }));
+    expect(a.onMode).toHaveBeenCalledWith("fast");
+    fireEvent.click(screen.getByRole("button", { name: "Hints: Outline. Change to Full answer" }));
+    expect(a.onHint).toHaveBeenCalledWith("full");
+    fireEvent.click(screen.getByRole("button", { name: "Mute 60 s" }));
     fireEvent.click(screen.getByRole("button", { name: "Hide the card" }));
+    expect(a.onMute).toHaveBeenCalled();
     expect(a.onHide).toHaveBeenCalled();
   });
 

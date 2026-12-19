@@ -33,6 +33,8 @@ export const UI_FLAG_NAMES = [
   "v21_preview_pane",
   // CA-A2 (PLAN_CALL_ASSISTANT): the Call Assistant's card v2, Natural first, fewer buttons.
   "ca_card_v2",
+  // V23-02 (PLAN_CALL_ASSISTANT D1): the Call Assistant's names.
+  "ca_names",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

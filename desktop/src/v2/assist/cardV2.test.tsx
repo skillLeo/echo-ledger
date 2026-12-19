@@ -6,13 +6,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import type { AssistMessage } from "./adapter";
 import AssistApp from "./AssistApp";
-import { AssistCardV2, answerLines, keyParts, modelLine, plainAnswer } from "./AssistCardV2";
+import { AssistCardV2, answerLines, chipsShown, groupByTurn, keyParts, modelLine, plainAnswer } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, type CardState } from "./card";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -23,7 +23,8 @@ const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) 
 const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
   title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() } as unknown as AssistMessage;
 const READY = { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
-  meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } } } as AssistMessage;
+  meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
+  rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage;
 const QUESTION: AssistMessage = { type: "turn", turn_id: "t1", channel: "other", text: "Why is the payment page still not done?", final: true };
 const ANSWER = "You're right, I said last week. The payment company changed their API, so I rebuilt the ⟦checkout⟧ part. It's about 70% done, and it'll be ready by ⟦Thursday⟧ once I get the ⟦API keys⟧.";
 const answered = (id: string, text: string, turn = "t1"): AssistMessage[] => [
@@ -68,25 +69,35 @@ describe("card v2's row and header", () => {
     card();
     const session = screen.getByTestId("assist-session");
     expect(session.textContent).toMatch(/^5:5\d · Mehran Foods call$/);
+    cleanup();
     const unnamed = play([{ ...STARTED, title: null } as unknown as AssistMessage, READY]);
-    const view = render(<AssistCardV2 state={unnamed} hint="natural" muted={false} actions={actions()} />);
-    expect(within(view.container).getByTestId("assist-session")).toHaveTextContent("Google Meet");
+    render(<AssistCardV2 state={unnamed} hint="natural" muted={false} actions={actions()} />);
+    expect(screen.getByTestId("assist-session")).toHaveTextContent("Google Meet");
   });
 
-  it("chips wait for an answer; More detail and Go deeper need a relay with the answer controls; Captions only has no row", () => {
-    card(play([STARTED, READY]));
+  it("only the chips the relay takes (ready.rewrites), hidden otherwise; each waits for an answer; Captions only has no row", () => {
+    const view = card(play([STARTED, READY]));
     for (const name of ["Shorter", "More detail", "Go deeper"]) expect(within(row()).getByRole("button", { name })).toBeDisabled();
     expect(within(row()).getByRole("button", { name: "Help me now" })).toBeEnabled();
-    const old = { ...READY, thinking: undefined } as AssistMessage;
-    const view = render(<AssistCardV2 state={play([STARTED, old, QUESTION, ...answered("s1", ANSWER)])} hint="natural" muted={false} actions={actions()} />);
-    const oldRow = view.container.querySelector(".el-assist__chips")!;
-    expect(within(oldRow as HTMLElement).getByRole("button", { name: "Shorter" })).toBeEnabled();
-    expect(within(oldRow as HTMLElement).getByRole("button", { name: "More detail" })).toBeDisabled();
-    expect(within(oldRow as HTMLElement).getByRole("button", { name: "Go deeper" })).toBeDisabled();
     view.unmount();
+    // Free or a practice: its relay leaves Go deeper out, so it never shows.
+    const free = { ...READY, rewrites: ["regenerate", "shorter", "detailed"] } as AssistMessage;
+    const freeView = card(play([STARTED, free, QUESTION, ...answered("s1", ANSWER)]));
+    expect(within(row()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Help me now"]);
+    freeView.unmount();
+    // A relay before 1.9.0-t (no rewrites): Shorter, More detail with the answer controls, never Go deeper.
+    const older = { ...READY, rewrites: undefined } as AssistMessage;
+    const olderView = card(play([STARTED, older, QUESTION, ...answered("s1", ANSWER)]));
+    expect(within(row()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Help me now"]);
+    olderView.unmount();
+    const oldest = { ...READY, rewrites: undefined, thinking: undefined } as AssistMessage;
+    const oldestView = card(play([STARTED, oldest, QUESTION, ...answered("s1", ANSWER)]));
+    expect(within(row()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "Help me now"]);
+    oldestView.unmount();
+    expect(chipsShown(["deeper"], false)).toEqual({ shorter: false, detailed: false, deeper: true });
     const captions = play([...SESSION, { type: "mode_changed", from: "balanced", to: "captions_only", reason: "budget" }]);
     render(<AssistCardV2 state={captions} hint="natural" muted={false} actions={actions()} />);
-    expect(document.querySelectorAll(".el-assist__chips")).toHaveLength(1);
+    expect(document.querySelector(".el-assist__chips")).toBeNull();
   });
 
   it("Tab goes from the header to the answer, then the chips and Help me now", () => {
@@ -111,7 +122,7 @@ describe("card v2's answer", () => {
     expect(answer.textContent).not.toMatch(/[⟦⟧]|\*\*/);
     expect(answer.querySelector("strong, b"), "tinted, not bold").toBeNull();
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
-    expect(css).toMatch(/\.el-assist__key \{ background: var\(--el-role-accent-soft\); color: inherit;/);
+    expect(css).toMatch(/\.el-assist__key \{ background: color-mix\(in srgb, var\(--el-role-accent-default\) 22%, var\(--el-role-bg-overlay\)\); color: inherit;/);
     expect(css, "never cut with an ellipsis").toMatch(/\.el-assist--v2 \.el-assist__question \{ margin: 0; white-space: normal; overflow: visible; \}/);
   });
 
@@ -120,6 +131,12 @@ describe("card v2's answer", () => {
     expect(keyParts("the **checkout** part")).toEqual([{ text: "the ", key: false }, { text: "checkout", key: true }, { text: " part", key: false }]);
     expect(plainAnswer("I rebuilt the ⟦checkout⟧ part.\nSay next: **Thursday**")).toBe("I rebuilt the checkout part.\nSay next: Thursday");
     expect(answerLines("One.\nTwo.\n- a\nSay next: b\nRoman Urdu: c").map((l) => l.kind)).toEqual(["said", "said", "bullet", "next", "language"]);
+  });
+
+  it("earlier answers to the same question stay together under it", () => {
+    const s = (id: string, turnId: string | null) => ({ id, turnId, kind: "answer", replaces: null, draft: false, speculative: false, text: id, status: "done" }) as never;
+    expect(groupByTurn([s("a", "t2"), s("b", "t1"), s("c", "t2"), s("d", null)]).map((g) => [g.turnId, g.answers.map((a: { id: string }) => a.id)]))
+      .toEqual([["t2", ["a", "c"]], ["t1", ["b"]], [null, ["d"]]]);
   });
 
   it("the newest answer on top; older ones folded under Earlier answers (n), newest first", () => {
@@ -196,6 +213,60 @@ describe("card v2's ⋯", () => {
   });
 });
 
+describe("card v2's ⋯ by keyboard and pointer", () => {
+  it("opens with its first item focused, moves with the arrow keys, closes on a press outside, and gives the keyboard back to ⋯", () => {
+    card();
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    const menu = screen.getByRole("menu");
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: "New answer" }));
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toHaveTextContent(/^Style/);
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toHaveTextContent("Reset position");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement, "round to the first").toHaveTextContent("New answer");
+    fireEvent.pointerDown(screen.getByTestId("assist-answer"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("shows a style kept from the card before (Outline) ticked; Explain the question once a question was asked", () => {
+    card(play([STARTED, READY, QUESTION]), actions(), "outline");
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: /^Explain the question in/ }), "a question, no answer yet").toBeEnabled();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Style/ }));
+    const styles = [...screen.getByRole("menu").querySelectorAll("[role=menuitemradio]")].map((s) => [s.textContent, s.getAttribute("aria-checked")]);
+    expect(styles).toEqual([["Natural", "false"], ["Key words only", "false"], ["Professional", "false"], ["Outline", "true"]]);
+    cleanup();
+    card(play([STARTED, READY]));
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: /^Explain the question in/ }), "nothing asked yet").toBeDisabled();
+  });
+});
+
+describe("card v2's key words in the dark", () => {
+  it("their tint shows on the card in both themes, and the words on it read at 4.5:1 or more", () => {
+    const tokens = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tokens.css"), "utf8");
+    const dark = tokens.slice(tokens.indexOf(":root[data-theme=\"dark\"]"));
+    const hex = (css: string, name: string) => /#([0-9a-f]{6})/i.exec(css.slice(css.indexOf(`${name}:`)))![1];
+    const rgb = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const lum = (c: number[]) => {
+      const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a: number[], b: number[]) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const [theme, css] of [["light", tokens], ["dark", dark]] as const) {
+      const accent = rgb(hex(css, "--el-role-accent-default"));
+      const card = rgb(hex(css, "--el-role-bg-overlay"));
+      const text = rgb(hex(css, "--el-role-text-primary"));
+      const tint = accent.map((a, i) => Math.round(a * 0.22 + card[i] * 0.78));
+      expect(ratio(text, tint), `${theme}: the words on the tint`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tint, card), `${theme}: the tint shows on the card`).toBeGreaterThan(1.25);
+    }
+  });
+});
+
 describe("card v2 in Urdu", () => {
   it("its header, row and ⋯ in Urdu, right to left; the session's name and the answer as they are", async () => {
     resetLanguageForTests(catalogue);
@@ -220,16 +291,29 @@ describe("the assist window with ca_card_v2", () => {
   it("shows card v2 while the flag is on, and the card before it while off", async () => {
     respond("assist_state", null);
     respond("set_hit_regions", null);
-    respond("ui_flags", { ui_flags: { live_assist: true, ca_card_v2: true } });
+    respond("ui_flags", { ui_flags: { live_assist: true, ca_card_v2: true, ca_names: true } });
     respond("assist_send", null);
     const view = render(<AssistApp />);
     await act(flushAsync);
     for (const m of SESSION) await act(() => emitEvent("assist:message", m));
     expect(screen.getByRole("region", { name: "Call Assistant" })).toBeInTheDocument();
+    // ⋯'s Esc closes ⋯ first, never the card; the next Esc hides the card.
+    respond("assist_card_hide", null);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await act(flushAsync);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(callsOf("assist_card_hide"), "the card stays").toHaveLength(0);
     fireEvent.click(within(row()).getByRole("button", { name: "Go deeper" }));
     await act(flushAsync);
     expect(callsOf("assist_send")).toEqual([{ kind: "deeper" }]);
     view.unmount();
+    respond("ui_flags", { ui_flags: { live_assist: true, ca_card_v2: true } });
+    const unnamed = render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of SESSION) await act(() => emitEvent("assist:message", m));
+    expect(screen.getByRole("region", { name: "Live Assist" }), "the name is ca_names', not the card's").toBeInTheDocument();
+    unnamed.unmount();
     respond("ui_flags", { ui_flags: { live_assist: true } });
     render(<AssistApp />);
     await act(flushAsync);

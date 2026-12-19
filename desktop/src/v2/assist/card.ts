@@ -35,6 +35,8 @@ export type CardState = {
   startedAt: number | null;
   /** The model the relay answers with (its `thinking`, or the latest answer's), for ⋯'s information line. */
   model: string | null;
+  /** The rewrites the relay takes (its `ready.rewrites`, 1.9.0-t); null from an older relay or before its `ready`. */
+  rewrites: string[] | null;
   /** The relay said `ready` for this session: until then the card says it connects (the core's `started` put it on). */
   connected: boolean;
   /** A practice session (its `ready`): what is said about its answers is said about practice, and its × ends it. */
@@ -78,7 +80,7 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
+  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
 };
@@ -203,7 +205,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const shownGone = m.resumed && state.suggestions.find((s) => s.id === state.shownId)?.status === "streaming";
       return {
         ...state, suggestions, shownId: shownGone ? null : state.shownId,
-        sessionId: m.session_id, connected: true, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
+        sessionId: m.session_id, connected: true, rewrites: Array.isArray(m.rewrites) ? m.rewrites : null, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
@@ -304,7 +306,9 @@ export function parseSuggestion(text: string): ParsedSuggestion {
 
 /** "**key** rest" as parts, the bold ones marked. */
 export function boldParts(text: string): { text: string; bold: boolean }[] {
-  return text.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((p) => (p.startsWith("**") && p.endsWith("**") ? { text: p.slice(2, -2), bold: true } : { text: p, bold: false }));
+  // A relay since 1.9.0-t marks key words ⟦like this⟧: the card before v2 shows them bold, never the brackets.
+  return text.split(/(\*\*[^*]+\*\*|⟦[^⟦⟧]+⟧)/).filter(Boolean).map((p) => (p.startsWith("**") && p.endsWith("**") ? { text: p.slice(2, -2), bold: true }
+    : p.startsWith("⟦") && p.endsWith("⟧") ? { text: p.slice(1, -1), bold: true } : { text: p.replace(/[⟦⟧]/g, ""), bold: false }));
 }
 
 /**

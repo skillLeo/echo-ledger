@@ -385,10 +385,11 @@ mod tests {
 
     #[test]
     fn the_relay_s_messages_reach_the_card_as_sent_without_seq() {
-        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None };
+        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None, rewrites: Some(vec!["shorter".into(), "detailed".into()]) };
         let sent = relay_message(&ServerMessage::Ready(ready.clone()), Some("interview")).unwrap();
         assert_eq!((sent["type"].as_str(), sent["meeting_type"].as_str(), sent["requested_mode"].as_str()), (Some("ready"), Some("interview"), Some("balanced")));
         assert!(sent.get("seq").is_none());
+        assert_eq!(sent["rewrites"], json!(["shorter", "detailed"]), "the card shows only the rewrites the relay takes");
         assert!(relay_message(&ServerMessage::Ready(ready), None).unwrap().get("meeting_type").is_none());
         let token = relay_message(&ServerMessage::Token(Token { suggestion_id: "s1".into(), text: "Yes".into() }), None).unwrap();
         assert_eq!(token, json!({"type": "token", "suggestion_id": "s1", "text": "Yes"}));
