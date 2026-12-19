@@ -109,6 +109,7 @@ import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -317,6 +318,10 @@ object EchoIcons {
 
     /** Hide EchoLedger's floating windows (before a screen share). */
     val HideWindows: ImageVector get() = Icons.Outlined.StopScreenShare
+
+    /** A live-words window's header switch (CA-A4): 🔒 Private (left out of screen shares) and 👁 Visible in them. */
+    val PrivateWindow: ImageVector get() = Icons.Outlined.Lock
+    val VisibleWindow: ImageVector get() = Icons.Outlined.Visibility
 
     /** Copy one detail (a payment detail, a reference). */
     val Copy: ImageVector get() = Icons.Outlined.ContentCopy

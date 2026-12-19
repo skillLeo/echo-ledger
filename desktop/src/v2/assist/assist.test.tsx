@@ -7,7 +7,7 @@ import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } 
 import type { AssistMessage } from "./adapter";
 import { FIXTURE_SESSION, fixtureStream } from "./fixture";
 import { EMPTY_CARD, cardReducer, errorText, errorWords, isSessionActive, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState } from "./card";
-import { AssistCard, CONSENT_LINE, INTERVIEW_NOTE } from "./AssistCard";
+import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
 
@@ -111,7 +111,8 @@ describe("the card", () => {
     expect(within(screen.getByRole("list", { name: "Captions" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "Them Tell me about a time you handled a difficult client.", "Me Sure, it was with a textile exporter in Faisalabad.",
     ]);
-    expect(within(card).getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
+    expect(within(card).queryByRole("note"), "an interview has no warning line (decision D9)").toBeNull();
+    expect(card.textContent).not.toMatch(/Some interviews don't allow/);
   });
 
   it("a press on its bar tells the core a drag starts; a press on a button does not (PILL-06)", () => {

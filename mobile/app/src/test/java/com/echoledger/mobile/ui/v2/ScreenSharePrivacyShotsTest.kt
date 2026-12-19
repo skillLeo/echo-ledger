@@ -48,9 +48,9 @@ import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /**
- * MOM-02's pictures (docs/design/screens/phone/mom-02), at the S25's size: Privacy & data as Android 15 shows it, the
- * line the 2.1 update adds on Android 14 and older where it turned Hide live words off, and the captions panel with its
- * "Screenshots are blocked" note (Android 14, the switch on), each light and dark in English, and in Urdu.
+ * MOM-02's pictures (docs/design/screens/phone/mom-02), at the S25's size: Privacy & data as Android 15 shows it (the note
+ * on Private windows, CA-A4), and the captions panel with its "Screenshots are blocked" note (Android 14, Private by
+ * default), each light and dark in English, and in Urdu.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -80,7 +80,7 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         }
     }
 
-    /** What the S25 shows: Hide live words on, with the line that says screenshots keep working. */
+    /** What the S25 shows: the note that says Private windows leave screenshots working. */
     @Test
     @Config(sdk = [35])
     fun privacyOnAndroid15() {
@@ -89,20 +89,8 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         privacy("privacy-android15")
     }
 
-    /** Android 14 after the update turned the switch off: the line that says so, under the switch. */
-    @Test
-    fun privacyOnAndroid14AfterTheUpdate() {
-        vm.updateSettings { it.copy(consentAcknowledged = true, liveWordsTurnedOff = true) }
-        pumpUntil("stored") { vm.settings.value.liveWordsTurnedOff }
-        privacy("privacy-android14-turned-off")
-    }
-
-    /** The captions panel over an app, on Android 14 with Hide live words on: its note says screenshots are blocked. */
+    /** The captions panel over an app, on Android 14, Private (as every call starts): its note says screenshots are blocked. */
     private fun captions(name: String, backdrop: Color, lines: List<CaptionLine>) {
-        // The setting itself: the stored one (off by default on Android 14) would put the switch back as the app starts.
-        vm.updateSettings { it.copy(hideLiveWords = true) }
-        pumpUntil("Hide live words on") { vm.settings.value.hideLiveWords }
-        ShareGuard.setHideLive(true)
         // The panel opens only with "Display over other apps" allowed (Robolectric's default is not).
         ShadowSettings.setCanDrawOverlays(true)
         show { Box(Modifier.fillMaxSize().background(backdrop)) }
@@ -154,29 +142,4 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         Color(0xFF141416),
         listOf(CaptionLine("عمر", "کیا آپ آج پروفارما بھیج سکتے ہیں؟"), CaptionLine("آپ", "جی، پانچ بجے سے پہلے۔"))
     )
-
-    /** Review of MOM-02: classic's Privacy & data says the same once, light and dark. */
-    @Test
-    fun classicPrivacyOnAndroid14AfterTheUpdate() {
-        runBlocking { app.pairLocally(server) }
-        vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
-        pumpUntil("stored") { vm.settings.value.liveWordsTurnedOff }
-        // On the app's window background (MainActivity), as ScreenshotsTest draws classic screens.
-        show {
-            com.echoledger.mobile.ui.EchoLedgerTheme(themeMode = if (dark) "dark" else "light") {
-                androidx.compose.material3.Surface(
-                    Modifier.fillMaxSize(),
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.background
-                ) { com.echoledger.mobile.ui.SettingsScreen(vm, onSetup = {}) }
-            }
-        }
-        compose.onNodeWithText("Privacy & data").performScrollTo().performClick()
-        compose.onNodeWithText(app.getString(R.string.cc_live_words_turned_off), useUnmergedTree = true).performScrollTo()
-        for (d in listOf(false, true)) {
-            dark = d
-            compose.mainClock.advanceTimeBy(500)
-            compose.waitForIdle()
-            compose.onRoot().captureRoboImage(File(out, "classic-privacy-android14-turned-off-${if (d) "dark" else "light"}-en.png"))
-        }
-    }
 }

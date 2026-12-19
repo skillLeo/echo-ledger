@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.recording.CaptureLog
@@ -67,6 +68,10 @@ import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.DarkColors
 import com.echoledger.mobile.ui.Radius
+import com.echoledger.mobile.ui.v2.components.ShareCapture
+import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
+import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
+import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -93,7 +98,7 @@ private val GLASS = Color(0xFF1E1F23)
 /**
  * A touchable overlay window that never takes the keyboard: the base of the recording controls, their More menu and the
  * captions. It opens, moves and closes through [PrivateWindows]: the recording controls and their menu never carry
- * FLAG_SECURE, the captions carry it as [com.echoledger.mobile.core.ShareGuard.liveSecure] says.
+ * FLAG_SECURE, the captions carry it as [com.echoledger.mobile.core.ShareGuard.liveSecure] says for them.
  */
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
     protected val wm: WindowManager = context.getSystemService(WindowManager::class.java)
@@ -488,8 +493,8 @@ class ControlPill internal constructor(
         @Composable
         private fun PillContent() {
             val s by state.collectAsState()
-            // The pill always shows (2.0.5, the owner's decision): only the person's own Hide EchoLedger windows makes it a
-            // plain grey dot, no clock, language or buttons, until a tap shows the windows again.
+            // The pill stays on the person's screen (Private only leaves it out of screen shares, D2): only their own Hide
+            // EchoLedger windows makes it a plain grey dot, no clock, language or buttons, until a tap shows them again.
             val private = ShareGuard.hiddenByUser.collectAsState().value
             // A drag belongs to the window (PillHost); the classic pill and its toolbar's header take a tap here.
             val tap = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onEvent(PillEvent.Tap) }) }
@@ -509,15 +514,25 @@ class ControlPill internal constructor(
                     }
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {
-                    com.echoledger.mobile.ui.v2.live.V2RecordingPill(s, now, title = null, onEvent = onEvent)
+                    val pillPrivate = LiveWindow.PILL in ShareGuard.captureHidden.collectAsState().value
+                    com.echoledger.mobile.ui.v2.live.V2RecordingPill(
+                        s,
+                        now,
+                        title = null,
+                        onEvent = onEvent,
+                        share = ShareCapture(pillPrivate) { ShareGuard.toggleCapture(LiveWindow.PILL) }
+                    )
                 }
                 return
             }
+            // The classic design's pill has the same Private or Visible switch (D2, CA-A4).
+            val pillPrivate = LiveWindow.PILL in ShareGuard.captureHidden.collectAsState().value
+            val share = ShareCapture(pillPrivate) { ShareGuard.toggleCapture(LiveWindow.PILL) }
             when (s.mode) {
                 PillState.Mode.HIDDEN -> Unit
-                PillState.Mode.DOT -> PillDot(s, onOpen = { onEvent(PillEvent.Tap) })
-                PillState.Mode.PILL -> PillView(s, tap, onEvent)
-                PillState.Mode.MENU -> PillToolbar(s, header = tap, onEvent = onEvent)
+                PillState.Mode.DOT -> PillDot(s, onOpen = { onEvent(PillEvent.Tap) }, share = share)
+                PillState.Mode.PILL -> PillView(s, tap, onEvent, share = share)
+                PillState.Mode.MENU -> PillToolbar(s, header = tap, onEvent = onEvent, share = share)
             }
         }
     }
@@ -631,20 +646,35 @@ class CaptionPanel(
 
         @Composable
         private fun PanelContent() {
-            // Hidden, or in a screen share Android reports: the captions are not drawn at all (the grey dot stays).
+            // Hidden by the person (Hide EchoLedger windows): the captions are not drawn at all (the grey dot stays).
+            // Private, they still show here: only what is captured leaves them out.
             if (!ShareGuard.textVisible.collectAsState().value) return
             val f by feed.collectAsState()
             val s by language.collectAsState()
-            val hideLive by ShareGuard.hideLive.collectAsState()
-            val noScreenshots = ShareGuard.blocksScreenshots(hideLive, ShareGuard.detectsShares())
-            CaptionPanelBody(f, s.language, style, (screenHeight() * 0.30f / density).dp, noScreenshots, ::dragBy, onNextLanguage, onClose)
+            val hidden = LiveWindow.CAPTIONS in ShareGuard.captureHidden.collectAsState().value
+            val noScreenshots = ShareGuard.blocksScreenshots(hidden, ShareGuard.detectsShares())
+            val share = ShareCapture(hidden) { ShareGuard.toggleCapture(LiveWindow.CAPTIONS) }
+            CaptionPanelBody(
+                f,
+                s.language,
+                style,
+                (screenHeight() * 0.30f / density).dp,
+                noScreenshots,
+                ::dragBy,
+                onNextLanguage,
+                onClose,
+                share = share
+            )
         }
     }
 }
 
 /**
- * The caption bubble's content: its title row (drag, language, close), the screenshots line when [noScreenshots], then the
- * notice or a hint, then the lines, at most [maxHeight] tall, following the newest line until the person scrolls back.
+ * The caption bubble's content: its title row (drag, language, the Private or Visible switch, close), the screenshots
+ * line when [noScreenshots], then the notice or a hint, then the lines, at most [maxHeight] tall, following the newest
+ * line until the person scrolls back, and at the bottom the line that says who can see it ([share], CA-A4: green with a
+ * dashed border while Private, the warning colour with a solid one while Visible). Without [share] (a picture of the
+ * bubble alone) the title row has no switch and the border is the plain one.
  */
 @Composable
 internal fun CaptionPanelBody(
@@ -655,7 +685,8 @@ internal fun CaptionPanelBody(
     noScreenshots: Boolean,
     dragBy: (Float, Float) -> Unit,
     onNextLanguage: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    share: ShareCapture? = null
 ) {
     val list = rememberLazyListState()
     val atEnd by remember { derivedStateOf { !list.canScrollForward } }
@@ -668,7 +699,13 @@ internal fun CaptionPanelBody(
             .fillMaxWidth()
             .heightIn(max = maxHeight)
             .background(GLASS.copy(alpha = 0.95f), RoundedCornerShape(Radius.lg))
-            .border(1.dp, DarkColors.border, RoundedCornerShape(Radius.lg))
+            .then(
+                if (share != null) {
+                    Modifier.shareCaptureBorder(share.hidden, RoundedCornerShape(Radius.lg))
+                } else {
+                    Modifier.border(1.dp, DarkColors.border, RoundedCornerShape(Radius.lg))
+                }
+            )
     ) {
         Row(
             Modifier
@@ -700,6 +737,7 @@ internal fun CaptionPanelBody(
                     .clickable(role = Role.Button, onClickLabel = changeLanguage) { onNextLanguage() }
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
+            if (share != null) ShareCaptureButton(share)
             val closeCaptions = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_close)
             Text(
                 "×",
@@ -712,7 +750,7 @@ internal fun CaptionPanelBody(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
-        // Android 14 and older with Hide live words on: this window blocks screenshots while it is open (MOM-02).
+        // Android 14 and older, Private: this window blocks screenshots while it is open (MOM-02).
         if (noScreenshots) {
             Text(
                 androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_captions_no_screenshots),
@@ -722,7 +760,7 @@ internal fun CaptionPanelBody(
             )
         }
         val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
-        Box {
+        Box(Modifier.weight(1f, fill = false)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
                 f.notice?.let { notice ->
                     // A calm notice ("Connecting…", unavailable for now) is muted; one the person must act on, a warning.
@@ -751,6 +789,10 @@ internal fun CaptionPanelBody(
                 )
                 LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
             }
+        }
+        // CA-A4: the line at the bottom says who can see the captions.
+        if (share != null) {
+            ShareCaptureLine(share.hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
         }
     }
 }

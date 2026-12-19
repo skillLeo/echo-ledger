@@ -103,15 +103,27 @@ pub fn hearing_message() -> Value {
 /// The session is registered on this computer: the card comes on at once with it, before the relay's `ready` (which
 /// waits for the relay connection, however long that takes), and says it listens until the call says something. The
 /// relay's `ready` for the same session fills in the rest (its modes, its thinking waits).
-pub fn started_message(started: &super::session::AssistStarted, meeting_type: Option<&str>) -> Value {
-    json!({"type": "started", "session_id": started.session_id, "practice": started.practice, "mode": started.mode, "allowed_modes": started.allowed_modes, "meeting_type": meeting_type})
+pub fn started_message(started: &super::session::AssistStarted, meeting_type: Option<&str>, named: &Named) -> Value {
+    json!({
+        "type": "started", "session_id": started.session_id, "practice": started.practice, "mode": started.mode, "allowed_modes": started.allowed_modes,
+        "meeting_type": meeting_type, "title": named.title, "source_app": named.source_app, "started_at": named.started_at.to_rfc3339(),
+    })
+}
+
+/// What card v2's header says of the session: its name (the prep's title, else who the call is with), the call's app,
+/// and when it started (its time counts from there, in a window opened later too).
+#[derive(Clone, Debug)]
+pub struct Named {
+    pub title: Option<String>,
+    pub source_app: Option<String>,
+    pub started_at: DateTime<Utc>,
 }
 
 /// What the card hears the moment its session is registered, in order: that it started (with the mode the server chose,
 /// which a plan may hold below the one asked for: Free's Fast, or Captions only when the time is used up), then the
 /// assist time left.
-pub fn at_start(started: &super::session::AssistStarted, meeting_type: Option<&str>, budget: Value) -> [Value; 2] {
-    [started_message(started, meeting_type), budget]
+pub fn at_start(started: &super::session::AssistStarted, meeting_type: Option<&str>, named: &Named, budget: Value) -> [Value; 2] {
+    [started_message(started, meeting_type, named), budget]
 }
 
 /// A caption line on the card.
@@ -373,10 +385,11 @@ mod tests {
 
     #[test]
     fn the_relay_s_messages_reach_the_card_as_sent_without_seq() {
-        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None };
+        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None, rewrites: Some(vec!["shorter".into(), "detailed".into()]), key_words: Some(true) };
         let sent = relay_message(&ServerMessage::Ready(ready.clone()), Some("interview")).unwrap();
         assert_eq!((sent["type"].as_str(), sent["meeting_type"].as_str(), sent["requested_mode"].as_str()), (Some("ready"), Some("interview"), Some("balanced")));
         assert!(sent.get("seq").is_none());
+        assert_eq!(sent["rewrites"], json!(["shorter", "detailed"]), "the card shows only the rewrites the relay takes");
         assert!(relay_message(&ServerMessage::Ready(ready), None).unwrap().get("meeting_type").is_none());
         let token = relay_message(&ServerMessage::Token(Token { suggestion_id: "s1".into(), text: "Yes".into() }), None).unwrap();
         assert_eq!(token, json!({"type": "token", "suggestion_id": "s1", "text": "Yes"}));
@@ -436,12 +449,17 @@ mod tests {
         // `ready`. The app says the session started, so the card is on from the start.
         // Free asked for Balanced and got Fast: the card says the mode the server chose.
         let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
-        let [started, budget] = at_start(&free, Some("interview"), budget_message(Some(900), Some(900)));
-        assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview"}));
+        let at = DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z").unwrap().with_timezone(&Utc);
+        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at };
+        let [started, budget] = at_start(&free, Some("interview"), &named, budget_message(Some(900), Some(900)));
+        assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview",
+            "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00"}));
         assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
         let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
-        assert_eq!(started_message(&used_up, None)["mode"], "captions_only");
-        assert_eq!(started_message(&used_up, None)["meeting_type"], Value::Null);
+        let unnamed = Named { title: None, source_app: None, started_at: at };
+        assert_eq!(started_message(&used_up, None, &unnamed)["mode"], "captions_only");
+        assert_eq!(started_message(&used_up, None, &unnamed)["meeting_type"], Value::Null);
+        assert_eq!(started_message(&used_up, None, &unnamed)["title"], Value::Null);
         // A window opened later reads it back first, before the relay has said anything.
         let mut card = Card::new(None, None);
         card.record(&started);

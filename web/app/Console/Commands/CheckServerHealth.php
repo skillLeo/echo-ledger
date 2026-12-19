@@ -8,6 +8,7 @@ use App\Mail\ServerHealthFixedMail;
 use App\Mail\ServerHealthMail;
 use App\Models\User;
 use App\Services\ActivityFeed;
+use App\Services\Documents\PdfTool;
 use App\Services\Health\ServerHealth;
 use Illuminate\Console\Command;
 use Illuminate\Mail\Mailable;
@@ -47,6 +48,14 @@ final class CheckServerHealth extends Command
             $this->info('Recordings cipher: works.');
         } else {
             $this->error('Recordings cipher: fails. '.$result['cipher']);
+        }
+        // Live Assist's Get ready counts and splits PDFs with qpdf (ASSIST_QPDF_BINARY); without it PDFs are refused
+        // (pdf_not_set_up) and everything else works, so it is reported, never raised as a fault.
+        $qpdf = app(PdfTool::class)->version();
+        if ($qpdf !== null) {
+            $this->info('PDF reader (qpdf): '.$qpdf.'.');
+        } else {
+            $this->warn('PDF reader (qpdf): not found. Get ready refuses PDFs until ASSIST_QPDF_BINARY points to qpdf.');
         }
 
         $web = $this->option('web') ? $this->askWeb() : null;

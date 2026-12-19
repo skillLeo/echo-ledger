@@ -167,6 +167,8 @@ describe('the word for a folder', function () {
             'app/Services/Assist/Http/Background.php' => '*',
             // Live Assist's prompt (the relay's task lines and brief labels, word for word): the client a person meets.
             'app/Services/Assist/Http/Prompt/PromptBuilder.php' => '*',
+            // Get ready's prompt (V23-14): the client a person meets, as the meeting types name it.
+            'app/Services/Assist/AssistPrepBuild.php' => '*',
         ]);
 
         expect($hits)->toBe([]);

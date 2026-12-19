@@ -27,7 +27,9 @@ fun V2AssistHost(
     /** A report on a suggestion opened or closed: its note needs the keyboard. */
     onReporting: (Boolean) -> Unit = {},
     /** Each new count closes an open report (Back, or the window losing focus). */
-    closeReport: Int = 0
+    closeReport: Int = 0,
+    /** Over other apps: the card's Private or Visible switch ([V2AssistCard]'s share). */
+    share: com.echoledger.mobile.ui.v2.components.ShareCapture? = null
 ) {
     var state by remember(adapter) { mutableStateOf(CardState(meetingType = adapter.meetingType)) }
     var expanded by remember(adapter) { mutableStateOf(startExpanded) }
@@ -52,6 +54,7 @@ fun V2AssistHost(
         onThinking = adapter::setThinking,
         onFeedback = { adapter.answerFeedback(it) },
         onReporting = onReporting,
-        closeReport = closeReport
+        closeReport = closeReport,
+        share = share
     )
 }

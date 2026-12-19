@@ -1746,7 +1746,8 @@ mod tests {
         assert!(use_escape.contains("listen(\"window:escape\", () => latest.current())"));
         for (page, call) in [
             ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
-            ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
+            // Card v2's ⋯, when open, takes the Esc first; then the card hides.
+            ("src/v2/assist/AssistApp.tsx", "if (escapeFirst.current?.()) return;\n    onHide();"),
             // Its right-click menu, when open, takes the Esc first.
             ("src/views/dictation/DictationApp.tsx", "useEscape(escape, cancel);"),
         ] {

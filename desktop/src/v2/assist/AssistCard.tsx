@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type R
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
-import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
@@ -17,12 +17,6 @@ import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggesti
 
 export { CONSENT_LINE } from "./adapter";
 
-/** The reminder for an interview (in place of the consent line), in `lang`: the window's when left out. */
-export function interviewNote(lang?: Lang): string {
-  const { t: say } = wordsIn(lang);
-  return say("Some interviews don't allow AI help. Check the rules.");
-}
-export const INTERVIEW_NOTE = interviewNote("en");
 
 /** A hint level's name, in the window's language. */
 export function hintWords(level: HintLevel): string {
@@ -175,9 +169,8 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
   const heardNothing = state.captions.length === 0 && Object.keys(state.turns).length === 0;
   const modes = state.allowedModes;
   const nextMode = modes.length > 1 && !captionsOnly ? modes[(modes.indexOf(state.mode as AssistMode) + 1) % modes.length] : null;
-  const reminder = noteSeen ? null
-    : state.meetingType === "interview" ? "interview"
-      : state.meetingType ? "consent" : null;
+  // The consent line for a meeting the person says it in; never a warning about interviews (decision D9).
+  const reminder = noteSeen || !state.meetingType || state.meetingType === "interview" ? null : "consent";
   const rtl = parsed?.language && parsed.language.label !== "Roman Urdu";
   // In a right-to-left window the consent line is still English: in the English face, left to right.
   const english = rtlWindow ? { lang: "en", dir: "ltr" as const } : {};
@@ -263,8 +256,8 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
       {shareNote}
       {reminder && (
         <div className="el-assist__note" role="note">
-          {reminder === "consent" ? <span {...english}>{CONSENT_LINE}</span> : <span>{interviewNote()}</span>}
-          {reminder === "consent" && <Button size="sm" variant="quiet" onClick={actions.onCopyConsent}>{t("Copy")}</Button>}
+          <span {...english}>{CONSENT_LINE}</span>
+          <Button size="sm" variant="quiet" onClick={actions.onCopyConsent}>{t("Copy")}</Button>
           <Button size="sm" variant="quiet" onClick={() => setNoteSeen(true)}>{t("OK")}</Button>
         </div>
       )}

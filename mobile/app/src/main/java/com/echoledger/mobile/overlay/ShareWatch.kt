@@ -5,35 +5,26 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
-import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.core.ShareGuard
 import java.util.function.Consumer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /**
- * Keeps [ShareGuard] up to date for the floating windows ([PrivateWindows] holds it while each one is open):
- * - Settings › Privacy & data › Hide EchoLedger's live words, followed on the main thread from the first window on, so
- *   later windows start with the right secure flag;
- * - on Android 15+, while a window is open, the public `addScreenRecordingCallback` (DETECT_SCREEN_RECORDING),
+ * Keeps [ShareGuard]'s screen share up to date for the floating windows ([PrivateWindows] holds it while each one is
+ * open): on Android 15+, while a window is open, the public `addScreenRecordingCallback` (DETECT_SCREEN_RECORDING),
  *   registered for the app's uid from the application context, so it lives while only floating windows are open. Android
  *   reports the uid as recorded only while one of its activities is visible in the recorded display or task, never for
  *   an overlay window alone (AOSP ScreenRecordingCallbackController.uidHasRecordedActivity walks forAllActivities;
- *   measured on the S25, docs/SCREEN_SHARE_MATRIX.md). While it reports one, the live-words windows carry FLAG_SECURE and
- *   hide their text with the setting on, and both end with the share (2.1, MOM-02: screenshots work otherwise). A share
- *   over another app is left to Android's own screen-share protection ([PrivateWindows] marks the windows sensitive).
+ *   measured on the S25, docs/SCREEN_SHARE_MATRIX.md). While it reports one, the Private live-words windows carry
+ *   FLAG_SECURE, still readable on the person's own screen, until the share ends (2.1, MOM-02: screenshots work
+ *   otherwise). A share over another app is left to Android's own screen-share protection ([PrivateWindows] marks the
+ *   Private windows sensitive).
  */
 object ShareWatch {
     private var holders = 0
     private var callback: Any? = null
-    private var following: Job? = null
 
     /** A window opened. The first one starts listening for recordings. */
     fun acquire(context: Context) {
-        follow(context)
         holders++
         if (holders > 1) return
         if (Build.VERSION.SDK_INT < 35) return
@@ -48,17 +39,6 @@ object ShareWatch {
         if (holders > 0) return
         if (Build.VERSION.SDK_INT >= 35) runCatching { stop(context.applicationContext) }
         ShareGuard.setShared(false)
-    }
-
-    /** Follows the setting for as long as the process lives, once started (a new graph in tests starts it again). */
-    private fun follow(context: Context) {
-        if (following?.isActive == true) return
-        val graph = (context.applicationContext as? EchoLedgerApp)?.graph ?: return
-        following = graph.scope.launch(Dispatchers.Main) {
-            runCatching {
-                graph.settings.settings.map { it.hideLiveWords }.distinctUntilChanged().collect { ShareGuard.setHideLive(it) }
-            }
-        }
     }
 
     /** Where the screen-recording callback is registered: Android's window manager (tests put their own). */

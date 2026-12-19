@@ -380,6 +380,8 @@ pub struct Settings {
     /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
     /// with it.
     pub assist_thinking: Option<String>,
+    /// The card's saved choices were set back to Natural once, with the new card (CA-A2): never again after that.
+    pub assist_style_reset: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
@@ -498,6 +500,7 @@ impl Default for Settings {
             assist_card_offset: None,
             assist_hint_level: None,
             assist_thinking: None,
+            assist_style_reset: false,
             caption_offset: None,
             caption_place: None,
             caption_place_share_line: false,
