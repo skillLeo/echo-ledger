@@ -449,6 +449,8 @@ class LiveTranslateService :
         session = null
         overlay?.hideAll()
         overlay = null
+        // Live Translate stopped: its Visible choice ends with it, and it opens Private next time (CA-A4).
+        ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.TRANSLATE)
         stopGuard?.invoke()
         stopGuard = null
         saveText()

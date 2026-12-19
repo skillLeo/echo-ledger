@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,9 +47,11 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.translate.BoxBackground
 import com.echoledger.mobile.translate.BoxGeometry
@@ -56,6 +59,8 @@ import com.echoledger.mobile.translate.BoxPlacement
 import com.echoledger.mobile.translate.BoxRect
 import com.echoledger.mobile.translate.BoxState
 import com.echoledger.mobile.translate.TranslateFeed
+import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.ShareCaptureColors
 
 /** What the person did with the box's controls (the Live Translate service acts on them). */
 interface TranslateBoxActions {
@@ -100,12 +105,26 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
     private val closeToolbar = Runnable { hideToolbar() }
 
     /**
-     * The floating windows are hidden (Hide EchoLedger windows, or a screen share Android reports; since v1.8.1): the box
-     * is not drawn and never touchable, the grip and toolbar go, and a grey dot ("Show EchoLedger windows") takes the
-     * grip's place, in Watch mode too, so there is always a way back.
+     * The person hid the floating windows (Hide EchoLedger windows; since v1.8.1): the box is not drawn and never
+     * touchable, the grip and toolbar go, and a grey dot ("Show EchoLedger windows") takes the grip's place, in Watch mode
+     * too, so there is always a way back. Private is not this: the box keeps its words on the person's screen
+     * ([shareHidden]).
      */
     private var private = false
     private var stopWatching: (() -> Unit)? = null
+
+    /**
+     * Live Translate's Private or Visible state (CA-A4; it opens Private): the toolbar's switch, the box's line and border
+     * (dashed while Private).
+     */
+    private val shareHidden = mutableStateOf(ShareGuard.hides(LiveWindow.TRANSLATE))
+    private var stopShare: (() -> Unit)? = null
+
+    private fun applyShare() {
+        val hidden = ShareGuard.hides(LiveWindow.TRANSLATE)
+        shareHidden.value = hidden
+        text?.share(hidden)
+    }
 
     /** The grey dot while [private]. */
     private var hiddenDot: ComposeView? = null
@@ -152,9 +171,11 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
         this.opacity = opacity
         this.showGrip = showGrip && !subtitles
         val view = TranslateTextView(context, subtitles)
-        // Hidden already (the tile, a screen share): the very first frame is drawn without text.
+        // Hidden already (the tile): the very first frame is drawn without text.
         private = !ShareGuard.textVisible.value
         view.visibility = if (private) View.INVISIBLE else View.VISIBLE
+        shareHidden.value = ShareGuard.hides(LiveWindow.TRANSLATE)
+        view.share(shareHidden.value)
         val (sw, sh) = screen()
         val safe = safeArea()
         val rect = placement?.let { BoxGeometry.place(BoxGeometry.fromPlacement(it, sw, sh), safe, snapPx()) }
@@ -189,13 +210,13 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
         }
         text = view
         boxParams = params
-        // A screen share Android reported as this first window opened (the callback starts with it): no frame with text.
         private = !ShareGuard.textVisible.value
         attachDrag(view)
         if (this.showGrip) addGrip()
         applyBox()
         // The latest state when the post runs, so changes from other threads can never arrive out of order.
         stopWatching = ShareGuard.observe { main.post { applyPrivate(!ShareGuard.textVisible.value) } }
+        stopShare = ShareGuard.observeCaptureHidden { main.post(::applyShare) }
         return true
     }
 
@@ -209,6 +230,8 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
         text = null
         stopWatching?.invoke()
         stopWatching = null
+        stopShare?.invoke()
+        stopShare = null
         private = false
         owner.stop()
     }
@@ -479,6 +502,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
                         if (paused.value) actions.onResume() else actions.onPause()
                     }
                     ToolButton(Icons.Rounded.VisibilityOff, "Hide the box and the dot") { actions.onHide() }
+                    ShareToolButton()
                     ToolButton(Icons.Rounded.TextDecrease, "Smaller text") { actions.onTextSize(-2) }
                     ToolButton(Icons.Rounded.TextIncrease, "Larger text") { actions.onTextSize(2) }
                     ToolButton(Icons.Rounded.Contrast, "Less opaque") { actions.onOpacity(-0.1f) }
@@ -518,6 +542,36 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
         main.removeCallbacks(closeToolbar)
         toolbar?.let { PrivateWindows.remove(wm, it) }
         toolbar = null
+    }
+
+    /** The Private or Visible switch (🔒 or 👁, in the state's colour), "Hide this window from screen shares". */
+    @androidx.compose.runtime.Composable
+    private fun ShareToolButton() {
+        val hidden = shareHidden.value
+        val name = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.share_switch)
+        val state = androidx.compose.ui.res.stringResource(
+            if (hidden) com.echoledger.mobile.R.string.share_private else com.echoledger.mobile.R.string.share_visible
+        )
+        Box(
+            Modifier.size(40.dp).clip(CircleShape)
+                .toggleable(value = hidden, role = Role.Switch, onValueChange = {
+                    main.removeCallbacks(closeToolbar)
+                    main.postDelayed(closeToolbar, TOOLBAR_IDLE_MS)
+                    ShareGuard.toggleCapture(LiveWindow.TRANSLATE)
+                })
+                .semantics {
+                    contentDescription = name
+                    stateDescription = state
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (hidden) EchoIcons.PrivateWindow else EchoIcons.VisibleWindow,
+                contentDescription = null,
+                tint = if (hidden) ShareCaptureColors.private else ShareCaptureColors.visible,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 
     @androidx.compose.runtime.Composable
@@ -584,8 +638,8 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
         const val GRIP_FADE_MS = 3_000L
         const val TOOLBAR_IDLE_MS = 6_000L
 
-        /** Nine 40 dp buttons with 2 dp gaps and 4 dp padding: one row when the screen is wide enough. */
-        const val TOOLBAR_DP = 9 * 40 + 8 * 2 + 8
+        /** Ten 40 dp buttons with 2 dp gaps and 4 dp padding: one row when the screen is wide enough. */
+        const val TOOLBAR_DP = 10 * 40 + 9 * 2 + 8
         const val FADE_IN_MS = 120L
         const val FADE_OUT_MS = 250L
         const val TAIL = 400

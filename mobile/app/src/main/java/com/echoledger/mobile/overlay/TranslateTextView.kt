@@ -30,6 +30,9 @@ import com.echoledger.mobile.translate.TranslateLanguages
  * Box: a rounded panel (dark 72 % / light 85 % / none), Inter 500, the newest [lines] lines; words still changing at 60 %.
  * Subtitles: centred white text with a dark outline, optionally on a black 60 % box. An optional small line of what was
  * said sits above. Urdu uses Noto Nastaliq with extra line height; Arabic and Urdu run right to left.
+ *
+ * At the bottom, the line that says who can see the box ([share], CA-A4): green with a dashed border while Private, the
+ * warning colour with a solid border while Visible.
  */
 @SuppressLint("ViewConstructor")
 class TranslateTextView(context: Context, private val subtitles: Boolean) : View(context) {
@@ -54,6 +57,16 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         pathEffect = DashPathEffect(floatArrayOf(6 * density, 4 * density), 0f)
     }
     private val rect = RectF()
+    private val status = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val statusStroke = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val shareBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1 * density
+    }
+    private val shareDashes = DashPathEffect(floatArrayOf(6 * density, 4 * density), 0f)
 
     private var textSp = 16
     private var lines = 2
@@ -69,6 +82,12 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
     private var waiting = false
     private var notice: String? = null
     private var editing = false
+
+    /** Private (true), Visible (false), or neither line nor border (null). */
+    private var shareHidden: Boolean? = null
+
+    /** The line for [shareHidden], cut to the box's width when it is built (nothing is made while a frame is drawn). */
+    private var statusLine: CharSequence = ""
 
     private var layoutFill: StaticLayout? = null
     private var layoutStroke: StaticLayout? = null
@@ -107,12 +126,21 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         invalidate()
     }
 
-    /** The height that shows [lines] lines (and the original line) at the current size. */
+    /** Live Translate's Private ([hidden]) or Visible state, or null for neither the line nor the border. */
+    fun share(hidden: Boolean?) {
+        if (hidden == shareHidden) return
+        shareHidden = hidden
+        rebuild()
+    }
+
+    /** The height that shows [lines] lines (and the original line and the share line) at the current size. */
     fun preferredHeight(): Int {
         val lineHeight = textSp * scaled * lineSpacing()
         val originalHeight = if (showOriginal) ORIGINAL_SP * scaled * 1.4f else 0f
-        return (lines * lineHeight + originalHeight + 2 * padV()).toInt()
+        return (lines * lineHeight + originalHeight + statusHeight() + 2 * padV()).toInt()
     }
+
+    private fun statusHeight(): Float = if (shareHidden != null) STATUS_SP * scaled * 1.4f else 0f
 
     private fun lineSpacing(): Float = if (language == "ur") 1.7f else 1.3f
 
@@ -145,6 +173,26 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         small.typeface = naskh?.takeIf { TranslateLanguages.rtl(originalLanguage) } ?: inter ?: Typeface.DEFAULT
         small.textSize = ORIGINAL_SP * scaled
         small.color = if (onLight) Color.argb(178, 0x1C, 0x20, 0x24) else Color.argb(178, 255, 255, 255)
+        shareHidden?.let { hidden ->
+            // The app's own words, in its own direction; on the light panel the light theme's darker green and red.
+            val colour = when {
+                hidden && onLight -> LIGHT_PRIVATE
+                hidden -> DARK_PRIVATE
+                onLight -> LIGHT_VISIBLE
+                else -> DARK_VISIBLE
+            }
+            status.typeface = (if (rtlApp()) naskh else inter) ?: Typeface.DEFAULT
+            status.textSize = STATUS_SP * scaled
+            status.color = colour
+            statusStroke.typeface = status.typeface
+            statusStroke.textSize = status.textSize
+            statusStroke.strokeWidth = 2 * density
+            statusStroke.color = Color.argb(220, 0, 0, 0)
+            shareBorder.color = Color.argb((BORDER_ALPHA * 255).toInt(), Color.red(colour), Color.green(colour), Color.blue(colour))
+            shareBorder.pathEffect = if (hidden) shareDashes else null
+            val words = resources.getString(if (hidden) R.string.share_private_line else R.string.share_visible_line)
+            statusLine = TextUtils.ellipsize(words, status, width.toFloat(), TextUtils.TruncateAt.END)
+        }
 
         val shown = SpannableStringBuilder()
         notice?.let { shown.append(it) } ?: run {
@@ -195,6 +243,18 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         if (editing) {
             rect.set(outline.strokeWidth, outline.strokeWidth, w - outline.strokeWidth, h - outline.strokeWidth)
             canvas.drawRoundRect(rect, radius, radius, outline)
+        } else if (shareHidden != null) {
+            val inset = shareBorder.strokeWidth / 2
+            rect.set(inset, inset, w - inset, h - inset)
+            canvas.drawRoundRect(rect, radius, radius, shareBorder)
+        }
+        // CA-A4: the line at the bottom, under the words.
+        val bottom = h - statusHeight()
+        if (shareHidden != null && statusLine.isNotEmpty()) {
+            val x = originalX(w, status.measureText(statusLine, 0, statusLine.length), padH(), subtitles, rtlApp())
+            val y = h - padV() - status.descent()
+            if (outlined()) canvas.drawText(statusLine, 0, statusLine.length, x, y, statusStroke)
+            canvas.drawText(statusLine, 0, statusLine.length, x, y, status)
         }
         var top = padV()
         if (showOriginal && original.isNotBlank() && notice == null) {
@@ -212,7 +272,7 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         val first = (layout.lineCount - lines).coerceAtLeast(0)
         val shift = layout.getLineTop(first).toFloat()
         val save = canvas.save()
-        canvas.clipRect(0f, top, w, h - padV() + 2 * density)
+        canvas.clipRect(0f, top, w, bottom - padV() + 2 * density)
         canvas.translate(padH(), top - shift)
         layoutStroke?.draw(canvas)
         layout.draw(canvas)
@@ -236,8 +296,21 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
     private fun withAlpha(color: Int, alpha: Float) =
         Color.argb((alpha * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
+    /** The app's own language reads right to left (Urdu). */
+    private fun rtlApp(): Boolean = resources.configuration.layoutDirection == LAYOUT_DIRECTION_RTL
+
     companion object {
         const val ORIGINAL_SP = 12
+
+        /** The share line's size: small, under the box's words. */
+        const val STATUS_SP = 11
+
+        /** The share line's colours, as ShareCaptureColors (dark) and the light theme's success and warning. */
+        private val DARK_PRIVATE = Color.rgb(0x4A, 0xDE, 0x80)
+        private val DARK_VISIBLE = Color.rgb(0xFD, 0xB0, 0x22)
+        private val LIGHT_PRIVATE = Color.rgb(0x0E, 0x76, 0x54)
+        private val LIGHT_VISIBLE = Color.rgb(0xB5, 0x47, 0x08)
+        private const val BORDER_ALPHA = 0.7f
         private const val DOT_MS = 300L
 
         /**

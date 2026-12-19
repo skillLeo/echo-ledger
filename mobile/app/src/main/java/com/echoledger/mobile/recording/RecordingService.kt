@@ -1283,6 +1283,8 @@ class RecordingService : LifecycleService() {
         }
         panel?.hide()
         panel = null
+        // The recording's call ended: the captions' choice ends with it, and the next call starts Private (CA-A4).
+        com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.CAPTIONS)
         if (keepPill) {
             pill?.avoid(null)
         } else {
@@ -1458,6 +1460,8 @@ class RecordingService : LifecycleService() {
     private fun closeCaptionPanel() {
         panel?.hide()
         panel = null
+        // Closed: their choice ends with them, so they open Private again (CA-A4).
+        com.echoledger.mobile.core.ShareGuard.closed(com.echoledger.mobile.core.LiveWindow.CAPTIONS)
         pill?.avoid(null)
     }
 

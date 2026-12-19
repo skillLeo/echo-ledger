@@ -4,8 +4,9 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.compose.ui.semantics.SemanticsProperties
+import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
-import com.echoledger.mobile.core.ShareGuardMemory
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.AppTest
@@ -30,13 +31,14 @@ import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /**
- * The owner's decisions (2.0.5, and 2.1's MOM-02 in docs/PLAN_BUGS_PILL.md): the recording controls and the after-call
- * card never carry FLAG_SECURE, whatever the settings, so they show in screenshots and screen shares and never stop a
- * screenshot. The live-words windows (captions, Live Assist, Live Translate's box, grip, dot and toolbar) carry it only
- * with Settings › Privacy & data › Hide EchoLedger's live words on: from Android 15 (on by default) only while Android's
- * screen-recording callback reports a share, before that (off by default) whenever the switch is on, when the captions
- * say screenshots are blocked. The flag holds from the first frame, through every change the windows make, and follows
- * the setting and the share while they are open. The flags are read from what the window manager holds (each window's
+ * The owner's decisions (2.0.5, 2.1's MOM-02 in docs/PLAN_BUGS_PILL.md, and 2026-12-19's docs/PLAN_CALL_ASSISTANT.md
+ * CA-A4): the recording controls and the after-call card never carry FLAG_SECURE, whatever the choices, so they show in
+ * screenshots and screen shares and never stop a screenshot. The live-words windows (captions, Live Assist, Live
+ * Translate's box, grip, dot and toolbar) start Private and carry it only while their own switch says Private: from
+ * Android 15 only while Android's screen-recording callback reports a share, before that whenever they are open, when the
+ * captions say screenshots are blocked. Private, a window still shows its words on the phone. The flag holds from the
+ * first frame, through every change the windows make, and follows each choice and the share while they are open. The
+ * flags are read from what the window manager holds (each window's
  * own copy), not from the params object the overlay keeps. Tests without a Config run on Android 14 (AppTest).
  *
  * A change on the main thread reaches the windows at once, so most tests never idle the looper: idling runs animation
@@ -76,7 +78,11 @@ class PrivateWindowsTest : AppTest() {
 
     private fun flagsOf(window: FloatingWindow): Int = checkNotNull(onScreen()[window.title]) { "${window.title} is not on screen" }
 
-    private fun live(hidden: Boolean) = runBlocking { app.graph.settings.update { it.copy(hideLiveWords = hidden) } }
+    /** Every live-words window hidden from screen shares and recordings, or every one shown in them, saved as the settings do. */
+    private fun live(hidden: Boolean) = LiveWindow.entries.forEach { ShareGuard.setCaptureHidden(it, hidden) }
+
+    /** One window's own choice, saved. */
+    private fun live(window: LiveWindow, hidden: Boolean) = ShareGuard.setCaptureHidden(window, hidden)
 
     private fun block(on: Boolean) = runBlocking { app.graph.settings.update { it.copy(blockScreens = on) } }
 
@@ -238,7 +244,6 @@ class PrivateWindowsTest : AppTest() {
 
     private companion object {
         const val HARDWARE = WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-        val AppSettingsDefaults = com.echoledger.mobile.data.AppSettings()
 
         /** WindowManager.SCREEN_RECORDING_STATE_VISIBLE and _NOT_VISIBLE (Android 15). */
         const val SHARED = 1
@@ -275,17 +280,17 @@ class PrivateWindowsTest : AppTest() {
     }
 
     @Test
-    fun `a setting changed on another thread reaches the windows through the main thread`() {
+    fun `a choice changed on another thread reaches the windows through the main thread`() {
         live(false)
         captions()
         liveTranslate(toolbar = false)
         assertFalse(secure(flagsOf(FloatingWindow.CAPTIONS)))
-        // Saved from a background thread, the way a settings import or reset does it.
-        val change = Thread { runBlocking { app.graph.settings.update { it.copy(hideLiveWords = true) } } }
+        // From a background thread, the way a call ending on the recorder's thread closes the windows' choices.
+        val change = Thread { LiveWindow.entries.forEach { ShareGuard.closed(it) } }
         change.start()
         change.join(10_000)
         assertFalse("the change finished", change.isAlive)
-        assertTrue(ShareGuard.hideLive.value)
+        assertEquals(LiveWindow.ALL, ShareGuard.captureHidden.value)
         assertFalse("not from the other thread itself", secure(flagsOf(FloatingWindow.CAPTIONS)))
         idle()
         assertTrue(secure(flagsOf(FloatingWindow.CAPTIONS)))
@@ -293,42 +298,15 @@ class PrivateWindowsTest : AppTest() {
         assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE_GRIP)))
     }
 
+    /** CA-A4: nothing is kept between processes; a new one opens every window Private from its first frame. */
     @Test
-    fun `a window opened before the store has loaded starts with the default, then follows the store`() {
-        live(true)
-        // A new process whose small memory is empty (the first start after the update): the default until the store answers.
-        ShareGuard.resetForTest()
-        liveTranslate(toolbar = false)
-        afterCallCard()
-
-        assertFalse("Android 14's default at once, before the settings store answered", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
-        assertFalse("the card shows at once", secure(flagsOf(FloatingWindow.AFTER_CALL_CARD)))
-        DecisionPopup.hide() // its progress line would run out while the looper turns
-        pumpUntil("the stored choice to arrive") { secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)) }
-        assertTrue(ShareGuard.hideLive.value)
-    }
-
-    @Test
-    fun `the choice kept from the last process gives the first frame its flag`() {
-        live(true)
-        assertEquals("every saved change reaches the memory", true, ShareGuardMemory(app).read()?.hideLive)
-        ShareGuard.resetForTest()
-        ShareGuard.restore(ShareGuardMemory(app)) // a new process
-        captions()
-        assertTrue("on is honoured from the first frame", secure(flagsOf(FloatingWindow.CAPTIONS)))
-    }
-
-    @Test
-    @Config(sdk = [35])
-    fun `from Android 15 an off kept from the last process holds from the first frame of a share`() {
-        recordings(state = SHARED)
+    fun `a new process opens every window Private from the first frame, whatever was chosen before`() {
         live(false)
-        assertEquals("every saved change reaches the memory", false, ShareGuardMemory(app).read()?.hideLive)
-        ShareGuard.resetForTest()
-        assertTrue("the default would hide them", ShareGuard.hideLive.value)
-        ShareGuard.restore(ShareGuardMemory(app)) // a new process
+        ShareGuard.resetForTest() // a new process
         captions()
-        assertFalse("off is honoured from the first frame", secure(flagsOf(FloatingWindow.CAPTIONS)))
+        liveTranslate(toolbar = false)
+        assertTrue(secure(flagsOf(FloatingWindow.CAPTIONS)))
+        assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
     }
 
     @Test
@@ -418,7 +396,7 @@ class PrivateWindowsTest : AppTest() {
 
     @Test
     @Config(sdk = [35])
-    fun `on Android 15 a screen share hides the live words to the grey dot and its end shows them again`() {
+    fun `on Android 15 a screen share makes the hidden live words a black box in it, still readable on the phone`() {
         val android = recordings()
         liveTranslate(toolbar = false)
         pill()
@@ -430,12 +408,13 @@ class PrivateWindowsTest : AppTest() {
         android.say(SHARED)
         idle()
         assertTrue(ShareGuard.shared.value)
-        assertFalse("the live words hide in the share", ShareGuard.textVisible.value)
-        assertEquals(View.INVISIBLE, boxView().visibility)
-        assertTrue("the grey dot is there instead", dotView() != null)
-        assertTrue("the box stays a black box too", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        // The owner's decision (2026-12-19): hidden from capture is never hidden from the person.
+        assertTrue("the words stay on the phone's own screen", ShareGuard.textVisible.value)
+        assertEquals(View.VISIBLE, boxView().visibility)
+        assertEquals("no grey dot in their place", null, dotView())
+        assertTrue("a black box in the share", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE_GRIP)))
         assertFalse("the pill always shows", secure(flagsOf(FloatingWindow.RECORDING_CONTROLS)))
-        assertTrue("the pill keeps its words: only the live words hide", ShareGuard.hiddenByUser.value.not())
 
         android.say(NOT_SHARED)
         idle()
@@ -448,12 +427,84 @@ class PrivateWindowsTest : AppTest() {
 
     @Test
     @Config(sdk = [35])
-    fun `on Android 15 a share already running when the first window opens hides it at once`() {
+    fun `on Android 15 a share already running when the first window opens makes it a black box at once, still readable`() {
         recordings(state = SHARED)
         liveTranslate(toolbar = false)
-        assertFalse(ShareGuard.textVisible.value)
-        assertEquals(View.INVISIBLE, boxView().visibility)
+        assertTrue(ShareGuard.textVisible.value)
+        assertEquals(View.VISIBLE, boxView().visibility)
         assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+    }
+
+    /** 2026-12-19: each window follows its own choice; a share leaves out only the windows hidden from it. */
+    @Test
+    @Config(sdk = [35])
+    fun `on Android 15 a share leaves out only the windows whose own choice hides them`() {
+        val android = recordings()
+        live(LiveWindow.TRANSLATE, false)
+        everyWindow()
+        android.say(SHARED)
+        assertTrue(secure(flagsOf(FloatingWindow.CAPTIONS)))
+        assertTrue(secure(flagsOf(FloatingWindow.ASSIST_CARD)))
+        listOf(FloatingWindow.LIVE_TRANSLATE, FloatingWindow.LIVE_TRANSLATE_GRIP, FloatingWindow.LIVE_TRANSLATE_TOOLBAR).forEach {
+            assertFalse("${it.title} shows in the share, as chosen", secure(flagsOf(it)))
+        }
+        live(LiveWindow.CAPTIONS, false)
+        assertFalse("shown during the share: its flag goes at once", secure(flagsOf(FloatingWindow.CAPTIONS)))
+        assertTrue("the others stay as they were", secure(flagsOf(FloatingWindow.ASSIST_CARD)))
+        live(LiveWindow.TRANSLATE, true)
+        assertTrue("hidden during the share: its flag comes at once", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE_TOOLBAR)))
+    }
+
+    @Test
+    fun `on Android 14 a window Private on its own carries the flag, the others stay plain`() {
+        live(false)
+        live(LiveWindow.ASSIST, true)
+        everyWindow()
+        assertTrue(secure(flagsOf(FloatingWindow.ASSIST_CARD)))
+        assertFalse(secure(flagsOf(FloatingWindow.CAPTIONS)))
+        assertFalse(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        onScreen().filterKeys { it in alwaysShown }.forEach { (title, flags) -> assertFalse(title, secure(flags)) }
+    }
+
+    /** The toolbar's switch turns Live Translate's own choice the other way (CA-A4: until it closes). */
+    @Test
+    @Config(sdk = [35])
+    fun `Live Translate's toolbar switch turns its own choice and leaves the others alone`() {
+        recordings(state = SHARED)
+        liveTranslate(toolbar = true)
+        captions()
+        assertTrue(secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        val label = app.getString(com.echoledger.mobile.R.string.share_switch)
+        val toolbar = onScreenView(FloatingWindow.LIVE_TRANSLATE_TOOLBAR) as android.view.ViewGroup
+        val node = toolbarNode(toolbar, label)
+        assertEquals(
+            "a switch, on while hidden",
+            androidx.compose.ui.state.ToggleableState.On,
+            node.config[SemanticsProperties.ToggleableState]
+        )
+        node.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action?.invoke()
+        idle()
+        assertFalse("shown in the share now", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        assertTrue("the captions keep theirs", secure(flagsOf(FloatingWindow.CAPTIONS)))
+        assertEquals(setOf(LiveWindow.CAPTIONS, LiveWindow.ASSIST), ShareGuard.captureHidden.value)
+        assertEquals(
+            androidx.compose.ui.state.ToggleableState.Off,
+            toolbarNode(toolbar, label).config[SemanticsProperties.ToggleableState]
+        )
+    }
+
+    /** The semantics node labelled [label] in a Compose window (the toolbar's switch). */
+    private fun toolbarNode(window: android.view.ViewGroup, label: String): androidx.compose.ui.semantics.SemanticsNode {
+        idle()
+        val root = window.getChildAt(0) as androidx.compose.ui.node.RootForTest
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.SemanticsNode? {
+            val described = SemanticsProperties.ContentDescription in node.config &&
+                label in node.config[SemanticsProperties.ContentDescription]
+            if (described) return node
+            return node.children.firstNotNullOfOrNull(::walk)
+        }
+        return checkNotNull(walk(root.semanticsOwner.unmergedRootSemanticsNode)) { "no $label in the toolbar" }
     }
 
     @Test
@@ -462,7 +513,7 @@ class PrivateWindowsTest : AppTest() {
         val android = recordings()
         live(false)
         pill()
-        pumpUntil("the switch to reach the windows") { !ShareGuard.hideLive.value }
+        pumpUntil("the switch to reach the windows") { ShareGuard.captureHidden.value.isEmpty() }
         liveTranslate(toolbar = false)
 
         android.say(SHARED)
@@ -502,12 +553,14 @@ class PrivateWindowsTest : AppTest() {
     }
 
     @Test
-    fun `before Android 15 there is no callback, the switch starts off, and on it sets the flag without any signal`() {
+    fun `before Android 15 there is no callback, the window starts Private, and Private sets the flag without any signal`() {
         val android = recordings()
         liveTranslate(toolbar = false)
         assertTrue(android.callbacks.isEmpty())
         assertTrue(ShareGuard.textVisible.value)
-        assertFalse("off by default", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        assertTrue("Private from the start", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
+        live(false)
+        assertFalse("Visible: plain", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
         live(true)
         assertTrue("FLAG_SECURE without any signal", secure(flagsOf(FloatingWindow.LIVE_TRANSLATE)))
         live(false)
@@ -517,7 +570,7 @@ class PrivateWindowsTest : AppTest() {
     @Test
     @Config(sdk = [29])
     fun `on Android 10 the live words are secure while the switch is on and the pill is not`() {
-        assertFalse("off by default", AppSettingsDefaults.hideLiveWords)
+        assertEquals("Private by default", LiveWindow.ALL, ShareGuard.captureHidden.value)
         live(true)
         liveTranslate(toolbar = false)
         pill()
@@ -554,18 +607,20 @@ class PrivateWindowsTest : AppTest() {
         return texts
     }
 
+    /** CA-A4 (D2): Private in every call, on Android 14 too, where nothing reports a share. */
     @Test
-    fun `on Android 14 every floating window is plain by default, so screenshots work during a call`() {
-        assertFalse("off by default before Android 15", AppSettingsDefaults.hideLiveWords)
+    fun `on Android 14 every live-words window is secure by default, and the pill and the card plain`() {
         everyWindow()
-        assertSecureAsDecided("by default on Android 14", hidden = false)
+        assertSecureAsDecided("by default on Android 14", hidden = true)
+        live(false)
+        assertSecureAsDecided("made Visible", hidden = false)
     }
 
     @Test
     @Config(sdk = [35])
-    fun `from Android 15 the switch is on, yet no window is secure until Android reports a share, and none after it`() {
+    fun `from Android 15 every window is Private, yet none is secure until Android reports a share, and none after it`() {
         val android = recordings()
-        assertTrue("on by default from Android 15", AppSettingsDefaults.hideLiveWords)
+        assertEquals("Private by default", LiveWindow.ALL, ShareGuard.captureHidden.value)
         everyWindow()
         assertSecureAsDecided("no share: screenshots work", hidden = false)
 
@@ -601,12 +656,20 @@ class PrivateWindowsTest : AppTest() {
         }
         live(false)
         sensitivity().forEach { (window, value) -> assertEquals("switch off: ${window.title}", View.CONTENT_SENSITIVITY_AUTO, value) }
+        // Each window by its own choice (2026-12-19): only the captions hidden, only the captions sensitive.
+        live(LiveWindow.CAPTIONS, true)
+        sensitivity().forEach { (window, value) ->
+            val wanted = if (window.live == LiveWindow.CAPTIONS) View.CONTENT_SENSITIVITY_SENSITIVE else View.CONTENT_SENSITIVITY_AUTO
+            assertEquals("captions only: ${window.title}", wanted, value)
+        }
     }
 
     @Test
-    fun `on Android 14 with the switch on the captions say screenshots are blocked, and nothing with it off`() {
+    fun `on Android 14 Private captions say screenshots are blocked, and Visible ones nothing`() {
         captions()
-        assertFalse("off by default: no note", NO_SCREENSHOTS in captionTexts())
+        assertTrue("Private by default: the note", NO_SCREENSHOTS in captionTexts())
+        live(false)
+        assertFalse(NO_SCREENSHOTS in captionTexts())
         live(true)
         assertTrue(NO_SCREENSHOTS in captionTexts())
         assertTrue("the flag the note explains", secure(flagsOf(FloatingWindow.CAPTIONS)))

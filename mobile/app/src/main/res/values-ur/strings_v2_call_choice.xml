@@ -40,6 +40,9 @@
     <string name="cc_not_deleted_yet">ابھی حذف نہیں ہوئی۔ دوبارہ منتخب کریں۔</string>
     <string name="cc_block_screens">EchoLedger کے اسکرین شاٹس روکیں</string>
     <string name="cc_block_screens_help">بند: آپ ایپ کے اسکرین شاٹس لے سکتے ہیں، سوائے ان اسکرینز کے جن پر کلیدیں یا ریکوری کوڈز ہوں۔ آن: EchoLedger کی اپنی اسکرینز کیپچر نہیں ہو سکتیں اور حالیہ ایپس میں چھپی رہتی ہیں۔</string>
+    <!-- Since 2026-12-19 each live-words window has its own Private or Visible switch (strings_v2_share_capture.xml):
+         cc_hide_live_words, its two lines and cc_live_words_turned_off are no longer shown, and stay only until
+         docs/v2/copy/call-choice.md drops their rows. -->
     <string name="cc_hide_live_words">EchoLedger کے لائیو الفاظ اسکرین شیئر میں چھپائیں</string>
     <string name="cc_hide_live_words_help">آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر اور اسکرین ریکارڈنگ میں کالا ڈبہ دکھتے ہیں۔ اسکرین شاٹس لیے جا سکتے ہیں۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔</string>
     <string name="cc_hide_live_words_help_old">آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر اور اسکرین ریکارڈنگ میں کالا ڈبہ دکھتے ہیں، اور جب تک یہ کھلے ہوں اسکرین شاٹس نہیں لیے جا سکتے۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔</string>

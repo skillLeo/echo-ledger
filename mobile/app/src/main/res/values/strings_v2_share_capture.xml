@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Each live-words window's Private or Visible switch (docs/PLAN_CALL_ASSISTANT.md CA-A4 and its section 3 words):
+     the switch in the window's header, the line at its bottom and the note on Privacy & data. values/ is English,
+     values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="share_private">Private</string>
+    <string name="share_visible">Visible</string>
+    <string name="share_private_line">Private · only you can see this</string>
+    <string name="share_visible_line">Visible · others can see this in screen shares and recordings</string>
+    <!-- The switch's name for screen readers; on means Private. -->
+    <string name="share_switch">Hide this window from screen shares</string>
+    <string name="share_settings_title">Screen shares and recordings</string>
+    <!-- Android 15 and later: a Private window is left out only while a share or recording runs. -->
+    <string name="share_settings_note">In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
+    <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
+    <string name="share_settings_note_old">In a call, the captions, Live Assist and Live Translate start Private: only you can see them, and screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or the call ends. The recording pill and the after-call card always show.</string>
+</resources>
