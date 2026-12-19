@@ -11,8 +11,10 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiFeedbackController;
 use App\Http\Controllers\Api\AppFeedbackController;
 use App\Http\Controllers\Api\AskController;
+use App\Http\Controllers\Api\Assist\AssistLibraryController;
 use App\Http\Controllers\Api\Assist\AssistLiveController;
 use App\Http\Controllers\Api\Assist\AssistPrepController;
+use App\Http\Controllers\Api\Assist\AssistPrepItemController;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Http\Controllers\Api\Assist\InternalAssistController;
 use App\Http\Controllers\Api\AuthController;
@@ -386,6 +388,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::middleware(['abilities:library:read', EnsureLiveAssist::class])->group(function (): void {
             Route::get('preps', [AssistPrepController::class, 'index'])->name('api.assist.preps');
             Route::get('preps/{id}', [AssistPrepController::class, 'show'])->name('api.assist.preps.show');
+            Route::get('library', [AssistLibraryController::class, 'index'])->name('api.assist.library');
             Route::get('sessions', [AssistSessionController::class, 'index'])->name('api.assist.sessions');
             Route::get('sessions/{id}', [AssistSessionController::class, 'show'])->name('api.assist.sessions.show');
             Route::get('sessions/{id}/report', [AssistSessionController::class, 'report'])->name('api.assist.sessions.report');
@@ -397,6 +400,19 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('preps/{id}/documents', [AssistPrepController::class, 'attach'])->name('api.assist.preps.documents');
             Route::delete('preps/{id}/documents/{fileId}', [AssistPrepController::class, 'detach'])->name('api.assist.preps.documents.destroy');
             Route::post('preps/{id}/arm', [AssistPrepController::class, 'arm'])->name('api.assist.preps.arm');
+            // Get ready (1.9.0-t, V23-14): bubbles, preparing, corrections, own answers, copies, and My documents.
+            Route::post('preps/{id}/items', [AssistPrepItemController::class, 'store'])->name('api.assist.preps.items.store');
+            Route::post('preps/{id}/items/file', [AssistPrepItemController::class, 'file'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.file');
+            Route::post('preps/{id}/items/voice', [AssistPrepItemController::class, 'voice'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.voice');
+            Route::post('preps/{id}/items/saved', [AssistPrepItemController::class, 'saved'])->name('api.assist.preps.items.saved');
+            Route::patch('preps/{id}/items/{item}', [AssistPrepItemController::class, 'update'])->name('api.assist.preps.items.update');
+            Route::delete('preps/{id}/items/{item}', [AssistPrepItemController::class, 'destroy'])->name('api.assist.preps.items.destroy');
+            Route::post('preps/{id}/prepare', [AssistPrepItemController::class, 'prepare'])->middleware('throttle:assist-prep-build')->name('api.assist.preps.prepare');
+            Route::post('preps/{id}/correct', [AssistPrepItemController::class, 'correct'])->middleware('throttle:assist-prep-build')->name('api.assist.preps.correct');
+            Route::post('preps/{id}/answers/{index}', [AssistPrepItemController::class, 'answer'])->name('api.assist.preps.answers');
+            Route::post('preps/{id}/copy', [AssistPrepItemController::class, 'copy'])->name('api.assist.preps.copy');
+            Route::post('library', [AssistLibraryController::class, 'store'])->middleware('throttle:assist-prep-upload')->name('api.assist.library.store');
+            Route::delete('library/{id}', [AssistLibraryController::class, 'destroy'])->name('api.assist.library.destroy');
             Route::post('sessions/{id}/turns', [AssistSessionController::class, 'turns'])->name('api.assist.sessions.turns');
             Route::post('sessions/{id}/end', [AssistSessionController::class, 'end'])->name('api.assist.sessions.end');
             // HTTP mode (1.9.0-q): one app message in, its answer streamed back as server-sent events.
