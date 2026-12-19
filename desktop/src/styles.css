@@ -1942,14 +1942,40 @@ span.privacy-badge { cursor: default; }
 .review-badge .privacy-badge { background: rgba(24, 25, 27, 0.86); }
 /* Screen-share visibility per window (v2.0): the card's and the captions' badge says what the system reads back. */
 .window-share { position: relative; display: inline-flex; align-items: center; }
-.window-share-badge { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 5px; border: 0; border-radius: var(--radius-full); background: transparent; color: #b0b4ba; font: inherit; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; cursor: pointer; }
-span.window-share-badge { cursor: default; background: var(--surface-3); color: var(--text-muted); height: 22px; padding: 0 var(--space-2); }
-.window-share-badge.hidden { color: #3dd68c; }
-.window-share-badge.shown, .window-share-badge.could_not_hide { color: #ffca16; }
-span.window-share-badge.hidden { color: var(--success); }
-span.window-share-badge.shown, span.window-share-badge.could_not_hide { color: var(--warning); }
-.window-share-badge:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
-.window-share-menu { position: absolute; top: 24px; left: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; min-width: 220px; padding: 8px; border-radius: var(--radius-md, 8px); background: rgba(24, 25, 27, 0.96); color: #e8e9eb; font-size: var(--text-xs); }
+/* CA-A4: the four windows' privacy toggle, line and frame: quiet, never a banner. Private: a lock, a dashed border and a
+   green line. Visible: an eye, a solid border and the line in the warning colour. A caution (a Mac not checked, a check
+   that failed, a black box) in the warning colour; a flag that did not hold in red. The main window and Settings take
+   the theme's colours; the floating windows (dark glass) their bright ones; the card follows its own theme. */
+:root { --share-private: var(--success); --share-visible: var(--warning); --share-failed: var(--danger); }
+.overlay-root, .pill-root { --share-private: #3dd68c; --share-visible: #ffca16; --share-failed: #ff8a80; }
+.el-assist-root { --share-private: var(--el-role-success-default, #3dd68c); --share-visible: var(--el-role-warning-default, #ffca16); --share-failed: var(--el-role-danger-default, #ff8a80); }
+.share-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; min-width: 22px; height: 22px; padding: 0 7px; border: 1px solid transparent; border-radius: 999px; background: transparent; font: inherit; font-size: 11px; font-weight: 600; line-height: 1; cursor: pointer; }
+.share-toggle:hover { background: rgba(127, 127, 127, 0.16); }
+.share-toggle:focus-visible { outline: 2px solid var(--accent-strong, #3e63dd); outline-offset: 1px; }
+.share-toggle--private { color: var(--share-private); border-color: color-mix(in srgb, var(--share-private) 45%, transparent); border-style: dashed; }
+.share-toggle--visible { color: var(--share-visible); border-color: color-mix(in srgb, var(--share-visible) 45%, transparent); }
+.share-toggle--compact { width: 24px; padding: 0; }
+.share-toggle svg { flex: none; }
+.share-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.share-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.share-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.share-line--private { color: var(--share-private); }
+.share-line--caution, .share-line--visible { color: var(--share-visible); }
+.share-line--failed { color: var(--share-failed); }
+.share-line-action { flex: none; padding: 0 6px; height: 18px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+/* The frame: on the card, the captions and the pill their own border; the main window an inset line round it all. */
+.el-share-frame--hidden { border-style: dashed !important; border-color: color-mix(in srgb, var(--share-private) 62%, transparent) !important; }
+.el-share-frame--shown { border-style: solid !important; border-color: color-mix(in srgb, var(--share-visible) 58%, transparent) !important; }
+html[data-share-frame] body::after { content: ""; position: fixed; inset: 0; z-index: 2147483000; border: 1px solid transparent; border-radius: var(--window-radius, 10px); pointer-events: none; }
+html[data-share-frame="hidden"] body::after { border-style: dashed; border-color: color-mix(in srgb, var(--share-private) 62%, transparent); }
+html[data-share-frame="shown"] body::after { border-color: color-mix(in srgb, var(--share-visible) 55%, transparent); }
+/* Where each window says it. */
+.overlay-share { flex: none; margin-top: 2px; }
+.el-assist__share { flex: none; margin-top: auto; }
+.rec-share, .el-pill-share { justify-content: center; max-width: 100%; padding: 0 8px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55); }
+.main-share { position: fixed; inset-inline-end: 14px; bottom: 8px; z-index: 50; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 28px); padding: 2px 10px; border-radius: 999px; background: var(--surface-1, rgba(127, 127, 127, 0.08)); pointer-events: auto; }
+.main-share-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.main-share-row { display: flex; justify-content: flex-end; padding: 6px 12px 0; }
 .share-hide { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .share-durations { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 180px; padding: 4px; border-radius: var(--radius-md, 8px); background: var(--surface-2, var(--surface-3)); }
 .share-durations .btn { justify-content: flex-start; }

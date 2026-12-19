@@ -730,6 +730,19 @@ const commands: Record<string, (args: Args) => unknown> = {
   // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
   pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),
   privacy_status: () => privacyStatus(),
+  // CA-A4: "&share=private" or "&share=visible": every window's own toggle (with ca_privacy_v2), during a call.
+  privacy_window_share: ({ which }) => {
+    if (!params.get("share")) return null;
+    const shown = params.get("share") === "visible";
+    const name = (which as string | null) ?? (screen.startsWith("controls-assist") ? "card" : screen.startsWith("controls") ? "captions" : "main");
+    return {
+      which: name, shown, inCall: true, chosen: shown, toggle: true, state: shown ? "shown" : "hidden",
+      line: shown ? "visible" : "private",
+      lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",
+      badge: shown ? "Shown in screen shares" : "Hidden from screen shares",
+      switchLabel: shown ? "Hide this window from screen shares" : "Show this window in screen shares",
+    };
+  },
   privacy_concealed: () => false,
   privacy_diagnostics: () => "",
   share_check_card: () => null,

@@ -2,12 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
+import { SHARE_LINE_MS, pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
+import { ShareLine, ShareToggle, useShareToggle } from "../../components/ShareVisibility";
 import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
 import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
@@ -161,6 +162,14 @@ export default function PillApp() {
   const [keys, setKeys] = useState<PillModel["shortcuts"]>({});
   /** How long the main window is hidden from screen shares (the share menu ticks it); null while it is not. */
   const [shareHide, setShareHide] = useState<PillModel["shareHide"]>(null);
+  /** The pill's own lock (CA-A4, with ca_privacy_v2), and its line for a moment after a press (the classic look). */
+  const share = useShareToggle(null);
+  const [shareSaid, setShareSaid] = useState(false);
+  useEffect(() => {
+    if (!shareSaid) return;
+    const timer = window.setTimeout(() => setShareSaid(false), SHARE_LINE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shareSaid]);
   useEffect(() => {
     let alive = true;
     // The platform from the core itself: the page's own mark may come after this window opened.
@@ -700,7 +709,7 @@ export default function PillApp() {
               problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false }
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, screensAuto: live.screensAuto,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
@@ -710,6 +719,7 @@ export default function PillApp() {
               onAutoSlides: (on) => void run("slides", () => api.screensSetAutomatic(on)),
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
+              onShareToggle: share.toggle,
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
@@ -741,7 +751,7 @@ export default function PillApp() {
 
   return (
     <div className={`pill-root${placed}`} onClickCapture={swallowDragClick}>
-      <div className={`rec-pill${paused ? " paused" : ""}`} data-hit data-testid="recording-pill" role="toolbar"
+      <div className={`rec-pill${paused ? " paused" : ""}${share.view?.toggle ? ` el-share-frame el-share-frame--${share.view.shown ? "shown" : "hidden"}` : ""}`} data-hit data-testid="recording-pill" role="toolbar"
         aria-label="Recording controls" onMouseDown={pressBody}>
         <button type="button" className="rec-choice" data-testid="pill-choice" data-drag aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
           aria-label={`${paused ? "Paused" : "Recording"} ${elapsed}. ${menu ? "Hide" : "Show"} what happens to this recording`}
@@ -767,7 +777,9 @@ export default function PillApp() {
           </span>
         )}
         <span className="rec-actions">
-            <PrivacyBadge compact />
+            {share.view?.toggle
+              ? <ShareToggle view={share.view} compact testId="pill-share" onToggle={() => { share.toggle(); setShareSaid(true); }} />
+              : <PrivacyBadge compact />}
             <PillButton label={paused ? "Resume recording" : "Pause recording"} onClick={togglePause}>
               {paused ? <PlayIcon size={14} /> : <PauseIcon size={14} />}
             </PillButton>
@@ -790,6 +802,7 @@ export default function PillApp() {
         </span>
       </div>
       {warningWithOpen && missingRow}
+      {shareSaid && !warningWithOpen && !tray && share.view && <ShareLine view={share.view} className="rec-share" />}
       {tray === "menu" && (
         <div className="rec-menu" id="rec-menu" lang="en" data-hit role="menu" aria-label={CALL_WORDS.setting_title} data-testid="pill-menu">
           {PILL_MENU.filter((m) => live.mode === "call" || m.choice === "delete").map((m) => (

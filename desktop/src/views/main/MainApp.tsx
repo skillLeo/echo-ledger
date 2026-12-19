@@ -26,6 +26,7 @@ import { OnboardingView } from "./OnboardingView";
 import { OtherSideBanner, PermissionLossNotice } from "./Permissions";
 import { AfterCallNotice } from "./AfterCallNotice";
 import { ShareDefaultNotice } from "./ShareDefaultNotice";
+import { MainShareLine, MainShareToggle } from "../../components/MainShareStrip";
 import { AlertIcon } from "../../components/Icons";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../lib/theme";
 import { SignInView } from "./SignInView";
@@ -1568,7 +1569,7 @@ export default function MainApp() {
               projectsError: projects === null ? projectsError : null,
               layoutFor: liveViews ?? lastViews,
               // The status items: Restart to update, then the zoom's chip while it isn't 100% (UX-07).
-              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}</>,
+              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle /></>,
               placeRequest,
               onPlace: openNavPlace,
               libraryCount: libraryCounts?.needs || undefined,
@@ -1657,6 +1658,7 @@ export default function MainApp() {
             me={account ? { name: account.name || account.email, email: account.email, plan: entitlements?.plan?.name ?? null,
               usage: planMinutes(entitlements?.limits.monthly_minutes?.used, entitlements?.limits.monthly_minutes?.limit), color: account.avatar_color ?? null, photo: avatarPhoto } : null}
             notices={<Suspense fallback={null}><div className="el-root el-embedded">
+              {!ui.flags["ui_v2.library"] && <div className="main-share-row"><MainShareToggle /></div>}
               <AfterCallNoticeV2 text={status.afterCallNotice} onStatus={setStatus} />
               <ShareDefaultNotice text={status.shareNotice} />
             </div></Suspense>}
@@ -1685,6 +1687,7 @@ export default function MainApp() {
           </ShellV2>
         </Suspense>
         {overlays}
+        <MainShareLine />
       </>
     );
   }
@@ -1712,6 +1715,7 @@ export default function MainApp() {
         </main>
       </div>
       {overlays}
+      <MainShareLine />
     </div>
   );
 }

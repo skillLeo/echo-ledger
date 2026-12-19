@@ -4,7 +4,7 @@ import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from ".
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
-import { WindowShareBadge } from "../../components/ShareVisibility";
+import { ShareLine, ShareToggle, frameOf, useShareToggle } from "../../components/ShareVisibility";
 import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -346,16 +346,17 @@ export default function OverlayApp() {
   const sized = placed || resizing;
   const menu = menuOpen && shown;
   const hit = (!idle && !concealed) || undefined;
+  // The captions' own screen-share toggle (in their header), their line (at their foot) and their frame.
+  const share = useShareToggle(null);
   return (
     <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
-      <div className="overlay-card" data-testid="caption-card">
+      <div className={`overlay-card${frameOf(share.view) ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">
         {/* The header drags the window from anywhere but its buttons. */}
         <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
           <span className={`status-dot ${state.live ? "live" : ""}`} />
           <span>{state.live ? "Live" : "Captions"}</span>
-          {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
-              reads it back, with the captions' own switch. */}
-          <WindowShareBadge />
+          {/* Next to "Live": the captions' own screen-share toggle (its line is at their foot). */}
+          {share.view?.toggle && <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" />}
           {language !== undefined && (
             <button type="button" className="overlay-lang" data-hit={hit} aria-label={`Captions language: ${languageLabel(language, "en")}`}
               aria-haspopup="menu" aria-expanded={choosing} onClick={() => { setMenuOpen(false); setChoosing((open) => !open); }}>
@@ -417,6 +418,7 @@ export default function OverlayApp() {
         {shown && !following && !picking && !menu && (
           <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>
         )}
+        {share.view && <ShareLine view={share.view} className="overlay-share" />}
         {/* Its edges and corners resize the window (the core follows the pointer), from tiny to the whole display. */}
         {shown && <ResizeHandles onResize={resize} />}
       </div>

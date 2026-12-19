@@ -583,7 +583,7 @@ export interface Settings {
   recordingReminder: boolean; // "Let them know you're recording" by the pill when a call starts recording (on by default)
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
-  mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when
+  mainShareHide: MainShareHide | null; // since v2.0: the main window hidden from screen shares, and until when (since 2.1 only a hide made before is honoured)
   shareNotice: boolean; // the one-time notice after the v2.0 update
   oldWindowsSharing: OldWindowsSharing; // Windows before build 19041
   shareOneWindow: boolean; // "I share one window or a tab" (macOS)
@@ -2131,15 +2131,26 @@ export interface MainShareHide {
 export type HideFor =
   | { kind: "call_ends" } | { kind: "minutes15" } | { kind: "hour1" } | { kind: "tomorrow" } | { kind: "until_off" } | { kind: "until_quit" }
   | { kind: "custom"; minutes: number };
-/** The two windows hidden from screen shares unless the person shows them, each on its own. */
-export type PinnedWindow = "card" | "captions";
+/** The four windows with their own screen-share toggle (since 2.1, Rust `privacy::share::Pinned`). */
+export type PinnedWindow = "main" | "pill" | "captions" | "card";
 /** What the system reads back for that window: never only the saved choice. */
 export type WindowShareState = "hidden" | "shown" | "black_box" | "could_not_hide" | "not_open";
+/** The quiet line under the window (Rust `privacy::share::ShareLine`): green, amber or red, never more than is known. */
+export type ShareLineKind = "private" | "not_checked" | "may_show" | "black_box" | "remote_desktop" | "could_not_hide" | "visible";
 export interface WindowShareView {
   which: PinnedWindow;
-  /** The person showed it in screen shares from its own badge (until it closes; never saved). */
+  /** In screen shares now: the person's choice on its toggle, else the default (hidden during calls). */
   shown: boolean;
+  /** A call, a recording or Live Assist is on. */
+  inCall: boolean;
+  /** The person made a choice on its toggle (until the window closes or a call starts or ends); false: its default. */
+  chosen: boolean;
+  /** The window offers its own toggle (the pill's and the main window's with `ca_privacy_v2`). */
+  toggle: boolean;
   state: WindowShareState;
+  line: ShareLineKind;
+  /** The line's English words (the window says them through t()). */
+  lineWords: string;
   badge: string;
   switchLabel: string;
 }
@@ -2162,8 +2173,13 @@ export interface PrivacyStatus {
   mainHiddenUntil?: string | null;
   /** A call is detected: "Until this call ends" is offered. */
   callDetected?: boolean;
+  /** The four windows in screen shares now (their toggles, or the default: hidden during calls). */
+  showMain?: boolean;
+  showPill?: boolean;
   showCard?: boolean;
   showCaptions?: boolean;
+  /** A call, a recording or Live Assist is on. */
+  inCall?: boolean;
   /** Which whole-screen share that is, counted in this run: the notice closed in one share shows again in the next. */
   shareNumber: number;
   /** The share's sharing bar is on screen: "Show EchoLedger windows" is not offered (they come back when it ends). */

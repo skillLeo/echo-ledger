@@ -5,8 +5,10 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useHitRegions } from "../../lib/hitRegions";
-import { useConcealed } from "../../lib/privacy";
-import { WindowShareBadge } from "../../components/ShareVisibility";
+import { useConcealed, usePrivacyStatus } from "../../lib/privacy";
+import { api } from "../../lib/ipc";
+import { Button } from "../components";
+import { ShareLine, ShareToggle, frameOf, useShareToggle } from "../../components/ShareVisibility";
 import { announceReady } from "../../lib/ipc";
 import { useEscape } from "../../lib/callChoice";
 import { t, useLanguage } from "../../i18n";
@@ -148,6 +150,35 @@ export default function AssistApp() {
     run(() => assist.hideCard());
   };
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
+  // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
+  const share = useShareToggle(null);
+  // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
+  // after one (the card stepped away for it) the line that says so.
+  const privacyNow = usePrivacyStatus();
+  const unchecked = !!ui.flags.ca_privacy_v2 && privacyNow?.platform === "macos" && privacyNow.lastCheck?.result !== "pass";
+  const [tipClosedFor, setTipClosedFor] = useState<string | null>(null);
+  const away = !!privacyNow?.hiddenForShare;
+  const wasAway = useRef(false);
+  const [afterShare, setAfterShare] = useState(false);
+  useEffect(() => {
+    if (wasAway.current && !away) setAfterShare(true);
+    wasAway.current = away;
+  }, [away]);
+  const tip = unchecked && !!state.sessionId && tipClosedFor !== state.sessionId && !afterShare;
+  const shareNote = afterShare ? (
+    <div className="el-assist__note" role="status" data-testid="assist-after-share">
+      {/* CA-A5: the line the card comes back with after a whole-screen share took it off the screen. */}
+      <span>{t("Your Assistant was hidden while you shared the whole screen.")}</span>
+      <Button size="sm" variant="quiet" onClick={() => { setAfterShare(false); if (state.sessionId) setTipClosedFor(state.sessionId); }}>{t("Share one window next time")}</Button>
+    </div>
+  ) : tip ? (
+    <div className="el-assist__note" role="note" data-testid="assist-share-tip">
+      {/* CA-A5: once per session on a Mac that failed or never ran the Share Check, before a share. */}
+      <span>{t("On this Mac, share one window or a tab, not the whole screen. Then only you can see the Assistant.")}</span>
+      <Button size="sm" variant="quiet" onClick={() => void api.privacyOpenCheck().catch(() => undefined)}>{t("How")}</Button>
+      <Button size="sm" variant="quiet" onClick={() => setTipClosedFor(state.sessionId ?? null)}>{t("Got it")}</Button>
+    </div>
+  ) : null;
   // Esc over the card hides it, as its × does (PILL-06).
   useEscape(showing, onHide);
 
@@ -155,7 +186,9 @@ export default function AssistApp() {
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />}
+      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now}
+        badge={share.view?.toggle && <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" />}
+        shareLine={share.view && <ShareLine view={share.view} className="el-assist__share" />} frame={frameOf(share.view)} shareNote={shareNote}
         actions={{
           onSend: (kind: SendKind) => run(() => assist.send(kind)),
           onMode: (mode: AssistMode) => run(() => assist.set({ mode })),

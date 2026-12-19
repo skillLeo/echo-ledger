@@ -262,7 +262,7 @@ describe("Settings › Screen-share privacy", () => {
     render(<SharePrivacyPage settings={makeSettings({ hideFromSharing: "floating" })} patch={vi.fn(async () => true)} onCheck={() => undefined} />);
     // FIX-01: the windows by the names people know, with what always shows.
     expect(await screen.findByText("What others see when you share your screen.")).toBeInTheDocument();
-    expect(screen.getByText("Always shown · and the after-call card")).toBeInTheDocument();
+    expect(screen.getByText("Always shown · it comes after the call")).toBeInTheDocument();
   });
 
   it("labels every button to the system's settings the same way", async () => {

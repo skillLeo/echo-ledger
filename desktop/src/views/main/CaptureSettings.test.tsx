@@ -17,8 +17,8 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const switchFor = (name: string) => screen.getByRole("switch", { name });
 
 describe("Captions and screen share", () => {
-  it("says the captions are hidden from screen shares unless the person shows them from their badge", () => {
-    expect(CAPTIONS_SHARE_LINE).toBe("Captions are hidden from screen shares unless you show them from their badge, until they close.");
+  it("says the captions are private unless the person makes them visible with their toggle, until they close or the call ends", () => {
+    expect(CAPTIONS_SHARE_LINE).toBe("Captions are private: hidden from screen shares and recordings unless you make them visible with their toggle, until they close or the call ends.");
   });
 });
 

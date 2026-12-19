@@ -410,8 +410,8 @@ export function CaptionPreview({ style, lines }: { style: CaptionStyle; lines?: 
   );
 }
 
-/** Whether the captions show in a screen share: hidden, unless the person shows them from their badge (until they close). */
-export const CAPTIONS_SHARE_LINE = "Captions are hidden from screen shares unless you show them from their badge, until they close.";
+/** Whether the captions show in a screen share: hidden, unless the person shows them with their toggle (kept until changed). */
+export const CAPTIONS_SHARE_LINE = "Captions are private: hidden from screen shares and recordings unless you make them visible with their toggle, until they close or the call ends.";
 
 /** Recording › Captions. */
 export function CaptionsPage({ settings, patch, onStyle }: { settings: Settings; patch: Patch; onStyle: () => void }) {

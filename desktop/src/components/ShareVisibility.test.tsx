@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CUSTOM_RANGE, HideDurations, MainShareControl, PinnedShareControl, WindowShareBadge, customMinutes, hideChoices, mainShareValue } from "./ShareVisibility";
+import { CUSTOM_RANGE, HideDurations, MainShareControl, PinnedShareControl, ShareLine, WindowShareBadge, customMinutes, hideChoices, lineTone, mainShareValue } from "./ShareVisibility";
 import { ShareDefaultNotice } from "../views/main/ShareDefaultNotice";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../test/tauri";
 import { makePrivacyStatus } from "../test/fixtures";
@@ -11,7 +11,8 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).core
 vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
 
 const view = (over: Partial<WindowShareView> = {}): WindowShareView => ({
-  which: "card", shown: false, state: "hidden", badge: "Hidden from screen shares", switchLabel: "Show this card in screen shares", ...over,
+  which: "card", shown: false, inCall: true, chosen: false, toggle: true, state: "hidden", line: "private", lineWords: "Private · only you can see this",
+  badge: "Hidden from screen shares", switchLabel: "Show this card in screen shares", ...over,
 });
 
 beforeEach(() => {
@@ -79,70 +80,73 @@ describe("the main window's durations", () => {
   });
 });
 
-describe("the card's and the captions' badge", () => {
-  it("shows what the system reads back, not the saved choice", async () => {
-    // The person never showed the card, yet the system did not keep it hidden: the badge says so plainly.
-    respond("privacy_window_share", view({ state: "could_not_hide", badge: "Couldn't hide this from screen shares" }));
-    render(<WindowShareBadge />);
-    await act(flushAsync);
-    const badge = screen.getByTestId("window-share-badge");
-    expect(badge).toHaveAccessibleName("Couldn't hide this from screen shares");
-    expect(badge).toHaveTextContent("Couldn't hide this from screen shares");
-    expect(callsOf("privacy_window_share")).toEqual([{ which: null }]);
-  });
-
-  it("asks again on every privacy change", async () => {
+describe("PrivacyToggle (CA-A4): one switch on every window and in Settings", () => {
+  it("is a real switch, on while private: a lock and Private, or an eye and Visible, read back from the system", async () => {
     respond("privacy_window_share", view());
     render(<WindowShareBadge />);
-    await act(flushAsync);
-    expect(screen.getByTestId("window-share-badge")).toHaveAccessibleName("Hidden from screen shares");
-    respond("privacy_window_share", view({ state: "shown", shown: true, badge: "Shown in screen shares" }));
+    const toggle = await screen.findByRole("switch", { name: "Hide this window from screen shares" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle).toHaveTextContent("Private");
+    expect(toggle).toHaveAttribute("title", "Private · Show this card in screen shares");
+    respond("privacy_window_share", view({ shown: true, state: "shown", line: "visible", lineWords: "Visible · others can see this in screen shares and recordings", switchLabel: "Hide this card from screen shares" }));
     await act(async () => emitEvent("privacy:changed"));
     await act(flushAsync);
-    expect(screen.getByTestId("window-share-badge")).toHaveAccessibleName("Shown in screen shares");
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("switch")).toHaveTextContent("Visible");
   });
 
-  it("is shown in screen shares only by the person's explicit choice on that window", async () => {
+  it("one press makes the window visible, another private again; nothing changes by itself", async () => {
     respond("privacy_window_share", view());
-    respond("privacy_window_share_set", view({ shown: true, state: "shown", badge: "Shown in screen shares", switchLabel: "Hide this card from screen shares" }));
+    respond("privacy_window_share_set", view({ shown: true, state: "shown", line: "visible", switchLabel: "Hide this card from screen shares" }));
     render(<WindowShareBadge />);
-    await act(flushAsync);
+    const toggle = await screen.findByRole("switch");
     expect(callsOf("privacy_window_share_set")).toEqual([], "nothing changes by itself");
-    fireEvent.click(screen.getByTestId("window-share-badge"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show this card in screen shares" }));
+    fireEvent.click(toggle);
     await act(flushAsync);
     expect(callsOf("privacy_window_share_set")).toEqual([{ which: null, shown: true }]);
-    expect(screen.getByTestId("window-share-badge")).toHaveAccessibleName("Shown in screen shares");
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
   });
 
-  it("from Settings names the window, never shows it, and can only hide it again", async () => {
-    respond("privacy_window_share", view({ which: "captions", switchLabel: "Show captions in screen shares" }));
-    render(<PinnedShareControl which="captions" />);
-    await act(flushAsync);
-    expect(callsOf("privacy_window_share")).toEqual([{ which: "captions" }]);
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByText("Show them from the captions' own menu")).toBeInTheDocument();
-    cleanup();
-    respond("privacy_window_share", view({ which: "captions", shown: true, state: "shown", badge: "Shown in screen shares", switchLabel: "Hide captions from screen shares" }));
-    respond("privacy_window_share_set", view({ which: "captions" }));
-    render(<PinnedShareControl which="captions" />);
-    await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Hide captions from screen shares" }));
-    await act(flushAsync);
-    expect(callsOf("privacy_window_share_set")).toEqual([{ which: "captions", shown: false }]);
-  });
-
-  it("says a window that is not open is hidden, and an older Windows' black box as such", async () => {
-    respond("privacy_window_share", view({ state: "not_open", badge: "Hidden from screen shares" }));
-    render(<PinnedShareControl which="card" />);
-    await act(flushAsync);
-    expect(screen.getByTestId("window-share-card")).toHaveTextContent("Hidden from screen shares");
-    expect(screen.queryByText(/Couldn't hide/)).toBeNull();
-    cleanup();
-    respond("privacy_window_share", view({ state: "black_box", badge: "Shows as a black box" }));
+  it("is not there for a window the core offers no toggle for (the pill and the main window without ca_privacy_v2)", async () => {
+    respond("privacy_window_share", view({ which: "pill", toggle: false }));
     render(<WindowShareBadge />);
     await act(flushAsync);
-    expect(screen.getByTestId("window-share-badge")).toHaveAccessibleName("Shows as a black box");
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("says the line in CA-A4's words and tones, with Run Share Check on a Mac never checked", async () => {
+    const tones: [WindowShareView["line"], string, string][] = [
+      ["private", "Private · only you can see this", "share-line--private"],
+      ["visible", "Visible · others can see this in screen shares and recordings", "share-line--visible"],
+      ["may_show", "Whole-screen shares may show this · share one window or a tab", "share-line--caution"],
+      ["black_box", "Others see a black box here", "share-line--caution"],
+      ["could_not_hide", "Couldn't hide this from screen shares", "share-line--failed"],
+    ];
+    for (const [line, words, tone] of tones) {
+      const { unmount } = render(<ShareLine view={view({ line, lineWords: words })} />);
+      expect(screen.getByTestId("share-line")).toHaveTextContent(words);
+      expect(screen.getByTestId("share-line")).toHaveClass(tone);
+      expect(screen.queryByRole("button")).toBeNull();
+      unmount();
+    }
+    respond("privacy_open_check", null);
+    render(<ShareLine view={view({ line: "not_checked", lineWords: "Not checked on this Mac" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run Share Check" }));
+    await act(flushAsync);
+    expect(callsOf("privacy_open_check")).toHaveLength(1);
+    expect(lineTone("not_checked")).toBe("caution");
+  });
+
+  it("in Settings is the same switch and line, by the window's name", async () => {
+    respond("privacy_window_share", view({ which: "captions", switchLabel: "Show captions in screen shares" }));
+    respond("privacy_window_share_set", view({ which: "captions", shown: true, state: "shown", line: "visible", switchLabel: "Hide captions from screen shares" }));
+    render(<PinnedShareControl which="captions" />);
+    const toggle = await screen.findByRole("switch", { name: "Hide this window from screen shares" });
+    expect(callsOf("privacy_window_share")).toEqual([{ which: "captions" }]);
+    expect(screen.getByTestId("share-line")).toHaveTextContent("Private · only you can see this");
+    fireEvent.click(toggle);
+    await act(flushAsync);
+    expect(callsOf("privacy_window_share_set")).toEqual([{ which: "captions", shown: true }]);
   });
 });
 

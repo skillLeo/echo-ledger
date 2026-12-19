@@ -10,7 +10,7 @@ import { setting } from "../../lib/settingsRegistry";
 import { prettyShortcut } from "../../lib/format";
 import { ActionRow, InfoRow, LinkRow, Section, SelectRow, SwitchRow, Tag, useCopied } from "./SettingsControls";
 import { PrivacyBadgeView } from "../../components/PrivacyBadge";
-import { MainShareControl, PinnedShareControl, mainShareValue } from "../../components/ShareVisibility";
+import { PinnedShareControl, usePrivacyV2 } from "../../components/ShareVisibility";
 import { StateBanner } from "../../components/StateBanner";
 import { AlertIcon } from "../../components/Icons";
 import { t, tc } from "../../i18n";
@@ -20,29 +20,38 @@ const options = <T extends string>(id: string) => (setting(id).options ?? []).ma
 
 /** The page's one lead line (FIX-01 visual review): each fact goes on the row it belongs to. */
 export const SHARE_PRIVACY_LEAD = "What others see when you share your screen.";
-/** Onboarding's first line: only the live words are hidden, and how to show one (the captions and the Live Assist card
- * are shown only from their own window, never by a setting; Live Translate follows its switch in Settings). */
+/** Onboarding's first line: only the live words are hidden, and how to show one (their own window's toggle). */
 export const SHARE_PRIVACY_INTRO = "Live words (Live Assist, captions, translation) are hidden from screen shares. To show one, use its own window's menu.";
-/** How far "hidden" goes on each system (FIX-01b): on macOS 15 and later ScreenCaptureKit can ignore the flag. */
+/** The same with `ca_privacy_v2` (CA-A4): every window private in calls. */
+export const SHARE_PRIVACY_INTRO_V2 = "In calls and with the Assistant, EchoLedger's windows are private. Each has its own toggle to make it visible.";
+/** How hiding works on each system (docs/capture-matrix.md): on a Mac a whole-screen share in a meeting app EchoLedger
+ * hasn't confirmed takes the hidden windows off the screen until it ends (the safety net), so nothing hidden is in it. */
 export const HONEST_LINE: Record<"macos" | "windows", string> = {
-  macos: "Hidden from screenshots and most screen shares. If you share your entire screen in some apps, it may still show. Share a single window to be safe.",
+  macos: "If you share your whole screen in a meeting app EchoLedger hasn't confirmed, hidden windows step off the screen until the share ends.",
   windows: "Hidden from screen shares and recordings (Windows 10 version 2004 or later).",
 };
 /** The main window's own line (since v2.0). */
 export const SHARE_PRIVACY_MAIN = "The main window shows in screen shares unless you hide it for a while.";
+/** The four windows' rule with `ca_privacy_v2` (CA-A4). */
+export const SHARE_PRIVACY_MAIN_V2 = "In calls and with the Assistant these windows are private. A choice lasts until that window closes or the call ends.";
 /** The footnote under the windows' rows: the main window's line, then this system's honest line, once (two whole
  * sentences, each in the window's language). */
-export function shareFootnote(platform: string | null | undefined): string {
-  return platform === "macos" || platform === "windows" ? `${t(SHARE_PRIVACY_MAIN)} ${t(HONEST_LINE[platform])}` : t(SHARE_PRIVACY_MAIN);
+export function shareFootnote(platform: string | null | undefined, v2 = false): string {
+  const main = t(v2 ? SHARE_PRIVACY_MAIN_V2 : SHARE_PRIVACY_MAIN);
+  return platform === "macos" || platform === "windows" ? `${main} ${t(HONEST_LINE[platform])}` : main;
 }
 /** The rows for the windows that are never hidden (I-02: they are in the person's own screenshots and recordings). The
  * dictation box is the stated exception among the live words (decision 8): it shows the person's own words, typed into
  * an app that is in the share anyway. */
 export const ALWAYS_SHOWN_VALUE = "Always shown";
 export const ALWAYS_SHOWN = {
-  controls: { id: "share_privacy.always", subtitle: "And the after-call card" },
+  controls: { id: "share_privacy.always", subtitle: "It comes after the call" },
   dictation: { id: "share_privacy.dictation", subtitle: "It shows your own words as you type them" },
 } as const;
+/** The main window's row outside a call, while it follows its default. */
+export const MAIN_DURING_CALLS = "Private by itself in calls and with the Assistant";
+/** The four windows with their own toggle, in the order Settings and the menus list them. */
+export const TOGGLED_WINDOWS = ["main", "pill", "captions", "card"] as const;
 /** The Live Translate row's subtitle, by its choice. */
 export const LIVE_TRANSLATE_SUBTITLE = { hidden: "Also hidden from your own screenshots", shown: "Shows in your screen shares and screenshots" } as const;
 /** What the last check saw, by the badge it left (never more than that). */
@@ -54,9 +63,9 @@ export const LAST_CHECK_SENTENCE: Record<PrivacyBadge, string> = {
 };
 
 /** Onboarding's lines (pure): what is hidden, how far that goes on this system, and what the last check saw. */
-export function sharePrivacyTop(hiding: ShareHiding | null | undefined, badge: PrivacyBadge | null | undefined, platform?: string | null): string[] {
+export function sharePrivacyTop(hiding: ShareHiding | null | undefined, badge: PrivacyBadge | null | undefined, platform?: string | null, v2 = false): string[] {
   const honest = platform === "macos" || platform === "windows" ? [HONEST_LINE[platform]] : [];
-  return [SHARE_PRIVACY_INTRO, ...honest, ...(hiding !== "off" && badge ? [LAST_CHECK_SENTENCE[badge]] : [])];
+  return [v2 ? SHARE_PRIVACY_INTRO_V2 : SHARE_PRIVACY_INTRO, ...honest, ...(hiding !== "off" && badge ? [LAST_CHECK_SENTENCE[badge]] : [])];
 }
 
 /** "Hide EchoLedger from screen sharing"'s help line: the system hides a window from screen sharing and from
@@ -178,6 +187,7 @@ export function displaysValue(floatingOpen: boolean, moved: boolean): string {
 /** Settings › Screen-share privacy. */
 export function SharePrivacyPage({ settings, patch, onCheck }: { settings: Settings; patch: Patch; onCheck: () => void }) {
   const status = usePrivacyStatus();
+  const privacyV2 = usePrivacyV2();
   const [copied, copy] = useCopied();
   const [moved, setMoved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -197,11 +207,9 @@ export function SharePrivacyPage({ settings, patch, onCheck }: { settings: Setti
   return (
     <div data-testid="share-privacy">
       <p className="set-intro"><bdi>{SHARE_PRIVACY_LEAD}</bdi></p>
-      <Section footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform)}</bdi></p>}>
-        <InfoRow id="share_privacy.main" value={mainShareValue(status)}><MainShareControl status={status} /></InfoRow>
+      <Section footer={<p data-testid="share-privacy-footnote"><bdi>{shareFootnote(status?.platform, privacyV2)}</bdi></p>}>
+        {TOGGLED_WINDOWS.map((which) => <InfoRow key={which} id={`share_privacy.${which}`}><PinnedShareControl which={which} status={status} /></InfoRow>)}
         {Object.values(ALWAYS_SHOWN).map((row) => <InfoRow key={row.id} id={row.id} value={`${ALWAYS_SHOWN_VALUE} · ${row.subtitle.toLowerCase()}`} />)}
-        <InfoRow id="share_privacy.card"><PinnedShareControl which="card" /></InfoRow>
-        <InfoRow id="share_privacy.captions"><PinnedShareControl which="captions" /></InfoRow>
       </Section>
       <Section footer={footer.length || lines.length ? <>
         {footer.map((l) => <p key={l}>{l}</p>)}
@@ -433,6 +441,7 @@ export function sharePrivacyValue(settings: Settings | null): string {
 /** Onboarding's Done step: what private notes means, and the check run once from here. */
 export function OnboardingShareCheck({ platform }: { platform: string }) {
   const status = usePrivacyStatus();
+  const privacyV2 = usePrivacyV2();
   const [view, setView] = useState<ShareCheckView | null>(null);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -452,7 +461,7 @@ export function OnboardingShareCheck({ platform }: { platform: string }) {
   return (
     <div className="onboarding-privacy" data-testid="onboarding-share-check">
       <h2 className="settings-group-title">Private notes</h2>
-      {sharePrivacyTop(status?.hiding, status?.badge, status?.platform).map((l) => <p key={l} className="small muted">{l}</p>)}
+      {sharePrivacyTop(status?.hiding, status?.badge, status?.platform, privacyV2).map((l) => <p key={l} className="small muted">{t(l)}</p>)}
       <p className="small muted">{PATTERN_FLASH}</p>
       <button type="button" className="btn" onClick={() => void run()} disabled={busy}>{busy ? "Checking…" : view ? "Check again" : "Check screen-share privacy"}</button>
       {line && (
