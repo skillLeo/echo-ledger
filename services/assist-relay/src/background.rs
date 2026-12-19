@@ -315,6 +315,7 @@ pub async fn run(
                         wait = TASK_TIMEOUT;
                     }
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
+                    Ok(Some(Ok(StreamEvent::Thinking))) => wait = TASK_TIMEOUT,
                 }
             }
         })
@@ -329,7 +330,12 @@ pub async fn run(
             }
             Err(error) => {
                 if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected) {
-                    let spent = usage.unwrap_or(Usage { input_tokens: context.tokens(), output_tokens: estimate_tokens(&text), ..Usage::default() });
+                    // The input side the provider counted at the start, with the words so far when it counted none of
+                    // them; the context and the words as an estimate when it counted nothing.
+                    let spent = match usage {
+                        Some(counted) => Usage { output_tokens: counted.output_tokens.max(estimate_tokens(&text)), ..counted },
+                        None => Usage { input_tokens: context.tokens(), output_tokens: estimate_tokens(&text), ..Usage::default() },
+                    };
                     abandoned.push((model.clone(), spec.provider, spent));
                 }
                 last = error;

@@ -86,7 +86,12 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
 - `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general` (default). `prep` is accepted
   for `brief`.
 - `settings.mode`: `fast` | `balanced` | `deep` | `max` (default `balanced`). The relay runs the most capable allowed
-  mode at or below it and sends `mode_changed` when that changes. `hint_level`: `keywords` | `outline` | `full` |
+  mode at or below it and sends `mode_changed` when that changes. **Since the fast lane (V23-06) a mode no longer
+  picks the answer's model**: every answer, help now and rewrite runs on the answer route (relay.toml `[routes]`:
+  Claude Haiku 5.5, thinking off, effort low, its fallback gpt-oss-120b on Groq), whatever the mode or thinking
+  level. The mode stands for the Go deeper tier the budget still pays for (`deep` and `max`: Best, `balanced`:
+  Standard, `fast`: the fast model) and for the budget ladder. `deeper`: `light` | `standard` (default) | `best`, the
+  model Go deeper uses, within what the plan and the token allow (`go_deeper`). `hint_level`: `keywords` | `outline` | `full` |
   `natural` (default: the meeting type's, `natural` for every meeting type since pack 1.2.0). `natural` is the
   natural style (the card's Natural, "Humanize answers" before): what Me can say out loud as it is, starting with the
   point, 2 to 4 short sentences of 8 to 14 words, simple English with contractions, at most 45 words, 2 to 4 key words
@@ -181,6 +186,44 @@ that language starting with its prefix (`Urdu:`, `Roman Urdu:`, `Arabic:`), then
 nothing finished to rewrite: `error nothing_to_rewrite`. One rewrite at a time, at least 1.5 s after the last: pressed
 while one is still being written, or sooner, the answer is `error rate_limited` with `retry: true` and nothing is asked
 of a model.
+
+### `go_deeper`
+
+`{"type": "go_deeper", "seq": 12}` or with `"turn_id": "o-12"`: the card's answer to that question (the latest when
+absent) made fuller, on the plan's heavier model, **streamed** like any answer (`suggestion_start` with `kind:
+"deeper"`, `token`, `suggestion_end`, `replaces` the card's answer). The `deeper` rewrite (`{"type": "deeper",
+"suggestion_id": …}`, since 1.9.0-t) takes the same path for a named suggestion. With no finished answer yet: `error
+nothing_to_rewrite`. Without ids it only takes the card's current answer: while a newer question's answer is still
+being written, `error nothing_to_rewrite` with `retry: true` (tap again once it has ended), never the answer before
+it. Answers only offered as `better_ready` are never its target. It shows at most Go deeper's cap (`[answers]
+deeper`, 900 tokens, within the route's 1,500); the request's `max_tokens` is that cap plus the route's
+`thinking_tokens` (2,048) for the adaptive thinking, and the budget holds the whole of it. Thinking is never shown:
+its events (the thinking block's start, thinking and signature deltas) only tell the relay the model is working, so a
+model that thinks longer than the 6 s first-word timeout is not given up on; between events the usual 10 s stall
+limit applies.
+
+- **Model:** my `settings.deeper` choice within the plan and the token: Best is Claude Opus 5.5 (plans with mode
+  `deep`), Standard Claude Sonnet 5.5 (plans with `balanced`), both with adaptive thinking at effort medium, the
+  provider's server-side fallback for refusals (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) and
+  their prefix cached for an hour. A plan without a heavier model (Free) gets the fast model with the Go deeper task
+  and an `upgrade_hint` (`code: "tier_locked"`, `tier: "standard"`); Pro asking for Best gets Standard and
+  `tier: "best"`. A budget that stepped the mode down lowers the tier quietly (`deep`/`max` Best, `balanced`
+  Standard, `fast` the fast model).
+- **Refusals:** with server-side fallback a refusal mid-answer continues on the fallback model in the same stream
+  (nothing shown is taken back). A refusal with no fallback left ends the deeper answer `suggestion_end`
+  `superseded`: the card goes back to (keeps) the answer named in its `replaces`.
+- One at a time, at least 5 s apart (`deeper_gap_ms`, counted from when the last one started; a refused tap
+  doesn't count): sooner, or while one is running, `error rate_limited` (`retry: true`). A new question cancels it (`superseded`), as any answer. Never started on a speculative start.
+- Usage `kind` `deeper` once the server takes it (until then billed like `detailed`).
+
+### `me_speaking`
+
+`{"type": "me_speaking", "seq": 13, "on": true}`: I am speaking (the app decides from the microphone level; no words
+are sent). While on, the relay never sends `replaces`: a new question's answer is announced with `new_question` and
+starts with `replaces: null`; a fallback's answer after a broken one comes as `better_ready`; Go deeper and rewrites
+start with `replaces: null`; the answer on the card is let finish instead of being superseded. `{"on": false}` when I
+stop. The app sends `{"on": true}` again every 2 s or so while I go on: without a refresh for 4 s, or after a
+reconnect, the relay takes me to have stopped, so a lost `{"on": false}` never leaves it on.
 
 ### `cancel`
 
@@ -290,13 +333,16 @@ The first message on every connection.
  "allowed_modes": ["balanced", "fast"], "expires_at": "2026-11-16T09:15:00+00:00", "resumed": false,
  "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 40},
  "thinking": {"level": "less", "model": "claude-haiku-5-5",
-              "first_words_ms": {"less": 800, "medium": 1500, "more": 3000, "measured": false}}}
+              "first_words_ms": {"less": 800, "medium": 1500, "more": 3000, "measured": false}},
+ "features": ["go_deeper", "me_speaking", "task_lines_v2"]}
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
 `requested_mode` is `balanced` until `context_update.settings.mode` says otherwise. Since 1.9.0-t, `rewrites` lists
 the rewrite messages this relay takes (`["regenerate", "shorter", "detailed", "deeper", "formal", "simpler",
 "humanize", "translate"]`) and `key_words: true` says it marks key words for an app that asks.
+`features` (since V23-06): what this relay can do beyond protocol 1; an app sends `go_deeper` and `me_speaking` only
+to a relay that lists them.
 
 ### `token_refreshed`
 
@@ -310,10 +356,11 @@ the rewrite messages this relay takes (`["regenerate", "shorter", "detailed", "d
 ```
 
 - `kind`: `answer` (the other person's words) | `help_now` | `regenerate` | `shorter` | `formal` | `detailed` |
-  `deeper` | `simpler` | `humanize` | `translate` | `upgrade` | `screen_help` (its words come in `screen_answer`, not
-  `token`).
+  `deeper` | `simpler` | `humanize` | `translate` | `screen_help` (its words come in `screen_answer`, not `token`).
+- `model`: the model that answers; `instant` for a tech check ("Can you hear me?", "Can you see my screen?") answered
+  at once with no model call (one `token`, `usage` all zero).
 - `speculative`: started on a partial, before the end of the turn.
-- `draft`: Balanced also sent this hard question to the upgrade model; an `upgrade` may replace it.
+- `draft`: the automatic upgrade (off by default) also has this hard question; its answer may come as `better_ready`.
 - `replaces`: the suggestion this one takes the place of on the card (a rewrite, an upgrade, or the fallback model
   after a broken answer; see below). A fallback keeps the `kind` of what it replaces and is recognised by `replaces`.
 - Every `suggestion_start` is followed by exactly one of `suggestion_end`, `skip` or `error` with its
@@ -366,6 +413,28 @@ in `**bold**`, an optional `Say next:` line, and the language line.
 
 The model answered exactly `SKIP`: no reply is needed. No `token` was sent for it (the relay holds the first tokens
 back while they could still be `SKIP`), and a draft's upgrade is dropped.
+
+### `upgrade_hint`
+
+`{"type": "upgrade_hint", "seq": 33, "code": "tier_locked", "tier": "standard"}`: Go deeper ran on a lighter model
+than asked because the plan doesn't have `tier`. A code; the app holds the sentence ("Go deeper is in Pro.") and
+shows it as one line, never a pop-up.
+
+### `better_ready`
+
+`{"type": "better_ready", "seq": 34, "suggestion_id": "1f3a-9", "for_suggestion": "1f3a-7", "text": "…"}`: a better
+answer for the card's suggestion `for_suggestion`, complete: the automatic upgrade when it is on, or a fallback's
+answer that broke while I spoke. The card offers it ("Better answer ready"); it never swaps the text by itself.
+`for_suggestion` may have ended by then (finished, cancelled or superseded): the app offers it only while that
+suggestion is still the one on the card, and drops it otherwise. An app whose `ready.features` check predates
+`better_ready` ignores it, so with relay.toml `[upgrade] automatic` on, old apps lose the upgrade (it is off by
+default; Go deeper is asked for instead).
+
+### `new_question`
+
+`{"type": "new_question", "seq": 35, "suggestion_id": "1f3a-8", "turn_id": "o-13"}`: the other side asked something
+new while I was speaking; the `suggestion_start` of that `suggestion_id` follows with `replaces: null`. The card keeps
+what I'm reading and shows the new one when I stop.
 
 ### `thinking`
 
@@ -541,14 +610,27 @@ error answers. `fatal: true` means the relay closes the connection next.
   changed) within `repeat_window_ms` (20 s) of the last answered one starts nothing while that answer is on the card
   or still being written. Asked again later, or after the first answer was cancelled or failed, it is answered.
 - **Never** from `me`. A suggestion in flight is superseded by the next one: one answer on the card at a time.
-- **Balanced upgrade:** a hard question (14+ words, or "why", "explain", "walk me through"…) also goes to the upgrade
-  model. When it finishes, it replaces the draft (`kind: upgrade`, `replaces: <draft id>`, the whole text in one
-  `token`) unless I spoke after the question, the draft was a `SKIP`, or the draft is gone.
+- **Balanced upgrade** (off by default: relay.toml `[upgrade] automatic`; Go deeper is asked for instead): a hard
+  question (14+ words, or "why", "explain", "walk me through"…) at the end of a turn or from help now (never on a
+  speculative start) also goes to the upgrade model. Its answer comes as `better_ready` for the draft, unless I spoke
+  after the question, the answer was a `SKIP`, or the draft is gone.
+- **Tech checks** ("Can you hear me?", "Can you see my screen?", "Are you there?", and the Urdu ways to say them, as
+  the whole line) are answered at once with no model call (`model: "instant"`).
+- **The prompt's Now block** (the hint level, language help and the task) goes after the question: on Claude as a
+  mid-conversation system message (`{"role": "system"}` after the user turn, so the cached prefix is untouched and
+  nothing in the call's text can pose as it), on Groq, OpenAI and Gemini as the last text of the user turn.
 
 ## When a model fails
 
-Each mode has a primary model and a fallback model, usually at another provider (Fast: Claude Haiku 5.5, then
-gpt-oss-120b on Groq).
+Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
+
+- **A slow first word is hedged:** no word from Haiku after 1.2 s (`hedge_after_ms`), the fallback is asked at the
+  same time and whichever speaks first answers (one suggestion; `suggestion_end.model` names it); the other request is
+  cancelled and charged its estimate (its context as input). When Haiku fails during the race, the hedge already
+  running answers (no new request); when the hedge fails, Haiku goes on alone. A request the provider turned away
+  unprocessed (rate limited, no key, invalid) costs nothing; a hedge cut short by a new question or a cancel is
+  charged. When neither speaks within Haiku's first-token timeout, the answer ends with `error provider_timeout` (the
+  fallback was already asked).
 
 - **Busy providers** (429, 5xx, 529) are tried again at most twice, quickly (100 ms, then 200 ms), and only while
   the provider's `retry-after` fits in a second. Otherwise the error is handed back at once, so the fallback model
@@ -558,9 +640,9 @@ gpt-oss-120b on Groq).
   `suggestion_end.model` is the fallback. The abandoned attempt's usage (an estimate when the provider sent none) is
   in that suggestion's `usage`, marked `estimated`; a request the provider turned away unprocessed (rate limited, no
   key) costs nothing.
-- **Refusals are never shown** from models with safety classifiers (Sonnet 5.5 and Opus 5.5, `hold_until_complete`
-  in the model catalog): their answer is held until the stream ends, so a refusal there is a failure before anything
-  is shown. A streamed model (Haiku 5.5, gpt-oss) that refuses after words reached the card: the relay ends that
+- **Held models** (`hold_until_complete`: Sonnet 5.5 and Opus 5.5) are held until the stream ends where a route
+  doesn't say `stream` (the automatic upgrade, which comes whole anyway); Go deeper streams them and relies on the
+  provider's server-side fallback (see `go_deeper`). A streamed model (Haiku 5.5, gpt-oss) that refuses after words reached the card: the relay ends that
   suggestion **at once**, at the refusal event (Anthropic's `message_delta` with `stop_reason: "refusal"`, Chat
   Completions' `finish_reason: "content_filter"`), with `suggestion_end` `status: superseded`. The app clears its text
   from the card at that moment, before the fallback's first token. Then the fallback starts as below.
@@ -630,6 +712,22 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    mints `screen_looks_left` and lists `screen_help` in `usage_kinds`; from then on pictures are taken. (3) The apps
    (Look at screen, `say_delta`, `screen_answer`), after both: an app that meets a relay or server without them sees
    `screen_help_unavailable` and hides Look at screen.
+
+## Charging and keeping the cache warm
+
+- **Cancelled answers** are charged with the input counts the provider sent at the start of its stream (cache read,
+  cache write, the rest; Anthropic's `message_start`), plus the words so far as estimated output, so a cancelled
+  answer on a warm cache costs a cache read, not the whole context as fresh input (`usage.estimated: true`).
+- **Server-side fallback** bills every attempt: the usage adds up `usage.iterations` from the last `message_delta`.
+- **Warm cache:** while connected and quiet, the answer model's prefix is refreshed every 4.5 minutes
+  (`idle_refresh_secs`; it lives 5); once Go deeper was used, its model's prefix (cached for an hour) every 50 minutes
+  (`deeper_refresh_secs`). Each refresh is a `max_tokens: 0` request without streaming, which the prompt-caching page
+  documents for pre-warming ("Set max_tokens: 0 … Use the same thinking configuration and output_config.effort as
+  your follow-up requests"): it bills the cache write or read and no output, with the same thinking and effort as the
+  real requests and without `fallbacks` (nothing is written to fall back from). No refresh while suggestions are
+  paused.
+- **Telemetry:** each suggestion's log line names its `route` (`answer`, `deeper`, `upgrade`) beside its stage
+  timings, numbers only.
 
 ## The budget gate
 

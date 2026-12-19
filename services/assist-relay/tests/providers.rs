@@ -67,6 +67,7 @@ async fn collect(providers: &Providers, kind: ProviderKind, model: &str) -> (Str
         match item {
             Ok(StreamEvent::Text(piece)) => text.push_str(&piece),
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
+            Ok(StreamEvent::Thinking) => {}
             Err(e) => error = Some(e),
         }
     }
@@ -104,8 +105,8 @@ async fn anthropic_stop_reasons_max_tokens_ends_normally_and_refusal_is_declined
     let (text, usage, error) = collect(&providers, ProviderKind::Anthropic, "claude-haiku-5-5").await;
     assert_eq!((text.as_str(), error), ("One month, and", None));
     assert_eq!(usage.map(|u| (u.cache_write_tokens, u.output_tokens)), Some((1830, 4)));
-    let (text, usage, error) = collect(&providers, ProviderKind::Anthropic, "claude-haiku-5-5").await;
-    assert_eq!((text.as_str(), usage, error), ("", None, Some(ProviderError::Declined)));
+    let (text, _, error) = collect(&providers, ProviderKind::Anthropic, "claude-haiku-5-5").await;
+    assert_eq!((text.as_str(), error), ("", Some(ProviderError::Declined)));
     let (_, _, error) = collect(&providers, ProviderKind::Anthropic, "claude-haiku-5-5").await;
     assert_eq!(error, Some(ProviderError::Unavailable), "an error event mid-stream");
 }
@@ -291,29 +292,83 @@ async fn gemini_dropped_before_its_finish_reason_is_a_broken_connection() {
 }
 
 #[tokio::test]
-async fn a_refusal_after_streamed_words_is_never_shown_and_the_fallback_answers() {
+async fn go_deeper_streams_on_sonnet_and_continues_through_the_server_side_fallback() {
     let server = MockHttp::start().await;
-    // Deep: Sonnet (held until complete), falling back to Haiku.
-    server.push(ANTHROPIC, Reply::sse("anthropic_refusal_midstream.sse"));
     server.push(ANTHROPIC, Reply::sse("anthropic_answer.sse"));
+    server.push(ANTHROPIC, Reply::sse("anthropic_fallback_midstream.sse"));
     let h = harness_on(RelayConfig::built_in(), live(&server));
-    let mut s = h.connect(claims("s-refusal"));
+    let mut s = h.connect(claims("s-deeper-fallback"));
     assert_eq!(s.next().await["type"], "ready");
-    s.send(json!({"type": "context_update", "settings": {"mode": "deep"}})).await;
-    s.drain(Duration::from_millis(50)).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
+    let fast = s.until("suggestion_end").await;
+    let fast_id = fast[0]["suggestion_id"].as_str().unwrap().to_owned();
+    s.send(json!({"type": "go_deeper"})).await;
     let seen = s.until("suggestion_end").await;
-    let all = seen.iter().map(|m| m.to_string()).collect::<String>();
-    assert!(!all.contains("REFUSED-PARTIAL") && !all.contains("never show"), "refused words reached the app: {all}");
-    assert_eq!(of_type(&seen, "suggestion_start").len(), 1, "one suggestion: nothing was shown, so no replacement");
+    let start = &seen[0];
+    assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-sonnet-5-5")));
+    assert_eq!(start["replaces"], fast_id.as_str(), "it takes the fast answer's place");
+    let tokens = of_type(&seen, "token");
+    assert!(tokens.len() >= 2, "streamed, not held: {seen:?}");
+    let id = start["suggestion_id"].as_str().unwrap();
+    assert_eq!(text_of(&seen, id), "The longer answer starts here and goes on to the end.", "nothing already shown is lost");
     let end = seen.last().unwrap();
-    assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("claude-haiku-5-5")));
-    // The natural style, the default, made the bullet a plain sentence.
-    assert_eq!(text_of(&seen, end["suggestion_id"].as_str().unwrap()), "One month, and I can start in March. Notice: one month");
-    let sent = server.requests(ANTHROPIC);
-    assert_eq!((sent[0].body["model"].as_str(), sent[1].body["model"].as_str()), (Some("claude-sonnet-5-5"), Some("claude-haiku-5-5")));
-    // The refused answer is not reported as shown text.
-    assert!(h.reports.reports().iter().all(|r| !format!("{r:?}").contains("REFUSED")));
+    assert_eq!(end["status"], "done");
+    assert_eq!(end["usage"]["output_tokens"], 14, "every attempt is billed (usage.iterations)");
+    let sent = &server.requests(ANTHROPIC)[1];
+    assert_eq!(sent.body["fallbacks"], "default");
+    assert_eq!(sent.headers["anthropic-beta"], "server-side-fallback-2026-07-01");
+    assert_eq!(sent.body["thinking"], json!({"type": "adaptive"}));
+    assert_eq!(sent.body["output_config"], json!({"effort": "medium"}));
+    assert_eq!(sent.body["system"][0]["cache_control"], json!({"type": "ephemeral", "ttl": "1h"}));
+}
+
+#[tokio::test]
+async fn go_deeper_thinking_for_more_than_6_s_is_kept_and_asks_for_the_visible_cap_plus_thinking_room() {
+    let server = MockHttp::start().await;
+    server.push(ANTHROPIC, Reply::sse("anthropic_answer.sse"));
+    server.push(ANTHROPIC, Reply::sse("anthropic_thinking_long.sse"));
+    let h = harness_on(RelayConfig::built_in(), live(&server));
+    let mut s = h.connect(claims("s-deeper-thinking"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    let asked = std::time::Instant::now();
+    let seen = s.until("suggestion_end").await;
+    assert!(asked.elapsed() > Duration::from_secs(6), "the thinking took longer than the first-word timeout");
+    let id = seen[0]["suggestion_id"].as_str().unwrap();
+    assert_eq!(text_of(&seen, id), "After some thought, here is the longer answer.", "thinking is never shown");
+    let end = seen.last().unwrap();
+    assert_eq!(end["status"], "done", "the thinking kept the wait alive: {seen:?}");
+    assert!(of_type(&seen, "error").is_empty());
+    assert_eq!(server.requests(ANTHROPIC).len(), 2, "no fallback was asked");
+    let sent = &server.requests(ANTHROPIC)[1];
+    assert_eq!(sent.body["thinking"], json!({"type": "adaptive"}));
+    let config = RelayConfig::built_in();
+    let room = config.routes.deeper_standard.thinking_tokens;
+    assert_eq!(sent.body["max_tokens"].as_u64(), Some(u64::from(config.answers.deeper + room)), "the visible cap plus thinking room");
+}
+
+#[tokio::test]
+async fn a_go_deeper_refused_with_no_fallback_left_ends_and_the_card_keeps_the_fast_answer() {
+    let server = MockHttp::start().await;
+    server.push(ANTHROPIC, Reply::sse("anthropic_answer.sse"));
+    server.push(ANTHROPIC, Reply::sse("anthropic_refusal_midstream.sse"));
+    let h = harness_on(RelayConfig::built_in(), live(&server));
+    let mut s = h.connect(claims("s-deeper-refused"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let fast = s.until("suggestion_end").await;
+    let fast_id = fast[0]["suggestion_id"].as_str().unwrap().to_owned();
+    s.send(json!({"type": "go_deeper"})).await;
+    let seen = s.until("suggestion_end").await;
+    assert_eq!(seen[0]["replaces"], fast_id.as_str());
+    let end = seen.last().unwrap();
+    assert_eq!(end["status"], "superseded", "it ends; the card goes back to the answer it was to replace");
+    assert!(of_type(&seen, "error").is_empty());
+    assert!(s.drain(Duration::from_millis(500)).await.is_empty(), "no other model is asked");
+    assert_eq!(server.requests(ANTHROPIC).len(), 2);
+    assert!(h.reports.reports().iter().all(|r| !format!("{r:?}").contains("REFUSED")), "a refused answer is never reported");
 }
 
 #[tokio::test]

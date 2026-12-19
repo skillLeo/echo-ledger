@@ -62,7 +62,8 @@ impl Gemini {
 /// The request body.
 pub fn body(request: &CompletionRequest) -> Value {
     let joined = |role: Role| request.context.segments.iter().filter(|s| s.role == role).map(|s| s.text.as_str()).collect::<String>();
-    let (system, user) = (joined(Role::System), joined(Role::User));
+    // The Now block last, after the question (Claude gets it as a mid-conversation system message instead).
+    let (system, user) = (joined(Role::System), super::user_text_now_last(&request.context));
     let mut generation = Map::new();
     generation.insert("maxOutputTokens".into(), json!(request.max_output_tokens));
     for (name, value) in &request.options {
