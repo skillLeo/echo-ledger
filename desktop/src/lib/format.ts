@@ -1,5 +1,6 @@
 // Formatting helpers shared by views (pure; covered by Vitest in Phase 4). Dates, times and numbers in the window's
 // language (src/i18n): Urdu's ur-PK while the app speaks Urdu, the English forms the app has always shown otherwise.
+import { appName } from "./appNames.ts";
 import { dateLocale, isolate, language, numberLocale, PDI, RLI, t, wordsIn, type Lang } from "../i18n/locale.ts";
 
 export const SOURCE_DEVICE_LABELS: Record<string, string> = { phone: "Phone", desktop: "Desktop", web: "Web" };
@@ -312,9 +313,13 @@ const PROCESS_NAMES: Record<string, string> = {
   skype: "Skype",
 };
 
-/** An app as people know it, not its file name ("chrome.exe" → "Google Chrome", "Softphone.exe" → "Softphone"). */
+/**
+ * An app as people know it, not its file name or bundle id ("chrome.exe" → "Google Chrome", "Softphone.exe" →
+ * "Softphone", "com.google.Chrome" → "Google Chrome").
+ */
 export function processName(name: string): string {
   const base = (name.split(/[\\/]/).pop() ?? name).replace(/\.(exe|app)$/i, "");
+  if (base.includes(".") && !/\s/.test(base)) return appName(base);
   return PROCESS_NAMES[base.toLowerCase()] ?? base;
 }
 
