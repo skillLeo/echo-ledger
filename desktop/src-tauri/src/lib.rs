@@ -655,8 +655,10 @@ pub fn run() {
             // The main window shows in screen shares again by itself when its hide is over (v2.0).
             privacy::spawn_main_hide_timer(handle.clone());
             privacy::spawn_call_watch(handle.clone());
+            assist::stop::spawn_watch(handle.clone());
             // Newer sharing-bar patterns, when the server has them: in a task of their own, once a day.
             privacy::bars::spawn_refresh(handle.clone());
+            detect::web_calls::spawn_refresh(handle.clone());
 
             // Fetch server config (caption policy, pins rotation) and the library in the background.
             let startup = handle.clone();
@@ -831,6 +833,7 @@ pub fn run() {
             commands::assist_open,
             commands::assist_state,
             commands::ask_answer,
+            commands::ask_hold,
             commands::import_voice_notes,
             commands::import_pick,
             commands::save_audio,

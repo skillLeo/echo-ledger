@@ -1,0 +1,234 @@
+//! The names people know apps by (pure). The "Record?" chip and Settings never show a bundle id or a file name: a known
+//! app by its own name ("Google Chrome", "WhatsApp"), else the name the system gives it (its bundle's display name on a
+//! Mac, its file's description on Windows, read by the caller), else a readable form of its identity
+//! ("Softphone.exe" → "Softphone", "com.acme.SoftPhone" → "SoftPhone"). src/lib/appNames.ts has the same table
+//! (appNames.test.ts compares them).
+
+use super::PROTECTED;
+
+/// One known app: its identity, its name, and the `source_app` whose mark the app draws for it (when it has one).
+pub struct KnownApp {
+    /// A macOS bundle id (matched as a prefix, so its helpers and editions count: `com.google.Chrome.helper`) or a
+    /// Windows image name (matched whole), lower case.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub mark: Option<&'static str>,
+}
+
+const fn app(id: &'static str, name: &'static str, mark: Option<&'static str>) -> KnownApp {
+    KnownApp { id, name, mark }
+}
+
+/// The apps EchoLedger names itself, browsers first. A longer id comes before a shorter one it starts with
+/// (WhatsApp Business before WhatsApp).
+pub const KNOWN_APPS: &[KnownApp] = &[
+    app("com.google.chrome", "Google Chrome", None),
+    app("chrome.exe", "Google Chrome", None),
+    app("com.microsoft.edgemac", "Microsoft Edge", None),
+    app("msedge.exe", "Microsoft Edge", None),
+    app("com.apple.safari", "Safari", None),
+    app("company.thebrowser.browser", "Arc", None),
+    app("arc.exe", "Arc", None),
+    app("org.mozilla.firefox", "Firefox", None),
+    app("firefox.exe", "Firefox", None),
+    app("com.brave.browser", "Brave", None),
+    app("brave.exe", "Brave", None),
+    app("com.operasoftware.opera", "Opera", None),
+    app("opera.exe", "Opera", None),
+    app("com.vivaldi.vivaldi", "Vivaldi", None),
+    app("vivaldi.exe", "Vivaldi", None),
+    app("org.chromium.chromium", "Chromium", None),
+    app("chromium.exe", "Chromium", None),
+    app("net.whatsapp.whatsappsmb", "WhatsApp Business", Some("whatsapp_business")),
+    app("net.whatsapp.whatsapp", "WhatsApp", Some("whatsapp")),
+    app("desktop.whatsapp", "WhatsApp", Some("whatsapp")),
+    app("whatsapp.exe", "WhatsApp", Some("whatsapp")),
+    app("whatsapp.root.exe", "WhatsApp", Some("whatsapp")),
+    app("us.zoom.xos", "Zoom", Some("zoom")),
+    app("zoom.exe", "Zoom", Some("zoom")),
+    app("com.microsoft.teams2", "Microsoft Teams", Some("microsoft_teams")),
+    app("com.microsoft.teams", "Microsoft Teams", Some("microsoft_teams")),
+    app("ms-teams.exe", "Microsoft Teams", Some("microsoft_teams")),
+    app("teams.exe", "Microsoft Teams", Some("microsoft_teams")),
+    app("com.tinyspeck.slackmacgap", "Slack", Some("slack")),
+    app("slack.exe", "Slack", Some("slack")),
+    app("ru.keepcoder.telegram", "Telegram", Some("telegram")),
+    app("com.tdesktop.telegram", "Telegram", Some("telegram")),
+    app("telegram.exe", "Telegram", Some("telegram")),
+    app("com.hnc.discord", "Discord", None),
+    app("discord.exe", "Discord", None),
+    app("com.skype.skype", "Skype", None),
+    app("skype.exe", "Skype", None),
+    app("org.whispersystems.signal-desktop", "Signal", None),
+    app("signal.exe", "Signal", None),
+    app("com.facebook.archon", "Messenger", None),
+    app("messenger.exe", "Messenger", None),
+    app("com.apple.facetime", "FaceTime", None),
+    app("cisco-systems.spark", "Webex", None),
+    app("com.cisco.webexmeetingsapp", "Webex", None),
+    app("webex.exe", "Webex", None),
+    app("ciscocollabhost.exe", "Webex", None),
+];
+
+/// A macOS bundle id rather than a Windows image name.
+fn is_bundle_id(identity: &str) -> bool {
+    !identity.to_ascii_lowercase().ends_with(".exe") && identity.contains('.')
+}
+
+/// The file name of an image path (`C:\Program Files\Zoom\bin\Zoom.exe` → `Zoom.exe`).
+fn file_name(identity: &str) -> &str {
+    identity.rsplit(['\\', '/']).next().unwrap_or(identity)
+}
+
+/// The known app an identity is (bundle ids by prefix, at a dot; image names whole), any case.
+pub fn known_app(identity: &str) -> Option<&'static KnownApp> {
+    let id = identity.trim();
+    if id.is_empty() {
+        return None;
+    }
+    if is_bundle_id(id) {
+        let lower = id.to_ascii_lowercase();
+        return KNOWN_APPS.iter().find(|a| !a.id.ends_with(".exe") && lower.strip_prefix(a.id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')));
+    }
+    let file = file_name(id).to_ascii_lowercase();
+    KNOWN_APPS.iter().find(|a| a.id == file)
+}
+
+/// Words a bundle id's parts carry that name no app (`com.acme.softphone.mac` is Softphone).
+const NOT_A_NAME: [&str; 8] = ["app", "desktop", "mac", "macos", "osx", "client", "helper", "application"];
+
+/// The first letter in capitals.
+fn capitalised(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// A readable form of an identity nothing else names: an image name without its folder and `.exe`, a bundle id's last
+/// part that names something (`com.acme.SoftPhone` → `SoftPhone`, `com.example.my-app` → `My app`), the first letter in
+/// capitals. None for a process whose identity can't be read.
+pub fn readable_identity(identity: &str) -> Option<String> {
+    let id = identity.trim();
+    if id.is_empty() || id == PROTECTED {
+        return None;
+    }
+    let word = if is_bundle_id(id) {
+        id.split('.').rev().find(|part| !part.is_empty() && !NOT_A_NAME.contains(&part.to_ascii_lowercase().as_str()))?.to_string()
+    } else {
+        let file = file_name(id);
+        let stem = file.len().checked_sub(4).filter(|at| file.is_char_boundary(*at) && file[*at..].eq_ignore_ascii_case(".exe")).map_or(file, |at| &file[..at]);
+        stem.to_string()
+    };
+    let word = word.replace(['-', '_'], " ");
+    let word = word.trim();
+    (!word.is_empty()).then(|| capitalised(word))
+}
+
+/// An app's name for people (pure): the known name, else `system` (the name the system gives it, when the caller could
+/// read one that says more than the identity), else its readable identity; None when nothing names it.
+pub fn display_name(identity: &str, system: Option<&str>) -> Option<String> {
+    if let Some(known) = known_app(identity) {
+        return Some(known.name.to_string());
+    }
+    let system = system.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(identity.trim()));
+    system.map(str::to_string).or_else(|| readable_identity(identity))
+}
+
+/// macOS: WebKit's shared processes (`com.apple.WebKit.GPU`, `.WebContent`), where Safari and every app showing web
+/// pages use the microphone. Which app it is for is asked of the system (the process responsible for it); a rule by
+/// this name would ignore all of them, so none is offered.
+pub fn is_shared_web_process(identity: &str) -> bool {
+    identity.trim().to_ascii_lowercase().starts_with("com.apple.webkit.")
+}
+
+/// The tables of a Windows file's version resource to read its description from, as `\StringFileInfo\<language><code
+/// page>` names them (pure): the ones it lists (`\VarFileInfo\Translation`: pairs of 16-bit words), then US English,
+/// as most files have it.
+pub fn version_string_tables(translations: &[u16]) -> Vec<String> {
+    let mut tables: Vec<String> = translations.as_chunks::<2>().0.iter().map(|[language, page]| format!("{language:04x}{page:04x}")).collect();
+    for fallback in ["040904b0", "040904e4"] {
+        if !tables.iter().any(|t| t == fallback) {
+            tables.push(fallback.to_string());
+        }
+    }
+    tables
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_apps_are_named_as_people_know_them_never_by_bundle_id_or_file_name() {
+        for (identity, name) in [
+            ("com.google.Chrome", "Google Chrome"),
+            ("com.google.Chrome.helper.Renderer", "Google Chrome"),
+            ("chrome.exe", "Google Chrome"),
+            ("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "Google Chrome"),
+            ("com.apple.Safari", "Safari"),
+            ("com.microsoft.edgemac", "Microsoft Edge"),
+            ("MSEDGE.EXE", "Microsoft Edge"),
+            ("company.thebrowser.Browser", "Arc"),
+            ("org.mozilla.firefox", "Firefox"),
+            ("com.brave.Browser", "Brave"),
+            ("net.whatsapp.WhatsApp", "WhatsApp"),
+            ("net.whatsapp.WhatsAppSMB", "WhatsApp Business"),
+            ("WhatsApp.Root.exe", "WhatsApp"),
+            ("us.zoom.xos", "Zoom"),
+            ("com.microsoft.teams2", "Microsoft Teams"),
+            ("ms-teams.exe", "Microsoft Teams"),
+            ("com.tinyspeck.slackmacgap", "Slack"),
+        ] {
+            assert_eq!(display_name(identity, None).as_deref(), Some(name), "{identity}");
+        }
+        // The known name wins over the system's (Zoom calls itself "zoom.us" on a Mac).
+        assert_eq!(display_name("us.zoom.xos", Some("zoom.us")).as_deref(), Some("Zoom"));
+        assert_eq!(known_app("com.tinyspeck.slackmacgap").and_then(|a| a.mark), Some("slack"));
+        assert_eq!(known_app("com.google.Chrome").and_then(|a| a.mark), None);
+    }
+
+    #[test]
+    fn a_prefix_counts_only_at_a_dot() {
+        assert!(known_app("com.google.chromecast").is_none());
+        assert!(known_app("com.microsoft.teamsx").is_none());
+        assert_eq!(known_app("com.microsoft.teams2.helper").map(|a| a.name), Some("Microsoft Teams"));
+        // An image name is matched whole, never as a bundle id's prefix.
+        assert!(known_app("zoom.exe.bak").is_none());
+        assert!(known_app("notzoom.exe").is_none());
+    }
+
+    #[test]
+    fn an_unknown_app_takes_the_system_s_name_else_a_readable_identity() {
+        assert_eq!(display_name("com.zoiper.zoiper5", Some("Zoiper5")).as_deref(), Some("Zoiper5"));
+        assert_eq!(display_name("MicroSIP.exe", Some("MicroSIP softphone")).as_deref(), Some("MicroSIP softphone"));
+        // A system name that only repeats the identity says nothing more.
+        assert_eq!(display_name("Softphone.exe", Some("Softphone.exe")).as_deref(), Some("Softphone"));
+        assert_eq!(display_name("Softphone.exe", Some("  ")).as_deref(), Some("Softphone"));
+        assert_eq!(display_name("C:\\Apps\\zoiper5.EXE", None).as_deref(), Some("Zoiper5"));
+        assert_eq!(display_name("com.acme.SoftPhone", None).as_deref(), Some("SoftPhone"));
+        assert_eq!(display_name("com.acme.softphone.mac", None).as_deref(), Some("Softphone"));
+        assert_eq!(display_name("com.example.my-app", None).as_deref(), Some("My app"));
+        assert_eq!(display_name(PROTECTED, None), None);
+        assert_eq!(display_name(PROTECTED, Some("Helper")).as_deref(), Some("Helper"));
+        assert_eq!(display_name("", None), None);
+        assert_eq!(readable_identity(".exe"), None);
+    }
+
+    #[test]
+    fn a_windows_file_s_description_is_read_in_its_own_language_first() {
+        assert_eq!(version_string_tables(&[0x0407, 0x04B0]), ["040704b0", "040904b0", "040904e4"]);
+        assert_eq!(version_string_tables(&[0x0409, 0x04B0]), ["040904b0", "040904e4"]);
+        assert_eq!(version_string_tables(&[]), ["040904b0", "040904e4"]);
+        assert_eq!(version_string_tables(&[0x0409]), ["040904b0", "040904e4"], "half a pair is no table");
+    }
+
+    #[test]
+    fn webkit_s_shared_processes_are_told_apart_from_safari() {
+        assert!(is_shared_web_process("com.apple.WebKit.GPU"));
+        assert!(is_shared_web_process("com.apple.WebKit.WebContent"));
+        assert!(!is_shared_web_process("com.apple.Safari"));
+        assert!(!is_shared_web_process("chrome.exe"));
+    }
+}

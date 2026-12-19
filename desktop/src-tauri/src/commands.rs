@@ -71,6 +71,8 @@ pub struct AppStatus {
     pub storage: Option<crate::storage::StorageSpace>,
     /// The recordings kept on this computer because the storage is full: how many, and their size.
     pub storage_held: crate::storage::HeldSummary,
+    /// What the assistant is doing, as the menus say it (`assist::stop`): the menu bar's Call menu follows it.
+    pub assistant: crate::assist::stop::Assistant,
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -117,6 +119,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
         hidden,
         translate: crate::translate::is_running(),
         storage: crate::storage::tray_line(storage.as_ref()),
+        assistant: crate::assist::stop::said(),
+        names: crate::assist::stop::names(app),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -163,6 +167,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
         storage,
         storage_held: crate::storage::held_summary(&queue),
+        assistant: switches.assistant,
     }
 }
 
@@ -1372,22 +1377,55 @@ pub async fn mic_last_not_recorded(app: AppHandle) -> Option<crate::detect::NotR
     app.state::<AppState>().detect.last_not_recorded()
 }
 
-/// Payload of `ask:show`: the unknown-app chip (A1.5).
+/// Payload of `ask:show`: the "Record?" prompt (A1.5, CA-A6). Names and a host only: never a page's title or address.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AskPayload {
     pub id: String,
+    /// The process (bundle id or image name), never shown.
     pub name: String,
+    /// The app as people know it ("Google Chrome", "Slack"); None when nothing names it.
+    pub app: Option<String>,
+    /// A web browser: the prompt names its tab's site, and the browser under it.
+    pub browser: bool,
+    /// The browser's tab's site, by its host ("claude.ai"; a known site's domain); None when it can't be told.
     pub site: Option<String>,
+    /// A web calling site's product name ("Google Meet"); None names it by its host.
+    pub product: Option<String>,
+    /// The `source_app` whose mark the prompt draws ("slack", "google_meet"); None draws a neutral one.
+    pub mark: Option<String>,
+    /// Whether a rule can be kept for it (Always record, Never for): a site that can be told, or an app of its own.
+    pub can_rule: bool,
+    /// An AI chat or voice site: "Never for" comes first.
+    pub ai: bool,
+    /// The second look (`ca_mic_prompt_v2`): at the top right, Record + Assistant, 12 s that count as Not now.
+    pub v2: bool,
+    /// Whether the Assistant can start with it (Live Assist on).
+    pub assist: bool,
+    /// A prep armed for now: "Your prep '<title>' is ready", Start with Assistant.
+    pub prep: Option<PromptPrep>,
     pub seconds: u64,
 }
 
-/// The unknown-app chip's answer: `record`, `ignore` or `always_ignore`.
+/// A prep the prompt offers to start the Assistant with.
+#[derive(Clone, Debug, Serialize)]
+pub struct PromptPrep {
+    pub id: String,
+    pub title: String,
+}
+
+/// The "Record?" prompt's answer (`detect::ANSWERS`).
 #[tauri::command]
 pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult<()> {
     crate::start_log::by(crate::start_log::StartedBy::Chip, crate::detect::answer_ask(&app, &id, &answer)).await?;
     crate::actions::emit_status(&app);
     Ok(())
+}
+
+/// The pointer over the unknown-app chip or its menu (`over`), or gone from it: the chip stays while it is there.
+#[tauri::command]
+pub fn ask_hold(app: AppHandle, id: String, over: bool) {
+    crate::detect::hold_ask(&app, &id, over);
 }
 
 /// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).

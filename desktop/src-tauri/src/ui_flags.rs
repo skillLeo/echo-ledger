@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 20] = [
+pub const KNOWN: [&str; 22] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -45,8 +45,13 @@ pub const KNOWN: [&str; 20] = [
     "v21_aftercall_card",
     // UX-17 (PLAN_V2_1_POLISH): the Library's preview pane, a row opening beside the list from 1280 px.
     "v21_preview_pane",
+    // CA-A6 (PLAN_CALL_ASSISTANT): the "Record?" prompt's second look (detect::PROMPT_FLAG).
+    "ca_mic_prompt_v2",
     // CA-A4/CA-A5: every EchoLedger window private in calls by default, each with its own toggle (privacy::share).
     "ca_privacy_v2",
+    // CA-A1: the assistant's new name, "Call Assistant", in the menus (the tray, the Dock, the menu bar's Call menu and
+    // the Jump List; assist::stop::named).
+    "ca_names",
 ];
 
 /// The event the window hears when the cached flags change.
@@ -161,6 +166,8 @@ pub fn announce(app: &AppHandle) {
         crate::wintitle::follow(app, &flags);
         // CA-A4: every window's screen-share policy follows `ca_privacy_v2` at once.
         crate::privacy::flag_changed(app, flags.is_on("ca_privacy_v2"));
+        // CA-A1: the Jump List's Call Assistant follows `ca_names` (the tray and the Dock follow the status).
+        crate::taskbar::jump_list_again(app);
         // Turned on: the scheduled preps get their arming timers.
         if crate::assist::enabled(&flags) {
             crate::assist::live::rearm(app);
