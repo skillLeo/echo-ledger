@@ -1636,6 +1636,20 @@ describe("the Live Assist button on a call's pill", () => {
     expect(callsOf("pill_expanded").slice(before), "no resize, no restack").toEqual([]);
   });
 
+  it("the core's device line says which device: the microphone's Check mic, this computer's sound No sound", async () => {
+    await shown(call);
+    const status = () => screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary .el-pill__status:not(.el-pill__sizer)");
+    for (const [deviceNote, word] of [
+      [{ text: "No computer sound: recording your voice only.", warning: true, device: "sound" }, "No sound"],
+      [{ text: "No sound devices: nothing is recorded until one returns.", warning: true, device: "sound" }, "No sound"],
+      [{ text: "No microphone: recording the other side only.", warning: true, device: "mic" }, "Check mic"],
+    ] as const) {
+      await emitEvent("recording:state", { ...call, deviceNote });
+      expect(status(), deviceNote.text).toHaveTextContent(word);
+      expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary")).toHaveAttribute("data-tip", deviceNote.text);
+    }
+  });
+
   it("More › Get help on this call goes the button's way: the card, or Live Assist on this call", async () => {
     respond("assist_open", undefined);
     await shown(makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", assistButton: true, assistHelp: true }));

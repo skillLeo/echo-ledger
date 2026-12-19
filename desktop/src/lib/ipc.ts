@@ -914,6 +914,9 @@ export interface DeviceNote {
   /** The same in the few words the closed pill has room for ("No sound coming in"), when the line is longer. */
   short?: string | null;
   warning: boolean;
+  /** Which device a warning is about: `mic` (the microphone) or `sound` (this computer's sound, both devices, or no sound
+   * from this computer); none for news. */
+  device?: "mic" | "sound" | null;
 }
 
 /** Help & diagnostics → Run Mac check (since v1.5). */

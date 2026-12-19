@@ -38,8 +38,8 @@ export type PillModel = {
   /** `click`: a control the person pressed failed (not what the recording misses): with the Live Assist button it is a
    * short row under the pill rather than in the face. */
   /** `kind`: what the recording misses, said as a short status with its icon beside a call's Live Assist button
-   * (`no_sound`: the other side not heard; `device`: the microphone). */
-  problem?: { text: string; retry: boolean; detail?: string; click?: boolean; kind?: "no_sound" | "device" } | null;
+   * (`no_sound`: no sound from the other side, this computer or any device; `mic`: the microphone). */
+  problem?: { text: string; retry: boolean; detail?: string; click?: boolean; kind?: "no_sound" | "mic" } | null;
   /** A word from the core in place of the name for a moment ("Voice note saved"). */
   notice?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
@@ -435,9 +435,15 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const belowText = problemBelow && model.problem ? t(model.problem.text) : null;
   const belowWhole = problemBelow && model.problem ? t(model.problem.detail ?? model.problem.text) : null;
   /** The short status in the name's place beside the Live Assist button: its words and its icon. */
-  const statusOf = (kind: "no_sound" | "device" | "failed") => kind === "no_sound" ? { word: t("No sound"), Icon: Icons.SoundOffIcon }
-    : kind === "device" ? { word: t("Check mic"), Icon: Icons.MicOffIcon } : { word: t("Didn't work"), Icon: Icons.WarningIcon };
-  const faceStatus = assistShown && problemText && !model.saving ? statusOf(model.problem?.kind ?? (model.problem?.click ? "failed" : "device")) : null;
+  type Said = { word: string; Icon: typeof Icons.CheckIcon };
+  const statusOf = (kind: "no_sound" | "mic" | "failed"): Said => kind === "no_sound" ? { word: t("No sound"), Icon: Icons.SoundOffIcon }
+    : kind === "mic" ? { word: t("Check mic"), Icon: Icons.MicOffIcon } : { word: t("Didn't work"), Icon: Icons.WarningIcon };
+  const storageOf = (level: "urgent" | "full"): Said => ({ word: level === "full" ? t("Storage full") : t("Storage low"), Icon: Icons.StorageIcon });
+  const noticeOf = (words: string): Said => ({ word: words, Icon: Icons.CheckIcon });
+  const faceStatus = assistShown && problemText && !model.saving ? statusOf(model.problem?.kind ?? (model.problem?.click ? "failed" : "mic")) : null;
+  /** Everything the face can say beside the Live Assist button, whole: the widest sets the face's one width. */
+  const slotWords: Said[] = [statusOf("no_sound"), statusOf("mic"), statusOf("failed"), storageOf("urgent"), storageOf("full"), noticeOf(t("Voice note saved")), noticeOf(t("Recording saved"))];
+  const said = ({ word, Icon }: Said) => <><Icon aria-hidden="true" /><span lang={urduText(word) ? "ur" : undefined}>{word}</span></>;
   const retryWord = t("Retry");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
@@ -567,7 +573,28 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <button ref={faceRef} type="button" className="el-pill__summary"
           style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
-          {model.notice && !problemText && !model.saving ? (
+          {assistShown ? (
+            // Beside the Live Assist button the face keeps one width whatever it says: its time, then one place for the
+            // name, a short status, the storage, a kept screen or a word from the core, the widest of them setting it,
+            // so the button stays where it is. Each is said whole with its icon; the whole sentence in the tooltip.
+            <>
+              <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
+              {model.paused && <span className="el-pill__paused">Paused</span>}
+              <span className="el-pill__time">{model.elapsed}</span>
+              <span className="el-pill__slot">
+                {!open && slotWords.map((words, i) => <span key={i} className="el-pill__sizer el-pill__status" aria-hidden="true">{said(words)}</span>)}
+                {model.notice && !problemText ? (
+                  <span className="el-pill__status el-pill__notice" dir="auto" data-testid="pill-notice">{said(noticeOf(model.notice))}</span>
+                ) : marked && captured ? (
+                  <span className="el-pill__status el-pill__shot" data-testid="pill-shot" aria-hidden="true"><Icons.CameraIcon /><span className="el-num">{captured.count}</span></span>
+                ) : faceStatus ? (
+                  <span className="el-pill__status el-pill__name--problem" title={problemWhole ?? undefined}>{said(faceStatus)}</span>
+                ) : model.storage ? (
+                  <span className={`el-pill__status el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage" title={PILL_STORAGE[model.storage]}>{said(storageOf(model.storage))}</span>
+                ) : <span className="el-pill__name" dir="auto">{model.name}</span>}
+              </span>
+            </>
+          ) : model.notice && !problemText && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
           ) : (
@@ -575,23 +602,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
               {model.paused && <span className="el-pill__paused">Paused</span>}
               {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
-              {!(model.problem?.retry && !model.saving && !assistShown) && <span className="el-pill__time">{model.elapsed}</span>}
-              {assistShown ? (
-                // The name and every short status share one place, the widest setting its width: the face never changes
-                // width with what it says, so the Live Assist button stays where it is.
-                <span className="el-pill__slot">
-                  {(["no_sound", "device", "failed"] as const).map((kind) => (
-                    <span key={kind} className="el-pill__sizer el-pill__status" aria-hidden="true">{(() => { const { word, Icon } = statusOf(kind); return <><Icon aria-hidden="true" /><span lang={urduText(word) ? "ur" : undefined}>{word}</span></>; })()}</span>
-                  ))}
-                  {faceStatus ? (
-                    <span className="el-pill__status el-pill__name--problem" title={problemWhole ?? undefined}>
-                      <faceStatus.Icon aria-hidden="true" /><span lang={urduText(faceStatus.word) ? "ur" : undefined}>{faceStatus.word}</span>
-                    </span>
-                  ) : <span className="el-pill__name" dir="auto">{model.name}</span>}
-                </span>
-              ) : (
+              {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
               <span className={`el-pill__name${problemText && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
-              )}
               {model.storage && !problemText && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
               )}

@@ -555,49 +555,83 @@ describe("the Live Assist button on a call's pill", () => {
     expect(document.getElementById("el-pill-controls")).toBeNull();
   });
 
-  it("what the recording misses is a short status that fits whole with its icon, never a cut sentence; the sentence in its tooltip and name", () => {
-    // "Not hearing the other side" cut to "Not hea…" in a face held at its width: nobody could read it.
+  /** Each device line as the pill gets it (PillApp: the core's `device` → the kind), and what the face says for it. */
+  const DEVICE_LINES = [
+    { line: "Not hearing the other side", kind: "no_sound" as const, word: "No sound", icon: "sound" },
+    { line: "No sound is coming in. Check the microphone.", kind: "mic" as const, word: "Check mic", icon: "mic" },
+    { line: "No microphone: recording the other side only.", kind: "mic" as const, word: "Check mic", icon: "mic" },
+    { line: "No computer sound: recording your voice only.", kind: "no_sound" as const, word: "No sound", icon: "sound" },
+    { line: "No sound devices: nothing is recorded until one returns.", kind: "no_sound" as const, word: "No sound", icon: "sound" },
+    { line: "No sound is coming in from this computer.", kind: "no_sound" as const, word: "No sound", icon: "sound" },
+  ];
+  /** The icon's first path: the speaker's, or the microphone's slash. */
+  const iconOf = (el: Element) => (el.querySelector("svg path")?.getAttribute("d")?.startsWith("M11 4.702") ? "sound" : "mic");
+  const shown = () => document.querySelector<HTMLElement>(".el-pill__summary .el-pill__status:not(.el-pill__sizer)");
+
+  it("what the recording misses is a short status that fits whole with its icon: the microphone's lines say Check mic, every other No sound", () => {
+    // "Not hearing the other side" cut to "Not hea…" in a face held at its width; then every device line said Check mic.
     const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
     const face = () => document.querySelector<HTMLElement>(".el-pill__summary")!;
-    const status = () => face().querySelector<HTMLElement>(".el-pill__status:not(.el-pill__sizer)");
-    expect(status(), "the name while nothing is missing").toBeNull();
-    const cases = [
-      { problem: { text: "Not hearing the other side", retry: false, kind: "no_sound" as const }, word: "No sound", whole: "Not hearing the other side" },
-      { problem: { text: "No sound coming in", detail: "No sound is coming in. Check the microphone.", retry: false, kind: "device" as const }, word: "Check mic", whole: "No sound is coming in. Check the microphone." },
-      { problem: { text: "No microphone: recording the other side only.", retry: false, kind: "device" as const }, word: "Check mic", whole: "No microphone: recording the other side only." },
-    ];
-    for (const { problem, word, whole } of cases) {
-      rerender(<RecordingPill model={{ ...LIVE, problem }} actions={actions()} />);
-      expect(status()).toHaveTextContent(word);
-      expect(status()!.textContent).toBe(word);
-      expect(status()!.querySelector("svg"), "with its icon").not.toBeNull();
-      expect(face()).toHaveAttribute("data-tip", whole);
-      expect(face().getAttribute("aria-label")).toContain(whole);
-      expect(face().textContent, "never cut with an ellipsis").not.toMatch(/…$/);
+    expect(shown(), "the name while nothing is missing").toBeNull();
+    for (const { line, kind, word, icon } of DEVICE_LINES) {
+      rerender(<RecordingPill model={{ ...LIVE, problem: { text: line, detail: line, retry: false, kind } }} actions={actions()} />);
+      expect(shown()!.textContent, line).toBe(word);
+      expect(iconOf(shown()!), line).toBe(icon);
+      expect(face(), "the whole line is its tooltip").toHaveAttribute("data-tip", line);
+      expect(face().getAttribute("aria-label"), "and its name").toContain(line);
+      expect(face().textContent).not.toMatch(/…$/);
       expect(order()).toEqual(["face", "assist"]);
       expect(screen.queryByTestId("pill-problem")).toBeNull();
     }
-    // The face keeps one width whatever it says: the name and every status share one place, the widest setting it.
-    const slot = face().querySelector(".el-pill__slot")!;
-    expect([...slot.querySelectorAll("[aria-hidden=true].el-pill__sizer")].map((el) => el.textContent)).toEqual(["No sound", "Check mic", "Didn't work"]);
   });
 
-  it("in Urdu the status is Urdu, whole, in the Urdu face", async () => {
+  it("in Urdu each status is Urdu, whole, in the Urdu face", async () => {
     const ur = UR as Record<string, string>;
     resetLanguageForTests(ur);
     try {
       await act(async () => { await setLanguage("ur", { root: false }); });
-      for (const [kind, word] of [["no_sound", "No sound"], ["device", "Check mic"]] as const) {
+      for (const { line, kind, word, icon } of DEVICE_LINES) {
         expect(ur[word], word).toMatch(/^[\u0600-\u06FF ]+$/);
-        const { unmount } = render(<RecordingPill model={{ ...LIVE, problem: { text: "Not hearing the other side", retry: false, kind } }} actions={actions()} />);
-        const status = document.querySelector<HTMLElement>(".el-pill__status:not(.el-pill__sizer)")!;
-        expect(status.textContent).toBe(ur[word]);
-        expect(status.querySelector("[lang=ur]")).not.toBeNull();
+        const { unmount } = render(<RecordingPill model={{ ...LIVE, problem: { text: line, retry: false, kind } }} actions={actions()} />);
+        expect(shown()!.textContent, line).toBe(ur[word]);
+        expect(iconOf(shown()!)).toBe(icon);
+        expect(shown()!.querySelector("[lang=ur]")).not.toBeNull();
         unmount();
       }
     } finally {
       resetLanguageForTests();
     }
+  });
+
+  it("the name, a status, the storage, a kept screen and a word from the core share one place sized by the widest: the button never moves", async () => {
+    // A kept screen's mark, the storage chip and "Voice note saved" each changed the face's width beside the button.
+    const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
+    const slot = () => document.querySelector(".el-pill__summary .el-pill__slot")!;
+    const sizers = () => [...slot().querySelectorAll("[aria-hidden=true].el-pill__sizer")].map((el) => el.textContent);
+    const all = sizers();
+    expect(all).toEqual(["No sound", "Check mic", "Didn't work", "Storage low", "Storage full", "Voice note saved", "Recording saved"]);
+    const before = () => [...document.querySelectorAll(".el-pill__summary > *")].map((el) => el.className);
+    const parts = before();
+    for (const [what, model] of [
+      ["storage", { ...LIVE, storage: "urgent" as const }],
+      ["notice", { ...LIVE, notice: "Voice note saved" }],
+    ] as const) {
+      rerender(<RecordingPill model={model} actions={actions()} />);
+      expect(sizers(), what).toEqual(all);
+      expect(before(), `${what}: the face's parts are as they were (dot, time, one place)`).toEqual(parts);
+      expect(slot().querySelectorAll(".el-pill__status:not(.el-pill__sizer), .el-pill__name"), what).toHaveLength(1);
+      expect(order()).toEqual(["face", "assist"]);
+    }
+    expect(screen.getByTestId("pill-notice")).toHaveTextContent("Voice note saved");
+    rerender(<RecordingPill model={{ ...LIVE, storage: "full" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage full");
+    expect(screen.getByTestId("pill-storage")).toHaveAttribute("title", "Storage full");
+    // A kept screen: its camera and count in the same place for a moment.
+    rerender(<RecordingPill model={LIVE} actions={actions()} />);
+    await act(async () => { await emitEvent("screens:captured", { count: 3 }); });
+    expect(slot().contains(screen.getByTestId("pill-shot")), "inside the one place").toBe(true);
+    expect(sizers()).toEqual(all);
+    expect(before()).toEqual(parts);
   });
 
   it("a failed control is one short row under the pill with Retry; with a warning there, the warning keeps the one row", () => {
