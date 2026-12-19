@@ -208,7 +208,8 @@ it('lets quick answers read the preparation instead of the documents', function 
     $text = $models->requests[0]->prompt->text();
     expect($text)->toContain('Meeting: job interview for Sales Executive at Mehran Foods')->toContain(PromptBuilder::DOCUMENTS_IN_PREP)
         ->not->toContain('2 years at Qureshi Textiles')
-        ->and(substr_count($text, '## Your preparation'))->toBe(1);
+        // Pack 2.2: the preparation sits in its own tagged block, its own heading dropped.
+        ->and($text)->toMatch('/<prep id="[0-9a-f]{8}">\nMeeting: job interview for Sales Executive at Mehran Foods/')->not->toContain('## Your preparation');
 });
 
 it('refuses a preparation too large, with too many questions or misshapen', function () {
