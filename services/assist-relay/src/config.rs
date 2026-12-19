@@ -162,6 +162,14 @@ impl Default for BackgroundConfig {
 pub struct SpeculativeConfig {
     pub min_silence_ms: u64,
     pub restart_window_ms: u64,
+    /// The same question from the other side again within this many milliseconds keeps the answer on the card (no
+    /// second answer).
+    #[serde(default = "default_repeat_window_ms")]
+    pub repeat_window_ms: u64,
+}
+
+fn default_repeat_window_ms() -> u64 {
+    20_000
 }
 
 #[derive(Debug, Clone, Deserialize)]

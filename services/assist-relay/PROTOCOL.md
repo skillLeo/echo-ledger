@@ -373,6 +373,16 @@ error answers. `fatal: true` means the relay closes the connection next.
 - **End of turn:** a `turn_final` from `other` starts a suggestion unless the speculative one already answers the same
   words (at most one word in ten changed); when the words changed, it is superseded. Short replies that need no
   answer ("okay", "theek hai", "تمام") start nothing.
+- **Tech checks** (since 1.9.0-t): "Can you hear me?" and "Can you see my screen?" (also with a greeting or "now",
+  in Roman Urdu and Urdu: "meri awaz aa rahi hai?") are answered at once with no model call: a suggestion with
+  `model: "instant"`, one `token` ("Yes, I can hear you clearly." / "Yes, I can see it.", in the answer language),
+  and `suggestion_end` `done` with zero usage. Nothing is billed or reported for it. Its partial starts nothing early.
+- **Small talk** (since 1.9.0-t): "hello", "hi everyone", "good morning", "one second", "give me a sec", "hold on",
+  "let me share my screen", "assalam o alaikum", "ek minute" and the like start nothing and ask no model. A longer
+  sentence that only starts that way ("Hello, can you tell me about yourself?") is answered as usual.
+- **Repeats** (since 1.9.0-t): the same question again from the other side (another turn, at most a word in ten
+  changed) within `repeat_window_ms` (20 s) of the last answered one starts nothing while that answer is on the card
+  or still being written. Asked again later, or after the first answer was cancelled or failed, it is answered.
 - **Never** from `me`. A suggestion in flight is superseded by the next one: one answer on the card at a time.
 - **Balanced upgrade:** a hard question (14+ words, or "why", "explain", "walk me through"…) also goes to the upgrade
   model. When it finishes, it replaces the draft (`kind: upgrade`, `replaces: <draft id>`, the whole text in one

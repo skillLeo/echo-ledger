@@ -37,7 +37,7 @@ use crate::registry::{Ledger, Registry};
 use crate::plain::Plain;
 use crate::skip::{GateEnd, SkipGate, is_skip};
 use crate::telemetry::{Outcome, SessionEvent, SuggestionRecord, TelemetrySink, Trigger};
-use crate::text::{estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, upper_tokens, words};
+use crate::text::{SmallTalk, estimate_tokens, has_phrase, is_backchannel, looks_like_question, normalize, same_question, small_talk, upper_tokens, words};
 use crate::time::{iso8601, ms, unix_now};
 
 /// WebSocket close codes the relay uses.
@@ -432,6 +432,9 @@ pub(crate) struct Engine {
     thinking: Thinking,
     /// Whether the app takes key words marked `⟦like this⟧`; otherwise the marks are taken out of what it is sent.
     key_words: KeyWords,
+    /// The other side's last question that got an answer: its words, when, its turn and its suggestion. The same
+    /// words again within `repeat_window_ms` keep that answer on the card.
+    last_answered: Option<(String, Instant, String, String)>,
     /// When the last rewrite was asked for (`REWRITE_GAP`).
     last_rewrite_at: Option<Instant>,
     paused: bool,
@@ -519,6 +522,7 @@ impl Engine {
             effective: EffectiveMode::CaptionsOnly,
             thinking: Thinking::default(),
             key_words: KeyWords::default(),
+            last_answered: None,
             last_rewrite_at: None,
             paused: false,
             spent: ledger.spent,
@@ -919,7 +923,12 @@ impl Engine {
             return;
         }
         let silence = turn.silence_ms.unwrap_or(0);
-        if silence >= config.speculative.min_silence_ms && looks_like_question(&turn.text) && !is_backchannel(&turn.text) {
+        if silence >= config.speculative.min_silence_ms
+            && looks_like_question(&turn.text)
+            && !is_backchannel(&turn.text)
+            && small_talk(&turn.text).is_none()
+            && !self.repeats(&turn.turn_id, &turn.text, at)
+        {
             self.start(Origin::Speculative { turn_id: turn.turn_id, text: turn.text }, at, None);
         }
     }
@@ -956,8 +965,69 @@ impl Engine {
         } else if is_backchannel(&text) {
             return;
         }
-        if self.suggestions_on() {
-            self.start(Origin::Final { turn_id: turn.turn_id, text }, at, replaces);
+        if !self.suggestions_on() || self.repeats(&turn.turn_id, &text, at) {
+            return;
+        }
+        match small_talk(&text) {
+            // A tech check: answered at once, with no model.
+            Some(kind @ (SmallTalk::HearMe | SmallTalk::SeeScreen)) => self.instant(turn.turn_id, text, kind, at),
+            // "Hello", "one second": nothing to answer.
+            Some(SmallTalk::Other) => {}
+            None => self.start(Origin::Final { turn_id: turn.turn_id, text }, at, replaces),
+        }
+    }
+
+    /// Whether the other side's words repeat the last question that got an answer (another turn, within
+    /// `repeat_window_ms`, at most a word in ten changed) while that answer is still on the card or being written.
+    fn repeats(&self, turn_id: &str, text: &str, at: Instant) -> bool {
+        let window = Duration::from_millis(self.config().speculative.repeat_window_ms);
+        self.last_answered.as_ref().is_some_and(|(said, when, turn, id)| {
+            turn != turn_id
+                && at.saturating_duration_since(*when) <= window
+                && same_question(said, text)
+                && (self.active.contains_key(id) || self.history.iter().any(|h| &h.id == id))
+        })
+    }
+
+    /// The relay's own reply to a tech check ("Can you hear me?"), in the answer language: one suggestion with no model
+    /// call, no cost and no report, kept for the rewrites like any other.
+    fn instant(&mut self, turn_id: String, question: String, kind: SmallTalk, at: Instant) {
+        let Some(mode) = self.effective.mode() else { return };
+        let text = instant_reply(kind, self.call.answer_language).to_owned();
+        for id in self.shown_ids() {
+            self.finish_shown(&id, Finish::Superseded);
+        }
+        let id = self.next_id();
+        self.emit(ServerMessage::SuggestionStart(SuggestionStart {
+            suggestion_id: id.clone(),
+            turn_id: Some(turn_id.clone()),
+            kind: SuggestionKind::Answer,
+            mode,
+            model: INSTANT.to_owned(),
+            speculative: false,
+            draft: false,
+            replaces: None,
+        }));
+        self.emit(ServerMessage::Token(TokenChunk { suggestion_id: id.clone(), text: text.clone() }));
+        let shown = ms(at.elapsed());
+        self.emit(ServerMessage::SuggestionEnd(SuggestionEnd {
+            suggestion_id: id.clone(),
+            status: EndStatus::Done,
+            model: INSTANT.to_owned(),
+            latency: Latency {
+                end_of_turn_to_request_ms: 0.0,
+                request_to_first_token_ms: None,
+                end_of_turn_to_first_token_ms: Some(shown),
+                relay_overhead_ms: Some(shown),
+                total_ms: shown,
+            },
+            usage: UsageReport::default(),
+            answer: Some(Box::new(crate::protocol::AnswerParts::of(&text, false))),
+        }));
+        self.last_answered = Some((question.clone(), at, turn_id.clone(), id.clone()));
+        self.history.push_back(Finished { id, turn_id: Some(turn_id), question, text });
+        while self.history.len() > HISTORY {
+            self.history.pop_front();
         }
     }
 
@@ -1126,6 +1196,9 @@ impl Engine {
         }));
         if let Origin::Speculative { turn_id, text } = &origin {
             self.spec = Some(Speculation { turn_id: turn_id.clone(), text: text.clone(), started: t0, suggestion_id: id.clone() });
+        }
+        if let Origin::Speculative { turn_id, text } | Origin::Final { turn_id, text } = &origin {
+            self.last_answered = Some((text.clone(), t0, turn_id.clone(), id.clone()));
         }
         let upgrade_id = upgrade.as_ref().map(|_| self.next_id());
         self.launch(id.clone(), Visibility::Shown, origin.clone(), mode, primary, fallback, context.clone(), t0, upgrade_id.clone());
@@ -2288,6 +2361,23 @@ impl Engine {
         }
         self.deps.telemetry.event(&SessionEvent::Warmed { session: self.session_id.clone(), model, cost_micros: cost, error });
         self.evaluate_mode(Why::Spend);
+    }
+}
+
+/// The model name of the relay's own replies to tech checks.
+pub const INSTANT: &str = "instant";
+
+/// The relay's reply to a tech check, in the answer language.
+fn instant_reply(kind: SmallTalk, language: AnswerLanguage) -> &'static str {
+    match (kind, language) {
+        (SmallTalk::SeeScreen, AnswerLanguage::English) => "Yes, I can see it.",
+        (SmallTalk::SeeScreen, AnswerLanguage::RomanUrdu) => "Ji haan, screen nazar aa rahi hai.",
+        (SmallTalk::SeeScreen, AnswerLanguage::Urdu) => "جی ہاں، اسکرین نظر آ رہی ہے۔",
+        (SmallTalk::SeeScreen, AnswerLanguage::Arabic) => "نعم، أرى الشاشة.",
+        (_, AnswerLanguage::English) => "Yes, I can hear you clearly.",
+        (_, AnswerLanguage::RomanUrdu) => "Ji haan, aawaz bilkul saaf aa rahi hai.",
+        (_, AnswerLanguage::Urdu) => "جی ہاں، آواز بالکل صاف آ رہی ہے۔",
+        (_, AnswerLanguage::Arabic) => "نعم، أسمعك بوضوح.",
     }
 }
 

@@ -14,6 +14,9 @@
 min_silence_ms = 128
 # More speech within this window after a speculative start cancels it and waits for the next pause.
 restart_window_ms = 700
+# The other side saying the same question again within this window (a broken line, a repeat) keeps the answer on the
+# card: no second answer.
+repeat_window_ms = 20000
 
 [context]
 # Older transcript is cut into blocks of about this many tokens; a full block never changes, so it stays cached.
