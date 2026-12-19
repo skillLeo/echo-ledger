@@ -2,15 +2,15 @@
 // 112): words the engine was not sure of are underlined and a press plays from that word; a line it was unsure of says
 // so; suggested fixes are marked, with a note and Review, and each opens with Accept, Dismiss and Close; a second
 // transcription's words follow the line it disagreed on.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { Profiler } from "react";
 import type { LibraryItem, TranscriptDetail } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
 import { SECOND_HEARD, UNSURE_LINE, UNSURE_WORD, wordsMatch } from "./RecordingPage";
 import { Transcript } from "../components";
+import { applyLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -149,29 +149,41 @@ describe("the words as heard", () => {
       channel: (i % 2) + 1, speaker: i % 2 ? "Client" : "Me", start_ms: i * 3000, end_ms: i * 3000 + 2500, text: `Line ${i} with five words`,
       words: ["Line", String(i), "with", "five", "words"].map((text, k) => ({ text, start_ms: i * 3000 + k * 400, end_ms: i * 3000 + k * 400 + 300, confidence: k === 3 ? 0.4 : 0.95 })),
     }));
-    const commits: number[] = [];
     respond("library_list", [{ ...ITEM, duration_ms: 6_000_000 }]);
     respond("library_refresh", [{ ...ITEM, duration_ms: 6_000_000 }]);
     respond("bin_list", { data: [] });
     respond("unsure_markers", null);
     respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a" });
     respond("transcript_detail", makeTranscript({ id: "tr-1", segments: long }));
-    render(<Profiler id="page" onRender={(_id, _phase, actual) => commits.push(actual)}><LibraryV2 /></Profiler>);
+    // Each line asks for its play button's name ("Play from :time") once each time it is drawn: an English catalogue
+    // that counts those asks counts the lines drawn, a measure of the work done that is the same on a fast or slow
+    // machine.
+    const linesDrawn = { count: 0 };
+    applyLanguage("en", new Proxy({} as Record<string, string>, {
+      get: (_, key) => { if (key === "Play from :time") linesDrawn.count++; return undefined; },
+    }));
+    onTestFinished(() => applyLanguage("en", {}));
+    render(<LibraryV2 />);
     await act(flushAsync);
+    linesDrawn.count = 0;
     fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "Transcript" }).children).toHaveLength(2000);
-    const drawing = Math.max(...commits);
-    commits.length = 0;
+    // The count sees the lines: opening the page drew each of the 2,000 at least once.
+    expect(linesDrawn.count).toBeGreaterThanOrEqual(2000);
     const audio = document.querySelector("audio")!;
+    const perTick: number[] = [];
     for (let k = 0; k < 10; k++) {
+      linesDrawn.count = 0;
       audio.currentTime = 1500 + k * 0.4;
       fireEvent.timeUpdate(audio);
+      perTick.push(linesDrawn.count);
     }
     expect(screen.getByRole("list", { name: "Transcript" }).querySelectorAll(".el-word--on")).toHaveLength(1);
-    // Each tick draws the player and one line, not 2,000: far less than drawing the transcript took.
-    // (Measured: about 3% with each line drawn only when it changes, about 18% when every line is drawn again.)
-    expect(Math.max(...commits)).toBeLessThan(drawing / 12);
+    // Each tick draws at most the line that stopped playing and the one that started, never the other 1,998; the
+    // ticks inside one line draw only that line again, as its word heard moves.
+    expect(Math.max(...perTick)).toBeLessThanOrEqual(2);
+    expect(perTick.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(12);
   });
 
   it("the transcript draws again only the lines whose parts changed: the one that stopped and the one that started playing", () => {

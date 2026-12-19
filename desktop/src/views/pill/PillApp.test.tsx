@@ -23,8 +23,11 @@ const recordingStatus = (overrides = {}) => makeStatus({ recording: makeRecordin
 async function renderPill(state: RecordingState = makeRecordingState()) {
   respond("recording_state", state);
   const view = render(<PillApp />);
-  await waitFor(() => expect(callsOf("recording_state").length).toBeGreaterThan(0));
+  // Settled inside act: the state read, the run's flags read and the drawing that follows them all finish before the
+  // test looks. (waitFor leaves act while it waits, so that work ran on React's own scheduler and raced waitFor's 0 ms
+  // timer: on a slow machine the test could look while the pill was still blank.)
   await flushAsync();
+  expect(callsOf("recording_state").length).toBeGreaterThan(0);
   return view;
 }
 
@@ -342,6 +345,19 @@ describe("recording pill", () => {
     fireEvent.click(button("Hide controls"));
     expect(pill()).not.toBeInTheDocument();
     await waitFor(() => expect(callsOf("set_pill_hidden")).toEqual([{ hidden: true }]));
+  });
+
+  it("is drawn when the test looks, on a slow machine too (React's scheduler yielding between units of work)", async () => {
+    // Each read of the clock is 5 ms on: React's scheduler yields after every unit of work, as on a slow CI runner.
+    const realNow = performance.now.bind(performance);
+    let skew = 0;
+    performance.now = () => (skew += 5) + realNow();
+    try {
+      await renderPill();
+      expect(button("Hide controls")).toBeInTheDocument();
+    } finally {
+      performance.now = realNow;
+    }
   });
 
   it("shows a failed action's message and resyncs with the core", async () => {
