@@ -67,6 +67,8 @@ pub enum Purpose {
     Formal,
     Detailed,
     Humanize,
+    Deeper,
+    Simpler,
     Translate,
     Warm,
     /// The relay's own calls: a practice question, new facts, the running summary.
@@ -75,8 +77,6 @@ pub enum Purpose {
     Summary,
     /// Screen help: a picture of one window and a question (src/vision).
     ScreenHelp,
-    /// Go deeper: a fresh, better answer on the heavier model.
-    Deeper,
 }
 
 impl fmt::Debug for Purpose {
@@ -89,13 +89,14 @@ impl fmt::Debug for Purpose {
             Purpose::Formal => "Formal",
             Purpose::Detailed => "Detailed",
             Purpose::Humanize => "Humanize",
+            Purpose::Deeper => "Deeper",
+            Purpose::Simpler => "Simpler",
             Purpose::Translate => "Translate",
             Purpose::Warm => "Warm",
             Purpose::PracticeQuestion => "PracticeQuestion",
             Purpose::Facts => "Facts",
             Purpose::Summary => "Summary",
             Purpose::ScreenHelp => "ScreenHelp",
-            Purpose::Deeper => "Deeper",
         };
         f.write_str(name)
     }

@@ -69,7 +69,7 @@ async fn go_deeper_streams_on_the_plan_s_heavier_model_and_best_uses_opus() {
     let id = start["suggestion_id"].as_str().unwrap();
     let tokens = of_type(&deeper, "token");
     assert!(tokens.len() > 3, "streamed word by word, not held: {} tokens", tokens.len());
-    assert!(text_of(&deeper, id).starts_with("Here's the fuller answer"));
+    assert!(text_of(&deeper, id).starts_with("Here is how it works"), "{}", text_of(&deeper, id));
 
     // Best chosen, and the plan has it: Opus.
     tokio::time::sleep(Duration::from_secs(6)).await;

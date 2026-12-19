@@ -16,6 +16,7 @@ import { Avatar, PlanChip } from "./ProfileCard";
 import { featureWords, isLocked, lowestPlan, openRequest, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
 import { sourceAppLabel, timestamp } from "../../lib/format";
 import { isInPerson, isMicNote } from "../../lib/controls";
+import { MainShareToggle } from "../../components/MainShareStrip";
 
 /** The workspaces the switcher lists: the server's list when it sends one, else the one this computer works in. */
 export function workspacesOf(account: Account | null | undefined, status: Pick<AppStatus, "plan">): { key: string; name: string; role: string | null; current: boolean }[] {
@@ -137,6 +138,8 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
         {needsYou > 0 && <span className="bell-count" aria-hidden="true">{badgeLabel(needsYou)}</span>}
       </button>
       <button type="button" className="btn icon-only topbar-icon" onClick={onHelp} aria-label="Help & shortcuts" title="Help & shortcuts (?)"><HelpIcon size={18} /></button>
+      {/* CA-A4: the main window's screen-share toggle, next to the avatar (only with ca_privacy_v2). */}
+      <MainShareToggle />
       <Menu label={`Account menu: ${name}`} title={name} buttonClass="avatar-btn"
         button={<span className="avatar-initials" aria-hidden="true">{initials(accountName) || <LucideUserIcon size={16} />}</span>}
         header={

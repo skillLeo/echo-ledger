@@ -99,8 +99,9 @@ it('builds help now and the rewrites with their own Now block and the words they
     $shorter = $builder->build([], $transcript, Origin::rewrite('shorter', 'o-1', 'What is your notice period?', 'One month. Flexible.'), 'full');
     $translate = $builder->build([], $transcript, Origin::rewrite('translate', 'o-1', 'What is your notice period?', 'One month.', 'roman_urdu'), 'full');
 
+    // The natural style is the default (pack 1.2.0): Shorter is 1 or 2 short sentences.
     expect($help->text())->toContain('before Them said anything')
-        ->and($shorter->text())->toContain('do not output SKIP')->toContain('at most 12 words')
+        ->and($shorter->text())->toContain('do not output SKIP')->toContain('1 or 2 short sentences, at most 20 words')
         ->and($shorter->text())->toContain("What is your notice period?\n\nThe previous suggestion:\nOne month. Flexible.")->not->toContain('Hint level:')
         ->and($translate->text())->toContain('Language: Roman Urdu, then English')->toContain('start with "Roman Urdu:"');
 });

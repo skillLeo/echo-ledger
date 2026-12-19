@@ -42,7 +42,10 @@ describe("the words the apps share", () => {
 
   it("never claims more privacy than the app gives: a private card is hidden from screen share, not invisible", () => {
     // The new screens (v2/) talk about the Live Assist card and the overlays: "private" and "hidden from screen share".
-    const found = sources.filter(([name, text]) => /^v2[/\\]/.test(name) && /only you can see|invisible/i.test(text)).map(([name]) => name);
+    // The one exception is CA-A5's advice on a Mac whose Share Check didn't pass, which says what makes it true (sharing
+    // one window or a tab): the exact sentence, nothing else.
+    const ADVICE = "On this Mac, share one window or a tab, not the whole screen. Then only you can see the Assistant.";
+    const found = sources.filter(([name, text]) => /^v2[/\\]/.test(name) && /only you can see|invisible/i.test(text.split(ADVICE).join(""))).map(([name]) => name);
     expect(found).toEqual([]);
     const live = sources.find(([name]) => name.endsWith("LiveAssistSection.tsx"))![1];
     expect(live).toContain("Suggestions appear on a private card, hidden from screen share.");

@@ -171,6 +171,8 @@ async fn the_running_summary_is_written_when_due_and_reported() {
 /// background call at its longest (400 tokens) 4 cents.
 fn pricey_output() -> RelayConfig {
     let mut config = RelayConfig::built_in();
+    // These sessions ask one question again and again to spend the budget down: each time is a new question here.
+    config.speculative.repeat_window_ms = 0;
     for spec in config.models.values_mut() {
         spec.price.input = 0.0;
         spec.price.cache_read = 0.0;
@@ -203,7 +205,7 @@ async fn facts_calls_with_budget(cents_left: u64, session: &str) -> (usize, bool
 
 #[tokio::test(start_paused = true)]
 async fn a_background_call_that_could_cross_the_budget_is_skipped() {
-    // 7 cents: Fast fits (its worst case is 6 cents), a facts call at its worst (8 cents) beside Fast's reserve does not.
+    // 7 cents: Fast fits (its worst case is 2.4 cents), a facts call at its worst (8 cents) beside Fast's reserve does not.
     assert_eq!(facts_calls_with_budget(7, "s-budget-tight").await, (0, false));
     // With room, the same call runs.
     assert_eq!(facts_calls_with_budget(100, "s-budget-room").await, (1, true));
@@ -211,10 +213,10 @@ async fn a_background_call_that_could_cross_the_budget_is_skipped() {
 
 #[tokio::test(start_paused = true)]
 async fn a_background_call_keeps_room_for_the_reserved_suggestions_at_their_worst() {
-    // Balanced, three suggestions kept (6 cents each at their worst on the fast lane: Haiku's 300 tokens and its
-    // fallback's) beside a facts call (8 cents): 26 cents.
-    assert_eq!(facts_calls_with_budget(25, "s-keep-short").await, (0, false));
-    assert_eq!(facts_calls_with_budget(26, "s-keep-room").await, (1, true));
+    // Balanced, three suggestions kept (2.4 cents each at their worst: 120 tokens on both models) beside a facts call
+    // (8 cents): 15.2 cents.
+    assert_eq!(facts_calls_with_budget(15, "s-keep-short").await, (0, false));
+    assert_eq!(facts_calls_with_budget(16, "s-keep-room").await, (1, true));
 }
 
 #[tokio::test(start_paused = true)]
@@ -358,10 +360,17 @@ async fn a_question_turned_away_beside_a_facts_call_is_answered_once_the_call_fi
     config.budget.reserve_suggestions = 1;
     // The facts call takes 20 s: a held question may wait that long here.
     config.budget.hold_max_ms = 60_000;
+    // Every answer has the same output cap in every mode, so Balanced answers here on a dearer model: at their worst
+    // they cost more than Fast's, and a question Balanced can't take beside the facts call goes to Fast.
+    config.models.get_mut("claude-sonnet-5-5").unwrap().price.output = 200.0;
+    let balanced = config.modes.get_mut(assist_relay::domain::Mode::Balanced);
+    balanced.primary = "claude-sonnet-5-5".into();
+    balanced.upgrade = None;
+    balanced.max_output_tokens = 120;
     let h = harness(config);
     let mut token = claims("s-gate");
-    // 16 cents. A slow facts call holds 8 cents (its worst case) beside one Balanced suggestion's worst (8 cents);
-    // answers spend the rest down while it is in flight.
+    // 16 cents. A slow facts call holds 8 cents (its worst case) beside one Balanced suggestion's worst (3.6 cents;
+    // Fast's is 2.4); answers spend the rest down while it is in flight.
     token.budget.cents_left = 16;
     let budget_micros = 160_000;
     let mut s = h.connect(token);

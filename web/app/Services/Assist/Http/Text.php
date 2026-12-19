@@ -152,6 +152,15 @@ final class Text
     }
 
     /**
+     * $text without the key-word marks of the natural style (⟦like this⟧, pack 1.2.0; services/assist-relay/src/marks.rs):
+     * what the apps are shown and what the report keeps.
+     */
+    public static function unmarked(string $text): string
+    {
+        return str_replace(['⟦', '⟧'], '', $text);
+    }
+
+    /**
      * A language-help line written in the wrong letters, as a metric name (services/assist-relay/src/text.rs): an
      * "Urdu:" or "Arabic:" line without a letter of the Arabic script, or a "Roman Urdu:" line in Urdu script. Null when
      * every language line is right (or there is none).

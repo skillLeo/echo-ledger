@@ -21,6 +21,8 @@ async fn the_relay_s_own_overhead_stays_under_40_ms_at_p95() {
     // Only answers: no background calls or warm-ups beside them.
     config.background.facts_every_finals = u32::MAX;
     config.background.summary_every_secs = u64::MAX / 4;
+    // Questions that differ by one word are not taken as the same question asked again.
+    config.speculative.repeat_window_ms = 0;
     let h = harness(config);
     let mut s = h.connect(claims("s-speed-gate"));
     assert_eq!(s.next().await["type"], "ready");

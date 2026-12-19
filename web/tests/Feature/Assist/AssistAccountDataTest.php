@@ -95,7 +95,7 @@ it('puts the person\'s Live Assist in Export my data, decrypted for them, from e
     $assist = $manifest['live_assist'];
     expect($assist['settings'])->toBe('live-assist/settings.json')->and($assist['preps'])->toBe('live-assist/preps.json')
         ->and(collect($assist['sessions'])->pluck('id')->sort()->values()->all())->toBe(collect([$made['session']->id, $made['deleted']->id, $made['inTeam']->id])->sort()->values()->all());
-    expect(json_decode((string) $zip->getFromName('live-assist/settings.json'), true)['defaults']['interview'])->toBe(['mode' => 'fast', 'hint_level' => 'outline', 'language_help' => 'roman_urdu']);
+    expect(json_decode((string) $zip->getFromName('live-assist/settings.json'), true)['defaults']['interview'])->toBe(['mode' => 'fast', 'hint_level' => 'natural', 'language_help' => 'roman_urdu']);
     $preps = json_decode((string) $zip->getFromName('live-assist/preps.json'), true);
     expect($preps[0])->toMatchArray(['title' => 'PREP-TITLE-SECRET', 'goals' => 'PREP-GOAL-SECRET', 'project_id' => $made['project']->id])
         ->and($preps[0]['documents'])->toBe([['file_id' => $preps[0]['documents'][0]['file_id'], 'name' => 'JD.pdf']]);

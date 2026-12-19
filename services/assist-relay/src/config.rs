@@ -48,6 +48,9 @@ pub struct RelayConfig {
     pub background: BackgroundConfig,
     #[serde(default)]
     pub thinking: ThinkingConfig,
+    /// How many tokens each kind of live answer may write.
+    #[serde(default)]
+    pub answers: AnswersConfig,
     /// Screen help (src/vision): its models per plan, its limits.
     #[serde(default)]
     pub screen_help: crate::vision::ScreenHelpConfig,
@@ -61,23 +64,24 @@ pub struct RelayConfig {
     pub usage_kinds: Option<Vec<String>>,
 }
 
-/// The card's thinking levels: how the expected wait for the first words is told before it is measured.
+/// The card's thinking levels, which older apps still send. Live answers never think (no extended thinking, no
+/// reasoning): every level runs a model's plain `options`, so the card hears one expected wait for all three.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThinkingConfig {
-    /// The estimate per level until the relay has measured enough answers of a model at that level.
+    /// The estimate until the relay has measured enough answers of a model (`less`; `medium` and `more` are accepted
+    /// from older settings files and not used).
     pub first_words_ms: FirstWordsEstimate,
-    /// Answers of one model at one level the median needs before it replaces the estimate.
+    /// Answers of one model the median needs before it replaces the estimate.
     pub min_samples: usize,
     /// The latest answers the median is taken over.
     pub window: usize,
-    /// What a model may take more at Medium and More: thinking first means a later first word and more output (a
-    /// reasoning model's thinking counts as output). Added to the model's first-token timeout and the mode's output.
-    #[serde(default = "default_room")]
+    /// Accepted from older settings files, never used: no level gets more time or more output.
+    #[serde(default)]
     pub room: BTreeMap<Thinking, Room>,
 }
 
-/// The extra time to the first token and extra output tokens a thinking level gets.
+/// The extra time and output a thinking level once got (older settings files only).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Room {
@@ -85,41 +89,52 @@ pub struct Room {
     pub output_tokens: u32,
 }
 
-fn default_room() -> BTreeMap<Thinking, Room> {
-    BTreeMap::from([
-        (Thinking::Medium, Room { first_token_ms: 4000, output_tokens: 1024 }),
-        (Thinking::More, Room { first_token_ms: 12000, output_tokens: 4096 }),
-    ])
-}
-
-impl ThinkingConfig {
-    /// The level's extra room; none at Less.
-    pub fn room(&self, level: Thinking) -> Room {
-        self.room.get(&level).copied().unwrap_or_default()
-    }
-}
-
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirstWordsEstimate {
     pub less: u64,
+    #[serde(default)]
     pub medium: u64,
+    #[serde(default)]
     pub more: u64,
-}
-
-impl FirstWordsEstimate {
-    pub fn get(&self, level: Thinking) -> u64 {
-        match level {
-            Thinking::Less => self.less,
-            Thinking::Medium => self.medium,
-            Thinking::More => self.more,
-        }
-    }
 }
 
 impl Default for ThinkingConfig {
     fn default() -> Self {
-        ThinkingConfig { first_words_ms: FirstWordsEstimate { less: 800, medium: 1500, more: 3000 }, min_samples: 5, window: 50, room: default_room() }
+        ThinkingConfig { first_words_ms: FirstWordsEstimate { less: 800, medium: 0, more: 0 }, min_samples: 5, window: 50, room: BTreeMap::new() }
+    }
+}
+
+/// The most tokens a live answer may write (its `max_tokens`), by what was asked. Short caps keep the first words
+/// fast and the cost low; the room for the language-help line and for a Roman Urdu answer keeps those from being cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswersConfig {
+    /// An answer, help now, and the rewrites New answer, Professional tone, Simple English and Humanize.
+    pub natural: u32,
+    pub shorter: u32,
+    /// More detail.
+    pub detailed: u32,
+    /// Go deeper.
+    pub deeper: u32,
+    /// Explain in Urdu (and in Roman Urdu or Arabic).
+    pub translate: u32,
+    /// Added when language help is on (its line in Urdu or Arabic script costs about a token a character).
+    pub language_line: u32,
+    /// Added when the answer is in Roman Urdu.
+    pub roman_urdu: u32,
+    /// Added when the answer is in Urdu or Arabic script (about a token a letter).
+    #[serde(default = "default_urdu_script")]
+    pub urdu_script: u32,
+}
+
+fn default_urdu_script() -> u32 {
+    150
+}
+
+impl Default for AnswersConfig {
+    fn default() -> Self {
+        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, language_line: 80, roman_urdu: 60, urdu_script: 150 }
     }
 }
 
@@ -160,6 +175,14 @@ impl Default for BackgroundConfig {
 pub struct SpeculativeConfig {
     pub min_silence_ms: u64,
     pub restart_window_ms: u64,
+    /// The same question from the other side again within this many milliseconds keeps the answer on the card (no
+    /// second answer).
+    #[serde(default = "default_repeat_window_ms")]
+    pub repeat_window_ms: u64,
+}
+
+fn default_repeat_window_ms() -> u64 {
+    20_000
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -279,6 +302,8 @@ pub struct ModePlan {
     #[serde(default)]
     pub upgrade: Option<String>,
     pub transcript: TranscriptScope,
+    /// From the server's catalog and older settings files: live answers write within `[answers]` instead, whatever
+    /// the mode.
     pub max_output_tokens: u32,
 }
 
@@ -304,6 +329,8 @@ pub struct Route {
     /// sends changes them, so the provider cache stays valid for the whole session.
     #[serde(default)]
     pub options: toml::Table,
+    /// Go deeper: the most tokens it may write, within `[answers] deeper`. The answer route writes within each kind's
+    /// own cap (`[answers]`); its value here is not used.
     pub max_output_tokens: u32,
     /// The longest wait for the first words; the model's own when absent.
     #[serde(default)]
@@ -427,11 +454,11 @@ pub struct ModelSpec {
     pub price: Price,
     #[serde(default)]
     pub long_context: Option<LongContextPrice>,
-    /// Provider request options, passed on unchanged (effort, thinking): the card's thinking level Less.
+    /// Provider request options, passed on unchanged (effort, thinking): every live answer runs with these.
     #[serde(default)]
     pub options: toml::Table,
-    /// The options that change at the thinking levels Medium and More, on top of `options`. A level a model has no
-    /// entry for runs with `options` as they are.
+    /// Options for the thinking levels Medium and More, accepted from the server's catalog and never used: live
+    /// answers never think.
     #[serde(default)]
     pub thinking: BTreeMap<Thinking, toml::Table>,
     #[serde(default)]
@@ -497,15 +524,6 @@ where
 }
 
 impl ModelSpec {
-    /// The request options at a thinking level: `options`, with that level's own entries on top.
-    pub fn options_for(&self, level: Thinking) -> toml::Table {
-        let mut options = self.options.clone();
-        if let Some(extra) = self.thinking.get(&level) {
-            options.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
-        }
-        options
-    }
-
     /// The price card for a request of `prompt_tokens` input tokens.
     pub fn price_for(&self, prompt_tokens: u32) -> Price {
         match self.long_context {
@@ -551,15 +569,17 @@ impl RelayConfig {
     }
 
     /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,
-    /// `humanize`) a server that hasn't said it takes them would refuse, so it is still billed whatever the deploy order.
-    /// Screen help is billed as `help_now` by a server that doesn't take `screen_help` yet.
+    /// `humanize`) or 1.9.0-t (`deeper`, `simpler`) a server that hasn't said it takes them would refuse, so it is
+    /// still billed whatever the deploy order. Screen help is billed as `help_now` by a server that doesn't take
+    /// `screen_help` yet.
     pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
-        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::ScreenHelp | SuggestionKind::Deeper);
+        let new = matches!(
+            kind,
+            SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::Deeper | SuggestionKind::Simpler | SuggestionKind::ScreenHelp
+        );
         let taken = self.usage_kinds.as_ref().is_some_and(|kinds| kinds.iter().any(|k| k == kind.as_str()));
         match kind {
             SuggestionKind::ScreenHelp if !taken => SuggestionKind::HelpNow,
-            // Go deeper is billed as the detailed rewrite it replaces until the server takes `deeper`.
-            SuggestionKind::Deeper if !taken => self.usage_kind(SuggestionKind::Detailed),
             _ if new && !taken => SuggestionKind::Regenerate,
             _ => kind,
         }
@@ -631,6 +651,10 @@ impl RelayConfig {
             || limits.burst < limits.messages_per_second
         {
             return invalid("limits must be above 0, and burst at least messages_per_second".to_owned());
+        }
+        let answers = &self.answers;
+        if [answers.natural, answers.shorter, answers.detailed, answers.deeper, answers.translate].contains(&0) {
+            return invalid("answers: every cap must be above 0".to_owned());
         }
         if self.session.ping_interval_secs == 0 || self.session.idle_timeout_secs <= self.session.ping_interval_secs {
             return invalid("session.idle_timeout_secs must be longer than session.ping_interval_secs".to_owned());

@@ -19,13 +19,11 @@ pub enum Trigger {
     Formal,
     Detailed,
     Humanize,
+    Deeper,
+    Simpler,
     Translate,
     /// The balanced mode's second model.
     Upgrade,
-    /// Go deeper, on the heavier model.
-    Deeper,
-    /// A tech check ("Can you hear me?") answered with no model call.
-    Instant,
 }
 
 impl Trigger {
@@ -39,10 +37,10 @@ impl Trigger {
             Trigger::Formal => "formal",
             Trigger::Detailed => "detailed",
             Trigger::Humanize => "humanize",
+            Trigger::Deeper => "deeper",
+            Trigger::Simpler => "simpler",
             Trigger::Translate => "translate",
             Trigger::Upgrade => "upgrade",
-            Trigger::Deeper => "deeper",
-            Trigger::Instant => "instant",
         }
     }
 }

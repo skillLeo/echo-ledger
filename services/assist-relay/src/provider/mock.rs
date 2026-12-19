@@ -176,25 +176,28 @@ pub const PRACTICE: [&str; 5] = [
     "What would you do in your first month here?",
 ];
 
-/// The mock's answer: SKIP for words that are not a question, otherwise a short answer in the output contract's shape.
+/// The mock's answer: SKIP for words that are not a question, otherwise a short answer in the natural style, its key
+/// words marked.
 pub fn mock_reply(purpose: Purpose, question: &str) -> String {
     let normalized = normalize(question);
     let topic = words(&normalized).into_iter().take(4).collect::<Vec<_>>().join(" ");
     let topic = if topic.is_empty() { "this".to_owned() } else { topic };
     match purpose {
         Purpose::Answer if !looks_like_question(question) => "SKIP".to_owned(),
-        Purpose::Answer | Purpose::HelpNow => format!(
-            "Yes, I can answer that about {topic}, and keep it short.\n- **Experience**: two projects like this one\n- **Result**: delivered on time\nSay next: Would an example help?"
-        ),
-        Purpose::Regenerate => {
-            format!("Here is another way to answer {topic}.\n- **Example**: the last project\n- **Lesson**: plan early")
+        Purpose::Answer | Purpose::HelpNow => {
+            format!("Yes, I can answer that about {topic}. I'd start with the ⟦main point⟧ and one ⟦example⟧ from my own work.")
         }
-        Purpose::Shorter => "Yes, I can do that.".to_owned(),
-        Purpose::Formal => "Certainly, I would be glad to explain.\n- **Experience**: two similar projects".to_owned(),
+        Purpose::Regenerate => format!("Here is another way to answer {topic}. My ⟦last project⟧ taught me to ⟦plan early⟧."),
+        Purpose::Shorter => "Yes, I can do that ⟦quickly⟧ and ⟦well⟧.".to_owned(),
+        Purpose::Formal => "I would be glad to explain. I have worked on ⟦two similar projects⟧, both ⟦delivered on time⟧.".to_owned(),
         Purpose::Detailed => format!(
-            "Yes, and here is why, about {topic}.\n- **Example**: the payments service I built\n- **Result**: delivered on time\n- **Next**: an example if it helps"
+            "Yes, and here is why, about {topic}. I built the ⟦payments service⟧ in my last role. It ⟦shipped on time⟧, and I can walk you through it."
         ),
-        Purpose::Humanize => "Hmm, yeah, so I'd say two years, mostly on the payments side, and I'm happy to walk you through one project.".to_owned(),
+        Purpose::Deeper => format!(
+            "Here is how it works, about {topic}. The ⟦scheduler⟧ runs timed jobs, and slow work goes to a ⟦queue⟧.\nCode:\n$schedule->job(new SendInvoices)->dailyAt('02:00');"
+        ),
+        Purpose::Simpler => "I can do this. I did it ⟦before⟧, ⟦many times⟧.".to_owned(),
+        Purpose::Humanize => "I'd say two years, mostly on the ⟦payments⟧ side. I'm happy to walk you through ⟦one project⟧.".to_owned(),
         Purpose::Translate => "اردو: وہ آپ کے تجربے کے بارے میں پوچھ رہے ہیں۔\nSay: I have two years of experience.".to_owned(),
         Purpose::Warm => String::new(),
         // `question` is the question's number.
@@ -209,9 +212,6 @@ pub fn mock_reply(purpose: Purpose, question: &str) -> String {
             if facts.is_empty() { "NONE".to_owned() } else { facts.join("\n") }
         }
         Purpose::Summary => format!("The call so far: {} new lines, starting with {}.", question.lines().count(), topic),
-        Purpose::Deeper => format!(
-            "Here's the fuller answer about {topic}. I'd start with the reason, then give one example, and end with what I'd do next."
-        ),
         // Screen help's labelled shape (src/vision), naming nothing it could not have seen.
         Purpose::ScreenHelp => format!(
             "SAY: I can see the ⟦window⟧ you shared, so I'll keep this short. I'd start with ⟦{topic}⟧ and go from there.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE"
@@ -397,13 +397,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn statements_get_skip_and_questions_get_the_output_contract() {
+    fn statements_get_skip_and_questions_get_the_natural_style() {
         assert_eq!(mock_reply(Purpose::Answer, "We will email you tomorrow"), "SKIP");
         let answer = mock_reply(Purpose::Answer, "What is your notice period?");
-        let first_line = answer.lines().next().unwrap();
-        assert!(first_line.split_whitespace().count() <= 25);
-        assert!(answer.lines().filter(|l| l.starts_with("- ")).count() <= 3);
-        assert!(answer.contains("**"));
+        assert!(answer.split_whitespace().count() <= 45 && !answer.contains("**") && !answer.contains('\n'));
+        assert_eq!(crate::marks::key_words(&answer).len(), 2);
         assert_eq!(mock_reply(Purpose::HelpNow, ""), mock_reply(Purpose::HelpNow, "this"));
     }
 }

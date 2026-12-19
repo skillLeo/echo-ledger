@@ -14,7 +14,7 @@ require_once __DIR__.'/Support/assist_helpers.php';
 uses(ApiClient::class);
 
 /*
- * The Urdu language line is written in Urdu script and "Roman Urdu:" in English letters (pack 1.1.3), in HTTP mode as
+ * The Urdu language line is written in Urdu script and "Roman Urdu:" in English letters (pack 1.1.3 and later), in HTTP mode as
  * on the relay: the pack says so with an example of each, and an answer whose "Urdu:" line has no Urdu-script letters
  * is counted in the log as a metric, without its words.
  */
@@ -34,7 +34,7 @@ it('says which letters each language line is written in, with an example, as the
     foreach (glob(base_path('../services/assist-relay/pack/*')) ?: [] as $file) {
         expect(file_get_contents(resource_path('prompts/assist/'.basename($file))))->toBe(file_get_contents($file));
     }
-    expect(PromptPack::shipped()->version())->toBe('1.1.3');
+    expect(PromptPack::shipped()->version())->toBe('1.2.0');
 });
 
 it('names a language line in the wrong letters as the relay does', function (string $text, ?string $metric) {
