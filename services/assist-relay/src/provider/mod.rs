@@ -154,6 +154,8 @@ pub enum StreamEvent {
     /// With the provider's server-side fallback, each attempt's model and counts, after the final `Usage` (which adds
     /// them up): each is billed at its own model's price.
     Attempts(Vec<(String, Usage)>),
+    /// The model refused and the provider's server-side fallback took over; the refusal's category, for the counts.
+    Refusal(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
