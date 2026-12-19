@@ -48,6 +48,7 @@ pub fn claims(session: &str) -> Claims {
         models: ALL_MODELS.iter().map(|m| (*m).to_owned()).collect(),
         budget: BudgetClaim { seconds_left: 36_000, cents_left: 10_000 },
         practice: false,
+        screen_looks_left: None,
         iat: now,
         exp: now + 600,
         jti: Some(format!("jti-{session}-{now}")),

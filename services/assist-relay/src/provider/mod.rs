@@ -63,6 +63,8 @@ pub enum Purpose {
     PracticeQuestion,
     Facts,
     Summary,
+    /// Screen help: a picture of one window and a question (src/vision).
+    ScreenHelp,
 }
 
 impl fmt::Debug for Purpose {
@@ -80,6 +82,7 @@ impl fmt::Debug for Purpose {
             Purpose::PracticeQuestion => "PracticeQuestion",
             Purpose::Facts => "Facts",
             Purpose::Summary => "Summary",
+            Purpose::ScreenHelp => "ScreenHelp",
         };
         f.write_str(name)
     }
@@ -95,6 +98,23 @@ pub struct CompletionRequest {
     pub purpose: Purpose,
     /// The words being answered (empty for help now).
     pub question: String,
+    /// Screen help's picture of one window, sent before the text (Anthropic only; other providers never get one).
+    pub image: Option<Arc<ImageInput>>,
+}
+
+/// A picture for the model: its media type and its bytes in base64, as the app sent them. Held in memory for the one
+/// request only; `Debug` shows its size, never its bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ImageInput {
+    /// `image/jpeg` or `image/png`.
+    pub media_type: &'static str,
+    pub base64: String,
+}
+
+impl fmt::Debug for ImageInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImageInput").field("media_type", &self.media_type).field("base64_bytes", &self.base64.len()).finish()
+    }
 }
 
 impl fmt::Debug for CompletionRequest {
@@ -103,6 +123,7 @@ impl fmt::Debug for CompletionRequest {
             .field("model", &self.model)
             .field("tokens", &self.context.tokens())
             .field("purpose", &self.purpose)
+            .field("image", &self.image)
             .finish()
     }
 }

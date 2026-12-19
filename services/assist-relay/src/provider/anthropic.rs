@@ -17,6 +17,9 @@
 //!   effort as real requests, or it warms an entry they never read.
 //! - [Streaming messages] text arrives in `content_block_delta` / `text_delta`; thinking blocks are never shown; an
 //!   `error` event can arrive mid-stream.
+//! - [Vision] Images go in a user message as `{"type": "image", "source": {"type": "base64", "media_type": …, "data":
+//!   …}}` blocks (JPEG, PNG, GIF or WebP; at most 5 MB each and 8,000 px a side); one placed before the text about it
+//!   works best. An image costs about width × height / 750 input tokens after the API scales it down.
 //! - [Handling stop reasons] `stop_reason: "refusal"` (Sonnet 5.5 and Opus 5.5 run safety classifiers) arrives in
 //!   `message_delta` at the end of the stream. It is a failed attempt: the session falls back, and a refused answer is
 //!   never kept, reported or rewritten.
@@ -109,6 +112,11 @@ pub fn body(request: &CompletionRequest, warm: bool) -> Value {
     let (system, mut user) = blocks(&request.context, upto);
     if user.is_empty() || warm {
         user.push(text_block(WARM_PLACEHOLDER, false));
+    }
+    // [Vision] A picture goes in the user turn as a base64 image block, before the text that asks about it. Never in
+    // a warm-up: it is not part of the cached prefix.
+    if !warm && let Some(image) = &request.image {
+        user.insert(0, json!({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": image.base64}}));
     }
     let mut body = Map::new();
     body.insert("model".into(), json!(request.model));
@@ -327,6 +335,7 @@ mod tests {
             options: config.model(model).unwrap().options.clone(),
             purpose: Purpose::Answer,
             question: "What is your notice period?".into(),
+            image: None,
         }
     }
 
@@ -392,6 +401,22 @@ mod tests {
         }
         let sonnet = body(&request("claude-sonnet-5-5"), false);
         assert_eq!(sonnet["thinking"], json!({"type": "between_tools"}), "no other field with between_tools");
+    }
+
+    #[test]
+    fn a_picture_goes_first_in_the_user_turn_and_never_in_the_warm_up() {
+        let mut request = request("claude-sonnet-5-5");
+        request.purpose = Purpose::ScreenHelp;
+        request.image = Some(Arc::new(crate::provider::ImageInput { media_type: "image/png", base64: "iVBORw0KGgo=".into() }));
+        let full = body(&request, false);
+        let user = full["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(user[0], json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}));
+        assert!(user.last().unwrap()["text"].as_str().unwrap().contains("notice period"), "the question follows the picture");
+        assert_eq!(user.iter().filter(|b| b["type"] == "image").count(), 1);
+        let warm = body(&request, true);
+        let warm_user = warm["messages"][0]["content"].as_array().unwrap();
+        assert!(warm_user.iter().all(|b| b["type"] == "text"), "no picture in a warm-up");
+        assert!(!format!("{request:?}").contains("iVBORw0KGgo"), "Debug shows the size only");
     }
 
     #[test]

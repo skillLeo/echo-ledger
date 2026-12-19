@@ -298,6 +298,7 @@ pub async fn run(
             options: spec.options.clone(),
             purpose,
             question: question.clone(),
+            image: None,
         };
         let mut stream = providers.get(spec.provider).stream(request);
         let mut text = String::new();

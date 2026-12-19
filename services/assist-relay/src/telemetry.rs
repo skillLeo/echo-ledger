@@ -97,6 +97,21 @@ pub enum SessionEvent {
     LanguageScript { session: String, suggestion: String, model: String, line: &'static str },
     /// One of the relay's own calls: a practice question, facts, or the summary (no content).
     Background { session: String, task: &'static str, model: String, cost_micros: u64, error: Option<&'static str> },
+    /// One screen-help answer: the picture's size only (never its bytes, the window's name or the question).
+    ScreenHelp {
+        session: String,
+        suggestion: String,
+        /// The plan, so the admin metrics show each plan's real spend per look.
+        plan: &'static str,
+        intent: &'static str,
+        model: String,
+        frame_bytes: usize,
+        width: u32,
+        height: u32,
+        cost_micros: u64,
+        outcome: &'static str,
+        error: Option<&'static str>,
+    },
 }
 
 pub trait TelemetrySink: Send + Sync + std::fmt::Debug {
@@ -169,6 +184,23 @@ impl TelemetrySink for LogSink {
             }
             SessionEvent::LanguageScript { session, suggestion, model, line } => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "language_line_script", session = %session, suggestion = %suggestion, model = %model, metric = line);
+            }
+            SessionEvent::ScreenHelp { session, suggestion, plan, intent, model, frame_bytes, width, height, cost_micros, outcome, error } => {
+                tracing::info!(
+                    target: "assist_relay::telemetry",
+                    event = "screen_help",
+                    session = %session,
+                    suggestion = %suggestion,
+                    plan,
+                    intent,
+                    model = %model,
+                    frame_bytes,
+                    width,
+                    height,
+                    cost_micros,
+                    outcome,
+                    error
+                );
             }
             SessionEvent::Warmed { session, model, cost_micros, error } => {
                 tracing::debug!(target: "assist_relay::telemetry", event = "warmed", session = %session, model = %model, cost_micros, error);
