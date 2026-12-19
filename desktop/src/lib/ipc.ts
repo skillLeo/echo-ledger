@@ -1009,7 +1009,8 @@ export interface AssistStarted {
   seconds_left: number | null;
   practice: boolean;
 }
-export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel";
+export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
+  | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;

@@ -15,6 +15,7 @@ import { useKeptLanguage } from "../../i18n/language";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
+import { AssistCardV2 } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
@@ -167,11 +168,14 @@ export default function AssistApp() {
   useEscape(showing, onHide);
 
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
+  // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
+  const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
   return (
     <div className="el-root el-embedded el-assist-root">
-      <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting}
+      <h1 className="el-visually-hidden">{ui.flags.ca_card_v2 ? t("Call Assistant") : t("Live Assist")}</h1>
+      <Card state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting}
         actions={{
+          onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
           onSend: (kind: SendKind) => {
             if (kind === "help_now" && state.sessionId && !state.connected) {
               if (helpWaiting) return;

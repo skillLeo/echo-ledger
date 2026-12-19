@@ -29,6 +29,12 @@ export type CaptionLine = { turnId: string; channel: "me" | "other"; text: strin
 
 export type CardState = {
   sessionId: string | null;
+  /** Card v2's header: the session's name, the call's app and when it started (ms); null when not said. */
+  title: string | null;
+  sourceApp: string | null;
+  startedAt: number | null;
+  /** The model the relay answers with (its `thinking`, or the latest answer's), for ⋯'s information line. */
+  model: string | null;
   /** The relay said `ready` for this session: until then the card says it connects (the core's `started` put it on). */
   connected: boolean;
   /** A practice session (its `ready`): what is said about its answers is said about practice, and its × ends it. */
@@ -72,7 +78,7 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
+  sessionId: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
 };
@@ -187,6 +193,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return {
         ...EMPTY_CARD, thinking: state.thinking,
         sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
+        title: m.title?.trim() || null, sourceApp: m.source_app || null, startedAt: m.started_at ? Date.parse(m.started_at) || null : null,
       };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
@@ -200,10 +207,11 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
+        model: m.thinking?.model || state.model,
       };
     }
     case "thinking":
-      return { ...state, thinking: { level: m.level, waits: m.first_words_ms } };
+      return { ...state, thinking: { level: m.level, waits: m.first_words_ms }, model: m.model || state.model };
     case "session_active": {
       // A start made elsewhere (the pill, the Live page): the core says what it was, so the card can start it again.
       const again = m.again ? { prepId: m.again.prep_id, clientRef: m.again.client_ref, mode: (m.again.mode || null) as AssistMode | null, practice: m.again.practice } : null;
@@ -216,7 +224,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const current = state.suggestions.find((x) => x.id === state.shownId);
       // A replacement waits off the card while the one it replaces still has words on it.
       const waits = m.replaces !== null && m.replaces === state.shownId && !!current?.text;
-      return { ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits ? state.shownId : m.suggestion_id, skipped: false, error: null };
+      return { ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits ? state.shownId : m.suggestion_id, skipped: false, error: null, model: m.model || state.model };
     }
     case "token": {
       const s = state.suggestions.find((x) => x.id === m.suggestion_id);
