@@ -281,7 +281,8 @@ it('asks for the natural style first, in every meeting type, with the relay\'s w
 it('words every task line as the relay does, constant for constant (contract 1.9.0-u)', function () {
     $relay = (string) file_get_contents(base_path('../services/assist-relay/src/context.rs'));
     $constants = (new ReflectionClass(PromptBuilder::class))->getConstants();
-    foreach (['ANSWER', 'ANSWER_STYLE', 'PARTIAL', 'HELP_NOW', 'OPENING_UPDATE', 'OPENING_INTERVIEW', 'OPENING', 'REGENERATE', 'REGENERATE_STYLE', 'SHORTER',
+    // PARTIAL is the relay's alone: HTTP mode never answers a speculative start.
+    foreach (['ANSWER', 'ANSWER_STYLE', 'HELP_NOW', 'OPENING_UPDATE', 'OPENING_INTERVIEW', 'OPENING', 'REGENERATE', 'REGENERATE_STYLE', 'SHORTER',
         'SHORTER_STYLE', 'DETAILED', 'DETAILED_STYLE', 'DEEPER', 'FORMAL', 'FORMAL_STYLE', 'SIMPLER', 'HUMANIZE', 'TRANSLATE', 'EARLIER_DROPPED', 'OLDER_LEFT_OUT', 'DEFAULT_TAG'] as $name) {
         $escaped = str_replace(["\n", '"'], ['\\n', '\\"'], (string) $constants[$name]);
         // The name and its words as one pattern: the relay's constant of that name says exactly this.

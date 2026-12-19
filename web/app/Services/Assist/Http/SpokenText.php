@@ -60,8 +60,6 @@ final class SpokenText
 
     private bool $language = false;
 
-    private bool $quoted = false;
-
     private int $quotes = 0;
 
     private bool $sent = false;
@@ -148,9 +146,7 @@ final class SpokenText
             if ($rest !== null) {
                 $this->start = null;
                 $this->pending .= $rest;
-                if (! $this->quoteHold) {
-                    $this->emit($out);
-                }
+                $this->emit($out);
             }
 
             return;
@@ -219,6 +215,10 @@ final class SpokenText
 
     private function emit(string &$out): void
     {
+        // An answer that opened with a quotation mark is held until it is known whether the quotes wrap it.
+        if ($this->quoteHold) {
+            return;
+        }
         $cut = self::lastCut($this->pending, $this->head);
         if ($cut === null) {
             return;
@@ -949,7 +949,7 @@ final class SpokenText
     /** @return list<string> */
     private static function chars(string $text): array
     {
-        return $text === '' ? [] : (mb_str_split($text) ?: []);
+        return $text === '' ? [] : mb_str_split($text);
     }
 
     /** Unicode white space, as Rust's char::is_whitespace. */
