@@ -14,9 +14,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.echoledger.mobile.assist.AssistHub
+import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.ui.v2.assist.AssistAdapter
 import com.echoledger.mobile.ui.v2.assist.V2AssistHost
+import com.echoledger.mobile.ui.v2.components.ShareCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,8 +27,10 @@ import kotlinx.coroutines.launch
 
 /**
  * The Live Assist card over other apps while this phone's session runs. It reaches the screen only through
- * [PrivateWindows], so it is a black box in a screen share while Hide EchoLedger's live words is on, like the other
- * live-words windows ([com.echoledger.mobile.core.ShareGuard]), and while EchoLedger's text is hidden it is the grey dot. Text only; it never reads another app's screen.
+ * [PrivateWindows], so it is a black box in a screen share while it is Private (each session starts so; the switch in
+ * its bar makes it Visible until the session ends, CA-A4), like the other live-words windows
+ * ([com.echoledger.mobile.core.ShareGuard]), and still shows on the person's screen; while they hide EchoLedger's windows
+ * it is the grey dot. Text only; it never reads another app's screen.
  */
 internal object AssistCardWindow {
     private var view: ReportKeys? = null
@@ -44,18 +48,26 @@ internal object AssistCardWindow {
     var showing: AssistAdapter? = null
         private set
 
+    /** The session the card's Private or Visible choice was made in: a choice never carries into another session. */
+    private var chosenFor: AssistAdapter? = null
+
     /**
      * Shows the card whenever this phone's session starts and takes it away a moment after it ends; runs for the
      * process ([scope] on the main thread).
      */
-    fun follow(context: Context, scope: CoroutineScope) {
+    fun follow(context: Context, scope: CoroutineScope) = follow(context, scope, AssistHub.active)
+
+    /** [follow] for the sessions [sessions] reports (tests drive their own). */
+    internal fun follow(context: Context, scope: CoroutineScope, sessions: kotlinx.coroutines.flow.Flow<AssistAdapter?>) {
         val app = context.applicationContext
         scope.launch(Dispatchers.Main) {
-            AssistHub.active.collectLatest { assist ->
+            sessions.collectLatest { assist ->
                 if (assist != null) {
                     show(app, assist)
                 } else if (showing != null) {
-                    // The session ended: "Live Assist ended" stays a moment.
+                    // The session ended: its choice ends with it at once (CA-A4), so the card is Private again while
+                    // "Live Assist ended" stays a moment, and the next session starts Private.
+                    endSession()
                     delay(ENDED_VISIBLE_MS)
                     hide()
                 }
@@ -66,6 +78,11 @@ internal object AssistCardWindow {
     /** Shows the card for [adapter]; false without the overlay permission (the session goes on, the app shows it). */
     fun show(context: Context, adapter: AssistAdapter): Boolean {
         if (showing === adapter && view != null) return true
+        // Another session (one that starts within the ended card's moment too) starts Private.
+        if (adapter !== chosenFor) {
+            ShareGuard.closed(LiveWindow.ASSIST)
+            chosenFor = adapter
+        }
         hide()
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return false
@@ -83,6 +100,7 @@ internal object AssistCardWindow {
                     PrivateDot(onShow = { ShareGuard.setHidden(false) })
                     return@setContent
                 }
+                val hidden = LiveWindow.ASSIST in ShareGuard.captureHidden.collectAsState().value
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app)) {
                     V2AssistHost(
                         adapter,
@@ -91,7 +109,8 @@ internal object AssistCardWindow {
                             root.reportOpen = open
                             keyboard(open)
                         },
-                        closeReport = closeReport.collectAsState().value
+                        closeReport = closeReport.collectAsState().value,
+                        share = ShareCapture(hidden) { ShareGuard.toggleCapture(LiveWindow.ASSIST) }
                     )
                 }
             }
@@ -118,6 +137,12 @@ internal object AssistCardWindow {
         params = layout
         showing = adapter
         return true
+    }
+
+    /** The session ended: the card's Private or Visible choice ends with it. */
+    internal fun endSession() {
+        ShareGuard.closed(LiveWindow.ASSIST)
+        chosenFor = null
     }
 
     /**

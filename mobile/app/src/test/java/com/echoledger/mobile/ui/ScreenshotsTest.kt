@@ -429,8 +429,8 @@ open class ScreenshotsTest : ScreenTest() {
     }
 
     /**
-     * Settings → Privacy & data, with Block screenshots of EchoLedger (off by default) and Hide EchoLedger's live words
-     * (on by default; both since 2.0.5).
+     * Settings → Privacy & data, with Block screenshots of EchoLedger (off by default, since 2.0.5) and each live-words
+     * window's Hide from screen shares and recordings (since 2026-12-19).
      */
     @Test
     fun settingsPrivacy() {
@@ -438,7 +438,7 @@ open class ScreenshotsTest : ScreenTest() {
         shoot { SettingsScreen(vm, onSetup = {}) }
         compose.onNodeWithText("Privacy & data").performScrollTo().performClick()
         compose.onNodeWithText(app.getString(com.echoledger.mobile.R.string.cc_block_screens)).assertExists()
-        compose.onNodeWithText(app.getString(com.echoledger.mobile.R.string.cc_hide_live_words)).assertExists()
+        compose.onNodeWithText(app.getString(com.echoledger.mobile.R.string.share_settings_title)).assertExists()
         capture("settings-privacy")
     }
 

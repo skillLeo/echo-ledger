@@ -1148,6 +1148,36 @@ class RecordingServiceTest : AppTest() {
         org.robolectric.shadows.ShadowAudioRecord.clearSource()
     }
 
+    /**
+     * CA-A4 and D2 through the service's own paths: closing the captions ends their Visible choice, and the recording's
+     * end ends the pill's and the captions', so the next recording starts Private.
+     */
+    @Test
+    fun `closing the captions and the end of the recording put their windows back to Private`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val pill = com.echoledger.mobile.core.LiveWindow.PILL
+        val captions = com.echoledger.mobile.core.LiveWindow.CAPTIONS
+        val guard = com.echoledger.mobile.core.ShareGuard
+        val service = created()
+        startVoiceNote(service, startId = 1)
+        guard.setCaptureHidden(pill, false)
+        service.onPillEvent(PillEvent.ToggleCaptions)
+        pumpUntil("captions open") { RecordingService.pillState.value.captions }
+        guard.setCaptureHidden(captions, false)
+        service.onPillEvent(PillEvent.ToggleCaptions)
+        pumpUntil("captions closed") { !RecordingService.pillState.value.captions }
+        assertTrue("closed: Private next time", guard.hides(captions))
+        assertFalse("the pill keeps its choice while the recording goes on", guard.hides(pill))
+
+        guard.setCaptureHidden(captions, false)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP, from = "test"), 0, 2)
+        pumpUntil("the recording to end") { !RecordingService.isRecording }
+        assertTrue("the next call starts Private: the pill", guard.hides(pill))
+        assertTrue("and the captions", guard.hides(captions))
+    }
+
     @Test
     fun `only a voice note recorded by hand gives way to a call, and only when the capture helper can record it`() {
         val note = com.echoledger.mobile.core.SourceApp.VOICE_NOTE.wire
@@ -1187,8 +1217,13 @@ class RecordingServiceTest : AppTest() {
         val pillWindow = pills().single()
         recordFor(1_500)
 
+        com.echoledger.mobile.core.ShareGuard.setCaptureHidden(com.echoledger.mobile.core.LiveWindow.PILL, false)
         helper.listener!!.onCallStarted("com.whatsapp")
         pumpUntil("the call to take over the pill") { RecordingService.pillState.value.source == "whatsapp" }
+        assertTrue(
+            "the same pill window, yet the call starts Private (CA-A4)",
+            com.echoledger.mobile.core.ShareGuard.hides(com.echoledger.mobile.core.LiveWindow.PILL)
+        )
 
         val call = RecordingService.pillState.value
         assertEquals(PillState.Notice.VOICE_NOTE_SAVED, call.notice)

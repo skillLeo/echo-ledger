@@ -9,7 +9,7 @@ import { api, type ClientFile } from "../../lib/ipc";
 import { LANGS, isRtl, lineDir, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { Badge, Button, Card, Checkbox, EmptyState, Icons, Loading, Segmented, Select, Skeleton, TextArea, TextField } from "../components";
 import { assist, failureText, type AssistMode, type HintLevel, type LanguageHelp, type MeetingType, type Prep, type PrepDraft } from "./adapter";
-import { CONSENT_LINE, interviewNote } from "./AssistCard";
+import { CONSENT_LINE } from "./AssistCard";
 import { errorWords, isSessionActive, sessionActiveOf, sessionActiveWords } from "./card";
 import type { SessionActive } from "./adapter";
 
@@ -257,9 +257,8 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
             <span className="el-field__label">{t("Hints")}</span>
             <Segmented label={t("Hints")} options={hints} value={draft.hint_level} onChange={(v) => set("hint_level", v)} />
           </div>
-          {draft.meeting_type === "interview" ? (
-            <p className="el-secondary" role="note">{interviewNote(lang)}</p>
-          ) : (
+          {/* An interview has no warning line (decision D9); the others, the line to say at the start. */}
+          {draft.meeting_type === "interview" ? null : (
             <div className="el-consent" role="note">
               <span className="el-caption el-body-strong">{t("Say this at the start")}</span>
               <p {...english}>{CONSENT_LINE}</p>
