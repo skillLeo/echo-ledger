@@ -12,8 +12,9 @@ use Illuminate\Support\Carbon;
  * Settings › Profile's meter (PR-H02): the month's minutes and live Live Assist time in words, with a bar where there is
  * a limit, from the same numbers as GET /api/me/entitlements (Entitlements::meters()). "52 of 120 free minutes left
  * this month" on Free, "… minutes left this month" on other plans, ":used minutes used this month" without a limit (no
- * bar, no "left"); "Live Assist: 12 of 15 minutes left". Nothing for a meter whose limit is 0 (not in the plan). Upgrade
- * only on Free, for someone who may ask for a plan and has no request open.
+ * bar, no "left"); "Live Assist: 12 of 15 minutes left"; since CA-A10 "Screen help: 3 of 5 looks left". Nothing for a
+ * meter whose limit is 0 (not in the plan). Upgrade only on Free, for someone who may ask for a plan and has no request
+ * open.
  */
 final class UsageMeter
 {
@@ -49,6 +50,14 @@ final class UsageMeter
             $all = intdiv($assist['limit'], 60);
             $left = intdiv(max(0, $assist['limit'] - $assist['used']), 60);
             $lines[] = self::line(__('Live Assist: :left of :limit minutes left', ['left' => number_format($left), 'limit' => number_format($all)]), __('Live Assist this month'), $all - $left, $all);
+        }
+        // Since CA-A10: Screen help's looks (pictures of a window sent to the Assistant), under Live Assist.
+        $looks = $meters['screen_looks'];
+        if ($looks['limit'] === null) {
+            $lines[] = self::line(__('Screen help: No limit'), __('Screen help this month'), $looks['used'], null);
+        } elseif ($looks['limit'] > 0) {
+            $left = max(0, $looks['limit'] - $looks['used']);
+            $lines[] = self::line(__('Screen help: :left of :limit looks left', ['left' => number_format($left), 'limit' => number_format($looks['limit'])]), __('Screen help this month'), $looks['used'], $looks['limit']);
         }
         if ($lines === []) {
             return null;

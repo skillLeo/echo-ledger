@@ -6,6 +6,7 @@ use App\Filament\Support\SettingsContext;
 use App\Livewire\SendFeedback;
 use App\Models\AppFeedback;
 use App\Models\AssistSession;
+use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
@@ -175,7 +176,10 @@ it('has no bar and no "left" on a plan without a minutes limit, and no Upgrade o
 
     expect($meter)->toContain('340 minutes used this month')->not->toContain('free minutes left')
         ->and($meter)->toContain('Live Assist:')
-        ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1)
+        // Since CA-A10 Screen help's looks have a bar too, beside Live Assist's; the minutes still have none.
+        ->and($meter)->toContain('Screen help: 60 of 60 looks left')
+        ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(2)
+        ->and($card[0] ?? '')->not->toContain('aria-label="Minutes this month"')
         ->and($card[0] ?? '')->not->toContain('data-meter-upgrade');
 });
 
@@ -221,6 +225,29 @@ it('says Live Assist has no time limit for the super admin, with no bar for it, 
 
     expect($meter)->toContain(meterText(__('Live Assist: No time limit', [], $language)))
         ->not->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '180', 'limit' => '180'], $language)))
-        // The minutes' bar only: none for Live Assist.
+        // Nor for Screen help's looks (CA-A10).
+        ->toContain(meterText(__('Screen help: No limit', [], $language)))
+        // The minutes' bar only: none for Live Assist or Screen help.
         ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1);
+})->with(['en', 'ur']);
+
+it('shows Screen help\'s looks left this month with a bar, from the same numbers as the apps, in English and Urdu', function (string $language) {
+    $this->travelTo(now()->setDate(2026, 12, 18)->setTime(10, 0));
+    meterOnFree(120, 68, 3 * 60);
+    $session = AssistSession::query()->where('user_id', $this->owner->id)->firstOrFail();
+    foreach (['screen_look', 'screen_look', 'screen_text'] as $i => $trigger) {
+        AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $this->owner->id,
+            'suggestion_id' => "meter-screen-{$i}", 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'fast', 'kind' => 'screen_help',
+            'trigger' => $trigger, 'outcome' => 'done', 'cost_usd' => 0.004, 'occurred_at' => now()]);
+    }
+    meterConsole($language);
+    $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+    preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
+
+    // Free's 5 looks, two pictures sent; the question without a picture is no look.
+    expect(meterText($card[0] ?? ''))->toContain(meterText(__('Screen help: :left of :limit looks left', ['left' => '3', 'limit' => '5'], $language)))
+        ->and($card[0] ?? '')->toMatch('~<span class="el-meter-bar" role="progressbar" aria-label="'.preg_quote(e(__('Screen help this month', [], $language)), '~').'" aria-valuenow="2" aria-valuemin="0" aria-valuemax="5"~')
+        ->and(__('Screen help: :left of :limit looks left', [], 'ur'))->not->toBe('Screen help: :left of :limit looks left')
+        ->and(__('Screen help this month', [], 'ur'))->not->toBe('Screen help this month')
+        ->and(__('Screen help: No limit', [], 'ur'))->not->toBe('Screen help: No limit');
 })->with(['en', 'ur']);
