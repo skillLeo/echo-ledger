@@ -166,12 +166,27 @@ pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
 /// Windows, the prompt's second look: the hosts a browser tree's address bars show, read once per tree while it holds
 /// the microphone (`read`, UI Automation) and kept until it lets go, put in its `urls` before anything is decided, so
 /// a rule kept by host holds where titles alone would not say the site (pure but for `read`).
-pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, Vec<String>>, mut read: impl FnMut(u32) -> Vec<String>) {
+pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, AddressRead>, mut read: impl FnMut(u32) -> Option<Vec<String>>) {
     kept.retain(|pid, _| trees.iter().any(|t| t.root_pid == *pid && t.capture_active));
     for t in trees.iter_mut().filter(|t| t.capture_active && t.urls.is_empty() && is_browser_tree(t)) {
-        let hosts = kept.entry(t.root_pid).or_insert_with(|| hosts_only(&read(t.root_pid)));
-        t.urls = hosts.clone();
+        let entry = kept.entry(t.root_pid).or_default();
+        // A read that ran out of time is never kept: it is tried once more, on a later look.
+        if entry.hosts.is_none() && entry.tries < ADDRESS_TRIES {
+            entry.tries += 1;
+            entry.hosts = read(t.root_pid).map(|urls| hosts_only(&urls));
+        }
+        t.urls = entry.hosts.clone().unwrap_or_default();
     }
+}
+
+/// How many times a browser's address bars are read while it holds the microphone (one more after a timed-out read).
+pub const ADDRESS_TRIES: u8 = 2;
+
+/// What was read of one browser tree's address bars: its hosts once a read answered in time, and how many reads ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AddressRead {
+    pub hosts: Option<Vec<String>>,
+    pub tries: u8,
 }
 
 /// One-shot: the call app auto mode would record now with the built-in rules (read-only, no state).
@@ -241,7 +256,7 @@ pub struct DetectState {
     /// The apps not recorded and when, newest first ([`keep_not_recorded`]), for "Why a call wasn't recorded".
     missed: Mutex<Vec<NotRecorded>>,
     /// Windows: the hosts each browser tree holding the microphone shows ([`fill_address_hosts`]).
-    address_hosts: Mutex<HashMap<u32, Vec<String>>>,
+    address_hosts: Mutex<HashMap<u32, AddressRead>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -364,8 +379,8 @@ fn prep_due(state: &crate::AppState) -> Option<(String, String)> {
 }
 
 /// Windows (second look): the addresses a browser tree's windows show in their address bars (UI Automation, on a
-/// worker of its own with a deadline); none elsewhere.
-fn address_bars(root_pid: u32) -> Vec<String> {
+/// worker of its own with a deadline); none when it ran out of time, and elsewhere.
+fn address_bars(root_pid: u32) -> Option<Vec<String>> {
     #[cfg(windows)]
     {
         crate::audio::platform::windows::address_bars(root_pid)
@@ -373,7 +388,7 @@ fn address_bars(root_pid: u32) -> Vec<String> {
     #[cfg(not(windows))]
     {
         let _ = root_pid;
-        Vec::new()
+        None
     }
 }
 
@@ -411,17 +426,32 @@ fn expire_ask_later(app: &AppHandle, id: String) {
 /// The prompt's menu open (its page, `ask_hold`), or closed: it stays while it is open.
 pub fn hold_ask(app: &AppHandle, id: &str, open: bool) {
     let state = app.state::<crate::AppState>();
-    if let Some(target) = lock(&state.detect.asks).get_mut(id) {
-        target.clock.set(steady_ms(), Hold::Menu, open);
-    }
+    set_hold(app, &state, id, Hold::Menu, open);
 }
 
 /// The pointer over the prompt's window, or gone from it (the click-through poll): the prompt showing stays while it is
 /// there.
 pub fn pointer_over_prompt<R: tauri::Runtime>(app: &tauri::AppHandle<R>, over: bool) {
     let Some(state) = app.try_state::<crate::AppState>() else { return };
-    for target in lock(&state.detect.asks).values_mut().filter(|t| t.v2) {
-        target.clock.set(steady_ms(), Hold::Pointer, over);
+    let ids: Vec<String> = lock(&state.detect.asks).iter().filter(|(_, t)| t.v2).map(|(id, _)| id.clone()).collect();
+    for id in ids {
+        set_hold(app, &state, &id, Hold::Pointer, over);
+    }
+}
+
+/// `why` holds the prompt `id` (`on`), or no longer does. Its page is told whether anything holds it (`ask:held`): it
+/// goes only when the core says so (`ask:hide`), and its line stands still while it is held.
+fn set_hold<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &crate::AppState, id: &str, why: Hold, on: bool) {
+    let held = {
+        let mut asks = lock(&state.detect.asks);
+        let Some(target) = asks.get_mut(id) else { return };
+        let before = target.clock.held();
+        target.clock.set(steady_ms(), why, on);
+        let now = target.clock.held();
+        (target.v2 && now != before).then_some(now)
+    };
+    if let Some(held) = held {
+        let _ = app.emit_to(crate::overlay::MIC_PROMPT, "ask:held", held);
     }
 }
 
@@ -439,9 +469,7 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
     if let Ok(settings) = state.update_settings(|s| s.browser_automation_asked = true) {
         let _ = app.emit("settings:changed", &settings);
     }
-    if let Some(target) = lock(&state.detect.asks).get_mut(&id) {
-        target.clock.set(steady_ms(), Hold::Dialog, true);
-    }
+    set_hold(app, &state, &id, Hold::Dialog, true);
     let app = app.clone();
     std::thread::Builder::new()
         .name("el-automation-ask".into())
@@ -454,14 +482,9 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
                 None
             };
             let state = app.state::<crate::AppState>();
-            let release = |state: &crate::AppState| {
-                if let Some(target) = lock(&state.detect.asks).get_mut(&id) {
-                    target.clock.set(steady_ms(), Hold::Dialog, false);
-                }
-            };
             let Some(urls) = urls else {
                 eprintln!("[echoledger] tab addresses: not allowed");
-                release(&state);
+                set_hold(&app, &state, &id, Hold::Dialog, false);
                 return;
             };
             if let Ok(settings) = state.update_settings(|s| s.browser_automation = true) {
@@ -473,12 +496,12 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
             let payload = {
                 let mut asks = lock(&state.detect.asks);
                 let Some(target) = asks.get_mut(&id) else { return };
-                target.clock.set(steady_ms(), Hold::Dialog, false);
                 target.tree.urls = hosts;
                 target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
             crate::overlay::show_prompt(&app, payload);
+            set_hold(&app, &state, &id, Hold::Dialog, false);
         })
         .ok();
 }
@@ -934,7 +957,7 @@ mod tests {
         let mut reads = Vec::new();
         let mut read = |pid: u32| {
             reads.push(pid);
-            vec!["claude.ai/new".to_string(), "rooms.example.org/r/42?k=secret".to_string()]
+            Some(vec!["claude.ai/new".to_string(), "rooms.example.org/r/42?k=secret".to_string()])
         };
         let mut trees = vec![edge(10, &["New chat - Claude - Microsoft\u{200b} Edge"]), native("Softphone.exe")];
         fill_address_hosts(&mut trees, &mut kept, &mut read);
@@ -947,12 +970,31 @@ mod tests {
         let mut again = vec![edge(10, &[])];
         fill_address_hosts(&mut again, &mut kept, &mut read);
         assert_eq!(reads, [10, 10], "once per time it holds the microphone");
+        // A read that ran out of time is not kept: tried once more on a later look, then left.
+        let mut slow_reads = 0;
+        let mut slow = |_: u32| {
+            slow_reads += 1;
+            if slow_reads == 2 { Some(vec!["https://meet.google.com/x".to_string()]) } else { None }
+        };
+        let mut late = HashMap::new();
+        let mut tab = vec![edge(12, &[])];
+        fill_address_hosts(&mut tab, &mut late, &mut slow);
+        assert!(tab[0].urls.is_empty());
+        let mut tab = vec![edge(12, &[])];
+        fill_address_hosts(&mut tab, &mut late, &mut slow);
+        assert_eq!(tab[0].urls, ["meet.google.com"], "the second read, in time");
+        let mut never = |_: u32| None;
+        let mut gone = HashMap::new();
+        for _ in 0..4 {
+            fill_address_hosts(&mut [edge(13, &[])], &mut gone, &mut never);
+        }
+        assert_eq!(gone.get(&13), Some(&AddressRead { hosts: None, tries: ADDRESS_TRIES }), "twice at most");
         // Titles alone say nothing of an unknown site; with the address bar's host, its rules hold.
         let room = |titles: &[&str]| edge(11, titles);
         let rule = |app: &str| SiteRule { id: "r".into(), app: app.into(), host: Some("rooms.example.org".into()), title_prefix: None, title_contains: None, title_equals: None, priority: 50, enabled: true, label: None };
         let titled = room(&["Weekly sync - Microsoft\u{200b} Edge"]);
         assert_eq!(decide(&titled, &[rule("never")], true, true), Verdict::Ask, "titles only");
-        let mut read_room = |_: u32| vec!["https://rooms.example.org/r/42".to_string()];
+        let mut read_room = |_: u32| Some(vec!["https://rooms.example.org/r/42".to_string()]);
         let mut filled = vec![titled.clone()];
         fill_address_hosts(&mut filled, &mut HashMap::new(), &mut read_room);
         assert_eq!(decide(&filled[0], &[rule("never")], true, true), Verdict::Ignore(IgnoreReason::NeverRecord));

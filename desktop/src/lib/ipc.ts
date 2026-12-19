@@ -2255,8 +2255,8 @@ export interface EventPayloads {
   "aftercall:state": AfterCallState;
   "ask:show": AskPayload;
   "ask:hide": null;
-  /** The pointer over the "Record?" prompt's window, or gone from it (the core's click-through poll). */
-  "ask:pointer": boolean;
+  /** Whether anything holds the "Record?" prompt now (the pointer over it, its menu, the Automation dialog): the core's. */
+  "ask:held": boolean;
   "uploads:changed": UploadItem[];
   "main:navigate": NavigatePayload;
   "recording:marked": MarkPayload;

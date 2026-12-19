@@ -584,17 +584,18 @@ pub const ADDRESS_BAR_DEADLINE: std::time::Duration = std::time::Duration::from_
 /// The addresses a browser's windows show in their address bars (UI Automation, CA-A6): the value of the first edit
 /// field in the toolbar of each visible window of the tree `root` (Chrome's, Edge's and Brave's address and search bar,
 /// Firefox's URL bar). Read once while the browser holds the microphone, on a worker of its own (COM's multithreaded
-/// apartment) with UI Automation's own timeouts set; what comes after [`ADDRESS_BAR_DEADLINE`] is dropped. The caller
-/// keeps the hosts only.
-pub fn address_bars(root: u32) -> Vec<String> {
+/// apartment) with UI Automation's own timeouts set; what comes after [`ADDRESS_BAR_DEADLINE`] is dropped (none). The
+/// caller keeps the hosts only.
+pub fn address_bars(root: u32) -> Option<Vec<String>> {
     let (send, answer) = std::sync::mpsc::channel();
     let started = std::thread::Builder::new().name("el-address-bars".into()).spawn(move || {
         let _ = send.send(read_address_bars(root));
     });
     if started.is_err() {
-        return Vec::new();
+        return None;
     }
-    answer.recv_timeout(ADDRESS_BAR_DEADLINE).unwrap_or_default()
+    // None: it ran out of time (the caller tries once more later).
+    answer.recv_timeout(ADDRESS_BAR_DEADLINE).ok()
 }
 
 fn read_address_bars(root: u32) -> Vec<String> {

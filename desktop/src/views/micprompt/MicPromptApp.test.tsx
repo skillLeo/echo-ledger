@@ -168,44 +168,36 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(prompt()).toBeInTheDocument();
   });
 
-  it("goes after 12 s, but not while the pointer is over it or its menu is open", async () => {
-    respond("ask_hold", undefined);
+  it("its time is the core's: it never goes by itself, even held by the Automation dialog past 12 s and then refused", async () => {
     await renderPrompt();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    await emitEvent("ask:show", v2({ id: "ask-h" }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(9_000);
-    });
-    await emitEvent("ask:pointer", true);
-    // The pointer is the core's to hold: the page tells it nothing.
-    expect(callsOf("ask_hold")).toEqual([]);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
-    });
+    await emitEvent("ask:show", v2({ id: "ask-d" }));
+    await emitEvent("ask:held", true);
     expect(prompt()).toHaveClass("el-mic-chip--held");
-    await emitEvent("ask:pointer", false);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_900);
-    });
-    expect(prompt()).toBeInTheDocument();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(200);
-    });
-    expect(prompt()).not.toBeInTheDocument();
-    expect(callsOf("ask_answer")).toHaveLength(0);
-  });
-
-  it("stays while its menu is open, even with the pointer gone", async () => {
-    respond("ask_hold", undefined);
-    await renderPrompt();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await emitEvent("ask:show", v2({ id: "ask-m" }));
-    fireEvent.click(more());
-    expect(callsOf("ask_hold")).toEqual([{ id: "ask-m", over: true }]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
+    await emitEvent("ask:held", false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
     expect(prompt()).toBeInTheDocument();
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    expect(callsOf("ask_answer")).toHaveLength(0);
+    // The core says it went (its 12 s, counted as Not now): only then.
+    await emitEvent("ask:hide", null);
+    expect(prompt()).not.toBeInTheDocument();
+  });
+
+  it("the pointer is the core's to hold; its menu is told to the core", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-m" }));
+    await emitEvent("ask:held", true);
+    expect(callsOf("ask_hold")).toEqual([]);
+    fireEvent.click(more());
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-m", over: true }]);
+    fireEvent.click(more());
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-m", over: true }, { id: "ask-m", over: false }]);
   });
 
   it("names it again in place when the core learns its site (the Automation permission given)", async () => {

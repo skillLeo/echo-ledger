@@ -8,8 +8,9 @@
 // - Its buttons: the main one filled (Record; Start with Assistant when a prep is ready; Never for <site> first for an
 //   AI chat or voice site), the others quiet; ⌄ opens a menu under it: Always record …, Never for …, Settings….
 // - Enter is the main button and Esc is Not now, read from the system once the pointer has moved onto it (the window
-//   never takes the keyboard; overlay::PromptKeys). A line along its foot runs its 12 s; the pointer over it (`over`, the
-//   core's poll) or its menu open holds it. Going by itself counts as Not now (the core's).
+//   never takes the keyboard; overlay::PromptKeys). A line along its foot shows its 12 s, standing still while anything
+//   holds it (`held`: the pointer, its menu, the Automation dialog; the core's). Its time is the core's alone: it goes on
+//   the core's ask:hide, which counts as Not now.
 // Nothing moves under the pointer: an error shows under the buttons, the menu under the card. It speaks the main
 // window's language (Urdu: Nastaliq, right to left), as the whole after-call window does.
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -21,26 +22,6 @@ import { SourceLogo } from "../../components/SourceLogos";
 import { GlobeIcon, LucideMicIcon } from "../../components/Icons";
 import { lineDir, t, withParts } from "../../i18n";
 import { Button, Icon, Icons } from "../components";
-
-/** Once the pointer leaves it, the prompt stays at least this long (detect::ASK_RESUME_MS). */
-export const RESUME_MS = 2_000;
-
-/**
- * The prompt's own clock, beside the core's (which hides the window and counts it as Not now): it goes after `seconds`;
- * held, it waits; let go, it counts on from what it had left, at least [`RESUME_MS`].
- */
-function useChipClock(id: string, seconds: number, held: boolean, onGone: (id: string) => void) {
-  const left = useRef(seconds * 1000);
-  useEffect(() => {
-    if (held) return;
-    const from = Date.now();
-    const timer = window.setTimeout(() => onGone(id), left.current);
-    return () => {
-      window.clearTimeout(timer);
-      left.current = Math.max(left.current - (Date.now() - from), RESUME_MS);
-    };
-  }, [id, held, onGone]);
-}
 
 /** Its menu open, told to the core once each time it changes (the pointer over it the core knows itself). */
 function useHold(id: string, held: boolean) {
@@ -85,15 +66,14 @@ function ChipMark({ ask }: { ask: AskPayload }) {
   );
 }
 
-export function MicChip({ ask, over, onClose }: { ask: AskPayload; over: boolean; onClose: (id: string) => void }) {
+export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; held: boolean; onClose: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const busy = useRef(false);
   const menuId = useId();
   const firstItem = useRef<HTMLButtonElement | null>(null);
-  const held = over || menu;
+  const held = coreHeld || menu;
   useHold(ask.id, menu);
-  useChipClock(ask.id, chipSeconds(ask), held, onClose);
 
   const answer = useCallback(async (value: AskAnswer) => {
     if (busy.current) return;

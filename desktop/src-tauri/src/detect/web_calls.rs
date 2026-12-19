@@ -1,7 +1,8 @@
 //! Which site a browser's tab using the microphone shows, as the "Record?" prompt names it. Web calling sites go by
 //! their product's name ("Google Meet"); AI chat and voice sites and any other site by their host ("claude.ai"), never
 //! more of the address. The known sites come from the server (`GET /api/config/call-sites`, kept with its ETag, asked
-//! again once a day) and fall back to the list built into the app (data/call-sites.json); the newer of the two is used.
+//! again once a day) and fall back to the same file the server serves, web/resources/data/call-sites.json, built into
+//! the app (one copy, never a second hand-made list); the newer of the two is used.
 //! The hosts come from the tabs' addresses (a Mac with Automation allowed; Windows' address bar); where only a tab's
 //! title is read, a known site is told by its name standing whole at the title's start or end ("Standup - Slack").
 
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::sites::strip_browser_suffix;
 
 /// The known sites as of this build.
-pub const FALLBACK: &str = include_str!("../../data/call-sites.json");
+pub const FALLBACK: &str = include_str!("../../../../web/resources/data/call-sites.json");
 
 /// What a known site is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -71,7 +72,7 @@ impl CallSites {
 
     /// The list built into the app.
     pub fn fallback() -> Self {
-        Self::parse(FALLBACK).expect("data/call-sites.json reads")
+        Self::parse(FALLBACK).expect("web/resources/data/call-sites.json reads")
     }
 
     /// The known site a host belongs to, with the domain it matched.

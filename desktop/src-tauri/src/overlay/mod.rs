@@ -1242,13 +1242,15 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 if label == MIC_PROMPT {
                     let shown = regions.contains_key(MIC_PROMPT);
                     let over = shown && !want_ignore;
-                    if over != prompt_over {
-                        prompt_over = over;
-                        crate::detect::pointer_over_prompt(&app, over);
-                        let _ = app.emit_to(MIC_PROMPT, "ask:pointer", over);
-                    }
                     let (esc, enter) = if shown { (pointer::escape_held(), pointer::return_held()) } else { (false, false) };
-                    match prompt_keys.tick(std::time::Instant::now(), shown, over, esc, enter) {
+                    let key = prompt_keys.tick(std::time::Instant::now(), shown, over, esc, enter);
+                    // Held only once the pointer really came onto it (as its keys): not by one resting where it appeared.
+                    let hovering = prompt_keys.arrived();
+                    if hovering != prompt_over {
+                        prompt_over = hovering;
+                        crate::detect::pointer_over_prompt(&app, hovering);
+                    }
+                    match key {
                         Some(PromptKey::Escape) => {
                             let _ = app.emit_to(MIC_PROMPT, "window:escape", ());
                         }
@@ -1408,6 +1410,11 @@ pub struct PromptKeys {
 }
 
 impl PromptKeys {
+    /// Whether the pointer moved onto the prompt after it appeared and is still over it: what holds its time.
+    pub fn arrived(&self) -> bool {
+        self.arrived
+    }
+
     pub fn tick(&mut self, now: std::time::Instant, shown: bool, over: bool, esc: bool, enter: bool) -> Option<PromptKey> {
         if !shown {
             *self = Self { held: (esc, enter), ..Self::default() };
@@ -1976,9 +1983,11 @@ mod tests {
         let mut keys = PromptKeys::default();
         assert_eq!(keys.tick(at(0), true, true, false, false), None);
         assert_eq!(keys.tick(at(600), true, true, false, true), None, "the pointer was there as it appeared");
+        assert!(!keys.arrived(), "nor does it hold the prompt's time");
         // It leaves and comes back: now it reads, once per press.
         assert_eq!(keys.tick(at(700), true, false, false, false), None);
         assert_eq!(keys.tick(at(800), true, true, false, false), None);
+        assert!(keys.arrived());
         assert_eq!(keys.tick(at(900), true, true, false, true), Some(PromptKey::Enter));
         assert_eq!(keys.tick(at(950), true, true, false, true), None, "held: once");
         assert_eq!(keys.tick(at(1000), true, true, true, false), Some(PromptKey::Escape));

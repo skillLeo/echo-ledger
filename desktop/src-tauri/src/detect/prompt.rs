@@ -419,6 +419,12 @@ mod tests {
         assert_eq!(held.left(32_000), Some(ASK_HOLD_MS - 27_000), "the first hold's minute");
         held.set(40_000, Hold::Menu, false);
         assert_eq!(held.left(40_000), Some(3_000));
+        // The Automation dialog open longer than the prompt's 12 s, then refused: still there, its time left after.
+        let mut dialog = AskClock::new(0, PROMPT_SECONDS);
+        dialog.set(5_000, Hold::Dialog, true);
+        assert!(dialog.left(25_000).is_some(), "held past its 12 s");
+        dialog.set(25_000, Hold::Dialog, false);
+        assert_eq!(dialog.left(25_000), Some(7_000));
         // The Automation dialog open in its last moment: at least 2 s once it is answered.
         clock.set(8_900, Hold::Dialog, true);
         clock.set(9_500, Hold::Dialog, false);
