@@ -464,7 +464,9 @@ enum Item {
     HedgeStarted { model: String },
     /// The hedge spoke first (or the first model failed meanwhile): the answer goes on with `model`; the first model's
     /// request was cancelled (its input side when it had counted it), charged unless the provider turned it away.
-    Hedged { model: String, abandoned: Option<Usage>, charge: bool },
+    /// The hedge spoke first: the first model's request is abandoned (charged unless turned away unprocessed), and a
+    /// refusal of the first model's is kept for the counts.
+    Hedged { model: String, abandoned: Option<Usage>, charge: bool, refusal: Option<String> },
     /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled, charged unless the
     /// provider turned it away. `spent`: the fallback was tried this way, so it isn't asked again.
     HedgeLost { model: String, spent: bool, charge: bool },
@@ -1724,7 +1726,15 @@ impl Engine {
                                     _ => None,
                                 });
                                 early.clear();
-                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed) });
+                                let refusal = primary_items
+                                    .iter()
+                                    .chain(early.iter())
+                                    .find_map(|i| match i {
+                                        Item::Event(StreamEvent::Refusal(category)) => Some(category.clone()),
+                                        _ => None,
+                                    })
+                                    .or_else(|| (first_failed == Some(ProviderError::Declined)).then(|| crate::provider::anthropic::refusal_category(None)));
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed), refusal });
                                 early.extend(second_items);
                                 stream = second;
                                 Some(item)
@@ -1822,7 +1832,12 @@ impl Engine {
                             active.hedge = Some(model);
                         }
                     }
-                    Item::Hedged { model, abandoned, charge } => self.on_hedged(&id, model, abandoned, charge),
+                    Item::Hedged { model, abandoned, charge, refusal } => {
+                        if let (Some(category), Some(active)) = (refusal, self.active.get_mut(&id)) {
+                            active.refusal.get_or_insert(category);
+                        }
+                        self.on_hedged(&id, model, abandoned, charge);
+                    }
                     Item::HedgeLost { model, spent, charge } => self.on_hedge_lost(&id, &model, spent, charge),
                 }
             }
@@ -2451,7 +2466,9 @@ impl Engine {
             mode: active.mode,
             kind: self.config().usage_kind(kind),
             trigger: trigger.as_str(),
-            route: if active.visibility == Visibility::Upgrade { "upgrade" } else { active.origin.route() },
+            // A better answer (a fallback's while I spoke) is the route it answers for; only the automatic upgrade is
+            // `upgrade`.
+            route: if active.visibility == Visibility::Upgrade && !active.better { "upgrade" } else { active.origin.route() },
             error,
             refusal: active.refusal.clone(),
             deeper: active.deeper_units > 0,
