@@ -501,6 +501,11 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     if started.auto_saved && let Some(info) = state.capture.info() {
         *state.assist_auto_saved.lock().unwrap_or_else(|p| p.into_inner()) = Some(info.client_ref);
     }
+    // The card comes on now, saying it listens, never waiting for the relay's `ready`: a relay connection that takes its
+    // time (a slow network, reconnects) once left the card blank for minutes while the call ran.
+    let on = card::started_message(&started.session_id, practice, &mode, meeting_type.as_deref());
+    state.assist.with(&started.session_id, |r| r.card.record(&on));
+    emit(app, &on);
     let first_budget = budget.message(Instant::now());
     state.assist.with(&started.session_id, |r| r.card.record(&first_budget));
     emit(app, &first_budget);
@@ -932,12 +937,81 @@ pub fn snapshot(app: &AppHandle) -> Option<Snapshot> {
     app.state::<crate::AppState>().assist.with_current(|r| r.card.snapshot(Utc::now()))
 }
 
-/// The pill's More › Show Live Assist card (PILL-06): the card of the session that runs comes back on the screen.
+/// The pill's More › Show Live Assist card (PILL-06), the Live page's: the card of the session that runs comes back on
+/// the screen, opened up and on a connected display ([`reveal_card`]).
 pub fn show_card(app: &AppHandle) {
     if app.state::<crate::AppState>().assist.session_id().is_some() {
         show_window(app);
+        open_up(app);
     }
 }
+
+/// What the Live Assist button on the pill and on the captions does (pure): with a session on this computer, its card
+/// comes on the screen; with none, Live Assist starts on the call being recorded (`call`: its `client_ref`); with no call,
+/// nothing (the button isn't offered then).
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenForCall {
+    Show,
+    Start(String),
+    NoCall,
+}
+
+pub fn open_for_call_does(session_runs: bool, call: Option<&str>) -> OpenForCall {
+    match (session_runs, call) {
+        (true, _) => OpenForCall::Show,
+        (false, Some(call)) => OpenForCall::Start(call.to_string()),
+        (false, None) => OpenForCall::NoCall,
+    }
+}
+
+/// Whether the pill and the captions show their Live Assist button (pure): during a call (never a voice note) while
+/// Live Assist is on for this person, whether a session runs or not, so it never comes and goes under the pointer.
+pub fn button_shown(mode: Option<crate::audio::RecordingMode>, live_assist: bool) -> bool {
+    live_assist && mode == Some(crate::audio::RecordingMode::Call)
+}
+
+/// The plan or this month's time doesn't give Live Assist (pure): the refusal's own sentence is what the button says
+/// (which plan has it, or that the month's time is used), never "didn't start" with a Retry that can't help.
+pub fn plan_refusal(e: &AppError) -> bool {
+    matches!(e.code(), Some("feature_not_in_plan" | "budget_exhausted" | "limit_reached"))
+}
+
+/// The Live Assist button on the pill and on the captions, during a call: one click shows the running session's card,
+/// or starts Live Assist on this call (its card opens). A refusal by the plan comes back as `assist_plan` with its
+/// sentence; `session_active` (a session on another device) as it is, the card asking.
+pub async fn open_for_call(app: &AppHandle) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let call = state.capture.info().filter(|i| i.mode == crate::audio::RecordingMode::Call).map(|i| i.client_ref);
+    match open_for_call_does(state.assist.session_id().is_some(), call.as_deref()) {
+        OpenForCall::Show => {
+            reveal_card(app);
+            Ok(())
+        }
+        OpenForCall::Start(call) => match start(app, None, None, false, Some(call)).await {
+            Ok(_) => Ok(()),
+            Err(e) if plan_refusal(&e) => Err(AppError::coded("assist_plan", serde_json::json!({"text": e.to_string()}))),
+            Err(e) => Err(e),
+        },
+        OpenForCall::NoCall => Err(AppError::msg(OFFER_GONE)),
+    }
+}
+
+/// The card of the running session comes on the screen as the person left it, but opened up (not minimised) and on a
+/// connected display: one kept built where a display was disconnected meanwhile is moved onto one at once.
+fn reveal_card(app: &AppHandle) {
+    show_window(app);
+    open_up(app);
+}
+
+/// The card on the screen opens up (not minimised), and moves onto a connected display if it is off every one.
+fn open_up(app: &AppHandle) {
+    crate::lifecycle::emit(app, WINDOW, REVEAL, true);
+    crate::overlay::bring_on_screen_later(app, WINDOW);
+}
+
+/// What the card's page hears when the person asked for it (the pill's or the captions' Live Assist button, Show Live
+/// Assist card): it opens up if it was minimised.
+pub const REVEAL: &str = "assist:reveal";
 
 /// Whether the pill's More menu offers the card (pure): a session runs, and its card is not on the screen.
 pub fn card_offered(running: bool, shown: bool) -> bool {
@@ -1139,6 +1213,67 @@ pub const VISIBILITY: &str = "assist:visibility";
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The body of `fn name` in this file (up to its closing brace at the start of a line).
+    fn body(name: &str) -> &'static str {
+        let code = include_str!("live.rs");
+        let from = code.find(name).unwrap_or_else(|| panic!("{name}"));
+        let rest = &code[from..];
+        &rest[..rest.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn the_card_comes_on_the_moment_the_session_is_registered_never_waiting_for_the_relay() {
+        // Owner report: "Live Assist is on for this call" the whole call, and the card only came about five minutes in.
+        // It drew nothing until the relay's `ready`; now the app's `started` reaches it first, and the window shows in the
+        // same breath as the session is registered: no wait between the two.
+        let start = body("pub async fn start(");
+        let begun = start.find("state.assist.begin(Running {").unwrap();
+        let shown = start[begun..].find("show_window(app);").map(|at| begun + at).unwrap();
+        let between = &start[begun..shown];
+        assert!(!between.contains(".await"), "nothing is awaited between the session's start and its card: {between}");
+        let told = between.find("card::started_message(&started.session_id, practice, &mode, meeting_type.as_deref())").expect("the card hears it started");
+        assert!(between[told..].contains("r.card.record(&on)") && between[told..].contains("emit(app, &on);"), "kept for a window opened later, and said now");
+        assert!(told < between.find("let first_budget").unwrap(), "first, so the card is on before anything else");
+    }
+
+    #[test]
+    fn the_live_assist_button_shows_the_card_or_starts_live_assist_on_this_call() {
+        assert_eq!(open_for_call_does(true, Some("r1")), OpenForCall::Show);
+        assert_eq!(open_for_call_does(true, None), OpenForCall::Show, "a practice's card too");
+        assert_eq!(open_for_call_does(false, Some("r1")), OpenForCall::Start("r1".into()), "on this call, with no prep");
+        assert_eq!(open_for_call_does(false, None), OpenForCall::NoCall);
+        // For a call only, while Live Assist is on for this person; the same whether a session runs or not.
+        assert!(button_shown(Some(crate::audio::RecordingMode::Call), true));
+        assert!(!button_shown(Some(crate::audio::RecordingMode::Call), false), "not on for this person");
+        assert!(!button_shown(Some(crate::audio::RecordingMode::VoiceNote), true), "never a voice note");
+        assert!(!button_shown(None, true));
+        // The plan's refusal is said in its own words (which plan has it), never "didn't start" with a Retry.
+        let refused = |status: u16, code: &str| AppError::Server { status, message: "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.".into(), code: Some(code.into()), retry_after_secs: None };
+        assert!(plan_refusal(&refused(403, "feature_not_in_plan")));
+        assert!(plan_refusal(&refused(402, "budget_exhausted")));
+        assert!(!plan_refusal(&refused(503, "relay_unavailable")));
+        assert!(!plan_refusal(&AppError::msg("no network")));
+        let open = body("pub async fn open_for_call(");
+        assert!(open.contains("Err(e) if plan_refusal(&e) => Err(AppError::coded(\"assist_plan\", serde_json::json!({\"text\": e.to_string()}))),"));
+        assert!(include_str!("../lib.rs").contains("commands::assist_open,"), "registered");
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on(\"live_assist\")),"));
+    }
+
+    #[test]
+    fn a_card_asked_for_comes_opened_up_and_onto_a_connected_display() {
+        // A card minimised, closed or left where a display was disconnected: asked for, it is on the screen, whole.
+        assert!(body("fn reveal_card(").contains("show_window(app);\n    open_up(app);"));
+        let open_up = body("fn open_up(");
+        assert!(open_up.contains("crate::lifecycle::emit(app, WINDOW, REVEAL, true);"), "opened up if minimised");
+        assert!(open_up.contains("crate::overlay::bring_on_screen_later(app, WINDOW);"), "never where no display is");
+        assert!(body("pub fn show_card(").contains("show_window(app);\n        open_up(app);"), "the Live page's and the pill menu's Show Live Assist card too");
+        let overlay = include_str!("../overlay/mod.rs");
+        let bring = &overlay[overlay.find("pub fn bring_on_screen_later<").unwrap()..];
+        let bring = &bring[..bring.find("\n}\n").unwrap()];
+        assert!(bring.contains("rescue_scaled(&desk.areas, position, size, frame_scale(&window))") && bring.contains("if drag::holds(label) {"), "{bring}");
+    }
 
     #[test]
     fn the_pill_s_more_menu_shows_the_card_again_while_its_session_runs_with_the_card_hidden() {

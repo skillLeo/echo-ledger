@@ -79,6 +79,8 @@ pub fn feature_text(feature: Option<&str>) -> String {
 pub fn feature_text_with(feature: Option<&str>, lowest_plan: Option<&str>) -> String {
     let what = match feature {
         Some("live_translate") => "Live Translate is",
+        Some("live_assist") => "Live Assist is",
+        Some("assist_mode") => "This Live Assist mode is",
         Some("screen_moments") => "Screen moments are",
         Some("ai_notes") => "Call notes, memory and Ask are",
         Some("connector") => "The Claude and ChatGPT connector is",
@@ -198,5 +200,8 @@ mod tests {
         assert_eq!(feature_text_with(Some("views"), Some("pro")), "Roman Urdu and the other transcript views are in the Pro plan. Open Settings → Account → Plan & usage to ask for it.");
         assert!(feature_text_with(Some("live_translate"), Some("BUSINESS")).contains("in the Business plan"));
         assert!(feature_text_with(Some("views"), Some("  ")).contains("not in your workspace's plan"));
+        // The pill's and the captions' Live Assist button says this when the plan has no Live Assist.
+        assert_eq!(feature_text_with(Some("live_assist"), Some("pro")), "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.");
+        assert!(feature_text(Some("live_assist")).starts_with("Live Assist is not in your workspace's plan."));
     }
 }

@@ -82,7 +82,7 @@ async fn refusals_read_in_plain_words() {
     for (status, body, said) in [
         (402, json!({"code": "budget_exhausted", "message": "Allowance used", "fallback": "captions_only"}), "This month's Live Assist time is used up. Captions go on."),
         (409, json!({"code": "session_active", "message": "Active elsewhere"}), "Live Assist is already running for you on another device."),
-        (403, json!({"code": "feature_not_in_plan", "message": "Live suggestions are in Pro.", "feature": "live_assist"}), "This is not in your workspace's plan. The workspace owner can change the plan in the console."),
+        (403, json!({"code": "feature_not_in_plan", "message": "Live suggestions are in Pro.", "feature": "live_assist"}), "Live Assist is not in your workspace's plan. The workspace owner can change the plan in the console."),
     ] {
         let server = MockServer::start(Router::new().fixed("POST", "/api/assist/sessions", Reply::json(status, body)));
         let error = client(&server).assist_start(&request()).await.unwrap_err();

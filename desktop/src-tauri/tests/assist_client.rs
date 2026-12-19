@@ -124,7 +124,7 @@ fn refresher(url: &str) -> (Refresh, Arc<Mutex<u32>>) {
 }
 
 fn quick() -> Policy {
-    Policy { backoff: vec![Duration::from_millis(20), Duration::from_millis(40)], give_up_after: Duration::from_secs(5), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50) }
+    Policy { backoff: vec![Duration::from_millis(20), Duration::from_millis(40)], give_up_after: Duration::from_secs(5), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50), connect_within: Duration::from_secs(5) }
 }
 
 #[derive(Clone, Default)]
@@ -158,6 +158,33 @@ impl Events {
 
 fn turn(text: &str) -> ClientMessage {
     ClientMessage::TurnFinal(Turn { turn_id: "o-1".into(), channel: Channel::Other, text: text.into(), language: Some("en".into()), start_ms: Some(0), end_ms: Some(900), silence_ms: None })
+}
+
+#[tokio::test]
+async fn a_connection_that_never_opens_is_given_up_and_the_next_try_gets_ready() {
+    // Owner report: "Live Assist is on for this call" for about five minutes before anything came. A connection the
+    // network or the relay takes and never answers held the session with no `ready`; now each try has its limit.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://127.0.0.1:{}/v1/assist", listener.local_addr().unwrap().port());
+    tokio::spawn(async move {
+        let (held, _) = listener.accept().await.unwrap();
+        while let Ok((tcp, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                if let Ok(mut ws) = tokio_tungstenite::accept_async(tcp).await {
+                    let _ = ws.send(ready(false)).await;
+                    while let Some(Ok(_)) = ws.next().await {}
+                }
+            });
+        }
+        drop(held);
+    });
+    let (refresh, _) = refresher(&url);
+    let events = Events::default();
+    let policy = Policy { connect_within: Duration::from_millis(300), ..quick() };
+    let session = client::spawn(grant(&url, "t1", chrono::Duration::minutes(15)), refresh, policy, events.sink());
+    events.wait_for("ready on the next try", |e| matches!(e, AssistEvent::Connected { resumed: false, .. })).await;
+    assert!(events.all().iter().any(|e| matches!(e, AssistEvent::Reconnecting { attempt: 1, .. })), "the first try counted as failed: {:?}", events.all());
+    session.stop();
 }
 
 #[tokio::test]
@@ -542,7 +569,7 @@ async fn a_new_token_rejected_three_times_is_fetched_again_after_growing_waits()
     .await;
     let (refresh, calls) = refresher(&relay.url);
     let events = Events::default();
-    let policy = Policy { backoff: vec![Duration::from_millis(100), Duration::from_millis(300)], give_up_after: Duration::from_millis(900), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50) };
+    let policy = Policy { backoff: vec![Duration::from_millis(100), Duration::from_millis(300)], give_up_after: Duration::from_millis(900), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50), connect_within: Duration::from_secs(5) };
     // Due for a refresh at once: the token expires inside the 2 minutes.
     let _session = client::spawn(grant(&relay.url, "t1", chrono::Duration::seconds(60)), refresh, policy, events.sink());
     events.wait_for("the end", |e| matches!(e, AssistEvent::Ended(_))).await;

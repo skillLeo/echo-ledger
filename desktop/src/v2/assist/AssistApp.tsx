@@ -100,10 +100,18 @@ export default function AssistApp() {
   // Hidden with its × (or by the core): off the screen at once, its clicks going through; the core showing the card
   // again (a session, an offer, the pill's Show Live Assist card) brings it back.
   const [hidden, setHidden] = useState(false);
+  // Asked for by the person (the pill's or the captions' Live Assist button, Show Live Assist card): it opens up too.
+  const [reveal, setReveal] = useState(0);
   useEffect(() => {
-    const un = listen<boolean>("assist:visibility", (e) => setHidden(!e.payload));
+    const subscriptions = [
+      listen<boolean>("assist:visibility", (e) => setHidden(!e.payload)),
+      listen<boolean>("assist:reveal", () => {
+        setHidden(false);
+        setReveal((n) => n + 1);
+      }),
+    ];
     return () => {
-      void un.then((f) => f()).catch(() => undefined);
+      subscriptions.forEach((un) => void un.then((f) => f()).catch(() => undefined));
     };
   }, []);
   // live_assist alone: the card is the same in classic and the new design (classic reaches it from its Record page).
@@ -155,7 +163,7 @@ export default function AssistApp() {
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />}
+      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal}
         actions={{
           onSend: (kind: SendKind) => run(() => assist.send(kind)),
           onMode: (mode: AssistMode) => run(() => assist.set({ mode })),

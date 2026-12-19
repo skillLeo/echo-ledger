@@ -134,6 +134,10 @@ pub struct Policy {
     pub refresh_early: Duration,
     /// The pause before trying a failed refresh again.
     pub refresh_retry: Duration,
+    /// How long one connection may take to open (TCP, TLS and the upgrade) before it counts as failed and the next try
+    /// waits its pause: a relay or a network that takes the connection and never answers once held the session with no
+    /// `ready` (and no card) for minutes.
+    pub connect_within: Duration,
 }
 
 impl Default for Policy {
@@ -143,6 +147,7 @@ impl Default for Policy {
             give_up_after: Duration::from_secs(115),
             refresh_early: Duration::from_secs(120),
             refresh_retry: Duration::from_secs(10),
+            connect_within: CONNECT_WITHIN,
         }
     }
 }
@@ -178,6 +183,14 @@ pub enum ConnectError {
 /// Whether a plain `ws://` address is allowed (pure): only to this computer, and only in debug builds and tests.
 pub fn plain_allowed(host: Option<&str>, debug_build: bool) -> bool {
     debug_build && matches!(host, Some("localhost" | "127.0.0.1" | "[::1]" | "::1"))
+}
+
+/// How long one connection to the relay may take to open.
+pub const CONNECT_WITHIN: Duration = Duration::from_secs(10);
+
+/// [`connect`], given up after `limit`: a connection that opens no further counts as one that failed.
+pub async fn connect_within(grant: &RelayGrant, limit: Duration) -> Result<Socket, ConnectError> {
+    tokio::time::timeout(limit, connect(grant)).await.unwrap_or_else(|_| Err(ConnectError::Other("The relay did not answer in time.".into())))
 }
 
 /// Opens the socket: the token as `Authorization: Bearer`, TCP_NODELAY on, and for `wss://` the relay's pinned key.
@@ -348,7 +361,7 @@ impl Session {
                 return EndReason::Closed;
             }
             let mut refresh_first = false;
-            match connect(&self.grant).await {
+            match connect_within(&self.grant, self.policy.connect_within).await {
                 Ok(socket) => match self.serve(socket).await {
                     Outcome::Stopped => return EndReason::Closed,
                     Outcome::TokenRejected => return EndReason::TokenRejected,
@@ -565,6 +578,26 @@ mod tests {
         assert!(!plain_allowed(Some("127.0.0.1"), false), "a release build takes only wss://");
         assert!(!plain_allowed(Some("relay.example"), true));
         assert!(!plain_allowed(None, true));
+    }
+
+    #[tokio::test]
+    async fn a_relay_that_takes_the_connection_and_never_answers_counts_as_a_failed_try() {
+        // It accepts the TCP connection and says nothing: the upgrade would wait for ever, and the session with it.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let held = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            drop(socket);
+        });
+        let grant = RelayGrant { url: format!("ws://127.0.0.1:{port}/v1/assist"), token: "t".into(), expires_at: Utc::now(), pins: vec![] };
+        let started = Instant::now();
+        let tried = connect_within(&grant, Duration::from_millis(300)).await;
+        assert!(matches!(tried, Err(ConnectError::Other(_))), "{:?}", tried.err());
+        assert!(started.elapsed() < Duration::from_secs(2), "given up after its limit: {:?}", started.elapsed());
+        assert!(Policy::default().connect_within <= Duration::from_secs(10), "a try never holds the session for long");
+        assert!(include_str!("client.rs").contains("match connect_within(&self.grant, self.policy.connect_within).await {"), "every try has the limit");
+        held.abort();
     }
 
     #[tokio::test]

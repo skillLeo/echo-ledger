@@ -4,7 +4,7 @@
 // screen sharing like the other panels, with the privacy badge; [data-hit] marks what stays clickable. The app's words
 // are in the window's language (D-264); the suggestions, the captions and the consent line (said to the other side,
 // English in every language) are shown as they are.
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
@@ -114,10 +114,12 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, actions }: {
+export function AssistCard({ state, hint, muted, badge, actions, reveal = 0 }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
+  /** Counts the times the person asked for the card (the pill's or the captions' Live Assist button): it opens up. */
+  reveal?: number;
   /** The privacy badge (the window's last share check). */
   badge?: ReactNode;
   actions: AssistCardActions;
@@ -141,6 +143,9 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   });
   /** Minimised to its bar: the person keeps the call in view and opens the card again when they want it. */
   const [minimised, setMinimised] = useState(false);
+  useEffect(() => {
+    if (reveal) setMinimised(false);
+  }, [reveal]);
   /** More: Reset position, under the bar. */
   const [menuOpen, setMenuOpen] = useState(false);
   const s = shown(state);
@@ -155,6 +160,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const parsed = s?.text ? parseSuggestion(s.text) : null;
   const question = s?.turnId ? state.turns[s.turnId] : null;
   const captionsOnly = state.mode === "captions_only";
+  const heardNothing = state.captions.length === 0 && Object.keys(state.turns).length === 0;
   const modes = state.allowedModes;
   const nextMode = modes.length > 1 && !captionsOnly ? modes[(modes.indexOf(state.mode as AssistMode) + 1) % modes.length] : null;
   const reminder = noteSeen ? null
@@ -275,7 +281,11 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
         ) : state.skipped ? (
           <p className="el-caption">{t("No reply needed")}</p>
         ) : !state.error ? (
-          <p className="el-caption">{t("Suggestions appear here when they ask you something.")}</p>
+          <>
+            {/* Nothing heard yet: it says it listens, never a blank card; before the relay is ready, that it connects. */}
+            {heardNothing && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>}
+            <p className="el-caption">{state.connected ? t("Suggestions appear here when they ask you something.") : t("Connecting to Live Assist…")}</p>
+          </>
         ) : null}
         {error}
       </div>

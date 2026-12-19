@@ -71,6 +71,9 @@ export type LiveMode = AssistMode | "captions_only";
 
 /** What the card receives: the relay's messages it needs (1.9.0-f) and three of the core's own. */
 export type AssistMessage =
+  /** The core's: the session is registered on this computer. The card comes on with it, before the relay's `ready`
+   * (which waits for the relay connection), and says it listens until the call says something. */
+  | { type: "started"; session_id: string; practice: boolean; mode: LiveMode; meeting_type?: MeetingType | null }
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
@@ -97,9 +100,10 @@ export type SessionActive = { session_id: string | null; practice: boolean; text
 
 export type AssistSnapshot = { messages: AssistMessage[]; hint_level: HintLevel; thinking?: Thinking; paused: boolean; muted_until: string | null; meeting_type?: MeetingType | null };
 
-/** The running session on this computer, from the core's snapshot: the last `ready`'s id. */
+/** The running session on this computer, from the core's snapshot: the last `ready`'s id (or its `started`'s, before the
+ * relay is ready). */
 export function activeSessionId(snapshot: { messages: { type: string; session_id?: string }[] } | null | undefined): string | null {
-  const ready = [...(snapshot?.messages ?? [])].reverse().find((m) => m.type === "ready" && typeof m.session_id === "string");
+  const ready = [...(snapshot?.messages ?? [])].reverse().find((m) => (m.type === "ready" || m.type === "started") && typeof m.session_id === "string");
   return ready?.session_id ?? null;
 }
 
