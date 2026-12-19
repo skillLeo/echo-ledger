@@ -178,6 +178,9 @@ fn pricey_output() -> RelayConfig {
         spec.price.output = 100.0;
         spec.long_context = None;
     }
+    // Go deeper out of the way: these tests are about the fast lane and the background calls beside it.
+    config.routes.deeper_standard.max_output_tokens = 0;
+    config.routes.deeper_best.max_output_tokens = 0;
     config
 }
 
@@ -208,9 +211,10 @@ async fn a_background_call_that_could_cross_the_budget_is_skipped() {
 
 #[tokio::test(start_paused = true)]
 async fn a_background_call_keeps_room_for_the_reserved_suggestions_at_their_worst() {
-    // Balanced, three suggestions kept (8 cents each at their worst) beside a facts call (8 cents): 32 cents.
-    assert_eq!(facts_calls_with_budget(31, "s-keep-short").await, (0, false));
-    assert_eq!(facts_calls_with_budget(32, "s-keep-room").await, (1, true));
+    // Balanced, three suggestions kept (6 cents each at their worst on the fast lane: Haiku's 300 tokens and its
+    // fallback's) beside a facts call (8 cents): 26 cents.
+    assert_eq!(facts_calls_with_budget(25, "s-keep-short").await, (0, false));
+    assert_eq!(facts_calls_with_budget(26, "s-keep-room").await, (1, true));
 }
 
 #[tokio::test(start_paused = true)]
@@ -386,10 +390,10 @@ async fn a_question_turned_away_beside_a_facts_call_is_answered_once_the_call_fi
         }
         assert!(h.state.registry.spent("s-gate") <= budget_micros);
     }
-    // Balanced answers while its worst case fits beside the facts call; then Fast takes the questions, silently.
-    let modes: Vec<&str> = of_type(&seen, "suggestion_start").iter().filter_map(|m| m["mode"].as_str()).collect();
-    assert_eq!(modes.first(), Some(&"balanced"), "{modes:?}");
-    assert!(modes.contains(&"fast") && modes.iter().skip_while(|m| **m == "balanced").all(|m| *m == "fast"), "{modes:?}");
+    // Every answer on the fast lane while its worst case fits beside the facts call (routes, not modes: no cheaper
+    // mode to step into); then questions wait, silently.
+    let models: Vec<&str> = of_type(&seen, "suggestion_start").iter().filter_map(|m| m["model"].as_str()).collect();
+    assert!(!models.is_empty() && models.iter().all(|m| *m == "claude-haiku-5-5"), "{models:?}");
     // When even Fast's worst case doesn't fit, an automatic question is held quietly, no error...
     assert!(!held.is_empty(), "some questions waited for budget: {seen:?}");
     assert!(of_type(&seen, "error").is_empty(), "{seen:?}");
@@ -565,6 +569,8 @@ async fn facts_beside_a_document(cents_left: u64, session: &str, document: bool)
     let h = harness(pricey_input());
     let mut token = claims(session);
     token.budget.cents_left = cents_left;
+    // The fast lane's models only, so no Go deeper is kept in reserve: these numbers are about the answers.
+    token.models = vec!["claude-haiku-5-5".into(), "openai/gpt-oss-120b".into()];
     let mut s = h.connect(token);
     let mut mode = s.next().await["mode"].as_str().unwrap_or_default().to_owned();
     let documents = if document { json!([{"id": "cv", "title": "CV", "text": "Payments, refunds and payouts. ".repeat(400)}]) } else { json!([]) };

@@ -51,6 +51,9 @@ pub struct RelayConfig {
     /// Screen help (src/vision): its models per plan, its limits.
     #[serde(default)]
     pub screen_help: crate::vision::ScreenHelpConfig,
+    /// Which model each kind of request runs on (routes, not modes): the live answers and rewrites, and Go deeper.
+    #[serde(default)]
+    pub routes: RoutesConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -284,6 +287,99 @@ pub struct ModePlan {
 pub struct UpgradeConfig {
     pub min_words: usize,
     pub phrases: Vec<String>,
+    /// The automatic Balanced upgrade (a hard question also goes to the mode's upgrade model). Off by default: Go
+    /// deeper is asked for instead. When on, its answer comes as `better_ready`, never replacing the card's text.
+    #[serde(default)]
+    pub automatic: bool,
+}
+
+/// One route: the model a kind of request runs on, its fallback, its pinned options and its longest answer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub model: String,
+    #[serde(default)]
+    pub fallback: Option<String>,
+    /// On top of the model's own `options` (effort, thinking, `fallbacks`, `cache_ttl`), and pinned: no setting the app
+    /// sends changes them, so the provider cache stays valid for the whole session.
+    #[serde(default)]
+    pub options: toml::Table,
+    pub max_output_tokens: u32,
+    /// The longest wait for the first words; the model's own when absent.
+    #[serde(default)]
+    pub first_token_timeout_ms: Option<u64>,
+    /// Stream the answer even from a model held until complete (`hold_until_complete`): its provider continues a
+    /// refused answer on a fallback model in the same stream.
+    #[serde(default)]
+    pub stream: bool,
+}
+
+/// `[routes]`: answers, help now and every rewrite on one fast model; Go deeper on the plan's heavier model.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoutesConfig {
+    pub answer: Route,
+    /// Go deeper on Standard, and on Best (the person chose Best, and the plan and the token have it).
+    pub deeper_standard: Route,
+    pub deeper_best: Route,
+    /// Ask the answer's fallback too when the model has sent nothing after this long, and keep whichever speaks first
+    /// (0: never).
+    pub hedge_after_ms: u64,
+    /// Go deeper at most this often.
+    pub deeper_gap_ms: u64,
+    /// While connected and quiet, refresh the answer model's cached prefix after this long (its cache lives 5 minutes).
+    pub idle_refresh_secs: u64,
+    /// Once Go deeper was used, refresh its model's cached prefix after this long (its prefix is cached for an hour).
+    pub deeper_refresh_secs: u64,
+}
+
+impl Default for RoutesConfig {
+    fn default() -> Self {
+        let deeper = |model: &str| Route {
+            model: model.to_owned(),
+            fallback: None,
+            options: [
+                ("effort".to_owned(), toml::Value::String("medium".into())),
+                ("thinking".to_owned(), toml::Value::String("adaptive".into())),
+                ("fallbacks".to_owned(), toml::Value::String("default".into())),
+                ("cache_ttl".to_owned(), toml::Value::String("1h".into())),
+            ]
+            .into_iter()
+            .collect(),
+            max_output_tokens: 1500,
+            first_token_timeout_ms: Some(6000),
+            stream: true,
+        };
+        RoutesConfig {
+            answer: Route {
+                model: "claude-haiku-5-5".into(),
+                fallback: Some("openai/gpt-oss-120b".into()),
+                options: toml::Table::new(),
+                max_output_tokens: 300,
+                first_token_timeout_ms: None,
+                stream: false,
+            },
+            deeper_standard: deeper("claude-sonnet-5-5"),
+            deeper_best: deeper("claude-opus-5-5"),
+            hedge_after_ms: 1200,
+            deeper_gap_ms: 5000,
+            idle_refresh_secs: 270,
+            deeper_refresh_secs: 3000,
+        }
+    }
+}
+
+impl Route {
+    /// The request options: the model's own, with the route's on top.
+    pub fn options_with(&self, spec: &ModelSpec) -> toml::Table {
+        let mut options = spec.options.clone();
+        options.extend(self.options.iter().map(|(k, v)| (k.clone(), v.clone())));
+        options
+    }
+
+    pub fn first_token_timeout(&self, spec: &ModelSpec) -> Duration {
+        self.first_token_timeout_ms.map_or_else(|| spec.first_token_timeout(), Duration::from_millis)
+    }
 }
 
 /// USD per million tokens. A token count times one of these is micro-dollars.
@@ -366,6 +462,9 @@ pub struct Catalog {
     /// The usage kinds the server takes (since 1.9.0-s).
     #[serde(default)]
     pub usage_kinds: Option<Vec<String>>,
+    /// The routes (answer, Go deeper); without them the relay's own stay.
+    #[serde(default)]
+    pub routes: Option<RoutesConfig>,
 }
 
 /// A name from the server, shortened and limited to plain characters before it goes in a log line.
@@ -455,10 +554,12 @@ impl RelayConfig {
     /// `humanize`) a server that hasn't said it takes them would refuse, so it is still billed whatever the deploy order.
     /// Screen help is billed as `help_now` by a server that doesn't take `screen_help` yet.
     pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
-        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::ScreenHelp);
+        let new = matches!(kind, SuggestionKind::Detailed | SuggestionKind::Humanize | SuggestionKind::ScreenHelp | SuggestionKind::Deeper);
         let taken = self.usage_kinds.as_ref().is_some_and(|kinds| kinds.iter().any(|k| k == kind.as_str()));
         match kind {
             SuggestionKind::ScreenHelp if !taken => SuggestionKind::HelpNow,
+            // Go deeper is billed as the detailed rewrite it replaces until the server takes `deeper`.
+            SuggestionKind::Deeper if !taken => self.usage_kind(SuggestionKind::Detailed),
             _ if new && !taken => SuggestionKind::Regenerate,
             _ => kind,
         }
@@ -472,6 +573,9 @@ impl RelayConfig {
         }
         if let Some(modes) = catalog.modes {
             next.modes = modes;
+        }
+        if let Some(routes) = catalog.routes {
+            next.routes = routes;
         }
         next.usage_kinds = catalog.usage_kinds;
         next.validate()?;

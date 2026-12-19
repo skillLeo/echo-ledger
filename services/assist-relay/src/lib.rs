@@ -10,6 +10,7 @@ pub mod config;
 pub mod context;
 pub mod domain;
 pub mod eval;
+pub mod instant;
 pub mod internal;
 pub mod latency;
 pub mod logging;

@@ -62,6 +62,23 @@ pub enum ClientMessage {
     PracticeNext(PracticeNext),
     /// A picture of one window and a question about it (src/vision).
     ScreenHelp(crate::vision::ScreenHelpRequest),
+    /// A fresh, better answer on the plan's heavier model, streamed.
+    GoDeeper(GoDeeper),
+    /// I am speaking (from the microphone level, no words): while on, the card's text is never swapped.
+    MeSpeaking(MeSpeaking),
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct GoDeeper {
+    /// The question's turn; the other side's latest line when absent.
+    #[serde(default)]
+    pub turn_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub struct MeSpeaking {
+    #[serde(default)]
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -85,6 +102,8 @@ impl ClientMessage {
             ClientMessage::TokenRefresh(_) => "token_refresh",
             ClientMessage::PracticeNext(_) => "practice_next",
             ClientMessage::ScreenHelp(_) => "screen_help",
+            ClientMessage::GoDeeper(_) => "go_deeper",
+            ClientMessage::MeSpeaking(_) => "me_speaking",
         }
     }
 
@@ -116,6 +135,8 @@ impl ClientMessage {
             ClientMessage::Cancel(cancel) => cancel.suggestion_id.as_deref().map_or(Ok(()), check_id),
             ClientMessage::PracticeNext(_) => Ok(()),
             ClientMessage::ScreenHelp(request) => request.validate(limits),
+            ClientMessage::GoDeeper(deeper) => deeper.turn_id.as_deref().map_or(Ok(()), check_id),
+            ClientMessage::MeSpeaking(_) => Ok(()),
             ClientMessage::TokenRefresh(TokenRefresh { token }) | ClientMessage::Auth(AuthMessage { token }) => {
                 if token.is_empty() || token.len() > crate::auth::MAX_TOKEN_BYTES {
                     return Err("The token is missing or too long.");
@@ -257,6 +278,9 @@ pub struct SettingsUpdate {
     /// From the next suggestion on; the relay answers with `thinking`.
     #[serde(default, deserialize_with = "lenient")]
     pub thinking: Option<Thinking>,
+    /// The model Go deeper uses (`light` | `standard` | `best`), within what the plan and the token allow.
+    #[serde(default, deserialize_with = "lenient")]
+    pub deeper: Option<crate::domain::DeeperTier>,
 }
 
 /// A setting's value, or none when it is missing, null or one this relay does not know.
@@ -402,6 +426,13 @@ pub enum ServerMessage {
     TokenRefreshed(TokenRefreshed),
     PracticeQuestion(PracticeQuestion),
     PracticeDone(PracticeDone),
+    /// Go deeper ran on a lighter model than asked: the plan doesn't have the heavier one. A code; the app holds the words.
+    UpgradeHint(UpgradeHint),
+    /// A better answer is ready (the automatic upgrade, or a fallback's answer while I speak): shown when I tap it,
+    /// never swapped in by itself.
+    BetterReady(BetterReady),
+    /// The other side asked something new while I was speaking: its answer follows, without taking the card.
+    NewQuestion(NewQuestion),
     /// Screen help's spoken part while it is written, sentence by sentence.
     SayDelta(crate::vision::SayDelta),
     /// Screen help's answer: what to say, and the code with where it goes.
@@ -444,6 +475,36 @@ pub struct Ready {
     pub practice: bool,
     pub limits: ReadyLimits,
     pub thinking: ThinkingInfo,
+    /// What this relay can do beyond protocol 1: `go_deeper`, `me_speaking`, `task_lines_v2`.
+    pub features: Vec<&'static str>,
+}
+
+/// `upgrade_hint`: a code (`tier_locked`) and the tier that would have answered.
+#[derive(Debug, Clone, Serialize)]
+pub struct UpgradeHint {
+    pub code: &'static str,
+    pub tier: &'static str,
+}
+
+/// `better_ready`: a finished better answer for the card's suggestion `for_suggestion`.
+#[derive(Clone, Serialize)]
+pub struct BetterReady {
+    pub suggestion_id: String,
+    pub for_suggestion: String,
+    pub text: String,
+}
+
+impl fmt::Debug for BetterReady {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BetterReady").field("suggestion_id", &self.suggestion_id).field("text", &Len(&self.text)).finish()
+    }
+}
+
+/// `new_question`: the suggestion `suggestion_id` answers a new question (`turn_id`) and comes while I speak.
+#[derive(Debug, Clone, Serialize)]
+pub struct NewQuestion {
+    pub suggestion_id: String,
+    pub turn_id: Option<String>,
 }
 
 /// The thinking level in use and, for each level, the expected time from the end of the question to the first words
@@ -488,6 +549,8 @@ pub enum SuggestionKind {
     Upgrade,
     /// An answer about a picture of the screen (its words come in `screen_answer`, not `token`).
     ScreenHelp,
+    /// A fresh, better answer on the heavier model (`go_deeper`).
+    Deeper,
     /// Not suggestions (never in `suggestion_start`): the relay's own model calls, in usage records only.
     PracticeQuestion,
     Facts,
@@ -507,6 +570,7 @@ impl SuggestionKind {
             SuggestionKind::Translate => "translate",
             SuggestionKind::Upgrade => "upgrade",
             SuggestionKind::ScreenHelp => "screen_help",
+            SuggestionKind::Deeper => "deeper",
             SuggestionKind::PracticeQuestion => "practice_question",
             SuggestionKind::Facts => "facts",
             SuggestionKind::Summary => "summary",

@@ -99,10 +99,12 @@ async fn ready_names_the_thinking_level_and_each_levels_expected_wait() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_thinking_level_changes_the_next_requests_options_during_the_call() {
+async fn every_answer_and_rewrite_runs_on_haiku_at_low_effort_whatever_the_level_and_mode() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-switch"));
     assert_eq!(s.next().await["type"], "ready");
+    // Deep asks for Sonnet; the fast lane still answers on Haiku.
+    s.send(json!({"type": "context_update", "settings": {"mode": "deep"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
 
@@ -125,7 +127,8 @@ async fn the_thinking_level_changes_the_next_requests_options_during_the_call() 
         .map(|(_, options)| options["effort"].as_str().unwrap_or_default())
         .map(|effort| if effort == "low" { "low" } else if effort == "high" { "high" } else { "medium" })
         .collect();
-    assert_eq!(efforts, ["low", "high", "medium"], "the answer at Less, the next at More, the rewrite at Medium");
+    assert_eq!(efforts, ["low", "low", "low"], "one effort for the session, whatever level the card asks for");
+    assert!(mock.requests().iter().all(|(model, _)| model == "claude-haiku-5-5"), "{:?}", mock.requests());
     assert!(h.mock(ProviderKind::Anthropic).options().iter().all(|o| o["thinking"].as_str() == Some("disabled")),
         "Haiku's thinking stays off at every level");
 }
@@ -212,7 +215,7 @@ async fn rewrites_go_one_at_a_time_and_at_least_1_5_s_apart() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn more_thinking_gets_more_output_room_and_time_to_its_first_word() {
+async fn the_fast_lane_keeps_its_output_room_at_every_level_and_a_slow_first_word_is_hedged() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-room"));
     assert_eq!(s.next().await["type"], "ready");
@@ -220,20 +223,23 @@ async fn more_thinking_gets_more_output_room_and_time_to_its_first_word() {
     s.until("suggestion_end").await;
     s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
     s.next().await;
-    // At More, a first word after 4 s is still in time (Haiku's own timeout is 2.5 s).
+    // At More too, Haiku gets no more time: after 1.2 s without a word the hedge is asked, and speaks first.
     h.mock(ProviderKind::Anthropic).push(MockBehavior::Late(std::time::Duration::from_millis(4000)));
     s.send(final_turn("o-2", "other", "When could you start?")).await;
     let seen = s.until("suggestion_end").await;
-    assert_eq!(seen[0]["model"], "claude-haiku-5-5", "no fallback: {seen:?}");
+    assert_eq!(seen.last().unwrap()["model"], "openai/gpt-oss-120b", "the hedge answered: {seen:?}");
     let mock = h.mock(ProviderKind::Anthropic);
     let outputs: Vec<u32> =
         mock.requests().iter().zip(mock.outputs()).filter(|((_, p), _)| *p != Purpose::Warm).map(|(_, o)| o).collect();
-    assert_eq!(outputs, [400, 400 + 4096], "Balanced's 400, and More's room on top");
+    assert_eq!(outputs, [300, 300], "the answer route's 300, with no thinking room");
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_first_word_that_never_came_counts_at_its_timeout() {
-    let h = harness(RelayConfig::built_in());
+    // Without the hedge, so the first word really never comes.
+    let mut config = RelayConfig::built_in();
+    config.routes.hedge_after_ms = 0;
+    let h = harness(config);
     let mut s = h.connect(claims("s-timeouts-count"));
     assert_eq!(s.next().await["type"], "ready");
     for i in 0..5 {
@@ -286,7 +292,7 @@ async fn a_fallback_runs_at_the_thinking_level_its_answer_started_with() {
     let options = groq.options();
     let last = options.last().unwrap();
     assert_eq!(last["reasoning_effort"].as_str(), Some("low"), "Less, as the answer started: {last:?}");
-    assert_eq!(groq.outputs().last().copied(), Some(400), "Balanced's 400, within what was held back for it");
+    assert_eq!(groq.outputs().last().copied(), Some(300), "the answer route's 300, within what was held back for it");
 }
 
 /// What a model wrote when it ignored the natural style, and the plain paragraph the card shows instead.

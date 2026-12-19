@@ -31,6 +31,16 @@ pub use mock::{MockBehavior, MockProvider, MockStats};
 pub use openai_compat::OpenAiCompatible;
 pub use unconfigured::Unconfigured;
 
+/// The user part of a request as one text, with the Now block (the per-request settings and task) last: providers
+/// without mid-conversation system messages get it as the last text of the user turn.
+pub fn user_text_now_last(context: &Context) -> String {
+    use crate::context::{Role, SegmentKind};
+    let user = context.segments.iter().filter(|s| s.role == Role::User);
+    let rest: String = user.clone().filter(|s| s.kind != SegmentKind::Now).map(|s| s.text.as_str()).collect();
+    let now: String = user.filter(|s| s.kind == SegmentKind::Now).map(|s| s.text.as_str()).collect();
+    format!("{rest}{now}")
+}
+
 /// Token counts as providers report them. `input_tokens` is the uncached rest only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -65,6 +75,8 @@ pub enum Purpose {
     Summary,
     /// Screen help: a picture of one window and a question (src/vision).
     ScreenHelp,
+    /// Go deeper: a fresh, better answer on the heavier model.
+    Deeper,
 }
 
 impl fmt::Debug for Purpose {
@@ -83,6 +95,7 @@ impl fmt::Debug for Purpose {
             Purpose::Facts => "Facts",
             Purpose::Summary => "Summary",
             Purpose::ScreenHelp => "ScreenHelp",
+            Purpose::Deeper => "Deeper",
         };
         f.write_str(name)
     }
