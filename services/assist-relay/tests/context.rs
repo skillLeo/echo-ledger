@@ -11,7 +11,7 @@ use assist_relay::config::{RelayConfig, TranscriptScope};
 use assist_relay::context::{CallContext, Context, ContextBuilder, RewriteKind, SegmentKind, Task, Transcript, TranscriptTurn};
 use assist_relay::domain::{Channel, HintLevel, LanguageHelp, MeetingType};
 use assist_relay::pack::{NONE, Pack};
-use assist_relay::protocol::{Brief, Document, Fact};
+use assist_relay::protocol::{Brief, Document, DocumentKind, Fact};
 use common::*;
 use serde_json::json;
 
@@ -36,6 +36,7 @@ fn check_snapshot(name: &str, actual: &str) {
 
 fn interview() -> CallContext {
     CallContext {
+        tag: "t3st1d00".into(),
         brief: Brief {
             meeting_type: MeetingType::Interview,
             title: "Backend developer at Acme".into(),
@@ -46,6 +47,7 @@ fn interview() -> CallContext {
             not_done: "Salary not discussed".into(),
             to_discuss: "Notice period, start date".into(),
             instructions: "Keep answers short".into(),
+            ..Brief::default()
         },
         hint_level: None,
         language_help: LanguageHelp::Urdu,
@@ -54,6 +56,7 @@ fn interview() -> CallContext {
             id: "01JD".into(),
             title: "CV".into(),
             text: "Four years of Laravel and Rust. Built the payments service at Bazaar (2023-2025).".into(),
+            kind: DocumentKind::Cv,
         }],
         memory: "First call: the role is remote, two rounds.".into(),
         facts: vec![
@@ -133,10 +136,11 @@ fn every_meeting_type_and_mode_keeps_the_cache_order() {
             call.brief.meeting_type = meeting;
             let context = build(&call, &transcript(80), Task::Answer { turn_id: Some("t-80"), text: ASKED, partial: false }, scope);
             let kinds: Vec<SegmentKind> = context.segments.iter().map(|s| s.kind).collect();
-            let mut expected = vec![SegmentKind::Rules, SegmentKind::Brief, SegmentKind::Documents, SegmentKind::Memory, SegmentKind::Facts, SegmentKind::Summary];
+            // The facts and the summary change during the call: after the closed transcript blocks, so those stay cached.
+            let mut expected = vec![SegmentKind::Rules, SegmentKind::Brief, SegmentKind::Documents, SegmentKind::Memory];
             let blocks = kinds.iter().filter(|k| **k == SegmentKind::TranscriptBlock).count();
             expected.extend(std::iter::repeat_n(SegmentKind::TranscriptBlock, blocks));
-            expected.extend([SegmentKind::LastTurns, SegmentKind::Now, SegmentKind::Question]);
+            expected.extend([SegmentKind::Facts, SegmentKind::Summary, SegmentKind::LastTurns, SegmentKind::Question, SegmentKind::Now]);
             assert_eq!(kinds, expected, "{meeting:?} {scope:?}");
             let points: Vec<SegmentKind> = context.segments.iter().filter(|s| s.cache_after).map(|s| s.kind).collect();
             match scope {
@@ -147,6 +151,11 @@ fn every_meeting_type_and_mode_keeps_the_cache_order() {
                 }
             }
             assert!(!context.text().contains("{{"));
+            // No closing tag of the transcript inside a cached block: the next turn would move it.
+            for segment in context.segments.iter().filter(|s| s.cache_after) {
+                assert!(!segment.text.contains("</transcript"), "{meeting:?} {scope:?}");
+            }
+            assert!(context.segments.iter().find(|s| s.kind == SegmentKind::Facts).unwrap().text.starts_with("\n</transcript id=\"t3st1d00\">"));
         }
     }
 }
@@ -156,7 +165,7 @@ fn the_text_is_what_the_servers_one_pass_fill_makes_of_the_same_blocks() {
     let mut call = CallContext::default();
     call.brief.meeting_type = MeetingType::NewClient;
     call.brief.title = "Shop app".into();
-    call.documents = vec![Document { id: "d".into(), title: "Price list".into(), text: "App: 2,000 USD".into() }];
+    call.documents = vec![Document { id: "d".into(), title: "Price list".into(), text: "App: 2,000 USD".into(), kind: Default::default() }];
     call.memory = "  ".into();
     call.facts = vec![Fact { id: None, text: "Them: launch in March".into() }];
     call.summary = "They sell shoes.".into();
@@ -170,18 +179,22 @@ fn the_text_is_what_the_servers_one_pass_fill_makes_of_the_same_blocks() {
     let raw = include_str!("../pack/new_client.md");
     let values = [
         ("system_rules", include_str!("../pack/system.md").to_owned()),
-        ("brief", "Title: Shop app".to_owned()),
-        ("documents", "[Price list]\nApp: 2,000 USD".to_owned()),
+        ("brief", "Meeting: Shop app".to_owned()),
+        ("documents", "<document kind=\"other\" title=\"Price list\">\nApp: 2,000 USD\n</document>".to_owned()),
         ("project_memory", NONE.to_owned()),
+        ("transcript_blocks", NONE.to_owned()),
         ("facts_ledger", "- Them: launch in March".to_owned()),
         ("running_summary", "They sell shoes.".to_owned()),
-        ("transcript_blocks", NONE.to_owned()),
         ("last_turns", "[00:00] Me: Hello".to_owned()),
-        ("hint_level", "outline".to_owned()),
-        ("language_help", "arabic".to_owned()),
         ("question", "Can you build it by March?".to_owned()),
+        ("previous_answer", NONE.to_owned()),
+        (
+            "now",
+            "Style: outline. Answer language: English. Language help: arabic.\nTask: Answer the question as Me, in the outline style of the rules. Or output exactly SKIP.".to_owned(),
+        ),
     ];
-    let mut expected = raw.to_owned();
+    // The session's id in every material tag.
+    let mut expected = raw.replace("{{sid}}", "s0");
     for (name, value) in values {
         assert_eq!(expected.matches(&format!("{{{{{name}}}}}")).count(), 1, "{name}");
         expected = expected.replacen(&format!("{{{{{name}}}}}"), &value, 1);
@@ -216,18 +229,22 @@ async fn after_the_third_suggestion_most_of_the_input_is_read_from_the_cache() {
 #[test]
 fn every_rewrite_has_its_own_now_without_skip_or_the_hint_shape() {
     for (kind, language) in [
-        (RewriteKind::Regenerate, "Language: English"),
-        (RewriteKind::Shorter, "Language: English"),
-        (RewriteKind::Formal, "Language: English"),
-        (RewriteKind::Translate(LanguageHelp::Urdu), "\"Urdu:\""),
-        (RewriteKind::Translate(LanguageHelp::Arabic), "\"Arabic:\""),
+        (RewriteKind::Regenerate, "Answer language: English"),
+        (RewriteKind::Shorter, "Answer language: English"),
+        (RewriteKind::Formal, "Answer language: English"),
+        (RewriteKind::Translate(LanguageHelp::Urdu), "starts with Urdu: and is written in Urdu script"),
+        (RewriteKind::Translate(LanguageHelp::RomanUrdu), "starts with Roman Urdu: and is written in English letters"),
+        (RewriteKind::Translate(LanguageHelp::Arabic), "starts with Arabic: and is written in Arabic script"),
     ] {
         let context =
             build(&interview(), &transcript(4), Task::Rewrite { kind, question: ASKED, previous: "One month." }, TranscriptScope::Full);
         let now = &context.segments.iter().find(|s| s.kind == SegmentKind::Now).unwrap().text;
         assert!(now.contains("do not output SKIP"), "{kind:?}: {now}");
-        assert!(!now.contains("Or output exactly SKIP") && !now.contains("Hint level"), "{kind:?}: {now}");
+        assert!(!now.contains("Or output exactly SKIP") && !now.contains("Likely question type"), "{kind:?}: {now}");
         assert!(now.contains(language), "{kind:?}: {now}");
+        // The previous answer is material, in its own tag; the question block holds Them's words only.
+        let question = &context.segments.iter().find(|s| s.kind == SegmentKind::Question).unwrap().text;
+        assert!(question.contains("<previous_answer id=\"t3st1d00\">\nOne month.\n</previous_answer id=\"t3st1d00\">"), "{question}");
     }
 }
 
@@ -241,7 +258,8 @@ fn an_urdu_context_billed_a_token_a_character_stays_within_its_reservation() {
     call.documents = vec![Document {
         id: "cv".into(),
         title: "سی وی".into(),
-        text: "میں نے ادائیگی کا نظام بنایا، روزانہ چالیس ہزار ادائیگیاں، اور ملاپ تین دن سے چار گھنٹے کر دیا۔ ".repeat(40),
+        text: "میں نے ادائیگی کا نظام بنایا، روزانہ چالیس ہزار ادائیگیاں، اور ملاپ تین دن سے چار گھنٹے کر دیا۔ ".repeat(60),
+        kind: DocumentKind::Cv,
     }];
     let context = build(&call, &transcript(10), Task::Answer { turn_id: Some("o-1"), text: "آپ کا نوٹس پیریڈ کتنا ہے؟", partial: false }, TranscriptScope::Full);
     let config = RelayConfig::built_in();
@@ -300,7 +318,7 @@ fn snapshot_the_natural_style_for_every_mode() {
         let context = build(&natural, &transcript(60), Task::Answer { turn_id: Some("t-60"), text: ASKED, partial: false }, scope);
         assert!(context.plain, "{mode:?}: the card's text is made plain");
         let text = context.render();
-        assert!(text.contains("Hint level: natural (one spoken paragraph of plain sentences"), "{mode:?}");
+        assert!(text.contains("Style: natural.") && text.contains("2 to 4 key words in ⟦ ⟧"), "{mode:?}");
         check_snapshot(name, &text);
     }
 }

@@ -23,7 +23,7 @@ use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
 use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
+use crate::domain::{AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, MeetingType, Mode, ProviderKind, Thinking};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
@@ -623,7 +623,7 @@ impl Engine {
             broken: None,
             token_deadline: None,
             grace_deadline: None,
-            call: CallContext::default(),
+            call: CallContext { tag: material_tag(), ..CallContext::default() },
             transcript,
             fixed: None,
             requested: Mode::Balanced,
@@ -2255,6 +2255,12 @@ impl Engine {
             Origin::Rewrite { kind: RewriteKind::Detailed, .. } => answers.detailed,
             Origin::Rewrite { kind: RewriteKind::Deeper, .. } => answers.deeper,
             Origin::Rewrite { kind: RewriteKind::Translate(_), .. } => answers.translate,
+            // Help now before Them said anything, in a client or boss meeting: the opening update, 50 to 110 words.
+            Origin::HelpNow { question, .. }
+                if question.trim().is_empty() && matches!(self.call.brief.meeting_type, MeetingType::ExistingClient | MeetingType::Boss) =>
+            {
+                answers.opening
+            }
             _ => answers.natural,
         };
         let line = !matches!(origin, Origin::Rewrite { .. }) && self.call.language_help != LanguageHelp::Off;
@@ -3251,6 +3257,15 @@ fn deadline_for(exp: i64) -> Instant {
 /// Whether a route's options ask for the provider's server-side fallback (`fallbacks`, other than `"none"`).
 fn has_server_fallback(options: &toml::Table) -> bool {
     options.get("fallbacks").is_some_and(|value| value.as_str() != Some("none"))
+}
+
+/// A fresh random id for the session's material tags (`<brief id="…">`), from the standard library's random hasher
+/// keys: nothing the app or the call sees, so their words can't close a tag early.
+fn material_tag() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(unix_now().unsigned_abs());
+    format!("{:08x}", hasher.finish() as u32)
 }
 
 /// What `usage` costs on `model`; a model this relay doesn't know (a provider's fallback model) is priced as the most

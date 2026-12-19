@@ -48,6 +48,72 @@ pub fn normalize(text: &str) -> String {
     out.trim_end().to_owned()
 }
 
+/// The likely type of a question (plan V23-05, research 4.3): a cheap, deterministic hint for the answer's shape. The
+/// model is told to follow the question when the hint is wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestionType {
+    Intro,
+    Story,
+    Concept,
+    Design,
+    Fact,
+    Update,
+    Greeting,
+}
+
+impl QuestionType {
+    /// The hint line under now (the shape within the length rules; the same words in the server's copy).
+    pub fn hint(self) -> &'static str {
+        match self {
+            QuestionType::Intro => "Likely question type: tell me about yourself. Say what Me does now, what Me did before that matters here, and why this role.",
+            QuestionType::Story => "Likely question type: a story. The situation in one short sentence, mostly what Me did, then the result, with a number when there is one.",
+            QuestionType::Concept => "Likely question type: a technical concept. The plain answer first, then how it works or why it matters, then one example.",
+            QuestionType::Design => "Likely question type: how Me would do something. The approach first, then the main step, then one trade-off or risk.",
+            QuestionType::Fact => "Likely question type: a quick fact or a yes or no. One or two sentences, up to about 25 words.",
+            QuestionType::Update => "Likely question type: a status update. What is done, what is left only when something is, and the next step.",
+            QuestionType::Greeting => "Likely question type: small talk. One short, friendly sentence.",
+        }
+    }
+}
+
+/// The likely type of Them's words, from word lists in English, Roman Urdu and Urdu; `None` when nothing matches.
+pub fn question_type(text: &str) -> Option<QuestionType> {
+    let normalized = normalize(text);
+    let line = format!(" {} ", normalized.replace(" ?", ""));
+    let has = |phrases: &[&str]| phrases.iter().any(|p| line.contains(&format!(" {} ", normalize(p))));
+    let starts = |phrases: &[&str]| phrases.iter().any(|p| line.starts_with(&format!(" {} ", normalize(p))));
+    if has(&["tell me about yourself", "introduce yourself", "walk me through your background", "apne baare mein", "apna taaruf", "اپنے بارے میں"]) {
+        return Some(QuestionType::Intro);
+    }
+    if has(&["tell me about a time", "give me an example", "describe a situation", "a time when", "have you ever had to"]) {
+        return Some(QuestionType::Story);
+    }
+    if has(&["how are you", "can you hear me", "good morning", "good afternoon", "assalam o alaikum", "assalamu alaikum", "السلام علیکم"]) {
+        return Some(QuestionType::Greeting);
+    }
+    if has(&["update", "status", "where are we", "what did you get done", "progress"]) {
+        return Some(QuestionType::Update);
+    }
+    let fact_words = has(&["when can you", "notice period", "salary", "how many years", "kab"]);
+    if fact_words {
+        return Some(QuestionType::Fact);
+    }
+    if has(&["what's the difference", "what is the difference", "difference between", "explain", "what do you mean by", "kya hota hai", "samjhao", "کیا ہوتا ہے"])
+        || starts(&["what is", "what's", "what are"]) && !has(&["your", "you"]) && words(&normalized).len() <= 10
+    {
+        return Some(QuestionType::Concept);
+    }
+    if has(&["how would you", "how do you", "design", "approach", "kaise karenge", "کیسے کریں گے"]) {
+        return Some(QuestionType::Design);
+    }
+    let short = words(&normalized).len() <= 12;
+    if short && starts(&["what is your", "what's your", "do you", "does", "did you", "are you", "is it", "is there", "have you", "has", "can you", "could you", "will you", "would you"])
+    {
+        return Some(QuestionType::Fact);
+    }
+    None
+}
+
 /// The words of normalised text, question marks left out.
 pub fn words(normalized: &str) -> Vec<&str> {
     normalized.split(' ').filter(|w| !w.is_empty() && *w != "?").collect()
@@ -504,5 +570,31 @@ mod tests {
         assert!(has_phrase("Can you walk me through it", &phrases));
         assert!(has_phrase("Why?", &phrases));
         assert!(!has_phrase("whyever not", &phrases));
+    }
+}
+
+#[cfg(test)]
+mod question_type_tests {
+    use super::{QuestionType, question_type};
+
+    #[test]
+    fn the_hint_follows_the_question_s_words() {
+        for (text, expected) in [
+            ("Tell me about yourself.", Some(QuestionType::Intro)),
+            ("Apne baare mein batayein", Some(QuestionType::Intro)),
+            ("Tell me about a time you disagreed with your manager.", Some(QuestionType::Story)),
+            ("What's the difference between props and state?", Some(QuestionType::Concept)),
+            ("Queue kya hota hai?", Some(QuestionType::Concept)),
+            ("How would you speed up a slow API endpoint?", Some(QuestionType::Design)),
+            ("What's your notice period?", Some(QuestionType::Fact)),
+            ("What is your notice", Some(QuestionType::Fact)),
+            ("What is a race condition?", Some(QuestionType::Concept)),
+            ("Have you worked with GraphQL?", Some(QuestionType::Fact)),
+            ("Can you give us a quick update on the app?", Some(QuestionType::Update)),
+            ("Hi Ali, can you hear me okay?", Some(QuestionType::Greeting)),
+            ("We were thinking the blue one looks better overall to the team", None),
+        ] {
+            assert_eq!(question_type(text), expected, "{text}");
+        }
     }
 }

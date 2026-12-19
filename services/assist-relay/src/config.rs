@@ -119,6 +119,9 @@ pub struct AnswersConfig {
     pub deeper: u32,
     /// Explain in Urdu (and in Roman Urdu or Arabic).
     pub translate: u32,
+    /// The opening update (help now before Them said anything, in a client or boss meeting): 50 to 110 words.
+    #[serde(default = "default_opening")]
+    pub opening: u32,
     /// Added when language help is on (its line in Urdu or Arabic script costs about a token a character).
     pub language_line: u32,
     /// Added when the answer is in Roman Urdu.
@@ -132,9 +135,13 @@ fn default_urdu_script() -> u32 {
     150
 }
 
+fn default_opening() -> u32 {
+    220
+}
+
 impl Default for AnswersConfig {
     fn default() -> Self {
-        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, language_line: 80, roman_urdu: 60, urdu_script: 150 }
+        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, opening: 220, language_line: 80, roman_urdu: 60, urdu_script: 150 }
     }
 }
 

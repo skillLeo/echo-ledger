@@ -247,11 +247,19 @@ pub struct Brief {
     pub to_discuss: String,
     #[serde(default)]
     pub instructions: String,
+    /// Me's name (from the account), for the opening update's hello (since 1.9.0-u).
+    #[serde(default)]
+    pub me_name: String,
+    /// What the client expects: the scope and the dates Them asked for (since 1.9.0-u).
+    #[serde(default)]
+    pub client_expects: String,
 }
 
 impl Brief {
-    fn fields(&self) -> [&str; 8] {
+    fn fields(&self) -> [&str; 10] {
         [
+            &self.me_name,
+            &self.client_expects,
             &self.title,
             &self.counterpart,
             &self.company,
@@ -313,6 +321,34 @@ pub struct Document {
     #[serde(default)]
     pub title: String,
     pub text: String,
+    /// What the document is, so the model can tell a job description from a CV (since 1.9.0-u; `other` when absent or
+    /// unknown).
+    #[serde(default)]
+    pub kind: DocumentKind,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentKind {
+    JobDescription,
+    Cv,
+    ClientRequirements,
+    WorkStatus,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl DocumentKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DocumentKind::JobDescription => "job_description",
+            DocumentKind::Cv => "cv",
+            DocumentKind::ClientRequirements => "client_requirements",
+            DocumentKind::WorkStatus => "work_status",
+            DocumentKind::Other => "other",
+        }
+    }
 }
 
 impl fmt::Debug for Document {

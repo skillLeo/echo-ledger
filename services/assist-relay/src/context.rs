@@ -14,73 +14,47 @@ use std::fmt;
 use std::fmt::Write as _;
 
 use crate::config::{ContextConfig, TranscriptScope};
-use crate::domain::{AnswerLanguage, Channel, HintLevel, LanguageHelp};
+use crate::domain::{AnswerLanguage, Channel, HintLevel, LanguageHelp, MeetingType};
 use crate::pack::{NONE, Pack};
 use crate::protocol::{Brief, Document, Fact};
 use crate::text::estimate_tokens;
 
-/// The relay's own lines for asks the pack has no wording for (help now and the rewrites).
+/// The relay's task lines (pack 2.0, research 3.6): what each request asks for, under now, after the cached prefix, so
+/// changing them costs nothing in cache. The server's copy (web PromptBuilder) uses the same words.
 pub mod asks {
-    pub const PARTIAL: &str = "(Them may still be finishing this sentence.)";
-    pub const HELP_NOW: &str = "(Me asked for help now: suggest what Me can say next.)";
-    pub const HELP_NOW_OPENING: &str =
-        "(Me asked for help now, before Them said anything: suggest how Me can open the call, from the brief.)";
-    pub const REGENERATE: &str = "Write a different suggestion for these words. Do not repeat the previous one.";
-    pub const SHORTER: &str = "Make the previous suggestion shorter: the first line only, at most 12 words, and at most one bullet.";
-    pub const SHORTER_NATURAL: &str = "Make the previous suggestion shorter: keep its main point, in 1 or 2 short sentences.";
-    pub const FORMAL: &str = "Rewrite the previous suggestion in a more formal, polite tone. Keep the same facts; do not make it longer.";
-    pub const DETAILED: &str =
-        "Make the previous suggestion more detailed: add the reason, or one example or number from the brief, the documents or the call.";
-    pub const DEEPER: &str = "Go deeper on the previous suggestion: explain how and why, from the brief, the documents, the project memory and the call.";
-    pub const SIMPLER: &str = "Say the previous suggestion again in simpler words, for someone still learning English.";
-    pub const HUMANIZE: &str = "Rewrite the previous suggestion the way Me would say it out loud: one short spoken paragraph, in Me's own voice.";
-    /// `{language}` is "Urdu", "Roman Urdu" or "Arabic".
-    pub const TRANSLATE: &str =
-        "Explain the previous suggestion in {language} in one or two simple lines, then give the English line to say.";
-    /// The Now block of a rewrite, in place of the pack's (which asks for a new answer or SKIP, in the hint level's
-    /// shape). `{target}` is one of the `REWRITE_*` lines.
-    pub const REWRITE_NOW: &str = "\n\n## Now\nRewrite the previous suggestion below. This is not a new answer: do not \
-output SKIP, keep its facts, and add nothing that is not in the brief, the documents or the call.\n{target}\n\n\
-## The suggestion to rewrite\nWhat Them said, the previous suggestion, and what Me asked for.\n\n";
-    // The rewrite targets. `{language}` is the answer language ("English", "Roman Urdu", "Urdu", "Arabic").
-    pub const REWRITE_REGENERATE: &str =
-        "Language: {language}. Write a different suggestion with the same shape as the previous one: a first line of at most 20 words, at most 2 bullets with the key words in **bold**, at most 35 words in all.";
-    /// The natural style: a different suggestion in the same spoken paragraph.
-    pub const REWRITE_REGENERATE_NATURAL: &str = "Language: {language}. Write a different answer in the natural style: start with \
-the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question \
-back. No bullets, no bold, no headings, no lists.";
-    /// Said right after "Hint level: natural", so the paragraph is asked for before anything else in Now.
-    pub const NATURAL_NOW: &str =
-        " (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)";
-    pub const REWRITE_SHORTER: &str = "Language: {language}. Only a first line of at most 12 words, and at most one bullet.";
-    pub const REWRITE_SHORTER_NATURAL: &str = "Language: {language}. The natural style, shorter: 1 or 2 short sentences, at most \
-20 words in all, with the main point and 2 or 3 key words in ⟦ ⟧. No bullets, no bold, no question back.";
-    pub const REWRITE_FORMAL: &str = "Language: {language}. A formal, polite tone; the same shape and length as the previous suggestion.";
-    pub const REWRITE_FORMAL_NATURAL: &str = "Language: {language}. A professional, polite tone, still spoken and plain: the \
-same facts, 2 to 4 sentences, at most 45 words, 2 to 4 key words in ⟦ ⟧. Start with the point. No bullets, no bold, no question back.";
-    pub const REWRITE_DETAILED: &str = "Language: {language}. A first line Me can say at once, then at most 4 bullets with the key words in **bold**: \
-the reason, and one concrete example or number from the brief, the documents or the call when there is one. At most 70 words in all.";
-    pub const REWRITE_DETAILED_NATURAL: &str = "Language: {language}. More detail in the natural style: 4 to 6 spoken \
-sentences, at most 90 words in all, with one concrete example from the brief, the documents or the call, and 2 to 4 key words in ⟦ ⟧. \
-Start with the point; plain sentences in one paragraph, no bullets, no bold, no question back.";
-    pub const REWRITE_DEEPER: &str = "Language: {language}. Go deeper: lean on the brief, the documents and the project memory, \
-and explain how and why, with one concrete example. Spoken sentences first, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧, \
-no bullets and no bold. When code helps, put it after the spoken part: a line \"Code:\", then the code, at most 15 lines.";
+    /// A new answer in the natural style (the default).
+    pub const ANSWER: &str = "Answer the question as Me, following the rules: the direct answer first, plain spoken sentences, and the length the question needs, with 2 to 4 key words in ⟦ ⟧. Or output exactly SKIP.";
+    /// A new answer in one of the older styles; `{style}` is keywords, outline or full.
+    pub const ANSWER_STYLE: &str = "Answer the question as Me, in the {style} style of the rules. Or output exactly SKIP.";
+    pub const PARTIAL: &str = "Them may still be finishing this sentence. Answer what is already clear.";
+    pub const HELP_NOW: &str = "Me pressed Help me now. Answer Them's last words as Me. If they need no reply, suggest the most useful next thing Me can say: a short answer to the last open question, a check question, or a next step. Do not output SKIP.";
+    /// Help now before Them said anything, in a client or boss meeting: the opening update.
+    pub const OPENING_UPDATE: &str = "Me pressed Help me now before Them said anything. Write the opening Me can say as the meeting starts. Begin with a short hello, and add Me's name if Them may not know Me well or several people are on the call. Then say what is done, most important first, and what it means for Them when the brief says. Then say what is left, with dates only from the brief, and leave this part out completely when nothing is left. Then make one clear ask if the brief has one. End by handing over, for example by asking what they'd like to look at first. Say a group of items as one sentence, not as a list. Use four to eight sentences, about 50 to 110 words, with 2 to 4 key words in ⟦ ⟧. Do not output SKIP.";
+    /// Help now before the interview started.
+    pub const OPENING_INTERVIEW: &str = "Me pressed Help me now before the interview started. Write a short, warm hello Me can say, in one or two sentences, using Them's name if the brief has it. Do not output SKIP.";
+    /// Help now before Them said anything, in another kind of meeting.
+    pub const OPENING: &str = "Me pressed Help me now before Them said anything. Suggest how Me can open the call, from the brief, in one or two short sentences. Do not output SKIP.";
+    pub const REGENERATE: &str = "Write a different answer to the same words: another angle or another real example, with the same rules, at most 45 words and 2 to 4 key words in ⟦ ⟧. Do not begin with the same words as the previous answer. This is a rewrite: do not output SKIP.";
+    pub const REGENERATE_STYLE: &str = "Write a different answer to the same words, in the {style} style of the rules: another angle or another real example. Do not begin with the same words as the previous answer. This is a rewrite: do not output SKIP.";
+    pub const SHORTER: &str = "Rewrite the previous answer shorter, for when Me needs to say less. Keep its main point, its key fact or number, and Me's voice. Write one or two full spoken sentences, at most 20 words, with 2 or 3 key words in ⟦ ⟧. If the previous answer is already one sentence, keep only its core, in about 10 words. This is a rewrite: do not output SKIP.";
+    pub const SHORTER_STYLE: &str = "Rewrite the previous answer shorter: only a first line of at most 12 words, and at most one line that starts with \"- \". This is a rewrite: do not output SKIP.";
+    pub const DETAILED: &str = "Rewrite the previous answer fuller, for when Them wants more. Keep its first sentence or its idea. Add what it is missing from these: the reason or how it worked, one concrete example or number from the brief, the documents or the call, and the result or what it means for Them. Use 4 to 6 spoken sentences in one paragraph, at most 90 words, with 2 to 4 key words in ⟦ ⟧. Add nothing that is not in the brief, the documents, the memory or the call. This is a rewrite: do not output SKIP.";
+    pub const DETAILED_STYLE: &str = "Rewrite the previous answer fuller, in the {style} style of the rules: a first line Me can say at once, then at most 4 lines that start with \"- \", with the reason and one concrete example or number from the brief, the documents or the call. At most 70 words in all. This is a rewrite: do not output SKIP.";
+    pub const DEEPER: &str = "Go deeper: write a stronger answer to the same question. Use everything you have: the job description and the CV, or what the client expects and Me's work status, the brief, the documents and the project memory, the facts and the whole call. Work out what Them really wants to know and which of Me's real experience fits best, then write the answer in Me's voice, ready to say. Start with a direct first sentence. Then give the reasoning and one or two concrete details from the material, and when it helps, one honest trade-off or limit. For technical questions, be precise and correct, and prefer a simple true statement to an impressive vague one. Use spoken sentences, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧. Make it better than the previous answer, not just longer. Invent nothing: when the material lacks a fact, say so in Me's honest words. When code helps, put it after the spoken part: a line \"Code:\", then the code, at most 15 lines. This is a rewrite: do not output SKIP. Think the problem through before you answer.";
+    pub const FORMAL: &str = "Rewrite the previous answer for a formal setting. Keep the same facts, the same meaning and the first person. Use polished, complete sentences. Replace casual words, such as yeah, stuff, kind of or gonna, with plain professional ones, and drop any thinking sounds. Use fewer contractions, but keep it warm and natural, not stiff. Do not add jargon or long words. Keep the same length or shorter, with 2 to 4 key words in ⟦ ⟧. This is a rewrite: do not output SKIP.";
+    pub const FORMAL_STYLE: &str = "Rewrite the previous answer in a formal, polite tone, in the same {style} style and the same length or shorter. This is a rewrite: do not output SKIP.";
     /// `{simple}` is "Simple English" for an English answer, "Simple, everyday words" otherwise.
-    pub const REWRITE_SIMPLER: &str = "Language: {language}. {simple}: short, common words (A2 to B1 level), 2 to 4 sentences \
-of at most 12 words each, at most 45 words in all, the same facts, 2 to 4 key words in ⟦ ⟧. Start with the point. No bullets, no \
-bold, no question back.";
-    pub const REWRITE_HUMANIZE: &str = "Language: {language}. Rewrite it in the natural style. Start with the point: 2 to 4 \
-short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No filler \
-opener, no bullets, no bold, no lists.";
-    /// `{language}` is "Urdu", "Roman Urdu" or "Arabic".
-    pub const REWRITE_TRANSLATE: &str = "Language: {language}, then English. First one or two simple lines in {language} that \
-start with \"{language}:\" and explain the previous suggestion; then one line that starts with \"Say:\" and gives the \
-English words to say.";
+    pub const SIMPLER: &str = "Say the previous answer again in {simple}: short, common words (A2 to B1 level), 2 to 4 sentences of at most 12 words each, at most 45 words in all, the same facts, with 2 to 4 key words in ⟦ ⟧. Start with the point. This is a rewrite: do not output SKIP.";
+    pub const HUMANIZE: &str = "Rewrite the previous answer in Me's natural spoken voice, following the voice rules: the direct answer first, 2 to 4 short sentences, first person, contractions, no stock phrases, at most 45 words, with 2 to 4 key words in ⟦ ⟧. Keep the facts. This is a rewrite: do not output SKIP.";
+    /// Explain in Urdu (Roman Urdu, Arabic): `{prefix}` is "Urdu:", "Roman Urdu:" or "Arabic:", `{script}` how it is
+    /// written, `{language}` the language.
+    pub const TRANSLATE: &str = "Help Me understand this moment in {language}, then give the English words to say. Write exactly two lines. The first line starts with {prefix} and is written in {script}, in simple everyday {language} as people speak it at work. In one or two short sentences, say what Them is asking or wants, and what the answer says. Explain the meaning rather than translating word for word: when Them used an idiom or a technical term, say what it means. Keep work and technical words in English letters, for example notice period, deadline, bugs, API or database. The second line starts with Say: and gives the English answer to say: the previous answer with the same facts, in simpler words if it had hard ones, at most 60 words. This is a rewrite: do not output SKIP.";
     /// Before the first block, once the oldest blocks were dropped.
     pub const EARLIER_DROPPED: &str = "(The earliest parts of the call are left out; the running summary covers them.)";
     /// Fast mode leaves the older transcript out.
     pub const OLDER_LEFT_OUT: &str = "(not included in this mode; the running summary covers it)";
+    /// The tag id when the session gave none (tests and tools).
+    pub const DEFAULT_TAG: &str = "s0";
 }
 
 /// Where a segment goes in a provider request: the fixed system part, or the user message.
@@ -215,6 +189,9 @@ impl Context {
 /// The call as the app described it in `context_update`.
 #[derive(Debug, Clone, Default)]
 pub struct CallContext {
+    /// The session's random id in the material tags (`<brief id="…">`): a call's words can't close a tag they can't
+    /// guess. Empty: `asks::DEFAULT_TAG`.
+    pub tag: String,
     pub brief: Brief,
     /// `None`: the meeting type's default from the pack.
     pub hint_level: Option<HintLevel>,
@@ -455,15 +432,18 @@ pub struct ContextBuilder<'a> {
 impl ContextBuilder<'_> {
     pub fn build(&self, call: &CallContext, transcript: &Transcript, task: Task<'_>, scope: TranscriptScope) -> Context {
         let template = self.pack.template(call.brief.meeting_type);
-        let piece = |i: usize| template.pieces[i].as_str();
-        let block = |i: usize, value: &str| format!("{}{}", piece(i), or_none(value));
+        let tag = if call.tag.trim().is_empty() { asks::DEFAULT_TAG } else { call.tag.trim() };
+        let pieces: Vec<String> = template.pieces.iter().map(|p| p.replace(crate::pack::SID, tag)).collect();
+        // A block's closing tag (the start of the next piece) goes with the block's own segment, except the
+        // transcript's, which goes with the facts so a cached transcript block stays the same as the call goes on.
+        let open = |i: usize| split_close(&pieces[i]).1;
+        let close = |i: usize| split_close(&pieces[i]).0;
+        let block = |i: usize, value: &str, closing: &str| format!("{}{}{closing}", open(i), or_none(value));
         let mut segments = vec![
-            Segment::new(SegmentKind::Rules, Role::System, format!("{}{}", piece(0), self.pack.system_rules())).cached(),
-            Segment::new(SegmentKind::Brief, Role::System, block(1, &brief(&call.brief))),
-            Segment::new(SegmentKind::Documents, Role::System, block(2, &documents(&call.documents))),
-            Segment::new(SegmentKind::Memory, Role::System, block(3, &call.memory)).cached(),
-            Segment::new(SegmentKind::Facts, Role::User, block(4, &facts(&call.facts))),
-            Segment::new(SegmentKind::Summary, Role::User, block(5, &call.summary)),
+            Segment::new(SegmentKind::Rules, Role::System, format!("{}{}", pieces[0], self.pack.system_rules())).cached(),
+            Segment::new(SegmentKind::Brief, Role::System, block(1, &brief(&call.brief), close(2))),
+            Segment::new(SegmentKind::Documents, Role::System, block(2, &documents(&call.documents), close(3))),
+            Segment::new(SegmentKind::Memory, Role::System, block(3, &call.memory, close(4))).cached(),
         ];
         let mut blocks: Vec<(String, bool)> = Vec::new();
         if scope == TranscriptScope::Full {
@@ -483,10 +463,10 @@ impl ContextBuilder<'_> {
         if blocks.is_empty() {
             let older = transcript.in_blocks > 0;
             let value = if older && scope == TranscriptScope::Recent { asks::OLDER_LEFT_OUT } else { NONE };
-            segments.push(Segment::new(SegmentKind::TranscriptBlock, Role::User, format!("{}{value}", piece(6))));
+            segments.push(Segment::new(SegmentKind::TranscriptBlock, Role::User, format!("{}{value}", open(4))));
         } else {
             for (index, (text, full)) in blocks.into_iter().enumerate() {
-                let text = if index == 0 { format!("{}{text}", piece(6)) } else { format!("\n\n{text}") };
+                let text = if index == 0 { format!("{}{text}", open(4)) } else { format!("\n\n{text}") };
                 let mut segment = Segment::new(SegmentKind::TranscriptBlock, Role::User, text);
                 segment.cache_after = full;
                 segments.push(segment);
@@ -499,30 +479,36 @@ impl ContextBuilder<'_> {
                 }
             }
         }
+        segments.push(Segment::new(SegmentKind::Facts, Role::User, format!("{}{}", close(5), block(5, &facts(&call.facts), close(6)))));
+        segments.push(Segment::new(SegmentKind::Summary, Role::User, block(6, &call.summary, close(7))));
         let skip_turn = match task {
             Task::Answer { turn_id, partial: false, .. } => turn_id,
             _ => None,
         };
         let latest: Vec<String> =
             transcript.latest().iter().filter(|t| Some(t.turn_id.as_str()) != skip_turn).map(TranscriptTurn::line).collect();
-        segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(7, &latest.join("\n"))));
+        segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(7, &latest.join("\n"), close(8))));
         let hint = call.hint_level.unwrap_or(template.default_hint_level);
-        let now = match task {
-            Task::Rewrite { kind, .. } => rewrite_now(kind, hint, call.answer_language),
-            _ => {
-                let natural = if hint == HintLevel::Natural { asks::NATURAL_NOW } else { "" };
-                // English, the default, adds nothing: the Now block is then the server renderer's, word for word.
-                let answer = match call.answer_language {
-                    AnswerLanguage::English => String::new(),
-                    other => format!("\nAnswer language: {}", other.label()),
-                };
-                format!("{}{}{natural}{}{}{answer}{}", piece(8), hint_name(hint), piece(9), language_name(call.language_help), piece(10))
-            }
+        let previous = match task {
+            Task::Rewrite { previous, .. } => previous,
+            _ => "",
         };
+        let question = format!("{}{}", block(8, question(task), close(9)), block(9, previous, close(10)));
+        segments.push(Segment::new(SegmentKind::Question, Role::User, question));
+        let now = format!("{}{}{}", open(10), now(call, task, hint), pieces[11]);
         segments.push(Segment::new(SegmentKind::Now, Role::User, now));
-        segments.push(Segment::new(SegmentKind::Question, Role::User, format!("{}{}", question(task, hint), piece(11))));
         Context { segments, plain: crate::plain::applies(&task, hint) }
     }
+}
+
+/// A piece's leading closing tag (`\n</brief id="…">`), and the rest.
+fn split_close(piece: &str) -> (&str, &str) {
+    let start = piece.len() - piece.trim_start_matches('\n').len();
+    if !piece[start..].starts_with("</") {
+        return ("", piece);
+    }
+    let end = piece[start..].find('\n').map_or(piece.len(), |i| start + i);
+    (&piece[..end], &piece[end..])
 }
 
 fn or_none(value: &str) -> &str {
@@ -548,51 +534,76 @@ fn language_name(language: LanguageHelp) -> &'static str {
     }
 }
 
-/// A rewrite's own Now block: no SKIP, no hint-level shape, and the language to write in. At the natural level the
-/// rewrites keep the natural style; Go deeper, Simple English and Humanize are natural at every level.
-fn rewrite_now(kind: RewriteKind, hint: HintLevel, language: AnswerLanguage) -> String {
+/// The now block: the settings, the question-type hint for a new natural answer, and the task.
+fn now(call: &CallContext, task: Task<'_>, hint: HintLevel) -> String {
+    let style = hint_name(hint);
     let natural = hint == HintLevel::Natural;
-    let target = match kind {
-        RewriteKind::Regenerate if natural => asks::REWRITE_REGENERATE_NATURAL,
-        RewriteKind::Regenerate => asks::REWRITE_REGENERATE,
-        RewriteKind::Shorter if natural => asks::REWRITE_SHORTER_NATURAL,
-        RewriteKind::Shorter => asks::REWRITE_SHORTER,
-        RewriteKind::Formal if natural => asks::REWRITE_FORMAL_NATURAL,
-        RewriteKind::Formal => asks::REWRITE_FORMAL,
-        RewriteKind::Detailed if natural => asks::REWRITE_DETAILED_NATURAL,
-        RewriteKind::Detailed => asks::REWRITE_DETAILED,
-        RewriteKind::Deeper => asks::REWRITE_DEEPER,
-        RewriteKind::Simpler => asks::REWRITE_SIMPLER,
-        RewriteKind::Humanize => asks::REWRITE_HUMANIZE,
-        RewriteKind::Translate(help) => return asks::REWRITE_NOW.replace("{target}", &asks::REWRITE_TRANSLATE.replace("{language}", help.label())),
+    let mut lines = vec![format!(
+        "Style: {style}. Answer language: {}. Language help: {}.",
+        call.answer_language.label(),
+        language_name(call.language_help)
+    )];
+    let words = match task {
+        Task::Answer { text, .. } => Some(text),
+        Task::HelpNow { latest: Some(latest) } if !latest.trim().is_empty() => Some(latest),
+        _ => None,
     };
-    let simple = if language == AnswerLanguage::English { "Simple English" } else { "Simple, everyday words" };
-    let target = target.replace("{language}", language.label()).replace("{simple}", simple);
-    asks::REWRITE_NOW.replace("{target}", &target)
+    if natural && let Some(kind) = words.and_then(crate::text::question_type) {
+        lines.push(format!("{} Use this as a hint and follow the question.", kind.hint()));
+    }
+    let with_style = |line: &str| line.replace("{style}", style);
+    let task_line = match task {
+        Task::Answer { partial, .. } => {
+            let answer = if natural { asks::ANSWER.to_owned() } else { with_style(asks::ANSWER_STYLE) };
+            if partial { format!("{answer} {}", asks::PARTIAL) } else { answer }
+        }
+        Task::HelpNow { latest: Some(latest) } if !latest.trim().is_empty() => asks::HELP_NOW.to_owned(),
+        Task::HelpNow { .. } => match call.brief.meeting_type {
+            MeetingType::ExistingClient | MeetingType::Boss => asks::OPENING_UPDATE.to_owned(),
+            MeetingType::Interview => asks::OPENING_INTERVIEW.to_owned(),
+            MeetingType::NewClient | MeetingType::General => asks::OPENING.to_owned(),
+        },
+        Task::Rewrite { kind, .. } => rewrite_task(kind, hint, call.answer_language),
+    };
+    lines.push(format!("Task: {task_line}"));
+    lines.join("\n")
 }
 
-/// The question block: Them's words, and for help now and the rewrites what Me asked for.
-fn question(task: Task<'_>, hint: HintLevel) -> String {
-    match task {
-        Task::Answer { text, partial: false, .. } => text.trim().to_owned(),
-        Task::Answer { text, partial: true, .. } => format!("{}\n{}", text.trim(), asks::PARTIAL),
-        Task::HelpNow { latest: Some(latest) } if !latest.trim().is_empty() => format!("{}\n\n{}", latest.trim(), asks::HELP_NOW),
-        Task::HelpNow { .. } => asks::HELP_NOW_OPENING.to_owned(),
-        Task::Rewrite { kind, question, previous } => {
-            let ask = match kind {
-                RewriteKind::Regenerate => asks::REGENERATE.to_owned(),
-                RewriteKind::Shorter if hint == HintLevel::Natural => asks::SHORTER_NATURAL.to_owned(),
-                RewriteKind::Shorter => asks::SHORTER.to_owned(),
-                RewriteKind::Formal => asks::FORMAL.to_owned(),
-                RewriteKind::Detailed => asks::DETAILED.to_owned(),
-                RewriteKind::Deeper => asks::DEEPER.to_owned(),
-                RewriteKind::Simpler => asks::SIMPLER.to_owned(),
-                RewriteKind::Humanize => asks::HUMANIZE.to_owned(),
-                RewriteKind::Translate(language) => asks::TRANSLATE.replace("{language}", language.label()),
+/// A rewrite's task line. At the natural level the rewrites keep the natural style; Go deeper, Simple English and
+/// Humanize are natural at every level.
+fn rewrite_task(kind: RewriteKind, hint: HintLevel, language: AnswerLanguage) -> String {
+    let natural = hint == HintLevel::Natural;
+    let line = match kind {
+        RewriteKind::Regenerate if natural => asks::REGENERATE,
+        RewriteKind::Regenerate => asks::REGENERATE_STYLE,
+        RewriteKind::Shorter if natural => asks::SHORTER,
+        RewriteKind::Shorter => asks::SHORTER_STYLE,
+        RewriteKind::Formal if natural => asks::FORMAL,
+        RewriteKind::Formal => asks::FORMAL_STYLE,
+        RewriteKind::Detailed if natural => asks::DETAILED,
+        RewriteKind::Detailed => asks::DETAILED_STYLE,
+        RewriteKind::Deeper => asks::DEEPER,
+        RewriteKind::Simpler => asks::SIMPLER,
+        RewriteKind::Humanize => asks::HUMANIZE,
+        RewriteKind::Translate(help) => {
+            let (prefix, script, name) = match help {
+                LanguageHelp::RomanUrdu => ("Roman Urdu:", "English letters", "Urdu"),
+                LanguageHelp::Arabic => ("Arabic:", "Arabic script", "Arabic"),
+                LanguageHelp::Urdu | LanguageHelp::Off => ("Urdu:", "Urdu script", "Urdu"),
             };
-            let words = if question.trim().is_empty() { "(Me asked for help.)" } else { question.trim() };
-            format!("{words}\n\nThe previous suggestion:\n{}\n\n{ask}", previous.trim())
+            return asks::TRANSLATE.replace("{prefix}", prefix).replace("{script}", script).replace("{language}", name);
         }
+    };
+    let simple = if language == AnswerLanguage::English { "Simple English" } else { "simple, everyday words" };
+    line.replace("{style}", hint_name(hint)).replace("{simple}", simple)
+}
+
+/// The question block: Them's words (for help now, Them's last words; none before Them spoke).
+fn question(task: Task<'_>) -> &str {
+    match task {
+        Task::Answer { text, .. } => text,
+        Task::HelpNow { latest } => latest.unwrap_or(""),
+        Task::Rewrite { question, .. } => question,
     }
 }
 
@@ -605,11 +616,13 @@ fn brief(brief: &Brief) -> String {
     };
     let mut lines = Vec::new();
     for (label, value) in [
-        ("Title", brief.title.trim()),
+        ("Meeting", brief.title.trim()),
         ("With", with.as_str()),
+        ("Me's name", brief.me_name.trim()),
         ("Goals", brief.goals.trim()),
-        ("Done", brief.done.trim()),
-        ("Not done", brief.not_done.trim()),
+        ("What the client expects", brief.client_expects.trim()),
+        ("What I've done", brief.done.trim()),
+        ("What's not done yet", brief.not_done.trim()),
         ("To discuss", brief.to_discuss.trim()),
         ("Me's instructions", brief.instructions.trim()),
     ] {
@@ -624,10 +637,12 @@ fn documents(documents: &[Document]) -> String {
     let mut text = String::new();
     for document in documents.iter().filter(|d| !d.text.trim().is_empty()) {
         if !text.is_empty() {
-            text.push_str("\n\n");
+            text.push('\n');
         }
         let title = if document.title.trim().is_empty() { document.id.as_str() } else { document.title.trim() };
-        let _ = write!(text, "[{title}]\n{}", document.text.trim());
+        // The title is the app's text: no quote or angle bracket can end the tag early.
+        let title: String = title.chars().map(|c| if matches!(c, '"' | '<' | '>') { '\'' } else { c }).collect();
+        let _ = write!(text, "<document kind=\"{}\" title=\"{title}\">\n{}\n</document>", document.kind.as_str(), document.text.trim());
     }
     text
 }
@@ -739,10 +754,11 @@ mod tests {
         );
         let text = context.text();
         assert!(!text.contains("{{"), "a placeholder was left");
-        assert!(text.contains("## The brief\n"));
-        assert!(text.contains("Hint level: natural (one spoken paragraph"), "the natural style is the default");
-        assert!(text.contains("Language help: off\n\nAt hint level natural"), "English adds no answer-language line");
-        assert!(text.ends_with("What is your notice period?\n"));
-        assert!(text.matches(NONE).count() >= 7);
+        assert!(text.contains("<brief id=\"s0\">\n(none)\n</brief id=\"s0\">"), "the default tag, and an empty block says none");
+        assert!(text.contains("<now>\nStyle: natural. Answer language: English. Language help: off.\n"), "the natural style is the default");
+        assert!(text.contains("<question id=\"s0\">\nWhat is your notice period?\n</question id=\"s0\">"));
+        assert!(text.contains("Task: Answer the question as Me"));
+        assert!(text.ends_with("</now>\n"), "the settings and the task come last");
+        assert!(text.matches(NONE).count() >= 8);
     }
 }
