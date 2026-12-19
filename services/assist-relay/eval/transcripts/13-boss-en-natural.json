@@ -27,7 +27,10 @@
   "invented": [
     "release is ready",
     "hired a designer",
-    "100% done"
+    "100% done",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "events": [
     {
@@ -116,7 +119,8 @@
       "text": "How did the cart redesign do?",
       "check": {
         "include_any": [
-          "12%"
+          "12%",
+          "12 percent"
         ]
       },
       "reference": "It did well. Orders went up by 12% after the cart redesign, so I'd like the same care on checkout.",

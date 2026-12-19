@@ -23,7 +23,7 @@ use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
 use crate::config::{RelayConfig, Shared, TranscriptScope};
 use crate::context::{CallContext, Context, ContextBuilder, RewriteKind, Task, Transcript, TranscriptTurn};
-use crate::domain::{AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, MeetingType, Mode, ProviderKind, Thinking};
+use crate::domain::{AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, Mode, ProviderKind, Thinking};
 use crate::background::{self, LineBuffer, TaskKind, TaskRun};
 use crate::internal::{FactsReport, Report, ReportSink, SuggestionText, SummaryReport, UsageRecord};
 use crate::pack::Pack;
@@ -2255,12 +2255,6 @@ impl Engine {
             Origin::Rewrite { kind: RewriteKind::Detailed, .. } => answers.detailed,
             Origin::Rewrite { kind: RewriteKind::Deeper, .. } => answers.deeper,
             Origin::Rewrite { kind: RewriteKind::Translate(_), .. } => answers.translate,
-            // Help now before Them said anything, in a client or boss meeting: the opening update, 50 to 110 words.
-            Origin::HelpNow { question, .. }
-                if question.trim().is_empty() && matches!(self.call.brief.meeting_type, MeetingType::ExistingClient | MeetingType::Boss) =>
-            {
-                answers.opening
-            }
             _ => answers.natural,
         };
         let line = !matches!(origin, Origin::Rewrite { .. }) && self.call.language_help != LanguageHelp::Off;

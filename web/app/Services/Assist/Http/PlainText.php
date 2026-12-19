@@ -67,6 +67,14 @@ final class PlainText
 
     private bool $changed = false;
 
+    /** What can't be said, made speakable, after the marks (SpokenText, the relay's src/spoken.rs). */
+    private SpokenText $spoken;
+
+    public function __construct()
+    {
+        $this->spoken = new SpokenText;
+    }
+
     /** Whether a suggestion's words must be one plain paragraph: the natural style, and the Humanize rewrite. */
     public static function applies(string $kind, string $hint): bool
     {
@@ -89,7 +97,7 @@ final class PlainText
     /** Whether the model ignored the instruction and something was changed. */
     public function changed(): bool
     {
-        return $this->changed;
+        return $this->changed || $this->spoken->changed();
     }
 
     /** The next chunk of the model's words; returns what may be sent now. */
@@ -100,7 +108,7 @@ final class PlainText
             $this->push($c, $out);
         }
 
-        return $out;
+        return $this->spoken->feed($out);
     }
 
     /** At the end of the answer: what was still held. */
@@ -112,7 +120,7 @@ final class PlainText
         $this->flushWord($out);
         $this->spaces = '';
 
-        return $out;
+        return $this->spoken->feed($out).$this->spoken->finish();
     }
 
     /** Whether `*` between $before and $next is kept: between two digits, or with spaces (or the line's ends) on both sides. */

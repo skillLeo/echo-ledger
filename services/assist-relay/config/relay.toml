@@ -108,8 +108,6 @@ shorter = 120
 detailed = 350
 deeper = 900
 translate = 200
-# The opening update a client or boss meeting starts with (help now before Them said anything): 50 to 110 words.
-opening = 220
 language_line = 80
 roman_urdu = 60
 urdu_script = 150

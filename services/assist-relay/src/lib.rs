@@ -16,6 +16,7 @@ pub mod logging;
 pub mod marks;
 pub mod pack;
 pub mod plain;
+pub mod spoken;
 pub mod protocol;
 pub mod provider;
 pub mod registry;

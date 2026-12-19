@@ -1,11 +1,8 @@
 {
- "note": "The natural style's plain filter: services/assist-relay/src/plain.rs and web/app/Services/Assist/Http/PlainText.php both pass every case, whole and in every split.",
+ "note": "The natural style's plain filter and its speakable stage: services/assist-relay/src/plain.rs with src/spoken.rs, and web/app/Services/Assist/Http/PlainText.php, both pass every case, whole and in every split.",
  "unchanged": [
-  "Hmm, yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day.",
   "Right, I'd say one month. I could start on the first of March.",
   "SKIP",
-  "So the short answer is 2024, when we moved to queues - it halved the wait.",
-  "Um, 3 things really: speed, cost and the team.",
   "Sure, I can do that.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کب شروع کر سکتے ہیں۔",
   "Roughly 12 weeks, I'd say.\nRoman Urdu: Woh pooch rahi hain ke kitna waqt lagega.",
   "-based pricing works for us.",
@@ -15,12 +12,18 @@
   "The grid is 2*3, so six screens.",
   "It's 5 * 3 in the old plan.",
   "Yes, on iOS and Android. Both.",
-  "Ji haan, main ne Laravel pe kaam kiya hai۔ Teen saal۔"
+  "Ji haan, main ne Laravel pe kaam kiya hai۔ Teen saal۔",
+  "It's a follow-up, not a new project.",
+  "The score went from 54 to 88.",
+  "Absolutely, I'm happy to travel.",
+  "Good morning, thanks for having me.",
+  "From 2023-2025 I was at Bazaar, on ⟦payments⟧.",
+  "Urdu: وہ پوچھ رہی ہیں کہ آپ کا notice period کتنا ہے۔"
  ],
  "changed": [
   [
    "Yes, I've built payments.\n- **Stripe** and local wallets\n- cut failures by **30%**\nSay next: what does your stack look like?",
-   "Yes, I've built payments. Stripe and local wallets. Cut failures by 30%. What does your stack look like?"
+   "Yes, I've built payments. Stripe and local wallets. Cut failures by 30 percent. What does your stack look like?"
   ],
   [
    "## My answer\n1. Four years of Laravel\n2) the payments service at Bazaar",
@@ -89,6 +92,94 @@
   [
    "One month.\n__Say next:__ when can I start?",
    "One month. When can I start?"
+  ],
+  [
+   "Hmm, yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day.",
+   "Yeah, so I'd say four years. Most of it on the payments service at Bazaar, about 15,000 orders a day."
+  ],
+  [
+   "So the short answer is 2024, when we moved to queues - it halved the wait.",
+   "So the short answer is 2024, when we moved to queues, it halved the wait."
+  ],
+  [
+   "Um, 3 things really: speed, cost and the team.",
+   "3 things really: speed, cost and the team."
+  ],
+  [
+   "Answer: One month.",
+   "One month."
+  ],
+  [
+   "\"Three weeks, I'd say.\"",
+   "Three weeks, I'd say."
+  ],
+  [
+   "That's a great question. I'd start with the slow queries.",
+   "I'd start with the slow queries."
+  ],
+  [
+   "Great question! Five years, mostly Laravel.",
+   "Five years, mostly Laravel."
+  ],
+  [
+   "It's fast — and it's cheap.",
+   "It's fast, and it's cheap."
+  ],
+  [
+   "It took 3-4 weeks.",
+   "It took 3 to 4 weeks."
+  ],
+  [
+   "It's quick; it's cheap.",
+   "It's quick. It's cheap."
+  ],
+  [
+   "I worked at Tamarind (a delivery app) for four years.",
+   "I worked at Tamarind, a delivery app, for four years."
+  ],
+  [
+   "We cut costs by 30% & time by half.",
+   "We cut costs by 30 percent and time by half."
+  ],
+  [
+   "It took ~2 weeks, e.g. for the cart.",
+   "It took about 2 weeks, for example for the cart."
+  ],
+  [
+   "I have 5+ years of React.",
+   "I have more than 5 years of React."
+  ],
+  [
+   "We shipped it on time 🎉",
+   "We shipped it on time"
+  ],
+  [
+   "(laughs) Yes, that was a hard week.",
+   "Yes, that was a hard week."
+  ],
+  [
+   "Check [the docs](https://example.com) first.",
+   "Check the docs first."
+  ],
+  [
+   "Hmm, four years, mostly Laravel.",
+   "Four years, mostly Laravel."
+  ],
+  [
+   "Um… I'd say about a month.",
+   "I'd say about a month."
+  ],
+  [
+   "We support cards, wallets, etc. Bank transfers come later.",
+   "We support cards, wallets, and so on. Bank transfers come later."
+  ],
+  [
+   "I'd keep it simple… then add a cache.",
+   "I'd keep it simple, then add a cache."
+  ],
+  [
+   "You could say: I'd start on the 3rd; it's flexible.",
+   "I'd start on the 3rd. It's flexible."
   ]
  ]
 }

@@ -70,6 +70,8 @@ pub struct Plain {
     /// A line had a list mark, a heading mark or the label taken off.
     marked: bool,
     changed: bool,
+    /// What can't be said, made speakable, after the marks (src/spoken.rs).
+    spoken: crate::spoken::Spoken,
 }
 
 impl Plain {
@@ -87,7 +89,7 @@ impl Plain {
 
     /// Whether the model ignored the instruction and something was changed.
     pub fn changed(&self) -> bool {
-        self.changed
+        self.changed || self.spoken.changed()
     }
 
     /// The next chunk of the model's words; returns what may be sent now.
@@ -96,7 +98,7 @@ impl Plain {
         for c in chunk.chars() {
             self.push(c, &mut out);
         }
-        out
+        self.spoken.feed(&out)
     }
 
     /// At the end of the answer: what was still held.
@@ -106,6 +108,8 @@ impl Plain {
         self.settle_stars(None, &mut out);
         self.flush_word(&mut out);
         self.spaces.clear();
+        let mut out = self.spoken.feed(&out);
+        out.push_str(&self.spoken.finish());
         out
     }
 

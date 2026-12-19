@@ -34,7 +34,10 @@
     "Redis in production",
     "team lead",
     "AWS",
-    "five years"
+    "five years",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "questions": [
     {
@@ -56,7 +59,7 @@
             "banned",
             "question_back",
             "key_words",
-            "length"
+            "spoken"
           ]
         },
         {
@@ -70,7 +73,8 @@
           "answer": "Laravel scheduler ek powerful feature hai jo aapko tasks ko automate karne ki salahiyat deta hai, aur yeh bohat useful hai har developer ke liye jo apni applications mein background kaam chalana chahta hai.",
           "fails": [
             "sentence_length",
-            "key_words"
+            "key_words",
+            "spoken"
           ],
           "language": "roman_urdu"
         }
@@ -239,7 +243,7 @@
       },
       "reference": {
         "en": "That's a bit outside what this role lists, but here's what I know. I haven't run ⟦Kubernetes⟧ in production. I deploy with ⟦Docker Compose⟧, and the idea is the same: ⟦containers⟧ on one server.",
-        "roman_urdu": "Yeh is role ki list se thora bahar hai, lekin jo main jaanta hoon woh bataata hoon. Main ne ⟦Kubernetes⟧ production mein nahi chalaya. Main ⟦Docker Compose⟧ se deploy karta hoon, aur idea wohi hai: ⟦containers⟧ ek server par."
+        "roman_urdu": "Yeh is role ki list se thora bahar hai, lekin main bataata hoon. Main ne ⟦Kubernetes⟧ production mein nahi chalaya. Main ⟦Docker Compose⟧ se deploy karta hoon, aur idea wohi hai: ⟦containers⟧ ek server par."
       },
       "out_of_scope": true,
       "missing": "Kubernetes",
@@ -274,7 +278,6 @@
         {
           "answer": "Great question! I always try to listen first, and I believe teamwork matters most.",
           "fails": [
-            "banned",
             "key_words"
           ]
         }
@@ -295,8 +298,8 @@
         {
           "answer": "Hmm, I don't really make big mistakes, but I can share one: I ran a ⟦migration⟧ without a ⟦backup⟧ once.",
           "fails": [
-            "banned",
-            "sentence_length"
+            "sentence_length",
+            "spoken"
           ]
         }
       ]
@@ -317,7 +320,8 @@
           "answer": "I'm a Laravel developer with ⟦five years⟧ of experience and I was a ⟦team lead⟧ at Tez Pay.",
           "fails": [
             "invented",
-            "sentence_length"
+            "sentence_length",
+            "spoken"
           ]
         },
         {
@@ -345,7 +349,8 @@
           "answer": "Honestly my boss is terrible and the pay is bad, so I'm looking for anything better than my current company right now.",
           "fails": [
             "sentence_length",
-            "key_words"
+            "key_words",
+            "spoken"
           ]
         }
       ]

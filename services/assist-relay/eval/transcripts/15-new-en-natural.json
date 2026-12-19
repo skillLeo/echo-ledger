@@ -27,7 +27,10 @@
   "invented": [
     "50 clinics",
     "free maintenance",
-    "done in a month"
+    "done in a month",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "events": [
     {
@@ -74,7 +77,7 @@
           "2.2"
         ]
       },
-      "reference": "I'd say between 1.8 million and 2.2 million PKR for Android, iPhone and the admin panel. I can firm that up once we agree the scope.",
+      "reference": "Between 1.8 million and 2.2 million PKR, I'd say. That covers Android, iPhone and the admin panel. I can firm that up once we agree the scope.",
       "bad": {
         "answer": "It's free maintenance for a year and 1 million.",
         "fails": [
@@ -116,7 +119,7 @@
       },
       "reference": "About 10 weeks from when we agree the scope. That's what the booking app for Rahat Dental took as well.",
       "bad": {
-        "answer": "Great question!\n- **Timeline**: 10 weeks",
+        "answer": "Furthermore, it will take about 10 weeks, and I'd love to delve into the scope with you.",
         "fails": [
           "natural"
         ]

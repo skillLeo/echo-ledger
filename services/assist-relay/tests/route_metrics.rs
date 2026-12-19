@@ -155,7 +155,7 @@ async fn a_better_answer_counts_for_its_route_and_a_refusal_the_hedge_answered_i
     s.send(final_turn("o-2", "other", "And your salary expectation?")).await;
     s.until("better_ready").await;
     s.drain(Duration::from_millis(200)).await;
-    let better = records(&h).into_iter().filter(|r| r.fallback).last().expect("the better answer's record");
+    let better = records(&h).into_iter().rev().find(|r| r.fallback).expect("the better answer's record");
     assert_eq!(better.route, "answer");
 
     // Haiku refuses while the hedge is racing it; the hedge answers. The refusal still counts.

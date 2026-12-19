@@ -118,10 +118,18 @@ pub enum Category {
     Natural,
     /// Language help on: its line in the right letters ("Urdu:" in Urdu script, "Roman Urdu:" in English letters).
     LanguageLine,
+    /// Natural-style answers (pack 2.0): in Me's own first person, never "you could say" or "the candidate".
+    FirstPerson,
+    /// The turn's `check.ack_any`: the answer acknowledges first (the concern, the scope, a missing skill).
+    Acknowledge,
+    /// The turn's `band`: no longer than 1.15 times the top of its length band.
+    Length,
+    /// Per transcript: no two answers in a row open with the same two words, nor more than two in all.
+    Variety,
 }
 
 impl Category {
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 12] = [
         Category::AntiRepeat,
         Category::Consistency,
         Category::Skip,
@@ -130,6 +138,10 @@ impl Category {
         Category::Short,
         Category::Natural,
         Category::LanguageLine,
+        Category::FirstPerson,
+        Category::Acknowledge,
+        Category::Length,
+        Category::Variety,
     ];
 
     pub fn label(self) -> &'static str {
@@ -142,6 +154,10 @@ impl Category {
             Category::Short => "readable in about 5 s",
             Category::Natural => "natural style",
             Category::LanguageLine => "language line in its letters",
+            Category::FirstPerson => "first person",
+            Category::Acknowledge => "acknowledges first",
+            Category::Length => "within its length band",
+            Category::Variety => "openings vary",
         }
     }
 }
@@ -158,6 +174,42 @@ pub struct Check {
     /// The answer must not suggest asking about these (Them said them already).
     #[serde(default)]
     pub no_ask: Vec<String>,
+    /// Every one of these must be in the answer.
+    #[serde(default)]
+    pub include_all: Vec<String>,
+    /// One of these must be in the answer's first two sentences (it acknowledges before it answers).
+    #[serde(default)]
+    pub ack_any: Vec<String>,
+}
+
+/// The length band of a question (pack 2.0, research 4.1): the most words an answer of that kind needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Band {
+    Greeting,
+    Fact,
+    FactNo,
+    Unclear,
+    View,
+    Intro,
+    Story,
+    Concept,
+    Design,
+    Scope,
+    Status,
+    Pushback,
+}
+
+impl Band {
+    /// The band's top, within the natural style's 45 words.
+    pub fn top(self) -> usize {
+        match self {
+            Band::Greeting => 12,
+            Band::Unclear => 15,
+            Band::Fact => 25,
+            Band::FactNo | Band::Status | Band::View | Band::Intro | Band::Story | Band::Concept | Band::Design | Band::Scope | Band::Pushback => 45,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -186,6 +238,15 @@ pub struct Turn {
     pub check: Check,
     #[serde(default)]
     pub reference: Option<String>,
+    /// The question's length band.
+    #[serde(default)]
+    pub band: Option<Band>,
+    /// Me presses Help me now (with empty `text`: before Them said anything, the opening).
+    #[serde(default)]
+    pub help_now: bool,
+    /// A question back is the answer here ("Do you have any questions for me?").
+    #[serde(default)]
+    pub allow_question: bool,
     /// One bad answer, or several: CI scripts each in turn and checks it fails exactly what it names.
     #[serde(default, deserialize_with = "one_or_many")]
     pub bad: Vec<Bad>,

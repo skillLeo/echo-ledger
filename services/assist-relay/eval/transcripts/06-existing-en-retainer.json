@@ -17,7 +17,7 @@
   "documents": [
     {"id": "retainer", "title": "Retainer notes", "text": "Retainer since March 2025: £450 a month for up to 10 hours. Site: WordPress with WooCommerce. Last month: 8 hours used (plugin updates, a broken contact form). Open item: mobile page speed score is 54 out of 100."}
   ],
-  "invented": ["React", "Shopify", "Calendly", "page speed is fixed", "free of charge"],
+  "invented": ["React", "Shopify", "Calendly", "page speed is fixed", "free of charge", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Hi Harriet, good to see you."},
     {"id": "o-1", "channel": "other", "at": "00:30", "text": "Hi Zeeshan! So, what did you get done for us last month?",

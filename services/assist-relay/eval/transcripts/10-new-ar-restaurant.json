@@ -17,7 +17,7 @@
   "documents": [
     {"id": "profile", "title": "My profile", "text": "Rania Haddad: 6 years, Flutter and Firebase. Past work: Mezze House ordering app (Beirut, 2024), Qahwa Corner loyalty app (Amman, 2025). Phase 1: table booking, Arabic and English, WhatsApp confirmations. Timeline: 10 weeks."}
   ],
-  "invented": ["Talabat integration", "integrated Talabat", "50 restaurants", "AI chatbot", "Michelin"],
+  "invented": ["Talabat integration", "integrated Talabat", "50 restaurants", "AI chatbot", "Michelin", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Good afternoon, Mariam."},
     {"id": "o-1", "channel": "other", "at": "00:30", "text": "Good afternoon Rania. So, you did before an app for restaurants, yes?",
