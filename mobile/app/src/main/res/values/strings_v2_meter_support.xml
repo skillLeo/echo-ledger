@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The profile card's meter: the month's minutes left, Live Assist's, and when they start again. -->
+    <!-- The profile card's meter: the month's minutes left, Call Assistant's, and when they start again. -->
     <string name="v2_meter_free_left">%1$s of %2$s free minutes left this month</string>
     <string name="v2_meter_left">%1$s of %2$s minutes left this month</string>
     <string name="v2_meter_unlimited">Unlimited minutes · %1$s used this month</string>
-    <string name="v2_meter_assist">Live Assist: %1$s of %2$s minutes left</string>
-    <string name="v2_meter_assist_no_limit">Live Assist: No time limit</string>
+    <string name="v2_meter_assist">Call Assistant: %1$s of %2$s min left</string>
+    <string name="v2_meter_assist_no_limit">Call Assistant: No time limit</string>
 
     <!-- Help › Contact support: Send feedback and WhatsApp support. -->
     <string name="v2_appfb_row">Send feedback</string>

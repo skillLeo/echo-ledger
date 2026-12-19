@@ -11,10 +11,11 @@ use App\Services\Assist\PromptPack;
  */
 
 /**
- * The context blocks in cache order (pack 2.0, plan V23-05): what never changes first, the closed transcript blocks
- * before the facts and the summary, the question and a rewrite's previous answer, then the settings and task (`now`).
+ * The context blocks in cache order (pack 2.2: V23-05 with V23-19): what never changes first (Me's preparation after the
+ * brief), the closed transcript blocks before the facts and the summary, the question and a rewrite's previous
+ * answer, then the settings and task (`now`).
  */
-const ASSIST_CACHE_ORDER = ['system_rules', 'brief', 'documents', 'project_memory', 'transcript_blocks', 'facts_ledger', 'running_summary', 'last_turns', 'question', 'previous_answer', 'now'];
+const ASSIST_CACHE_ORDER = ['system_rules', 'brief', 'prep', 'documents', 'project_memory', 'transcript_blocks', 'facts_ledger', 'running_summary', 'last_turns', 'question', 'previous_answer', 'now'];
 
 function assistPack(): PromptPack
 {
@@ -55,7 +56,7 @@ it('names its version, its files and the context blocks in the plan\'s cache ord
     expect($pack->version())->toMatch('/^\d+\.\d+\.\d+$/')
         ->and($manifest['system'])->toBe('system.md')
         ->and(array_keys($manifest['templates']))->toBe(PromptPack::MEETING_TYPES)
-        ->and($pack->version())->toBe('2.0.0')
+        ->and($pack->version())->toBe('2.2.0')
         ->and($pack->placeholders())->toBe(ASSIST_CACHE_ORDER)
         ->and($pack->hintLevels())->toBe(['keywords', 'outline', 'full', 'natural'])
         ->and($pack->languageHelp())->toBe(['off', 'urdu', 'roman_urdu', 'arabic'])
@@ -85,7 +86,7 @@ it('carries the rules and tags every piece of material with the session id in ev
     }
     expect($pack->systemRules())->not->toContain('**')->not->toContain("\n#")->not->toContain("\n- ")->not->toContain(PromptPack::SID);
     $raw = $pack->raw($type);
-    foreach (['brief', 'documents', 'memory', 'transcript', 'facts', 'summary', 'last_turns', 'question', 'previous_answer'] as $tag) {
+    foreach (['brief', 'prep', 'documents', 'memory', 'transcript', 'facts', 'summary', 'last_turns', 'question', 'previous_answer'] as $tag) {
         expect($raw)->toContain("<{$tag} id=\"{{sid}}\">")->toContain("</{$tag} id=\"{{sid}}\">");
     }
     expect($raw)->toContain("<now>\n{{now}}\n</now>")->not->toContain('**');
@@ -123,7 +124,7 @@ it('reminds an interview to check that AI help is allowed (natural by default), 
 
     expect($pack->reminder('interview'))->toBe('Some interviews don\'t allow AI help. Check the rules.')
         ->and($pack->defaultHintLevel('interview'))->toBe('natural')
-        // The app shows it; the prompt never repeats it.
+        // The app shows the interview reminder; the prompt never repeats it.
         ->and($pack->raw('interview'))->not->toContain('Some interviews don\'t allow AI help')->toContain('Do not add any reminder about AI help.')
         // The reminder and its kind stay in the manifest as they were (the relay's copy is the same file).
         ->and($pack->manifest()['templates']['interview']['reminder'])->toBe('Some interviews don\'t allow AI help. Check the rules.')
@@ -205,7 +206,7 @@ it('says what is wrong with a broken pack, and calls nothing', function () {
     rmdir($dir);
 
     expect($problems)->toHaveCount(2)
-        ->and($problems[0])->toStartWith('boss: placeholders system_rules, brief, documents, project_memory, transcript_blocks, running_summary, facts_ledger')
+        ->and($problems[0])->toStartWith('boss: placeholders system_rules, brief, prep, documents, project_memory, transcript_blocks, running_summary, facts_ledger')
         ->and($problems[1])->toBe('The prompt pack has no general.md.');
     $code = (string) file_get_contents(dirname(__DIR__, 2).'/app/Services/Assist/PromptPack.php');
     expect($code)->not->toContain('Http::')->not->toContain('curl_')->not->toContain('Credential');

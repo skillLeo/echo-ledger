@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use assist_relay::config::{RelayConfig, TranscriptScope};
-use assist_relay::context::{CallContext, Context, ContextBuilder, RewriteKind, SegmentKind, Task, Transcript, TranscriptTurn};
+use assist_relay::context::{CallContext, Context, ContextBuilder, Reader, RewriteKind, SegmentKind, Task, Transcript, TranscriptTurn, asks};
 use assist_relay::domain::{Channel, HintLevel, LanguageHelp, MeetingType};
 use assist_relay::pack::{NONE, Pack};
-use assist_relay::protocol::{Brief, Document, DocumentKind, Fact};
+use assist_relay::protocol::{Brief, Document, DocumentKind, Fact, PrepPack, PreparedQuestion};
 use common::*;
 use serde_json::json;
 
@@ -64,6 +64,7 @@ fn interview() -> CallContext {
             Fact { id: Some("f2".into()), text: "Me: notice period is one month".into() },
         ],
         summary: "Introductions; Sara asked about payments experience.".into(),
+        prep: Default::default(),
     }
 }
 
@@ -137,7 +138,7 @@ fn every_meeting_type_and_mode_keeps_the_cache_order() {
             let context = build(&call, &transcript(80), Task::Answer { turn_id: Some("t-80"), text: ASKED, partial: false }, scope);
             let kinds: Vec<SegmentKind> = context.segments.iter().map(|s| s.kind).collect();
             // The facts and the summary change during the call: after the closed transcript blocks, so those stay cached.
-            let mut expected = vec![SegmentKind::Rules, SegmentKind::Brief, SegmentKind::Documents, SegmentKind::Memory];
+            let mut expected = vec![SegmentKind::Rules, SegmentKind::Brief, SegmentKind::Prep, SegmentKind::Documents, SegmentKind::Memory];
             let blocks = kinds.iter().filter(|k| **k == SegmentKind::TranscriptBlock).count();
             expected.extend(std::iter::repeat_n(SegmentKind::TranscriptBlock, blocks));
             expected.extend([SegmentKind::Facts, SegmentKind::Summary, SegmentKind::LastTurns, SegmentKind::Question, SegmentKind::Now]);
@@ -180,6 +181,7 @@ fn the_text_is_what_the_servers_one_pass_fill_makes_of_the_same_blocks() {
     let values = [
         ("system_rules", include_str!("../pack/system.md").to_owned()),
         ("brief", "Meeting: Shop app".to_owned()),
+        ("prep", NONE.to_owned()),
         ("documents", "<document kind=\"other\" title=\"Price list\">\nApp: 2,000 USD\n</document>".to_owned()),
         ("project_memory", NONE.to_owned()),
         ("transcript_blocks", NONE.to_owned()),
@@ -321,4 +323,38 @@ fn snapshot_the_natural_style_for_every_mode() {
         assert!(text.contains("Style: natural.") && text.contains("2 to 4 key words in ⟦ ⟧"), "{mode:?}");
         check_snapshot(name, &text);
     }
+}
+
+fn prepared() -> PrepPack {
+    PrepPack {
+        pack: "## Your preparation\nMeeting: job interview for Backend developer at Acme\nPrepared answers (start from these; keep their facts):\nQ: Tell me about yourself.\nA: I'm a backend developer; I built the payments service at Bazaar.".into(),
+        questions: vec![PreparedQuestion { q: "Tell me about yourself.".into(), answer: "I'm a backend developer; I built the payments service at Bazaar.".into(), kind: "intro".into() }],
+        opening: String::new(),
+        intro: "I'm a backend developer with four years of Laravel and Rust.".into(),
+    }
+}
+
+#[test]
+fn snapshot_your_preparation_sits_between_the_brief_and_the_documents_and_quick_answers_read_it_instead() {
+    let mut call = interview();
+    call.prep = prepared();
+    let task = Task::Answer { turn_id: Some("t-4"), text: ASKED, partial: false };
+    let fast = ContextBuilder { pack: &Pack::built_in(), config: &RelayConfig::built_in().context }.build_for(&call, &transcript(4), task, TranscriptScope::Full, Reader::Fast);
+    check_snapshot("prep_fast_interview", &fast.render());
+    let text = fast.text();
+    let (brief, prep, docs) = (text.find("<brief id=").unwrap(), text.find("<prep id=\"t3st1d00\">\nMeeting: job interview").unwrap(), text.find("<documents id=").unwrap());
+    assert!(brief < prep && prep < docs, "the preparation is between the brief and the documents, in its own tag");
+    assert!(!text.contains("## Your preparation"), "its own heading is dropped");
+    assert!(text.contains("Q: Tell me about yourself.") && text.contains(asks::DOCUMENTS_IN_PREP) && !text.contains("Four years of Laravel and Rust. Built"));
+    // The preparation is in the cached prefix: it changes when the preparation does, never per question.
+    let points: Vec<SegmentKind> = fast.segments.iter().filter(|s| s.cache_after).map(|s| s.kind).collect();
+    assert_eq!(points[..2], [SegmentKind::Rules, SegmentKind::Memory]);
+
+    // Go deeper reads the documents too; without a preparation the fast route reads them as before.
+    let deep = build(&call, &transcript(4), task, TranscriptScope::Full);
+    assert!(deep.text().contains("Four years of Laravel and Rust. Built") && deep.text().contains("Q: Tell me about yourself."));
+    call.prep = PrepPack::default();
+    let without = ContextBuilder { pack: &Pack::built_in(), config: &RelayConfig::built_in().context }.build_for(&call, &transcript(4), task, TranscriptScope::Full, Reader::Fast);
+    assert!(without.text().contains("Four years of Laravel and Rust. Built") && without.text().contains("<prep id=\"t3st1d00\">\n(none)\n</prep id="));
+    assert_eq!(without.text(), build(&call, &transcript(4), task, TranscriptScope::Full).text());
 }

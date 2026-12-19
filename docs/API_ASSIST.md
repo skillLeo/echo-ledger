@@ -1,6 +1,7 @@
 # Live Assist contract — revision 1.9.0-u (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20)
 
-1.9.0-u: spoken answers (pack 2.0, plan V23-05). The rules are plain sentences in XML tags; every piece of the
+1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
+sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
 meeting's material (brief, documents, memory, transcript, facts, summary, last turns, question, a rewrite's previous
 answer) sits in a tag carrying a random per-session id, so nothing in the call can pose as an instruction; the closed
 transcript blocks come before the facts and the summary, so they stay cached; the settings, a question-type hint and
@@ -18,6 +19,12 @@ praise opener go; dashes used as punctuation, semicolons, brackets, `&`, `%`, `~
 unit ("3-4 weeks"), "e.g.", "etc.", markdown links, emojis and stage directions become what can be said, in an Urdu or
 Arabic answer in its own words ("30 فیصد", "3 سے 4 ہفتے"); words, numbers and names never change. The interview reminder
 and `reminder_kind` in the manifest are unchanged; the prompt never repeats it.
+
+1.9.0-t also brings Get ready to the call (pack 2.1.0): `context_update.prep` (`pack`, `questions`, `opening`, `intro`)
+fills a Your preparation block between the brief and the documents; the relay shows a prepared answer at once
+(`kind: "prepared"`), the client opening at the start (`kind: "opening"`), and practice asks the prepared questions
+with `practice_answered` → `practice_feedback`, `practice_retry` and `practice_in_english` (services/assist-relay/
+PROTOCOL.md; HTTP mode follows in V23-20). Usage kinds `practice_feedback` and `practice_english`.
 
 1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
 the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
@@ -540,11 +547,11 @@ First line at most 25 words in simple English; at most 3 bullets with the key wo
 an optional Urdu / Roman Urdu line explaining the question; exactly `SKIP` when no reply is needed; never ask for
 something already said; consistent with the facts ledger; never invent experience, numbers or promises.
 
-Since 1.9.0-u (pack 2.0.0) the natural style is every meeting type's default and the shape above applies to the
+Since 1.9.0-u (pack 2.2.0) the natural style is every meeting type's default and the shape above applies to the
 older styles only (keywords, outline, full); a natural answer is one spoken paragraph with 2 to 4 key words marked, at
 most 45 words (Shorter 20, More detail 90, Go deeper 160).
 
-The pack (web/resources/prompts/assist/, version 2.0.0) fixes two things the apps rely on: the language line starts
+The pack (web/resources/prompts/assist/, version 2.2.0) fixes two things the apps rely on: the language line starts
 with "Urdu:", "Roman Urdu:" or "Arabic:" (apps may style it apart), and the consent line for boss, client and general
 meetings is "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me.
 Is that okay with you?" (the honest version: it also suggests answers; Hassam reviews the wording before launch, N7).

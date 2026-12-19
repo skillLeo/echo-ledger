@@ -420,6 +420,162 @@ pub fn language_line_problem(text: &str) -> Option<&'static str> {
     None
 }
 
+/// Words a question's meaning doesn't rest on, left out when it is matched to Me's prepared questions: English and
+/// Roman Urdu (the server's `PassageSearch::STOP` and more), and Urdu.
+static MATCH_STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    set(&[
+        "the", "a", "an", "and", "or", "for", "of", "to", "in", "on", "at", "by", "with", "from", "about", "as", "is",
+        "are", "was", "were", "be", "been", "am", "do", "does", "did", "have", "has", "had", "can", "could", "would",
+        "will", "should", "shall", "may", "might", "what", "what's", "whats", "when", "where", "which", "who", "whom",
+        "why", "how", "that", "this", "these", "those", "there", "their", "they", "it", "its", "you", "your", "yours",
+        "me", "my", "i", "we", "us", "our", "so", "okay", "ok", "um", "uh", "well", "please", "tell", "us", "share",
+        "describe", "explain", "give", "some", "any", "much", "many", "more", "most", "very", "really", "just", "like",
+        "kind", "sort", "bit", "little", "one", "also", "now", "then", "here", "kya", "kia", "hai", "hain", "tha", "thi",
+        "ki", "ka", "ke", "ko", "aur", "mein", "main", "se", "aap", "ap", "apna", "apni", "apne", "yeh", "ye", "woh",
+        "wo", "bhi", "to", "toh", "na", "ji", "zara", "batao", "bataen", "bataiye", "bataein", "batayen", "batain", "kitna",
+        "kitni", "kitne", "chahiye", "chahie", "before", "ever", "yet", "too", "still", "کیا", "ہے", "ہیں", "تھا",
+        "کی", "کا", "کے", "کو", "اور", "میں", "سے", "آپ", "اپنا", "اپنی", "اپنے", "یہ", "وہ", "بھی", "تو", "بتائیں", "ذرا",
+    ])
+});
+
+/// A phrasing group: its tag, and its phrases as normalised words.
+type Phrasing = (&'static str, Vec<Vec<String>>);
+
+/// Ways of asking the same thing: a phrase of a group counts as one shared term, so "introduce yourself" matches
+/// "Tell me about yourself". Every phrase is two words or more: a single word ("salary", "yourself") is only a word,
+/// so "Is the salary negotiable?" is not "What is your expected salary?".
+static PHRASINGS: LazyLock<Vec<Phrasing>> = LazyLock::new(|| {
+    let groups: [(&'static str, &[&str]); 11] = [
+        ("~intro", &["about yourself", "introduce yourself", "walk me through your background", "your background",
+            "apne baare mein", "apna taaruf", "apna introduction", "اپنے بارے میں", "اپنا تعارف"]),
+        ("~strength", &["your strengths", "your strength", "strong points", "good at"]),
+        ("~weakness", &["your weaknesses", "your weakness", "weak points", "areas to improve", "area of improvement"]),
+        ("~why", &["why this role", "why do you want", "why are you interested", "interested in this", "why should we hire",
+            "why us", "why this company", "why join"]),
+        ("~salary", &["expected salary", "salary expectation", "salary expectations", "salary do you expect", "how much do you expect",
+            "pay expectation", "tankhwah kitni", "kitni tankhwah", "salary kitni", "kitni salary", "تنخواہ کتنی", "کتنی تنخواہ"]),
+        ("~notice", &["notice period", "when can you join", "when can you start", "start date", "joining date", "kab join"]),
+        ("~status", &["the status of", "status of", "what is left", "what's left", "whats left", "where are we", "how is it going",
+            "kahan tak", "کہاں تک"]),
+        ("~ask", &["any questions", "questions for us", "anything to ask", "anything you want to ask"]),
+        ("~time", &["tell me about a time", "a time when", "difficult situation"]),
+        ("~used", &["have you used", "have you worked with", "worked with", "experience with", "experience in", "familiar with"]),
+        ("~leave", &["why are you leaving", "why leave", "why did you leave", "leaving your", "job change", "naukri kyun"]),
+    ];
+    groups
+        .into_iter()
+        .map(|(tag, phrases)| (tag, phrases.iter().map(|p| normalize(p).split(' ').map(str::to_owned).collect()).collect()))
+        .collect()
+});
+
+/// Words that say something is wrong: a question with one the prepared question lacks is a different question
+/// ("Payments are failing on live" is not "When is payments live?").
+static PROBLEM_WORDS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    set(&[
+        "fail", "fails", "failing", "failed", "failure", "error", "errors", "bug", "bugs", "broken", "break", "breaks", "crash",
+        "crashed", "crashing", "issue", "issues", "problem", "problems", "down", "wrong", "stuck", "masla", "masle", "masail",
+        "kharab", "مسئلہ", "مسائل", "خراب",
+    ])
+});
+
+static PROBLEM_PHRASES: LazyLock<Vec<Vec<String>>> = LazyLock::new(|| {
+    ["not working", "doesn't work", "does not work", "isn't working", "nahi chal", "nahin chal", "kaam nahi", "نہیں چل"]
+        .iter()
+        .map(|p| normalize(p).split(' ').map(str::to_owned).collect())
+        .collect()
+});
+
+/// The problem words and phrases in a text.
+fn problems_in(text: &str) -> HashSet<String> {
+    let normalized = normalize(text);
+    let all = words(&normalized);
+    let mut found: HashSet<String> = all.iter().filter(|w| PROBLEM_WORDS.contains(**w)).map(|w| stem(w)).collect();
+    for phrase in PROBLEM_PHRASES.iter() {
+        if contains_sequence(&all, phrase) {
+            found.insert(phrase.join(" "));
+        }
+    }
+    found
+}
+
+/// A word as it is compared: a plural, a past or an -ing form folded to its stem ("routes", "routing" → "rout").
+fn stem(word: &str) -> String {
+    let chars = word.chars().count();
+    for suffix in ["ing", "ed", "es", "s"] {
+        if chars > suffix.len() + 3 && word.is_ascii() && word.ends_with(suffix) {
+            return word[..word.len() - suffix.len()].to_owned();
+        }
+    }
+    word.to_owned()
+}
+
+/// What a question is about, for matching: its words less the stop words, stemmed, plus a tag for each phrasing group
+/// it uses (the phrase's own words then count only as the tag).
+fn question_terms(text: &str) -> HashSet<String> {
+    let normalized = normalize(text);
+    let all = words(&normalized);
+    let mut terms: HashSet<String> = all.iter().filter(|w| !MATCH_STOP.contains(**w) && w.chars().count() > 1).map(|w| stem(w)).collect();
+    for (tag, phrases) in PHRASINGS.iter() {
+        let used: Vec<&Vec<String>> = phrases.iter().filter(|phrase| contains_sequence(&all, phrase)).collect();
+        if !used.is_empty() {
+            terms.insert((*tag).to_owned());
+            for word in used.into_iter().flatten() {
+                terms.remove(&stem(word));
+            }
+        }
+    }
+    terms
+}
+
+/// Of what Them asked, the share a prepared question must cover.
+const MIN_COVERAGE: f64 = 0.75;
+
+/// How well what Them asked matches a prepared question, from 0 to 1: the shared terms over both questions' terms
+/// (Dice), after stop words, with common phrasings as one term. Zero, whatever is shared, when the asked question:
+/// - has too little to go on: one word that is no phrasing ("Salary?"), or nothing;
+/// - is not mostly covered: less than three quarters of its own terms are in the prepared question;
+/// - says something is wrong (fail, error, bug, down, not working, masla…) that the prepared question doesn't.
+pub fn prepared_score(asked: &str, prepared: &str) -> f64 {
+    let (a, b) = (question_terms(asked), question_terms(prepared));
+    let tagged = a.iter().any(|t| t.starts_with('~'));
+    if a.is_empty() || b.is_empty() || (a.len() < 2 && !tagged) {
+        return 0.0;
+    }
+    if !problems_in(asked).is_subset(&problems_in(prepared)) {
+        return 0.0;
+    }
+    let shared = a.intersection(&b).count();
+    if (shared as f64) < MIN_COVERAGE * a.len() as f64 {
+        return 0.0;
+    }
+    2.0 * shared as f64 / (a.len() + b.len()) as f64
+}
+
+/// The prepared question that what Them asked matches best, with its score, when it reaches `min_score`.
+pub fn best_prepared<'a>(asked: &str, prepared: impl IntoIterator<Item = &'a str>, min_score: f64) -> Option<(usize, f64)> {
+    prepared
+        .into_iter()
+        .enumerate()
+        .map(|(index, question)| (index, prepared_score(asked, question)))
+        .filter(|(_, score)| *score >= min_score)
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+}
+
+/// Filler words in an answer (English, Roman Urdu and Urdu; the call report's list): "um", "uh", "like", "you know",
+/// "matlab", "yaani"…
+pub fn filler_count(text: &str) -> u32 {
+    static FILLER_WORDS: LazyLock<HashSet<String>> =
+        LazyLock::new(|| set(&["um", "umm", "uh", "uhh", "er", "erm", "ah", "hmm", "basically", "actually", "literally", "matlab", "yaani", "yani", "مطلب", "یعنی"]));
+    static FILLER_PHRASES: LazyLock<Vec<Vec<String>>> = LazyLock::new(|| {
+        ["you know", "i mean", "kind of", "sort of", "like i said"].iter().map(|p| normalize(p).split(' ').map(str::to_owned).collect()).collect()
+    });
+    let normalized = normalize(text);
+    let all = words(&normalized);
+    let single = all.iter().filter(|w| FILLER_WORDS.contains(**w)).count();
+    let phrases: usize = FILLER_PHRASES.iter().map(|phrase| all.windows(phrase.len()).filter(|w| w.iter().zip(phrase).all(|(a, b)| *a == b)).count()).sum();
+    u32::try_from(single + phrases).unwrap_or(u32::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +726,31 @@ mod tests {
         assert!(has_phrase("Can you walk me through it", &phrases));
         assert!(has_phrase("Why?", &phrases));
         assert!(!has_phrase("whyever not", &phrases));
+    }
+
+    #[test]
+    fn a_question_matches_its_prepared_one_by_meaning_words_and_common_phrasings() {
+        let prepared = ["Tell me about yourself.", "How big was your route?", "Why do you want this role?"];
+        assert_eq!(best_prepared("Could you introduce yourself?", prepared, 0.6).map(|m| m.0), Some(0));
+        assert_eq!(best_prepared("Walk me through your background", prepared, 0.6).map(|m| m.0), Some(0));
+        assert_eq!(best_prepared("Apne baare mein batayen", prepared, 0.6).map(|m| m.0), Some(0));
+        assert_eq!(best_prepared("So how big was the route?", prepared, 0.6).map(|m| m.0), Some(1));
+        // Near misses: a problem the prepared question doesn't have, a single word, too little covered.
+        assert_eq!(best_prepared("Payments are failing on live", ["When is payments live?"], 0.6), None);
+        assert_eq!(best_prepared("Describe yourself in one word", prepared, 0.6), None);
+        assert_eq!(best_prepared("Is the salary negotiable?", ["What is your expected salary?"], 0.6), None);
+        assert_eq!(best_prepared("Salary?", ["What is your expected salary?"], 0.6), None);
+        assert_eq!(best_prepared("How big was the route you covered last year in Lahore?", prepared, 0.6), None);
+        assert_eq!(best_prepared("What is your notice period?", prepared, 0.6), None);
+        assert_eq!(best_prepared("", prepared, 0.6), None);
+        assert!((prepared_score("Tell me about yourself", "Tell me about yourself.") - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fillers_are_counted_in_english_roman_urdu_and_urdu() {
+        assert_eq!(filler_count("Um, I mean, I basically did sales, you know, matlab field sales"), 5);
+        assert_eq!(filler_count("یعنی میں نے سیلز کی"), 1);
+        assert_eq!(filler_count("I led the payments team."), 0);
     }
 }
 

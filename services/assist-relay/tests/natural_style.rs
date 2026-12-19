@@ -1,4 +1,4 @@
-//! The natural style (contract 1.9.0-t, pack 1.2.0): what every live answer sounds like by default. Spoken words Me
+//! The natural style (contract 1.9.0-t, pack 1.2.0, kept in pack 2.1.0): what every live answer sounds like by default. Spoken words Me
 //! can say as they are: the point first, short sentences, key words marked, no question back, nothing invented, in
 //! the session's answer language. And the variants the card asks for: Shorter, More detail, Go deeper, Professional
 //! tone, Simple English, Explain in Urdu.
@@ -40,7 +40,7 @@ fn natural_is_the_default_style_of_every_meeting_type() {
         assert!(built.plain, "{meeting:?}: an app that names no style gets the natural one, made plain");
         assert!(now(&call, answer()).contains("Style: natural."), "{meeting:?}");
     }
-    assert_eq!((pack.version.as_str(), pack.contract.as_str()), ("2.0.0", "1.9.0-u"));
+    assert_eq!((pack.version.as_str(), pack.contract.as_str()), ("2.2.0", "1.9.0-u"));
 }
 
 #[test]

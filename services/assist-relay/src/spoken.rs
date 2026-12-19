@@ -474,10 +474,13 @@ fn last_cut(pending: &str, head: &str) -> Option<usize> {
             cut = start;
             continue;
         }
-        // A range ("3-4") waits for the whole word after it: only a unit makes it one.
+        // A range ("3-4") or "5+" waits for the whole word after it: a unit makes the range one, and Urdu and Arabic put
+        // "or more" after it.
         let before = pending[..start].trim_end_matches(char::is_whitespace);
         let previous_start = before.rfind(char::is_whitespace).map_or(0, |i| i + before[i..].chars().next().map_or(1, char::len_utf8));
-        if start > 0 && is_range(&before[previous_start..]) {
+        let previous = &before[previous_start..];
+        let plus = previous.strip_suffix('+').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+        if start > 0 && (is_range(previous) || plus) {
             cut = previous_start;
             continue;
         }
@@ -678,7 +681,8 @@ fn symbols(s: &[char], last: bool, script: Script) -> Vec<char> {
         let c = s[i];
         if c == '&' && i > 0 && s[i - 1] == ' ' && s.get(i + 1) == Some(&' ') {
             out.extend(and.chars());
-            i += 1;
+            // Arabic writes و joined to the next word.
+            i += if script == Script::Arabic { 2 } else { 1 };
             continue;
         }
         if c == '%' && i > 0 && (s[i - 1].is_ascii_digit() || s[i - 1] == ' ' && i > 1 && s[i - 2].is_ascii_digit()) {
@@ -701,6 +705,15 @@ fn symbols(s: &[char], last: bool, script: Script) -> Vec<char> {
             let n = s[i..].iter().take_while(|c| c.is_ascii_digit()).count();
             if s.get(i + n) == Some(&'+') && s.get(i + n + 1) == Some(&' ') {
                 out.extend_from_slice(&s[i..i + n]);
+                // Urdu and Arabic say the unit first: "5 سال یا زیادہ", "5 سنوات أو أكثر".
+                let word = s[i + n + 2..].iter().take_while(|c| c.is_alphabetic()).count();
+                if script != Script::Latin && word > 0 {
+                    out.push(' ');
+                    out.extend_from_slice(&s[i + n + 2..i + n + 2 + word]);
+                    out.extend(or_more.chars());
+                    i += n + 2 + word;
+                    continue;
+                }
                 out.extend(or_more.chars());
                 i += n + 1;
                 continue;

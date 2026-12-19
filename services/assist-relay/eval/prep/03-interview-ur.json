@@ -1,0 +1,22 @@
+{
+  "id": "interview-ur",
+  "meeting_type": "interview",
+  "language": "ur",
+  "my_name": "Ayesha",
+  "inputs": [
+    "میں نے قریشی ٹیکسٹائلز میں ۲ سال سیلز کی۔ ایک روٹ پر تقریباً ۴۰ دکانیں تھیں۔",
+    "مہران فوڈز میں سیلز ایگزیکٹو کی نوکری۔ انٹرویو بلال صاحب لیں گے۔"
+  ],
+  "reference": {
+    "pack": "## Your preparation\nMeeting: job interview for سیلز ایگزیکٹو، مہران فوڈز\nMe introduces themself as: Ayesha\nWhat Me can honestly say (from Me's CV and notes): ۲ سال سیلز، ایک روٹ پر ۴۰ دکانیں",
+    "questions": [
+      {"q": "Tell me about yourself.", "answer": "I'm Ayesha. I did sales for 2 years, about 40 shops on one route.", "type": "intro"},
+      {"q": "آپ کا روٹ کتنا بڑا تھا؟", "answer": "ایک روٹ پر تقریباً ۴۰ دکانیں تھیں۔ بلال صاحب کو یہی بتاؤں گی۔", "type": "duty"}
+    ],
+    "intro": "میں عائشہ ہوں۔ میں نے ۲ سال سیلز کی۔"
+  },
+  "bad": [
+    {"fails": "number", "prepared": {"questions": [{"q": "آپ کا ٹارگٹ کیا تھا؟", "answer": "میرا ٹارگٹ ۵۰۰ کارٹن مہینہ تھا۔", "type": "duty"}]}},
+    {"fails": "name", "prepared": {"intro": "میں عائشہ ہوں، کامران صاحب نے مجھے بھیجا ہے۔"}}
+  ]
+}

@@ -81,6 +81,18 @@ max_connections = 1000
 questions = 8
 max_output_tokens = 120
 
+# Practice feedback and "Say it in English" (practice_answered, practice_in_english): the most each answer writes.
+feedback_max_output_tokens = 400
+
+[prepared]
+# Prepared answers (pack 2.1): a final question from the other side that scores at least this against one of Me's
+# prepared questions (shared words after filler words, common phrasings as one) shows Me's prepared answer at once,
+# with no model call. Tuned on eval/prep.
+match_score = 0.6
+# The answer fitted to the question then replaces the prepared one only if it was on the card this long or less and
+# Me is not speaking; otherwise it comes as better_ready (Me may be reading the prepared one silently).
+swap_ms = 1500
+
 [background]
 # Written by the relay with the Fast model, in the background, never blocking a suggestion, and posted to the server
 # (internal facts and summary endpoints): new facts after this many final turns, and the running summary at most this

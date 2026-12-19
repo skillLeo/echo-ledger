@@ -713,6 +713,22 @@ const SCREENS = [
       }],
     ];
   })),
+  // V23-11: a window private by the account's switch says so on its line, and Settings' rows and switch (EN/UR).
+  ...["", "-urdu"].flatMap((lang) => {
+    const ur = lang ? "&lang=ur" : "";
+    return [
+      [`share-reason-card${lang}`, `controls-assist&assistfixture=1&share=account${ur}`, async (page) => {
+        await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line-reason]");
+        return { clip: "[data-testid=assist-card]" };
+      }, { width: 560, height: 360 }],
+      [`share-reason-settings${lang}`, `settings-share&share=account${ur}`, async (page) => {
+        await settingsReady(page);
+        await nav(page, lang ? "اسکرین شیئر کی پرائیویسی" : "Screen-share privacy");
+        await page.waitForSelector("[data-setting='share_privacy.calls']");
+        await page.waitForSelector("[data-setting='share_privacy.card'] [data-testid=share-line-reason]");
+      }],
+    ];
+  }),
   // The captions' More menu: Reset position, in the lines' place.
   ["controls-captions-menu", "controls", async (page) => {
     await page.waitForSelector(".overlay-card .caption-line");

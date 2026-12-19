@@ -25,6 +25,8 @@ export const BANNER_ORDER = [
   "after-call",
   // v2.0: the main window now shows in screen shares unless the person hides it (said once).
   "share-default",
+  // V23-11: "Private during calls" was turned on once for someone who had the live words shown (said once).
+  "private-calls",
   "announcement",
 ] as const;
 

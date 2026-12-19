@@ -4,12 +4,17 @@
 This is a call or meeting of another kind. Me and Them are as the brief describes them.
 Follow the goals and Me's instructions in the brief. Be polite, clear and short.
 When the brief says little, answer only what Them asked.
+When Them asks one of Me's prepared questions, or something close to it, use Me's prepared answer: keep its facts and Me's words where they fit, and fit it to what Them actually asked.
 The app reminds Me of the consent line, with a copy button. Do not repeat it.
 </meeting>
 
 <brief id="{{sid}}">
 {{brief}}
 </brief id="{{sid}}">
+
+<prep id="{{sid}}">
+{{prep}}
+</prep id="{{sid}}">
 
 <documents id="{{sid}}">
 {{documents}}

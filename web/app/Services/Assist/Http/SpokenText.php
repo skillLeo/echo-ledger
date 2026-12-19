@@ -470,7 +470,7 @@ final class SpokenText
             // A range ("3-4") waits for the whole word after it: only a unit makes it one.
             $prior = self::trimEnd(substr($pending, 0, $start));
             $previousStart = preg_match('/'.self::SPACE.'(?!.*'.self::SPACE.')/us', $prior, $pm, PREG_OFFSET_CAPTURE) === 1 ? $pm[0][1] + strlen($pm[0][0]) : 0;
-            if ($start > 0 && preg_match('/^[0-9]{1,3}-[0-9]{1,3}$/', substr($prior, $previousStart)) === 1) {
+            if ($start > 0 && preg_match('/^(?:[0-9]{1,3}-[0-9]{1,3}|[0-9]+\+)$/', substr($prior, $previousStart)) === 1) {
                 $cut = $previousStart;
 
                 continue;
@@ -734,7 +734,8 @@ final class SpokenText
             $c = $s[$i];
             if ($c === '&' && $i > 0 && $s[$i - 1] === ' ' && ($s[$i + 1] ?? null) === ' ') {
                 array_push($out, ...self::chars($and));
-                $i++;
+                // Arabic writes و joined to the next word.
+                $i += $script === 'arabic' ? 2 : 1;
 
                 continue;
             }
@@ -759,7 +760,19 @@ final class SpokenText
             if (self::isDigit($c) && $boundary($i)) {
                 $d = self::digitsAt($s, $i);
                 if (($s[$i + $d] ?? null) === '+' && ($s[$i + $d + 1] ?? null) === ' ') {
-                    array_push($out, ...array_slice($s, $i, $d), ...self::chars($orMore));
+                    array_push($out, ...array_slice($s, $i, $d));
+                    // Urdu and Arabic say the unit first: "5 سال یا زیادہ", "5 سنوات أو أكثر".
+                    $word = 0;
+                    while (isset($s[$i + $d + 2 + $word]) && self::isAlpha($s[$i + $d + 2 + $word])) {
+                        $word++;
+                    }
+                    if ($script !== 'latin' && $word > 0) {
+                        array_push($out, ' ', ...array_slice($s, $i + $d + 2, $word), ...self::chars($orMore));
+                        $i += $d + 2 + $word;
+
+                        continue;
+                    }
+                    array_push($out, ...self::chars($orMore));
                     $i += $d + 1;
 
                     continue;

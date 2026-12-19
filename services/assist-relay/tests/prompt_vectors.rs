@@ -31,6 +31,7 @@ fn text(case: &Value) -> String {
         memory: call_json["memory"].as_str().unwrap_or_default().to_owned(),
         facts: call_json["facts"].as_array().unwrap().iter().map(|f| Fact { id: None, text: f.as_str().unwrap().to_owned() }).collect(),
         summary: call_json["summary"].as_str().unwrap_or_default().to_owned(),
+        prep: call_json.get("prep").map(|p| serde_json::from_value(p.clone()).unwrap()).unwrap_or_default(),
     };
     let mut transcript = Transcript::new(&config.context);
     for turn in case["turns"].as_array().unwrap() {

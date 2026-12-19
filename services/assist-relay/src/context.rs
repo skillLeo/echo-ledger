@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use crate::config::{ContextConfig, TranscriptScope};
 use crate::domain::{AnswerLanguage, Channel, HintLevel, LanguageHelp, MeetingType};
 use crate::pack::{NONE, Pack};
-use crate::protocol::{Brief, Document, Fact};
+use crate::protocol::{Brief, Document, Fact, PrepPack};
 use crate::text::estimate_tokens;
 
 /// The relay's task lines (pack 2.0, research 3.6): what each request asks for, under now, after the cached prefix, so
@@ -55,6 +55,8 @@ pub mod asks {
     pub const OLDER_LEFT_OUT: &str = "(not included in this mode; the running summary covers it)";
     /// The tag id when the session gave none (tests and tools).
     pub const DEFAULT_TAG: &str = "s0";
+    /// The fast answers read Me's preparation instead of the documents (Go deeper reads them).
+    pub const DOCUMENTS_IN_PREP: &str = "(left out of quick answers: Me's preparation covers them)";
 }
 
 /// Where a segment goes in a provider request: the fixed system part, or the user message.
@@ -68,6 +70,7 @@ pub enum Role {
 pub enum SegmentKind {
     Rules,
     Brief,
+    Prep,
     Documents,
     Memory,
     Facts,
@@ -83,6 +86,7 @@ impl SegmentKind {
         match self {
             SegmentKind::Rules => "system rules",
             SegmentKind::Brief => "meeting and brief",
+            SegmentKind::Prep => "your preparation",
             SegmentKind::Documents => "documents",
             SegmentKind::Memory => "project memory",
             SegmentKind::Facts => "facts ledger",
@@ -204,6 +208,8 @@ pub struct CallContext {
     pub memory: String,
     pub facts: Vec<Fact>,
     pub summary: String,
+    /// What Get ready prepared (pack 2.1 and later; empty without one).
+    pub prep: PrepPack,
 }
 
 /// One final turn.
@@ -431,8 +437,21 @@ pub struct ContextBuilder<'a> {
     pub config: &'a ContextConfig,
 }
 
+/// Who reads a request: the fast answer route (with a preparation, it reads Me's preparation and not the documents)
+/// or a deeper one (Go deeper, the automatic upgrade: both).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    Fast,
+    Deep,
+}
+
 impl ContextBuilder<'_> {
+    /// Everything, documents too (Go deeper, the upgrade, the tests of the server renderer's text).
     pub fn build(&self, call: &CallContext, transcript: &Transcript, task: Task<'_>, scope: TranscriptScope) -> Context {
+        self.build_for(call, transcript, task, scope, Reader::Deep)
+    }
+
+    pub fn build_for(&self, call: &CallContext, transcript: &Transcript, task: Task<'_>, scope: TranscriptScope, reader: Reader) -> Context {
         let template = self.pack.template(call.brief.meeting_type);
         let tag = if call.tag.trim().is_empty() { asks::DEFAULT_TAG } else { call.tag.trim() };
         let pieces: Vec<String> = template.pieces.iter().map(|p| p.replace(crate::pack::SID, tag)).collect();
@@ -441,11 +460,18 @@ impl ContextBuilder<'_> {
         let open = |i: usize| split_close(&pieces[i]).1;
         let close = |i: usize| split_close(&pieces[i]).0;
         let block = |i: usize, value: &str, closing: &str| format!("{}{}{closing}", open(i), or_none(value));
+        let has_documents = call.documents.iter().any(|d| !d.text.trim().is_empty());
+        let documents_text = if reader == Reader::Fast && !call.prep.pack.trim().is_empty() && has_documents {
+            asks::DOCUMENTS_IN_PREP.to_owned()
+        } else {
+            documents(&call.documents)
+        };
         let mut segments = vec![
             Segment::new(SegmentKind::Rules, Role::System, format!("{}{}", pieces[0], self.pack.system_rules())).cached(),
             Segment::new(SegmentKind::Brief, Role::System, block(1, &brief(&call.brief), close(2))),
-            Segment::new(SegmentKind::Documents, Role::System, block(2, &documents(&call.documents), close(3))),
-            Segment::new(SegmentKind::Memory, Role::System, block(3, &call.memory, close(4))).cached(),
+            Segment::new(SegmentKind::Prep, Role::System, block(2, &prep_block(&call.prep.pack), close(3))),
+            Segment::new(SegmentKind::Documents, Role::System, block(3, &documents_text, close(4))),
+            Segment::new(SegmentKind::Memory, Role::System, block(4, &call.memory, close(5))).cached(),
         ];
         let mut blocks: Vec<(String, bool)> = Vec::new();
         if scope == TranscriptScope::Full {
@@ -465,10 +491,10 @@ impl ContextBuilder<'_> {
         if blocks.is_empty() {
             let older = transcript.in_blocks > 0;
             let value = if older && scope == TranscriptScope::Recent { asks::OLDER_LEFT_OUT } else { NONE };
-            segments.push(Segment::new(SegmentKind::TranscriptBlock, Role::User, format!("{}{value}", open(4))));
+            segments.push(Segment::new(SegmentKind::TranscriptBlock, Role::User, format!("{}{value}", open(5))));
         } else {
             for (index, (text, full)) in blocks.into_iter().enumerate() {
-                let text = if index == 0 { format!("{}{text}", open(4)) } else { format!("\n\n{text}") };
+                let text = if index == 0 { format!("{}{text}", open(5)) } else { format!("\n\n{text}") };
                 let mut segment = Segment::new(SegmentKind::TranscriptBlock, Role::User, text);
                 segment.cache_after = full;
                 segments.push(segment);
@@ -481,26 +507,45 @@ impl ContextBuilder<'_> {
                 }
             }
         }
-        segments.push(Segment::new(SegmentKind::Facts, Role::User, format!("{}{}", close(5), block(5, &facts(&call.facts), close(6)))));
-        segments.push(Segment::new(SegmentKind::Summary, Role::User, block(6, &call.summary, close(7))));
+        segments.push(Segment::new(SegmentKind::Facts, Role::User, format!("{}{}", close(6), block(6, &facts(&call.facts), close(7)))));
+        segments.push(Segment::new(SegmentKind::Summary, Role::User, block(7, &call.summary, close(8))));
         let skip_turn = match task {
             Task::Answer { turn_id, partial: false, .. } => turn_id,
             _ => None,
         };
         let latest: Vec<String> =
             transcript.latest().iter().filter(|t| Some(t.turn_id.as_str()) != skip_turn).map(TranscriptTurn::line).collect();
-        segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(7, &latest.join("\n"), close(8))));
+        segments.push(Segment::new(SegmentKind::LastTurns, Role::User, block(8, &latest.join("\n"), close(9))));
         let hint = call.hint_level.unwrap_or(template.default_hint_level);
         let previous = match task {
             Task::Rewrite { previous, .. } => previous,
             _ => "",
         };
-        let question = format!("{}{}", block(8, question(task), close(9)), block(9, previous, close(10)));
+        let question = format!("{}{}", block(9, question(task), close(10)), block(10, previous, close(11)));
         segments.push(Segment::new(SegmentKind::Question, Role::User, question));
-        let now = format!("{}{}{}", open(10), now(call, task, hint), pieces[11]);
+        let now = format!("{}{}{}", open(11), now(call, task, hint), pieces[12]);
         segments.push(Segment::new(SegmentKind::Now, Role::User, now));
         Context { segments, plain: crate::plain::applies(&task, hint), answer_language: call.answer_language }
     }
+}
+
+/// The preparation as it goes into its block: without its own "## Your preparation" heading, and with every other
+/// line that starts a Markdown heading made a plain line, so nothing in it reads as a section of the prompt. The
+/// server's renderer does the same (PromptBuilder::prep).
+pub fn prep_block(pack: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    let mut first = true;
+    for line in pack.lines() {
+        let trimmed = line.trim_start();
+        if first && !trimmed.is_empty() {
+            first = false;
+            if trimmed.trim_start_matches('#').trim().eq_ignore_ascii_case("your preparation") && trimmed.starts_with('#') {
+                continue;
+            }
+        }
+        lines.push(if trimmed.starts_with('#') { trimmed.trim_start_matches('#').trim_start() } else { line });
+    }
+    lines.join("\n").trim().to_owned()
 }
 
 /// A piece's leading closing tag (`\n</brief id="…">`), and the rest.

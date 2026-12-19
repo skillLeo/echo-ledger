@@ -4,7 +4,7 @@
 //! not a block. The relay fills them as the server's renderer does (an empty block is `(none)`) and cuts the result
 //! into cacheable segments at the blocks. A pack of another shape (a 1.x pack, with other blocks) is refused at load.
 //!
-//! The relay carries a copy of pack 2.0.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
+//! The relay carries a copy of pack 2.2.0 (`pack/`), so it runs without the server; `RELAY_PACK_DIR` names another
 //! folder of the same shape, and the server's own copy replaces it once the internal endpoint for it exists.
 
 use std::collections::{BTreeMap, HashMap};
@@ -19,9 +19,10 @@ use crate::domain::{HintLevel, LanguageHelp, MeetingType};
 /// The blocks, in cache order (pack 2.0): what never changes first; the closed transcript blocks before the facts and
 /// the summary, which change during the call; the question and a rewrite's previous answer, then the settings and
 /// task (`now`) last.
-pub const PLACEHOLDERS: [&str; 11] = [
+pub const PLACEHOLDERS: [&str; 12] = [
     "system_rules",
     "brief",
+    "prep",
     "documents",
     "project_memory",
     "transcript_blocks",
@@ -224,9 +225,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_built_in_pack_is_2_0_0_for_contract_1_9_0_u() {
+    fn the_built_in_pack_is_2_2_0_for_contract_1_9_0_u() {
         let pack = Pack::built_in();
-        assert_eq!(pack.version, "2.0.0");
+        assert_eq!(pack.version, "2.2.0");
         assert_eq!(pack.contract, "1.9.0-u");
         assert_eq!(
             pack.consent_line,
@@ -245,9 +246,13 @@ mod tests {
         let manifest: serde_json::Value = serde_json::from_str(BUILT_IN[0].1).unwrap();
         assert_eq!(manifest["templates"]["interview"]["reminder"], "Some interviews don't allow AI help. Check the rules.");
         assert_eq!(manifest["templates"]["interview"]["reminder_kind"], "interview");
-        // The app shows it; the prompt never repeats it.
+        // The app shows the interview reminder; the prompt never repeats it.
         let interview = pack.template(MeetingType::Interview).pieces.concat();
         assert!(!interview.contains("Some interviews don't allow") && interview.contains("Do not add any reminder about AI help."));
+        // Since 2.1: Me's preparation, between the brief and the documents, with the interview's and the client's rules.
+        assert!(interview.contains("use Me's prepared answer") && interview.contains("That's a bit outside this role"));
+        let client = pack.template(MeetingType::ExistingClient).pieces.concat();
+        assert!(client.contains("Do not suggest it again unless Them asks for an update") && client.contains("use Me's preparation exactly"));
         for rule in ["<live_assist_rules version=\"2.0\">", "at most 45 words", "⟦", "Say next:", "exactly SKIP", "Never invent", "<material>"] {
             assert!(pack.system_rules().contains(rule), "{rule}");
         }
@@ -260,14 +265,14 @@ mod tests {
             let text = template.pieces.concat();
             assert!(!text.contains("**") && !text.contains("\n#"), "{meeting:?} has markdown");
             // Every material tag closes with the same id it opens with.
-            for tag in ["brief", "documents", "memory", "transcript", "facts", "summary", "last_turns", "question", "previous_answer"] {
+            for tag in ["brief", "prep", "documents", "memory", "transcript", "facts", "summary", "last_turns", "question", "previous_answer"] {
                 assert!(text.contains(&format!("<{tag} id=\"{SID}\">")) && text.contains(&format!("</{tag} id=\"{SID}\">")), "{meeting:?} {tag}");
             }
         }
     }
 
     #[test]
-    fn every_template_is_cut_into_twelve_pieces() {
+    fn every_template_is_cut_into_thirteen_pieces() {
         let pack = Pack::built_in();
         for meeting in MEETINGS {
             let template = pack.template(meeting);

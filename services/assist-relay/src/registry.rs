@@ -61,6 +61,10 @@ pub struct Ledger {
     pub uncharged: Duration,
     /// The grace after the month's live minutes was given in this session (at most once).
     pub grace_used: bool,
+    /// The client opening was shown, and the other side has spoken (pack 2.1): kept with the session's ledger, so a
+    /// reconnect after the session ended (past the resume grace) never shows the opening or the introduction again.
+    pub opening_sent: bool,
+    pub other_spoke: bool,
 }
 
 impl Ledger {

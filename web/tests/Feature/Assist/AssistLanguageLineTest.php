@@ -34,7 +34,7 @@ it('says which letters each language line is written in, with an example, as the
     foreach (glob(base_path('../services/assist-relay/pack/*')) ?: [] as $file) {
         expect(file_get_contents(resource_path('prompts/assist/'.basename($file))))->toBe(file_get_contents($file));
     }
-    expect(PromptPack::shipped()->version())->toBe('2.0.0');
+    expect(PromptPack::shipped()->version())->toBe('2.2.0');
 });
 
 it('names a language line in the wrong letters as the relay does', function (string $text, ?string $metric) {

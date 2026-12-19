@@ -18,11 +18,15 @@
 //! calls, in English and Roman Urdu, held to the natural style's lint (lint.rs): no markdown, short sentences, no stock
 //! phrase or scripted filler, no question back, 2 to 4 marked key words, each variant's length, nothing invented, an
 //! honest bridge for missing experience, the out-of-scope opener, no refusal or lecture, the answer language.
+//!
+//! The prep cases (prep.rs, `eval/prep`) hold what the call gets from Get ready to the person's own inputs (numbers and
+//! names), the client opening with nothing left to no "left" part, and the prepared-question matching to its vectors.
 
 pub mod golden;
 pub mod judge;
 pub mod lint;
 pub mod practice;
+pub mod prep;
 pub mod run;
 pub mod score;
 

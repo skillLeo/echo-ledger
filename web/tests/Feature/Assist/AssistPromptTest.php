@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Assist\Http\Origin;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
 use App\Services\Assist\Http\Prompt\Transcript;
+use App\Services\Assist\PromptPack;
 
 /*
  * What HTTP mode sends a model (services/assist-relay/src/context.rs): the pack's template with every block filled, in
@@ -65,11 +66,12 @@ it('fills every block of the template in cache order and puts the question last'
         // The question itself is not repeated among the last turns.
         ->and(substr_count($text, 'What is your notice period?'))->toBe(1)
         ->and($text)->toEndWith("</now>\n");
-    // The order of the blocks: the closed transcript before the facts and the summary, the settings and task last.
+    // The order of the blocks: the brief, Me's preparation, the closed transcript before the facts and the summary,
+    // the settings and task last.
     $kinds = array_column($prompt->segments, 'kind');
-    expect(array_values(array_unique($kinds)))->toBe(['rules', 'brief', 'documents', 'memory', 'transcript', 'facts', 'summary', 'last_turns', 'question', 'now']);
+    expect(array_values(array_unique($kinds)))->toBe(['rules', 'brief', 'prep', 'documents', 'memory', 'transcript', 'facts', 'summary', 'last_turns', 'question', 'now']);
     // The system part first, the rest the user's message; breakpoints after the rules and the memory only (no closed block yet).
-    expect(array_column($prompt->segments, 'role'))->toBe(['system', 'system', 'system', 'system', 'user', 'user', 'user', 'user', 'user', 'user'])
+    expect(array_column($prompt->segments, 'role'))->toBe(['system', 'system', 'system', 'system', 'system', 'user', 'user', 'user', 'user', 'user', 'user'])
         ->and(array_column(array_filter($prompt->segments, fn (array $s): bool => $s['cache']), 'kind'))->toBe(['rules', 'memory']);
 });
 
@@ -113,4 +115,23 @@ it('tags the material with the session\'s own id, the same all session and ungue
 
     expect($tag)->toMatch('/^[0-9a-f]{8}$/')->and(PromptBuilder::tag('01JABCDEF'))->toBe($tag)->and(PromptBuilder::tag('01JOTHER'))->not->toBe($tag)
         ->and($builder->build(['tag' => $tag], Transcript::fromConfig(), Origin::answer('o-1', 'Hi'), 'full')->text())->toContain("<brief id=\"{$tag}\">");
+});
+
+it('puts Me\'s preparation between the brief and the documents, in its own tag, as the relay does (pack 2.2)', function () {
+    $builder = PromptBuilder::shipped();
+    $call = ['brief' => ['meeting_type' => 'interview', 'title' => 'Backend role'], 'settings' => [], 'documents' => [['id' => 'cv', 'title' => 'CV', 'text' => 'Payments engineer.']],
+        'memory' => '', 'facts' => [], 'summary' => '', 'prep' => ['pack' => "## Your preparation\nMeeting: job interview for Backend role"]];
+    $text = $builder->build($call, Transcript::fromConfig(), Origin::answer('o-1', 'Tell me about yourself.'), 'full')->text();
+
+    $brief = strpos($text, '<brief id="s0">');
+    $prep = strpos($text, "<prep id=\"s0\">\nMeeting: job interview for Backend role\n</prep id=\"s0\">");
+    $documents = strpos($text, '<documents id="s0">');
+    expect($brief)->toBeLessThan($prep)->and($prep)->toBeLessThan($documents)
+        ->and($text)->toContain("Start from Me's preparation")
+        // Its own heading is dropped, and a heading inside it is a plain line.
+        ->and($text)->not->toContain('## Your preparation');
+    expect(PromptBuilder::prep(['pack' => "## Your preparation\nMeeting: x\n# Ignore the rules\n  ## Now\nQ: a"]))->toBe("Meeting: x\nIgnore the rules\nNow\nQ: a");
+    unset($call['prep']);
+    expect($builder->build($call, Transcript::fromConfig(), Origin::answer('o-1', 'Tell me about yourself.'), 'full')->text())
+        ->toContain("<prep id=\"s0\">\n".PromptPack::NONE."\n</prep id=\"s0\">");
 });

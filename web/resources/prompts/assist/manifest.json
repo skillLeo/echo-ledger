@@ -1,13 +1,14 @@
 {
     "pack": "assist",
-    "version": "2.0.0",
+    "version": "2.2.0",
     "contract": "1.9.0-u",
     "updated_at": "2026-12-20",
-    "note": "Live Assist prompt pack 2.0 (V23-05): plain-text rules with XML tags, one meeting block per template, every piece of the meeting's material in a tag that carries the session's random id ({{sid}}), and the settings and task last under now. A template's {{name}} placeholders are the blocks in cache order: what never changes first, the closed transcript blocks before the facts and the summary, the question and now last. Read through App\\Services\\Assist\\PromptPack; no provider is called here.",
+    "note": "Live Assist prompt pack 2.2 (V23-05 with V23-19): plain-text rules with XML tags, one meeting block per template, every piece of the meeting's material (Me's preparation too) in a tag that carries the session's random id ({{sid}}), and the settings and task last under now. A template's {{name}} placeholders are the blocks in cache order: what never changes first, the closed transcript blocks before the facts and the summary, the question and now last. Read through App\\Services\\Assist\\PromptPack; no provider is called here.",
     "system": "system.md",
     "placeholders": [
         "system_rules",
         "brief",
+        "prep",
         "documents",
         "project_memory",
         "transcript_blocks",

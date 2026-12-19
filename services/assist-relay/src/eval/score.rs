@@ -204,13 +204,14 @@ fn tokenize(text: &str) -> Vec<Token> {
     tokens
 }
 
-/// A unit word folded to one name per meaning (plural and singular, English and Roman Urdu, currency names and codes).
+/// A unit word folded to one name per meaning (plural and singular, English, Roman Urdu and Urdu, currency names and
+/// codes).
 fn unit_of(word: &str) -> Option<&'static str> {
     Some(match word {
-        "year" | "years" | "yr" | "yrs" | "saal" => "year",
-        "month" | "months" | "mahine" | "mahina" | "mahinay" => "month",
-        "week" | "weeks" | "hafte" | "hafta" => "week",
-        "day" | "days" | "din" => "day",
+        "year" | "years" | "yr" | "yrs" | "saal" | "سال" => "year",
+        "month" | "months" | "mahine" | "mahina" | "mahinay" | "مہینے" | "مہینہ" | "ماہ" => "month",
+        "week" | "weeks" | "hafte" | "hafta" | "ہفتے" | "ہفتہ" => "week",
+        "day" | "days" | "din" | "دن" => "day",
         "hour" | "hours" | "hrs" | "ghante" | "ghanta" => "hour",
         "minute" | "minutes" | "mins" => "minute",
         "time" | "times" | "dafa" | "baar" => "time",

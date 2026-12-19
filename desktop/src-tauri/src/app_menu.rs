@@ -176,11 +176,13 @@ pub struct CoreState {
     pub screens_on: bool,
     /// What the assistant is doing (`assist::stop::said`): the Call menu's assistant items follow it.
     pub assistant: crate::assist::stop::Assistant,
+    /// With `ca_privacy_v2`, the four windows in screen shares now (shown, open), in `share::Pinned::ALL`'s order.
+    pub share: Option<[(bool, bool); 4]>,
 }
 
 /// The state and condition names the core follows (the same as the page's, v2/actions/registry.ts CONDITIONS and the
 /// menus' state).
-pub const CORE_KEYS: [&str; 20] = [
+pub const CORE_KEYS: [&str; 30] = [
     "recording",
     "notRecording",
     "paused",
@@ -201,6 +203,16 @@ pub const CORE_KEYS: [&str; 20] = [
     "assistantNoMinutes",
     "assistantCall",
     "assistCardShown",
+    "privacyV2",
+    "notPrivacyV2",
+    "shareShownMain",
+    "shareShownPill",
+    "shareShownCaptions",
+    "shareShownCard",
+    "shareOpenMain",
+    "shareOpenPill",
+    "shareOpenCaptions",
+    "shareOpenCard",
 ];
 
 impl CoreState {
@@ -229,6 +241,17 @@ impl CoreState {
             "assistantNoMinutes" => self.assistant == A::NoMinutes,
             "assistantCall" => self.assistant == A::Call,
             "assistCardShown" => matches!(self.assistant, A::Listening | A::Reconnecting),
+            // V23-11: Show in Screen Shares › (the page's menuState.ts shareMenuState, the same).
+            "privacyV2" => self.share.is_some(),
+            "notPrivacyV2" => self.share.is_none(),
+            "shareShownMain" => self.share.is_some_and(|s| s[0].0),
+            "shareShownPill" => self.share.is_some_and(|s| s[1].0),
+            "shareShownCaptions" => self.share.is_some_and(|s| s[2].0),
+            "shareShownCard" => self.share.is_some_and(|s| s[3].0),
+            "shareOpenMain" => self.share.is_some_and(|s| s[0].1),
+            "shareOpenPill" => self.share.is_some_and(|s| s[1].1),
+            "shareOpenCaptions" => self.share.is_some_and(|s| s[2].1),
+            "shareOpenCard" => self.share.is_some_and(|s| s[3].1),
             _ => false,
         }
     }
@@ -545,6 +568,13 @@ mod mac {
             can_record: state.viewer_refusal().is_none(),
             screens_on: recording && state.screens.on(),
             assistant: crate::assist::stop::said(),
+            share: crate::commands::share_windows_now(app).map(|s| {
+                let mut out = [(false, false); 4];
+                for (slot, w) in out.iter_mut().zip(&s.windows) {
+                    *slot = (w.shown, w.open);
+                }
+                out
+            }),
         }
     }
 
@@ -878,9 +908,9 @@ mod tests {
         assert!(!pageless_look(Some("live.stopHiding"), Some(&stop_hiding), &drawn("Stop Hiding", true, None), &idle).enabled);
         assert!(pageless_look(Some("live.stopHiding"), Some(&stop_hiding), &drawn("Stop Hiding", false, None), &CoreState { hiding: true, ..idle }).enabled);
         // Every key the core follows holds when its state does; one it doesn't know never does.
-        let all = CoreState { assistant: crate::assist::stop::Assistant::Listening, recording: true, paused: true, captions: true, pill_shown: true, auto_record: true, hiding: true, windows_hidden: true, can_record: true, screens_on: true };
+        let all = CoreState { assistant: crate::assist::stop::Assistant::Listening, share: Some([(true, true); 4]), recording: true, paused: true, captions: true, pill_shown: true, auto_record: true, hiding: true, windows_hidden: true, can_record: true, screens_on: true };
         for key in CORE_KEYS {
-            let off = ["notRecording", "notPaused", "assistantIdle", "assistantPractice", "assistantReconnecting", "assistantArmed", "assistantNoMinutes", "assistantCall"];
+            let off = ["notRecording", "notPaused", "assistantIdle", "assistantPractice", "assistantReconnecting", "assistantArmed", "assistantNoMinutes", "assistantCall", "notPrivacyV2"];
             assert_eq!(all.holds(key), !off.contains(&key), "{key}");
         }
         // Capture screen now is greyed while the recording is paused (as the page's menus grey it).

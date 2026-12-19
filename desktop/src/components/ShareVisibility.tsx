@@ -5,7 +5,7 @@
 // "Visible · others can see this…". Without the flag the card's and the captions' badge and Settings' rows are as
 // before. The switch and the line say what the system reads back, never only the saved choice.
 import { useEffect, useState } from "react";
-import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type WindowShareState, type WindowShareView } from "../lib/ipc";
+import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type ShareWindows, type WindowShareState, type WindowShareView } from "../lib/ipc";
 import { language, t } from "../i18n";
 import { whenParts } from "../lib/format";
 import { LucideEyeIcon, LucideLockIcon } from "./Icons";
@@ -146,6 +146,36 @@ export function useWindowShare(which: PinnedWindow | null): [WindowShareView | n
   return [view, setView];
 }
 
+/**
+ * What the pages' honest lines say (V23-11): "legacy" without `ca_privacy_v2`; with it, "private" while the account's
+ * "Private during calls" is on, "shown" while it is off.
+ */
+export type PrivacyMode = "legacy" | "private" | "shown";
+export function privacyModeOf(view: WindowShareView | null | undefined): PrivacyMode {
+  if (!view?.toggle) return "legacy";
+  return view.accountPrivate === false ? "shown" : "private";
+}
+export function usePrivacyMode(): PrivacyMode {
+  const [view] = useWindowShare("main");
+  return privacyModeOf(view);
+}
+
+/** The four windows in screen shares now, with `ca_privacy_v2` (the pill's More, V23-11); none without it. */
+export function useShareWindows(): ShareWindows | null {
+  const [windows, setWindows] = useState<ShareWindows | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const read = () => void api.privacyShareWindows().then((w) => alive && setWindows(w)).catch(() => undefined);
+    read();
+    const offs = [listenTo("privacy:changed", read), listenTo("app:status", read)];
+    return () => {
+      alive = false;
+      offs.forEach((off) => void off.then((f) => f()).catch(() => undefined));
+    };
+  }, []);
+  return windows;
+}
+
 /** Whether `ca_privacy_v2` is on (CA-A4), as the core says it: the main window offers its own toggle only then. */
 export function usePrivacyV2(): boolean {
   const [view] = useWindowShare("main");
@@ -199,14 +229,28 @@ export function ShareToggle({ view, onToggle, compact = false, testId = "share-t
 
 /** The quiet line at the foot of the window: what screen shares and recordings see of it now, in the window's language
  * (CA-A4's words, from the core). A Mac never checked has the button that runs Share Check. */
-export function ShareLine({ view, className = "" }: { view: WindowShareView; className?: string }) {
+export function ShareLine({ view, className = "", hideChange = false }: { view: WindowShareView; className?: string; hideChange?: boolean }) {
   const tone = lineTone(view.line);
   return (
     <p className={`share-line share-line--${tone} ${className}`.trim()} data-testid="share-line" role="status">
       <span className="share-line-dot" aria-hidden="true" />
-      <span>{t(view.lineWords)}</span>
+      {/* With a reason the line says it short ("Private · Set for your account · Change"), so it fits the captions' line. */}
+      <span>{view.reasonWords && view.line === "private" ? t("Private") : t(view.lineWords)}</span>
       {view.line === "not_checked" && (
         <button type="button" className="share-line-action" data-hit onClick={() => void api.privacyOpenCheck().catch(() => undefined)}>{t("Run Share Check")}</button>
+      )}
+      {/* V23-11: why it is private when the person didn't choose it here: the account's switch (with Change, which
+          opens Settings at it), or a screen picture being taken. */}
+      {view.reasonWords && (
+        <span className="share-line-reason" data-testid="share-line-reason">
+          <span aria-hidden="true"> · </span>{t(view.reasonWords)}
+          {view.reason === "account" && !hideChange && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button type="button" className="share-line-action" data-hit onClick={() => void api.privacyOpenShareSettings().catch(() => undefined)}>{t("Change")}</button>
+            </>
+          )}
+        </span>
       )}
     </p>
   );

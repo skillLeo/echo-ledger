@@ -28,6 +28,9 @@ pub const HINT_SEEN: &str = "hint_seen";
 pub const ALWAYS_OFFERED: &str = "always_offered";
 pub const STREAK: &str = "streak";
 pub const HIDE_LIVE_WORDS: &str = "hide_live_words";
+/// V23-11: "Private during calls" was turned on once for this account (`privacy::share::migrate_private_calls`): no
+/// other device of it does it again.
+pub const PRIVATE_CALLS_MIGRATED: &str = "private_calls_migrated";
 
 /// The most contacts and apps whose choices are counted for the offer (the oldest goes first).
 pub const OFFER_COUNTS: usize = 100;
@@ -117,6 +120,7 @@ pub fn sendable(key: &str, value: &Value) -> bool {
         HINT_SEEN | ALWAYS_OFFERED => value == &Value::Bool(true),
         STREAK => value.is_null() || streak_from_wire(value).is_some_and(|s| streak_to_wire(Some(s)) == *value),
         HIDE_LIVE_WORDS => value.is_boolean(),
+        PRIVATE_CALLS_MIGRATED => value == &Value::Bool(true),
         _ => false,
     }
 }
@@ -140,6 +144,8 @@ pub struct AccountPrefs {
     pub always_offered: bool,
     pub streak: Option<CardStreak>,
     pub hide_live_words: bool,
+    /// The one-time turn-on of "Private during calls" happened on a device of this account (V23-11).
+    pub private_calls_migrated: bool,
 }
 
 pub fn read(value: Option<&Value>) -> Option<AccountPrefs> {
@@ -150,6 +156,7 @@ pub fn read(value: Option<&Value>) -> Option<AccountPrefs> {
         always_offered: flag(ALWAYS_OFFERED, false),
         streak: v.get(STREAK).and_then(streak_from_wire),
         hide_live_words: flag(HIDE_LIVE_WORDS, true),
+        private_calls_migrated: flag(PRIVATE_CALLS_MIGRATED, false),
     })
 }
 
@@ -209,7 +216,7 @@ pub fn follow(app: &AppHandle, rules: &CallRules) {
         Outbox::load(&state.data_dir, &sign_in)
     };
     let before = state.settings();
-    let merged = merge(&before, &account, &waiting);
+    let mut merged = merge(&before, &account, &waiting);
     let changed = before.card_hint_seen != merged.hint_seen
         || before.always_offered != merged.always_offered
         || before.card_streak != merged.streak
@@ -226,6 +233,22 @@ pub fn follow(app: &AppHandle, rules: &CallRules) {
             eprintln!("[echoledger] following the account's choices: {e}");
         } else if hiding_changed {
             crate::privacy::apply_all(app);
+        }
+    }
+    // V23-11: with ca_privacy_v2 the one-time turn-on of "Private during calls" is decided here, where the account's
+    // answer says whether a device of it already did it (then never again here either).
+    if crate::privacy::privacy_v2(app) {
+        let mut turned_on = false;
+        let held = waiting.keys.contains_key(PRIVATE_CALLS_MIGRATED);
+        let account_did = account.private_calls_migrated || held;
+        if let Ok(after) = state.update_settings(|s| turned_on = crate::privacy::share::migrate_private_calls(s, Some(account_did)))
+            && turned_on
+        {
+            merged.send.push((HIDE_LIVE_WORDS, Value::Bool(true)));
+            merged.send.push((PRIVATE_CALLS_MIGRATED, Value::Bool(true)));
+            crate::privacy::apply_all(app);
+            let _ = tauri::Emitter::emit(app, "settings:changed", &after);
+            crate::actions::emit_status(app);
         }
     }
     for (key, value) in merged.send {
@@ -734,7 +757,7 @@ mod tests {
         let held = merge(&local, &account, &waiting);
         assert_eq!((held.streak, held.hiding), (None, ShareHiding::All));
         // Missing keys take the contract's defaults.
-        assert_eq!(read(Some(&json!({}))), Some(AccountPrefs { hint_seen: false, always_offered: false, streak: None, hide_live_words: true }));
+        assert_eq!(read(Some(&json!({}))), Some(AccountPrefs { hint_seen: false, always_offered: false, streak: None, hide_live_words: true, private_calls_migrated: false }));
         assert_eq!(read(None), None);
     }
 
@@ -1087,4 +1110,84 @@ mod tests {
         assert_eq!(offers.counts.len(), OFFER_COUNTS);
         assert_eq!(offers.counts[0].0, "name:person 50", "the oldest went first");
     }
+
+    /// V23-11 (R2): what the four windows are after the account's answer arrives, in a call or not.
+    fn after_sync(privacy: &crate::privacy::Privacy, local: &Settings, account_private: bool, in_call: bool) -> crate::privacy::Choice {
+        let account = AccountPrefs { hint_seen: false, always_offered: false, streak: None, hide_live_words: account_private, private_calls_migrated: false };
+        let merged = merge(local, &account, &Outbox::default());
+        let settings = Settings { hide_from_sharing: merged.hiding, ..local.clone() };
+        let private = privacy.call_private(settings.hide_from_sharing != ShareHiding::Off, in_call);
+        crate::privacy::Choice::of(&settings, false, 0, in_call, private, privacy.own_choices(), true)
+    }
+
+    #[test]
+    fn a_window_shown_during_a_call_stays_shown_after_a_sync_of_the_account_s_switch() {
+        use crate::privacy::share::Pinned;
+        let privacy = crate::privacy::Privacy::new();
+        // The call started with the account's switch on: every window private.
+        privacy.note_call_private(Some(true));
+        let local = Settings { hide_from_sharing: ShareHiding::All, ..Settings::default() };
+        assert!(!after_sync(&privacy, &local, true, true).show_captions);
+        // The person shows the captions; the account's answer (still on) arrives: they stay shown.
+        privacy.set_own(Pinned::Captions, Some(true));
+        let choice = after_sync(&privacy, &local, true, true);
+        assert!(choice.show_captions, "a window the person showed stays shown");
+        assert!(!choice.show_card && choice.main_hidden, "the others stay as the call started");
+        // A sync in the middle of a call that turns the switch off changes nothing either.
+        let choice = after_sync(&privacy, &local, false, true);
+        assert!(!choice.show_card && choice.main_hidden && choice.show_captions);
+    }
+
+    #[test]
+    fn a_new_call_starts_with_the_account_s_default_and_outside_calls_it_hides_nothing() {
+        let privacy = crate::privacy::Privacy::new();
+        let local = Settings::default();
+        // The switch off for the account: the next call starts with every window shown.
+        privacy.note_call_private(Some(false));
+        let choice = after_sync(&privacy, &local, false, true);
+        assert!(choice.show_card && choice.show_captions && choice.show_pill && !choice.main_hidden);
+        // On again, then a new call: private from its start.
+        privacy.note_call_private(Some(true));
+        let choice = after_sync(&privacy, &local, true, true);
+        assert!(!choice.show_card && !choice.show_captions && !choice.show_pill && choice.main_hidden);
+        // Outside calls the account's switch hides nothing (the main window shows, on or off).
+        privacy.note_call_private(None);
+        for on in [true, false] {
+            assert!(!after_sync(&privacy, &local, on, false).main_hidden);
+        }
+        // The core notes the switch when a call starts and forgets it when it ends.
+        let code = include_str!("privacy/mod.rs");
+        let calls = &code[code.find("pub fn calls_changed<").unwrap()..];
+        assert!(calls[..calls.find("\n}\n").unwrap()].contains("privacy.note_call_private(in_call.then_some(account));"));
+    }
+
+
+    #[test]
+    fn the_one_time_turn_on_is_the_account_s_so_a_second_device_never_does_it_again() {
+        use crate::privacy::share::migrate_private_calls;
+        // The account's marker is read with its choices, and sent like a one-way key.
+        let prefs = read(Some(&json!({"hide_live_words": false, "private_calls_migrated": true}))).unwrap();
+        assert!(prefs.private_calls_migrated && !prefs.hide_live_words);
+        assert!(sendable(PRIVATE_CALLS_MIGRATED, &json!(true)) && !sendable(PRIVATE_CALLS_MIGRATED, &json!(false)));
+        // The first device: live words shown, no marker on the account: turned on, and both keys go.
+        let mut first = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
+        assert!(migrate_private_calls(&mut first, Some(false)));
+        assert_eq!(first.hide_from_sharing, ShareHiding::All);
+        // The person turns it off on the first device; the second device then gets the account's answer (switch off,
+        // marker set): it keeps the person's choice, says nothing and is marked done.
+        let mut second = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
+        assert!(!migrate_private_calls(&mut second, Some(true)));
+        assert_eq!(second.hide_from_sharing, ShareHiding::Off);
+        assert!(second.private_calls_migrated && !second.private_calls_notice);
+        // It happens where the account's answer arrives, and the first device sends the marker with the switch.
+        let code = include_str!("call_prefs.rs");
+        let follow = &code[code.find("pub fn follow(app: &AppHandle, rules: &CallRules) {").unwrap()..];
+        let follow = &follow[..follow.find("\n}\n").unwrap()];
+        assert!(follow.contains("crate::privacy::share::migrate_private_calls(s, Some(account_did))"));
+        assert!(follow.contains("merged.send.push((PRIVATE_CALLS_MIGRATED, Value::Bool(true)));"));
+        // The flag's own turn-on does it only when the account's choices aren't kept.
+        let flag = include_str!("privacy/mod.rs");
+        assert!(flag.contains("let local_only = !crate::call_rules::flag_on(&state);"));
+    }
+
 }

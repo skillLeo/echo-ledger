@@ -4,18 +4,18 @@
 import { useId } from "react";
 import type { CaptionStyle, Corner, Settings } from "../../../lib/ipc";
 import { setting } from "../../../lib/settingsRegistry";
-import { COLOUR_PRESETS, CaptionPreview, CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2 } from "../../../views/main/CaptureSettings";
-import { usePrivacyV2 } from "../../../components/ShareVisibility";
+import { COLOUR_PRESETS, CaptionPreview, captionsShareLine } from "../../../views/main/CaptureSettings";
+import { usePrivacyMode } from "../../../components/ShareVisibility";
 import { ListRow } from "../../components";
 import { Group, LinkSetting, ResetDefaults, SegmentedSetting, SelectSetting, SliderSetting, SwitchSetting, type Patch } from "./rows";
 import { t } from "../../../i18n";
 
 export function CaptionsPageV2({ settings, patch, onStyle }: { settings: Settings; patch: Patch; onStyle: () => void }) {
-  const privacyV2 = usePrivacyV2();
+  const privacyMode = usePrivacyMode();
   return (
     <>
       <CaptionPreview style={settings.captionStyle} lines={settings.captionLines} />
-      <Group footer={<><p>{t(privacyV2 ? CAPTIONS_SHARE_LINE_V2 : CAPTIONS_SHARE_LINE)}</p><p>{t("You can also right-click the captions while recording to change their style.")}</p></>}>
+      <Group footer={<><p>{t(captionsShareLine(privacyMode))}</p><p>{t("You can also right-click the captions while recording to change their style.")}</p></>}>
         <SwitchSetting id="captions.enabled" on={settings.captionsOnRecord} onChange={(v) => void patch({ captionsOnRecord: v })} />
         <LinkSetting id="captions.style" onOpen={onStyle} />
       </Group>
