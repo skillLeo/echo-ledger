@@ -1607,8 +1607,8 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByTestId("pill-problem")).toHaveTextContent(sentence);
     expect(face.textContent, "the face as it was: the button stays under the pointer").toBe(before);
     expect(screen.queryByRole("button", { name: "Retry" }), "a press again won't change the plan").toBeNull();
-    // Its row has the window's room.
-    expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true });
+    // Its short row fits the closed window: the window never grows, so the captions and the card never move.
+    expect(callsOf("pill_expanded").filter((c) => c.warning === true)).toEqual([]);
     for (const code of ["session_active", "assist_starting"]) {
       respondWith("assist_open", () => Promise.reject({ code, text: "x", message: "x" }));
       fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
@@ -1622,6 +1622,30 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByTestId("pill-problem")).toHaveTextContent("Live Assist didn't start");
     expect(face.textContent).toBe(before);
     expect(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("the other side not heard is said in the face: the window never grows and the windows around the pill never move", async () => {
+    await shown(call);
+    const before = callsOf("pill_expanded").length;
+    await emitEvent("capture:far_side", { silent: true, seconds: 30 });
+    await flushAsync();
+    const face = screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary")!;
+    expect(face).toHaveTextContent("Not hearing the other side");
+    expect(screen.queryByTestId("pill-problem")).toBeNull();
+    expect(callsOf("pill_expanded").slice(before), "no resize, no restack").toEqual([]);
+  });
+
+  it("More › Get help on this call goes the button's way: the card, or Live Assist on this call", async () => {
+    respond("assist_open", undefined);
+    await shown(makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", assistButton: true, assistHelp: true }));
+    fireEvent.click(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary")!);
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Get help on this call" }));
+    await flushAsync();
+    expect(callsOf("assist_open")).toHaveLength(1);
+    expect(callsOf("assist_start")).toHaveLength(0);
   });
 
   it("busy while its click is on its way or the captions' start runs: a second click asks the core nothing", async () => {

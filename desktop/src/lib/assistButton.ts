@@ -19,3 +19,18 @@ export function assistButtonFailure(e: unknown): { line: string; retry: boolean 
   if (code === "assist_plan") return { line: errorMessage(e), retry: false };
   return { line: ASSIST_DIDNT_START, retry: true };
 }
+
+/** A start refused only because another is under way (the pill's or the captions' Live Assist): its card comes. */
+export function startingElsewhere(e: unknown): boolean {
+  return (e as { code?: unknown } | null)?.code === "assist_starting";
+}
+
+/** `start`, where a refusal because another start is under way is no failure (its card comes). */
+export async function unlessStarting<T>(start: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await start();
+  } catch (e) {
+    if (startingElsewhere(e)) return undefined;
+    throw e;
+  }
+}

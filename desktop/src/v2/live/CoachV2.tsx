@@ -15,6 +15,7 @@ import { useAssistHelp } from "./offered";
 
 export { liveAssistOffered } from "./offered";
 import { t, useLanguage } from "../../i18n";
+import { unlessStarting } from "../../lib/assistButton";
 
 /** Live Assist's name wherever it is offered. */
 export const COACH_TITLE = "Live Assist · your interview and meeting coach";
@@ -48,7 +49,7 @@ export function CoachV2({ projects, recordingRef, run }: CoachV2Props) {
     if (!recordingRef || helping) return;
     setHelping(true);
     try {
-      await run(() => api.assistStart(null, null, false, recordingRef));
+      await run(() => unlessStarting(() => api.assistStart(null, null, false, recordingRef)));
     } finally {
       setHelping(false);
     }

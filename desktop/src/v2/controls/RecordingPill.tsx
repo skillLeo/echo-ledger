@@ -35,7 +35,9 @@ export type PillModel = {
    * ("Couldn't pause", Retry beside it), or what the recording is missing right now, which the app deals with on its
    * own (a lost device it keeps reopening, the other side not heard). */
   /** `detail`: the whole line when `text` is its few words for the closed pill (on hover and for screen readers). */
-  problem?: { text: string; retry: boolean; detail?: string } | null;
+  /** `click`: a control the person pressed failed (not what the recording misses): with the Live Assist button it is a
+   * short row under the pill rather than in the face. */
+  problem?: { text: string; retry: boolean; detail?: string; click?: boolean } | null;
   /** A word from the core in place of the name for a moment ("Voice note saved"). */
   notice?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
@@ -358,6 +360,13 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   // window's edge the line gives way with an ellipsis instead. Closed, it is placed as before.
   const pillRef = useRef<HTMLDivElement>(null);
   const faceRef = useRef<HTMLButtonElement>(null);
+  /** The closed face's width with nothing in its name's place, kept while the Live Assist button shows. */
+  const heldFace = useRef(0);
+  useLayoutEffect(() => {
+    const free = !model.problem && !model.saving && !model.notice;
+    if (open || !free || !faceRef.current) return;
+    heldFace.current = faceRef.current.getBoundingClientRect().width;
+  });
   const closedAt = useRef<DOMRect | null>(null);
   // Held from the controls' opening until they close, "Saving…" included: a Stop that fails brings them back where they
   // were, with Retry before the face, so nothing has moved under the pointer.
@@ -418,13 +427,18 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   };
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
   // A problem's line in the window's language (the pill's own lines from the catalogue; the core's come translated).
-  // With the Live Assist button a problem goes under the pill, like a warning: in the name's place it would widen the
-  // face and take the button from under the pointer.
-  const problemBelow = assistShown && !!model.problem;
+  // With the Live Assist button the face keeps its width whatever it says, so the button never leaves the pointer: what
+  // the recording misses (the other side not heard, a lost device) is said in the name's place, cut with an ellipsis,
+  // whole in its tooltip. A control that failed is a short row under the pill with Retry, inside the closed window (the
+  // window never grows for a line that lasts seconds); with a warning under the pill it goes in the face too, the
+  // warning keeping the one row.
+  const problemBelow = assistShown && !!model.problem?.click && !model.warning && !model.saving;
   const problemText = model.problem && !problemBelow ? t(model.problem.text) : null;
   const problemWhole = model.problem && !problemBelow ? t(model.problem.detail ?? model.problem.text) : null;
   const belowText = problemBelow && model.problem ? t(model.problem.text) : null;
   const belowWhole = problemBelow && model.problem ? t(model.problem.detail ?? model.problem.text) : null;
+  /** The face held at the width it had before a problem came in its name's place (while the Live Assist button shows). */
+  const faceHeld = assistShown && !open && !!problemText && !model.saving && heldFace.current > 0 ? heldFace.current : 0;
   const retryWord = t("Retry");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
@@ -545,13 +559,14 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
-        {model.problem?.retry && !model.saving && !problemBelow && (
+        {model.problem?.retry && !model.saving && !assistShown && (
           // Beside the line, never inside the pill's own button, and before it: the pill grows away from its face, so
           // Retry never comes where a click on the face would land. A round button (its name on its tooltip, in the
           // window's language), so it fits beside a call's controls in Urdu too.
           <Button size="sm" variant="quiet" icon={Icons.RefreshIcon} className="el-pill__retry" aria-label={retryWord} {...tipFor(retryWord)} onClick={actions.onRetry} />
         )}
-        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
+        <button ref={faceRef} type="button" className={`el-pill__summary${faceHeld ? " el-pill__summary--held" : ""}`}
+          style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : faceHeld ? { inlineSize: `${faceHeld}px`, minInlineSize: `${faceHeld}px`, maxInlineSize: `${faceHeld}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
           {model.notice && !problemText && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
@@ -561,7 +576,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
               {model.paused && <span className="el-pill__paused">Paused</span>}
               {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
-              {!(model.problem?.retry && !model.saving && !problemBelow) && <span className="el-pill__time">{model.elapsed}</span>}
+              {!(model.problem?.retry && !model.saving && !assistShown) && <span className="el-pill__time">{model.elapsed}</span>}
               <span className={`el-pill__name${problemText && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
               {model.storage && !problemText && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
@@ -611,21 +626,20 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           </div>
         )}
         {/* The controls' tooltips while they show; the Live Assist button's while the pill is closed. */}
-        {tip && !more && (controlsShown || (!open && !!tip.el?.classList.contains("el-pill__assist"))) && (
+        {tip && !more && (controlsShown || (!open && !!tip.el?.closest(".el-pill__assist, .el-pill__summary, .el-pill-problem"))) && (
           <span ref={tipEl} className="el-tip el-pill-tip" id="el-pill-tip" role="tooltip" dir="auto" lang={urduText(tip.text) ? "ur" : undefined}
             style={tipPlace(tip.box, !!anchor?.up, window.innerWidth)}>{tip.text}</span>
         )}
       </div>
       {belowText && (
-        // A problem with the Live Assist button on the pill: its own row, whole, Retry under it when a press again helps.
-        <div className="el-pill-warning el-pill-warning--stacked el-pill-problem" data-hit data-material role="alert" data-testid="pill-problem">
+        // A control that failed, with the Live Assist button on the pill: one short row with Retry, inside the closed
+        // window (its line cut with an ellipsis, whole in its tooltip).
+        <div className="el-pill-warning el-pill-problem" data-hit data-material role="alert" data-testid="pill-problem">
           <span className="el-pill-warning__line">
             <Icons.WarningIcon />
-            <span className="el-pill-warning__text" dir="auto" lang={urduText(belowText) ? "ur" : undefined} title={belowWhole ?? undefined}>{belowText}</span>
+            <span className="el-pill-warning__text" dir="auto" lang={urduText(belowText) ? "ur" : undefined} title={belowWhole ?? undefined} {...tipFor(belowWhole ?? belowText)}>{belowText}</span>
           </span>
-          {model.problem?.retry && (
-            <span className="el-pill-warning__buttons"><Button size="sm" variant="quiet" onClick={actions.onRetry}>{retryWord}</Button></span>
-          )}
+          {model.problem?.retry && <Button size="sm" variant="quiet" onClick={actions.onRetry}>{retryWord}</Button>}
         </div>
       )}
       {model.warning && (

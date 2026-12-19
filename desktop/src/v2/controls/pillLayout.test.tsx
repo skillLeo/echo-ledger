@@ -515,7 +515,7 @@ describe("the Live Assist button on a call's pill", () => {
   });
 
   it("while it shows, a hover never opens the controls: a pointer crossing the face to reach it finds it, never Stop", () => {
-    // Review: crossing the face for more than 300 ms opened the controls, and Stop came where Live Assist was.
+    // Crossing the face for more than 300 ms opened the controls, and Stop came where Live Assist was.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const a = { ...actions(), onAssist: vi.fn() };
@@ -555,29 +555,62 @@ describe("the Live Assist button on a call's pill", () => {
     expect(document.getElementById("el-pill-controls")).toBeNull();
   });
 
-  it("a failure or a missing side goes under the pill, never into the face: the button stays under the pointer", () => {
-    // Review: "Live Assist didn't start" in the name's place widened the face and took the button from under the pointer.
-    const a = { ...actions(), onRetry: vi.fn() };
-    const { rerender } = render(<RecordingPill model={LIVE} actions={a} />);
-    const face = () => document.querySelector<HTMLElement>(".el-pill__summary")!;
-    const before = face().textContent;
-    for (const problem of [{ text: "Live Assist didn't start", retry: true }, { text: "Not hearing the other side", retry: false }]) {
-      rerender(<RecordingPill model={{ ...LIVE, problem }} actions={a} />);
-      expect(face().textContent, "the face as it was").toBe(before);
-      expect(order(), "nothing before the face, nothing between it and the button").toEqual(["face", "assist"]);
-      expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry"), "no Retry in the pill").toBeNull();
-      const row = screen.getByTestId("pill-problem");
-      expect(row).toHaveTextContent(problem.text);
-      expect(screen.getByTestId("recording-pill-v2").contains(row), "under the pill, outside it").toBe(false);
-      expect(within(row).queryByRole("button", { name: "Retry" }) !== null).toBe(problem.retry);
+  it("what the recording misses is said in a face held at its width, cut with an ellipsis, whole in its tooltip: the button stays under the pointer", () => {
+    // "Not hearing the other side" in the name's place widened the face and took the button from under the pointer.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const right = this.classList.contains("el-pill__summary") ? 150 : 352;
+      return { x: 0, y: 0, top: 0, left: 0, bottom: 40, right, width: right, height: 40, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
+      const face = () => document.querySelector<HTMLElement>(".el-pill__summary")!;
+      expect(face().style.inlineSize, "nothing held while the name shows").toBe("");
+      for (const problem of [{ text: "Not hearing the other side", retry: false }, { text: "Microphone lost: reopening it.", detail: "The microphone was unplugged. Reopening it as soon as it is back.", retry: false }]) {
+        rerender(<RecordingPill model={{ ...LIVE, problem }} actions={actions()} />);
+        expect(face().style.inlineSize, "held at the width it had").toBe("150px");
+        expect(face().style.maxInlineSize).toBe("150px");
+        expect(face()).toHaveClass("el-pill__summary--held");
+        expect(face()).toHaveTextContent(problem.text);
+        expect(face()).toHaveAttribute("data-tip", problem.detail ?? problem.text);
+        expect(order(), "nothing before the face, nothing between it and the button").toEqual(["face", "assist"]);
+        expect(screen.queryByTestId("pill-problem"), "no row under the pill: the window never grows for it").toBeNull();
+      }
+      rerender(<RecordingPill model={LIVE} actions={actions()} />);
+      expect(face().style.inlineSize, "let go when the name is back").toBe("");
+    } finally {
+      rect.mockRestore();
     }
-    rerender(<RecordingPill model={{ ...LIVE, problem: { text: "Live Assist didn't start", retry: true } }} actions={a} />);
-    fireEvent.click(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Retry" }));
+  });
+
+  it("a failed control is one short row under the pill with Retry; with a warning there, the warning keeps the one row", () => {
+    const a = { ...actions(), onRetry: vi.fn() };
+    const failed = { text: "Live Assist didn't start", retry: true, click: true };
+    const { rerender } = render(<RecordingPill model={{ ...LIVE, problem: failed }} actions={a} />);
+    const face = () => document.querySelector<HTMLElement>(".el-pill__summary")!;
+    const row = screen.getByTestId("pill-problem");
+    expect(row).toHaveTextContent(failed.text);
+    expect(row, "one line, not the stacked warning").not.toHaveClass("el-pill-warning--stacked");
+    expect(screen.getByTestId("recording-pill-v2").contains(row), "outside the pill").toBe(false);
+    expect(face(), "the face says the name").toHaveTextContent("Muneeb · WhatsApp");
+    expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry"), "no Retry before the face").toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
-    // Without the button a problem is in the face, as before.
+    // A refusal a press again won't change (the plan's): the same row, no Retry.
+    rerender(<RecordingPill model={{ ...LIVE, problem: { text: "Live Assist is in the Pro plan.", retry: false, click: true } }} actions={a} />);
+    expect(screen.getByTestId("pill-problem")).toHaveTextContent("Live Assist is in the Pro plan.");
+    expect(within(screen.getByTestId("pill-problem")).queryByRole("button", { name: "Retry" })).toBeNull();
+    // Both: the other side not recorded (its two buttons) and a failed control. One row under the pill, the warning's.
+    const warning = { text: "Other side not recorded", sentence: "The other side isn't being recorded.", notRecorded: true };
+    rerender(<RecordingPill model={{ ...LIVE, problem: failed, warning }} actions={a} />);
+    expect(screen.queryByTestId("pill-problem")).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(within(screen.getByTestId("missing-permission")).getByRole("button", { name: "Open System Settings" })).toBeInTheDocument();
+    expect(face(), "the failure in the face meanwhile").toHaveTextContent(failed.text);
+    // Without the button a problem is in the face, Retry before it, as before.
     rerender(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't stop", retry: true } }} actions={a} />);
     expect(screen.queryByTestId("pill-problem")).toBeNull();
     expect(face()).toHaveTextContent("Couldn't stop");
+    expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry")).not.toBeNull();
   });
 
   it("starting: busy, the same words and width, and a click does nothing; its tip is its description", () => {

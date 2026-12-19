@@ -372,6 +372,21 @@ describe("the assist window", () => {
     expect(within(card).getByText("Suggestions appear here when they ask you something.")).toBeInTheDocument();
   });
 
+  it("a Help me now waiting for one session never carries over to the next", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_send", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", STARTED));
+    fireEvent.click(screen.getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(screen.getByText("Will ask once connected")).toBeInTheDocument();
+    await act(() => emitEvent("assist:message", { type: "ended", reason: "closed", message: null }));
+    await act(() => emitEvent("assist:message", { ...STARTED, session_id: "as-2" } as unknown as AssistMessage));
+    expect(screen.queryByText("Will ask once connected")).toBeNull();
+    expect(screen.getByRole("button", { name: "Help me now" })).toBeEnabled();
+  });
+
   it("says the mode the server chose from the start: Free's Fast, or Captions only when the month's time is used", async () => {
     respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
     render(<AssistApp />);

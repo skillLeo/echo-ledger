@@ -157,9 +157,11 @@ export default function AssistApp() {
   };
   // Help me now before the relay is ready waits for it, once: the card says so until it connects.
   const [helpWaiting, setHelpWaiting] = useState(false);
+  // A new session (or none) starts with nothing waiting; the one waiting goes once the relay is ready.
+  useEffect(() => setHelpWaiting(false), [state.sessionId]);
   useEffect(() => {
-    if (state.connected || !state.sessionId) setHelpWaiting(false);
-  }, [state.connected, state.sessionId]);
+    if (state.connected) setHelpWaiting(false);
+  }, [state.connected]);
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
   // Esc over the card hides it, as its × does (PILL-06).
   useEscape(showing, onHide);
