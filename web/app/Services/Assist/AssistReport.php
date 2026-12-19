@@ -27,7 +27,10 @@ use Illuminate\Support\Facades\DB;
  *   three grammar fixes;
  * - from the model (config `assist.report.model`, one call billed to the session's allowance, Practice's for
  *   Practice): the summary (and in the prep's language when it asked for language help), mistakes against the facts
- *   ledger, promises, action items (added to the prep's project memory after a live call) and a follow-up email.
+ *   ledger, promises, action items (added to the prep's project memory after a live call) and a follow-up email;
+ * - after the call (V23-30, plan CA-B7): a client or boss call's follow-up message (FollowUpDraft: only what the call
+ *   said), an interview's or Practice's three hardest questions to practise again, and how many of the prepared
+ *   questions came up (PrepCoverage) with the prep's id for "Use again for the next round".
  *
  * Without the model (not set up, the allowance spent, or it failed) the report still has the table, the coaching
  * numbers, the relay's running summary and the facts ledger. A report made again (a late post from the relay) asks the
@@ -63,6 +66,7 @@ final class AssistReport
         }
         $coaching['grammar'] = $words['grammar'];
         $memory = $ai['status'] === 'ready' ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
+        $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
 
         return [
             'version' => self::VERSION,
@@ -84,6 +88,14 @@ final class AssistReport
             'action_items' => $words['action_items'],
             'memory_added' => $memory,
             'follow_up_email' => $words['follow_up_email'],
+            // Since V23-30: the follow-up message, the questions to practise again and what came up from the prep.
+            'follow_up' => FollowUpDraft::wanted($prep instanceof AssistPrep ? $prep : null, $session->practice) ? $words['follow_up'] : null,
+            'practice_again' => self::practiceAgain($qa, $session->practice || ($prep instanceof AssistPrep && $prep->meeting_type === 'interview')),
+            'prep_id' => $ownPrep?->id,
+            'prep_coverage' => $ownPrep !== null && ! $session->practice && is_array($ownPrep->prep_result)
+                ? PrepCoverage::of(array_values((array) ($ownPrep->prep_result['questions'] ?? [])), array_map(fn (array $row): string => (string) $row['question'], $qa),
+                    $suggestions->where('kind', 'prepared')->pluck('text')->filter()->map(fn ($t): string => (string) $t)->values()->all())
+                : null,
             'facts' => $session->facts ?? [],
             'running_summary' => $session->summary,
             // Since L1: every suggestion shown and what was done with it.
@@ -154,6 +166,26 @@ final class AssistReport
             'text' => (string) $last->text,
             'action' => $mine->contains(fn (AssistSuggestion $s): bool => $s->action === 'used') ? 'used' : $last->action,
         ];
+    }
+
+    /**
+     * "Practice the 3 hardest questions again": the questions missed, then the weak ones, then those with no verdict
+     * (the model's part missing), in the order asked within each; a good answer is never in it. Only for an interview
+     * or Practice ([$wanted]).
+     *
+     * @param  list<array<string, mixed>>  $qa
+     * @return list<array{index: int, question: string}>
+     */
+    private static function practiceAgain(array $qa, bool $wanted): array
+    {
+        if (! $wanted) {
+            return [];
+        }
+        $rank = ['missed' => 0, 'weak' => 1];
+        $hard = array_values(array_filter($qa, fn (array $row): bool => ($row['verdict'] ?? null) !== 'good'));
+        usort($hard, fn (array $a, array $b): int => [$rank[$a['verdict'] ?? ''] ?? 2, $a['index']] <=> [$rank[$b['verdict'] ?? ''] ?? 2, $b['index']]);
+
+        return array_map(fn (array $row): array => ['index' => (int) $row['index'], 'question' => (string) $row['question']], array_slice($hard, 0, 3));
     }
 
     /**
@@ -269,7 +301,7 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice)];
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice, $input)];
     }
 
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */
@@ -361,6 +393,8 @@ final class AssistReport
                 'type' => $prep instanceof AssistPrep ? $prep->meeting_type : 'general',
                 'title' => $prep?->title, 'other_person' => $prep?->counterpart, 'company' => $prep?->company,
                 'goals' => $prep?->goals, 'to_discuss' => $prep?->to_discuss,
+                // The person, by the name they introduce themself with (the follow-up message is from them).
+                'me' => $prep?->my_name,
             ],
             'practice' => $session->practice,
             'questions' => array_map(fn (array $row): array => [
@@ -370,6 +404,7 @@ final class AssistReport
             'running_summary' => $session->summary,
             'transcript' => $lines,
             'translate_to' => $prep instanceof AssistPrep && $prep->language_help !== 'off' ? $prep->language_help : null,
+            'follow_up_wanted' => FollowUpDraft::wanted($prep, $session->practice),
         ];
     }
 
@@ -378,9 +413,10 @@ final class AssistReport
      *
      * @param  array<string, mixed>  $data
      * @param  list<array<string, mixed>>  $qa
+     * @param  array<string, mixed>  $input  what the model read: the follow-up message may use only its numbers and names
      * @return array<string, mixed>
      */
-    private static function clean(array $data, array $qa, ?AssistPrep $prep, bool $practice): array
+    private static function clean(array $data, array $qa, ?AssistPrep $prep, bool $practice, array $input): array
     {
         $text = fn (mixed $v, int $max): string => is_string($v) ? mb_substr(trim($v), 0, $max) : '';
         $list = fn (mixed $v, int $count, int $max): array => array_values(array_filter(array_map(fn (mixed $s): string => $text($s, $max), array_slice(is_array($v) ? $v : [], 0, $count)), fn (string $s): bool => $s !== ''));
@@ -420,13 +456,31 @@ final class AssistReport
             'action_items' => $list($data['action_items'] ?? [], 8, 300),
             // Practice has no one to write to, whatever the model wrote.
             'follow_up_email' => ! $practice && $text($email['body'] ?? '', 4000) !== '' ? ['subject' => $text($email['subject'] ?? '', 200), 'body' => $text($email['body'], 4000)] : null,
+            'follow_up' => ($input['follow_up_wanted'] ?? false) ? FollowUpDraft::clean($data['follow_up'] ?? null, self::callWords($input)) : null,
         ];
+    }
+
+    /**
+     * Every word of the call the model read: the transcript, the facts, the running summary and the meeting's own
+     * fields (who it is with, the company, the person's name).
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private static function callWords(array $input): string
+    {
+        $meeting = array_filter((array) ($input['meeting'] ?? []), 'is_string');
+
+        // A line's clock ("[12:30] Them: …") is not something said: its numbers never ground a draft.
+        $lines = array_map(fn (mixed $line): string => (string) preg_replace('/^\[\d+:\d\d\] /', '', (string) $line), (array) ($input['transcript'] ?? []));
+
+        return implode("\n", [...$lines, ...array_map('strval', (array) ($input['facts'] ?? [])),
+            (string) ($input['running_summary'] ?? ''), ...array_values($meeting)]);
     }
 
     /** @return array<string, mixed> the model's part when there is none */
     private static function empty(): array
     {
-        return ['summary' => '', 'summary_translation' => null, 'qa' => [], 'mistakes' => [], 'promises' => [], 'grammar' => [], 'action_items' => [], 'follow_up_email' => null];
+        return ['summary' => '', 'summary_translation' => null, 'qa' => [], 'mistakes' => [], 'promises' => [], 'grammar' => [], 'action_items' => [], 'follow_up_email' => null, 'follow_up' => null];
     }
 
     /**
@@ -449,6 +503,7 @@ final class AssistReport
             'mistakes' => (array) ($report['mistakes'] ?? []), 'promises' => (array) ($report['promises'] ?? []),
             'grammar' => (array) ($report['coaching']['grammar'] ?? []), 'action_items' => (array) ($report['action_items'] ?? []),
             'follow_up_email' => $report['follow_up_email'] ?? null,
+            'follow_up' => $report['follow_up'] ?? null,
         ];
     }
 
