@@ -474,7 +474,7 @@ pub struct Privacy {
     bar_on_screen: AtomicBool,
     /// The four windows' own choices (true shown, false hidden), each until that window closes, a Visible one also until
     /// a call starts or ends (CA-A4: the next call starts private again). Kept in memory only.
-    own: Mutex<BTreeMap<share::Pinned, bool>>,
+    own: Mutex<BTreeMap<share::Pinned, (bool, Instant)>>,
     /// A call was on at the last look ([`Privacy::note_in_call`]), and when that last changed.
     in_call_seen: AtomicBool,
     call_changed_at: Mutex<Option<Instant>>,
@@ -557,14 +557,19 @@ impl Privacy {
     /// The four windows' own choices now, in [`share::Pinned::ALL`]'s order.
     pub fn own_choices(&self) -> [Option<bool>; 4] {
         let own = lock(&self.own);
-        share::Pinned::ALL.map(|which| own.get(&which).copied())
+        share::Pinned::ALL.map(|which| own.get(&which).map(|(shown, _)| *shown))
     }
 
     /// A window's toggle: its choice, or none when it is what the default says now (so the default decides again).
     pub fn set_own(&self, which: share::Pinned, keep: Option<bool>) {
+        self.set_own_at(which, keep, Instant::now());
+    }
+
+    /// The same, made at `at` (a call's change resets only the choices made before it).
+    pub fn set_own_at(&self, which: share::Pinned, keep: Option<bool>, at: Instant) {
         let mut own = lock(&self.own);
         match keep {
-            Some(shown) => own.insert(which, shown),
+            Some(shown) => own.insert(which, (shown, at)),
             None => own.remove(&which),
         };
     }
@@ -574,12 +579,13 @@ impl Privacy {
         lock(&self.own).remove(&which).is_some()
     }
 
-    /// A call started or ended (and stayed so, [`CALL_SETTLE`]): every Visible choice goes, so the next call starts
-    /// private again. A choice to hide is never undone by itself. True when one went.
-    pub fn forget_visible_own(&self) -> bool {
+    /// A call started or ended at `changed` (and stayed so, [`CALL_SETTLE`]): every Visible choice made before it goes,
+    /// so the next call starts private again; one made since (the person showing a window in the new call) stays. A
+    /// choice to hide is never undone by itself. True when one went.
+    pub fn forget_visible_own(&self, changed: Instant) -> bool {
         let mut own = lock(&self.own);
         let before = own.len();
-        own.retain(|_, shown| !*shown);
+        own.retain(|_, (shown, at)| !*shown || *at > changed);
         own.len() != before
     }
 
@@ -593,16 +599,11 @@ impl Privacy {
         changed
     }
 
-    /// The last change of a call has held for [`CALL_SETTLE`] at `now`: taken once, the Visible choices go then (a
-    /// meeting detection that blinks never resets them).
-    pub fn call_settled(&self, now: Instant) -> bool {
+    /// The last change of a call, when it has held for [`CALL_SETTLE`] at `now`: taken once, the Visible choices made
+    /// before it go then (a meeting detection that blinks never resets them).
+    pub fn call_settled(&self, now: Instant) -> Option<Instant> {
         let mut at = lock(&self.call_changed_at);
-        if settle_due(*at, now) {
-            *at = None;
-            true
-        } else {
-            false
-        }
+        if settle_due(*at, now) { at.take() } else { None }
     }
 
     /// CA-A5: the Mac tip shows once per Live Assist session, even when the card's window is built again. True the
@@ -793,13 +794,13 @@ fn built<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let label = window.label().to_string();
     if let (Some(state), Some(kind), Some(protect)) = (app.try_state::<crate::AppState>(), privacy.kind_of(&label), wanted_for(app, &label)) {
         let settings = state.settings();
-        enforce(app, window, protect, &settings);
+        enforce(app, window, protect, &settings, &Pass::default());
         if away(kind, &privacy.reasons(), &choice_now(app), privacy.main_asked()) {
             lock(&privacy.put_away).insert(label);
             put_away(window, true);
         } else if reveals_itself(kind) {
             // Built off the screen: they come on only once their flag reads back as set.
-            gate(app, window, true);
+            gate(app, window, true, &Pass::default());
         }
     }
 }
@@ -809,13 +810,13 @@ fn built<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 /// the window brought on, left, or taken off ([`gate_step`]). One whose flag did not hold is taken off the screen, even
 /// one already on it, the person is told, and the next lifecycle point tries again. `may_show`: built, reconcile and a
 /// retry may bring it on; `apply_all`'s check of the windows on screen only takes one off.
-fn gate<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, may_show: bool) {
-    let (handle, target) = (app.clone(), window.clone());
+fn gate<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, may_show: bool, pass: &Pass) {
+    let (handle, target, pass) = (app.clone(), window.clone(), pass.clone());
     let _ = window.run_on_main_thread(move || {
         let Some(privacy) = handle.try_state::<Privacy>() else { return };
         let Some(kind) = privacy.kind_of(target.label()) else { return };
         let protect = wanted_for(&handle, target.label()).unwrap_or(true);
-        let mut live = LiveWindow { app: &handle, window: &target };
+        let mut live = LiveWindow { app: &handle, window: &target, pass: &pass };
         let was_held_back = privacy.is_held_back(target.label());
         let Some(reveal) = run_gate(&privacy, kind, &choice_now(&handle), protect, &mut live, may_show) else { return };
         if reveal == Reveal::HeldBack
@@ -847,6 +848,28 @@ pub trait GateWindow {
 struct LiveWindow<'a, R: Runtime> {
     app: &'a AppHandle<R>,
     window: &'a WebviewWindow<R>,
+    pass: &'a Pass,
+}
+
+/// One pass of setting flags (an [`apply_all`], a window built): on Windows the top-level windows and EchoLedger's own
+/// are listed once for the pass, the first time a window's owned windows need them, and shared by every window it sets.
+#[derive(Clone, Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Pass(std::sync::Arc<std::sync::OnceLock<PassWindows>>);
+
+/// What a [`Pass`] lists: the top-level windows, this process's id, and EchoLedger's own windows' handles.
+pub type PassWindows = (Vec<win::TopLevel>, u32, Vec<isize>);
+
+impl Pass {
+    /// The windows listed for this pass (on the main thread, where they are built and destroyed).
+    #[cfg(windows)]
+    fn listed_top_levels<R: Runtime>(&self, app: &AppHandle<R>) -> &PassWindows {
+        self.0.get_or_init(|| {
+            use win::Affinity;
+            let (all, pid) = win::System.top_levels();
+            (all, pid, own_hwnds(app))
+        })
+    }
 }
 
 impl<R: Runtime> GateWindow for LiveWindow<'_, R> {
@@ -857,7 +880,7 @@ impl<R: Runtime> GateWindow for LiveWindow<'_, R> {
         self.window.is_visible().unwrap_or(false)
     }
     fn flag_held(&mut self, protect: bool) -> bool {
-        flag_held_here(self.app, self.window, protect)
+        flag_held_here(self.app, self.window, protect, self.pass)
     }
     fn put_away(&mut self, off: bool) {
         put_away(self.window, off);
@@ -885,30 +908,30 @@ pub fn run_gate(privacy: &Privacy, kind: Kind, choice: &Choice, protect: bool, w
 }
 
 /// On the main thread: sets the window's flag and reads it back; true when it reads as wanted.
-fn flag_held_here<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: bool) -> bool {
+fn flag_held_here<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: bool, pass: &Pass) -> bool {
     #[cfg(windows)]
     {
         let (Ok(hwnd), Some(wanted)) = (window.hwnd(), affinity_for(app, window.label())) else { return false };
         let _ = protect;
-        set_and_read_back(app, window.label(), hwnd.0 as isize, wanted)
+        set_and_read_back(app, window.label(), hwnd.0 as isize, wanted, pass)
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = app;
+        let _ = (app, pass);
         let set = window.set_content_protected(protect).is_ok();
         let wanted = if protect { share::Read::Hidden } else { share::Read::Shown };
         set && read_flag_here(window) == Some(wanted)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = (app, window, protect);
+        let _ = (app, window, protect, pass);
         true
     }
 }
 
 /// The flag on one window. Windows: our own `SetWindowDisplayAffinity` with the build gate and a read-back (tao's
 /// call ignores the result and has no fallback); elsewhere Tauri's `set_content_protected` (`sharingType = .none`).
-fn enforce<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: bool, settings: &Settings) {
+fn enforce<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: bool, settings: &Settings, pass: &Pass) {
     #[cfg(windows)]
     {
         use win::Affinity;
@@ -917,14 +940,14 @@ fn enforce<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: b
         let kind = app.try_state::<Privacy>().and_then(|p| p.kind_of(window.label()));
         let shield = kind.is_some_and(|k| shielded(k, app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden())));
         let wanted = win::affinity(protect, shield, win::System.build(), old_windows_for(kind, settings.old_windows_sharing));
-        let (app, label) = (app.clone(), window.label().to_string());
+        let (app, label, pass) = (app.clone(), window.label().to_string(), pass.clone());
         let _ = window.run_on_main_thread(move || {
-            set_and_read_back(&app, &label, hwnd, wanted);
+            set_and_read_back(&app, &label, hwnd, wanted, &pass);
         });
     }
     #[cfg(not(windows))]
     {
-        let _ = settings;
+        let _ = (settings, pass);
         let refused = window.set_content_protected(protect).is_err();
         if let Some(privacy) = app.try_state::<Privacy>() {
             let mut failed = lock(&privacy.set_failed);
@@ -945,20 +968,19 @@ pub fn mismatch_line(label: &str, read: String, wanted: u32) -> String {
 pub(crate) fn apply_policy<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     let Some(window) = app.get_webview_window(label) else { return false };
     let (Ok(hwnd), Some(wanted)) = (window.hwnd(), affinity_for(app, label)) else { return false };
-    set_and_read_back(app, label, hwnd.0 as isize, wanted)
+    set_and_read_back(app, label, hwnd.0 as isize, wanted, &Pass::default())
 }
 
 /// Windows, on the main thread: sets one window's affinity and reads it back; records the result and logs a mismatch.
 /// True when it reads as wanted.
 #[cfg(windows)]
-fn set_and_read_back<R: Runtime>(app: &AppHandle<R>, label: &str, hwnd: isize, wanted: u32) -> bool {
+fn set_and_read_back<R: Runtime>(app: &AppHandle<R>, label: &str, hwnd: isize, wanted: u32, pass: &Pass) -> bool {
     let readback = win::apply(&win::System, hwnd, wanted);
-    // The windows it owns (its menus, tooltips, dialogs) are top-level windows of their own: the same affinity.
+    // The windows it owns (its menus, tooltips, dialogs) are top-level windows of their own: the same affinity, the
+    // windows listed once for the pass.
     {
-        use win::Affinity;
-        let (all, pid) = win::System.top_levels();
-        let ours = own_hwnds(app);
-        let missed = win::apply_owned(&win::System, &all, pid, hwnd, wanted, &ours);
+        let (all, pid, ours) = pass.listed_top_levels(app);
+        let missed = win::apply_owned(&win::System, all, *pid, hwnd, wanted, ours);
         if !missed.is_empty()
             && let Some(state) = app.try_state::<crate::AppState>()
         {
@@ -1008,14 +1030,16 @@ fn affinity_for<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<u32> {
 pub fn apply_all<R: Runtime>(app: &AppHandle<R>) {
     let (Some(privacy), Some(state)) = (app.try_state::<Privacy>(), app.try_state::<crate::AppState>()) else { return };
     let settings = state.settings();
+    // One pass: on Windows the top-level windows are listed once for all the windows it sets.
+    let pass = Pass::default();
     for (label, kind) in privacy.registered() {
         let Some(window) = app.get_webview_window(&label) else { continue };
         if reveals_itself(kind) {
             // The card and the captions through the gate: one on screen whose flag stops holding goes off at once; one
             // kept off because its flag did not hold is tried again (the gate reads that when it runs).
-            gate(app, &window, false);
+            gate(app, &window, false, &pass);
         } else if let Some(protect) = wanted_for(app, &label) {
-            enforce(app, &window, protect, &settings);
+            enforce(app, &window, protect, &settings, &pass);
         }
     }
     for label in privacy.held_back() {
@@ -1265,7 +1289,10 @@ pub fn spawn_call_watch(app: AppHandle) {
             tokio::time::sleep(CALL_WATCH_TICK).await;
             calls_changed(&app);
             let Some(privacy) = app.try_state::<Privacy>() else { continue };
-            if privacy.call_settled(Instant::now()) && privacy_v2(&app) && privacy.forget_visible_own() {
+            if let Some(changed) = privacy.call_settled(Instant::now())
+                && privacy_v2(&app)
+                && privacy.forget_visible_own(changed)
+            {
                 apply_all(&app);
                 crate::actions::emit_status(&app);
             }
@@ -1307,11 +1334,24 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
     // Off this call's path (the status update that announced the flag): every flag is set on its own task.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if on && let Some(state) = app.try_state::<crate::AppState>() {
-            let _ = state.update_settings(grow_caption_place);
+        if let Some(state) = app.try_state::<crate::AppState>() {
+            let settings = if on { state.update_settings(grow_caption_place).unwrap_or_else(|_| state.settings()) } else { state.settings() };
+            resize_open_captions(&app, &settings);
         }
         apply_all(&app);
     });
+}
+
+/// The captions on the screen take the size the flag gives them now: the place the person saved (grown by the line once),
+/// else the size of their lines, with the line's room only while the flag is on.
+fn resize_open_captions<R: Runtime>(app: &AppHandle<R>, settings: &Settings) {
+    let Some(window) = app.get_webview_window(crate::overlay::OVERLAY) else { return };
+    match settings.caption_place {
+        Some(place) => {
+            let _ = window.set_size(tauri::LogicalSize::new(place.w, place.h));
+        }
+        None => crate::overlay::resize_captions(app, settings.caption_lines, &settings.caption_style, settings.overlay_corner, false),
+    }
 }
 
 /// A captions place saved before `ca_privacy_v2` grows by the line once (pure on the settings).
@@ -1590,7 +1630,7 @@ pub fn reconcile<R: Runtime>(app: &AppHandle<R>) {
                 lock(&privacy.put_away).insert(label);
             } else if !off && taken && reveals_itself(kind) {
                 // The card and the captions come back only through the gate: flag set, read back, reasons read again.
-                gate(&handle, &window, true);
+                gate(&handle, &window, true, &Pass::default());
             } else if !off && taken {
                 put_away(&window, false);
                 lock(&privacy.put_away).remove(&label);
@@ -1840,7 +1880,7 @@ mod tests {
         // A choice goes with its window, and every Visible choice when a call starts or ends: the next call is private again.
         assert!(card_only.forget_own(share::Pinned::Card) && !card_only.forget_own(share::Pinned::Card));
         assert_eq!(card_only.wants(ASSIST, &settings, now, ms, true, true), Some(true));
-        assert!(shown.forget_visible_own() && !shown.forget_visible_own());
+        assert!(shown.forget_visible_own(Instant::now()) && !shown.forget_visible_own(Instant::now()));
         for label in [crate::lifecycle::MAIN, crate::overlay::PILL, crate::overlay::OVERLAY, ASSIST] {
             assert_eq!(shown.wants(label, &settings, now, ms, true, true), Some(true), "{label}: private again");
         }
@@ -1871,23 +1911,26 @@ mod tests {
         // The recording's start and the watch both look: one change, one reset.
         assert!(privacy.note_in_call(true, t));
         assert!(!privacy.note_in_call(true, t + Duration::from_secs(1)), "the watch sees no second change");
-        // Visible choices go once the change has held; a choice to hide never goes by itself.
-        privacy.set_own(share::Pinned::Card, Some(true));
-        privacy.set_own(share::Pinned::Main, Some(false));
-        assert!(!privacy.call_settled(t + Duration::from_secs(2)), "not yet: a blink of meeting detection");
-        assert!(privacy.call_settled(t + CALL_SETTLE), "held: taken once");
-        assert!(!privacy.call_settled(t + CALL_SETTLE * 2));
-        assert!(privacy.forget_visible_own());
-        assert_eq!(privacy.own_choices(), [Some(false), None, None, None], "the main window stays hidden");
+        // Visible choices made before the change go once it has held; a choice to hide never goes by itself, and a Visible
+        // choice made since the change (in the new call) stays.
+        let before = t - Duration::from_secs(5);
+        privacy.set_own_at(share::Pinned::Card, Some(true), before);
+        privacy.set_own_at(share::Pinned::Main, Some(false), before);
+        privacy.set_own_at(share::Pinned::Captions, Some(true), t + Duration::from_secs(1));
+        assert_eq!(privacy.call_settled(t + Duration::from_secs(2)), None, "not yet: a blink of meeting detection");
+        assert_eq!(privacy.call_settled(t + CALL_SETTLE), Some(t), "held: taken once");
+        assert_eq!(privacy.call_settled(t + CALL_SETTLE * 2), None);
+        assert!(privacy.forget_visible_own(t));
+        assert_eq!(privacy.own_choices(), [Some(false), None, Some(true), None], "the main window stays hidden, the captions shown since stay");
         // A blink (on, off, on within the settle time) leaves a Visible choice made meanwhile alone until it holds.
         privacy.set_own(share::Pinned::Card, Some(true));
         let later = t + Duration::from_secs(10);
         assert!(privacy.note_in_call(false, later) && privacy.note_in_call(true, later + Duration::from_secs(1)));
-        assert!(!privacy.call_settled(later + Duration::from_secs(2)));
+        assert_eq!(privacy.call_settled(later + Duration::from_secs(2)), None);
         assert!(settle_due(Some(later), later + CALL_SETTLE) && !settle_due(None, later));
         // Only with the flag (the watch checks it), and the recording's start goes through the same note.
         let watch = body_of(include_str!("mod.rs"), "pub fn spawn_call_watch(");
-        assert!(watch.contains("privacy.call_settled(Instant::now()) && privacy_v2(&app) && privacy.forget_visible_own()"));
+        assert!(watch.contains("if let Some(changed) = privacy.call_settled(Instant::now())") && watch.contains("privacy.forget_visible_own(changed)"));
         let calls = body_of(include_str!("mod.rs"), "pub fn calls_changed<");
         assert!(calls.contains("if !privacy.note_in_call(in_call_now(app), Instant::now())"));
     }
@@ -1900,7 +1943,7 @@ mod tests {
         // They wait and show afterwards, never dropped: the notifications' and the after-call card's.
         let notify = include_str!("../notifications.rs");
         assert!(notify.contains("crate::privacy::after_share(app, move || {"));
-        assert!(include_str!("../after_call_card.rs").contains("crate::privacy::after_share(&self.app.clone(), move || answered(mac::show(&app, &n)));"));
+        assert!(include_str!("../after_call_card.rs").contains("crate::privacy::after_share(&self.app, then);"));
         let wait = body_of(include_str!("mod.rs"), "pub fn after_share<");
         assert!(wait.contains("while notifications_held(&app) && started.elapsed() < HELD_AT_MOST"));
     }
@@ -1917,6 +1960,9 @@ mod tests {
         assert!(none.caption_place.is_none() && none.caption_place_share_line, "a place saved later already holds it");
         let changed = body_of(include_str!("mod.rs"), "pub fn flag_changed<");
         assert!(changed.contains("if privacy.v2_seen.swap(on, Ordering::SeqCst) == on") && changed.contains("apply_all(&app);"));
+        assert!(changed.contains("resize_open_captions(&app, &settings);"), "open captions take their new size at once");
+        let resize = body_of(include_str!("mod.rs"), "fn resize_open_captions<");
+        assert!(resize.contains("crate::overlay::resize_captions(app, settings.caption_lines, &settings.caption_style, settings.overlay_corner, false)"));
         assert!(include_str!("../ui_flags.rs").contains("crate::privacy::flag_changed(app, flags.is_on(\"ca_privacy_v2\"));"));
         // The tip shows once per session, whichever card window asks.
         let privacy = Privacy::new();
@@ -1967,13 +2013,13 @@ mod tests {
         assert!(held < back && back < decide && decide < on, "flag set and read back, held-back read now, the reasons read again, then on or off");
         // Every way back on screen for the card and the captions goes through the gate: reconcile too.
         let back = body_of(include_str!("mod.rs"), "pub fn reconcile<");
-        let gate = back.find("gate(&handle, &window, true)").expect("reconcile uses the gate");
+        let gate = back.find("gate(&handle, &window, true, &Pass::default())").expect("reconcile uses the gate");
         assert!(gate < back.rfind("put_away(&window, false)").unwrap(), "checked before the plain way back");
         assert!(back.contains("!off && taken && reveals_itself(kind)"));
         // apply_all sends every open card and captions through it (on screen: taken off if the flag stops holding; held
         // back: tried again), never the plain set.
         let all = body_of(include_str!("mod.rs"), "pub fn apply_all<");
-        assert!(all.find("gate(app, &window, false)").unwrap() < all.find("enforce(app, &window, protect, &settings)").unwrap());
+        assert!(all.find("gate(app, &window, false, &pass)").unwrap() < all.find("enforce(app, &window, protect, &settings, &pass)").unwrap());
         assert!(all.contains("if reveals_itself(kind)"));
         let flag = body_of(include_str!("mod.rs"), "fn flag_held_here<");
         assert!(flag.contains("set_and_read_back(app, window.label()"), "Windows: set and read back");

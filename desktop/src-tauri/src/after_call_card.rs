@@ -879,6 +879,15 @@ pub trait Center: Send + Sync + 'static {
     fn hidden(&self) -> bool {
         false
     }
+    /// CA-A5: a whole-screen share EchoLedger can't exclude its windows from holds everything off now (with
+    /// `ca_privacy_v2`): the notification waits for its end ([`Center::after_share`]) rather than being dropped.
+    fn held(&self) -> bool {
+        false
+    }
+    /// Runs `then` once nothing holds EchoLedger off for a share any more (at once when nothing does).
+    fn after_share(&self, then: Box<dyn FnOnce() + Send>) {
+        then();
+    }
 }
 
 /// Sends `notification` through `center` and hands `clicked` the action of a click on it. An older one about the same
@@ -905,12 +914,25 @@ pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notificat
             center.show(number, &notification, answered);
         }
     };
-    if !center.waits() {
-        show(center.as_ref());
+    let deliver = move |center: Arc<dyn Center>| -> std::io::Result<()> {
+        if !center.waits() {
+            show(center.as_ref());
+            return Ok(());
+        }
+        std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || show(center.as_ref()))?;
+        Ok(())
+    };
+    // CA-A5: during a whole-screen share that holds EchoLedger off, it waits for the share's end, then shows.
+    if center.held() {
+        let later = center.clone();
+        center.after_share(Box::new(move || {
+            if let Err(e) = deliver(later) {
+                eprintln!("[echoledger] the call choice's notification after a share: {e}");
+            }
+        }));
         return Ok(());
     }
-    std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || show(center.as_ref()))?;
-    Ok(())
+    deliver(center)
 }
 
 /// Takes back every notification still waiting in `waiting` from `center`: none waits after this.
@@ -1043,12 +1065,17 @@ impl Center for System {
         concealed_now(&self.app)
     }
 
+    fn held(&self) -> bool {
+        crate::privacy::notifications_held(&self.app)
+    }
+
+    fn after_share(&self, then: Box<dyn FnOnce() + Send>) {
+        crate::privacy::after_share(&self.app, then);
+    }
+
     #[cfg(target_os = "macos")]
     fn show(&self, _number: u64, n: &Outgoing, answered: Answered) {
-        // CA-A5: none during a whole-screen share EchoLedger can't exclude its windows from: it waits, and shows once
-        // the share is over.
-        let (app, n) = (self.app.clone(), n.clone());
-        crate::privacy::after_share(&self.app.clone(), move || answered(mac::show(&app, &n)));
+        answered(mac::show(&self.app, n));
     }
 
     #[cfg(windows)]
@@ -2045,6 +2072,54 @@ mod tests {
         fn hidden(&self) -> bool {
             true
         }
+    }
+
+    /// A centre during a whole-screen share that holds EchoLedger off: what waits for the share's end is kept here.
+    struct Sharing {
+        shown: std::sync::atomic::AtomicUsize,
+        held: AtomicBool,
+        later: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    }
+
+    impl Center for Sharing {
+        fn waits(&self) -> bool {
+            false
+        }
+
+        fn show(&self, _number: u64, _n: &Outgoing, answered: Answered) {
+            self.shown.fetch_add(1, Ordering::SeqCst);
+            answered(None);
+        }
+
+        fn withdraw(&self, _gone: &[(u64, Outgoing)]) {}
+
+        fn held(&self) -> bool {
+            self.held.load(Ordering::SeqCst)
+        }
+
+        fn after_share(&self, then: Box<dyn FnOnce() + Send>) {
+            lock(&self.later).push(then);
+        }
+    }
+
+    #[test]
+    fn during_a_whole_screen_share_the_notification_waits_and_shows_once_it_ends() {
+        let center = Arc::new(Sharing { shown: Default::default(), held: AtomicBool::new(true), later: Mutex::new(Vec::new()) });
+        let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+        let n = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
+        post(center.clone(), waiting, n, |_| {}).unwrap();
+        assert_eq!(center.shown.load(Ordering::SeqCst), 0, "nothing of EchoLedger during the share");
+        assert_eq!(lock(&center.later).len(), 1, "it waits for the share's end");
+        // The share ends: it shows then.
+        center.held.store(false, Ordering::SeqCst);
+        let then = lock(&center.later).pop().unwrap();
+        then();
+        assert_eq!(center.shown.load(Ordering::SeqCst), 1);
+        // The system's centre asks the privacy service, and waits through it.
+        let code = include_str!("after_call_card.rs");
+        let system = &code[code.find("impl Center for System {").unwrap()..];
+        let system = &system[..system.find("\n}\n").unwrap()];
+        assert!(system.contains("crate::privacy::notifications_held(&self.app)") && system.contains("crate::privacy::after_share(&self.app, then);"));
     }
 
     #[test]

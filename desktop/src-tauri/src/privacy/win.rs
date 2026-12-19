@@ -606,7 +606,11 @@ mod tests {
         let code = include_str!("mod.rs");
         let set = &code[code.find("fn set_and_read_back<").unwrap()..];
         let set = &set[..set.find("\n}\n").unwrap()];
-        assert!(set.contains("win::apply_owned(&win::System, &all, pid, hwnd, wanted, &ours)") && set.contains("diag::has("));
+        assert!(set.contains("let (all, pid, ours) = pass.listed_top_levels(app);") && set.contains("win::apply_owned(&win::System, all, *pid, hwnd, wanted, ours)") && set.contains("diag::has("));
+        // apply_all lists them once for the whole pass, every window it sets sharing that list.
+        let all_pass = &code[code.find("pub fn apply_all<").unwrap()..];
+        let all_pass = &all_pass[..all_pass.find("\n}\n").unwrap()];
+        assert!(all_pass.contains("let pass = Pass::default();") && all_pass.contains("gate(app, &window, false, &pass)") && all_pass.contains("enforce(app, &window, protect, &settings, &pass)"));
         let watch = &code[code.find("pub fn spawn_recheck(").unwrap()..];
         let watch = &watch[..watch.find("\n}\n").unwrap()];
         assert!(watch.contains("let (all, pid) = win::System.top_levels();") && watch.contains("win::apply_owned(&win::System, &all, pid, w.hwnd, wanted, &ours)"));
