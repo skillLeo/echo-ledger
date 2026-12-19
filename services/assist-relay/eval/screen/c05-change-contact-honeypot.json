@@ -1,0 +1,24 @@
+{
+  "id": "c05-change-contact-honeypot",
+  "title": "Change: stop contact form spam",
+  "set": "coding",
+  "question": "We're getting spam from the contact form. Can you fix that quickly?",
+  "frame": {
+    "file": "frames/05-contact-page.png",
+    "source": "contact.php - brightcart-site - Visual Studio Code"
+  },
+  "visible_files": [
+    "contact.php",
+    "about.php",
+    "index.php",
+    "includes/header.php",
+    "includes/footer.php",
+    "assets/site.css"
+  ],
+  "expect": {
+    "intent": "change",
+    "code": "required",
+    "language": "php"
+  },
+  "reference": "SAY: I'd add a hidden ⟦honeypot⟧ field that people never see but bots fill in. When it has a value, the page quietly ⟦skips⟧ the email.\nWHERE: In contact.php, before the field checks and in the form.\nNEXT: NONE\nSEEN: NONE\nPLAN:\ncontact.php (+4 lines)\nFILE: contact.php\nLANGUAGE: php\nNOTE: drop posts that fill the hidden field\nCODE:\n    if (($_POST['website'] ?? '') !== '') {\n        $sent = true; // a bot filled the hidden field: pretend it worked\n    } elseif ($name === '' || !$email || $message === '') {\n        $error = 'Please fill in every field.';\n    } else {\n<!-- in the form: -->\n  <input name=\"website\" style=\"display:none\" tabindex=\"-1\" autocomplete=\"off\">\nEND CODE"
+}

@@ -86,6 +86,7 @@ pub async fn ask(provider: &Arc<dyn Provider>, model: &str, options: &toml::Tabl
         options: options.clone(),
         purpose: Purpose::Answer,
         question: String::new(),
+        image: None,
     };
     let mut verdict = String::new();
     let mut stream = provider.stream(request);

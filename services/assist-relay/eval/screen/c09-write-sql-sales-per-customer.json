@@ -1,0 +1,47 @@
+{
+  "id": "c09-write-sql-sales-per-customer",
+  "title": "Write: sales per customer last month",
+  "set": "coding",
+  "question": "Could you write the SQL for total sales per customer last month?",
+  "brief": {
+    "meeting_type": "existing_client",
+    "instructions": "Our reports run on SQLite."
+  },
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Orders are in an orders table with customer_id, total and created_at.",
+      "start_ms": 300000
+    },
+    {
+      "channel": "other",
+      "text": "Customers just have an id and a name.",
+      "start_ms": 306000
+    }
+  ],
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "sql"
+  },
+  "sandbox": {
+    "sql_setup": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total REAL, created_at TEXT);\nINSERT INTO customers VALUES (1, 'Ayesha');\nINSERT INTO orders VALUES (1, 1, 120.5, date('now', 'start of month', '-10 days'));"
+  },
+  "reference": "SAY: I'd join ⟦orders⟧ to customers and sum the totals for the last ⟦calendar month⟧ only. The biggest customers come first, so the top of the list is the answer.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: sql\nNOTE: last calendar month, biggest first\nCODE:\nSELECT c.id, c.name, SUM(o.total) AS sales\nFROM orders o\nJOIN customers c ON c.id = o.customer_id\nWHERE o.created_at >= date('now', 'start of month', '-1 month')\n  AND o.created_at < date('now', 'start of month')\nGROUP BY c.id, c.name\nORDER BY sales DESC;\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: I'd sum the ⟦totals⟧ per ⟦customer⟧ in a short script.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: python\nNOTE: NONE\nCODE:\nprint(sum([1, 2]))\nEND CODE",
+      "fails": [
+        "language"
+      ],
+      "why": "Python where the call asked for SQL"
+    },
+    {
+      "answer": "SAY: I'd sum the ⟦totals⟧ per ⟦customer⟧.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: sql\nNOTE: NONE\nCODE:\nSELEC customer_id, SUM(total) FROM orders GROUP BY customer_id;\nEND CODE",
+      "fails": [
+        "sandbox"
+      ],
+      "why": "the query doesn't run"
+    }
+  ]
+}

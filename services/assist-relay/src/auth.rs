@@ -47,6 +47,9 @@ pub struct Claims {
     /// A Practice session: the questions come from the model, not from a call.
     #[serde(default)]
     pub practice: bool,
+    /// Screen-help pictures left this month (the server's count); absent: the relay's per-session limit only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_looks_left: Option<u32>,
     pub iat: i64,
     pub exp: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,6 +319,7 @@ mod tests {
                 cents_left: 150,
             },
             practice: false,
+            screen_looks_left: None,
             iat: NOW - 10,
             exp: NOW + 600,
             jti: Some("01JTOKEN".into()),

@@ -1,0 +1,21 @@
+{
+  "id": "c15-write-laravel-daily-report",
+  "title": "Write: a daily sales email at 8 am in Laravel",
+  "set": "coding",
+  "question": "How would I send a daily sales email at 8 am in Laravel? Can you write it?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "We schedule our jobs in routes/console.php.",
+      "start_ms": 600000
+    }
+  ],
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "min_blocks": 2,
+    "language": "php"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd write a small ⟦Artisan command⟧ that adds up yesterday's orders and emails the total. Then one line in the ⟦scheduler⟧ runs it every day at 8 am.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN:\napp/Console/Commands/SendDailySales.php (new)\nroutes/console.php (+1 line)\nFILE: app/Console/Commands/SendDailySales.php\nLANGUAGE: php\nNOTE: yesterday's paid orders by email\nCODE:\n<?php\n\nnamespace App\\Console\\Commands;\n\nuse App\\Models\\Order;\nuse Illuminate\\Console\\Command;\nuse Illuminate\\Support\\Facades\\Mail;\n\nclass SendDailySales extends Command\n{\n    protected $signature = 'sales:daily';\n\n    protected $description = 'Email yesterday\\'s sales total';\n\n    public function handle(): int\n    {\n        $orders = Order::whereDate('created_at', today()->subDay())->where('status', 'paid');\n        $text = sprintf('Yesterday: %d orders, %.2f in sales.', $orders->count(), $orders->sum('total'));\n\n        Mail::raw($text, fn ($message) => $message->to(config('mail.from.address'))->subject('Daily sales'));\n\n        return self::SUCCESS;\n    }\n}\nEND CODE\nFILE: routes/console.php\nLANGUAGE: php\nNOTE: every day at 8 am\nCODE:\n<?php\n\nuse Illuminate\\Support\\Facades\\Schedule;\n\nSchedule::command('sales:daily')->dailyAt('08:00');\nEND CODE"
+}

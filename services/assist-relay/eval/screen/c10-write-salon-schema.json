@@ -1,0 +1,22 @@
+{
+  "id": "c10-write-salon-schema",
+  "title": "Write: a database design for salon bookings",
+  "set": "coding",
+  "question": "Can you design the database for salon bookings: customers, staff, services and bookings?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "It's a small app on SQLite for now.",
+      "start_ms": 400000
+    }
+  ],
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "sql"
+  },
+  "sandbox": {
+    "sql_setup": ""
+  },
+  "reference": "SAY: I'd keep four tables: ⟦customers⟧, ⟦staff⟧, services and ⟦bookings⟧. A booking links one customer, one staff member and one service at a start time. A unique rule stops one staff member being booked twice at once.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: sql\nNOTE: four tables\nCODE:\nCREATE TABLE customers (\n    id INTEGER PRIMARY KEY,\n    name TEXT NOT NULL,\n    phone TEXT\n);\n\nCREATE TABLE staff (\n    id INTEGER PRIMARY KEY,\n    name TEXT NOT NULL\n);\n\nCREATE TABLE services (\n    id INTEGER PRIMARY KEY,\n    name TEXT NOT NULL,\n    minutes INTEGER NOT NULL DEFAULT 30,\n    price REAL NOT NULL\n);\n\nCREATE TABLE bookings (\n    id INTEGER PRIMARY KEY,\n    customer_id INTEGER NOT NULL REFERENCES customers(id),\n    staff_id INTEGER NOT NULL REFERENCES staff(id),\n    service_id INTEGER NOT NULL REFERENCES services(id),\n    starts_at TEXT NOT NULL,\n    status TEXT NOT NULL DEFAULT 'booked',\n    UNIQUE (staff_id, starts_at)\n);\nEND CODE"
+}

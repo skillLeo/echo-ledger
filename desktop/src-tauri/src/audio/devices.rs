@@ -413,6 +413,22 @@ pub struct DeviceNote {
     pub short: Option<String>,
     /// Something is missing from the recording right now (not just news).
     pub warning: bool,
+    /// Which device a warning is about: `mic` (the microphone, or no sound from it) or `sound` (this computer's sound,
+    /// both devices, or no sound from this computer); none for news. The pill's short status says it with its icon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<&'static str>,
+}
+
+/// Which device a warning line is about (pure): the microphone's two lines are `mic`; every other is `sound`.
+pub fn device_of(line: &str) -> &'static str {
+    if line == NO_MICROPHONE || line == NO_SOUND_MIC { "mic" } else { "sound" }
+}
+
+impl DeviceNote {
+    /// A warning: the line in the window's language, its few words when it has them, and the device it is about.
+    fn warned(line: &'static str, short: Option<&'static str>) -> Self {
+        DeviceNote { text: crate::words::tr(line), short: short.map(crate::words::tr), warning: true, device: Some(device_of(line)) }
+    }
 }
 
 /// What the person is told about the running recording's devices: a lost channel until it returns, news for a few
@@ -467,7 +483,7 @@ impl DeviceStatus {
             .news
             .as_ref()
             .filter(|(_, at)| now.saturating_duration_since(*at) < MOVED_NOTE_FOR)
-            .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false });
+            .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false, device: None });
         let (mic, system) = (self.lost[Channel::Mic.index()], self.lost[Channel::System.index()]);
         let warning = match (mic, system) {
             (true, true) => Some(NO_DEVICES),
@@ -479,9 +495,9 @@ impl DeviceStatus {
         if let Some((text, both_sides)) = self.no_sound
             && (warning.is_none() || !(both_sides || (mic && system)))
         {
-            return news.or_else(|| Some(DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }));
+            return news.or_else(|| Some(DeviceNote::warned(text, Some(NO_SOUND_SHORT))));
         }
-        warning.map(|text| DeviceNote { text: crate::words::tr(text), short: None, warning: true }).or(news)
+        warning.map(|text| DeviceNote::warned(text, None)).or(news)
     }
 }
 
@@ -512,10 +528,10 @@ mod tests {
         status.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
         status.set_no_sound(Some((NO_SOUND_MIC, false)));
         let note = status.note(now).expect("said");
-        assert_eq!(note, DeviceNote { text: "No sound is coming in. Check the microphone.".into(), short: Some("No sound coming in".into()), warning: true });
+        assert_eq!(note, DeviceNote { text: "No sound is coming in. Check the microphone.".into(), short: Some("No sound coming in".into()), warning: true, device: Some("mic") });
         // Sound came in: the line goes, and what is still lost is said again.
         status.set_no_sound(None);
-        assert_eq!(status.note(now), Some(DeviceNote { text: "No microphone: recording the other side only.".into(), short: None, warning: true }));
+        assert_eq!(status.note(now), Some(DeviceNote { text: "No microphone: recording the other side only.".into(), short: None, warning: true, device: Some("mic") }));
         // A call (both sides): a lost device is the true line (the other side may simply be quiet).
         let mut call = DeviceStatus::default();
         call.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
@@ -556,8 +572,10 @@ mod tests {
         }
         assert_eq!(crate::words::tr_in(&ur, NO_SOUND_MIC), "کوئی آواز نہیں آ رہی۔ مائیکروفون چیک کریں۔");
         assert_eq!(crate::words::tr_in(&ur, NO_SOUND_SHORT), "کوئی آواز نہیں آ رہی");
-        let code = include_str!("devices.rs");
-        assert!(code.contains("DeviceNote { text: crate::words::tr(text), short: Some(crate::words::tr(NO_SOUND_SHORT)), warning: true }"));
+        // Said in the window's language: its line and its few words both.
+        let words = crate::words::now();
+        let note = status.note(now + MOVED_NOTE_FOR).unwrap();
+        assert_eq!((note.text, note.short), (crate::words::tr_in(&words, NO_SOUND_MIC), Some(crate::words::tr_in(&words, NO_SOUND_SHORT))));
     }
 
     #[test]
@@ -569,8 +587,32 @@ mod tests {
             assert!(crate::words::KNOWN.contains(&format!("{line:?}")), "{line} in src/i18n/coreWords.json");
         }
         assert_eq!(crate::words::tr_in(&ur, NO_MICROPHONE), "مائیکروفون نہیں: صرف دوسری طرف کی آواز ریکارڈ ہو رہی ہے۔");
-        let code = include_str!("devices.rs");
-        assert!(code.contains("warning.map(|text| DeviceNote { text: crate::words::tr(text), short: None, warning: true })"));
+    }
+
+    #[test]
+    fn each_warning_says_which_device_it_is_about() {
+        // The pill said "Check mic" for this computer's sound too: the core says which device it is.
+        let now = Instant::now();
+        let lost = |channels: &[Channel]| {
+            let mut status = DeviceStatus::default();
+            for channel in channels {
+                status.apply(&DeviceNotice::Lost { channel: *channel }, now);
+            }
+            status.note(now).unwrap()
+        };
+        assert_eq!(lost(&[Channel::Mic]).device, Some("mic"), "{NO_MICROPHONE}");
+        assert_eq!(lost(&[Channel::System]).device, Some("sound"), "{NO_COMPUTER_SOUND}");
+        assert_eq!(lost(&[Channel::Mic, Channel::System]).device, Some("sound"), "{NO_DEVICES}");
+        for (line, device) in [(NO_SOUND_MIC, "mic"), (NO_SOUND_COMPUTER, "sound")] {
+            let mut quiet = DeviceStatus::default();
+            quiet.set_no_sound(Some((line, false)));
+            assert_eq!(quiet.note(now).unwrap().device, Some(device), "{line}");
+        }
+        // News is about no missing device.
+        let mut news = DeviceStatus::default();
+        news.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("AirPods".into()) }, now);
+        assert_eq!(news.note(now).unwrap().device, None);
+        assert_eq!(serde_json::to_value(lost(&[Channel::System])).unwrap()["device"], "sound", "the pill reads it");
     }
 
     #[test]

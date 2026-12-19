@@ -1,0 +1,44 @@
+{
+  "id": "c08-write-rule-based-chatbot",
+  "title": "Write: a chatbot for a PHP site without any AI API",
+  "set": "coding",
+  "question": "Add a simple chatbot to this PHP site without any AI API.",
+  "brief": {
+    "meeting_type": "existing_client",
+    "company": "BrightCart",
+    "goals": "A small chatbot on the website"
+  },
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Our site is plain PHP, no framework.",
+      "start_ms": 200000
+    },
+    {
+      "channel": "other",
+      "text": "And we don't want to pay for any AI service.",
+      "start_ms": 206000
+    },
+    {
+      "channel": "other",
+      "text": "Add a simple chatbot to this PHP site without any AI API.",
+      "start_ms": 212000
+    }
+  ],
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "min_blocks": 3
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd build a ⟦rule-based⟧ bot, so there's no AI service and no running cost. The replies live in a small ⟦JSON⟧ file of keywords, and a PHP endpoint picks the best match. A small ⟦JavaScript⟧ widget sends the question and shows the reply.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN:\nchatbot/intents.json (new)\nchatbot/reply.php (new)\nassets/chatbot.js (new)\nFILE: chatbot/intents.json\nLANGUAGE: json\nNOTE: the keywords and replies, easy to edit\nCODE:\n{\n  \"fallback\": \"Sorry, I didn't get that. You can also write to us through the contact page.\",\n  \"intents\": [\n    {\"keywords\": [\"hello\", \"hi\", \"salam\", \"hey\"], \"reply\": \"Hi! How can I help you today?\"},\n    {\"keywords\": [\"contact\", \"email\", \"phone\", \"call\"], \"reply\": \"You can reach us through the contact page.\"},\n    {\"keywords\": [\"order\", \"delivery\", \"track\", \"parcel\"], \"reply\": \"Please share your order number and we'll check it for you.\"},\n    {\"keywords\": [\"return\", \"refund\", \"exchange\"], \"reply\": \"Tell us your order number and what went wrong, and we'll sort it out.\"}\n  ]\n}\nEND CODE\nFILE: chatbot/reply.php\nLANGUAGE: php\nNOTE: finds the reply with the most matching keywords\nCODE:\n<?php\nheader('Content-Type: application/json');\n\n$intents = json_decode(file_get_contents(__DIR__ . '/intents.json'), true);\n$question = strtolower(trim($_POST['message'] ?? ''));\n$best = null;\n$bestScore = 0;\n\nforeach ($intents['intents'] as $intent) {\n    $score = 0;\n    foreach ($intent['keywords'] as $keyword) {\n        if (str_contains($question, strtolower($keyword))) {\n            $score++;\n        }\n    }\n    if ($score > $bestScore) {\n        $best = $intent;\n        $bestScore = $score;\n    }\n}\n\necho json_encode(['reply' => $best['reply'] ?? $intents['fallback']]);\nEND CODE\nFILE: assets/chatbot.js\nLANGUAGE: javascript\nNOTE: the chat box; load it on every page with one script tag\nCODE:\n(function () {\n  const box = document.createElement(\"div\");\n  box.className = \"chatbot\";\n  box.innerHTML = '<div class=\"chatbot-log\"></div><form><input name=\"message\" placeholder=\"Ask us something\" autocomplete=\"off\"><button>Send</button></form>';\n  document.body.appendChild(box);\n  const log = box.querySelector(\".chatbot-log\");\n  const form = box.querySelector(\"form\");\n\n  function add(text, who) {\n    const line = document.createElement(\"p\");\n    line.className = who;\n    line.textContent = text;\n    log.appendChild(line);\n  }\n\n  form.addEventListener(\"submit\", async (event) => {\n    event.preventDefault();\n    const message = form.message.value.trim();\n    if (!message) return;\n    add(message, \"me\");\n    form.reset();\n    const response = await fetch(\"/chatbot/reply.php\", { method: \"POST\", body: new URLSearchParams({ message }) });\n    const data = await response.json();\n    add(data.reply, \"bot\");\n  });\n})();\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: I'd match ⟦keywords⟧ from a ⟦JSON⟧ file in a PHP endpoint.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN:\nchatbot/reply.php (new)\nFILE: chatbot/reply.php\nLANGUAGE: php\nNOTE: NONE\nCODE:\n<?php\nheader('Content-Type: application/json');\n\n$intents = json_decode(file_get_contents(__DIR__ . '/intents.json'), true);\n$question = strtolower(trim($_POST['message'] ?? ''));\n$best = null;\n$bestScore = 0;\n\nforeach ($intents['intents'] as $intent) {\n    $score = 0;\n    foreach ($intent['keywords'] as $keyword) {\n        if (str_contains($question, strtolower($keyword))) {\n            $score++;\n        }\n    }\n    if ($score > $bestScore) {\n        $best = $intent;\n        $bestScore = $score;\n    }\n}\n\necho json_encode(['reply' => $best['reply'] ?? $intents['fallback']]);\nEND CODE",
+      "fails": [
+        "code_field"
+      ],
+      "why": "one file where the bot needs its keywords, its endpoint and its widget"
+    }
+  ]
+}

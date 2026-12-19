@@ -1,0 +1,31 @@
+{
+  "id": "c02-change-shared-react-button",
+  "title": "Change on the other side's shared screen: disable while loading",
+  "set": "coding",
+  "question": "Can you make the button disabled while it's loading?",
+  "transcript": [
+    {
+      "channel": "other",
+      "text": "Can you make the button disabled while it's loading?",
+      "start_ms": 150000
+    }
+  ],
+  "frame": {
+    "file": "frames/06-shared-checkout-button.jpg",
+    "source": "Google Meet - Weekly sync",
+    "screen_of": "other"
+  },
+  "visible_files": [
+    "src/components/CheckoutButton.tsx",
+    "src/components/CartSummary.tsx",
+    "src/lib/payments.ts",
+    "src/App.tsx",
+    "package.json"
+  ],
+  "expect": {
+    "intent": "change",
+    "code": "required",
+    "language": "javascript"
+  },
+  "reference": "SAY: I'd use the ⟦loading⟧ state that's already there to ⟦disable⟧ the button. I'd also change the label while it waits, so nobody pays twice.\nWHERE: In src/components/CheckoutButton.tsx, in the returned button.\nNEXT: NONE\nSEEN: NONE\nPLAN:\nsrc/components/CheckoutButton.tsx (+2 lines)\nFILE: src/components/CheckoutButton.tsx\nLANGUAGE: tsx\nNOTE: disabled while loading\nCODE:\n    <button className=\"btn-primary\" onClick={onClick} disabled={loading}>\n      {loading ? \"Starting checkout...\" : \"Pay now\"}\n    </button>\nEND CODE"
+}

@@ -111,6 +111,26 @@ async fn an_active_session_comes_back_named_so_it_can_be_ended() {
 }
 
 #[tokio::test]
+async fn a_refusal_for_the_plan_keeps_what_it_names_so_the_plan_can_be_named_as_people_read_it() {
+    // A plan with Practice only, then Deep on Pro: the server's own text is never shown.
+    for (feature, lowest, said) in [
+        ("live_assist", "pro", "Live Assist is not in your workspace's plan. The workspace owner can change the plan in the console."),
+        ("assist_mode", "business", "This Live Assist mode is not in your workspace's plan. The workspace owner can change the plan in the console."),
+    ] {
+        let body = json!({"code": "feature_not_in_plan", "message": "Live Assist during calls is not in your plan. Practice is.", "feature": feature, "lowest_plan": lowest});
+        let server = MockServer::start(Router::new().fixed("POST", "/api/assist/sessions", Reply::json(403, body)));
+        let refused = client(&server).assist_start_or_active(&request()).await.unwrap_err();
+        assert_eq!(refused.code(), Some("feature_not_in_plan"));
+        assert_eq!(refused.to_string(), said);
+        let sent = serde_json::to_value(&refused).unwrap();
+        assert_eq!((sent["feature"].as_str(), sent["lowest_plan"].as_str()), (Some(feature), Some(lowest)));
+    }
+    // Any other 403 stays an error with its code.
+    let server = MockServer::start(Router::new().fixed("POST", "/api/assist/sessions", Reply::json(403, json!({"code": "not_allowed", "message": "Viewers record nothing."}))));
+    assert_eq!(client(&server).assist_start_or_active(&request()).await.unwrap_err().code(), Some("not_allowed"));
+}
+
+#[tokio::test]
 async fn nothing_reaches_the_server_while_live_assist_is_off() {
     let server = MockServer::start(Router::new().fixed("POST", "/api/assist/sessions", Reply::json(201, fixture("assist_session_start.json"))));
     let off = UiFlags::read(Some(&json!({"live_assist": false})), false);

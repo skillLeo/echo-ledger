@@ -148,6 +148,7 @@ impl Runner {
             models: self.config.models.keys().cloned().collect(),
             budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
             practice: false,
+            screen_looks_left: None,
             iat: now,
             exp: now + 900,
             jti: Some(format!("eval-{}", case.id)),
