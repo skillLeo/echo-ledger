@@ -66,6 +66,23 @@ pub enum ClientMessage {
     PracticeNext(PracticeNext),
     /// A picture of one window and a question about it (src/vision).
     ScreenHelp(crate::vision::ScreenHelpRequest),
+    /// A fresh, better answer on the plan's heavier model, streamed.
+    GoDeeper(GoDeeper),
+    /// I am speaking (from the microphone level, no words): while on, the card's text is never swapped.
+    MeSpeaking(MeSpeaking),
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct GoDeeper {
+    /// The question's turn; the other side's latest line when absent.
+    #[serde(default)]
+    pub turn_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub struct MeSpeaking {
+    #[serde(default)]
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -91,6 +108,8 @@ impl ClientMessage {
             ClientMessage::TokenRefresh(_) => "token_refresh",
             ClientMessage::PracticeNext(_) => "practice_next",
             ClientMessage::ScreenHelp(_) => "screen_help",
+            ClientMessage::GoDeeper(_) => "go_deeper",
+            ClientMessage::MeSpeaking(_) => "me_speaking",
         }
     }
 
@@ -124,6 +143,8 @@ impl ClientMessage {
             ClientMessage::Cancel(cancel) => cancel.suggestion_id.as_deref().map_or(Ok(()), check_id),
             ClientMessage::PracticeNext(_) => Ok(()),
             ClientMessage::ScreenHelp(request) => request.validate(limits),
+            ClientMessage::GoDeeper(deeper) => deeper.turn_id.as_deref().map_or(Ok(()), check_id),
+            ClientMessage::MeSpeaking(_) => Ok(()),
             ClientMessage::TokenRefresh(TokenRefresh { token }) | ClientMessage::Auth(AuthMessage { token }) => {
                 if token.is_empty() || token.len() > crate::auth::MAX_TOKEN_BYTES {
                     return Err("The token is missing or too long.");
@@ -265,6 +286,9 @@ pub struct SettingsUpdate {
     /// Taken and told back with `thinking`; live answers never think, whatever the level.
     #[serde(default, deserialize_with = "lenient")]
     pub thinking: Option<Thinking>,
+    /// The model Go deeper uses (`light` | `standard` | `best`), within what the plan and the token allow.
+    #[serde(default, deserialize_with = "lenient")]
+    pub deeper: Option<crate::domain::DeeperTier>,
     /// The language Me answers in (since 1.9.0-t; English when never sent).
     #[serde(default, deserialize_with = "lenient")]
     pub answer_language: Option<AnswerLanguage>,
@@ -403,7 +427,8 @@ pub struct ServerEnvelope<'a> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
-    Ready(Ready),
+    // Boxed: the largest message by far, and sent once per connection.
+    Ready(Box<Ready>),
     SuggestionStart(SuggestionStart),
     Token(TokenChunk),
     SuggestionEnd(SuggestionEnd),
@@ -416,6 +441,17 @@ pub enum ServerMessage {
     TokenRefreshed(TokenRefreshed),
     PracticeQuestion(PracticeQuestion),
     PracticeDone(PracticeDone),
+    /// Go deeper ran on a lighter model than asked, or was refused: the plan doesn't have the heavier one
+    /// (`tier_locked`), or this month's Go deeper is used up (`deeper_used_up`). A code; the app holds the words.
+    UpgradeHint(UpgradeHint),
+    /// Something about the plan's limits the card says in one line: `budget_light` (the budget stepped the deep jobs
+    /// down to Light), `live_minutes_used` (the month's live minutes and their grace are over). A code only.
+    Notice(Notice),
+    /// A better answer is ready (the automatic upgrade, or a fallback's answer while I speak): shown when I tap it,
+    /// never swapped in by itself.
+    BetterReady(BetterReady),
+    /// The other side asked something new while I was speaking: its answer follows, without taking the card.
+    NewQuestion(NewQuestion),
     /// Screen help's spoken part while it is written, sentence by sentence.
     SayDelta(crate::vision::SayDelta),
     /// Screen help's answer: what to say, and the code with where it goes.
@@ -458,10 +494,55 @@ pub struct Ready {
     pub practice: bool,
     pub limits: ReadyLimits,
     pub thinking: ThinkingInfo,
+    /// What this relay can do beyond protocol 1: `go_deeper`, `me_speaking`, `task_lines_v2`.
+    pub features: Vec<&'static str>,
     /// The rewrites this relay takes (since 1.9.0-t): a card shows a button only when its rewrite is listed.
     pub rewrites: Vec<&'static str>,
     /// This relay marks key words `⟦like this⟧` for an app that asks (`settings.key_words: marked`; since 1.9.0-t).
     pub key_words: bool,
+}
+
+/// `upgrade_hint`: a code (`tier_locked`, `deeper_used_up`) and the tier that would have answered; for a feature the
+/// plan doesn't have, the feature (`screen_help`, `project_folder`).
+#[derive(Debug, Clone, Serialize)]
+pub struct UpgradeHint {
+    pub code: &'static str,
+    pub tier: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feature: Option<&'static str>,
+}
+
+impl UpgradeHint {
+    pub fn tier(code: &'static str, tier: &'static str) -> UpgradeHint {
+        UpgradeHint { code, tier, feature: None }
+    }
+}
+
+/// `notice`: a code the app shows as one line (`budget_light`, `live_minutes_used`).
+#[derive(Debug, Clone, Serialize)]
+pub struct Notice {
+    pub code: &'static str,
+}
+
+/// `better_ready`: a finished better answer for the card's suggestion `for_suggestion`.
+#[derive(Clone, Serialize)]
+pub struct BetterReady {
+    pub suggestion_id: String,
+    pub for_suggestion: String,
+    pub text: String,
+}
+
+impl fmt::Debug for BetterReady {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BetterReady").field("suggestion_id", &self.suggestion_id).field("text", &Len(&self.text)).finish()
+    }
+}
+
+/// `new_question`: the suggestion `suggestion_id` answers a new question (`turn_id`) and comes while I speak.
+#[derive(Debug, Clone, Serialize)]
+pub struct NewQuestion {
+    pub suggestion_id: String,
+    pub turn_id: Option<String>,
 }
 
 /// Every rewrite the relay takes, in the card's order.

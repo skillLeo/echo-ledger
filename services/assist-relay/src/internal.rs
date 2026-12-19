@@ -39,6 +39,7 @@ pub const USAGE_PATH: &str = "/api/internal/assist/usage";
 pub const SUGGESTIONS_PATH: &str = "/api/internal/assist/suggestions";
 pub const FACTS_PATH: &str = "/api/internal/assist/facts";
 pub const SUMMARY_PATH: &str = "/api/internal/assist/summary";
+pub const UNCHARGED_PATH: &str = "/api/internal/assist/uncharged";
 
 const REFRESH_EVERY: Duration = Duration::from_secs(600);
 const RETRY_FIRST_FETCH: Duration = Duration::from_secs(30);
@@ -279,9 +280,15 @@ pub struct UsageRecord {
     pub mode: Mode,
     pub kind: SuggestionKind,
     pub trigger: &'static str,
-    /// A screen Go deeper: counted against the plan's Go deeper (`deeper_left`). Sent only when true.
+    /// A Go deeper (text or screen): counted against the plan's Go deeper (`deeper_left`). Sent only when true.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub deeper: bool,
+    /// Its Go deeper units: 1 on Standard, 2.5 on Best (0 on the fast model, then not sent).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub deeper_units: f64,
+    /// Answered in the grace after the month's live minutes ran out (booked as usage kind `grace`). Sent only when true.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub grace: bool,
     pub outcome: &'static str,
     pub fallback: bool,
     pub tokens: TokenCounts,
@@ -356,6 +363,23 @@ pub enum Report {
     Suggestion(SuggestionText),
     Facts(FactsReport),
     Summary(SummaryReport),
+    Uncharged(UnchargedTime),
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// `POST /api/internal/assist/uncharged`: seconds of a session lost to our own failures, which the server's spent
+/// time leaves out. Idempotent per `id`.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnchargedTime {
+    pub id: String,
+    pub session_id: String,
+    pub seconds: u64,
+    /// `provider_outage` (every model failed until the next answer came) or `relay_restart`.
+    pub reason: &'static str,
+    pub at: String,
 }
 
 impl Report {
@@ -365,6 +389,7 @@ impl Report {
             Report::Suggestion(_) => SUGGESTIONS_PATH,
             Report::Facts(_) => FACTS_PATH,
             Report::Summary(_) => SUMMARY_PATH,
+            Report::Uncharged(_) => UNCHARGED_PATH,
         }
     }
 
@@ -374,6 +399,7 @@ impl Report {
             Report::Suggestion(_) => "suggestion",
             Report::Facts(_) => "facts",
             Report::Summary(_) => "summary",
+            Report::Uncharged(_) => "uncharged",
         }
     }
 
@@ -383,6 +409,7 @@ impl Report {
             Report::Suggestion(text) => serde_json::to_vec(text),
             Report::Facts(facts) => serde_json::to_vec(facts),
             Report::Summary(summary) => serde_json::to_vec(summary),
+            Report::Uncharged(time) => serde_json::to_vec(time),
         }
         .unwrap_or_default()
     }
