@@ -354,6 +354,8 @@ export default function MainApp() {
   const [placeRequest, setPlaceRequest] = useState<{ place: NavPlace; seq: number } | null>(null);
   /** Practice an Interview… from a menu: counted, so each pick opens the practice on the assistant's page. */
   const [coachPractice, setCoachPractice] = useState(0);
+  /** Where the menus' Call Assistant and Practice an Interview… go in this shell (set each render, read by main:navigate). */
+  const assistantPlace = useRef<"coach" | "live" | "home">("home");
   const [livePart, setLivePart] = useState<LivePart>("overview");
   const [filtersRequest, setFiltersRequest] = useState<{ seq: number } | null>(null);
   const [libraryItems, setLibraryItems] = useState<{ items: readonly LibraryItem[]; read: ReadonlySet<string> } | null>(null);
@@ -675,8 +677,12 @@ export default function MainApp() {
         }
         // The menus' Call Assistant and Practice an Interview…: the assistant's page, its practice open.
         if (nav?.view === "coach") {
-          setPlaceRequest((r) => ({ place: "coach", seq: (r?.seq ?? 0) + 1 }));
-          if (nav.section === "practice") setCoachPractice((n) => n + 1);
+          // Where the assistant lives in this shell: its page (the new design with Live Assist on), else Live, else
+          // (classic) Home, where its start is.
+          const reach = assistantPlace.current;
+          if (reach === "home") return setTab("record");
+          setPlaceRequest((r) => ({ place: reach, seq: (r?.seq ?? 0) + 1 }));
+          if (reach === "coach" && nav.section === "practice") setCoachPractice((n) => n + 1);
           return;
         }
         if (!nav || !TABS.includes(nav.view)) return;
@@ -1070,6 +1076,7 @@ export default function MainApp() {
   const canRecord = !isViewer(status);
   // Live's Live Assist card and the Coach place: the same check.
   const assistOffered = liveAssistOffered({ liveAssist: ui.flags.live_assist, canRecord });
+  assistantPlace.current = ui.flags["ui_v2.shell"] && ui.flags["ui_v2.live"] ? (assistOffered ? "coach" : "live") : "home";
   /** Auto-record calls on or off: Record's menu's tick (Live's line says which, with Change; UX-10). */
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.

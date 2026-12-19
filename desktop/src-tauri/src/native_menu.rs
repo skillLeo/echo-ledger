@@ -990,7 +990,10 @@ mod tests {
         let open = &open[..open.find("Ok(())").unwrap()];
         assert!(open.contains("view: \"coach\".into()") && open.contains("section: section.map(str::to_string)") && open.contains("show_main_quietly(app)"));
         let main = include_str!("../../src/views/main/MainApp.tsx");
-        assert!(main.contains("if (nav.section === \"practice\") setCoachPractice((n) => n + 1);"));
+        assert!(main.contains("if (reach === \"coach\" && nav.section === \"practice\") setCoachPractice((n) => n + 1);"));
+        // In the classic shell (no assistant page) it goes to Home, where the start is; Live without Live Assist.
+        assert!(main.contains("if (reach === \"home\") return setTab(\"record\");"));
+        assert!(main.contains("assistantPlace.current = ui.flags[\"ui_v2.shell\"] && ui.flags[\"ui_v2.live\"] ? (assistOffered ? \"coach\" : \"live\") : \"home\";"));
     }
 
 }

@@ -803,7 +803,9 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
 }
 
 /// The month (UTC, "YYYY-MM") whose Live Assist minutes the server said are used (`402 budget_exhausted`): automatic
-/// starts wait for the next month, and the notice is said once.
+/// starts wait for the next month, the notice is said once, and the menus say no live minutes are left. It clears when a
+/// session starts or a session's plan says time is left ([`AutoHelpBudget::plan_says`]: a start's or a token refresh's);
+/// the config's usage carries no assistant time, so nothing else clears it before the month ends.
 #[derive(Debug, Default)]
 pub struct AutoHelpBudget {
     spent: Option<String>,
@@ -826,7 +828,7 @@ impl AutoHelpBudget {
         first
     }
 
-    /// A session started, or the server says live time is left (a start's or a token refresh's plan): the minutes are
+    /// A session started, or a session's plan says live time is left (a start's or a token refresh's): the minutes are
     /// not used after all (the plan changed, time was added), so automatic starts and the menus go back to normal.
     pub fn minutes_left(&mut self) {
         self.spent = None;
