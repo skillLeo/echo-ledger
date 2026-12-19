@@ -27,7 +27,7 @@ final class AssistStats
     ];
 
     /** Kinds the person waits for on screen; the background calls (facts, summary) and the report are not timed. */
-    public const TIMED_KINDS = ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'upgrade', 'practice_question'];
+    public const TIMED_KINDS = ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'upgrade', 'practice_question', 'screen_help'];
 
     /** At most this many rows are read for the percentiles (the newest). */
     public const MAX_TIMED_ROWS = 50000;
