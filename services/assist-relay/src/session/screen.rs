@@ -497,6 +497,8 @@ impl Engine {
                         model: model.clone(),
                         latency,
                         usage: report,
+                        // Screen help's words come whole in `screen_answer`.
+                        answer: None,
                     }));
                     self.record_screen(&active, &model, run.abandoned.len() > 1, "partial", Some(error.code()), latency, report);
                     self.evaluate_mode(Why::Spend);
@@ -537,6 +539,7 @@ impl Engine {
                     model: outcome.model.clone(),
                     latency,
                     usage: report,
+                    answer: None,
                 }));
                 self.record_screen(&active, &outcome.model, outcome.fallback_used, "done", None, latency, report);
             }
@@ -572,6 +575,7 @@ impl Engine {
             model: active.model.clone(),
             latency,
             usage: report,
+            answer: None,
         }));
         let outcome = match status {
             _ if active.said => "partial",

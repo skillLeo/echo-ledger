@@ -101,10 +101,10 @@ describe('preps', function () {
 
         $prep = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview', 'title' => 'Interview at Acme', 'counterpart' => 'Sara Khan',
             'goals' => 'Land the role', 'scheduled_at' => '2026-12-01T10:00:00Z'])->assertCreated()
-            ->assertJsonPath('hint_level', 'outline')->assertJsonPath('mode', 'balanced')->assertJsonPath('language_help', 'off')
+            ->assertJsonPath('hint_level', 'natural')->assertJsonPath('mode', 'balanced')->assertJsonPath('language_help', 'off')
             ->assertJsonPath('status', 'scheduled')->assertJsonPath('title', 'Interview at Acme')->json();
         expect((string) DB::table('assist_preps')->where('id', $prep['id'])->value('goals'))->not->toContain('Land the role');
-        expect($api->postJson('/api/assist/preps', ['meeting_type' => 'boss'])->assertCreated()->json('hint_level'))->toBe('full');
+        expect($api->postJson('/api/assist/preps', ['meeting_type' => 'boss'])->assertCreated()->json('hint_level'))->toBe('natural');
 
         $api->patchJson("/api/assist/preps/{$prep['id']}", ['mode' => 'fast', 'goals' => null, 'language_help' => 'roman_urdu'])->assertOk()
             ->assertJsonPath('mode', 'fast')->assertJsonPath('goals', null)->assertJsonPath('language_help', 'roman_urdu');

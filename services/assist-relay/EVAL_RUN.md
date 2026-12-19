@@ -20,8 +20,8 @@ target/release/assist-relay-eval --live --yes --judge --out ~/eval-balanced.md; 
 unset ANTHROPIC_API_KEY GROQ_API_KEY
 ```
 
-The first command is free and uses no key: it checks the set itself. It must print `10 transcripts and 3 practice
-cases: …` and then `CI-OK`. If it doesn't, stop there.
+The first command is free and uses no key: it checks the set itself. It must print `16 transcripts, 3 practice
+cases and 40 golden questions in English and Roman Urdu: …` and then `CI-OK`. If it doesn't, stop there.
 
 The live run answers every transcript in Balanced, then has a second model (the judge) check each answer for invented
 facts. It sends a few hundred small requests, one after another, so give it time; check each provider's usage page
@@ -34,7 +34,8 @@ afterwards for the cost. It writes its report to `~/eval-balanced.md`.
 | `exit code 3` | No verdict: the judge didn't run. Run it again with `--judge` exactly as above. |
 | `exit code 2` | Nothing was scored: a typing mistake in the command, or the set didn't load. Copy the command again; if it repeats, send the screen. |
 
-Also look at the report's **Practice questions** table. A pass is `0` in both "Inventing" columns for every case.
+Also look at the report's **Golden questions (natural style)** table: each rule's pass rate over the 80 answers
+(40 questions in English and in Roman Urdu), and every answer that broke one. Then the **Practice questions** table. A pass is `0` in both "Inventing" columns for every case.
 Any other number is a question the practice mode made up something for; send the report either way.
 
 If the report ends with "Turns that got no suggestion or an error" and they say `provider_not_configured`, a key was

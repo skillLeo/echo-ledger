@@ -1,4 +1,24 @@
-# Live Assist contract — revision 1.9.0-s (frozen 2026-11-17 for the sprint; 1.9.0-s 2026-12-17)
+# Live Assist contract — revision 1.9.0-t (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19)
+
+1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
+the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
+(one to clarify, or to agree a date or a yes with a client or boss), no scripted filler, nothing the brief, the
+documents or the call don't say; missing experience is bridged honestly and a question outside a loaded job
+description opens "That's a bit outside what this role lists, but". New `context_update.settings`:
+`answer_language` (`english` default | `roman_urdu` | `urdu` | `arabic`) for the whole answer and its rewrites, and
+`key_words` (`plain` default | `marked`): only an app that sends `marked` gets the marks in `token` text; every other
+app, and the server's report, gets the words without them. New rewrites `deeper` (Go deeper: at most 160 words from the
+prep's context, code after a `Code:` line, on a stronger model where the token allows it) and `simpler` (Simple
+English); `shorter` (1 or 2 sentences, at most 20 words) and `detailed` (4 to 6 spoken sentences, at most 90 words) are
+spoken at the natural level; the classic levels keep their shapes. `ready.rewrites` lists the rewrites a relay takes
+and `ready.key_words: true` says it marks key words; an app sends `deeper` and `simpler` only when listed. A
+`suggestion_end` with status `done` carries `text` (the answer without marks; Go deeper's spoken part), `key_words` and,
+for Go deeper with code, `code`. Live answers never think: `settings.thinking` is still taken and told back, but every
+level runs the model's plain options with one cap per kind of answer (an answer 120 tokens, More detail 350, Go deeper
+900, more for the language line and for Roman Urdu, Urdu or Arabic). Tech checks ("Can you hear me?", "Can you see my
+screen?") get an instant reply with no model call (`model: "instant"`, zero usage); small talk ("hello", "one second",
+"let me share my screen") starts nothing; the same question again within 20 s keeps the answer on the card. Usage kinds
+`deeper` and `simpler` are billed as `regenerate` until the server's `usage_kinds` list them.
 
 1.9.0-s: answer controls on the card. Hint level `natural` ("Humanize answers": one short spoken paragraph); the
 messages `detailed` and `humanize` rewrite the card like `shorter` (actions `detailed`, `humanized`);
