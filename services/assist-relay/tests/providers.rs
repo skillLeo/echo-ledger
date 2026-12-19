@@ -67,7 +67,7 @@ async fn collect(providers: &Providers, kind: ProviderKind, model: &str) -> (Str
         match item {
             Ok(StreamEvent::Text(piece)) => text.push_str(&piece),
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-            Ok(StreamEvent::Thinking) => {}
+            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_)) => {}
             Err(e) => error = Some(e),
         }
     }
@@ -314,6 +314,18 @@ async fn go_deeper_streams_on_sonnet_and_continues_through_the_server_side_fallb
     let end = seen.last().unwrap();
     assert_eq!(end["status"], "done");
     assert_eq!(end["usage"]["output_tokens"], 14, "every attempt is billed (usage.iterations)");
+    // Each attempt at its own model's price: Sonnet's at Sonnet's, the fallback model this relay doesn't know at the
+    // most expensive price it knows.
+    let config = RelayConfig::built_in();
+    let sonnet = assist_relay::provider::Usage { input_tokens: 42, cached_input_tokens: 1830, cache_write_tokens: 0, output_tokens: 5 };
+    let fallback = assist_relay::provider::Usage { input_tokens: 40, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 9 };
+    let expected = assist_relay::budget::cost_micros(config.model("claude-sonnet-5-5").unwrap(), &sonnet)
+        + config.models.values().map(|spec| assist_relay::budget::cost_micros(spec, &fallback)).max().unwrap();
+    let as_sonnet = assist_relay::budget::cost_micros(config.model("claude-sonnet-5-5").unwrap(), &assist_relay::provider::Usage {
+        input_tokens: 82, cached_input_tokens: 1830, cache_write_tokens: 0, output_tokens: 14,
+    });
+    assert!(expected > as_sonnet, "the test tells the two apart");
+    assert_eq!(end["usage"]["cost_usd"].as_f64(), Some(assist_relay::budget::micros_to_usd(expected)), "{end}");
     let sent = &server.requests(ANTHROPIC)[1];
     assert_eq!(sent.body["fallbacks"], "default");
     assert_eq!(sent.headers["anthropic-beta"], "server-side-fallback-2026-07-01");

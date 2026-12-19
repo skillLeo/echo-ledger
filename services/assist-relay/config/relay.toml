@@ -40,6 +40,18 @@ upgrade_share = 0.3
 # A question turned away while background calls or other suggestions held the budget starts when they finish, if
 # within this many milliseconds of the question (and no newer line came from the other side, and Me hasn't spoken).
 hold_max_ms = 5000
+# The month's live minutes running out during a call never cut it: Light answers go on for at most this many minutes,
+# then the app gets the code live_minutes_used and captions continue.
+grace_minutes = 10
+# Time lost to our own failures is not charged: it starts after this many live answers in a row failed on every model
+# (provider errors only, never ones a client can bring about) and ends when words reach the card again, on a cancel or a
+# skip, a mode change, or the end of the connection. At most this much per outage and per session.
+outage_after_failures = 2
+uncharged_per_outage_secs = 600
+uncharged_per_session_secs = 1800
+# A first-word timeout counts toward an outage only with a context of at most this many tokens (a huge one may be slow
+# by itself).
+outage_timeout_max_tokens = 30000
 
 [session]
 # A session survives a dropped connection this long; a reconnect with a valid token resumes it.

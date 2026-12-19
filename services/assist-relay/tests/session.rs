@@ -410,10 +410,14 @@ async fn the_budget_steps_down_one_mode_at_a_time_and_captions_never_stop() {
                 assert_eq!(message["reason"], "budget", "{message}");
                 steps.push(message["to"].as_str().unwrap().to_owned());
             }
+            if message["type"] == "notice" {
+                steps.push(format!("notice {}", message["code"].as_str().unwrap()));
+            }
         }
     }
-    // Max and Deep are both Best (Opus for Go deeper): the deep jobs step down first, then the fast answers stop.
-    assert_eq!(steps, ["balanced", "fast", "captions_only"]);
+    // Max and Deep are both Best (Opus for Go deeper): the deep jobs step down first (Best to Standard, then Light,
+    // each with the code budget_light), then the fast answers stop.
+    assert_eq!(steps, ["balanced", "notice budget_light", "fast", "notice budget_light", "captions_only"]);
 
     // Captions only: turns keep coming in without errors, the connection stays, help now says why it is off.
     for turn in 0..5 {
@@ -559,12 +563,17 @@ async fn practice_gets_fast_on_free_and_a_live_free_session_gets_fast_only() {
 
 #[tokio::test(start_paused = true)]
 async fn assist_time_running_out_leaves_captions_only() {
-    let h = harness(RelayConfig::built_in());
+    // No grace here (tests/budget.rs has the grace after the month's live minutes).
+    let mut config = RelayConfig::built_in();
+    config.budget.grace_minutes = 0;
+    let h = harness(config);
     let mut short = claims("s-time");
     short.budget.seconds_left = 5;
     let mut s = h.connect(short);
     ready(&mut s).await;
-    let changed = s.next_within(Duration::from_secs(10)).await.expect("a notice");
+    let used = s.next_within(Duration::from_secs(10)).await.expect("a notice");
+    assert_eq!(used, json!({"type": "notice", "code": "live_minutes_used"}));
+    let changed = s.next().await;
     assert_eq!((changed["to"].as_str(), changed["reason"].as_str()), (Some("captions_only"), Some("assist_time")));
 }
 

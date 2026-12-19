@@ -35,7 +35,7 @@ async fn ready_lists_the_new_features_and_the_built_in_routes_apply_without_a_ca
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-features"));
     let ready = ready(&mut s).await;
-    assert_eq!(ready["features"], json!(["go_deeper", "me_speaking", "task_lines_v2"]));
+    assert_eq!(ready["features"], json!(["go_deeper", "me_speaking", "task_lines_v2", "plan_limits"]));
     let config = RelayConfig::built_in();
     assert_eq!(config.routes, RoutesConfig::default(), "relay.toml says what the defaults say");
     assert_eq!((config.routes.answer.model.as_str(), config.routes.deeper_standard.model.as_str(), config.routes.deeper_best.model.as_str()),
@@ -300,6 +300,10 @@ async fn go_deeper_while_the_next_answer_streams_is_told_to_retry_and_works_once
     let second = streaming[0]["suggestion_id"].as_str().unwrap().to_owned();
     // The card shows the second question's answer coming in: Go deeper never reaches back to the first one.
     s.send(json!({"type": "go_deeper"})).await;
+    let refused = s.until("error").await.pop().unwrap();
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("nothing_to_rewrite"), Some(true)), "{refused}");
+    // Naming the older question changes nothing: the card shows the newer one.
+    s.send(json!({"type": "go_deeper", "turn_id": "o-1"})).await;
     let refused = s.until("error").await.pop().unwrap();
     assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("nothing_to_rewrite"), Some(true)), "{refused}");
     let ended = s.until("suggestion_end").await.pop().unwrap();

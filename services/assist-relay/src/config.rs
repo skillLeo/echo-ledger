@@ -209,6 +209,41 @@ pub struct BudgetConfig {
     /// How long a question the budget gate held may still start once budget frees up (milliseconds).
     #[serde(default = "default_hold_max_ms")]
     pub hold_max_ms: u64,
+    /// When the month's live minutes run out during a call, Light answers go on until the call ends, for at most this
+    /// many minutes.
+    #[serde(default = "default_grace_minutes")]
+    pub grace_minutes: u64,
+    /// Live answers in a row that failed on every model before the time counts as an outage (not charged).
+    #[serde(default = "default_outage_after_failures")]
+    pub outage_after_failures: u32,
+    /// The most uncharged time one outage gives back, and one session in all.
+    #[serde(default = "default_uncharged_per_outage_secs")]
+    pub uncharged_per_outage_secs: u64,
+    #[serde(default = "default_uncharged_per_session_secs")]
+    pub uncharged_per_session_secs: u64,
+    /// A first-word timeout counts toward an outage only when the request's context is at most this many tokens.
+    #[serde(default = "default_outage_timeout_max_tokens")]
+    pub outage_timeout_max_tokens: u32,
+}
+
+fn default_grace_minutes() -> u64 {
+    10
+}
+
+fn default_outage_after_failures() -> u32 {
+    2
+}
+
+fn default_uncharged_per_outage_secs() -> u64 {
+    600
+}
+
+fn default_uncharged_per_session_secs() -> u64 {
+    1800
+}
+
+fn default_outage_timeout_max_tokens() -> u32 {
+    30_000
 }
 
 impl BudgetConfig {
