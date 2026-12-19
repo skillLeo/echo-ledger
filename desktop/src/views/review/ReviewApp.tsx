@@ -12,7 +12,6 @@ import { useRisingCount, useUiFlags } from "../../v2/flags";
 import { useWindowShown } from "../../lib/visibility";
 import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
 import { NotRecordedCard } from "../../v2/controls/NotRecordedCard";
-import { MicChip } from "../../v2/controls/MicChip";
 
 // The after-call card in the new look (ui_v2.after_call), loaded only when its flag is on.
 const AfterCallStackV2 = lazy(() => import("../../v2/controls/AfterCallStack").then((m) => ({ default: m.AfterCallStack })));
@@ -95,8 +94,7 @@ export default function ReviewApp() {
     <div className={mini ? "review-root el-mini-root" : "review-root"}>
       {region}
       {ask ? (
-        // The "Record?" prompt's second look (ca_mic_prompt_v2, CA-A6), else its first.
-        ask.v2 ? <MicChip key={ask.id} ask={ask} onClose={closeAsk} /> : <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
+        <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
       ) : refused ? (
         <NotRecordedCard key={refused.until} refused={refused} compact={mini} onGone={dropRefused} />
       ) : mini ? (

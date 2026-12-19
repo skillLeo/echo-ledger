@@ -73,7 +73,7 @@ pub const GUIDED_CARD: &str = "share-check-card";
 
 /// Every window EchoLedger builds today, with its kind. A window added later registers itself in [`prepare`] (an
 /// unknown label is refused there in debug builds, so it cannot be forgotten).
-pub const KNOWN: [(&str, Kind); 10] = [
+pub const KNOWN: [(&str, Kind); 11] = [
     (crate::lifecycle::MAIN, Kind::Main),
     (crate::overlay::OVERLAY, Kind::Captions),
     (crate::overlay::DICTATION, Kind::Dictation),
@@ -84,6 +84,8 @@ pub const KNOWN: [(&str, Kind); 10] = [
     (CHECK_TEST, Kind::Test),
     (CHECK_CONTROL, Kind::Control),
     (GUIDED_CARD, Kind::Test),
+    // The "Record?" prompt's own window (CA-A6): hidden from shares, as every floating window.
+    (crate::overlay::MIC_PROMPT, Kind::Floating),
 ];
 
 /// The kind a window is built with: its entry in [`KNOWN`], else a floating window.
@@ -256,6 +258,7 @@ pub fn window_name(label: &str) -> &'static str {
         CHECK_TEST => "test window of the check",
         CHECK_CONTROL => "green square of the check",
         GUIDED_CARD => "test card",
+        crate::overlay::MIC_PROMPT => "microphone prompt",
         _ => "floating window",
     }
 }
@@ -1456,6 +1459,7 @@ mod tests {
                 crate::overlay::OVERLAY => Kind::Captions,
                 crate::overlay::PILL | crate::overlay::REVIEW => Kind::Controls,
                 crate::overlay::DICTATION => Kind::Dictation,
+                crate::overlay::MIC_PROMPT => Kind::Floating,
                 other => panic!("{other} has no kind here"),
             };
             assert_eq!(privacy.kind_of(label), Some(kind), "{label}");
@@ -1891,6 +1895,7 @@ mod tests {
             ("test window of the check", true),
             ("green square of the check", false),
             ("test card", true),
+            ("microphone prompt", true),
         ]);
         // "Hide from screen shares" off: Live Translate is shown; the card and the captions keep their own choice.
         let off = policy(&choice(ShareHiding::Off, false));

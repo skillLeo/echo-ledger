@@ -17,7 +17,7 @@ pub mod web_calls;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-pub use prompt::{ASK_HOLD_MS, ASK_RESUME_MS, ASK_SECONDS, AskClock, ChipSubject, PROMPT_SECONDS, always_rule_for, chip_subject, hosts_only, never_rule_for, with_site_rule};
+pub use prompt::{ASK_HOLD_MS, ASK_RESUME_MS, ASK_SECONDS, AskClock, ChipSubject, Hold, PROMPT_SECONDS, always_rule_for, chip_subject, first_look, first_look_rule, hosts_only, never_rule_for, with_site_rule};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -136,33 +136,47 @@ fn steady_ms() -> u64 {
 }
 
 /// The application trees holding a microphone right now (EchoLedger excluded). Windows reads window titles of
-/// browser trees; macOS reads tab URLs only when `browser_automation` is on.
-pub fn observe(browser_automation: bool) -> Vec<TreeAudio> {
+/// browser trees; macOS reads tab URLs only when `browser_automation` is on. With the prompt's second look (`v2`) a
+/// Mac names a Safari tab's WebKit process Safari's and keeps only the host of each tab's address.
+pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
     #[cfg(windows)]
     {
-        let _ = browser_automation; // titles need no permission on Windows
+        let _ = (browser_automation, v2); // titles need no permission on Windows
         // Call apps' titles too, for caller names (since v1.2).
         crate::audio::platform::windows::observe_trees(|image| classify::is_browser_image(image) || classify::classify_windows(image, None).is_some())
     }
     #[cfg(target_os = "macos")]
     {
-        let mut trees = crate::audio::platform::macos::observe_trees(browser_automation);
-        // Only the site of each tab is kept: a page's full address never leaves this look.
-        for t in trees.iter_mut() {
-            t.urls = hosts_only(&t.urls);
+        let mut trees = crate::audio::platform::macos::observe_trees(browser_automation, v2);
+        if v2 {
+            // Only the site of each tab is kept: a page's full address never leaves this look.
+            for t in trees.iter_mut() {
+                t.urls = hosts_only(&t.urls);
+            }
         }
         trees
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = browser_automation;
+        let _ = (browser_automation, v2);
         Vec::new()
+    }
+}
+
+/// Windows, the prompt's second look: the hosts a browser tree's address bars show, read once per tree while it holds
+/// the microphone (`read`, UI Automation) and kept until it lets go, put in its `urls` before anything is decided, so
+/// a rule kept by host holds where titles alone would not say the site (pure but for `read`).
+pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, Vec<String>>, mut read: impl FnMut(u32) -> Vec<String>) {
+    kept.retain(|pid, _| trees.iter().any(|t| t.root_pid == *pid && t.capture_active));
+    for t in trees.iter_mut().filter(|t| t.capture_active && t.urls.is_empty() && is_browser_tree(t)) {
+        let hosts = kept.entry(t.root_pid).or_insert_with(|| hosts_only(&read(t.root_pid)));
+        t.urls = hosts.clone();
     }
 }
 
 /// One-shot: the call app auto mode would record now with the built-in rules (read-only, no state).
 pub fn detect_call_app() -> Option<SourceApp> {
-    let trees = observe(false);
+    let trees = observe(false, false);
     let verdicts: Vec<Verdict> = trees.iter().map(|t| decide(t, &[], false, true)).collect();
     pick_candidate(&trees, &verdicts).map(|(_, app)| app)
 }
@@ -170,7 +184,7 @@ pub fn detect_call_app() -> Option<SourceApp> {
 /// One-shot: the explainer lines with the built-in rules (read-only, no state). The app itself serves the list
 /// the auto-mode loop keeps ([`DetectState::mic_users`]).
 pub fn mic_users() -> Vec<MicUser> {
-    observe(false).iter().map(|t| explain(t, &decide(t, &[], false, true), &[], None)).collect()
+    observe(false, false).iter().map(|t| explain(t, &decide(t, &[], false, true), &[], None)).collect()
 }
 
 /// Why auto mode started a recording, as the start log says it.
@@ -196,7 +210,8 @@ struct AskTarget {
     root_pid: u32,
     /// The process (bundle id or image name): what a rule keeps for an app.
     name: String,
-    /// The tree as it was seen, to name its site again once the Automation permission is given (macOS).
+    /// The tree as it was seen, to name its site again once the Automation permission is given (macOS), and the first
+    /// look's host or title for its rule.
     tree: TreeAudio,
     /// The name the system gives its app.
     system: Option<String>,
@@ -225,6 +240,8 @@ pub struct DetectState {
     watchdog: Mutex<crate::call_guard::Watchdog>,
     /// The apps not recorded and when, newest first ([`keep_not_recorded`]), for "Why a call wasn't recorded".
     missed: Mutex<Vec<NotRecorded>>,
+    /// Windows: the hosts each browser tree holding the microphone shows ([`fill_address_hosts`]).
+    address_hosts: Mutex<HashMap<u32, Vec<String>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -270,7 +287,8 @@ pub fn meeting_tree(trees: &[TreeAudio], rules: &[SiteRule], recorded: Option<(u
 /// the Automation permission asked once.
 pub const PROMPT_FLAG: &str = "ca_mic_prompt_v2";
 
-/// What the prompt's page is told (pure): names and a host only, never a page's title or address.
+/// What the prompt's page is told (pure): names and a host only, never a page's title or address. The first look
+/// (`v2` off) says what it always did but for names: a browser's host, else its page's title (`first_site`).
 pub fn ask_payload(id: &str, name: &str, chip: &ChipSubject, v2: bool, assist: bool, prep: Option<&(String, String)>) -> crate::commands::AskPayload {
     crate::commands::AskPayload {
         id: id.to_string(),
@@ -289,8 +307,35 @@ pub fn ask_payload(id: &str, name: &str, chip: &ChipSubject, v2: bool, assist: b
     }
 }
 
+/// The first look's payload (pure): its names, and its site as before (the tab's host, else its page's title).
+pub fn first_look_payload(id: &str, t: &TreeAudio, system: Option<&str>) -> crate::commands::AskPayload {
+    let (chip, site) = first_look(t, system);
+    crate::commands::AskPayload { site, ..ask_payload(id, &t.name, &chip, false, false, None) }
+}
+
 fn target_payload(id: &str, target: &AskTarget, assist: bool) -> crate::commands::AskPayload {
-    ask_payload(id, &target.name, &target.chip, target.v2, assist, target.prep.as_ref())
+    if target.v2 {
+        ask_payload(id, &target.name, &target.chip, true, assist, target.prep.as_ref())
+    } else {
+        first_look_payload(id, &target.tree, target.system.as_deref())
+    }
+}
+
+/// Shows the prompt: its own window in the second look, the after-call window's chip in the first.
+fn show_target(app: &AppHandle, payload: crate::commands::AskPayload) {
+    if payload.v2 { crate::overlay::show_prompt(app, payload) } else { crate::overlay::show_ask(app, payload) }
+}
+
+/// Hides the prompt that showed for `target` (both when it is no longer known: it went meanwhile).
+fn hide_target(app: &AppHandle, target: Option<&AskTarget>) {
+    match target.map(|t| t.v2) {
+        Some(true) => crate::overlay::hide_prompt(app),
+        Some(false) => crate::overlay::hide_ask(app),
+        None => {
+            crate::overlay::hide_prompt(app);
+            crate::overlay::hide_ask(app);
+        }
+    }
 }
 
 /// The name the system gives a tree's app: its bundle's display name on a Mac, its file's description on Windows.
@@ -318,22 +363,22 @@ fn prep_due(state: &crate::AppState) -> Option<(String, String)> {
     state.assist.armed().iter().find(|a| a.armed_at <= now && now <= a.until).map(|a| (a.prep_id.clone(), a.title.clone()))
 }
 
-/// Windows (second look): the hosts of the addresses a browser's windows show in their address bars (UI Automation),
-/// read once as the prompt is about to show, and only the hosts kept.
-fn address_hosts(t: &TreeAudio) -> Vec<String> {
+/// Windows (second look): the addresses a browser tree's windows show in their address bars (UI Automation, on a
+/// worker of its own with a deadline); none elsewhere.
+fn address_bars(root_pid: u32) -> Vec<String> {
     #[cfg(windows)]
     {
-        hosts_only(&crate::audio::platform::windows::address_bars(t.root_pid))
+        crate::audio::platform::windows::address_bars(root_pid)
     }
     #[cfg(not(windows))]
     {
-        let _ = t;
+        let _ = root_pid;
         Vec::new()
     }
 }
 
-/// Goes once its clock says so; looks again often enough to follow the pointer coming and going. In the second look,
-/// going counts as Not now (the tree isn't offered again until it lets go of the microphone).
+/// Goes once its clock says so; looks again often enough to follow what holds it. In the second look, going counts as
+/// Not now (the tree isn't offered again until it lets go of the microphone).
 fn expire_ask_later(app: &AppHandle, id: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -354,7 +399,7 @@ fn expire_ask_later(app: &AppHandle, id: String) {
                         if target.v2 {
                             lock(&app.state::<crate::AppState>().detect.ask).suppress(target.root_pid);
                         }
-                        crate::overlay::hide_ask(&app);
+                        hide_target(&app, Some(&target));
                     }
                     return;
                 }
@@ -363,31 +408,39 @@ fn expire_ask_later(app: &AppHandle, id: String) {
     });
 }
 
-/// The pointer over the prompt (or its menu open), or gone from it: it stays while it is there.
-pub fn hold_ask(app: &AppHandle, id: &str, over: bool) {
+/// The prompt's menu open (its page, `ask_hold`), or closed: it stays while it is open.
+pub fn hold_ask(app: &AppHandle, id: &str, open: bool) {
     let state = app.state::<crate::AppState>();
-    let mut asks = lock(&state.detect.asks);
-    if let Some(target) = asks.get_mut(id) {
-        if over {
-            target.clock.hold(steady_ms());
-        } else {
-            target.clock.release(steady_ms());
-        }
+    if let Some(target) = lock(&state.detect.asks).get_mut(id) {
+        target.clock.set(steady_ms(), Hold::Menu, open);
     }
 }
 
-/// Whether to ask for the Automation permission as the prompt shows (pure): a Mac, the second look, a browser whose
-/// tab addresses aren't read yet, and never asked before.
-pub fn asks_automation(mac: bool, v2: bool, browser: bool, reading: bool, asked: bool) -> bool {
-    mac && v2 && browser && !reading && !asked
+/// The pointer over the prompt's window, or gone from it (the click-through poll): the prompt showing stays while it is
+/// there.
+pub fn pointer_over_prompt<R: tauri::Runtime>(app: &tauri::AppHandle<R>, over: bool) {
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    for target in lock(&state.detect.asks).values_mut().filter(|t| t.v2) {
+        target.clock.set(steady_ms(), Hold::Pointer, over);
+    }
+}
+
+/// Whether to ask for the Automation permission as the prompt shows (pure): a Mac, the second look, a browser that can
+/// report its tab addresses (`scriptable`) and whose addresses aren't read yet, never asked before.
+pub fn asks_automation(mac: bool, v2: bool, browser: bool, scriptable: bool, reading: bool, asked: bool) -> bool {
+    mac && v2 && browser && scriptable && !reading && !asked
 }
 
 /// macOS: asks once for the Automation permission (the system's prompt, with Info.plist's reason), off the detection
-/// loop. Allowed: tab addresses are read from now on, and the prompt still on screen names its site.
+/// loop, the prompt held while its dialog is open. Allowed: tab addresses are read from now on, and the prompt still on
+/// the screen names its site.
 fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
     let state = app.state::<crate::AppState>();
     if let Ok(settings) = state.update_settings(|s| s.browser_automation_asked = true) {
         let _ = app.emit("settings:changed", &settings);
+    }
+    if let Some(target) = lock(&state.detect.asks).get_mut(&id) {
+        target.clock.set(steady_ms(), Hold::Dialog, true);
     }
     let app = app.clone();
     std::thread::Builder::new()
@@ -400,11 +453,17 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
                 let _ = &bundle;
                 None
             };
+            let state = app.state::<crate::AppState>();
+            let release = |state: &crate::AppState| {
+                if let Some(target) = lock(&state.detect.asks).get_mut(&id) {
+                    target.clock.set(steady_ms(), Hold::Dialog, false);
+                }
+            };
             let Some(urls) = urls else {
                 eprintln!("[echoledger] tab addresses: not allowed");
+                release(&state);
                 return;
             };
-            let state = app.state::<crate::AppState>();
             if let Ok(settings) = state.update_settings(|s| s.browser_automation = true) {
                 let _ = app.emit("settings:changed", &settings);
             }
@@ -414,11 +473,12 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
             let payload = {
                 let mut asks = lock(&state.detect.asks);
                 let Some(target) = asks.get_mut(&id) else { return };
+                target.clock.set(steady_ms(), Hold::Dialog, false);
                 target.tree.urls = hosts;
                 target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
-            crate::overlay::show_ask(&app, payload, true);
+            crate::overlay::show_prompt(&app, payload);
         })
         .ok();
 }
@@ -430,8 +490,14 @@ pub fn spawn_auto_mode(app: AppHandle) {
             let clock = Instant::now();
             loop {
                 std::thread::sleep(Duration::from_millis(1_000));
-                let settings = app.state::<crate::AppState>().settings();
-                let trees = observe(settings.browser_automation);
+                let state = app.state::<crate::AppState>();
+                let settings = state.settings();
+                let v2 = crate::ui_flags::cached(&state).is_on(PROMPT_FLAG);
+                let mut trees = observe(settings.browser_automation, v2);
+                // Windows: a browser's address bar says its site, for its rules too (the second look).
+                if v2 && cfg!(windows) {
+                    fill_address_hosts(&mut trees, &mut lock(&state.detect.address_hosts), address_bars);
+                }
                 tick(&app, &settings, clock.elapsed().as_millis() as u64, &trees);
             }
         })
@@ -557,21 +623,18 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         let flags = crate::ui_flags::cached(&state);
         let v2 = flags.is_on(PROMPT_FLAG);
         let assist = crate::assist::enabled(&flags);
-        let mut tree = t.clone();
-        // Windows: the address bar says the site where the title doesn't.
-        if v2 && is_browser_tree(&tree) && tree.urls.is_empty() {
-            tree.urls = address_hosts(&tree);
-        }
+        let tree = t.clone();
         let system = system_name(&tree);
         let chip = chip_subject(&tree, system.as_deref(), &web_calls::now());
         let id = uuid::Uuid::new_v4().to_string();
         let prep = if v2 && assist { prep_due(&state) } else { None };
         let seconds = if v2 { PROMPT_SECONDS } else { ASK_SECONDS };
-        let ask_os = asks_automation(cfg!(target_os = "macos"), v2, chip.browser, settings.browser_automation, settings.browser_automation_asked);
+        let scriptable = classify::browser_script(&tree.name).is_some();
+        let ask_os = asks_automation(cfg!(target_os = "macos"), v2, chip.browser, scriptable, settings.browser_automation, settings.browser_automation_asked);
         let target = AskTarget { root_pid: pid, name: tree.name.clone(), tree: tree.clone(), system, chip, clock: AskClock::new(steady_ms(), seconds), v2, prep };
         let payload = target_payload(&id, &target, assist);
         lock(&detect.asks).insert(id.clone(), target);
-        crate::overlay::show_ask(app, payload, v2); // in the after-call window: beside the pill, or at the top right
+        show_target(app, payload);
         expire_ask_later(app, id.clone());
         if ask_os {
             ask_automation_later(app, id, tree.name.clone());
@@ -600,7 +663,7 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     }
     let state = app.state::<crate::AppState>();
     let target = lock(&state.detect.asks).remove(id);
-    crate::overlay::hide_ask(app);
+    hide_target(app, target.as_ref());
     let keep = |rule: Option<SiteRule>| -> AppResult<()> {
         if let Some(rule) = rule {
             let settings = state.update_settings(|s| s.site_rules = with_site_rule(&s.site_rules, rule))?;
@@ -630,10 +693,19 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
             }
         }
         _ => {
-            // never, always_ignore: the chip already went when there is no target, nothing to keep.
+            // never, always_ignore: the chip already went when there is no target, nothing to keep. The first look keeps
+            // what it always did (a host, else a page's title); the second the site by host or the app.
             if let Some(t) = &target {
                 lock(&state.detect.ask).suppress(t.root_pid);
-                keep(never_rule_for(uuid::Uuid::new_v4().to_string(), &t.name, &t.chip))?;
+                let id = uuid::Uuid::new_v4().to_string();
+                let rule = if t.v2 {
+                    never_rule_for(id, &t.name, &t.chip)
+                } else {
+                    let host = t.tree.urls.iter().find_map(|u| sites::url_host(u));
+                    let title = t.tree.titles.iter().map(|s| strip_browser_suffix(s).trim().to_string()).find(|s| !s.is_empty());
+                    first_look_rule(id, &t.name, is_browser_tree(&t.tree), host.as_deref(), title.as_deref())
+                };
+                keep(rule)?;
             }
         }
     }
@@ -660,9 +732,8 @@ async fn record_now(app: &AppHandle, target: Option<&AskTarget>) -> AppResult<()
     Ok(())
 }
 
-/// Where the prompt's Settings opens: Calls & meetings, at "Ask about unknown apps" (the sites and apps it kept rules
-/// for are its Websites page).
-pub const CHIP_SETTINGS: &str = "calls.ask_unknown";
+/// Where the prompt's Settings… opens: Calls & meetings › Websites, where the sites and apps it kept rules for are.
+pub const CHIP_SETTINGS: &str = "calls.sites";
 
 #[cfg(test)]
 mod tests {
@@ -787,6 +858,10 @@ mod tests {
         }
     }
 
+    fn native(name: &str) -> TreeAudio {
+        TreeAudio { titles: Vec::new(), urls: Vec::new(), ..browser(name, &[], &[]) }
+    }
+
     fn payload(t: &TreeAudio, system: Option<&str>, v2: bool) -> crate::commands::AskPayload {
         ask_payload("a1", &t.name, &chip_subject(t, system, &web_calls::CallSites::fallback()), v2, true, Some(&("p1".to_string(), "Mehran Foods call".to_string())))
     }
@@ -853,6 +928,47 @@ mod tests {
     }
 
     #[test]
+    fn windows_reads_a_browser_s_address_bar_once_while_it_holds_the_microphone_and_its_rules_follow() {
+        let edge = |pid: u32, titles: &[&str]| TreeAudio { root_pid: pid, urls: Vec::new(), ..browser("msedge.exe", &[], titles) };
+        let mut kept = HashMap::new();
+        let mut reads = Vec::new();
+        let mut read = |pid: u32| {
+            reads.push(pid);
+            vec!["claude.ai/new".to_string(), "rooms.example.org/r/42?k=secret".to_string()]
+        };
+        let mut trees = vec![edge(10, &["New chat - Claude - Microsoft\u{200b} Edge"]), native("Softphone.exe")];
+        fill_address_hosts(&mut trees, &mut kept, &mut read);
+        fill_address_hosts(&mut trees, &mut kept, &mut read);
+        assert_eq!(trees[0].urls, ["claude.ai", "rooms.example.org"], "hosts only");
+        assert!(trees[1].urls.is_empty(), "an app has no address bar");
+        // It lets go of the microphone: forgotten; holding it again reads again.
+        fill_address_hosts(&mut [], &mut kept, &mut read);
+        assert!(kept.is_empty());
+        let mut again = vec![edge(10, &[])];
+        fill_address_hosts(&mut again, &mut kept, &mut read);
+        assert_eq!(reads, [10, 10], "once per time it holds the microphone");
+        // Titles alone say nothing of an unknown site; with the address bar's host, its rules hold.
+        let room = |titles: &[&str]| edge(11, titles);
+        let rule = |app: &str| SiteRule { id: "r".into(), app: app.into(), host: Some("rooms.example.org".into()), title_prefix: None, title_contains: None, title_equals: None, priority: 50, enabled: true, label: None };
+        let titled = room(&["Weekly sync - Microsoft\u{200b} Edge"]);
+        assert_eq!(decide(&titled, &[rule("never")], true, true), Verdict::Ask, "titles only");
+        let mut read_room = |_: u32| vec!["https://rooms.example.org/r/42".to_string()];
+        let mut filled = vec![titled.clone()];
+        fill_address_hosts(&mut filled, &mut HashMap::new(), &mut read_room);
+        assert_eq!(decide(&filled[0], &[rule("never")], true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
+        assert_eq!(decide(&filled[0], &[rule("other")], true, true), Verdict::Record(SourceApp::Other));
+    }
+
+    #[test]
+    fn the_first_look_says_what_it_always_did_but_for_names() {
+        let tab = browser("chrome.exe", &[], &["Voice memo studio - Google Chrome"]);
+        let p = first_look_payload("a1", &tab, None);
+        assert_eq!((p.app.as_deref(), p.site.as_deref(), p.v2, p.seconds, p.can_rule), (Some("Google Chrome"), Some("Voice memo studio"), false, ASK_SECONDS, true));
+        let app = first_look_payload("a2", &native("com.zoiper.zoiper5"), None);
+        assert_eq!((app.app.as_deref(), app.site), (Some("Zoiper5"), None));
+    }
+
+    #[test]
     fn the_first_look_keeps_its_8_seconds_and_offers_no_assistant() {
         let p = payload(&browser("com.google.Chrome", &["https://claude.ai/x"], &[]), None, false);
         assert_eq!((p.v2, p.seconds, p.assist, p.prep.is_some()), (false, ASK_SECONDS, false, false));
@@ -860,12 +976,17 @@ mod tests {
 
     #[test]
     fn automation_is_asked_once_on_a_mac_for_a_browser_in_the_second_look() {
-        assert!(asks_automation(true, true, true, false, false));
-        assert!(!asks_automation(false, true, true, false, false), "Windows reads its address bar");
-        assert!(!asks_automation(true, false, true, false, false), "the first look never asks");
-        assert!(!asks_automation(true, true, false, false, false), "an app needs no address");
-        assert!(!asks_automation(true, true, true, true, false), "already read");
-        assert!(!asks_automation(true, true, true, false, true), "asked once");
+        assert!(asks_automation(true, true, true, true, false, false));
+        assert!(!asks_automation(false, true, true, true, false, false), "Windows reads its address bar");
+        assert!(!asks_automation(true, false, true, true, false, false), "the first look never asks");
+        assert!(!asks_automation(true, true, false, true, false, false), "an app needs no address");
+        assert!(!asks_automation(true, true, true, false, false, false), "Firefox can't report its tabs: nothing to ask, and asked stays unset");
+        assert!(!asks_automation(true, true, true, true, true, false), "already read");
+        assert!(!asks_automation(true, true, true, true, false, true), "asked once");
+        // Which browsers can report them: Chrome, Edge, Brave, Arc and Safari; never Firefox.
+        for (bundle, scriptable) in [("com.google.Chrome", true), ("com.apple.Safari", true), ("company.thebrowser.Browser", true), ("org.mozilla.firefox", false)] {
+            assert_eq!(classify::browser_script(bundle).is_some(), scriptable, "{bundle}");
+        }
     }
 
     #[test]

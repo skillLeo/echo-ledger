@@ -85,6 +85,16 @@ pub fn strip_browser_suffix(title: &str) -> &str {
     BROWSER_SUFFIXES.iter().find_map(|s| trimmed.strip_suffix(s)).unwrap_or(trimmed)
 }
 
+/// A host in its ASCII form, lower case (pure): an internationalised name in punycode, so its Unicode and its
+/// punycode spelling are one site (`bücher.example` and `xn--bcher-kva.example`).
+pub fn ascii_host(host: &str) -> String {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_ascii() {
+        return host;
+    }
+    tauri::Url::parse(&format!("http://{host}/")).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(host)
+}
+
 /// Host of a URL (`https://user@Meet.Google.com:443/abc` → `meet.google.com`); `None` when there is none.
 pub fn url_host(url: &str) -> Option<String> {
     let rest = url.trim();
@@ -96,7 +106,7 @@ pub fn url_host(url: &str) -> Option<String> {
     } else {
         authority.split(':').next().unwrap_or("")
     };
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let host = ascii_host(host);
     (!host.is_empty()).then_some(host)
 }
 
@@ -125,8 +135,8 @@ pub fn rule_matches_title(rule: &SiteRule, title: &str) -> bool {
 /// Does `rule` match one tab URL? Its host equals the rule's host or is a subdomain of it.
 pub fn rule_matches_url(rule: &SiteRule, url: &str) -> bool {
     let (Some(host), Some(want)) = (url_host(url), pattern(&rule.host)) else { return false };
-    let want = want.trim_end_matches('.');
-    host == want || host.strip_suffix(want).is_some_and(|rest| rest.ends_with('.'))
+    let want = ascii_host(&want);
+    host == want || host.strip_suffix(want.as_str()).is_some_and(|rest| rest.ends_with('.'))
 }
 
 /// User rules followed by the built-ins they do not replace (a user rule with a built-in's id replaces it). The
@@ -148,9 +158,14 @@ fn rule_matches(rule: &SiteRule, titles: &[String], urls: &[String]) -> bool {
 /// Does a never-record rule kept by host match a calling site the titles name (Windows reads titles only, so
 /// "Always ignore Slack", kept as slack.com, holds there too)?
 fn never_matches_titles(rule: &SiteRule, titles: &[String]) -> bool {
+    // Only the rules the prompt's second look kept carry a name ([`SiteRule::label`]): with it off, titles match as before.
+    if rule.label.is_none() {
+        return false;
+    }
     let Some(want) = pattern(&rule.host) else { return false };
+    let want = ascii_host(&want);
     let sites = super::web_calls::now();
-    sites.domains_in_titles(titles).any(|domain| super::web_calls::under(domain, want.trim_end_matches('.')))
+    sites.domains_in_titles(titles).any(|domain| super::web_calls::under(domain, &want))
 }
 
 /// Judges every title and URL of one browser tree: any never-record match wins, then the call rule with the
@@ -211,7 +226,7 @@ mod tests {
     #[test]
     fn a_site_ignored_by_host_holds_where_only_titles_are_read() {
         // "Always ignore Slack", kept as slack.com: on Windows the tab's title says Slack.
-        let slack = never_host("slack.com");
+        let slack = SiteRule { label: Some("Slack".into()), ..never_host("slack.com") };
         let rule_id = slack.id.clone();
         let user = [slack];
         assert_eq!(match_site(&titles(&["Daily standup - Acme - Slack - Google Chrome"]), &[], &user), SiteVerdict::Never { rule_id: rule_id.clone() });
@@ -221,11 +236,23 @@ mod tests {
         // By address, as before.
         assert_eq!(match_site(&[], &["https://app.slack.com/huddle/T1/C2".into()], &user), SiteVerdict::Never { rule_id });
         // A rule for one host under a product's domain is that host only.
-        let only_app = [never_host("app.slack.com")];
+        let only_app = [SiteRule { label: Some("Slack".into()), ..never_host("app.slack.com") }];
         assert_eq!(match_site(&titles(&["Daily - Slack"]), &[], &only_app), SiteVerdict::Unknown);
         // A switched-off rule matches nothing.
-        let off = [SiteRule { enabled: false, ..never_host("slack.com") }];
+        let off = [SiteRule { enabled: false, label: Some("Slack".into()), ..never_host("slack.com") }];
+        // A rule without a name (typed in Settings, kept with the prompt's second look off) matches titles as before.
+        assert_eq!(match_site(&titles(&["Daily standup - Acme - Slack"]), &[], &[never_host("slack.com")]), SiteVerdict::Unknown);
         assert_eq!(match_site(&titles(&["Daily - Slack"]), &[], &off), SiteVerdict::Unknown);
+    }
+
+    #[test]
+    fn a_unicode_site_and_its_punycode_are_one_site() {
+        assert_eq!(ascii_host("Bücher.Example."), "xn--bcher-kva.example");
+        assert_eq!(url_host("https://bücher.example/a").as_deref(), Some("xn--bcher-kva.example"));
+        let rule = never_host("bücher.example");
+        assert!(rule_matches_url(&rule, "https://xn--bcher-kva.example/x"));
+        assert!(rule_matches_url(&never_host("xn--bcher-kva.example"), "https://shop.bücher.example/"));
+        assert_eq!(crate::detect::web_calls::site_host("Bücher.example"), "xn--bcher-kva.example");
     }
 
     #[test]

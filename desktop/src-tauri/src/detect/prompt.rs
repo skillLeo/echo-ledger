@@ -56,10 +56,41 @@ pub fn chip_subject(t: &TreeAudio, system: Option<&str>, sites: &CallSites) -> C
     ChipSubject { app, browser: false, site: None, mark, can_rule: !name.is_empty() && name != PROTECTED }
 }
 
+/// The first look (`ca_mic_prompt_v2` off): as before but for names. A browser's site is its tab's host, else its page's
+/// title (`site`); its "Always ignore" keeps that host or title, an app's its identity ([`first_look_rule`]).
+pub fn first_look(t: &TreeAudio, system: Option<&str>) -> (ChipSubject, Option<String>) {
+    let browser = is_browser_tree(t);
+    let host = t.urls.iter().find_map(|u| sites::url_host(u));
+    let title = t.titles.iter().map(|s| sites::strip_browser_suffix(s).trim().to_string()).find(|s| !s.is_empty());
+    let site = if browser { host.or(title) } else { None };
+    let name = t.name.trim();
+    let can_rule = if browser { site.is_some() } else { !name.is_empty() && name != PROTECTED };
+    let app = if names::is_shared_web_process(&t.name) { None } else { names::display_name(&t.name, system) };
+    (ChipSubject { app, browser, site: None, mark: None, can_rule }, site)
+}
+
+/// The rule the first look's "Always ignore" keeps, as it always did: a browser's tab by its host, else its page's
+/// title; any other app by its image name or bundle id. None when there is nothing specific to match.
+pub fn first_look_rule(id: String, name: &str, browser: bool, host: Option<&str>, title: Option<&str>) -> Option<SiteRule> {
+    let mut rule = SiteRule { id, app: NEVER.into(), host: None, title_prefix: None, title_contains: None, title_equals: None, priority: NEVER_PRIORITY, enabled: true, label: None };
+    let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    if browser {
+        if let Some(host) = clean(host) {
+            rule.host = Some(host);
+        } else {
+            rule.title_contains = Some(clean(title.map(sites::strip_browser_suffix))?);
+        }
+    } else {
+        rule.title_equals = Some(clean(Some(name)).filter(|n| n != PROTECTED)?);
+    }
+    Some(rule)
+}
+
 /// The name a rule for it carries in Settings: a site's product ("Slack"), an app's name ("WhatsApp"); none for a site
 /// named by its host (the host says it).
 fn rule_label(chip: &ChipSubject) -> Option<String> {
-    if chip.browser { chip.site.as_ref().and_then(|s| s.product.clone()) } else { chip.app.clone() }
+    // A known AI site by its host: its name marks it as the second look's, so it also holds where only titles are read.
+    if chip.browser { chip.site.as_ref().and_then(|s| s.product.clone().or_else(|| s.ai.then(|| s.host.clone()))) } else { chip.app.clone() }
 }
 
 /// The rule "Never for …" keeps (pure): a browser's tab's site by host (a known site by its domain), never a page's
@@ -104,16 +135,33 @@ fn same_target(a: &SiteRule, b: &SiteRule) -> bool {
     }
 }
 
+/// An older never-record rule by a page's title that names the site `rule` keeps (pure): its words are the site's host,
+/// its name, or a title the known site goes by ("Never" for "Slack" kept by an older version, then "Always record
+/// slack.com").
+fn title_names_site(old: &SiteRule, rule: &SiteRule) -> bool {
+    let (Some(host), Some(words)) = (rule.host.as_deref(), old.title_contains.as_deref()) else { return false };
+    if old.app != NEVER || old.host.is_some() || old.id.starts_with("builtin.") {
+        return false;
+    }
+    let words = words.trim().to_lowercase();
+    let sites = super::web_calls::now();
+    let titles: Vec<String> = sites.by_host(host).map(|(s, _)| s.titles.iter().map(|t| t.to_lowercase()).collect()).unwrap_or_default();
+    words == host.to_lowercase() || rule.label.as_deref().is_some_and(|l| l.to_lowercase() == words) || titles.contains(&words)
+}
+
 /// The user's rules once a prompt's choice kept `rule` (pure). One rule a site or app: a rule of the other kind for it
 /// goes (Always after Never, or Never after Always). A built-in rule for the same host is switched back on rather than
 /// copied when it says the same (Never for claude.ai), and switched off when it says the other. Rules kept by an older
-/// version (a page's title, an app ignored by its image name for a browser) stay as they are.
+/// version (a page's title, an app ignored by its image name for a browser) stay as they are, but for a Never by a title
+/// that names the site now recorded always ([`title_names_site`]).
 pub fn with_site_rule(user: &[SiteRule], rule: SiteRule) -> Vec<SiteRule> {
     let never = rule.app == NEVER;
     let builtin = sites::builtin_rules().into_iter().find(|b| same_target(b, &rule));
+    let older_title = |r: &SiteRule| !never && title_names_site(r, &rule);
     let mut next: Vec<SiteRule> = user
         .iter()
         .filter(|r| !(same_target(r, &rule) && !r.id.starts_with("builtin.") && (r.app == NEVER) != never))
+        .filter(|r| !older_title(r))
         .filter(|r| !(builtin.as_ref().is_some_and(|b| b.id == r.id)))
         .cloned()
         .collect();
@@ -129,32 +177,47 @@ pub fn with_site_rule(user: &[SiteRule], rule: SiteRule) -> Vec<SiteRule> {
     next
 }
 
-/// When the prompt goes (pure, milliseconds of a steady clock): `seconds` after it shows; held while the pointer is
-/// over it (at most [`ASK_HOLD_MS`]); once the pointer leaves, what it had left, at least [`ASK_RESUME_MS`].
+/// What holds the prompt on the screen: the pointer over it (the click-through poll), its menu open (its page), the
+/// Automation permission's dialog open (macOS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Pointer = 1,
+    Menu = 2,
+    Dialog = 4,
+}
+
+/// When the prompt goes (pure, milliseconds of a steady clock): `seconds` after it shows; held while anything holds it
+/// ([`Hold`], at most [`ASK_HOLD_MS`] at a time); once nothing does, what it had left, at least [`ASK_RESUME_MS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AskClock {
     deadline: u64,
-    held: Option<u64>,
+    /// While held: what it had left when the first hold came.
+    left: Option<u64>,
+    holds: u8,
 }
 
 impl AskClock {
     pub fn new(now: u64, seconds: u64) -> Self {
-        Self { deadline: now + seconds * 1_000, held: None }
+        Self { deadline: now + seconds * 1_000, left: None, holds: 0 }
     }
 
-    /// The pointer came over the prompt (or its menu opened).
-    pub fn hold(&mut self, now: u64) {
-        if self.held.is_none() {
-            self.held = Some(self.deadline.saturating_sub(now));
+    /// `why` holds it from `now` (`on`), or no longer does.
+    pub fn set(&mut self, now: u64, why: Hold, on: bool) {
+        let before = self.holds;
+        if on { self.holds |= why as u8 } else { self.holds &= !(why as u8) }
+        if before == 0 && self.holds != 0 {
+            self.left = Some(self.deadline.saturating_sub(now));
             self.deadline = now + ASK_HOLD_MS;
-        }
-    }
-
-    /// The pointer left it.
-    pub fn release(&mut self, now: u64) {
-        if let Some(left) = self.held.take() {
+        } else if before != 0 && self.holds == 0
+            && let Some(left) = self.left.take()
+        {
             self.deadline = now + left.max(ASK_RESUME_MS);
         }
+    }
+
+    /// Whether anything holds it now.
+    pub fn held(&self) -> bool {
+        self.holds != 0
     }
 
     /// How long until it goes; None once it is due.
@@ -178,7 +241,8 @@ pub fn hosts_only(urls: &[String]) -> Vec<String> {
 
 /// macOS: the trees of WebKit's shared processes (`com.apple.WebKit.GPU`) named by the app each works for (`owner`,
 /// the app macOS says is responsible for it: Safari for its tabs), so a Safari tab is judged as a browser by its site;
-/// two trees of one app become one (pure). A tree nobody could tie to an app keeps its process's name.
+/// two trees of one app become one, under the first pid seen (pure). A tree nobody could tie to an app keeps its
+/// process's name.
 pub fn name_web_processes(trees: Vec<TreeAudio>, owner: impl Fn(u32) -> Option<String>) -> Vec<TreeAudio> {
     let mut out: Vec<TreeAudio> = Vec::new();
     for mut t in trees {
@@ -188,8 +252,8 @@ pub fn name_web_processes(trees: Vec<TreeAudio>, owner: impl Fn(u32) -> Option<S
             t.name = classify::app_bundle_id(&bundle).to_string();
         }
         match out.iter_mut().find(|o| o.name == t.name && o.name != PROTECTED && !names::is_shared_web_process(&o.name)) {
+            // The first pid seen for the app stays its root (the one its state is kept under).
             Some(o) => {
-                o.root_pid = o.root_pid.min(t.root_pid);
                 o.capture_active |= t.capture_active;
                 o.render_active |= t.render_active;
                 o.titles.extend(t.titles);
@@ -257,7 +321,7 @@ mod tests {
     #[test]
     fn rules_keep_a_site_by_host_or_an_app_by_its_identity_never_a_title() {
         let never = rule(&tree("com.google.Chrome", &["https://claude.ai/new"], &[]), false).unwrap();
-        assert_eq!((never.app.as_str(), never.host.as_deref(), never.title_contains.as_deref(), never.priority, never.label.as_deref()), ("never", Some("claude.ai"), None, 100, None));
+        assert_eq!((never.app.as_str(), never.host.as_deref(), never.title_contains.as_deref(), never.priority, never.label.as_deref()), ("never", Some("claude.ai"), None, 100, Some("claude.ai")));
         let always = rule(&tree("com.google.Chrome", &["https://meet.google.com/abc"], &[]), true).unwrap();
         assert_eq!((always.app.as_str(), always.host.as_deref(), always.priority, always.label.as_deref()), ("google_meet", Some("meet.google.com"), 50, Some("Google Meet")));
         // A site the app has no source for records as Other.
@@ -308,26 +372,63 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_stays_while_the_pointer_is_over_it_then_counts_on() {
+    fn the_first_look_changes_only_names() {
+        // A tab whose address isn't read: its page's title, as before, and its rule by that title.
+        let tab = tree("chrome.exe", &[], &["Voice memo studio - Google Chrome"]);
+        let (chip, site) = first_look(&tab, None);
+        assert_eq!((chip.app.as_deref(), chip.browser, site.as_deref(), chip.can_rule), (Some("Google Chrome"), true, Some("Voice memo studio"), true));
+        let rule = first_look_rule("r".into(), &tab.name, true, None, Some("Voice memo studio - Google Chrome")).unwrap();
+        assert_eq!((rule.host.as_deref(), rule.title_contains.as_deref(), rule.label.as_deref()), (None, Some("Voice memo studio"), None));
+        // A Mac's raw tab address: its host.
+        let mac = TreeAudio { urls: vec!["https://notes.example.test/a?b".into()], ..tree("com.google.Chrome", &[], &[]) };
+        assert_eq!(first_look(&mac, None).1.as_deref(), Some("notes.example.test"));
+        // An app by its name, never its bundle id; a protected process has nothing to keep.
+        assert_eq!(first_look(&tree("com.zoiper.zoiper5", &[], &[]), None).0.app.as_deref(), Some("Zoiper5"));
+        assert_eq!(first_look_rule("r".into(), PROTECTED, false, None, None), None);
+        assert_eq!(first_look_rule("r".into(), "chrome.exe", true, None, Some("  ")), None);
+    }
+
+    #[test]
+    fn always_record_drops_an_older_never_by_the_same_site_s_title() {
+        let by_title = |words: &str| SiteRule { host: None, title_contains: Some(words.into()), ..host("x", NEVER) };
+        let slack = SiteRule { label: Some("Slack".into()), ..host("slack.com", "other") };
+        for words in ["Slack", "slack.com"] {
+            assert_eq!(with_site_rule(&[by_title(words)], slack.clone()), vec![slack.clone()], "{words}");
+        }
+        // Another page's title stays; a Never added keeps it too.
+        let memo = by_title("Voice memo studio");
+        assert_eq!(with_site_rule(std::slice::from_ref(&memo), slack.clone()), vec![memo.clone(), slack]);
+        assert_eq!(with_site_rule(&[by_title("Slack")], host("slack.com", NEVER)).len(), 2);
+    }
+
+    #[test]
+    fn the_prompt_stays_while_anything_holds_it_then_counts_on() {
         let mut clock = AskClock::new(1_000, ASK_SECONDS);
         assert_eq!(clock.left(1_000), Some(8_000));
         assert_eq!(clock.left(9_000), None);
         assert_eq!(AskClock::new(0, PROMPT_SECONDS).left(11_999), Some(1));
+        // The pointer over it at 5 s (3 s left): it stays.
         let mut held = AskClock::new(0, ASK_SECONDS);
-        held.hold(5_000);
+        held.set(5_000, Hold::Pointer, true);
+        assert!(held.held());
         assert_eq!(held.left(30_000), Some(ASK_HOLD_MS - 25_000));
-        held.hold(31_000);
-        assert_eq!(held.left(30_000), Some(ASK_HOLD_MS - 25_000), "still over it: nothing changes");
-        held.release(40_000);
-        assert_eq!(held.left(40_000), Some(3_000), "what it had left");
-        clock.hold(8_900);
-        clock.release(9_500);
+        // Its menu opens, the pointer leaves: still held; the menu closes: the 3 s it had left.
+        held.set(31_000, Hold::Menu, true);
+        held.set(32_000, Hold::Pointer, false);
+        assert!(held.held());
+        assert_eq!(held.left(32_000), Some(ASK_HOLD_MS - 27_000), "the first hold's minute");
+        held.set(40_000, Hold::Menu, false);
+        assert_eq!(held.left(40_000), Some(3_000));
+        // The Automation dialog open in its last moment: at least 2 s once it is answered.
+        clock.set(8_900, Hold::Dialog, true);
+        clock.set(9_500, Hold::Dialog, false);
         assert_eq!(clock.left(9_500), Some(ASK_RESUME_MS));
+        // Never more than a minute under one hold; letting go of what never held changes nothing.
         let mut resting = AskClock::new(0, ASK_SECONDS);
-        resting.hold(1_000);
-        assert_eq!(resting.left(1_000 + ASK_HOLD_MS), None, "never more than a minute");
+        resting.set(1_000, Hold::Pointer, true);
+        assert_eq!(resting.left(1_000 + ASK_HOLD_MS), None);
         let mut plain = AskClock::new(0, ASK_SECONDS);
-        plain.release(2_000);
+        plain.set(2_000, Hold::Menu, false);
         assert_eq!(plain.left(2_000), Some(6_000));
     }
 

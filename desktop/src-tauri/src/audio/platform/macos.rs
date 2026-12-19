@@ -913,9 +913,9 @@ fn own_process(p: &AudioProcess, own: u32) -> bool {
 
 /// The applications that hold a microphone, grouped with their helper processes by bundle id, each with whether
 /// it also plays audio; EchoLedger's own processes, its web view's included, are left out (`detect::own`). Tab URLs are
-/// read only when `read_urls` (Settings → browser automation) is on.
+/// read only when `read_urls` (Settings → browser automation) is on, and only for a browser holding the microphone.
 /// NOT VERIFIED ON HARDWARE: docs/MANUAL_QA.md lists the check.
-pub fn observe_trees(read_urls: bool) -> Vec<crate::detect::decide::TreeAudio> {
+pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect::decide::TreeAudio> {
     use crate::detect::classify::{browser_script, is_browser_bundle};
     use crate::detect::own::{AudioUse, trees};
 
@@ -927,10 +927,15 @@ pub fn observe_trees(read_urls: bool) -> Vec<crate::detect::decide::TreeAudio> {
     let active: Vec<&AudioProcess> = processes.iter().filter(|p| p.input || p.output).collect();
     let mine: Vec<u32> = active.iter().filter(|p| own_process(p, own)).map(|p| p.pid).collect();
     let uses: Vec<AudioUse> = active.iter().map(|p| AudioUse { pid: p.pid, bundle: p.bundle.clone(), input: p.input, output: p.output }).collect();
-    // A Safari tab's microphone is held by WebKit's shared process: named by the app macOS says it works for.
-    let mut out = crate::detect::prompt::name_web_processes(trees(&uses, |u| mine.contains(&u.pid)), |pid| responsible_app(pid).map(|(bundle, _)| bundle));
+    let mut out = trees(&uses, |u| mine.contains(&u.pid));
+    // The prompt's second look: a Safari tab's microphone is held by WebKit's shared process, named by the app macOS says
+    // it works for.
+    if name_web_pages {
+        out = crate::detect::prompt::name_web_processes(out, |pid| responsible_app(pid).map(|(bundle, _)| bundle));
+    }
     if read_urls {
-        for tree in out.iter_mut().filter(|t| is_browser_bundle(&t.name)) {
+        // Only a browser using the microphone: never one that only plays sound.
+        for tree in out.iter_mut().filter(|t| t.capture_active && is_browser_bundle(&t.name)) {
             if let Some((application, safari)) = browser_script(&tree.name) {
                 tree.urls = tab_urls(application, safari);
             }

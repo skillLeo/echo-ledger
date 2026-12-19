@@ -1,4 +1,4 @@
-// CA-A6, the "Record?" prompt's second look, in the screens fixture: the after-call window as the core places it at the
+// CA-A6, the "Record?" prompt's second look, in the screens fixture: its own window as the core places it at the
 // top right (360 x 320), in the light and the dark theme, in English and in Urdu, for an app (Slack), a known meeting
 // site (Google Meet in Chrome), an AI site (claude.ai, Never first), a tab whose site can't be told, Meet with a prep
 // ready, and the menu open. Saves reports/mic-chip/<case>-<theme>-<lang>.png (the window only), and fails (naming the
@@ -43,8 +43,13 @@ try {
         const flags = [FLAGS, ...(urdu ? ["v21_urdu"] : [])].join(",");
         await page.goto(`${base}scripts/screens/index.html?screen=controls-card&ux12=1&mic=${mic}&theme=${theme}&uiflags=${flags}${urdu ? "&applang=ur" : ""}`);
         try {
-          if (urdu) await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 });
           await page.locator("[data-testid=mic-chip]").waitFor();
+          // The prompt's window is its own document, right to left in Urdu; on the fixture's shared page the captions'
+          // window keeps the root as it is, so it is set here as the prompt's window sets it.
+          if (urdu) {
+            await page.locator("[data-testid=mic-chip][lang=ur], [data-testid=mic-chip]:not([lang=en])").first().waitFor();
+            await page.evaluate(() => Object.assign(document.documentElement, { dir: "rtl", lang: "ur" }));
+          }
           if (name === "menu") await page.locator(".el-mic-chip__more").click();
           await page.mouse.move(0, 0);
           await page.evaluate(() => document.fonts.ready);

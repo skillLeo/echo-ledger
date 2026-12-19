@@ -193,9 +193,9 @@ a[href] { cursor: pointer; }
 :where(img, svg, a) { -webkit-user-drag: none; }
 :focus:not(:focus-visible) { outline: none; }
 html[data-window="overlay"] body, html[data-window="dictation"] body,
-html[data-window="pill"] body, html[data-window="review"] body, html[data-window="translate"] body, html[data-window="assist"] body,
+html[data-window="pill"] body, html[data-window="review"] body, html[data-window="mic-prompt"] body, html[data-window="translate"] body, html[data-window="assist"] body,
 html[data-window="overlay"], html[data-window="dictation"],
-html[data-window="pill"], html[data-window="review"], html[data-window="translate"], html[data-window="assist"] { background: transparent; }
+html[data-window="pill"], html[data-window="review"], html[data-window="mic-prompt"], html[data-window="translate"], html[data-window="assist"] { background: transparent; }
 /* Window material (C2): the OS paints Mica / vibrancy behind a transparent page. */
 html[data-material] body, html[data-material] { background: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }

@@ -578,35 +578,69 @@ fn tree_windows(root: u32) -> Vec<windows::Win32::Foundation::HWND> {
     ctx.out.into_iter().filter(|(pid, _)| descends_from(*pid, root, &parents)).map(|(_, hwnd)| hwnd).take(8).collect()
 }
 
-/// The addresses a browser's windows show in their address bars (UI Automation, CA-A6): the value of the first edit
-/// field of each visible window of the tree `root` (Chrome's, Edge's and Brave's address and search bar, Firefox's
-/// URL bar). Read once, as the "Record?" prompt is about to show for that browser; the caller keeps the hosts only.
-pub fn address_bars(root: u32) -> Vec<String> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-    use windows::Win32::System::Variant::VARIANT;
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ValueValuePropertyId};
-    use windows::core::BSTR;
+/// How long the address bars may take to read: past it the prompt goes on without them (the late answer is dropped).
+pub const ADDRESS_BAR_DEADLINE: std::time::Duration = std::time::Duration::from_millis(500);
 
-    let windows = tree_windows(root);
-    if windows.is_empty() {
+/// The addresses a browser's windows show in their address bars (UI Automation, CA-A6): the value of the first edit
+/// field in the toolbar of each visible window of the tree `root` (Chrome's, Edge's and Brave's address and search bar,
+/// Firefox's URL bar). Read once while the browser holds the microphone, on a worker of its own (COM's multithreaded
+/// apartment) with UI Automation's own timeouts set; what comes after [`ADDRESS_BAR_DEADLINE`] is dropped. The caller
+/// keeps the hosts only.
+pub fn address_bars(root: u32) -> Vec<String> {
+    let (send, answer) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("el-address-bars".into()).spawn(move || {
+        let _ = send.send(read_address_bars(root));
+    });
+    if started.is_err() {
         return Vec::new();
     }
-    // COM on this thread; one started already (another apartment kind included) is used as it is.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return Vec::new() };
-    let Ok(edit) = (unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0)) }) else { return Vec::new() };
-    let mut out = Vec::new();
-    for hwnd in windows {
-        let Ok(window) = (unsafe { automation.ElementFromHandle(hwnd) }) else { continue };
-        let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &edit) }) else { continue };
-        let Ok(value) = (unsafe { bar.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { continue };
-        if let Ok(text) = BSTR::try_from(&value) {
-            let text = text.to_string();
-            if !text.trim().is_empty() {
-                out.push(text);
+    answer.recv_timeout(ADDRESS_BAR_DEADLINE).unwrap_or_default()
+}
+
+fn read_address_bars(root: u32) -> Vec<String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomation2, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ToolBarControlTypeId,
+        UIA_ValueValuePropertyId,
+    };
+    use windows::core::{BSTR, Interface};
+
+    let handles = tree_windows(root);
+    if handles.is_empty() {
+        return Vec::new();
+    }
+    // This worker's own apartment, ended when it is done.
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        return Vec::new();
+    }
+    let read = || -> Vec<String> {
+        let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return Vec::new() };
+        // A browser that doesn't answer gives up quickly rather than holding the worker.
+        if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { timed.SetConnectionTimeout(300) };
+            let _ = unsafe { timed.SetTransactionTimeout(300) };
+        }
+        let condition = |id: i32| unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id)) };
+        let (Ok(toolbar), Ok(edit)) = (condition(UIA_ToolBarControlTypeId.0), condition(UIA_EditControlTypeId.0)) else { return Vec::new() };
+        let mut out = Vec::new();
+        for hwnd in handles {
+            let Ok(window) = (unsafe { automation.ElementFromHandle(hwnd) }) else { continue };
+            // The toolbar first (it comes before the page), then its edit field: the page's own fields are never searched.
+            let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &toolbar) }) else { continue };
+            let Ok(field) = (unsafe { bar.FindFirst(TreeScope_Descendants, &edit) }) else { continue };
+            let Ok(value) = (unsafe { field.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { continue };
+            if let Ok(text) = BSTR::try_from(&value) {
+                let text = text.to_string();
+                if !text.trim().is_empty() {
+                    out.push(text);
+                }
             }
         }
-    }
+        out
+    };
+    let out = read();
+    unsafe { CoUninitialize() };
     out
 }
 

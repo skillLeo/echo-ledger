@@ -376,7 +376,7 @@ const SERVER_NOTICES: Record<string, unknown> = {
 const ux12 = params.get("ux12");
 /** The after-call window's state on each "controls-*" screen (`after_call_state`). */
 function afterCallState(): AfterCallState {
-  // "&mic=…" (CA-A6): only the "Record?" prompt in the window (scripts/micChip.mjs).
+  // "&mic=…" (CA-A6): the "Record?" prompt's own window in the second slot (scripts/micChip.mjs), no after-call card.
   if (params.get("mic")) return makeAfterCallState();
   const call = { ...PENDING[1], title: null, clientId: null, clientName: null, callerName: ux12 ? (params.get("long") === "1" ? "Muhammad Abdullah Qureshi" : "Ali") : "Muneeb Quraishi", sourceApp: "whatsapp", durationMs: ux12 ? 158_000 : 44_000 };
   const until = new Date(Date.now() + 3_600_000).toISOString();
@@ -934,8 +934,9 @@ async function render() {
   // its own left-to-right layout, as in the app).
   if (params.get("applang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
   // The floating windows side by side on one canvas: the recording pill, the after-call toast and chip, and the captions.
-  const [{ default: PillApp }, { default: ReviewApp }, { default: OverlayApp }] = await Promise.all([
+  const [{ default: PillApp }, { default: ReviewApp }, { default: OverlayApp }, { default: MicPromptApp }] = await Promise.all([
     import("../../src/views/pill/PillApp"), import("../../src/views/review/ReviewApp"), import("../../src/views/overlay/OverlayApp"),
+    import("../../src/views/micprompt/MicPromptApp"),
   ]);
   const { emit } = await import("@tauri-apps/api/event");
   // What the core would send later (a kept screen…), for a screenshot script: `window.fixtureEmit(event, payload)`.
@@ -943,7 +944,7 @@ async function render() {
   root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
+      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}>{params.get("mic") ? <MicPromptApp /> : <ReviewApp />}</div>
       <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
     </div>,
   );

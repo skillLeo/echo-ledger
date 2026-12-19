@@ -175,9 +175,9 @@ pub fn under(host: &str, domain: &str) -> bool {
     host == domain || host.strip_suffix(domain).is_some_and(|rest| rest.ends_with('.'))
 }
 
-/// A host as a site is named: lower case, without a trailing dot or a leading `www.`.
+/// A host as a site is named: lower case and in its ASCII form, without a trailing dot or a leading `www.`.
 pub fn site_host(host: &str) -> String {
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let host = super::sites::ascii_host(host);
     host.strip_prefix("www.").filter(|rest| rest.contains('.')).map(str::to_string).unwrap_or(host)
 }
 

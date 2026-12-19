@@ -81,7 +81,8 @@ export function ruleName(rule: SiteRule): string {
 
 /** The quieter line under a rule's name: its site's host when the name is a product's ("Slack" · slack.com). */
 export function ruleDetail(rule: SiteRule): string | null {
-  return rule.label?.trim() && rule.host ? rule.host : null;
+  const label = rule.label?.trim();
+  return label && rule.host && label.toLowerCase() !== rule.host.toLowerCase() ? rule.host : null;
 }
 
 /** `https://Meet.Example.test:443/room` → `meet.example.test`; null when the text is not an address. */

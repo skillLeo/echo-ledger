@@ -1,15 +1,15 @@
 // The "Record?" prompt's second look (CA-A6, wireframe 7.6; interface flag ca_mic_prompt_v2): an app EchoLedger doesn't
-// record by itself holds the microphone and plays sound. It shows in the after-call window, which the core puts at the
-// top right of the main display, 16 px from its edges; that window is hidden from screen shares and never takes focus.
+// record by itself holds the microphone and plays sound. It shows in its own window (views/micprompt), which the core puts
+// at the top right of the main display, 16 px from its edges, hidden from screen shares and never focused.
 // It takes the pill's look (role.hud, docs/v2/pill.md): dark in both themes, the small card's radius and type.
 // - Its first line is the site's or app's mark (a calling site's or a known app's own, a globe for any other site) and
 //   what uses the microphone, named as people know it (lib/micChip.ts): "Google Meet is using your microphone", with
 //   "in Google Chrome · Record this call?" under it, or "Your prep “Mehran Foods call” is ready.".
 // - Its buttons: the main one filled (Record; Start with Assistant when a prep is ready; Never for <site> first for an
 //   AI chat or voice site), the others quiet; ⌄ opens a menu under it: Always record …, Never for …, Settings….
-// - Enter is the main button and Esc is Not now, read from the system while the pointer is over it (the window never
-//   takes the keyboard). A line along its foot runs its 12 s; the pointer over it, or its menu open, holds it. Going by
-//   itself counts as Not now (the core's).
+// - Enter is the main button and Esc is Not now, read from the system once the pointer has moved onto it (the window
+//   never takes the keyboard; overlay::PromptKeys). A line along its foot runs its 12 s; the pointer over it (`over`, the
+//   core's poll) or its menu open holds it. Going by itself counts as Not now (the core's).
 // Nothing moves under the pointer: an error shows under the buttons, the menu under the card. It speaks the main
 // window's language (Urdu: Nastaliq, right to left), as the whole after-call window does.
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -42,7 +42,7 @@ function useChipClock(id: string, seconds: number, held: boolean, onGone: (id: s
   }, [id, held, onGone]);
 }
 
-/** The pointer over the prompt or its menu open, told to the core once each time it changes. */
+/** Its menu open, told to the core once each time it changes (the pointer over it the core knows itself). */
 function useHold(id: string, held: boolean) {
   const told = useRef(false);
   useEffect(() => {
@@ -85,15 +85,14 @@ function ChipMark({ ask }: { ask: AskPayload }) {
   );
 }
 
-export function MicChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => void }) {
+export function MicChip({ ask, over, onClose }: { ask: AskPayload; over: boolean; onClose: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
-  const [over, setOver] = useState(false);
   const busy = useRef(false);
   const menuId = useId();
   const firstItem = useRef<HTMLButtonElement | null>(null);
   const held = over || menu;
-  useHold(ask.id, held);
+  useHold(ask.id, menu);
   useChipClock(ask.id, chipSeconds(ask), held, onClose);
 
   const answer = useCallback(async (value: AskAnswer) => {
@@ -140,7 +139,7 @@ export function MicChip({ ask, onClose }: { ask: AskPayload; onClose: (id: strin
   };
 
   return (
-    <div className="el-root el-embedded el-mic-chip-stack" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
+    <div className="el-root el-embedded el-mic-chip-stack">
       <section className={`el-mic-chip${held ? " el-mic-chip--held" : ""}`} data-hit data-testid="mic-chip" aria-label={label}>
         <div className="el-mic-chip__head">
           <ChipMark ask={ask} />
