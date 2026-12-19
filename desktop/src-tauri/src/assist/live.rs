@@ -384,6 +384,40 @@ async fn send_last_turns(app: &AppHandle, taken: &Taken) {
 /// `client_ref`: the recording an offer was about ("Start Live Assist for <prep>?"); the start is refused when that
 /// recording is no longer the one running.
 pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>) -> AppResult<AssistStarted> {
+    start_as(app, prep_id, mode, practice, client_ref, By::Person).await
+}
+
+/// Who asks for a start: the person, or the app by itself ("Help on every call automatically").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Person,
+    Automatic,
+}
+
+/// Coach's "Help on every call automatically" on the call `client_ref`: nothing when Live Assist already runs here or
+/// starts (the person pressed Live Assist during the start banner); a session of this person on this computer the server
+/// knows of is left as it is, with no question on the card and no notice ([`quiet_for_automatic`]).
+pub async fn start_automatic(app: &AppHandle, client_ref: String) -> AppResult<Option<AssistStarted>> {
+    if app.state::<crate::AppState>().assist.session_id().is_some() {
+        return Ok(None);
+    }
+    match start_as(app, None, None, false, Some(client_ref), By::Automatic).await {
+        Ok(started) => Ok(Some(started)),
+        Err(e) if quiet_for_automatic(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A refusal an automatic start says nothing of (pure): another start under way, or a session of this person already
+/// on this computer (the server's `session_active` naming this device).
+pub fn quiet_for_automatic(e: &AppError) -> bool {
+    match e {
+        AppError::Coded { code, detail } if code == "session_active" => detail["here"] == true,
+        other => other.code() == Some(STILL_STARTING),
+    }
+}
+
+async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>, by: By) -> AppResult<AssistStarted> {
     // One start at a time: a second (a double click, the pill's and the captions' buttons together) would find no
     // session yet and be refused by the server as `session_active`, its card offering to end its own session.
     let Some(_starting) = STARTS.begin() else { return Err(still_starting()) };
@@ -402,8 +436,10 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
         let active = crate::net::models::ActiveAssist { session_id: running, practice: state.assist.practice() == Some(true), device_id: this_device.clone() };
         let again = Again { prep_id: prep_id.clone(), client_ref: client_ref.clone(), mode: mode.clone().unwrap_or_default(), practice };
         let message = active_message(&active, this_device.as_deref(), &again);
-        show_window(app);
-        emit(app, &message);
+        if by == By::Person {
+            show_window(app);
+            emit(app, &message);
+        }
         return Err(AppError::coded("session_active", message));
     }
     let api = Arc::new(state.api()?);
@@ -454,12 +490,17 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     let answer = match api.assist_start_or_active(&request).await {
         Ok(Ok(answer)) => answer,
         Ok(Err(active)) => {
-            // Another session of this person is active: the card offers to end it and start this one. What this start
-            // turned on waits for the answer: the next start owns it, "Keep running" undoes it.
-            *state.assist.pending() = Some(attempt);
             let this_device = state.settings().device_id.clone();
             let again = Again { prep_id: prep_id.clone(), client_ref: client_ref.clone(), mode: mode.clone(), practice };
             let message = active_message(&active, this_device.as_deref(), &again);
+            // The app by itself never asks to end a session of this computer: what it turned on goes, quietly.
+            if by == By::Automatic && message["here"] == true {
+                undo(app, &attempt).await;
+                return Err(AppError::coded("session_active", message));
+            }
+            // Another session of this person is active: the card offers to end it and start this one. What this start
+            // turned on waits for the answer: the next start owns it, "Keep running" undoes it.
+            *state.assist.pending() = Some(attempt);
             show_window(app);
             emit(app, &message);
             // With its code: the window that started it (the Prep screen) offers "End it and start this one" too.
@@ -471,6 +512,19 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
             return Err(refusal_without_recording(e, state.capture.is_recording()));
         }
     };
+    // The call it was for ended (or another took its place) while the server answered: that session ends at once, and
+    // what this start turned on goes; nothing connects.
+    let running_now = state.capture.info().map(|i| i.client_ref);
+    if gone_meanwhile(client_ref.as_deref(), running_now.as_deref()) {
+        undo(app, &attempt).await;
+        let (api, id) = (api.clone(), answer.session.id.clone());
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = end_on_server(|| { let (api, id) = (api.clone(), id.clone()); async move { api.assist_end(&id).await } }, END_AGAIN_AFTER).await {
+                eprintln!("[echoledger] ending a Live Assist session whose call ended as it started: {e}");
+            }
+        });
+        return Err(AppError::msg(OFFER_GONE));
+    }
     let handle = session::connect(api, &answer, pins, on_plan, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
         match early.id.clone() {
@@ -594,7 +648,7 @@ pub fn active_message(active: &crate::net::models::ActiveAssist, this_device: Op
         (false, false) => crate::words::tr("Live Assist is already running for you on another device."),
     };
     let action = crate::words::tr("End it and start this one");
-    serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "text": text, "action": action, "again": again})
+    serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "here": here, "text": text, "action": action, "again": again})
 }
 
 /// This month's time is used up, with no recording whose captions go on.
@@ -661,6 +715,11 @@ pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<S
 
 /// An offer's call has ended (or another one runs).
 pub const OFFER_GONE: &str = "That call has ended, so Live Assist didn't start.";
+
+/// The call a start named is no longer the one recording once the server answered (pure): its session must not run.
+pub fn gone_meanwhile(asked: Option<&str>, running: Option<&str>) -> bool {
+    !offer_still_current(asked, running)
+}
 
 /// An offer is still about the recording that runs (pure); a start that names no recording always is.
 pub fn offer_still_current(offered: Option<&str>, running: Option<&str>) -> bool {
@@ -1360,6 +1419,27 @@ mod tests {
     }
 
     #[test]
+    fn an_automatic_start_never_asks_about_this_computer_s_own_session() {
+        let device = crate::net::models::ActiveAssist { session_id: "as-1".into(), practice: false, device_id: Some("dev-1".into()) };
+        let here = active_message(&device, Some("dev-1"), &Again::default());
+        let elsewhere = active_message(&device, Some("dev-2"), &Again::default());
+        assert_eq!((here["here"].as_bool(), elsewhere["here"].as_bool()), (Some(true), Some(false)));
+        assert!(quiet_for_automatic(&AppError::coded("session_active", here)), "the person's own start got there: no notice");
+        assert!(!quiet_for_automatic(&AppError::coded("session_active", elsewhere)), "another device: said as before");
+        assert!(quiet_for_automatic(&still_starting()));
+        let used_up = AppError::Server { status: 402, message: "x".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
+        assert!(!quiet_for_automatic(&used_up), "the month's time is said once");
+    }
+
+    #[test]
+    fn a_session_whose_call_ended_while_the_server_answered_never_runs() {
+        assert!(!gone_meanwhile(Some("r1"), Some("r1")));
+        assert!(gone_meanwhile(Some("r1"), None), "the call ended");
+        assert!(gone_meanwhile(Some("r1"), Some("r2")), "another call took its place");
+        assert!(!gone_meanwhile(None, None), "a practice names no call");
+    }
+
+    #[test]
     fn one_help_me_now_waits_for_the_connection_the_rest_go_once_ready() {
         assert_eq!(help_while_connecting("help_now", false, false), (true, true), "the first waits in the outbox");
         assert_eq!(help_while_connecting("help_now", false, true), (false, true), "a second is not queued again");
@@ -1477,7 +1557,7 @@ mod tests {
         assert_eq!(serde_json::to_value(for_relay(&chosen, false)).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on"}), "natural as full, no thinking");
         assert_eq!(for_relay(&chosen, true), chosen, "a relay that takes them gets the choice as it is");
         let live = include_str!("live.rs");
-        let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
+        let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         assert!(start.contains("settings: Some(for_relay(&settings, false))"), "the first context goes before the relay's ready");
         let set = &live[live.find("pub fn set(app: &AppHandle").unwrap()..];
         assert!(set[..set.find("\n}\n").unwrap()].matches("for_relay(&settings, r.controls)").count() == 2, "every change, and a mute's end");
@@ -1648,7 +1728,7 @@ mod tests {
         let active = crate::net::models::ActiveAssist { session_id: "01JCOLD".into(), practice: false, device_id: Some("dev-1".into()) };
         let again = Again::default();
         let here = active_message(&active, Some("dev-1"), &again);
-        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one",
+        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one",
             "again": {"prep_id": null, "client_ref": null, "mode": "", "practice": false}}));
         assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], "Live Assist is already running for you on another device.");
         let practice = crate::net::models::ActiveAssist { practice: true, ..active };
@@ -1672,7 +1752,7 @@ mod tests {
         assert_eq!(sent["practice"], true);
         assert_eq!(sent["again"]["prep_id"], "p1");
         let live = include_str!("live.rs");
-        let start = &live[live.find("pub async fn start(app: &AppHandle").unwrap()..];
+        let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
         assert!(start.contains("return Err(AppError::coded(\"session_active\", message));"), "{start}");
     }

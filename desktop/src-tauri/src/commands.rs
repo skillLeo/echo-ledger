@@ -1657,7 +1657,8 @@ pub struct RecordingState {
     /// A call records and Live Assist is on for this person: the pill and the captions show their Live Assist button for
     /// the whole call (`assist_open`), the same place and words whether a session runs or not.
     pub assist_button: bool,
-    /// A Live Assist session runs on this computer (the button shows its card; else it starts one on this call).
+    /// A call's Live Assist session runs on this computer (the button shows its card; else, a practice's included, it
+    /// starts one on this call).
     pub assist_running: bool,
     /// A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes.
     pub assist_starting: bool,
@@ -1722,7 +1723,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
             && state.assist.session_id().is_none()
             && crate::ui_flags::cached(&state).is_on("live_assist"),
         assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
-        assist_running: info.is_some() && state.assist.session_id().is_some(),
+        assist_running: info.is_some() && state.assist.practice() == Some(false),
         assist_starting: info.is_some() && crate::assist::live::starting(),
     }
 }

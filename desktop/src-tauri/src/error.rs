@@ -103,6 +103,9 @@ const CODE_TEXT: [(&str, &str); 46] = [
     ("audio_gone", AUDIO_GONE_TEXT),
 ];
 
+/// The codes whose sentence is said in the window's language (Live Assist's refusals, shown as they come).
+pub const TRANSLATED_CODES: [&str; 3] = ["budget_exhausted", "session_active", "session_ended"];
+
 /// `409 audio_in_trash` (Transcribe again, a copy, an export of a recording whose audio is in the Trash), in the app's
 /// words; the recording page shows Restore audio beside it.
 pub const AUDIO_IN_TRASH_TEXT: &str = "Audio is in the Trash. The transcript stays.";
@@ -153,9 +156,10 @@ fn server_text(status: u16, message: &str, code: Option<&str>, retry_after_secs:
     if code == Some("rate_limited") {
         return format!("The server is busy.{}", retry_hint(retry_after_secs));
     }
-    // The app's own sentence, in the window's language where the core has its line (src/i18n/coreWords.json).
+    // The app's own sentence. Live Assist's in the window's language (its windows say them as they come); the others
+    // stay English, as pages still match some of them by their words (src/lib/improve.ts).
     if let Some(text) = code.and_then(code_text) {
-        return crate::words::tr(text);
+        return if code.is_some_and(|c| TRANSLATED_CODES.contains(&c)) { crate::words::tr(text) } else { text.to_string() };
     }
     if code == Some("too_many_attempts") {
         let wait = retry_after_secs.map(crate::account::wait_text).unwrap_or_else(|| "a few minutes".into());
@@ -323,6 +327,14 @@ mod server_text_tests {
 
     fn server(status: u16, message: &str, code: Option<&str>) -> AppError {
         AppError::Server { status, message: message.into(), code: code.map(String::from), retry_after_secs: None }
+    }
+
+    #[test]
+    fn only_live_assist_s_sentences_follow_the_window_s_language() {
+        // Pages match other sentences by their English words (src/lib/improve.ts): those stay English.
+        assert!(super::TRANSLATED_CODES.iter().all(|c| super::code_text(c).is_some()));
+        assert!(!super::TRANSLATED_CODES.contains(&"busy") && !super::TRANSLATED_CODES.contains(&"needs_transcription_key"));
+        assert_eq!(server(409, "x", Some("busy")).to_string(), "The transcript is being improved. Try again when it is done.");
     }
 
     #[test]
