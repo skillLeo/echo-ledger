@@ -198,7 +198,7 @@ final class AssistPrepBuild
         $knownWords = mb_strtolower(self::normalDigits($source));
         $text = fn (mixed $v, int $max): string => mb_substr(self::withoutContacts(trim(is_string($v) ? $v : '')), 0, $max);
         $grounded = fn (string $v, bool $allNames = false): bool => array_diff(self::numbersIn($v), $known) === []
-            && array_filter(self::namesIn($v, $allNames), fn (string $name): bool => ! str_contains($knownWords, mb_strtolower($name))) === [];
+            && array_filter(self::namesIn($v, $allNames), fn (string $name): bool => ! self::hasWord($knownWords, $name)) === [];
         $spoken = fn (mixed $v, int $max): string => ($t = $text($v, $max)) !== '' && $grounded($t) ? $t : '';
         $name = fn (mixed $v, int $max): string => ($t = $text($v, $max)) !== '' && $grounded($t, true) ? $t : '';
         $list = fn (mixed $v, int $count, int $max): array => array_values(array_slice(array_filter(
@@ -353,26 +353,53 @@ final class AssistPrepBuild
         'thursday', 'friday', 'saturday', 'sunday', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
         'september', 'october', 'november', 'december', 'i\'m', 'i\'ve', 'i\'d', 'i\'ll', 'your', 'you', 'thanks', 'hi', 'hello', 'okay'];
 
+    /** Urdu words that say the word before them is a name ("Bilal sahib"), and those that say the word after is. */
+    private const URDU_NAME_AFTER = ['صاحب', 'صاحبہ', 'بھائی', 'باجی'];
+
+    private const URDU_NAME_BEFORE = ['جناب', 'مسٹر', 'مس', 'محترم', 'محترمہ', 'ڈاکٹر'];
+
+    /** Urdu-script words a name field may hold that are not names (and, of, the honorifics, "company"). */
+    private const URDU_NOT_NAMES = ['اور', 'کا', 'کی', 'کے', 'میں', 'سے', 'کمپنی', 'صاحب', 'صاحبہ', 'جناب', 'مسٹر', 'محترم', 'محترمہ'];
+
     /**
-     * The names in a text: capitalised words (not all capitals) after the first word of each sentence, or every one
-     * when [$all] (a field that is a name). A possessive "'s" is dropped.
+     * The names in a text. In Latin letters: capitalised words (not all capitals) after the first word of each
+     * sentence, or every one when [$all] (a field that is a name); a possessive "'s" is dropped. In Urdu script (no
+     * capitals): the word before صاحب or after جناب and the like, or, when [$all], every word but a few common ones.
      *
      * @return list<string>
      */
     public static function namesIn(string $text, bool $all = false): array
     {
         $names = [];
-        foreach (preg_split('/(?<=[.!?:;\x{06D4}])\s+|\n+/u', $text) ?: [] as $sentence) {
-            $words = preg_split('/[^\p{L}\p{N}\'’-]+/u', $sentence, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            foreach ($all ? $words : array_slice($words, 1) as $word) {
-                $word = (string) preg_replace('/[\'’]s$/u', '', trim($word, "'’-"));
-                if (mb_strlen($word) >= 3 && preg_match('/^\p{Lu}\p{Ll}/u', $word) === 1 && ! in_array(mb_strtolower($word), self::EVERYDAY_CAPITALS, true)) {
+        $urdu = fn (string $word): bool => preg_match('/^\p{Arabic}{2,}$/u', $word) === 1;
+        foreach (preg_split('/(?<=[.!?:;\x{06D4}\x{061F}])\s+|\n+/u', $text) ?: [] as $sentence) {
+            $words = array_map(fn (string $w): string => (string) preg_replace('/[\'’]s$/u', '', trim($w, "'’-")),
+                preg_split('/[^\p{L}\p{M}\p{N}\'’-]+/u', $sentence, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+            foreach ($words as $index => $word) {
+                if ($urdu($word)) {
+                    $before = $words[$index - 1] ?? '';
+                    $after = $words[$index + 1] ?? '';
+                    if (($all && ! in_array($word, self::URDU_NOT_NAMES, true))
+                        || in_array($after, self::URDU_NAME_AFTER, true) || in_array($before, self::URDU_NAME_BEFORE, true)) {
+                        $names[] = $word;
+                    }
+
+                    continue;
+                }
+                if (($all || $index > 0) && mb_strlen($word) >= 3 && preg_match('/^\p{Lu}\p{Ll}/u', $word) === 1
+                    && ! in_array(mb_strtolower($word), self::EVERYDAY_CAPITALS, true)) {
                     $names[] = $word;
                 }
             }
         }
 
         return array_values(array_unique($names));
+    }
+
+    /** Whether [$haystack] (lower case) holds [$word] as a whole word, not inside another ("Ali" is not in "Alignment"). */
+    private static function hasWord(string $haystack, string $word): bool
+    {
+        return preg_match('/(?<![\p{L}\p{M}\p{N}])'.preg_quote(mb_strtolower($word), '/').'(?![\p{L}\p{M}\p{N}])/u', $haystack) === 1;
     }
 
     /** [$text] with Urdu and Arabic digits (and their separators) as 0-9, "." and ",". */

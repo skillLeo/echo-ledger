@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $language
  * @property string $status
  * @property string|null $error
+ * @property array<int|string, string>|null $read_parts a long PDF's parts read so far, by part
  * @property int $tokens
  * @property bool $edited
  * @property int $position
@@ -56,7 +57,7 @@ final class AssistPrepItem extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['text' => 'encrypted', 'digest' => 'encrypted', 'edited' => 'boolean', 'tokens' => 'integer', 'position' => 'integer',
+        return ['text' => 'encrypted', 'read_parts' => 'encrypted:array', 'digest' => 'encrypted', 'edited' => 'boolean', 'tokens' => 'integer', 'position' => 'integer',
             'size_bytes' => 'integer', 'pages' => 'integer', 'duration_ms' => 'integer'];
     }
 

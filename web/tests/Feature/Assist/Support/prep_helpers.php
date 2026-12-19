@@ -38,9 +38,21 @@ final class FakePrepAi implements AssistPrepAi
     /** Runs while a build waits on the model (a test's way to change things meanwhile). */
     public ?Closure $duringBuild = null;
 
+    /** Seconds each PDF read takes (the clock moves): a slow reader. */
+    public int $readSeconds = 0;
+
+    /** The PDF read (1-based, counted over the fake's life) that fails. */
+    public ?int $failRead = null;
+
     public function pdfText(string $pdf, string $name): array
     {
         $this->calls[] = ['call' => 'pdf', 'model' => 'claude-haiku-5-5', 'input' => $name];
+        if ($this->readSeconds > 0) {
+            test()->travel($this->readSeconds)->seconds();
+        }
+        if ($this->failRead !== null && count(array_filter($this->calls, fn (array $c): bool => $c['call'] === 'pdf')) === $this->failRead) {
+            throw new RuntimeException('The reading model is unavailable.');
+        }
 
         return ['text' => $this->pageText, 'pages' => $this->pages, 'model' => 'claude-haiku-5-5', 'tokens' => self::tokens(2000, 300)];
     }

@@ -26,7 +26,7 @@ Schedule::command('queue:work assist-reports --queue=assist-reports --stop-when-
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
 
 // Since 1.9.0-t (V23-14): Get ready on its own queue, so a prep never waits behind the default worker's long jobs.
-Schedule::command('queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=2 --timeout=180')
+Schedule::command('queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=1 --timeout=180')
     ->everyMinute()
     ->withoutOverlapping(10)
     ->runInBackground()

@@ -202,17 +202,167 @@ it('makes a long bubble\'s digest on the prep queue, never in the request', func
     expect(AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item['id'])->digest)->toStartWith('Digest: ');
 });
 
-it('reads a long PDF in parts, counting its pages with qpdf, not from the model', function () {
+/** Runs every queued job of [$job], and the ones they queue, in order; returns how long each took. */
+function drainJobs(string $job): array
+{
+    $ran = 0;
+    $took = [];
+    while (count($pushed = Queue::pushed($job)) > $ran) {
+        $next = array_values($pushed->all())[$ran];
+        $ran++;
+        $start = now();
+        try {
+            $next->handle(app(AssistPrepWork::class));
+        } catch (Throwable $e) {
+            $next->failed($e);
+        }
+        $took[] = (int) $start->diffInSeconds(now());
+    }
+
+    return $took;
+}
+
+it('reads a long PDF one queued job per part, each within the job\'s time, with a slow reader', function () {
+    Queue::fake();
     $ai = fakePrepAi();
-    $ai->pages = 1;
+    $ai->readSeconds = 120;
     config(['assist_prep.pdf_part_pages' => 10]);
     [$api, $id] = safePrep($this);
 
-    $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(25)], ['Accept' => 'application/json'])->assertCreated()->json();
+    $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(25)], ['Accept' => 'application/json'])->assertCreated()->json('id');
+    $took = drainJobs(ReadAssistPrepItemJob::class);
 
-    expect(collect($ai->calls)->where('call', 'pdf'))->toHaveCount(3)
-        ->and($item['pages'])->toBe(25)
+    // Three jobs of one read each (360 s in all): none near the 180 s a job may take.
+    expect($took)->toHaveCount(3)->each->toBeLessThan((new ReadAssistPrepItemJob('x'))->timeout)
+        ->and(collect(Queue::pushed(ReadAssistPrepItemJob::class))->pluck('part')->all())->toBe([0, 1, 2]);
+    $row = AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item);
+    expect($row->status)->toBe('ready')->and($row->pages)->toBe(25)->and($row->read_parts)->toBeNull()
+        ->and(collect($ai->calls)->where('call', 'pdf'))->toHaveCount(3)
         ->and(AssistUsage::query()->where('assist_prep_id', $id)->where('kind', 'prep_read')->count())->toBe(3);
+});
+
+it('never pays twice for a part: a read is tried once, and a part read again starts after the parts kept', function () {
+    Queue::fake();
+    $ai = fakePrepAi();
+    $ai->failRead = 2;
+    config(['assist_prep.pdf_part_pages' => 10]);
+    [$api, $id] = safePrep($this);
+    expect((new ReadAssistPrepItemJob('x'))->tries)->toBe(1)
+        ->and((int) config('queue.connections.assist-prep.retry_after'))->toBeGreaterThan(max((new ReadAssistPrepItemJob('x'))->timeout, (new BuildAssistPrepJob('x', 'build'))->timeout));
+
+    $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(25)], ['Accept' => 'application/json'])->json('id');
+    drainJobs(ReadAssistPrepItemJob::class);
+    $row = AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item);
+    expect($row->status)->toBe('failed')->and(array_keys((array) $row->read_parts))->toBe([0]);
+
+    // Run again (queue:retry): part 1 onwards, part 0 is not read again.
+    $row->forceFill(['status' => 'reading', 'error' => null])->save();
+    $ai->failRead = null;
+    (new ReadAssistPrepItemJob($item, part: 1))->handle(app(AssistPrepWork::class));
+    (new ReadAssistPrepItemJob($item, part: 2))->handle(app(AssistPrepWork::class));
+    expect(collect($ai->calls)->where('call', 'pdf')->pluck('input')->all())
+        ->toBe(['cv.pdf (pages 1-10)', 'cv.pdf (pages 11-20)', 'cv.pdf (pages 11-20)', 'cv.pdf (pages 21-25)'])
+        ->and(AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item)->status)->toBe('ready');
+});
+
+it('checks the budget for each part\'s own pages before reading it, and keeps the parts already read', function () {
+    Queue::fake();
+    $ai = fakePrepAi();
+    config(['assist_prep.pdf_part_pages' => 10]);
+    [$api, $id, $device] = safePrep($this, 'free');
+    $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(10)], ['Accept' => 'application/json'])->json('id');
+    // Free's 10 cents less 9: one 10-page read (under 1 cent at most) fits.
+    spendPrep($device, 0.09);
+    drainJobs(ReadAssistPrepItemJob::class);
+    expect(AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item)->status)->toBe('ready');
+
+    // Pro: two parts; after the first, the month's budget has room for one page's read but not a part of 10 pages.
+    [$api, $id, $device] = safePrep($this);
+    $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(20)], ['Accept' => 'application/json'])->json('id');
+    $first = array_values(Queue::pushed(ReadAssistPrepItemJob::class)->filter(fn ($job) => $job->id === $item)->all())[0];
+    $first->handle(app(AssistPrepWork::class));
+    spendPrep($device, 1.995);
+    $calls = count($ai->calls);
+    (new ReadAssistPrepItemJob($item, part: 1))->handle(app(AssistPrepWork::class));
+    $row = AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item);
+    expect($row->status)->toBe('failed')->and($row->error)->toBe('budget_exhausted')
+        ->and(count($ai->calls))->toBe($calls, 'refused before the call')
+        ->and(array_keys((array) $row->read_parts))->toBe([0]);
+});
+
+it('refuses PDFs with a code when the server has no qpdf, and says so in the health check', function () {
+    fakePrepAi();
+    [$api, $id] = safePrep($this);
+    config(['assist_prep.qpdf' => '/nonexistent/qpdf-'.uniqid()]);
+
+    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('cv.pdf', pdfFixture(2))], ['Accept' => 'application/json'])
+        ->assertStatus(503)->assertJsonPath('code', 'pdf_not_set_up');
+    Illuminate\Support\Facades\Artisan::call('echoledger:health');
+    expect(Illuminate\Support\Facades\Artisan::output())->toContain('PDF reader (qpdf): not found');
+});
+
+it('refuses a photo over 24 MP from its header', function () {
+    fakePrepAi();
+    [$api, $id] = safePrep($this);
+    $image = imagecreatetruecolor(10, 10);
+    ob_start();
+    imagepng($image);
+    $bytes = (string) ob_get_clean();
+
+    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('p.png', substr($bytes, 0, 16).pack('NN', 5000, 5000).substr($bytes, 24))], ['Accept' => 'application/json'])
+        ->assertStatus(422)->assertJsonPath('code', 'photo_too_large')->assertJsonPath('value', 24_000_000);
+});
+
+it('runs a Get ready\'s job only for its own build: a timed-out build\'s job does nothing', function () {
+    Queue::fake();
+    $ai = fakePrepAi();
+    [$api, $id] = safePrep($this);
+    $api->postJson("/api/assist/preps/{$id}/prepare", [])->assertStatus(202);
+    $this->travel(11)->minutes();
+    $api->postJson("/api/assist/preps/{$id}/prepare", [])->assertStatus(202);
+    [$old, $new] = array_values(Queue::pushed(BuildAssistPrepJob::class)->all());
+    expect($old->build)->not->toBe($new->build);
+
+    $old->handle(app(AssistPrepWork::class));
+    $old->failed(new RuntimeException('timed out'));
+    expect($ai->calls)->toBe([])->and(AssistPrep::query()->withoutGlobalScopes()->findOrFail($id)->prep_status)->toBe('building');
+
+    $new->handle(app(AssistPrepWork::class));
+    expect(collect($ai->calls)->where('call', 'build'))->toHaveCount(1)
+        ->and(AssistPrep::query()->withoutGlobalScopes()->findOrFail($id)->prep_status)->toBe('ready');
+});
+
+it('reads a saved CV of a deleted workspace under another of the person\'s, and never under workspace 0', function () {
+    Queue::fake();
+    $ai = fakePrepAi();
+    [$api, , $device] = safePrep($this);
+    $cv = $api->post('/api/assist/library', ['file' => prepPhoto()], ['Accept' => 'application/json'])->json('id');
+    AssistLibraryFile::query()->withoutGlobalScopes()->whereKey($cv)->update(['workspace_id' => null]);
+    User::query()->whereKey($device->user_id)->update(['current_workspace_id' => null]);
+
+    drainJobs(ReadAssistPrepItemJob::class);
+    expect(AssistLibraryFile::query()->withoutGlobalScopes()->findOrFail($cv)->status)->toBe('ready')
+        ->and(AssistUsage::query()->where('user_id', $device->user_id)->where('kind', 'prep_read')->value('workspace_id'))->toBe($device->workspace_id);
+
+    // With no workspace at all, nothing is read or billed.
+    $second = AssistLibraryFile::query()->withoutGlobalScopes()->findOrFail($cv)->replicate();
+    $second->forceFill(['status' => 'reading', 'text' => null])->save();
+    DB::table('workspace_user')->where('user_id', $device->user_id)->delete();
+    $calls = count($ai->calls);
+    (new ReadAssistPrepItemJob($second->id, library: true))->handle(app(AssistPrepWork::class));
+    expect($second->fresh()->status)->toBe('failed')->and(count($ai->calls))->toBe($calls)
+        ->and(AssistUsage::query()->where('workspace_id', 0)->exists())->toBeFalse();
+});
+
+it('checks names as whole words, in Urdu script too', function () {
+    $input = ['parts' => [['text' => 'The Alignment team at Qureshi Textiles. بلال صاحب سے بات ہوئی۔']], 'my_name' => 'Ayesha'];
+    $clean = fn (array $data) => AssistPrepBuild::clean([...prepInterviewResult(), ...$data], $input);
+
+    expect($clean(['counterpart' => 'Ali'])['counterpart'])->toBe('', 'Ali is not in Alignment')
+        ->and($clean(['counterpart' => 'Qureshi'])['counterpart'])->toBe('Qureshi')
+        ->and($clean(['summary' => 'آپ کی ملاقات بلال صاحب سے ہے۔'])['summary'])->toBe('آپ کی ملاقات بلال صاحب سے ہے۔')
+        ->and($clean(['summary' => 'آپ کی ملاقات جناب کامران سے ہے۔'])['summary'])->toBe('', 'a name in Urdu script nobody gave')
+        ->and($clean(['company' => 'مہران فوڈز'])['company'])->toBe('');
 });
 
 it('keeps at most five files in one box', function () {

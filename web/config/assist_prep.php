@@ -25,12 +25,13 @@ return [
     'files_per_box' => 5,
     // A PDF's pages are counted and split by qpdf (docs/DEPLOY_VPS.md); without it PDFs are refused (pdf_pages_unknown).
     'qpdf' => env('ASSIST_QPDF_BINARY', 'qpdf'),
-    // A longer PDF is read this many pages at a time, so each answer stays within `max_output_tokens.read`.
+    // A longer PDF is read this many pages at a time, one queued job per part; `max_output_tokens.read` holds a part's
+    // words even in Urdu script (about a token a letter).
     'pdf_part_pages' => 10,
     // A photo's long edge is scaled to this before it is read, to cap its tokens.
     'photo_edge_px' => 1568,
-    // A photo of more pixels than this (about 40 MP) is refused from its header, before it is decoded.
-    'photo_max_pixels' => 40_000_000,
+    // A photo of more pixels than this (24 MP) is refused from its header, before it is decoded.
+    'photo_max_pixels' => 24_000_000,
     'voice_seconds' => 180,
     'corrections' => 5,
     // One typed or pasted bubble.
@@ -59,7 +60,7 @@ return [
     // budget_exhausted.
     'budget_cents' => ['free' => 10, 'pro' => 200, 'business' => 300, 'personal' => 1000, 'default' => 200],
     'light_from' => 0.9,
-    'max_output_tokens' => ['build' => 6000, 'correct' => 3000, 'digest' => 1000, 'read' => 8000],
+    'max_output_tokens' => ['build' => 6000, 'correct' => 3000, 'digest' => 1000, 'read' => 16000],
 
     // A prep is deleted this many days after its meeting (after its last change when it has no date) unless Keep.
     'retention_days' => 180,

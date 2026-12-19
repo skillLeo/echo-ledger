@@ -13,18 +13,19 @@ use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
 
 /**
- * Reads a prep's PDF or photo, or a saved CV's (V23-14), through the model, on the prep's own queue; or makes a long
- * bubble's digest ([$digest]).
+ * Reads a prep's PDF or photo, or a saved CV's (V23-14), through the model, on the prep's own queue: one job per part
+ * of a long PDF ([$part], 0-based), each starting the next; or makes a long bubble's digest ([$digest]). Tried once:
+ * a model read that failed is never paid twice by a retry (a part already read is kept on the row and skipped).
  */
 final class ReadAssistPrepItemJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 2;
+    public int $tries = 1;
 
     public int $timeout = 180;
 
-    public function __construct(public readonly string $id, public readonly bool $library = false, public readonly bool $digest = false)
+    public function __construct(public readonly string $id, public readonly bool $library = false, public readonly bool $digest = false, public readonly int $part = 0)
     {
         $this->onConnection(BuildAssistPrepJob::QUEUE)->onQueue(BuildAssistPrepJob::QUEUE);
     }
@@ -34,7 +35,7 @@ final class ReadAssistPrepItemJob implements ShouldQueue
         if ($this->library) {
             $file = AssistLibraryFile::query()->withoutGlobalScope(WorkspaceScope::class)->find($this->id);
             if ($file instanceof AssistLibraryFile && $file->status === 'reading') {
-                $work->readLibraryFile($file);
+                $work->readLibraryFile($file, $this->part);
             }
 
             return;
@@ -46,7 +47,7 @@ final class ReadAssistPrepItemJob implements ShouldQueue
         if ($this->digest) {
             $work->digestItem($item);
         } elseif ($item->status === 'reading') {
-            $work->readItem($item);
+            $work->readItem($item, $this->part);
         }
     }
 

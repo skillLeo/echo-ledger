@@ -46,6 +46,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $prep_error a code
  * @property string|null $prep_notice a code (prep_light_to_save)
  * @property string|null $prep_input_hash the bubbles the preparation was built from
+ * @property string|null $prep_build_id the build that may write the preparation (its job carries it)
  * @property bool $keep
  * @property Carbon|null $delete_after
  * @property int $corrections_used

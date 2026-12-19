@@ -29,6 +29,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
@@ -88,35 +89,17 @@ final class AssistPrepWork
     }
 
     /**
-     * Reads a stored PDF or photo (on the prep queue): its text, billed to the prep call by call, within the month's
-     * budget before every call; its digest when long follows on the queue.
+     * Reads part [$part] of a stored PDF, or a photo (on the prep queue, one job per part): each part within the
+     * month's budget for its own pages just before its model call, billed to the prep, and kept on the bubble, so a
+     * part that fails is never paid twice when it is read again. The last part joins them; a long text's digest
+     * follows on the queue.
      */
-    public function readItem(AssistPrepItem $item): void
+    public function readItem(AssistPrepItem $item, int $part = 0): void
     {
-        $bytes = $item->path !== null ? $this->original($item->path, $item->id) : null;
-        if ($bytes === null) {
-            $item->forceFill(['status' => 'failed', 'error' => 'file_unreadable'])->save();
-
-            return;
-        }
-        try {
-            $pages = $this->checkedForModel($bytes, (string) $item->mime, $item->workspace_id, $item->user_id);
-            $read = app(DocumentText::class)->read($bytes, (string) $item->mime, (string) $item->name,
-                fn () => $this->limits->assertBudget($item->workspace_id, $item->user_id, self::READ_CENTS_PER_PAGE),
-                function (array $used) use ($item): void {
-                    PrepUsage::record($item->workspace_id, $item->user_id, $item->assist_prep_id, 'prep_read', 'light', $used);
-                });
-            $item->forceFill(['pages' => $pages ?? $item->pages]);
-            $this->storeText($item, $read['text']);
-        } catch (ApiError $e) {
-            $item->forceFill(['status' => 'failed', 'error' => $e->apiCode()])->save();
-        } catch (Throwable $e) {
-            Log::warning('A prep file could not be read', ['item' => $item->id, 'error' => $e::class]);
-            if ($e instanceof AssistPrepFailed && $e->usage !== null) {
-                PrepUsage::record($item->workspace_id, $item->user_id, $item->assist_prep_id, 'prep_read', 'light', $e->usage, 'error');
-            }
-            $item->forceFill(['status' => 'failed', 'error' => $e instanceof RuntimeException && $e->getMessage() === DocumentText::PDF_PAGES_UNKNOWN ? 'pdf_pages_unknown' : 'file_unreadable'])->save();
-        }
+        $this->readStored($item, $item->workspace_id, $item->assist_prep_id, $part, false, function (string $text, ?int $pages) use ($item): void {
+            $item->forceFill(['pages' => $pages ?? $item->pages, 'read_parts' => null]);
+            $this->storeText($item, $text);
+        });
     }
 
     /**
@@ -223,8 +206,8 @@ final class AssistPrepWork
         if ($tier !== 'light' && $this->limits->saving($prep->workspace_id, $prep->user_id)) {
             [$tier, $notice] = ['light', 'prep_light_to_save'];
         }
-        $this->startBuilding($prep, ['prep_tier' => $tier, 'prep_notice' => $notice, 'corrections_used' => 0]);
-        BuildAssistPrepJob::dispatch($prep->id, 'build');
+        $build = $this->startBuilding($prep, ['prep_tier' => $tier, 'prep_notice' => $notice, 'corrections_used' => 0]);
+        BuildAssistPrepJob::dispatch($prep->id, 'build', null, $build);
     }
 
     /** "Something wrong? Tell me": on Light, from the prep budget; at most `assist_prep.corrections` per Get ready. */
@@ -240,8 +223,8 @@ final class AssistPrepWork
             throw new ApiError(429, 'corrections_used', 'Press Get ready again.', ['limit' => 'corrections', 'value' => (int) config('assist_prep.corrections', 5)]);
         }
         $this->limits->assertBudget($prep->workspace_id, $prep->user_id);
-        $this->startBuilding($prep, ['corrections_used' => $prep->corrections_used + 1]);
-        BuildAssistPrepJob::dispatch($prep->id, 'correct', mb_substr(trim($text), 0, 2000));
+        $build = $this->startBuilding($prep, ['corrections_used' => $prep->corrections_used + 1]);
+        BuildAssistPrepJob::dispatch($prep->id, 'correct', mb_substr(trim($text), 0, 2000), $build);
     }
 
     /** A build stuck this long (its job lost) no longer holds the prep. */
@@ -253,9 +236,12 @@ final class AssistPrepWork
      *
      * @param  array<string, mixed>  $fields
      */
-    private function startBuilding(AssistPrep $prep, array $fields): void
+    private function startBuilding(AssistPrep $prep, array $fields): string
     {
-        $this->locked($prep->user_id, function () use ($prep, $fields): void {
+        // A new id for this build: a job of an earlier build that timed out (still queued, or running late) finds
+        // another id and neither builds nor writes.
+        $build = (string) Str::ulid();
+        $this->locked($prep->user_id, function () use ($prep, $fields, $build): void {
             $live = fn ($q) => $q->where('prep_status', 'building')->where('updated_at', '>', now()->subMinutes(self::BUILD_STALE_MINUTES));
             $mine = fn () => AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($prep->id);
             $busy = new ApiError(409, 'prep_building', 'Get ready is still working on this prep.');
@@ -267,11 +253,13 @@ final class AssistPrepWork
                 throw new ApiError(429, 'prep_busy', 'Wait until your other prep is ready.', ['limit' => 'queued_builds', 'value' => $max]);
             }
             // Conditional as well: only a prep that isn't being built becomes building.
-            if ($mine()->whereNot($live)->toBase()->update(['prep_status' => 'building', 'prep_error' => null, ...$fields, 'updated_at' => now()]) !== 1) {
+            if ($mine()->whereNot($live)->toBase()->update(['prep_status' => 'building', 'prep_error' => null, 'prep_build_id' => $build, ...$fields, 'updated_at' => now()]) !== 1) {
                 throw $busy;
             }
         });
         $prep->refresh();
+
+        return $build;
     }
 
     /**
@@ -279,8 +267,9 @@ final class AssistPrepWork
      * result is written only while the prep still exists and is still being built (a prep deleted meanwhile stays
      * deleted, with nothing written back).
      */
-    public function build(AssistPrep $prep, string $mode, ?string $correction = null): void
+    public function build(AssistPrep $prep, string $mode, ?string $correction = null, ?string $build = null): void
     {
+        $build ??= $prep->prep_build_id;
         $version = $prep->items_version;
         $items = $prep->items()->get();
         $own = $this->ownAnswers($prep);
@@ -292,7 +281,7 @@ final class AssistPrepWork
         try {
             $this->limits->assertBudget($prep->workspace_id, $prep->user_id);
         } catch (ApiError $e) {
-            $this->finish($prep->id, fn (AssistPrep $fresh) => $fresh->forceFill(['prep_status' => 'failed', 'prep_error' => $e->apiCode()]));
+            $this->finish($prep->id, $build, fn (AssistPrep $fresh) => $fresh->forceFill(['prep_status' => 'failed', 'prep_error' => $e->apiCode()]));
 
             return;
         }
@@ -302,13 +291,13 @@ final class AssistPrepWork
         } catch (AssistPrepFailed $e) {
             PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier,
                 $e->usage ?? ['model' => $model, 'tokens' => ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]], 'error');
-            $this->finish($prep->id, fn (AssistPrep $fresh) => $fresh->forceFill(['prep_status' => 'failed', 'prep_error' => $e->code()]));
+            $this->finish($prep->id, $build, fn (AssistPrep $fresh) => $fresh->forceFill(['prep_status' => 'failed', 'prep_error' => $e->code()]));
 
             return;
         }
         PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier, $answer);
         $result = AssistPrepBuild::clean($answer['data'], $input, $own, $correcting ? (string) $correction : '');
-        $this->finish($prep->id, function (AssistPrep $fresh) use ($result, $answer, $items, $version): void {
+        $this->finish($prep->id, $build, function (AssistPrep $fresh) use ($result, $answer, $items, $version): void {
             AssistPrepBuild::writeBack($fresh, $result);
             $fresh->forceFill([
                 'prep_status' => 'ready', 'prep_result' => $result, 'prep_pack' => AssistPrepBuild::pack($fresh, $result), 'prep_model' => $answer['model'],
@@ -319,15 +308,16 @@ final class AssistPrepWork
     }
 
     /**
-     * Writes a build's outcome to the prep, locked, only while it is not deleted and still `building`.
+     * Writes a build's outcome to the prep, locked, only while it is not deleted, still `building`, and building this
+     * build ([$build]: a later Get ready gave it another).
      *
      * @param  callable(AssistPrep): mixed  $fill
      */
-    private function finish(string $prepId, callable $fill): void
+    private function finish(string $prepId, ?string $build, callable $fill): void
     {
-        DB::transaction(function () use ($prepId, $fill): void {
+        DB::transaction(function () use ($prepId, $build, $fill): void {
             $fresh = AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->lockForUpdate()->find($prepId);
-            if (! $fresh instanceof AssistPrep || $fresh->prep_status !== 'building') {
+            if (! $fresh instanceof AssistPrep || $fresh->prep_status !== 'building' || $fresh->prep_build_id !== $build) {
                 return;
             }
             $fill($fresh);
@@ -404,29 +394,98 @@ final class AssistPrepWork
         return $file->refresh();
     }
 
-    public function readLibraryFile(AssistLibraryFile $file): void
+    /** As readItem(), for a saved CV (billed with no prep). */
+    public function readLibraryFile(AssistLibraryFile $file, int $part = 0): void
     {
-        $bytes = $file->path !== null ? $this->original($file->path, $file->id) : null;
-        if ($bytes === null) {
-            $file->forceFill(['status' => 'failed', 'error' => 'file_unreadable'])->save();
+        // A saved CV outlives the workspace it was saved in: then it is read under the person's current one, or any
+        // workspace of theirs; with none, it can't be billed and is not read.
+        $workspaceId = $file->workspace_id ?? $this->workspaceOf($file->user_id);
+        if ($workspaceId === null) {
+            $file->forceFill(['status' => 'failed', 'error' => 'file_unreadable', 'read_parts' => null])->save();
 
             return;
         }
-        // A saved CV outlives the workspace it was saved in: then it is read under the person's current one.
-        $workspaceId = (int) ($file->workspace_id ?? User::query()->whereKey($file->user_id)->value('current_workspace_id'));
+        $this->readStored($file, $workspaceId, null, $part, true, function (string $text, ?int $pages) use ($file): void {
+            $text = mb_substr($text, 0, (int) config('assist_prep.input_chars', 100000));
+            $file->forceFill(['text' => $text, 'pages' => $pages, 'language' => DocumentText::language($text), 'status' => 'ready', 'error' => null,
+                'read_parts' => null])->save();
+        });
+    }
+
+    /** A workspace of [$userId]'s to bill to: their current one, else their first; null when they have none. */
+    private function workspaceOf(int $userId): ?int
+    {
+        $user = User::query()->find($userId);
+        if (! $user instanceof User) {
+            return null;
+        }
+        $id = $user->current_workspace_id ?? $user->workspaces()->orderBy('workspaces.id')->value('workspaces.id');
+
+        return $id === null ? null : (int) $id;
+    }
+
+    /**
+     * Reads one part of a stored PDF or photo for [$row] (a bubble or a saved CV): see readItem(). [$done] gets the
+     * whole text and the page count after the last part.
+     *
+     * @param  callable(string, int|null): void  $done
+     */
+    private function readStored(AssistPrepItem|AssistLibraryFile $row, int $workspaceId, ?string $prepId, int $part, bool $library, callable $done): void
+    {
+        // The parts read so far stay (paid for): a part job run again, by `queue:retry`, starts after them.
+        $failed = fn (string $code) => $row->forceFill(['status' => 'failed', 'error' => $code])->save();
+        $bytes = $row->path !== null ? $this->original($row->path, $row->id) : null;
+        if ($bytes === null) {
+            $failed('file_unreadable');
+
+            return;
+        }
+        $spent = function (array $used) use ($workspaceId, $row, $prepId): void {
+            PrepUsage::record($workspaceId, $row->user_id, $prepId, 'prep_read', 'light', $used);
+        };
         try {
-            $pages = $this->checkedForModel($bytes, $file->mime, $workspaceId, $file->user_id);
-            $read = app(DocumentText::class)->read($bytes, $file->mime, $file->name,
-                fn () => $this->limits->assertBudget($workspaceId, $file->user_id, self::READ_CENTS_PER_PAGE),
-                function (array $used) use ($workspaceId, $file): void {
-                    PrepUsage::record($workspaceId, $file->user_id, null, 'prep_read', 'light', $used);
-                });
-            $text = mb_substr($read['text'], 0, (int) config('assist_prep.input_chars', 100000));
-            $file->forceFill(['text' => $text, 'pages' => $pages, 'language' => DocumentText::language($text), 'status' => 'ready', 'error' => null])->save();
+            $type = (string) $row->mime;
+            $pages = $this->checkedForModel($bytes, $type, $workspaceId, $row->user_id, budget: false);
+            $reader = app(DocumentText::class);
+            if ($type !== DocumentText::PDF || (int) $pages <= DocumentText::partPages()) {
+                $this->limits->assertBudget($workspaceId, $row->user_id, self::readCents($pages ?? 1));
+                $done($reader->read($bytes, $type, (string) $row->name, $spent)['text'], $pages);
+
+                return;
+            }
+            $parts = DocumentText::pdfParts((int) $pages);
+            $read = (array) ($row->read_parts ?? []);
+            if (! isset($parts[$part])) {
+                $failed('file_unreadable');
+
+                return;
+            }
+            if (! array_key_exists((string) $part, $read)) {
+                [$from, $to] = $parts[$part];
+                $this->limits->assertBudget($workspaceId, $row->user_id, self::readCents($to - $from + 1));
+                $result = $reader->readPdfPart($bytes, $from, $to, (string) $row->name);
+                $spent(['model' => $result['model'], 'tokens' => $result['tokens']]);
+                $read[(string) $part] = $result['text'];
+                $row->forceFill(['read_parts' => $read])->save();
+            }
+            if ($part + 1 < count($parts)) {
+                ReadAssistPrepItemJob::dispatch($row->id, library: $library, part: $part + 1);
+
+                return;
+            }
+            $texts = [];
+            foreach (array_keys($parts) as $index) {
+                $texts[] = trim((string) ($read[(string) $index] ?? ''));
+            }
+            $done(trim(implode("\n\n", array_filter($texts, fn (string $t): bool => $t !== ''))), $pages);
         } catch (ApiError $e) {
-            $file->forceFill(['status' => 'failed', 'error' => $e->apiCode()])->save();
+            $failed($e->apiCode());
         } catch (Throwable $e) {
-            $file->forceFill(['status' => 'failed', 'error' => $e instanceof RuntimeException && $e->getMessage() === DocumentText::PDF_PAGES_UNKNOWN ? 'pdf_pages_unknown' : 'file_unreadable'])->save();
+            Log::warning('A prep file could not be read', ['id' => $row->id, 'error' => $e::class]);
+            if ($e instanceof AssistPrepFailed && $e->usage !== null) {
+                PrepUsage::record($workspaceId, $row->user_id, $prepId, 'prep_read', 'light', $e->usage, 'error');
+            }
+            $failed($e instanceof RuntimeException && $e->getMessage() === DocumentText::PDF_PAGES_UNKNOWN ? 'pdf_pages_unknown' : 'file_unreadable');
         }
     }
 
@@ -539,25 +598,41 @@ final class AssistPrepWork
         }
     }
 
-    /** What reading one page or one photo may cost at most, in US cents (Haiku: its text and image tokens, its answer). */
-    private const READ_CENTS_PER_PAGE = 0.12;
+    /** Input tokens a page (or a photo) may take when read: its picture and its text. */
+    private const READ_TOKENS_PER_PAGE = 1600;
 
     /** What one digest may cost at most, in US cents (Haiku: about 25,000 tokens read, 1,000 written). */
     private const DIGEST_CENTS = 3.0;
 
     /**
-     * Before a model reads [$bytes] of [$type]: a PDF's real page count from qpdf (`422 pdf_pages_unknown` when it
-     * can't be counted), within the plan's pages; a photo's pixels from its header (`422 photo_too_large`); and what the
-     * reading may cost within the month's prep budget (`402 budget_exhausted`). Returns the PDF's pages.
+     * What one model read of [$pages] pages may cost at most, in US cents: its input on the reading model and a whole
+     * answer of `max_output_tokens.read`.
      */
-    private function checkedForModel(string $bytes, string $type, int $workspaceId, int $userId): ?int
+    private static function readCents(int $pages): float
+    {
+        $micros = Pricing::bound(PrepLimits::model('light'), max(1, $pages) * self::READ_TOKENS_PER_PAGE, 0, (int) config('assist_prep.max_output_tokens.read', 16000));
+
+        return $micros / 10_000;
+    }
+
+    /**
+     * Before a model reads [$bytes] of [$type]: a PDF's real page count from qpdf (`503 pdf_not_set_up` without qpdf,
+     * `422 pdf_pages_unknown` when it can't be counted), within the plan's pages; a photo's pixels from its header
+     * (`422 photo_too_large`); and, with [$budget], what reading every part may cost within the month's prep budget
+     * (`402 budget_exhausted`). Returns the PDF's pages.
+     */
+    private function checkedForModel(string $bytes, string $type, int $workspaceId, int $userId, bool $budget = true): ?int
     {
         if (! DocumentText::needsModel($type)) {
             return null;
         }
         $pages = null;
         if ($type === DocumentText::PDF) {
-            $pages = app(PdfTool::class)->pages($bytes);
+            $pdf = app(PdfTool::class);
+            if (! $pdf->available()) {
+                throw new ApiError(503, 'pdf_not_set_up', 'PDFs can\'t be read on the server yet.');
+            }
+            $pages = $pdf->pages($bytes);
             if ($pages === null) {
                 throw new ApiError(422, 'pdf_pages_unknown', 'This PDF could not be read.');
             }
@@ -572,7 +647,10 @@ final class AssistPrepWork
                 throw new ApiError(422, 'photo_too_large', 'This picture is too large.', ['limit' => 'photo_pixels', 'value' => $max]);
             }
         }
-        $this->limits->assertBudget($workspaceId, $userId, ($pages ?? 1) * self::READ_CENTS_PER_PAGE);
+        if ($budget) {
+            $parts = $pages === null ? [[1, 1]] : DocumentText::pdfParts($pages);
+            $this->limits->assertBudget($workspaceId, $userId, array_sum(array_map(fn (array $p): float => self::readCents($p[1] - $p[0] + 1), $parts)));
+        }
 
         return $pages;
     }

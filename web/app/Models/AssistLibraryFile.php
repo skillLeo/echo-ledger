@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $language
  * @property string $status
  * @property string|null $error
+ * @property array<int|string, string>|null $read_parts a long PDF's parts read so far, by part
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -54,6 +55,6 @@ final class AssistLibraryFile extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['text' => 'encrypted', 'size_bytes' => 'integer', 'pages' => 'integer'];
+        return ['text' => 'encrypted', 'read_parts' => 'encrypted:array', 'size_bytes' => 'integer', 'pages' => 'integer'];
     }
 }

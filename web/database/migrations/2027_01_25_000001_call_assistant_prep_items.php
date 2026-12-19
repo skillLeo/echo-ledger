@@ -31,6 +31,8 @@ return new class extends Migration
             $table->string('language', 8)->nullable();
             $table->string('status', 10)->default('reading');
             $table->string('error', 40)->nullable();
+            // A long PDF's parts read so far (encrypted), one queued job per part: a failed part resumes after them.
+            $table->longText('read_parts')->nullable();
             $table->timestamps();
             $table->index(['user_id', 'kind']);
         });
@@ -54,6 +56,8 @@ return new class extends Migration
             $table->string('language', 8)->nullable();
             $table->string('status', 10)->default('ready');
             $table->string('error', 40)->nullable();
+            // A long PDF's parts read so far (encrypted), one queued job per part: a failed part resumes after them.
+            $table->longText('read_parts')->nullable();
             $table->unsignedInteger('tokens')->default(0);
             $table->boolean('edited')->default(false);
             $table->unsignedInteger('position')->default(0);
@@ -73,6 +77,8 @@ return new class extends Migration
             $table->string('prep_error', 40)->nullable();
             $table->string('prep_notice', 40)->nullable();
             $table->char('prep_input_hash', 64)->nullable();
+            // The build that may write the preparation: a job from an earlier, timed-out build finds another id and stops.
+            $table->char('prep_build_id', 26)->nullable();
             $table->boolean('keep')->default(false);
             $table->timestamp('delete_after')->nullable()->index();
             $table->unsignedTinyInteger('corrections_used')->default(0);
@@ -121,7 +127,7 @@ return new class extends Migration
         Schema::table('assist_preps', function (Blueprint $table): void {
             $table->dropIndex(['delete_after']);
             $table->dropColumn(['my_name', 'use_project', 'prep_status', 'prep_tier', 'prep_result', 'prep_pack', 'prep_model', 'prep_built_at',
-                'prep_error', 'prep_notice', 'prep_input_hash', 'keep', 'delete_after', 'corrections_used', 'voice_notes_added', 'items_version', 'prep_items_version']);
+                'prep_error', 'prep_notice', 'prep_input_hash', 'prep_build_id', 'keep', 'delete_after', 'corrections_used', 'voice_notes_added', 'items_version', 'prep_items_version']);
         });
         Schema::dropIfExists('assist_prep_voice_counts');
         Schema::dropIfExists('assist_prep_items');

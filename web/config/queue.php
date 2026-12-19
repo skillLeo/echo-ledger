@@ -111,8 +111,9 @@ return [
         ],
 
         // Since 1.9.0-t (V23-14): Get ready (reading prep files and building the preparation) on its own queue, so a
-        // prep is ready in seconds even while the default worker runs a 900 s job. A build may take up to 180 s
-        // (BuildAssistPrepJob::$timeout): this connection gives it back only after 240 s. Its own worker
+        // prep is ready in seconds even while the default worker runs a 900 s job. Every job on it takes at most 180 s
+        // (a build, or one part of a long PDF: one model call each), so this connection gives a job back only after
+        // 240 s, never while it still runs; a model read is tried once (a retry would pay for it twice). Its own worker
         // (routes/console.php); on a VPS a supervisor worker is the later upgrade.
         'assist-prep' => [
             ...match (env('QUEUE_CONNECTION', 'database')) {

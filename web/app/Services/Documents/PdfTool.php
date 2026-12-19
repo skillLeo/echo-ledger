@@ -23,6 +23,27 @@ class PdfTool
     /** The memory one qpdf run may use, in KiB (1 GiB): with it, what qpdf unpacks stays bounded. */
     private const MEMORY_KIB = 1_048_576;
 
+    /** @var array<string, string|null> qpdf's version by binary, once a process */
+    private static array $versions = [];
+
+    /** qpdf's version line (`qpdf version 12.4.3`), or null when the binary is missing or doesn't run. */
+    public function version(): ?string
+    {
+        $binary = (string) config('assist_prep.qpdf', 'qpdf');
+        if (! array_key_exists($binary, self::$versions)) {
+            $out = $this->run(['--version']);
+            self::$versions[$binary] = $out !== null && preg_match('/qpdf version [\d.]+/i', $out, $m) === 1 ? $m[0] : null;
+        }
+
+        return self::$versions[$binary];
+    }
+
+    /** Whether qpdf runs here (else PDFs are refused with `503 pdf_not_set_up`). */
+    public function available(): bool
+    {
+        return $this->version() !== null;
+    }
+
     /** How many pages a PDF has; null when it can't be told. */
     public function pages(string $pdf): ?int
     {
@@ -96,7 +117,8 @@ class PdfTool
     {
         $binary = (string) config('assist_prep.qpdf', 'qpdf');
         // The memory limit where the system has one (Linux); `exec` keeps qpdf the process the time limit stops.
-        $process = new Process(['sh', '-c', 'ulimit -v '.self::MEMORY_KIB.' 2>/dev/null; exec "$@"', 'sh', $binary, '--no-warn', ...$arguments]);
+        $flags = $arguments === ['--version'] ? [] : ['--no-warn'];
+        $process = new Process(['sh', '-c', 'ulimit -v '.self::MEMORY_KIB.' 2>/dev/null; exec "$@"', 'sh', $binary, ...$flags, ...$arguments]);
         $process->setTimeout(self::TIMEOUT);
         try {
             $process->run();

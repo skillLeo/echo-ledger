@@ -69,57 +69,66 @@ final class DocumentText
     }
 
     /**
-     * The text of [$bytes] of [$type]; `model` and `tokens` (all calls together) when a model read it. A PDF's pages are
-     * qpdf's count, never the model's; one longer than `assist_prep.pdf_part_pages` is read a part at a time, so each
-     * answer stays within its output cap. [$before] runs before every model call (a budget check may stop the reading
-     * there), [$spent] after every call with what it used.
+     * The text of [$bytes] of [$type]; `model` and `tokens` when a model read it. A PDF is read whole here (callers
+     * read one longer than `assist_prep.pdf_part_pages` a part at a time, one queued job per part, with readPdfPart());
+     * its pages are qpdf's count, never the model's. [$spent] runs after the model call with what it used.
      *
-     * @param  (Closure(): void)|null  $before
      * @param  (Closure(array{model: string, tokens: array{input: int, cached: int, written: int, output: int}}): void)|null  $spent
      * @return array{text: string, pages: int|null, model: string|null, tokens: array{input: int, cached: int, written: int, output: int}|null}
      */
-    public function read(string $bytes, string $type, string $name, ?Closure $before = null, ?Closure $spent = null): array
+    public function read(string $bytes, string $type, string $name, ?Closure $spent = null): array
     {
-        $model = null;
-        $tokens = null;
-        $call = function (Closure $ask) use ($before, $spent, &$model, &$tokens): string {
-            $before?->__invoke();
-            $result = $ask();
-            $spent?->__invoke(['model' => $result['model'], 'tokens' => $result['tokens']]);
-            $model = $result['model'];
-            foreach ($result['tokens'] as $key => $count) {
-                $tokens[$key] = ($tokens[$key] ?? 0) + (int) $count;
-            }
-
-            return trim($result['text']);
-        };
         if ($type === self::PDF) {
-            $pdf = app(PdfTool::class);
-            $pages = $pdf->pages($bytes) ?? throw new RuntimeException(self::PDF_PAGES_UNKNOWN);
-            $per = max(1, (int) config('assist_prep.pdf_part_pages', 10));
-            if ($pages <= $per) {
-                $text = $call(fn (): array => $this->reader->pdfText($bytes, $name));
-            } else {
-                $texts = [];
-                for ($from = 1; $from <= $pages; $from += $per) {
-                    $to = min($pages, $from + $per - 1);
-                    $part = $pdf->part($bytes, $from, $to, max(strlen($bytes), 1 << 20)) ?? throw new RuntimeException(self::PDF_PAGES_UNKNOWN);
-                    $texts[] = $call(fn (): array => $this->reader->pdfText($part, $name.' (pages '.$from.'-'.$to.')'));
-                }
-                $text = trim(implode("\n\n", array_filter($texts, fn (string $t): bool => $t !== '')));
-            }
+            $pages = app(PdfTool::class)->pages($bytes) ?? throw new RuntimeException(self::PDF_PAGES_UNKNOWN);
+            $result = $this->reader->pdfText($bytes, $name);
+            $spent?->__invoke(['model' => $result['model'], 'tokens' => $result['tokens']]);
 
-            return ['text' => $text, 'pages' => $pages, 'model' => $model, 'tokens' => $tokens];
+            return ['text' => trim($result['text']), 'pages' => $pages, 'model' => $result['model'], 'tokens' => $result['tokens']];
         }
         if (self::isImage($type)) {
-            $photo = self::scaledPhoto($bytes);
-            $text = $call(fn (): array => $this->reader->imageText($photo, 'image/jpeg', $name));
+            $result = $this->reader->imageText(self::scaledPhoto($bytes), 'image/jpeg', $name);
+            $spent?->__invoke(['model' => $result['model'], 'tokens' => $result['tokens']]);
 
-            return ['text' => $text, 'pages' => null, 'model' => $model, 'tokens' => $tokens];
+            return ['text' => trim($result['text']), 'pages' => null, 'model' => $result['model'], 'tokens' => $result['tokens']];
         }
         $text = $type === self::DOCX ? self::docxText($bytes) : trim(mb_convert_encoding($bytes, 'UTF-8', 'UTF-8'));
 
         return ['text' => $text, 'pages' => null, 'model' => null, 'tokens' => null];
+    }
+
+    /** How many pages one model read of a PDF takes at most (`assist_prep.pdf_part_pages`). */
+    public static function partPages(): int
+    {
+        return max(1, (int) config('assist_prep.pdf_part_pages', 10));
+    }
+
+    /**
+     * The parts a PDF of [$pages] pages is read in: 1-based first and last page of each.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function pdfParts(int $pages): array
+    {
+        $per = self::partPages();
+        $parts = [];
+        for ($from = 1; $from <= $pages; $from += $per) {
+            $parts[] = [$from, min($pages, $from + $per - 1)];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * Pages [$from] to [$to] of a PDF, cut out by qpdf and read by the model as a PDF of their own.
+     *
+     * @return array{text: string, model: string, tokens: array{input: int, cached: int, written: int, output: int}}
+     */
+    public function readPdfPart(string $pdf, int $from, int $to, string $name): array
+    {
+        $part = app(PdfTool::class)->part($pdf, $from, $to, max(strlen($pdf), 1 << 20)) ?? throw new RuntimeException(self::PDF_PAGES_UNKNOWN);
+        $result = $this->reader->pdfText($part, $name.' (pages '.$from.'-'.$to.')');
+
+        return ['text' => trim($result['text']), 'model' => $result['model'], 'tokens' => $result['tokens']];
     }
 
     /** A PDF whose page count qpdf can't tell (encrypted, broken, or qpdf missing): it is refused, never guessed. */
@@ -148,8 +157,8 @@ final class DocumentText
         return ! str_contains($bytes, "\0") && mb_check_encoding($bytes, 'UTF-8') ? $declared : null;
     }
 
-    /** The most pixels a photo may have to be opened (about 40 MP): a small file can otherwise decode into gigabytes. */
-    public const MAX_PHOTO_PIXELS = 40_000_000;
+    /** The most pixels a photo may have to be opened (24 MP): a small file can otherwise decode into gigabytes. */
+    public const MAX_PHOTO_PIXELS = 24_000_000;
 
     /** A photo's pixels as its header says, read without decoding it; null when it is no picture. */
     public static function photoPixels(string $bytes): ?int

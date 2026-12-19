@@ -27,8 +27,12 @@ final class BuildAssistPrepJob implements ShouldQueue
     /** Longer than one model request (150 s), so the worker never cuts one off. */
     public int $timeout = 180;
 
-    /** @param  string  $mode  `build` or `correct` */
-    public function __construct(public readonly string $prepId, public readonly string $mode, public readonly ?string $correction = null)
+    /**
+     * @param  string  $mode  `build` or `correct`
+     * @param  string|null  $build  the build it runs (`assist_preps.prep_build_id`): another id means a later Get ready
+     *                              took over, and this job does nothing
+     */
+    public function __construct(public readonly string $prepId, public readonly string $mode, public readonly ?string $correction = null, public readonly ?string $build = null)
     {
         $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
     }
@@ -37,15 +41,15 @@ final class BuildAssistPrepJob implements ShouldQueue
     {
         // Without the workspace scope only (no request here); a deleted prep stays out.
         $prep = AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->find($this->prepId);
-        if (! $prep instanceof AssistPrep || $prep->prep_status !== 'building') {
+        if (! $prep instanceof AssistPrep || $prep->prep_status !== 'building' || $prep->prep_build_id !== $this->build) {
             return;
         }
-        $work->build($prep, $this->mode, $this->correction);
+        $work->build($prep, $this->mode, $this->correction, $this->build);
     }
 
     public function failed(?Throwable $e): void
     {
-        AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($this->prepId)->where('prep_status', 'building')
+        AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($this->prepId)->where('prep_status', 'building')->where('prep_build_id', $this->build)
             ->update(['prep_status' => 'failed', 'prep_error' => 'prep_unavailable']);
     }
 }
