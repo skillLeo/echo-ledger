@@ -160,7 +160,7 @@ objc2-local-authentication = { version = "0.3.2", features = ["LAContext", "LAEr
 # pasteboard for Send to WhatsApp → Text and voice (share_sheet); a floating window's background, read by the smoke test.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSEvent", "NSMenu", "NSMenuItem", "NSView", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "NSGraphics", "NSGraphicsContext", "block2", "NSSharingService", "NSPasteboard", "NSVisualEffectView", "NSImage", "NSBezierPath", "NSColor", "NSAccessibility"] }
 # Screen moments (v1.5): screenshots of the meeting window or display, and the Screen Recording permission.
-objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics", "SCShareableContent", "SCStream", "SCScreenshotManager"] }
+objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics", "SCShareableContent", "SCStream", "SCScreenshotManager", "SCContentSharingPicker"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGDirectDisplay", "CGWindow", "CGColorSpace"] }
 
 [dev-dependencies]

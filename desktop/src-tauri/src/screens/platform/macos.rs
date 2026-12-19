@@ -14,11 +14,16 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::AnyThread;
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{DefinedClass, define_class, msg_send, sel};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::{CFRetained, CGRect};
 use objc2_core_graphics::{CGDataProvider, CGImage, CGMainDisplayID, CGRequestScreenCaptureAccess};
 use objc2_foundation::{NSArray, NSError};
-use objc2_screen_capture_kit::{SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow};
+use objc2_screen_capture_kit::{
+    SCContentFilter, SCContentSharingPicker, SCContentSharingPickerConfiguration, SCContentSharingPickerMode, SCContentSharingPickerObserver, SCScreenshotManager, SCShareableContent,
+    SCStream, SCStreamConfiguration, SCWindow,
+};
 
 use super::{Frame, Grab, Snapshot, SysWindow, Target, Wanted, choose_noting, pixel_order, to_bgra};
 use crate::detect::classify::app_bundle_id;
@@ -132,6 +137,7 @@ fn sys_window(w: MacWindow, displays: &[(isize, CGRect)], meeting_bundle: Option
         meeting: meeting_bundle.is_some_and(|m| !w.bundle.is_empty() && app_bundle_id(&w.bundle).eq_ignore_ascii_case(m)),
         displays: displays.iter().filter(|(_, d)| intersects(*d, w.frame)).map(|(id, _)| *id).collect(),
         bundle: Some(w.bundle.clone()).filter(|b| !b.is_empty()),
+        size: Some((w.frame.size.width.round() as i32, w.frame.size.height.round() as i32)),
         facts: WindowFacts {
             title: w.title,
             process: if w.app_name.is_empty() { w.bundle } else { w.app_name },
@@ -318,6 +324,135 @@ pub fn main_display_unfiltered() -> Result<(Frame, CGRect), String> {
         let image = screenshot(&filter, &config)?;
         Ok((frame_of(&image)?, frame_pt))
     })
+}
+
+// ---- Screen help: the windows of the moment, and the system's own window picker ---------------------------------
+
+/// Every window of other apps now, for screen help's picker; none without Screen Recording or when ScreenCaptureKit
+/// did not answer. The content read is kept for the next screenshot, so a window picked from it is found there.
+pub fn windows_list(meeting: Option<&super::MeetingTree>) -> Vec<SysWindow> {
+    if !permission() {
+        return Vec::new();
+    }
+    autoreleasepool(|_| {
+        let Some(content) = shareable() else { return Vec::new() };
+        let displays: Vec<(isize, CGRect)> = unsafe { content.displays() }.iter().map(|d| (unsafe { d.displayID() } as isize, unsafe { d.frame() })).collect();
+        let windows: Vec<MacWindow> = unsafe { content.windows() }.iter().filter_map(|w| mac_window(&w)).collect();
+        let snapshot = snapshot_of(windows, &displays, CGMainDisplayID() as isize, std::process::id() as i32, meeting.map(|m| m.name.as_str()));
+        *last() = Some(Sendable(content));
+        snapshot.windows
+    })
+}
+
+/// How long the system picker may stay open.
+const PICK_WAIT: Duration = Duration::from_secs(300);
+
+enum PickOutcome {
+    Picked(super::SystemPick),
+    Cancelled,
+    Failed,
+}
+
+struct PickerIvars {
+    answer: Mutex<Option<mpsc::Sender<PickOutcome>>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements and the class has no Drop.
+    #[unsafe(super(NSObject))]
+    #[name = "EchoLedgerScreenHelpPicker"]
+    #[ivars = PickerIvars]
+    struct PickerObserver;
+
+    unsafe impl NSObjectProtocol for PickerObserver {}
+
+    unsafe impl SCContentSharingPickerObserver for PickerObserver {
+        #[unsafe(method(contentSharingPicker:didCancelForStream:))]
+        fn did_cancel(&self, _picker: &SCContentSharingPicker, _stream: Option<&SCStream>) {
+            self.answer(PickOutcome::Cancelled);
+        }
+
+        #[unsafe(method(contentSharingPicker:didUpdateWithFilter:forStream:))]
+        fn did_update(&self, _picker: &SCContentSharingPicker, filter: &SCContentFilter, _stream: Option<&SCStream>) {
+            self.answer(PickOutcome::Picked(pick_of(filter)));
+        }
+
+        #[unsafe(method(contentSharingPickerStartDidFailWithError:))]
+        fn did_fail(&self, _error: &NSError) {
+            self.answer(PickOutcome::Failed);
+        }
+    }
+);
+
+impl PickerObserver {
+    fn new(answer: mpsc::Sender<PickOutcome>) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(PickerIvars { answer: Mutex::new(Some(answer)) });
+        // SAFETY: NSObject's init.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    /// The first answer goes to the waiting picker call; later ones are dropped.
+    fn answer(&self, outcome: PickOutcome) {
+        if let Some(tx) = self.ivars().answer.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let _ = tx.send(outcome);
+        }
+    }
+}
+
+/// What a picked filter says of its window: its id where macOS tells it (`includedWindows`, macOS 15.2), else the
+/// content's size in points.
+fn pick_of(filter: &SCContentFilter) -> super::SystemPick {
+    use NSObjectProtocol;
+    let id = filter
+        .respondsToSelector(sel!(includedWindows))
+        .then(|| unsafe { filter.includedWindows() }.iter().next().map(|w| unsafe { w.windowID() } as isize))
+        .flatten();
+    let rect = unsafe { SCShareableContent::infoForFilter(filter).contentRect() };
+    super::SystemPick { id, title: None, size: Some((rect.size.width, rect.size.height)) }
+}
+
+/// The observer of the picker that is open (the picker keeps its observers weakly).
+static OBSERVER: Mutex<Option<Sendable<Retained<PickerObserver>>>> = Mutex::new(None);
+
+/// `SCContentSharingPicker` for one window (macOS 14): shown on the main thread, waited for here. The bundle ids on
+/// the excluded list are left out of the picker; an excluded app picked by its name is refused after
+/// (`super::picked_window`).
+pub fn system_pick(excluded: &[String]) -> Result<Option<super::SystemPick>, String> {
+    let (tx, rx) = mpsc::channel();
+    let bundles: Vec<String> = excluded.iter().filter(|e| e.contains('.')).cloned().collect();
+    dispatch2::DispatchQueue::main().exec_async(move || {
+        let observer = PickerObserver::new(tx);
+        let names: Vec<Retained<objc2_foundation::NSString>> = bundles.iter().map(|b| objc2_foundation::NSString::from_str(b)).collect();
+        // SAFETY: the shared picker and its configuration are used on the main thread, as AppKit asks.
+        unsafe {
+            let picker = SCContentSharingPicker::sharedPicker();
+            let config = SCContentSharingPickerConfiguration::new();
+            config.setAllowedPickerModes(SCContentSharingPickerMode::SingleWindow);
+            config.setExcludedBundleIDs(&NSArray::from_retained_slice(&names));
+            config.setAllowsChangingSelectedContent(false);
+            picker.setDefaultConfiguration(&config);
+            picker.addObserver(ProtocolObject::from_ref(&*observer));
+            picker.setActive(true);
+            picker.present();
+        }
+        *OBSERVER.lock().unwrap_or_else(|p| p.into_inner()) = Some(Sendable(observer));
+    });
+    let outcome = rx.recv_timeout(PICK_WAIT);
+    dispatch2::DispatchQueue::main().exec_async(|| {
+        if let Some(observer) = OBSERVER.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            // SAFETY: as above.
+            unsafe {
+                let picker = SCContentSharingPicker::sharedPicker();
+                picker.removeObserver(ProtocolObject::from_ref(&*observer.0));
+                picker.setActive(false);
+            }
+        }
+    });
+    match outcome {
+        Ok(PickOutcome::Picked(pick)) => Ok(Some(pick)),
+        Ok(PickOutcome::Cancelled) => Ok(None),
+        Ok(PickOutcome::Failed) | Err(_) => Err("The system's window picker did not open.".into()),
+    }
 }
 
 #[cfg(test)]

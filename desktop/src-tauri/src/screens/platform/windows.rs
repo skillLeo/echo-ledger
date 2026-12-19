@@ -185,6 +185,12 @@ pub fn find_target(wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
     if wanted.meeting.is_some_and(|m| is_excluded(&m.name, wanted.excluded)) {
         return Err(HoldReason::ExcludedApp);
     }
+    choose_noting(wanted, &Snapshot { windows: windows_list(wanted.meeting), main: Some(primary_monitor()) })
+}
+
+/// Every visible top-level window of other processes with its app's image name, the meeting app's marked: what
+/// `find_target` chooses from, and screen help's picker.
+pub fn windows_list(meeting: Option<&super::MeetingTree>) -> Vec<SysWindow> {
     let mut wins = windows_now();
     let identities: std::cell::RefCell<HashMap<u32, (String, Option<String>)>> = Default::default();
     let identity = |pid: u32| identities.borrow_mut().entry(pid).or_insert_with(|| process_identity(pid)).clone();
@@ -192,15 +198,44 @@ pub fn find_target(wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
         w.facts.process = identity(w.pid).0;
     }
     // The meeting app's windows: the processes of its tree (a Zoom window opened by Chrome is Zoom's own tree).
-    let parents = wanted.meeting.map(|_| parent_map());
-    let in_tree = |pid: u32| match (wanted.meeting, &parents) {
+    let parents = meeting.map(|_| parent_map());
+    let in_tree = |pid: u32| match (meeting, &parents) {
         (Some(m), Some(parents)) => descends_from(pid, m.root_pid, parents) && resolve_root_with(pid, parents, identity) == m.root_pid,
         _ => false,
     };
     // A window across two monitors is on both: a vault's strip on the captured monitor holds the whole-screen capture.
     let monitors = monitors_now();
-    let windows = wins.into_iter().map(|w| SysWindow { id: w.hwnd, meeting: in_tree(w.pid), displays: displays_of(w.frame, w.monitor, &monitors), bundle: None, facts: w.facts }).collect();
-    choose_noting(wanted, &Snapshot { windows, main: Some(primary_monitor()) })
+    wins.into_iter().map(|w| SysWindow { id: w.hwnd, meeting: in_tree(w.pid), displays: displays_of(w.frame, w.monitor, &monitors), bundle: None, size: None, facts: w.facts }).collect()
+}
+
+/// The Windows.Graphics.Capture picker for one window, owned by EchoLedger's window in front (the card the person just
+/// pressed): what they picked, by its title (Windows gives the picked item, not its window), to be found among
+/// [`windows_list`]; none when they cancelled.
+pub fn system_pick(_excluded: &[String]) -> Result<Option<super::SystemPick>, String> {
+    use windows::Graphics::Capture::GraphicsCapturePicker;
+    use windows::Win32::UI::Shell::IInitializeWithWindow;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    thread_init();
+    if !supported() {
+        return Err("Windows.Graphics.Capture is not available.".into());
+    }
+    let owner = unsafe { GetForegroundWindow() };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(owner, Some(&mut pid)) };
+    if owner.0.is_null() || pid != std::process::id() {
+        return Err("No EchoLedger window is in front to own the picker.".into());
+    }
+    let failed = |e: windows::core::Error| format!("The window picker failed: {}", e.message());
+    let picker = GraphicsCapturePicker::new().map_err(failed)?;
+    let init: IInitializeWithWindow = picker.cast().map_err(failed)?;
+    unsafe { init.Initialize(owner) }.map_err(failed)?;
+    let item = picker.PickSingleItemAsync().and_then(|op| op.join());
+    match item {
+        Ok(item) => Ok(Some(super::SystemPick { id: None, title: item.DisplayName().ok().map(|t| t.to_string()), size: None })),
+        // A cancelled picker answers with no item.
+        Err(e) if e.code().is_ok() || e.code() == windows::Win32::Foundation::E_POINTER => Ok(None),
+        Err(e) => Err(failed(e)),
+    }
 }
 
 pub fn open(target: Target) -> Result<Box<dyn Grab>, String> {
