@@ -88,12 +88,14 @@ describe('the usage kind', function () {
 });
 
 describe('counting the looks', function () {
-    it('counts this month\'s looks only: not questions without a picture, not last month\'s, deleted sessions too', function () {
+    it('counts this month\'s looks only: not questions without a picture, not a picture sent again, not last month\'s, deleted sessions too', function () {
         $this->travelTo(Carbon::parse('2026-12-18 10:00:00', 'UTC'));
         $device = assistPerson('pro');
         $session = screenSession($device);
         screenUsage($session, 3);
         screenUsage($session, 2, 'screen_text');
+        // The same picture again (the relay's screen_repeat) is no new look either.
+        screenUsage($session, 2, 'screen_repeat');
         screenUsage(screenSession($device, now()->subMonth()), 4, 'screen_look', now()->subMonth());
         // Deleting a session never gives back its looks; nor does a Practice session's look go uncounted.
         $gone = screenSession($device);
