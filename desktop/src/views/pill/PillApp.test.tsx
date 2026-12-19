@@ -1564,3 +1564,57 @@ describe("the pill and a full storage (STO-C)", () => {
     expect(screen.queryByTestId("pill-blocked")).toBeNull();
   });
 });
+
+describe("the Live Assist button on a call's pill", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null, pill_anchor: null });
+  });
+  const call = makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", assistButton: true });
+  const shown = async (state: RecordingState) => {
+    await renderPill(state);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    return screen.findByRole("button", { name: "Live Assist" });
+  };
+
+  it("shows for a call while Live Assist is on for the person, and one click asks the core for the card", async () => {
+    respond("assist_open", undefined);
+    fireEvent.click(await shown(call));
+    await flushAsync();
+    expect(callsOf("assist_open")).toHaveLength(1);
+    expect(screen.queryByText("Live Assist didn't start")).toBeNull();
+  });
+
+  it("is not there for a voice note, nor when the core says Live Assist isn't on for the person", async () => {
+    await renderPill(makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", assistButton: false }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    await emitEvent("recording:state", makeRecordingState({ recordingId: "note-1", mode: "mic_note", sourceApp: "voice_note", assistButton: true }));
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+  });
+
+  it("a plan without Live Assist says the plan's own sentence with no Retry; another device's session is the card's question, no failure", async () => {
+    const sentence = "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.";
+    respondWith("assist_open", () => Promise.reject({ code: "assist_plan", text: sentence, message: sentence }));
+    fireEvent.click(await shown(call));
+    await flushAsync();
+    const face = screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary")!;
+    expect(face).toHaveTextContent(sentence);
+    expect(screen.queryByRole("button", { name: "Retry" }), "a press again won't change the plan").toBeNull();
+    respondWith("assist_open", () => Promise.reject({ code: "session_active", text: "Live Assist is already running for you on another device.", message: "x" }));
+    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    await flushAsync();
+    expect(face).not.toHaveTextContent(sentence);
+    expect(face).not.toHaveTextContent("Live Assist didn't start");
+    // Anything else: it didn't start, and Retry tries again.
+    fail("assist_open", "relay unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    await flushAsync();
+    expect(face).toHaveTextContent("Live Assist didn't start");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});

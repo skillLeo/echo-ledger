@@ -17,6 +17,7 @@ import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
+import { assistButtonFailure } from "../../lib/assistButton";
 
 // The pill in the new look (ui_v2.recording_controls), loaded only when its flag is on.
 const RecordingPillV2 = lazy(() => import("../../v2/controls/RecordingPill").then((m) => ({ default: m.RecordingPill })));
@@ -492,8 +493,10 @@ export default function PillApp() {
     } catch (e) {
       setError(errorMessage(e));
       const said = typeof line === "string" ? line : line(e);
-      // A sentence that says what to do (resume, turn screens on, allow capture) has no Retry: a press again won't help.
-      const retry = action !== "screens" || said === FAILED.screens || said === SCREEN_PRESS_WORDS[SCREEN_PRESS_WORDS.length - 1];
+      // A sentence that says what to do (resume, turn screens on, allow capture, the plan that has Live Assist) has no
+      // Retry: a press again won't help.
+      const retry = action === "assist" ? said === FAILED.assist
+        : action !== "screens" || said === FAILED.screens || said === SCREEN_PRESS_WORDS[SCREEN_PRESS_WORDS.length - 1];
       setFailed({ line: said, retry, again: again ?? (() => void run(action, command, line)) });
     } finally {
       busy.current = null;
@@ -702,6 +705,7 @@ export default function PillApp() {
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
+              assistButton: !!live.assistButton, assistRunning: !!live.assistRunning,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
@@ -716,6 +720,10 @@ export default function PillApp() {
               onReminderDone: () => setReminding(false),
               onShowAssist: () => void api.assistCardShow().catch(() => undefined),
               onAssistNow: () => void run("assist", () => api.assistStart(null, null, false, live.recordingId ?? null)),
+              // The card asking about a session on another device is no failure; the plan's refusal says its own words.
+              onAssist: () => void run("assist", () => api.assistOpen().catch((e) => {
+                if (assistButtonFailure(e)) throw e;
+              }), (e) => assistButtonFailure(e)?.line ?? FAILED.assist),
             }} />
         </Suspense>
       </div>

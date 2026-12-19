@@ -884,3 +884,81 @@ describe("caption style (B4)", () => {
   });
 
 });
+
+describe("the Live Assist button on the captions", () => {
+  // Owner report: on an auto-recorded call only the captions showed, and nothing in them said how to get Live Assist.
+  beforeEach(() => {
+    resetTauriMock();
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    baseResponses();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const onCall = { active: true, mode: "call", language: null, assistButton: true };
+
+  it("is in the captions' header during a call while Live Assist is on for the person: its sparkle and its name, one click", async () => {
+    respond("assist_open", undefined);
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    expect(screen.queryByRole("button", { name: "Live Assist" }), "nothing records yet").toBeNull();
+    await emitEvent("recording:state", onCall);
+    const button = screen.getByRole("button", { name: "Live Assist" });
+    expect(button).toHaveTextContent("Live Assist");
+    expect(button.querySelector("svg"), "its sparkle").not.toBeNull();
+    expect(button.closest("[data-hit]"), "it takes the pointer").not.toBeNull();
+    expect(button).toHaveAttribute("title", "Get help on this call");
+    fireEvent.click(button);
+    await waitFor(() => expect(callsOf("assist_open")).toHaveLength(1));
+    await emitEvent("recording:state", { ...onCall, assistRunning: true });
+    expect(screen.getByRole("button", { name: "Live Assist" }), "the same words while it runs").toHaveAttribute("title", "Show Live Assist card");
+  });
+
+  it("not for a voice note, nor when Live Assist isn't on for the person, nor once the recording ends", async () => {
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { ...onCall, mode: "mic_note" });
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    await emitEvent("recording:state", { ...onCall, assistButton: false });
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    await emitEvent("recording:state", onCall);
+    expect(screen.getByRole("button", { name: "Live Assist" })).toBeInTheDocument();
+    await emitEvent("recording:state", { active: false });
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+  });
+
+  it("a plan without Live Assist says the plan's sentence in the captions; another device's session asks on the card, no line here", async () => {
+    const sentence = "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.";
+    respondWith("assist_open", () => Promise.reject({ code: "assist_plan", text: sentence, message: sentence }));
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", onCall);
+    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    respondWith("assist_open", () => Promise.reject({ code: "session_active", text: "x", message: "x" }));
+    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    await waitFor(() => expect(screen.queryByText(sentence)).toBeNull());
+    expect(screen.queryByText("Live Assist didn't start")).toBeNull();
+    fail("assist_open", "relay unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    expect(await screen.findByText("Live Assist didn't start")).toBeInTheDocument();
+  });
+
+  it("says it in Urdu, without a Latin word, in the window's own layout", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("recording:state", onCall);
+      const button = screen.getByRole("button", { name: "لائیو اسسٹ" });
+      expect(button.textContent).not.toMatch(/[A-Za-z]/);
+      expect(button.getAttribute("title")).not.toMatch(/[A-Za-z]/);
+      expect(button.querySelector("[lang=ur]")).not.toBeNull();
+      expect(document.documentElement).not.toHaveAttribute("dir", "rtl");
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+});

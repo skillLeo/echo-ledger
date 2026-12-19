@@ -60,6 +60,11 @@ export type PillModel = {
   assistHidden?: boolean;
   /** A call records and no Live Assist runs (Live Assist on): More offers "Get help on this call", with no prep. */
   assistHelp?: boolean;
+  /** A call records and Live Assist is on for the person: the Live Assist button shows after the face for the whole call
+   * (its sparkle and its name), one click to the card. */
+  assistButton?: boolean;
+  /** A Live Assist session runs: the button shows its card (else it starts Live Assist on this call). Only its tip changes. */
+  assistRunning?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -92,6 +97,8 @@ export type PillActions = {
   onShowAssist?: () => void;
   /** More › Get help on this call: Live Assist on this recording, no prep. */
   onAssistNow?: () => void;
+  /** The Live Assist button: the running session's card, or Live Assist started on this call. */
+  onAssist?: () => void;
   /** The reminder's OK. */
   onReminderDone?: () => void;
 };
@@ -232,7 +239,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   anchor?: PillAnchor | null;
 }) {
   const [ex, setEx] = useState<Expansion>(() => (defaultOpen ? { ...CLOSED, open: true, menu: true, clicked: true } : CLOSED));
-  const dispatch = (event: ExpansionEvent) => setEx((state) => expansion(state, event));
+  /** The pointer is on the Live Assist button: resting there never opens the controls, which would take its place. */
+  const onAssist = useRef(false);
+  const dispatch = (event: ExpansionEvent) => {
+    if (event.type === "enter" && onAssist.current) return;
+    setEx((state) => expansion(state, event));
+  };
   /** The controls, and More's menu. */
   const { open, menu: more } = ex;
   /** More's "Hide from screen shares" choices, in place of its list. */
@@ -265,7 +277,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     let live = true;
     const subscriptions = [
       listen<boolean>("pill:pointer", (e) => {
-        if (!live) return;
+        if (!live || (e.payload && onAssist.current)) return;
         if (e.payload) void onPrepareRef.current?.();
         setEx((state) => expansion(state, { type: e.payload ? "enter" : "leave" }));
       }),
@@ -410,6 +422,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
   const keys = model.shortcuts ?? {};
+  // The Live Assist button: the same words for the whole call, so it never changes width; its tip says what a click does.
+  const assistWord = t("Live Assist");
+  const assistTip = model.assistRunning ? t("Show Live Assist card") : t("Get help on this call");
+  const assistTipProps = tipFor(assistTip);
   /** A menu item runs and the pill closes. */
   const pick = (run: () => void) => () => {
     close();
@@ -550,6 +566,26 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             </>
           )}
         </button>
+        {/* After the face while the pill is closed, for the whole call: one click, the card or Live Assist on this call.
+            Resting on it never opens the controls; opened from the face, they take its place (the face where it was, as
+            wide as before, so nothing moves under the pointer), and More offers Live Assist meanwhile. A warning goes
+            under the pill, never beside it. */}
+        {call && model.assistButton && !model.saving && !open && (
+          <button type="button" className="el-pill__assist" data-testid="pill-assist" {...assistTipProps} onClick={actions.onAssist}
+            onPointerEnter={(e) => {
+              onAssist.current = true;
+              setEx((state) => expansion(state, { type: "leave" }));
+              assistTipProps.onPointerEnter(e);
+            }}
+            onPointerLeave={(e) => {
+              onAssist.current = false;
+              assistTipProps.onPointerLeave();
+              if (e.currentTarget.closest(".el-pill-stack")?.contains(e.relatedTarget as Node | null)) dispatch({ type: "enter" });
+            }}>
+            <Icons.SparkleIcon aria-hidden="true" />
+            <span lang={urduText(assistWord) ? "ur" : undefined}>{assistWord}</span>
+          </button>
+        )}
         {open && !model.saving && (
           <div className="el-pill__controls" id="el-pill-controls">
             <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume recording" : "Pause recording"}
@@ -575,7 +611,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <Button size="sm" variant="quiet" icon={MoreIcon} aria-label="More" {...tipFor("More")} aria-haspopup="menu" aria-expanded={more} aria-controls="el-pill-more" onClick={toggleMore} />
           </div>
         )}
-        {tip && controlsShown && !more && (
+        {/* The controls' tooltips while they show; the Live Assist button's while the pill is closed. */}
+        {tip && !more && (controlsShown || (!open && !!tip.el?.classList.contains("el-pill__assist"))) && (
           <span ref={tipEl} className="el-tip el-pill-tip" id="el-pill-tip" role="tooltip" dir="auto" lang={urduText(tip.text) ? "ur" : undefined}
             style={tipPlace(tip.box, !!anchor?.up, window.innerWidth)}>{tip.text}</span>
         )}

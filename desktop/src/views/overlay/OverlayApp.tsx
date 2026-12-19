@@ -5,7 +5,8 @@ import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
-import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
+import { CloseIcon, CopyIcon, GripIcon, SparkleIcon } from "../../components/Icons";
+import { assistButtonFailure } from "../../lib/assistButton";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
@@ -146,6 +147,11 @@ export default function OverlayApp() {
   /** "Captions language ›" opened: its choices in place of the lines. */
   const [choosing, setChoosing] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
+  /** The Live Assist button, during a call while Live Assist is on for the person (`running`: a session runs). */
+  const [assist, setAssist] = useState<{ running: boolean } | null>(null);
+  /** What a click on Live Assist that started nothing says, for a few seconds (the plan's own sentence, or that it
+   * didn't start). */
+  const [assistError, setAssistError] = useState<string | null>(null);
   /** The More menu (Reset position) is open, in the lines' place as the language choices are. */
   const [menuOpen, setMenuOpen] = useState(false);
   /** The person sized the window (kept by the core), or is resizing it now: the card fills it. */
@@ -218,9 +224,12 @@ export default function OverlayApp() {
     const un = listenTo("recording:state", (state) => {
       setMissing(state.active ? missingShort(state.missing, state.mode) : null);
       setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
+      const offered = !!state.active && state.mode === "call" && !!state.assistButton;
+      setAssist((was) => (!offered ? null : was?.running === !!state.assistRunning ? was : { running: !!state.assistRunning }));
       if (!state.active) {
         setChoosing(false);
         setLanguageError(null);
+        setAssistError(null);
       }
     });
     return () => {
@@ -234,6 +243,21 @@ export default function OverlayApp() {
     const timer = window.setTimeout(() => setLanguageError(null), LANGUAGE_ERROR_MS);
     return () => window.clearTimeout(timer);
   }, [languageError]);
+  // So is a click on Live Assist that started nothing.
+  useEffect(() => {
+    if (!assistError) return;
+    const timer = window.setTimeout(() => setAssistError(null), LANGUAGE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [assistError]);
+
+  /** Live Assist in one click: the running session's card, or Live Assist started on this call (its card opens). */
+  const openAssist = () => {
+    setAssistError(null);
+    api.assistOpen().catch((e) => {
+      const failed = assistButtonFailure(e);
+      setAssistError(failed ? (failed.retry ? t(failed.line) : failed.line) : null);
+    });
+  };
 
   // Auto-hide: the card fades after the chosen quiet time and comes back with the next caption.
   const autoHide = style?.autoHideSeconds ?? 0;
@@ -297,7 +321,7 @@ export default function OverlayApp() {
   };
 
   const concealed = useConcealed();
-  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined, menuOpen, placed, resizing]);
+  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined, menuOpen, placed, resizing, !!assist, assistError]);
   // Esc over the captions hides them, as their × does (PILL-06).
   useEscape(visible, () => void api.hideCaptions().catch(() => undefined));
 
@@ -362,6 +386,13 @@ export default function OverlayApp() {
               Captions language: {languageLabel(language, "en")}<span aria-hidden="true"> ›</span>
             </button>
           )}
+          {/* Live Assist in one click during a call: the same words for the whole call; its tip says what a click does. */}
+          {assist && (
+            <button type="button" className="overlay-assist" data-hit={hit} title={assist.running ? t("Show Live Assist card") : t("Get help on this call")} onClick={openAssist}>
+              <SparkleIcon size={13} />
+              <span lang={/[\u0600-\u06FF]/.test(t("Live Assist")) ? "ur" : undefined}>{t("Live Assist")}</span>
+            </button>
+          )}
           <div className="overlay-tools" data-hit={hit}>
             <button className="icon-btn grip" title="Drag" onPointerDown={(e) => { if (e.button === 0) drag(); }}><GripIcon size={14} /></button>
             <button className="icon-btn" title="Copy last 2 minutes" onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
@@ -398,6 +429,7 @@ export default function OverlayApp() {
           style={sized ? undefined : { maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}
+          {assistError && <div className="caption-line small caption-message" role="alert" data-testid="caption-assist" dir="auto">{assistError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}
           {state.lines.map((line) => (

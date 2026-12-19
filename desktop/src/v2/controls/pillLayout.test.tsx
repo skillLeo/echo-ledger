@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { callsOf, resetTauriMock, respondAll } from "../../test/tauri";
+import { callsOf, emitEvent, resetTauriMock, respondAll } from "../../test/tauri";
 import { RecordingPill, pillLabel, type PillActions, type PillModel } from "./RecordingPill";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
 import UR from "../../i18n/ur.json";
@@ -490,6 +490,104 @@ describe("the buttons never move under the pointer", () => {
       expect(getComputedStyle(pill()).pointerEvents).toBe("auto");
     } finally {
       style.remove();
+    }
+  });
+});
+
+describe("the Live Assist button on a call's pill", () => {
+  // Owner report: on an auto-recorded WhatsApp call only the captions showed; nothing on the screen said how to get Live
+  // Assist. Now the pill says it, in one click, for the whole call.
+  beforeEach(() => resetTauriMock());
+  const LIVE: PillModel = { ...CALL, assistButton: true };
+  const assist = () => screen.getByRole("button", { name: "Live Assist" });
+  const order = () => [...screen.getByTestId("recording-pill-v2").children].map((el) =>
+    el.classList.contains("el-pill__summary") ? "face" : el.classList.contains("el-pill__assist") ? "assist" : el.id === "el-pill-controls" ? "controls" : null).filter(Boolean);
+
+  it("shows its sparkle and its name on the closed pill; one click is Live Assist, with nothing to open first", () => {
+    const a = { ...actions(), onAssist: vi.fn() };
+    render(<RecordingPill model={LIVE} actions={a} />);
+    expect(assist()).toHaveTextContent("Live Assist");
+    expect(assist().querySelector("svg"), "its sparkle").not.toBeNull();
+    expect(assist()).toHaveAttribute("data-tip", "Get help on this call");
+    fireEvent.click(assist());
+    expect(a.onAssist).toHaveBeenCalledTimes(1);
+    expect(document.getElementById("el-pill-controls"), "the controls did not have to open").toBeNull();
+  });
+
+  it("never moves under the pointer: resting on it never opens the controls; opened from the face, they take its place and More offers Live Assist", async () => {
+    // In the 352 px window the face, the button and six controls don't fit side by side: opened beside it, the face's name
+    // squeezed and the button went from under the pointer to where Stop came (the pictures caught it).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
+      expect(order()).toEqual(["face", "assist"]);
+      const stack = screen.getByTestId("recording-pill-v2").parentElement!;
+      fireEvent.pointerEnter(stack);
+      fireEvent.pointerEnter(assist());
+      act(() => { vi.advanceTimersByTime(2_000); });
+      expect(document.getElementById("el-pill-controls"), "resting on it opens nothing").toBeNull();
+      expect(order()).toEqual(["face", "assist"]);
+      // The core saying the pointer is on the pill changes nothing while it rests on the button.
+      await act(async () => { await emitEvent("pill:pointer", true); });
+      act(() => { vi.advanceTimersByTime(2_000); });
+      expect(document.getElementById("el-pill-controls")).toBeNull();
+      // On to the face: the hover opens the controls as before.
+      fireEvent.pointerLeave(assist(), { relatedTarget: document.querySelector(".el-pill__summary") });
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(order(), "the controls in its place, the face where it was").toEqual(["face", "controls"]);
+      expect(buttonNames(), "the controls are as they were").toEqual(["Pause recording", "Stop and save", "Turn captions on", "Turn screens off", "Capture screen now", "More"]);
+      rerender(<RecordingPill model={{ ...LIVE, assistHelp: true }} actions={{ ...actions(), onAssistNow: vi.fn() }} />);
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(items(screen.getByRole("menu")), "Live Assist from More while the controls show").toContain("Get help on this call");
+  });
+
+  it("the same words whether Live Assist runs or not (its tip says what a click does), and a warning never comes beside it", () => {
+    const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
+    const width = assist().textContent;
+    rerender(<RecordingPill model={{ ...LIVE, assistRunning: true }} actions={actions()} />);
+    expect(assist().textContent).toBe(width);
+    expect(assist()).toHaveAttribute("data-tip", "Show Live Assist card");
+    rerender(<RecordingPill model={{ ...LIVE, problem: { text: "Not hearing the other side", retry: false }, warning: { text: "Other side not recorded", sentence: "x", notRecorded: false } }} actions={actions()} />);
+    expect(order(), "a problem line stays inside the face; the warning goes under the pill").toEqual(["face", "assist"]);
+  });
+
+  it("its tooltip shows while the pill is closed (the controls' only while they show)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      render(<RecordingPill model={LIVE} actions={actions()} />);
+      fireEvent.pointerEnter(assist());
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Get help on this call");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is not on a voice note, nor when Live Assist isn't on for the person, nor while it saves", () => {
+    const { rerender } = render(<RecordingPill model={{ ...NOTE, assistButton: true }} actions={actions()} />);
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    rerender(<RecordingPill model={CALL} actions={actions()} />);
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    rerender(<RecordingPill model={{ ...LIVE, saving: true }} actions={actions()} />);
+    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+  });
+
+  it("says it in Urdu in the Urdu face, the pill keeping its left-to-right order", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    try {
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      render(<RecordingPill model={LIVE} actions={actions()} />);
+      const button = screen.getByRole("button", { name: ur["Live Assist"] });
+      expect(button).toHaveTextContent("لائیو اسسٹ");
+      expect(button.querySelector("[lang=ur]")).not.toBeNull();
+      expect(button).toHaveAttribute("data-tip", ur["Get help on this call"]);
+      expect(order()).toEqual(["face", "assist"]);
+    } finally {
+      resetLanguageForTests();
     }
   });
 });

@@ -1852,6 +1852,10 @@ export interface RecordingState {
   assistCardHidden?: boolean;
   /** A call records, Live Assist is on and no session runs: More offers "Get help on this call". */
   assistHelp?: boolean;
+  /** A call records and Live Assist is on for this person: the pill and the captions show their Live Assist button. */
+  assistButton?: boolean;
+  /** A Live Assist session runs on this computer: the button shows its card (else it starts one on this call). */
+  assistRunning?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }
@@ -2786,6 +2790,9 @@ export const api = {
   assistCardHide: () => invoke<void>("assist_card_hide"),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
+  /** The Live Assist button on a call's pill and on the captions: the running session's card comes on the screen (opened
+   * up), or Live Assist starts on this call and its card opens. Refused by the plan: `assist_plan`, with its sentence. */
+  assistOpen: () => invoke<void>("assist_open"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */
