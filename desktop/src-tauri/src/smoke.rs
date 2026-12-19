@@ -32,8 +32,11 @@ pub const EXIT_TIMED_OUT: i32 = 3;
 pub const EXIT_MAC_APP: i32 = 7;
 /// Windows: a window's display affinity is not the capture policy's (`windows_capture_problem`).
 pub const EXIT_CAPTURE_POLICY: i32 = 10;
-/// Two floating windows cover each other with room for them all on the display (`stack_problem`, PILL-06).
+/// Two floating windows cover each other with room for them all on the display (`stack_problem`, PILL-06), or they did
+/// not stand still within [`STACK_SETTLE_WITHIN`].
 pub const EXIT_STACK: i32 = 11;
+/// How long the floating windows may take to stand still once the rest has passed ([`stood_still`]).
+pub const STACK_SETTLE_WITHIN: Duration = Duration::from_secs(10);
 /// The async runtime (where windows are built and the pages' commands run) made no progress for [`STALL`].
 pub const EXIT_STALLED: i32 = 8;
 /// How long the async runtime may make no progress before the test says it stalled.
@@ -104,6 +107,36 @@ pub fn stack_problem(fits: bool, frames: &[(&str, overlay::stack::Frame)]) -> Op
     frames.iter().enumerate().find_map(|(i, (a, fa))| {
         frames[i + 1..].iter().find(|(b, fb)| counted(a, b) && fa.overlaps(fb)).map(|(b, fb)| format!("the {a} and {b} windows cover each other ({fa:?}, {fb:?})"))
     })
+}
+
+/// Whether the floating windows stand still (pure): every ask to put them in order has been done (`settled`), and their
+/// frames read now are the ones read a poll before. Their order is checked only then, never in the middle of a move: a
+/// slow Intel runner once read them while the stack was still moving them.
+pub fn stood_still(settled: bool, now: &[(&str, overlay::stack::Frame)], before: Option<&[(&str, overlay::stack::Frame)]>) -> bool {
+    settled && before == Some(now)
+}
+
+/// The floating windows' frames once they stand still ([`stood_still`]), none if they do not within
+/// [`STACK_SETTLE_WITHIN`].
+fn still_frames<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Vec<(&'static str, overlay::stack::Frame)>> {
+    let asked = Instant::now();
+    let mut before: Option<Vec<(&'static str, overlay::stack::Frame)>> = None;
+    while asked.elapsed() < STACK_SETTLE_WITHIN {
+        // Asked before the frames are read: a restack that ends between the two is seen at the next poll.
+        let settled = overlay::stack_settled();
+        let now = overlay::floating_frames(app);
+        if stood_still(settled, &now, before.as_deref()) {
+            return Some(now);
+        }
+        before = settled.then_some(now);
+        std::thread::sleep(POLL);
+    }
+    None
+}
+
+/// The frames as the ok line says them (pure).
+pub fn frames_words(frames: &[(&str, overlay::stack::Frame)]) -> String {
+    frames.iter().map(|(label, f)| format!("{label} {}x{} at ({}, {})", f.w, f.h, f.x, f.y)).collect::<Vec<_>>().join(", ")
 }
 
 /// What is wrong with the windows' capture flags as Windows reads them back (pure): each against the capture policy
@@ -368,14 +401,24 @@ pub fn drive(app: tauri::AppHandle) {
                 finish(&dir, EXIT_PERMISSIONS_HUNG);
             }
         }
-        // The floating windows stay in order around the pill (PILL-06): none covers another, where there is room.
-        let frames = overlay::floating_frames(&app);
+        // The floating windows stay in order around the pill (PILL-06): none covers another, where there is room. Read
+        // once they stand still, so what is checked is where they stay.
+        let waited = Instant::now();
+        let Some(frames) = still_frames(&app) else {
+            say(&format!("failed: the floating windows were still moving {} s after the rest passed", STACK_SETTLE_WITHIN.as_secs()));
+            finish(&dir, EXIT_STACK);
+        };
         if let Some(problem) = stack_problem(overlay::stack_fits(), &frames) {
             say(&format!("failed: {problem}"));
             finish(&dir, EXIT_STACK);
         }
         if overlay::stack_fits() {
-            say(&format!("ok: the floating windows are in order around the pill ({} on the screen, none covers another)", frames.len()));
+            say(&format!(
+                "ok: the floating windows are in order around the pill ({} on the screen, none covers another, still after {} ms: {})",
+                frames.len(),
+                waited.elapsed().as_millis(),
+                frames_words(&frames)
+            ));
         } else {
             say("ok: this display has no room for every floating window beside the pill; their order is checked on a larger one");
         }
@@ -547,6 +590,25 @@ mod tests {
         let run = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
         let check = run.find("stack_problem(overlay::stack_fits(), &frames)").expect("checked");
         assert!(run.find("ok: {} windows ready in").unwrap() < check && check < run.find("#[cfg(target_os = \"macos\")]\n        {").unwrap_or(run.len()));
+        // On the frames once they stand still, never read in the middle of a move.
+        let still = run.find("let Some(frames) = still_frames(&app) else {").expect("waited for");
+        assert!(still < check && !run[still..check].contains("floating_frames("));
+    }
+
+    #[test]
+    fn the_floating_windows_are_checked_only_once_they_stand_still() {
+        use overlay::stack::Frame;
+        let at = |y| [("overlay", Frame::new((730, y), (460, 146))), ("review", Frame::new((780, 299), (360, 168)))];
+        let (moving, placed) = (at(462), at(475));
+        assert!(!stood_still(true, &placed, None), "read once: not yet");
+        assert!(!stood_still(true, &placed, Some(&moving[..])), "moved since the last read");
+        assert!(!stood_still(false, &placed, Some(&placed[..])), "a restack asked for has not run yet");
+        assert!(stood_still(true, &placed, Some(&placed[..])));
+        assert!(stood_still(true, &[], Some(&[][..])), "no floating window on the screen");
+        assert_eq!(frames_words(&placed), "overlay 460x146 at (730, 475), review 360x168 at (780, 299)");
+        // The failed run's frames, still once settled, are still the failure they were.
+        assert!(stack_problem(true, &moving).unwrap().starts_with("the overlay and review windows cover each other"));
+        assert_eq!(stack_problem(true, &placed), None);
     }
 
     #[test]

@@ -891,8 +891,8 @@ const STACK_GAP_LOGICAL: f64 = 8.0;
 /// How long the stack waits for a burst of shows, hides and moves to end before it puts the windows in order once.
 const RESTACK_AFTER: Duration = Duration::from_millis(80);
 
-/// Counts the asks to put the stack in order: only the last of a burst does it.
-static RESTACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The asks to put the stack in order: only the last of a burst does it, one at a time ([`stack::Restacks`]).
+static RESTACKS: stack::Restacks = stack::Restacks::new();
 
 /// The stack found a free place for every window it last put in order (not on a display too small for them all).
 static STACK_FITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -900,6 +900,12 @@ static STACK_FITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// Whether the last stack had room for every window (the smoke test checks the order only then).
 pub fn stack_fits() -> bool {
     STACK_FITS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether every ask to put the stack in order has been done: the windows stand where the last one put them (the smoke
+/// test reads their frames only then).
+pub fn stack_settled() -> bool {
+    RESTACKS.settled()
 }
 
 /// The floating windows on the screen now, with their frames (the smoke test's check that none covers another).
@@ -917,13 +923,14 @@ pub fn floating_frames<R: Runtime>(app: &AppHandle<R>) -> Vec<(&'static str, sta
 /// given a corner in Settings; a window moved back onto a display; the pill or an attached window given another scale; a
 /// window the person dragged beside the pill.
 pub fn restack_later<R: Runtime>(app: &AppHandle<R>) {
-    use std::sync::atomic::Ordering::SeqCst;
-    let generation = RESTACKS.fetch_add(1, SeqCst) + 1;
+    let ask = RESTACKS.ask();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(RESTACK_AFTER).await;
-        if RESTACKS.load(SeqCst) == generation {
-            restack(&app);
+        if RESTACKS.latest(ask) {
+            // One at a time: it waits for a restack still moving windows, then reads the frames that one left. On a
+            // blocking thread, as it waits for that one and for the main thread.
+            tauri::async_runtime::spawn_blocking(move || RESTACKS.run(ask, || restack(&app)));
         }
     });
 }
