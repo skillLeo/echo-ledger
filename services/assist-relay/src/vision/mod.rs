@@ -427,30 +427,41 @@ pub fn last_seconds(turns: &[TranscriptTurn], secs: u64, most: usize) -> Vec<Str
 // The question
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Words that ask what something on screen is.
+const EXPLAIN_WORDS: [&str; 9] =
+    ["explain", "walk me through", "what does", "what is", "what's", "describe", "tell me what", "how does", "show us how"];
+
 /// Words that ask for a change to code someone already has.
-const CHANGE_WORDS: [&str; 22] = [
+const CHANGE_WORDS: [&str; 23] = [
     "change", "add ", "adding", "modify", "update", "fix", "refactor", "rename", "remove", "delete", "implement",
     "make it", "make the", "can you make", "where would", "where do i", "where should", "how would you add", "move ",
-    "replace", "extend", "hook up",
+    "replace", "extend", "hook up", "disable",
 ];
 
 /// Words that ask for new code.
-const WRITE_WORDS: [&str; 17] = [
-    "write", "create", "query", "sql", "schema", "table", "migration", "function that", "a function", "regex",
-    "script", "endpoint", "class that", "model for", "algorithm", "logic for", "database design",
-];
+const WRITE_WORDS: [&str; 9] = ["write", "create", "design", "generate", "build", "draft", "give me the code", "code for", "query for"];
 
-/// The kind of question: the app's when it names one, otherwise from the words. A change needs a picture of the code;
-/// without one it is new code.
+/// Things new code is made of: new code when nothing else decides.
+const WRITE_NOUNS: [&str; 9] = ["sql", "schema", "query", "table", "migration", "function", "regex", "script", "endpoint"];
+
+/// The kind of question: the app's when it names one, otherwise from the words. With a picture, "explain" and "what
+/// does" ask about the screen and a change verb works on it; new code is asked for with "write", "create", "design"; a
+/// change verb without a picture of the code is new code too.
 pub fn classify(requested: Intent, question: &str, has_frame: bool) -> Intent {
     if requested != Intent::Auto {
         return requested;
     }
     let lower = format!(" {} ", question.to_lowercase());
     let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-    if has(&CHANGE_WORDS) && has_frame {
+    if has_frame && has(&EXPLAIN_WORDS) {
+        Intent::Explain
+    } else if has_frame && has(&CHANGE_WORDS) {
         Intent::Change
     } else if has(&WRITE_WORDS) || has(&CHANGE_WORDS) {
+        Intent::Write
+    } else if has_frame || has(&EXPLAIN_WORDS) {
+        Intent::Explain
+    } else if has(&WRITE_NOUNS) {
         Intent::Write
     } else {
         Intent::Explain

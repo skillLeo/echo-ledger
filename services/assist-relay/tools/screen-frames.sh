@@ -213,4 +213,218 @@ editor "$WORK/checkout.png" "CheckoutButton.tsx - checkout-web - Visual Studio C
 meeting "$WORK/06-shared.png" "Google Meet - Weekly sync" "$WORK/checkout.png" "Ali Raza"
 magick "$WORK/06-shared.png" -quality 82 -strip "$OUT/06-shared-checkout-button.jpg"
 
+cat > "$WORK/tree-site.txt" <<'TXT'
+BRIGHTCART-SITE
+  about.php
+  contact.php
+  index.php
+v includes
+    footer.php
+    header.php
+v assets
+    site.css
+TXT
+
+cat > "$WORK/contact.txt" <<'TXT'
+<?php
+require __DIR__ . '/includes/header.php';
+
+$sent = false;
+$error = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $name = trim($_POST['name'] ?? '');
+    $email = filter_var($_POST['email'] ?? '', FILTER_VALIDATE_EMAIL);
+    $message = trim($_POST['message'] ?? '');
+
+    if ($name === '' || !$email || $message === '') {
+        $error = 'Please fill in every field.';
+    } else {
+        mail('hello@brightcart.example', "Contact from $name", $message, "Reply-To: $email");
+        $sent = true;
+    }
+}
+?>
+<form method="post">
+  <input name="name" placeholder="Your name">
+  <input name="email" type="email" placeholder="Email">
+  <textarea name="message"></textarea>
+  <button>Send</button>
+</form>
+<?php require __DIR__ . '/includes/footer.php'; ?>
+TXT
+
+cat > "$WORK/tree-reports.txt" <<'TXT'
+ANALYTICS
+v sql
+    customers.sql
+    reports.sql
+  README.md
+TXT
+
+cat > "$WORK/reports.txt" <<'TXT'
+-- Monthly revenue by product category
+SELECT
+    c.name AS category,
+    strftime('%Y-%m', o.created_at) AS month,
+    COUNT(DISTINCT o.id) AS orders,
+    SUM(oi.quantity * oi.unit_price) AS revenue
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.id
+JOIN products p ON p.id = oi.product_id
+JOIN categories c ON c.id = p.category_id
+WHERE o.status = 'paid'
+  AND o.created_at >= date('now', '-12 months')
+GROUP BY c.name, month
+ORDER BY month DESC, revenue DESC;
+TXT
+
+cat > "$WORK/tree-sync.txt" <<'TXT'
+ORDER-SYNC
+  sync_orders.py
+  requirements.txt
+  orders.csv
+TXT
+
+cat > "$WORK/sync.txt" <<'TXT'
+import csv
+import os
+
+import requests
+
+API_URL = "https://api.brightcart.example/v1/orders"
+TOKEN = os.environ["BRIGHTCART_TOKEN"]
+
+
+def read_orders(path):
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def push(order):
+    response = requests.post(
+        API_URL,
+        json={"ref": order["ref"], "total": float(order["total"])},
+        headers={"Authorization": f"Bearer {TOKEN}"},
+        timeout=10,
+    )
+    response.raise_for_status()
+
+
+if __name__ == "__main__":
+    for order in read_orders("orders.csv"):
+        push(order)
+        print("sent", order["ref"])
+TXT
+
+cat > "$WORK/order-service.txt" <<'TXT'
+<?php
+
+namespace App\Services;
+
+use App\Models\Order;
+use App\Models\Payment;
+use Illuminate\Support\Facades\DB;
+
+class OrderService
+{
+    public function create(array $items, int $customerId): Order
+    {
+        return DB::transaction(function () use ($items, $customerId) {
+            $order = Order::create(['customer_id' => $customerId, 'status' => 'new']);
+            foreach ($items as $item) {
+                $order->items()->create($item);
+            }
+            $order->update(['total' => $order->items->sum('line_total')]);
+            return $order;
+        });
+    }
+
+    public function cancel(Order $order): void
+    {
+        abort_if($order->status === 'shipped', 422, 'Already shipped.');
+        $order->update(['status' => 'cancelled']);
+    }
+
+TXT
+
+cat > "$WORK/tree-salon.txt" <<'TXT'
+SALON-API
+v app
+  v Models
+      Booking.php
+      Customer.php
+v database
+  v migrations
+      2026_11_02_create_bookings_table.php
+      2026_11_01_create_customers_table.php
+> routes
+TXT
+
+cat > "$WORK/bookings.txt" <<'TXT'
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('bookings', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->constrained()->cascadeOnDelete();
+            $table->string('service');
+            $table->dateTime('starts_at');
+            $table->unsignedSmallInteger('minutes')->default(30);
+            $table->string('status')->default('booked');
+            $table->timestamps();
+            $table->unique(['starts_at', 'service']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('bookings');
+    }
+};
+TXT
+
+editor "$OUT/05-contact-page.png" "contact.php - brightcart-site - Visual Studio Code" \
+  "contact.php" "$WORK/tree-site.txt" "$WORK/contact.txt"
+editor "$OUT/07-reports-sql.png" "reports.sql - analytics - Visual Studio Code" \
+  "sql/reports.sql" "$WORK/tree-reports.txt" "$WORK/reports.txt"
+editor "$OUT/08-sync-orders.png" "sync_orders.py - order-sync - Visual Studio Code" \
+  "sync_orders.py" "$WORK/tree-sync.txt" "$WORK/sync.txt"
+editor "$OUT/10-order-service.png" "OrderService.php - shop-admin - Visual Studio Code" \
+  "app/Services/OrderService.php   (lines 1-27 of 96)" "$WORK/tree-shop.txt" "$WORK/order-service.txt"
+editor "$OUT/11-bookings-migration.png" "2026_11_02_create_bookings_table.php - salon-api - Visual Studio Code" \
+  "database/migrations/2026_11_02_create_bookings_table.php" "$WORK/tree-salon.txt" "$WORK/bookings.txt"
+
+# A repo's home page in a browser: the file list and the README.
+magick -size 1100x660 xc:'#ffffff' \
+  -fill '#e3e6ea' -draw 'rectangle 0,0 1100,40' \
+  -font "$FONT" -pointsize 14 -fill '#333333' -annotate +20+26 "https://git.example.com/brightcart/shop-admin" \
+  -pointsize 20 -fill '#111111' -annotate +40+80 "brightcart / shop-admin" \
+  -fill '#f6f8fa' -stroke '#d0d7de' -draw 'rectangle 40,100 1060,400' -stroke none \
+  -pointsize 14 -fill '#24292f' \
+  -annotate +60+130 "app/" -annotate +60+158 "bootstrap/" -annotate +60+186 "config/" -annotate +60+214 "database/" \
+  -annotate +60+242 "public/" -annotate +60+270 "resources/" -annotate +60+298 "routes/" -annotate +60+326 "tests/" \
+  -annotate +60+354 "composer.json" -annotate +60+382 "README.md" \
+  -fill '#57606a' -annotate +700+130 "3 days ago" -annotate +700+298 "last week" -annotate +700+382 "2 weeks ago" \
+  -fill '#111111' -pointsize 18 -annotate +40+440 "README.md" \
+  -pointsize 14 -fill '#24292f' \
+  -annotate +40+475 "Shop admin for BrightCart, built with Laravel." \
+  -annotate +40+500 "Pages and their URLs: routes/web.php" \
+  -annotate +40+525 "Admin screens: app/Http/Controllers" \
+  -annotate +40+550 "Run: composer install, then php artisan serve" \
+  -depth 8 "$WORK/repo.png"
+magick "$WORK/repo.png" -strip "$OUT/09-repo-home.png"
+
+# Fewer colours, no dithering: the text stays sharp and each picture is about a third of the size.
+for png in "$OUT"/*.png; do
+  magick "$png" +dither -colors 64 -strip "PNG8:$png"
+done
+
 ls -l "$OUT"

@@ -1,6 +1,7 @@
 //! The eval's cheap check that answer code is real code: PHP through `php -l`, JavaScript through `node --check`,
-//! Python through `py_compile`, SQL run by `sqlite3` on the case's tables, JSON parsed. Nothing is run that could
-//! reach the network or the disk outside a temporary folder; a tool that isn't installed skips its check.
+//! Python parsed by its own `ast` (no bytecode written), SQL run by `sqlite3` on the case's tables in memory, JSON
+//! parsed. Nothing is executed that could reach the network; scratch files are removed after each check. A tool that
+//! isn't installed skips its check.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -69,24 +70,28 @@ fn verdict(result: Option<(bool, String)>, tool: &'static str) -> Checked {
     }
 }
 
+/// Writes `text` to a scratch file, runs `program` on it, and removes the file.
+fn on_file(extension: &str, text: &str, program: &'static str, args: &[&str]) -> Checked {
+    let Ok(path) = scratch(extension, text) else {
+        return Checked::Skipped(program);
+    };
+    let file = path.to_string_lossy().into_owned();
+    let mut all: Vec<&str> = args.to_vec();
+    all.push(&file);
+    let result = verdict(run(program, &all, None), program);
+    let _ = std::fs::remove_file(&path);
+    result
+}
+
 /// Checks one block of `language`. `sql_setup` is the case's tables, run before a SQL block.
 pub fn check(language: &str, code: &str, sql_setup: Option<&str>) -> Checked {
     match language {
         "php" => {
             let text = if code.trim_start().starts_with("<?php") { code.to_owned() } else { format!("<?php\n{code}\n") };
-            match scratch("php", &text) {
-                Ok(path) => verdict(run("php", &["-l", &path.to_string_lossy()], None), "php"),
-                Err(_) => Checked::Skipped("php"),
-            }
+            on_file("php", &text, "php", &["-l"])
         }
-        "javascript" | "js" | "node" => match scratch("mjs", code) {
-            Ok(path) => verdict(run("node", &["--check", &path.to_string_lossy()], None), "node"),
-            Err(_) => Checked::Skipped("node"),
-        },
-        "python" | "py" => match scratch("py", code) {
-            Ok(path) => verdict(run("python3", &["-I", "-m", "py_compile", &path.to_string_lossy()], None), "python3"),
-            Err(_) => Checked::Skipped("python3"),
-        },
+        "javascript" | "js" | "node" => on_file("mjs", code, "node", &["--check"]),
+        "python" | "py" => on_file("py", code, "python3", &["-I", "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read())"]),
         "sql" | "sqlite" => {
             let script = format!(".bail on\n{}\n{code}\n", sql_setup.unwrap_or(""));
             verdict(run("sqlite3", &[":memory:"], Some(&script)), "sqlite3")

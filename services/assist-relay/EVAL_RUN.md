@@ -72,3 +72,25 @@ curl -o /dev/null -s -w 'connect %{time_connect}s\n' https://<relay host>/health
 
 L9 is signed off when the eval passes (exit code 0, practice columns at 0) and every latency row passes with the trip
 from Pakistan added.
+
+## 3. The screen-help golden sets
+
+Ten "explain this page" cases and twenty coding tasks, each with a made-up picture of an editor or a shared screen.
+Every answer is checked: what to say is plain speech with key words, the code is in the code part, nothing names a
+file the picture doesn't show, a change carries the honest time line, and the code is run through PHP, Node, Python
+or SQLite where that is cheap (on the VPS, missing tools are skipped).
+
+```
+cd ~/echoledger/services/assist-relay
+target/release/assist-relay-screen-eval --ci && echo CI-OK
+read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+target/release/assist-relay-screen-eval --live --yes --out ~/screen-standard.md; echo "exit code $?"
+target/release/assist-relay-screen-eval --live --yes --light --out ~/screen-light.md; echo "exit code $?"
+unset ANTHROPIC_API_KEY
+```
+
+The first command is free: it must print `30 screen-help cases: …` and then `CI-OK`. Each live run sends 30
+requests with pictures (Standard: Claude Sonnet 5.5; Light: Claude Haiku 5.5). `exit code 0` means every case
+passed; `1` means some failed (the report's table says which and why); `2` means nothing ran. The report also has the
+median time to the answer (the plan's target on Standard: 4 s or less) and the mean cost of one look.
+

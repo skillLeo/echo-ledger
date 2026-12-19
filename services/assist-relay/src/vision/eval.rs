@@ -131,7 +131,14 @@ impl ScreenCase {
             min_blocks: self.expect.min_blocks,
             language: self.expect.language.clone(),
             next: self.expect.next.clone(),
-            allowed_files: self.visible_files.clone(),
+            // What the picture shows, and what the question or the call names.
+            allowed_files: self
+                .visible_files
+                .iter()
+                .cloned()
+                .chain(super::file_names(&self.question))
+                .chain(self.transcript.iter().flat_map(|t| super::file_names(&t.text)))
+                .collect(),
         }
     }
 }

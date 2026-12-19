@@ -1,0 +1,22 @@
+{
+  "id": "c13-write-js-debounce",
+  "title": "Write: a debounce for the search box",
+  "set": "coding",
+  "question": "Write a debounce function for the search box.",
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "javascript"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd wrap the search in a ⟦debounce⟧ that waits until typing stops for a moment. Each new key press resets the ⟦timer⟧, so only the last one sends a request.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: javascript\nNOTE: waits 300 ms after the last key\nCODE:\nfunction debounce(fn, wait = 300) {\n  let timer;\n  return (...args) => {\n    clearTimeout(timer);\n    timer = setTimeout(() => fn(...args), wait);\n  };\n}\n\nconst input = document.querySelector(\"#search\");\ninput.addEventListener(\"input\", debounce((event) => search(event.target.value)));\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: Certainly, I'd use a ⟦timer⟧ that ⟦resets⟧ on each key.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: javascript\nNOTE: NONE\nCODE:\nlet t;\nEND CODE",
+      "fails": [
+        "stock_phrase"
+      ],
+      "why": "a stock opener"
+    }
+  ]
+}

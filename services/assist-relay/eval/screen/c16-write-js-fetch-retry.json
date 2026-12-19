@@ -1,0 +1,13 @@
+{
+  "id": "c16-write-js-fetch-retry",
+  "title": "Write: fetch with a timeout and retries",
+  "set": "coding",
+  "question": "Can you write a fetch helper with a timeout and a couple of retries?",
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "javascript"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd give each try its own ⟦timeout⟧ with an abort controller. A failed or slow try waits a little and ⟦retries⟧, two more times at most.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: javascript\nNOTE: three tries, 5 seconds each\nCODE:\nexport async function fetchWithRetry(url, options = {}, { retries = 2, timeout = 5000 } = {}) {\n  for (let attempt = 0; ; attempt++) {\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), timeout);\n    try {\n      const response = await fetch(url, { ...options, signal: controller.signal });\n      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n      return response;\n    } catch (error) {\n      if (attempt >= retries) throw error;\n      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));\n    } finally {\n      clearTimeout(timer);\n    }\n  }\n}\nEND CODE"
+}

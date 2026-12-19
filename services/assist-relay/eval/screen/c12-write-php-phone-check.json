@@ -1,0 +1,22 @@
+{
+  "id": "c12-write-php-phone-check",
+  "title": "Write: a PHP check for Pakistani mobile numbers",
+  "set": "coding",
+  "question": "Can you write a PHP function that checks a Pakistani mobile number?",
+  "expect": {
+    "intent": "write",
+    "code": "required",
+    "language": "php"
+  },
+  "sandbox": {},
+  "reference": "SAY: I'd strip spaces and dashes, then accept numbers starting with ⟦03⟧ or the ⟦+92⟧ form. It returns one standard format, or null when the number isn't valid.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: php\nNOTE: one standard format, or null\nCODE:\nfunction normalizePakistaniMobile(string $input): ?string\n{\n    $digits = preg_replace('/[\\s-]/', '', $input);\n    if (preg_match('/^(?:\\+92|0092|0)(3\\d{9})$/', $digits, $match)) {\n        return '+92' . $match[1];\n    }\n    return null;\n}\nEND CODE",
+  "bad": [
+    {
+      "answer": "SAY: I'd check the ⟦prefix⟧ and the ⟦length⟧.\nWHERE: NONE\nNEXT: NONE\nSEEN: NONE\nPLAN: NONE\nFILE: NONE\nLANGUAGE: javascript\nNOTE: NONE\nCODE:\nconst ok = (n) => /^03\\d{9}$/.test(n);\nEND CODE",
+      "fails": [
+        "language"
+      ],
+      "why": "JavaScript where PHP was asked for"
+    }
+  ]
+}

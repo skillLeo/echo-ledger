@@ -8,6 +8,11 @@ fn the_kind_of_question_comes_from_the_app_or_the_words() {
     assert_eq!(classify(Intent::Auto, "Can you add an optional phone number to the signup?", false), Intent::Write, "no picture of the code");
     assert_eq!(classify(Intent::Auto, "Could you write the SQL for sales per customer?", false), Intent::Write);
     assert_eq!(classify(Intent::Auto, "", true), Intent::Explain);
+    assert_eq!(classify(Intent::Auto, "Can you explain this report query?", true), Intent::Explain, "explain wins over a noun");
+    assert_eq!(classify(Intent::Auto, "What does this script do?", true), Intent::Explain);
+    assert_eq!(classify(Intent::Auto, "Can you design the database for bookings?", false), Intent::Write);
+    assert_eq!(classify(Intent::Auto, "We're getting spam. Can you fix that quickly?", true), Intent::Change);
+    assert_eq!(classify(Intent::Auto, "A query for monthly sales, please", false), Intent::Write);
     let request: ScreenHelpRequest =
         serde_json::from_str(r#"{"intent": "teleport", "trigger": "psychic", "frame": {"media_type": "image/png", "data": "x", "screen_of": "alien"}}"#)
             .unwrap();

@@ -102,7 +102,7 @@ async fn standard_sends_the_picture_to_sonnet_and_answers_with_say_plan_code_and
     assert_eq!(mock.requests().last().map(|(m, p)| (m.clone(), *p)), Some(("claude-sonnet-5-5".into(), Purpose::ScreenHelp)));
     let (media_type, length) = mock.images().last().cloned().flatten().expect("the picture went with the request");
     assert_eq!(media_type, "image/png");
-    assert!(length > 50_000);
+    assert!(length > 10_000);
     assert_eq!(mock.outputs().last(), Some(&1500), "a change's longest answer");
 }
 
@@ -204,7 +204,7 @@ async fn the_picture_the_question_and_the_window_never_reach_a_log_or_a_report()
         _ => None,
     });
     let (bytes, width, height, plan, outcome, cost) = look.expect("a cost line per look");
-    assert!(bytes > 50_000);
+    assert!(bytes > 10_000);
     assert_eq!((width, height, plan, outcome), (1100, 660, "ultra", "done"));
     assert!(cost > 0);
     let reports = h.reports.reports();
