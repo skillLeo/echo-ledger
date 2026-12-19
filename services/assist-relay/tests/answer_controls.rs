@@ -87,25 +87,33 @@ async fn detailed_and_humanize_replace_the_card() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn ready_names_the_thinking_level_and_each_levels_expected_wait() {
+async fn ready_names_the_thinking_level_and_one_wait_for_every_level() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-ready"));
     let ready = s.next().await;
     assert_eq!(ready["type"], "ready");
     let thinking = &ready["thinking"];
-    assert_eq!(thinking["level"], "less", "Less, the models' plain options, until the app says otherwise");
+    assert_eq!(thinking["level"], "less", "Less until the app says otherwise");
     assert_eq!(thinking["model"], "claude-haiku-5-5", "the mode's model");
-    assert_eq!(thinking["first_words_ms"], json!({"less": 800, "medium": 1500, "more": 3000, "measured": false}));
+    // Live answers never think, so every level waits as long as Less.
+    assert_eq!(thinking["first_words_ms"], json!({"less": 800, "medium": 800, "more": 800, "measured": false}));
+}
+
+/// The options of every request to the Anthropic mock but the warm-ups, in order.
+fn anthropic_options(h: &Harness) -> Vec<toml::Table> {
+    let mock = h.mock(ProviderKind::Anthropic);
+    mock.requests().iter().zip(mock.options()).filter(|((_, purpose), _)| *purpose != Purpose::Warm).map(|(_, options)| options).collect()
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_thinking_level_changes_the_next_requests_options_during_the_call() {
+async fn no_thinking_level_turns_on_reasoning_for_a_live_answer() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-switch"));
     assert_eq!(s.next().await["type"], "ready");
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
 
+    // An older app still sends the level: it is taken and told back, and it changes nothing in the request.
     s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
     let told = s.next().await;
     assert_eq!((told["type"].as_str(), told["level"].as_str()), (Some("thinking"), Some("more")), "{told}");
@@ -116,25 +124,21 @@ async fn the_thinking_level_changes_the_next_requests_options_during_the_call() 
     s.send(json!({"type": "shorter"})).await;
     s.until("suggestion_end").await;
 
-    let mock = h.mock(ProviderKind::Anthropic);
-    let efforts: Vec<&str> = mock
-        .requests()
-        .iter()
-        .zip(mock.options().iter())
-        .filter(|((_, purpose), _)| *purpose != Purpose::Warm)
-        .map(|(_, options)| options["effort"].as_str().unwrap_or_default())
-        .map(|effort| if effort == "low" { "low" } else if effort == "high" { "high" } else { "medium" })
-        .collect();
-    assert_eq!(efforts, ["low", "high", "medium"], "the answer at Less, the next at More, the rewrite at Medium");
-    assert!(h.mock(ProviderKind::Anthropic).options().iter().all(|o| o["thinking"].as_str() == Some("disabled")),
-        "Haiku's thinking stays off at every level");
+    let options = anthropic_options(&h);
+    assert_eq!(options.len(), 3);
+    let plain = RelayConfig::built_in().model("claude-haiku-5-5").unwrap().options.clone();
+    for (i, sent) in options.iter().enumerate() {
+        assert_eq!(sent, &plain, "request {i}: Haiku's plain options (effort low, thinking disabled)");
+    }
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_expected_wait_becomes_the_measured_median_and_survives_a_new_session() {
+async fn the_wait_is_the_measured_median_for_every_level_and_survives_a_new_session() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-measure"));
     assert_eq!(s.next().await["type"], "ready");
+    // Measured at whatever level the card shows: every level runs the same.
+    s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
     let questions = ["What is your notice period?", "When can you start?", "Do you know Kotlin?", "Can you relocate?", "Why this role?"];
     for (i, question) in questions.iter().enumerate() {
         s.send(final_turn(&format!("o-{i}"), "other", question)).await;
@@ -147,7 +151,7 @@ async fn the_expected_wait_becomes_the_measured_median_and_survives_a_new_sessio
     let waits = &ready["thinking"]["first_words_ms"];
     let less = waits["less"].as_u64().unwrap();
     assert!((340..=420).contains(&less), "the mocked Haiku's 350 ms first token, measured: {waits}");
-    assert_eq!((waits["medium"].as_u64(), waits["measured"].as_bool()), (Some(1500), Some(false)), "Medium is not measured yet");
+    assert_eq!((waits["medium"].as_u64(), waits["more"].as_u64(), waits["measured"].as_bool()), (Some(less), Some(less), Some(true)), "{waits}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -212,7 +216,7 @@ async fn rewrites_go_one_at_a_time_and_at_least_1_5_s_apart() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn more_thinking_gets_more_output_room_and_time_to_its_first_word() {
+async fn more_thinking_gets_no_more_time_to_its_first_word_nor_more_room() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-room"));
     assert_eq!(s.next().await["type"], "ready");
@@ -220,15 +224,47 @@ async fn more_thinking_gets_more_output_room_and_time_to_its_first_word() {
     s.until("suggestion_end").await;
     s.send(json!({"type": "context_update", "settings": {"thinking": "more"}})).await;
     s.next().await;
-    // At More, a first word after 4 s is still in time (Haiku's own timeout is 2.5 s).
+    // At More, a first word after 4 s is as late as at Less (Haiku's own timeout is 2.5 s): the fallback answers.
     h.mock(ProviderKind::Anthropic).push(MockBehavior::Late(std::time::Duration::from_millis(4000)));
     s.send(final_turn("o-2", "other", "When could you start?")).await;
     let seen = s.until("suggestion_end").await;
-    assert_eq!(seen[0]["model"], "claude-haiku-5-5", "no fallback: {seen:?}");
+    assert_eq!(seen.last().unwrap()["model"], "openai/gpt-oss-120b", "{seen:?}");
     let mock = h.mock(ProviderKind::Anthropic);
     let outputs: Vec<u32> =
         mock.requests().iter().zip(mock.outputs()).filter(|((_, p), _)| *p != Purpose::Warm).map(|(_, o)| o).collect();
-    assert_eq!(outputs, [400, 400 + 4096], "Balanced's 400, and More's room on top");
+    assert_eq!(outputs, [120, 120], "a live answer's cap, at every level");
+}
+
+/// The output caps of the requests a session made to the Anthropic mock (warm-ups left out), in order.
+fn anthropic_outputs(h: &Harness) -> Vec<u32> {
+    let mock = h.mock(ProviderKind::Anthropic);
+    mock.requests().iter().zip(mock.outputs()).filter(|((_, p), _)| *p != Purpose::Warm).map(|(_, o)| o).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_kind_of_answer_has_its_own_output_cap() {
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-caps"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    for kind in ["shorter", "detailed", "regenerate", "formal", "humanize"] {
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+        s.send(json!({"type": kind})).await;
+        s.until("suggestion_end").await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    s.send(json!({"type": "translate", "language": "urdu"})).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "help_now"})).await;
+    s.until("suggestion_end").await;
+    assert_eq!(anthropic_outputs(&h), [120, 120, 350, 120, 120, 120, 200, 120], "answer, the rewrites, Explain in Urdu, help now");
+
+    // The language-help line gets room of its own.
+    s.send(json!({"type": "context_update", "settings": {"language_help": "urdu"}})).await;
+    s.send(final_turn("o-2", "other", "When could you start?")).await;
+    s.until("suggestion_end").await;
+    assert_eq!(anthropic_outputs(&h).last(), Some(&200), "120, and 80 for the Urdu line");
 }
 
 #[tokio::test(start_paused = true)]
@@ -272,7 +308,7 @@ async fn detailed_and_humanize_are_billed_as_regenerate_until_the_server_takes_t
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_fallback_runs_at_the_thinking_level_its_answer_started_with() {
+async fn a_fallback_answers_without_reasoning_within_the_same_cap() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-fallback-level"));
     assert_eq!(s.next().await["type"], "ready");
@@ -285,8 +321,8 @@ async fn a_fallback_runs_at_the_thinking_level_its_answer_started_with() {
     let groq = h.mock(ProviderKind::Groq);
     let options = groq.options();
     let last = options.last().unwrap();
-    assert_eq!(last["reasoning_effort"].as_str(), Some("low"), "Less, as the answer started: {last:?}");
-    assert_eq!(groq.outputs().last().copied(), Some(400), "Balanced's 400, within what was held back for it");
+    assert_eq!(last["reasoning_effort"].as_str(), Some("low"), "the model's lowest reasoning, whatever the level: {last:?}");
+    assert_eq!(groq.outputs().last().copied(), Some(120), "the answer's cap, within what was held back for it");
 }
 
 /// What a model wrote when it ignored the natural style, and the plain paragraph the card shows instead.

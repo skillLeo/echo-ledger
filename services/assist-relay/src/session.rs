@@ -68,12 +68,6 @@ const HISTORY: usize = 20;
 /// or while one is still being written, the press is answered `rate_limited` with `retry`.
 const REWRITE_GAP: Duration = Duration::from_millis(1500);
 
-/// What one attempt may write: its output tokens (with its level's room) and the thinking level its answer started at.
-#[derive(Clone, Copy)]
-struct Ask {
-    max_output_tokens: u32,
-    thinking: Thinking,
-}
 /// The question and task lines, for estimates before the request is built.
 const QUESTION_TOKENS: u32 = 80;
 
@@ -224,8 +218,8 @@ struct Active {
     mode: Mode,
     model: String,
     provider: ProviderKind,
-    /// The thinking level it was asked at, for the latency book.
-    thinking: Thinking,
+    /// The most tokens it may write (its kind's cap): the fallback gets the same.
+    max_output_tokens: u32,
     fallback: Option<String>,
     fallback_used: bool,
     attempt: u32,
@@ -833,8 +827,8 @@ impl Engine {
                 self.set_paused(assist == crate::domain::AssistState::Paused);
             }
             if let Some(level) = settings.thinking {
-                // From the next request on; a request already running keeps its level. The level changes the
-                // request's options, never the cached text.
+                // Older apps still send it: kept and told back, and it changes nothing in a request (live answers
+                // never think).
                 self.thinking = level;
             }
             let mode_before = self.effective;
@@ -1071,7 +1065,7 @@ impl Engine {
                     && self.is_hard(origin.question())
             });
             let fallback = plan.fallback.clone().filter(|model| self.model_allowed(model));
-            let output = self.output_room(plan.max_output_tokens, self.thinking);
+            let output = self.answer_tokens(&origin);
             let base = self.worst_case(&plan.primary, fallback.as_deref(), &context, output);
             let with_upgrade = base.saturating_add(upgrade.as_deref().map_or(0, |model| self.worst_case(model, None, &context, output)));
             let free = self.remaining();
@@ -1134,11 +1128,11 @@ impl Engine {
     ) {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
-        let max_output_tokens = self.output_room(config.modes.get(mode).max_output_tokens, self.thinking);
+        let max_output_tokens = self.answer_tokens(&origin);
         // Held back from the budget until the suggestion is charged (charge() releases it).
         let worst = self.worst_case(&model, fallback.as_deref(), &context, max_output_tokens);
         self.reserved.insert(id.clone(), worst);
-        let task = self.spawn_attempt(&id, 1, &model, &context, Ask { max_output_tokens, thinking: self.thinking }, &origin);
+        let task = self.spawn_attempt(&id, 1, &model, &context, max_output_tokens, &origin);
         let active = Active {
             id: id.clone(),
             visibility,
@@ -1146,7 +1140,7 @@ impl Engine {
             mode,
             model,
             provider,
-            thinking: self.thinking,
+            max_output_tokens,
             fallback,
             fallback_used: false,
             attempt: 1,
@@ -1169,17 +1163,17 @@ impl Engine {
     }
 
     /// Streams one attempt in its own task. Aborting the task drops the provider stream, which cancels the request.
-    fn spawn_attempt(&self, id: &str, attempt: u32, model: &str, context: &Arc<Context>, ask: Ask, origin: &Origin) -> JoinHandle<()> {
-        let Ask { max_output_tokens, thinking } = ask;
+    /// Every live answer runs the model's plain options: no extended thinking, no reasoning beyond the model's least.
+    fn spawn_attempt(&self, id: &str, attempt: u32, model: &str, context: &Arc<Context>, max_output_tokens: u32, origin: &Origin) -> JoinHandle<()> {
         let config = self.config();
         let spec = config.model(model);
         let provider = self.deps.providers.get(spec.map_or(ProviderKind::Anthropic, |s| s.provider));
-        let first_token_timeout = self.first_token_timeout(model, thinking);
+        let first_token_timeout = self.first_token_timeout(model);
         let request = CompletionRequest {
             model: model.to_owned(),
             context: context.clone(),
             max_output_tokens,
-            options: spec.map(|s| s.options_for(thinking)).unwrap_or_default(),
+            options: spec.map(|s| s.options.clone()).unwrap_or_default(),
             purpose: origin.purpose(),
             question: origin.question().to_owned(),
         };
@@ -1286,12 +1280,12 @@ impl Engine {
         let Some(active) = self.active.get(id) else {
             return;
         };
-        // A model that never wrote its first word in time counts in its level's median at the time it was given, so
-        // the card's wait doesn't look better than it is.
+        // A model that never wrote its first word in time counts in the median at the time it was given, so the card's
+        // wait doesn't look better than it is.
         if matches!(error, ProviderError::Timeout) && active.visibility == Visibility::Shown && !active.fallback_used && active.first_sent_at.is_none() {
-            let ms = u64::try_from(self.first_token_timeout(&active.model, active.thinking).as_millis()).unwrap_or(u64::MAX);
-            let (model, level) = (active.model.clone(), active.thinking);
-            self.deps.latency.record(&model, level, ms, self.config().thinking.window);
+            let ms = u64::try_from(self.first_token_timeout(&active.model).as_millis()).unwrap_or(u64::MAX);
+            let model = active.model.clone();
+            self.deps.latency.record(&model, Thinking::Less, ms, self.config().thinking.window);
         }
         let Some(active) = self.active.get(id) else {
             return;
@@ -1315,9 +1309,8 @@ impl Engine {
                 }
             };
             let attempt = active.attempt + 1;
-            // The fallback answers at the level its answer started with, within what was held back for it.
-            let max_output_tokens = self.output_room(config.modes.get(active.mode).max_output_tokens, active.thinking);
-            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, Ask { max_output_tokens, thinking: active.thinking }, &active.origin);
+            // The fallback writes within the same cap, as held back for it.
+            let task = self.spawn_attempt(id, attempt, &fallback, &active.context, active.max_output_tokens, &active.origin);
             let provider = config.model(&fallback).map_or(active.provider, |spec| spec.provider);
             if let Some(active) = self.active.get_mut(id) {
                 active.task.abort();
@@ -1441,19 +1434,27 @@ impl Engine {
         }
     }
 
-    /// A mode's output tokens with a thinking level's extra room.
-    fn output_room(&self, max_output_tokens: u32, level: Thinking) -> u32 {
-        max_output_tokens.saturating_add(self.config().thinking.room(level).output_tokens)
+    /// The most tokens an answer may write: its kind's cap (`[answers]`), with room for the language-help line on an
+    /// answer or help now (the rewrites have no such line; Explain in Urdu is its own cap).
+    fn answer_tokens(&self, origin: &Origin) -> u32 {
+        let answers = self.config().answers;
+        let base = match origin {
+            Origin::Rewrite { kind: RewriteKind::Shorter, .. } => answers.shorter,
+            Origin::Rewrite { kind: RewriteKind::Detailed, .. } => answers.detailed,
+            Origin::Rewrite { kind: RewriteKind::Translate(_), .. } => answers.translate,
+            _ => answers.natural,
+        };
+        let line = !matches!(origin, Origin::Rewrite { .. }) && self.call.language_help != LanguageHelp::Off;
+        base.saturating_add(if line { answers.language_line } else { 0 })
     }
 
-    /// How long `model` may take to its first token at the thinking level in use.
-    fn first_token_timeout(&self, model: &str, level: Thinking) -> Duration {
-        let config = self.config();
-        let base = config.model(model).map_or(Duration::from_secs(5), |s| s.first_token_timeout());
-        base + Duration::from_millis(config.thinking.room(level).first_token_ms)
+    /// How long `model` may take to its first token: its own timeout, whatever thinking level the card shows.
+    fn first_token_timeout(&self, model: &str) -> Duration {
+        self.config().model(model).map_or(Duration::from_secs(5), |s| s.first_token_timeout())
     }
 
-    /// The thinking level in use, and each level's expected wait for the first words with the mode's model.
+    /// The thinking level the card shows, and the expected wait for the first words with the mode's model (the same for
+    /// every level: live answers never think).
     fn thinking_info(&self) -> ThinkingInfo {
         let config = self.config();
         let mode = self.effective.mode().unwrap_or(self.requested);
@@ -1473,7 +1474,7 @@ impl Engine {
             // The wait the card showed, from the request to the first words on it.
             if let Some(first) = active.first_sent_at {
                 let ms = u64::try_from(first.saturating_duration_since(active.requested_at).as_millis()).unwrap_or(u64::MAX);
-                self.deps.latency.record(&active.model, active.thinking, ms, self.config().thinking.window);
+                self.deps.latency.record(&active.model, Thinking::Less, ms, self.config().thinking.window);
             }
         }
         let latency = active.latency(now);
@@ -1677,10 +1678,12 @@ impl Engine {
 
     /// Adds what a request cost to the session's spend (kept by the registry across reconnects).
     /// One suggestion's worst case in `mode` with the session's context as it is: the primary and the fallback, no
-    /// cache, the mode's longest answer (the upgrade is not counted: without room, a draft runs without it).
+    /// cache, an answer's longest (`[answers]`; the upgrade is not counted: without room, a draft runs without it).
     fn mode_worst(&self, mode: Mode, fixed: Fixed) -> u64 {
         let config = self.config();
         let plan = config.modes.get(mode);
+        // The longest automatic answer (an answer to Them's words, with its language line).
+        let output = self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() });
         // Upper bounds throughout, as the gate counts them (`text::upper_tokens`).
         let fixed = fixed.upper;
         let ledger: u32 =
@@ -1693,7 +1696,7 @@ impl Engine {
         };
         std::iter::once(plan.primary.as_str())
             .chain(plan.fallback.as_deref())
-            .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, plan.max_output_tokens)))
+            .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, output)))
             .fold(0u64, u64::saturating_add)
     }
 
@@ -2188,7 +2191,7 @@ impl Engine {
             model: model.clone(),
             context: Arc::new(context),
             max_output_tokens: 0,
-            options: spec.options_for(self.thinking),
+            options: spec.options.clone(),
             purpose: Purpose::Warm,
             question: String::new(),
         };

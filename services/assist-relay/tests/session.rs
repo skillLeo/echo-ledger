@@ -352,9 +352,7 @@ fn ladder_config() -> RelayConfig {
     config.budget.expected_output_tokens = 32;
     // Short longest answers: a mode's worst case (both models, the longest answer) stays near its usual reserve, so the
     // budget steps down mode by mode as it is spent.
-    for mode in Mode::LADDER {
-        config.modes.get_mut(mode).max_output_tokens = 40;
-    }
+    config.answers.natural = 40;
     config
 }
 

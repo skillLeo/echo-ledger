@@ -88,9 +88,13 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   `natural` (default: the meeting type's). `natural` is the card's "Humanize answers": one short spoken paragraph, at
   most 45 words, first person, no bullets or bold. Since pack 1.1.1 that is a promise: a list, bold, a heading or
   "Say next:" the model still wrote is made plain sentences before any `token` (src/plain.rs). Every level is short: at most 35 words in all (natural 45), the
-  language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default, the
-  models' plain options, the fastest) | `medium` | `more`; each model maps a level to its own request options (relay.toml
-  `thinking`). The relay answers a `thinking` setting with `thinking` (below). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
+  language line left out, a first line Me can say at once. `thinking` (since pack 1.1.0): `less` (default) |
+  `medium` | `more`, still accepted from older apps and told back with `thinking` (below), but **live answers never
+  think** (since contract 1.9.0-t): every level sends the model's plain options (Haiku and Sonnet with thinking off at
+  effort low, Opus at effort low, gpt-oss at its lowest reasoning effort), with no more time to the first word and no
+  more output. Each kind of answer writes at most so many tokens (relay.toml `[answers]`): an answer, help now and the
+  one-sentence rewrites 120, Shorter 120, More detail 350, Go deeper 900, Explain in Urdu 200; 80 more when language
+  help is on, 60 more for a Roman Urdu answer. `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
 - Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
   running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
@@ -245,12 +249,12 @@ back while they could still be `SKIP`), and a draft's upgrade is dropped.
  "first_words_ms": {"less": 640, "medium": 1500, "more": 3000, "measured": false}}
 ```
 
-The thinking level in use and each level's expected wait for the first words with the mode's model, for the card's
-"~0.8 s": the median of the relay's latest 50 answers of that model at that level (from the request to the first
-words on the card, every session counted), once there are 5; the settings' estimate before that (`measured: false`
-while any level is an estimate; a first word that never came counts at its timeout). Medium and More give each model
-more time to its first token and the mode more output tokens (relay.toml `[thinking] room`). Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another
-model); once when both change together.
+The thinking level the card shows and the expected wait for the first words with the mode's model, for the card's
+"~0.8 s": the median of the relay's latest 50 answers of that model (from the request to the first words on the card,
+every session counted), once there are 5; the settings' estimate before that (`measured: false`; a first word that
+never came counts at its timeout). Since live answers never think, `less`, `medium` and `more` carry the same wait.
+Also in `ready`; sent after `settings.thinking` and after `mode_changed` (another model); once when both change
+together.
 
 ### `mode_changed`
 
