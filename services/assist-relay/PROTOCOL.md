@@ -60,6 +60,22 @@ Ultra every mode; a Practice session, `practice: true`, gets `fast` on every pla
 arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
 (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
 
+Plan claims (since V23-21, all optional; absent, the relay behaves as before):
+
+- `tiers`: the Go deeper tiers the plan gives, from `light`, `standard`, `best`. Absent: the plan's modes decide
+  (Standard with `balanced`, Best with `deep`). A tier not listed is never used, for the card's Go deeper and for
+  screen help's alike; the app gets `upgrade_hint` `tier_locked`.
+- `deeper_left`: Go deeper units left this month, shared by the card's Go deeper, the `deeper` rewrite, screen help
+  with `deeper: true` and screen help with project files: a Standard answer is 1 unit, a Best one 2.5, one on the fast
+  model none. The relay counts an answer once its first words reach the card and keeps the count in the session's
+  ledger (it survives reconnects and token switches, like spend). Best steps to Standard when only Standard's unit is
+  left; with not even that, refused at once: `upgrade_hint` `deeper_used_up` for the card's Go deeper, `error
+  deeper_used_up` for screen help. Fast answers and plain looks go on. Absent: not counted (the super admin, or a
+  server before V23-21).
+- `features`: the plan's features, of `screen_help` and `project_folder`. Absent: all of them. Without
+  `screen_help`, every `screen_help` message is refused; without `project_folder`, one with project files is. Both
+  with `upgrade_hint` (`code: "tier_locked"`, `feature`) and then `error tier_locked`, and no model is asked.
+
 **Tokens over a session.** The relay remembers where each token (by `iat` and `jti`) first arrived. A reconnect or a
 refresh with a token seen before continues where that token was: going back and forth between tokens never restores
 budget. A token issued before (`iat`) the newest one the session has used is refused, on refresh and on reconnect.
@@ -334,14 +350,15 @@ The first message on every connection.
  "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 40},
  "thinking": {"level": "less", "model": "claude-haiku-5-5",
               "first_words_ms": {"less": 800, "medium": 1500, "more": 3000, "measured": false}},
- "features": ["go_deeper", "me_speaking", "task_lines_v2"]}
+ "features": ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits"]}
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
 `requested_mode` is `balanced` until `context_update.settings.mode` says otherwise. Since 1.9.0-t, `rewrites` lists
 the rewrite messages this relay takes (`["regenerate", "shorter", "detailed", "deeper", "formal", "simpler",
 "humanize", "translate"]`) and `key_words: true` says it marks key words for an app that asks.
-`features` (since V23-06): what this relay can do beyond protocol 1; an app sends `go_deeper` and `me_speaking` only
+`features` (since V23-06): what this relay can do beyond protocol 1 (`plan_limits` since V23-21: the plan claims,
+`notice` and the grace); an app sends `go_deeper` and `me_speaking` only
 to a relay that lists them.
 
 ### `token_refreshed`
@@ -419,6 +436,26 @@ back while they could still be `SKIP`), and a draft's upgrade is dropped.
 `{"type": "upgrade_hint", "seq": 33, "code": "tier_locked", "tier": "standard"}`: Go deeper ran on a lighter model
 than asked because the plan doesn't have `tier`. A code; the app holds the sentence ("Go deeper is in Pro.") and
 shows it as one line, never a pop-up.
+
+- `code: "deeper_used_up"` (since V23-21): this month's Go deeper is used up (`deeper_left`); `tier` is the one
+  that would have answered. Nothing starts; fast answers go on.
+- With `feature` (`screen_help` or `project_folder`, since V23-21): the plan doesn't have that feature; `tier` is
+  `standard` (the first plan that may have it). An `error tier_locked` follows.
+
+### `notice`
+
+`{"type": "notice", "seq": 36, "code": "budget_light"}` (since V23-21): one line on the card, from a code the app
+holds the sentence for (EN and UR):
+
+- `budget_light`: the budget stepped the deep jobs down (Best to Standard, or Standard to the fast model); sent with
+  that `mode_changed` (`reason: "budget"`). Fast answers go on until the month's live time ends.
+- `live_minutes_used`: the month's live minutes (and the grace after them) are used; sent just before `mode_changed`
+  to `captions_only` (`reason: "assist_time"`). Captions continue.
+
+**Grace.** When the month's live minutes run out during a call, the call is never cut: the mode drops to `fast`
+(`mode_changed`, `reason: "assist_time"`) and Light answers go on until the call ends, for at most `grace_minutes`
+(relay.toml `[budget]`, 10). Their usage records carry `grace: true`. A token with more time ends the grace. A session
+that connects with no time left gets none.
 
 ### `better_ready`
 
@@ -580,7 +617,8 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged. Also (with the `suggestion_id`) when the model provider refused the picture | no | Show the message; take a new picture |
 | `frame_skipped` | `screen_help` with `trigger: auto` on Light | no | Nothing, or "Tap Look at screen" |
 | `screen_help_limit` | A new picture past the plan's looks | no | Show the line; questions without the screen still work |
-| `deeper_used_up` | `screen_help` with `deeper: true` or project files past `deeper_per_session` | no | Show the line; plain looks still work |
+| `deeper_used_up` | `screen_help` with `deeper: true` or project files past `deeper_per_session`, or past the month's `deeper_left` | no | Show the line; plain looks still work |
+| `tier_locked` | `screen_help` on a plan without `screen_help`, or with project files on a plan without `project_folder` (after `upgrade_hint` with `feature`) | no | Show the upgrade line |
 | `project_too_large` | `screen_help.project` above 8 files or 48 KB | no | Send fewer files |
 | `screen_help_unavailable` | No vision model the token allows, or (with a picture) a token without `screen_looks_left` | no | Hide Look at screen; text questions still work when only the picture was refused |
 | `nothing_to_answer` | `screen_help` with no question, no line to answer and no picture | no | Nothing |
@@ -712,6 +750,20 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    mints `screen_looks_left` and lists `screen_help` in `usage_kinds`; from then on pictures are taken. (3) The apps
    (Look at screen, `say_delta`, `screen_answer`), after both: an app that meets a relay or server without them sees
    `screen_help_unavailable` and hides Look at screen.
+
+9. **Plan enforcement** (V23-21): the token's `tiers`, `deeper_left` and `features` (above). The usage records of
+   Go deeper answers carry `deeper_units` (1 or 2.5, only once their words were shown; count `deeper_left` from these),
+   and those answered in the grace `grace: true` (book them to the grace, not the month's minutes).
+   **`POST /api/internal/assist/uncharged`** (HMAC, idempotent per `id`): `{"id": "uncharged-…", "session_id",
+   "seconds", "reason", "at"}`, seconds of the session lost to our own failures, which the server's spent time leaves
+   out. `reason`: `provider_outage` or `relay_restart`. The relay counts an outage only after
+   `outage_after_failures` (2) live answers in a row failed on every model (the answer model and its fallback or
+   hedge), with provider errors only (unavailable, no first word in time, a broken stream); never refusals, requests
+   turned away as invalid or rate limited, a model not configured, rewrites, or hidden and upgrade answers. It runs
+   from the first of those answers until words reach the card again, a cancel or a skip, a mode change, or the end of
+   the connection, and gives back at most `uncharged_per_outage_secs` (600) per outage and
+   `uncharged_per_session_secs` (1,800) per session, in whole seconds. The relay's own assist-time count leaves the
+   same seconds out. A session that never connected is the server's to leave out (the relay never saw it).
 
 ## Charging and keeping the cache warm
 

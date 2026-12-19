@@ -502,11 +502,20 @@ pub struct Ready {
     pub key_words: bool,
 }
 
-/// `upgrade_hint`: a code (`tier_locked`) and the tier that would have answered.
+/// `upgrade_hint`: a code (`tier_locked`, `deeper_used_up`) and the tier that would have answered; for a feature the
+/// plan doesn't have, the feature (`screen_help`, `project_folder`).
 #[derive(Debug, Clone, Serialize)]
 pub struct UpgradeHint {
     pub code: &'static str,
     pub tier: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feature: Option<&'static str>,
+}
+
+impl UpgradeHint {
+    pub fn tier(code: &'static str, tier: &'static str) -> UpgradeHint {
+        UpgradeHint { code, tier, feature: None }
+    }
 }
 
 /// `notice`: a code the app shows as one line (`budget_light`, `live_minutes_used`).

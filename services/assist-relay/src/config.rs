@@ -213,10 +213,30 @@ pub struct BudgetConfig {
     /// many minutes.
     #[serde(default = "default_grace_minutes")]
     pub grace_minutes: u64,
+    /// Live answers in a row that failed on every model before the time counts as an outage (not charged).
+    #[serde(default = "default_outage_after_failures")]
+    pub outage_after_failures: u32,
+    /// The most uncharged time one outage gives back, and one session in all.
+    #[serde(default = "default_uncharged_per_outage_secs")]
+    pub uncharged_per_outage_secs: u64,
+    #[serde(default = "default_uncharged_per_session_secs")]
+    pub uncharged_per_session_secs: u64,
 }
 
 fn default_grace_minutes() -> u64 {
     10
+}
+
+fn default_outage_after_failures() -> u32 {
+    2
+}
+
+fn default_uncharged_per_outage_secs() -> u64 {
+    600
+}
+
+fn default_uncharged_per_session_secs() -> u64 {
+    1800
 }
 
 impl BudgetConfig {
