@@ -278,9 +278,12 @@ async fn a_first_word_that_never_came_counts_at_its_timeout() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-timeouts-count"));
     assert_eq!(s.next().await["type"], "ready");
-    for i in 0..5 {
+    // Five different short questions (the same one again within seconds keeps its answer on the card; a hard one would
+    // also go to the upgrade model).
+    let questions = ["What is your notice period?", "When can you start?", "Do you know Kotlin?", "Can you relocate?", "Are you free on Monday?"];
+    for (i, question) in questions.iter().enumerate() {
         h.mock(ProviderKind::Anthropic).push(MockBehavior::Stall);
-        s.send(final_turn(&format!("o-{i}"), "other", QUESTION)).await;
+        s.send(final_turn(&format!("o-{i}"), "other", question)).await;
         s.until("suggestion_end").await;
         s.send(final_turn(&format!("m-{i}"), "me", "Sure.")).await;
     }

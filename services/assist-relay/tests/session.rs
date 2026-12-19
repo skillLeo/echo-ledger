@@ -357,6 +357,8 @@ fn ladder_config() -> RelayConfig {
     // Short longest answers: a mode's worst case (both models, the longest answer) stays near its usual reserve, so the
     // budget steps down mode by mode as it is spent.
     config.answers.natural = 40;
+    // The same hard question again and again spends the budget down: each time is a new question here.
+    config.speculative.repeat_window_ms = 0;
     config
 }
 
@@ -670,7 +672,7 @@ async fn a_provider_that_panics_mid_suggestion_falls_back_instead_of_hanging() {
     let end = s.until("suggestion_end").await.pop().unwrap();
     assert_eq!((end["status"].as_str(), end["model"].as_str()), (Some("done"), Some("openai/gpt-oss-120b")));
     // Charged and its reservation released: the next question runs in Fast as before.
-    s.send(final_turn("o-2", "other", QUESTION)).await;
+    s.send(final_turn("o-2", "other", "And when could you start?")).await;
     assert_eq!(s.until("suggestion_end").await.pop().unwrap()["status"], "done");
 }
 

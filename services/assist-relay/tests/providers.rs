@@ -225,9 +225,9 @@ async fn a_refusal_or_a_drop_before_the_first_word_falls_back_inside_the_same_su
     server.push(ANTHROPIC, Reply::cut("anthropic_answer.sse", 2));
     server.push(GROQ, Reply::sse("groq_answer.sse"));
     let mut s = fast_session(&server, "s-early").await;
-    for turn in ["o-1", "o-2"] {
+    for (turn, question) in [("o-1", QUESTION), ("o-2", "And when could you start?")] {
         let asked = Instant::now();
-        s.send(final_turn(turn, "other", QUESTION)).await;
+        s.send(final_turn(turn, "other", question)).await;
         let seen = s.until("suggestion_end").await;
         assert_eq!(of_type(&seen, "suggestion_start").len(), 1, "nothing was shown, so no replacement: {seen:?}");
         let end = seen.last().unwrap();

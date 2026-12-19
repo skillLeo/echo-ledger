@@ -159,7 +159,9 @@ const UNMARKED: &str = "I use Laravel's scheduler for timed jobs, like a nightly
 
 async fn answered(h: &Harness, s: &mut Driver, turn: &str, reply: &str) -> Vec<serde_json::Value> {
     h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.to_owned()));
-    s.send(final_turn(turn, "other", QUESTION)).await;
+    // A question of its own each time: the same words again within seconds keep the answer on the card.
+    let question = if turn == "o-1" { QUESTION } else { "How do you keep slow API calls from blocking the page?" };
+    s.send(final_turn(turn, "other", question)).await;
     s.until("suggestion_end").await
 }
 

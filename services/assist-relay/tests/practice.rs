@@ -171,6 +171,8 @@ async fn the_running_summary_is_written_when_due_and_reported() {
 /// background call at its longest (400 tokens) 4 cents.
 fn pricey_output() -> RelayConfig {
     let mut config = RelayConfig::built_in();
+    // These sessions ask one question again and again to spend the budget down: each time is a new question here.
+    config.speculative.repeat_window_ms = 0;
     for spec in config.models.values_mut() {
         spec.price.input = 0.0;
         spec.price.cache_read = 0.0;
