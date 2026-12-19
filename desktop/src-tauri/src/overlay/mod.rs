@@ -285,6 +285,8 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
         // `set_size` and the frame read back for docking go through the same event-loop queue, in order.
         if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_ok() {
             place_beside_pill(app, &window);
+            // Moved and grown (a screen check, a text size changed): the windows attached to the pill keep clear of it.
+            restack_later(app);
         }
     } else if let Some(((x, y), (_, height))) = before {
         // The pill keeps its centre, and its bottom when it grew upwards: size and position in one step, so it is never
@@ -928,9 +930,9 @@ pub fn restack_later<R: Runtime>(app: &AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(RESTACK_AFTER).await;
         if RESTACKS.latest(ask) {
-            // One at a time: it waits for a restack still moving windows, then reads the frames that one left. On a
-            // blocking thread, as it waits for that one and for the main thread.
-            tauri::async_runtime::spawn_blocking(move || RESTACKS.run(ask, || restack(&app)));
+            // One runner at a time, no lock held while it waits: a restack still moving windows does this ask after it,
+            // reading the frames it left. On a blocking thread, as it waits for the main thread.
+            tauri::async_runtime::spawn_blocking(move || RESTACKS.drain(|| restack(&app)));
         }
     });
 }
@@ -1496,6 +1498,23 @@ fn over_window<R: Runtime>(window: &WebviewWindow<R>, cursor: (f64, f64), cursor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stack_is_put_in_order_only_through_the_one_runner() {
+        let code = include_str!("mod.rs");
+        let run = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let later = &run[run.find("pub fn restack_later<").unwrap()..];
+        let later = &later[..later.find("\n}\n").unwrap()];
+        assert!(later.contains("spawn_blocking(move || RESTACKS.drain(|| restack(&app)));"), "{later}");
+        // Nowhere else: every restack goes through the runner, so none runs beside another.
+        let calls: Vec<usize> = run.match_indices("restack(&").map(|(i, _)| i).filter(|i| !run[..*i].ends_with('_')).collect();
+        assert_eq!(calls.len(), 1, "one call of restack(");
+        assert!(run[..calls[0]].ends_with("RESTACKS.drain(|| "));
+        assert!(!run.contains(".run(ask"), "the old gate's lock is gone");
+        // The after-call window moved and grown by a screen check: the stack keeps clear of it.
+        let fit = &run[run.find("pub fn fit_to_text_size<").unwrap()..];
+        assert!(fit.contains("place_beside_pill(app, &window);\n            // Moved and grown (a screen check, a text size changed): the windows attached to the pill keep clear of it.\n            restack_later(app);"));
+    }
 
     #[test]
     fn the_floating_windows_are_put_in_order_whenever_one_shows_hides_or_the_pill_moves() {

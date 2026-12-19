@@ -10,8 +10,7 @@
 //!
 //! Units are the display's own, as everywhere in `geometry`: points on a Mac, physical pixels on Windows.
 
-use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::atomic::Ordering::SeqCst;
 
 use super::geometry::{PillSide, WorkArea};
@@ -191,20 +190,21 @@ pub fn any_overlap(frames: &[(&str, Frame)]) -> Option<(String, String)> {
     frames.iter().enumerate().find_map(|(i, (a, fa))| frames[i + 1..].iter().find(|(_, fb)| fa.overlaps(fb)).map(|(b, _)| (a.to_string(), b.to_string())))
 }
 
-/// The asks to put the stack in order (`overlay::restack_later`): only the last of a burst runs, and one at a time. A
-/// restack reads every window's frame, then moves the windows, each a trip to the main thread. On a busy start (six
-/// windows built at once on a slow Intel Mac, run 50427600186) one took long enough for the next to run beside it: the
-/// older one had read the after-call window before it was placed, moved the captions last, and left them over it. One at
-/// a time, the last one asked for starts once the others are done and reads the frames they left.
+/// The asks to put the stack in order (`overlay::restack_later`): one runner at a time, and the last ask always done
+/// after every earlier one. A restack reads every window's frame, then moves the windows, each a trip to the main
+/// thread. On a busy start (six windows built at once on a slow Intel Mac, run 50427600186) one took long enough for the
+/// next to run beside it: the older one had read the after-call window before it was placed, moved the captions last,
+/// and left them over it. Here no lock is held while a restack waits for the main thread: whoever finds no runner
+/// becomes it and goes on until no ask is left; a caller that finds one running leaves its ask to it.
 pub struct Restacks {
     asked: AtomicU64,
     done: AtomicU64,
-    one: Mutex<()>,
+    running: AtomicBool,
 }
 
 impl Restacks {
     pub const fn new() -> Self {
-        Self { asked: AtomicU64::new(0), done: AtomicU64::new(0), one: Mutex::new(()) }
+        Self { asked: AtomicU64::new(0), done: AtomicU64::new(0), running: AtomicBool::new(false) }
     }
 
     /// Asks for one: its number.
@@ -217,16 +217,33 @@ impl Restacks {
         self.asked.load(SeqCst) == ask
     }
 
-    /// Runs `restack` for `ask` once the restack running now (if any) is done, unless another was asked for meanwhile
-    /// (that one runs instead, after this). True when it ran. Blocks: call it off the async workers.
-    pub fn run(&self, ask: u64, restack: impl FnOnce()) -> bool {
-        let _one = self.one.lock().unwrap_or_else(|p| p.into_inner());
-        if !self.latest(ask) {
-            return false;
+    /// Does every ask not done yet, one `restack` after another, each starting after the one before ended and covering
+    /// every ask made before it started. Returns at once, false, while another caller is the runner (it sees this ask
+    /// when its restack ends). A restack that panics is said and counted as done: the stack stays usable. Blocks: call
+    /// it off the async workers.
+    pub fn drain(&self, mut restack: impl FnMut()) -> bool {
+        let mut ran = false;
+        while self.running.compare_exchange(false, true, SeqCst, SeqCst).is_ok() {
+            loop {
+                let noted = self.asked.load(SeqCst);
+                if self.done.load(SeqCst) >= noted {
+                    break;
+                }
+                if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut restack)) {
+                    let why = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
+                    eprintln!("[echoledger] putting the floating windows in order failed: {why}");
+                }
+                ran = true;
+                self.done.fetch_max(noted, SeqCst);
+            }
+            self.running.store(false, SeqCst);
+            // An ask made after the last one was noted, while the runner was stopping: its caller found the runner and
+            // left; it is done here (the loop takes the runner again), never lost.
+            if self.settled() {
+                break;
+            }
         }
-        restack();
-        self.done.fetch_max(ask, SeqCst);
-        true
+        ran
     }
 
     /// Every restack asked for has run: the windows stand where the last one put them.
@@ -513,17 +530,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_restack_asked_for_runs_and_settles_the_stack() {
+    fn every_ask_is_done_by_one_runner_and_settles_the_stack() {
         let restacks = Restacks::new();
         assert!(restacks.settled(), "nothing asked for");
+        let mut runs = 0;
+        assert!(!restacks.drain(|| runs += 1), "nothing to do");
         let (first, second) = (restacks.ask(), restacks.ask());
         assert!(!restacks.settled() && !restacks.latest(first) && restacks.latest(second));
-        let mut ran = Vec::new();
-        assert!(!restacks.run(first, || ran.push(first)), "a newer one was asked for");
-        assert!(!restacks.settled(), "the newer one has not run yet");
-        assert!(restacks.run(second, || ran.push(second)));
-        assert_eq!(ran, [second]);
+        assert!(restacks.drain(|| runs += 1));
+        assert_eq!(runs, 1, "one restack covers both asks made before it started");
         assert!(restacks.settled());
+        assert!(!restacks.drain(|| runs += 1), "done: nothing runs again");
         restacks.ask();
         assert!(!restacks.settled(), "asked again");
     }
@@ -531,33 +548,45 @@ mod tests {
     #[test]
     fn a_restack_asked_for_while_one_runs_starts_after_it_is_done() {
         use std::sync::mpsc::channel;
-        use std::sync::{Arc, Mutex as Log};
-        use std::time::Duration;
+        use std::sync::{Arc, Mutex};
         let restacks = Arc::new(Restacks::new());
-        let log = Arc::new(Log::new(Vec::new()));
-        let (started, running) = (channel(), channel::<()>());
-        let (tell, release) = (started.0, running.1);
-        let first = restacks.ask();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (tell, started) = channel();
+        let (release, held) = channel::<()>();
+        restacks.ask();
         let (r, l) = (restacks.clone(), log.clone());
-        let older = std::thread::spawn(move || {
-            r.run(first, || {
-                l.lock().unwrap().push("first reads");
-                tell.send(()).unwrap();
-                // Still moving windows (a busy main thread) when the next one is asked for.
-                release.recv().unwrap();
-                l.lock().unwrap().push("first moves");
+        let runner = std::thread::spawn(move || {
+            let mut nth = 0;
+            r.drain(|| {
+                nth += 1;
+                l.lock().unwrap().push(format!("{nth} reads"));
+                if nth == 1 {
+                    tell.send(()).unwrap();
+                    // Still moving windows (a busy main thread) when the next one is asked for.
+                    held.recv().unwrap();
+                }
+                l.lock().unwrap().push(format!("{nth} moves"));
             })
         });
-        started.1.recv().unwrap();
-        let second = restacks.ask();
-        let (r, l) = (restacks.clone(), log.clone());
-        let newer = std::thread::spawn(move || r.run(second, || l.lock().unwrap().extend(["second reads", "second moves"])));
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(*log.lock().unwrap(), ["first reads"], "the newer one waits");
+        started.recv().unwrap();
+        restacks.ask();
+        // Another caller finds the runner and leaves its ask to it, without waiting.
+        assert!(!restacks.drain(|| log.lock().unwrap().push("beside".into())));
         assert!(!restacks.settled());
-        running.0.send(()).unwrap();
-        assert!(older.join().unwrap() && newer.join().unwrap());
-        assert_eq!(*log.lock().unwrap(), ["first reads", "first moves", "second reads", "second moves"], "the last to move read what the first left");
+        release.send(()).unwrap();
+        assert!(runner.join().unwrap());
+        assert_eq!(*log.lock().unwrap(), ["1 reads", "1 moves", "2 reads", "2 moves"], "the last to move read what the first left");
         assert!(restacks.settled());
+    }
+
+    #[test]
+    fn a_restack_that_panics_is_counted_done_and_the_next_one_runs() {
+        let restacks = Restacks::new();
+        restacks.ask();
+        assert!(restacks.drain(|| panic!("a window went away")));
+        assert!(restacks.settled(), "never left waiting");
+        restacks.ask();
+        let mut ran = false;
+        assert!(restacks.drain(|| ran = true) && ran, "the runner was let go");
     }
 }
