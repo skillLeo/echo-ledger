@@ -408,7 +408,8 @@ pub async fn picked(app: &AppHandle, id: &str) -> crate::error::AppResult<()> {
     match route(&pick.action, main) {
         Route::Core => {
             return match core_step(&pick.action) {
-                Some(step) => run_core(app, step).await,
+                // The menu's, unless a Jump List task or a taskbar button runs it (start_log).
+                Some(step) => crate::start_log::by_unless_named(crate::start_log::StartedBy::Menu, run_core(app, step)).await,
                 None => Ok(()),
             };
         }

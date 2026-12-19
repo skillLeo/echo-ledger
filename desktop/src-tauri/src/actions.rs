@@ -63,6 +63,11 @@ pub const CAPTURE_PAUSED: &str = "The recording is paused. Resume it to capture 
 pub const CAPTURE_SCREENS_OFF: &str = "Screen moments are off for this recording.";
 
 pub async fn on_shortcut(app: AppHandle, action: Action, pressed: bool) {
+    // A recording a shortcut starts is logged as the shortcut's (start_log).
+    crate::start_log::by(crate::start_log::StartedBy::Shortcut, shortcut_action(app, action, pressed)).await;
+}
+
+async fn shortcut_action(app: AppHandle, action: Action, pressed: bool) {
     let result = match (action, pressed) {
         (Action::ToggleCaptions, true) => toggle_captions(&app).await,
         (Action::ToggleSaving, true) => toggle_recording(&app).await,
@@ -656,6 +661,14 @@ pub(crate) fn input_withheld(mic_wav: &std::path::Path, system_wav: &std::path::
 /// A recording started: fresh session link, pill shown (unless the user hides it later), state ticker running.
 fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo) {
     let state = app.state::<crate::AppState>();
+    // Every start says what asked for it (start_log): a recording nobody remembers starting is explained by the log.
+    let kind = match info.mode {
+        RecordingMode::Call => "call",
+        RecordingMode::VoiceNote => "voice_note",
+        RecordingMode::MicNote => "mic_note",
+    };
+    let by_itself = state.auto_started.load(Ordering::SeqCst);
+    crate::start_log::note(&state.data_dir, &crate::start_log::start_line(crate::start_log::current(), kind, &info.source_app, by_itself, &info.client_ref));
     state.session_link.lock().unwrap_or_else(|p| p.into_inner()).start(&info.client_ref);
     state.pill_hidden.store(false, Ordering::SeqCst);
     state.captions_on_resume.store(false, Ordering::SeqCst);
@@ -2372,6 +2385,9 @@ pub async fn resume_recording(app: &AppHandle) -> AppResult<()> {
     state.capture.resume()?;
     // Fresh devices: a channel that was lost before the pause is told about again only if it still is.
     *state.device_status.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
+    if let Some(info) = state.capture.info() {
+        crate::start_log::note(&state.data_dir, &crate::start_log::resume_line(crate::start_log::current(), &info.client_ref));
+    }
     if state.captions_on_resume.swap(false, Ordering::SeqCst)
         && let Err(e) = start_captions(app).await
     {
@@ -3755,6 +3771,27 @@ mod pill_tests {
     fn body<'a>(code: &'a str, start: &str) -> &'a str {
         let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
         &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn every_recording_start_is_logged_with_what_asked_for_it() {
+        // Both starts end in on_recording_started, which writes the line.
+        assert!(body(code(), "pub async fn start_call_recording_with(").contains("on_recording_started(app, &info);"));
+        assert!(body(code(), "fn start_microphone_or_sound(").contains("on_recording_started(app, &info);"));
+        let started = body(code(), "fn on_recording_started(");
+        assert!(started.contains("crate::start_log::note(&state.data_dir, &crate::start_log::start_line(crate::start_log::current(), kind, &info.source_app, by_itself, &info.client_ref));"));
+        assert!(body(code(), "pub async fn resume_recording(").contains("crate::start_log::resume_line(crate::start_log::current(), &info.client_ref)"));
+        assert!(body(code(), "pub async fn on_shortcut(").contains("crate::start_log::by(crate::start_log::StartedBy::Shortcut, shortcut_action(app, action, pressed)).await;"));
+        // Every way in names itself: a window's buttons, the menus, the Jump List, the taskbar's buttons, Live Assist.
+        let commands = include_str!("commands.rs");
+        for start in ["toggle_captions(&app)", "start_call_recording(&app, ", "toggle_voice_note(&app)", "record_now(&app)", "toggle_mic_note(&app)", "resume_recording(&app)"] {
+            assert!(commands.contains(&format!("crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::{start}")), "{start}");
+        }
+        assert!(include_str!("tray.rs").contains("spawn(crate::start_log::by(crate::start_log::StartedBy::Menu, async move {"));
+        assert!(include_str!("native_menu.rs").contains("crate::start_log::by_unless_named(crate::start_log::StartedBy::Menu, run_core(app, step)).await"));
+        assert!(include_str!("taskbar.rs").contains("crate::start_log::by(crate::start_log::StartedBy::JumpList, crate::native_menu::picked(&app, &id))"));
+        assert!(include_str!("thumbs.rs").contains("crate::start_log::by(crate::start_log::StartedBy::Press, crate::native_menu::picked(&app, &item))"));
+        assert!(include_str!("assist/live.rs").contains("crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with("));
     }
 
     #[test]

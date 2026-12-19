@@ -1300,13 +1300,13 @@ pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
 
 #[tauri::command]
 pub async fn toggle_captions(app: AppHandle) -> AppResult<AppStatus> {
-    crate::actions::toggle_captions(&app).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await?;
     Ok(status(&app))
 }
 
 #[tauri::command]
 pub async fn start_recording(app: AppHandle, source_app: Option<String>) -> AppResult<AppStatus> {
-    crate::actions::start_call_recording(&app, source_app.as_deref().unwrap_or("other"), false).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().unwrap_or("other"), false)).await?;
     Ok(status(&app))
 }
 
@@ -1318,14 +1318,14 @@ pub async fn stop_recording(app: AppHandle) -> AppResult<AppStatus> {
 
 #[tauri::command]
 pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
-    crate::actions::toggle_voice_note(&app).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_voice_note(&app)).await?;
     Ok(status(&app))
 }
 
 /// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
-    crate::actions::record_now(&app).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await?;
     Ok(status(&app))
 }
 
@@ -1353,7 +1353,7 @@ pub fn notification_send(app: AppHandle, category: crate::notifications::Categor
 /// Record a voice note with the microphone (mono). Unlike `toggle_voice_note`, which captures audio playing here.
 #[tauri::command]
 pub async fn toggle_mic_note(app: AppHandle) -> AppResult<AppStatus> {
-    crate::actions::toggle_mic_note(&app).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_mic_note(&app)).await?;
     Ok(status(&app))
 }
 
@@ -1384,7 +1384,7 @@ pub struct AskPayload {
 /// The unknown-app chip's answer: `record`, `ignore` or `always_ignore`.
 #[tauri::command]
 pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult<()> {
-    crate::detect::answer_ask(&app, &id, &answer).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Chip, crate::detect::answer_ask(&app, &id, &answer)).await?;
     crate::actions::emit_status(&app);
     Ok(())
 }
@@ -4160,7 +4160,7 @@ pub fn unsure_markers(state: State<'_, AppState>) -> crate::net::models::UnsureC
 
 #[tauri::command]
 pub async fn resume_recording(app: AppHandle) -> AppResult<AppStatus> {
-    crate::actions::resume_recording(&app).await?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::resume_recording(&app)).await?;
     Ok(status(&app))
 }
 

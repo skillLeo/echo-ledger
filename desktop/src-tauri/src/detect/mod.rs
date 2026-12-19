@@ -7,6 +7,7 @@
 pub mod callers;
 pub mod classify;
 pub mod decide;
+pub mod own;
 pub mod sites;
 pub mod state;
 
@@ -177,6 +178,23 @@ pub fn mic_users() -> Vec<MicUser> {
     observe(false).iter().map(|t| explain(t, &decide(t, &[], false, true), &[], None)).collect()
 }
 
+/// Why auto mode started a recording, as the start log says it.
+pub const AUTO_WHY: &str = "a known call app or meeting site held the microphone and played sound for 3 s";
+/// Why the backup start started one.
+pub const BACKUP_WHY: &str = "auto mode saw a meeting for 5 s and no recording had started";
+/// Why the chip's Record started one.
+pub const CHIP_WHY: &str = "Record pressed on the Record? chip for an unknown app holding the microphone and playing sound";
+
+/// The start log's line for a start nobody pressed (pure): the tree that set it off, its pid, the label, what it did,
+/// and for a browser the meeting site it showed, by its host or rule (never a tab's address or a window title).
+pub fn trigger_line(by: crate::start_log::StartedBy, t: &TreeAudio, label: SourceApp, rules: &[SiteRule], why: &str) -> String {
+    let browser = is_browser_tree(t);
+    let (identified, site, _) = identify(t, rules);
+    let site = site.filter(|_| browser && identified.is_some());
+    let trigger = crate::start_log::Trigger { app: &t.name, pid: t.root_pid, label: label.as_str(), holds_mic: t.capture_active, plays_sound: t.render_active, browser, site: site.as_deref() };
+    crate::start_log::trigger_line(by, &trigger, why)
+}
+
 /// A tree the chip was offered for, kept until the chip is answered or dismissed.
 #[derive(Clone, Debug)]
 struct AskTarget {
@@ -305,9 +323,15 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
 
     // The watchdog (Phase 1C, A5): the meeting auto mode would record, recorded by now or started here.
     let detected = auto_mode.then(|| pick_candidate(trees, &verdicts).map(|(_, app)| app)).flatten().or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
-    if let Some(source) = lock(&detect.watchdog).tick(now_ms, detected, recording) {
+    // Read first: no lock is held while the backup start is logged and set going.
+    let backup = lock(&detect.watchdog).tick(now_ms, detected, recording);
+    if let Some(source) = backup {
+        let set_off = pick_candidate(trees, &verdicts).or(recorded).and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
+        if let Some(t) = set_off {
+            crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Backup, t, source, rules, BACKUP_WHY));
+        }
         let app = app.clone();
-        tauri::async_runtime::spawn(async move { crate::actions::start_backup(&app, source).await });
+        tauri::async_runtime::spawn(crate::start_log::by(crate::start_log::StartedBy::Backup, async move { crate::actions::start_backup(&app, source).await }));
     }
 
     let silent_ms = state.capture.far_side_silent_ms();
@@ -345,8 +369,12 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
 
     match event {
         Some(MicUseEvent::Start(source)) => {
+            // Which app set it off and why, before it starts (start_log).
+            if let Some(t) = recorded.and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid)) {
+                crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Auto, t, source, rules, AUTO_WHY));
+            }
             let app = app.clone();
-            tauri::async_runtime::spawn(async move {
+            tauri::async_runtime::spawn(crate::start_log::by(crate::start_log::StartedBy::Auto, async move {
                 if let Err(e) = crate::actions::start_call_recording(&app, source.as_str(), true).await {
                     eprintln!("[echoledger] auto-mode start failed: {e}");
                     // A call that is not being recorded is never silent about it (Phase 1B).
@@ -356,7 +384,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
                         crate::storage::blocked_call(&app, source.as_str());
                     }
                 }
-            });
+            }));
         }
         Some(MicUseEvent::Stop(_)) => {
             let app = app.clone();
@@ -412,6 +440,9 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
         ("record", target) => {
             if let Some(t) = &target {
                 lock(&state.detect.call).adopt(t.root_pid);
+                // The app it was for (its name and pid; its page's title and address are never logged).
+                let tree = TreeAudio { root_pid: t.root_pid, name: t.name.clone(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new() };
+                crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Chip, &tree, SourceApp::Other, &[], CHIP_WHY));
             }
             let before = state.capture.info().map(|i| i.client_ref);
             crate::actions::start_call_recording(app, SourceApp::Other.as_str(), true).await?;
@@ -512,6 +543,46 @@ mod tests {
         let tab = |site: &str| MicUser { site: Some(site.into()), ..user("chrome.exe", "ignored", Some("unknown_site")) };
         let (kept, _) = looks(&[(0, &[tab("a.example")]), (1, &[tab("b.example")])]);
         assert_eq!(kept.len(), 2);
+    }
+
+    #[test]
+    fn a_start_nobody_pressed_logs_the_app_its_pid_why_and_a_meeting_site_by_host_only() {
+        use crate::start_log::StartedBy;
+        let tab = TreeAudio {
+            root_pid: 39_684,
+            name: "com.google.Chrome".into(),
+            pfn: None,
+            capture_active: true,
+            render_active: true,
+            titles: vec!["Weekly pricing review with Acme - Google Chrome".into()],
+            urls: vec!["https://meet.google.com/abc-defg-hij?authuser=someone@example.com".into()],
+        };
+        let line = trigger_line(StartedBy::Auto, &tab, SourceApp::GoogleMeet, &[], AUTO_WHY);
+        assert_eq!(line, format!("auto start: app com.google.Chrome (pid 39684) as google_meet; microphone yes, sound out yes; why: {AUTO_WHY}; meeting site yes (meet.google.com)"));
+        for private in ["abc-defg", "authuser", "example.com", "Acme", "pricing"] {
+            assert!(!line.contains(private), "{private} in {line}");
+        }
+        let whatsapp = TreeAudio { root_pid: 25_748, name: "net.whatsapp.WhatsApp".into(), titles: Vec::new(), urls: Vec::new(), ..tab.clone() };
+        assert!(trigger_line(StartedBy::Backup, &whatsapp, SourceApp::Whatsapp, &[], BACKUP_WHY).starts_with("backup start: app net.whatsapp.WhatsApp (pid 25748) as whatsapp;"));
+        // An unknown page the chip was answered for: no site.
+        let other = TreeAudio { urls: vec!["https://example.org/room/42".into()], ..tab };
+        let line = trigger_line(StartedBy::Chip, &other, SourceApp::Other, &[], CHIP_WHY);
+        assert!(line.ends_with("meeting site no") && !line.contains("example.org"), "{line}");
+    }
+
+    #[test]
+    fn every_start_nobody_pressed_is_logged_and_named() {
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let tick = &tick[..tick.find("\n}\n").unwrap()];
+        assert!(tick.contains("trigger_line(crate::start_log::StartedBy::Auto, t, source, rules, AUTO_WHY)"));
+        assert!(tick.contains("spawn(crate::start_log::by(crate::start_log::StartedBy::Auto, async move {"));
+        assert!(tick.contains("trigger_line(crate::start_log::StartedBy::Backup, t, source, rules, BACKUP_WHY)"));
+        assert!(tick.contains("spawn(crate::start_log::by(crate::start_log::StartedBy::Backup, async move { crate::actions::start_backup("));
+        let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
+        assert!(answer.contains("trigger_line(crate::start_log::StartedBy::Chip, &tree, SourceApp::Other, &[], CHIP_WHY)"));
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("crate::start_log::by(crate::start_log::StartedBy::Chip, crate::detect::answer_ask(&app, &id, &answer)).await?;"));
     }
 
     #[test]

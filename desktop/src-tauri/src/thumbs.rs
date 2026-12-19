@@ -141,7 +141,7 @@ fn pressed(app: &AppHandle, id: u32, s: ThumbState) {
     let Some(item) = crate::native_menu::item_id(&crate::native_menu::Pick::of(action)) else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = crate::native_menu::picked(&app, &item).await {
+        if let Err(e) = crate::start_log::by(crate::start_log::StartedBy::Press, crate::native_menu::picked(&app, &item)).await {
             crate::refusal::say(&app, &e.to_string(), crate::refusal::Asked::Other);
         }
     });
