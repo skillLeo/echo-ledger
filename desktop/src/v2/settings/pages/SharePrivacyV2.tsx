@@ -64,7 +64,7 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
         {privacyV2 ? (
           <>
             {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} />)}
-            <ListRow compact title={t(AFTER_CALL_ALWAYS.title)} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
+            <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
             <ListRow compact anchor={ALWAYS_SHOWN.dictation.id} title={setting(ALWAYS_SHOWN.dictation.id).title} meta={t(ALWAYS_SHOWN.dictation.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
           </>
         ) : (

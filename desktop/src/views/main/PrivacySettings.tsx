@@ -34,7 +34,7 @@ export const HONEST_LINE: Record<"macos" | "windows", string> = {
 export const MAC_STEP_AWAY_LINE = "If you share your whole screen in Zoom, Meet, Teams, Slack or WhatsApp and it isn't confirmed on this Mac, private windows step off the screen until the share ends.";
 /** The Mac's line now (pure): the step-away only with the flag and while the safety net can work. */
 export function macLine(v2: boolean, permission: boolean | undefined, shareOneWindow: boolean | undefined): string {
-  return v2 && permission !== false && !shareOneWindow ? MAC_STEP_AWAY_LINE : HONEST_LINE.macos;
+  return v2 && permission === true && !shareOneWindow ? MAC_STEP_AWAY_LINE : HONEST_LINE.macos;
 }
 /** The main window's own line (since v2.0). */
 export const SHARE_PRIVACY_MAIN = "The main window shows in screen shares unless you hide it for a while.";
@@ -224,7 +224,7 @@ export function SharePrivacyPage({ settings, patch, onCheck }: { settings: Setti
         {privacyV2 ? (
           <>
             {TOGGLED_WINDOWS.map((which) => <InfoRow key={which} id={SHARE_ANCHOR[which]} title={setting(SHARE_ANCHOR[which]).title}><PinnedShareControl which={which} /></InfoRow>)}
-            <div className="set-row"><span className="set-title">{t(AFTER_CALL_ALWAYS.title)}</span><span className="set-end"><span className="set-value">{`${t(ALWAYS_SHOWN_VALUE)} · ${t(AFTER_CALL_ALWAYS.subtitle).toLowerCase()}`}</span></span></div>
+            <InfoRow id="share_privacy.after_call" value={`${t(ALWAYS_SHOWN_VALUE)} · ${t(AFTER_CALL_ALWAYS.subtitle).toLowerCase()}`} />
             <InfoRow id={ALWAYS_SHOWN.dictation.id} value={`${ALWAYS_SHOWN_VALUE} · ${ALWAYS_SHOWN.dictation.subtitle.toLowerCase()}`} />
           </>
         ) : (

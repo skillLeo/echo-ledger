@@ -21,7 +21,8 @@ line each window says, and the manual checks for the device slot, with their res
   so a recording's windows are private as they come.
 - A choice made on a switch lasts until that window closes (`Privacy::forget_own`). A Visible choice also goes when a
   call starts or ends and that has held for 3 s (`CALL_SETTLE`, so a meeting detection that blinks never resets it):
-  the next call starts private again (`forget_visible_own`). A choice to hide never goes by itself. A choice that is the
+  the next call starts private again (`forget_visible_own`). Only choices made before that change go; one made since
+  (showing a window in the new call) stays. A choice to hide never goes by itself. A choice that is the
   default now is not kept (`share::choice_to_keep`). Nothing is saved in the settings file. The recording's start and
   the 1 s watch share one note of the call (`Privacy::note_in_call`), so one change is one reset.
 - The toggle is one component, `PrivacyToggle` (`ShareToggle`), on every window and in Settings: a real switch
@@ -32,7 +33,8 @@ line each window says, and the manual checks for the device slot, with their res
 - Without the flag everything is as before (the table below): the card's and the captions' badge and its menu,
   Settings' rows, the captions' size; the main window may only hide the card or the captions from Settings. The flag
   turning on or off sets every flag at once (`privacy::flag_changed`); turning on, the captions grow by their line
-  (18 px) and a captions place saved before grows by it once (`caption_place_share_line`).
+  (18 px) and a captions place saved before grows by it once (`caption_place_share_line`), and captions on the screen
+  take their new size at once.
 
 **Decision record:** 2026-12-19, owner: everything private in calls by default; the pill and the main window get their
 own toggle; replaces I-02.
@@ -77,7 +79,8 @@ tests: `share::the_line_never_claims_more_than_the_system_keeps`.
 - `SetWindowDisplayAffinity` is set on each top-level window and read back. Its child windows (WebView2's content
   among them) are drawn into it and follow it. The windows it owns (a menu, a tooltip, a dialog of this process) are
   top-level windows of their own: they get the same affinity when it is set and at the 5 s check, the top-level windows
-  listed once per pass and EchoLedger's own registered windows left to their own flag (`win::owned_windows`,
+  listed once per pass (one `apply_all`, one window built: `privacy::Pass`) and EchoLedger's own registered windows left
+  to their own flag (`win::owned_windows`,
   `win::apply_owned`); a mismatch is logged once. A window another process made (WebView2's own pop-ups, such as a list's
   drop-down) can't be set from EchoLedger and may show in a share while it is open.
 - Before build 19041 the call gives `WDA_MONITOR`: a black box ("Others see a black box here"); the card and the captions

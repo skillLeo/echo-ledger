@@ -167,7 +167,7 @@ export function frameOf(view: Pick<WindowShareView, "shown"> | null): "hidden" |
 }
 
 /** One of the four windows' toggle: its state read back, and a press that makes it visible or private again. */
-export function useShareToggle(which: PinnedWindow | null): { view: WindowShareView | null; toggle: () => void; problem: string | null } {
+export function useShareToggle(which: PinnedWindow | null): { view: WindowShareView | null; setView: (v: WindowShareView) => void; toggle: () => void; problem: string | null } {
   const [view, setView] = useWindowShare(which);
   const [problem, setProblem] = useState<string | null>(null);
   const toggle = () => {
@@ -175,7 +175,7 @@ export function useShareToggle(which: PinnedWindow | null): { view: WindowShareV
     setProblem(null);
     void api.privacyWindowShareSet(!view.shown, which).then(setView).catch((e) => setProblem(errorMessage(e)));
   };
-  return { view, toggle, problem };
+  return { view, setView, toggle, problem };
 }
 
 /** The label every toggle has (CA-A4), for screen readers: a switch, on while the window is hidden. */
@@ -215,8 +215,7 @@ export function ShareLine({ view, className = "" }: { view: WindowShareView; cla
 /** The toggle on the window itself (the card's and the captions' header, the pill): with `ca_privacy_v2` the switch
  * ([ShareToggle]); without it the badge and its menu as before ([LegacyShareBadge]). */
 export function WindowShareBadge({ compact = false }: { compact?: boolean }) {
-  const { view, toggle, problem } = useShareToggle(null);
-  const [, setView] = useWindowShare(null);
+  const { view, setView, toggle, problem } = useShareToggle(null);
   if (!view || !view.toggle) return null;
   if (!view.v2) return <LegacyShareBadge view={view} onChange={setView} />;
   return (

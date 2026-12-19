@@ -58,7 +58,7 @@ describe("Settings with ca_privacy_v2", () => {
     await act(flushAsync);
     const page = screen.getByTestId("share-privacy");
     expect(within(page).getAllByRole("switch", { name: "Hide this window from screen shares" })).toHaveLength(4);
-    expect(page).toHaveTextContent("After-call card");
+    expect(page.querySelector('[data-setting="share_privacy.after_call"]')).toHaveTextContent("After-call card");
     expect(page).toHaveTextContent("Dictation box");
     expect(screen.getByTestId("share-privacy-footnote").textContent).toContain(MAC_STEP_AWAY_LINE);
   });
@@ -66,6 +66,7 @@ describe("Settings with ca_privacy_v2", () => {
   it("claims the Mac's step-away only while it can work", () => {
     expect(macLine(true, true, false)).toBe(MAC_STEP_AWAY_LINE);
     expect(macLine(true, false, false), "no Screen Recording: no safety net").toBe(HONEST_LINE.macos);
+    expect(macLine(true, undefined, false), "not known yet: never claimed").toBe(HONEST_LINE.macos);
     expect(macLine(true, true, true), "I share one window or a tab: no safety net").toBe(HONEST_LINE.macos);
     expect(macLine(false, true, false), "without the flag, as before").toBe(HONEST_LINE.macos);
   });
