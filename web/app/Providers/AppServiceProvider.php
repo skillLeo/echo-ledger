@@ -42,6 +42,7 @@ use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentReader;
+use App\Services\Documents\PdfTool;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
@@ -188,6 +189,7 @@ class AppServiceProvider extends ServiceProvider
             return [
                 'PHP extensions' => $result['missing'] === [] ? 'all loaded' : 'missing: '.implode(', ', $result['missing']),
                 'Recordings cipher' => $result['cipher'] === null ? 'works' : 'fails: '.$result['cipher'],
+                'PDF reader (qpdf)' => app(PdfTool::class)->version() ?? 'not found (Get ready refuses PDFs)',
             ];
         });
 

@@ -40,7 +40,7 @@ it('has a worker of its own in the schedule', function () {
     $events = collect(app(Schedule::class)->events())->map(fn ($e): string => (string) $e->command);
 
     expect($events->first(fn (string $c): bool => str_contains($c, 'queue:work assist-prep --queue=assist-prep')))
-        ->toContain('--stop-when-empty')->toContain('--max-time=55')->toContain('--tries=2')->toContain('--timeout=180');
+        ->toContain('--stop-when-empty')->toContain('--max-time=55')->toContain('--tries=1')->toContain('--timeout=180');
     expect($events->first(fn (string $c): bool => str_contains($c, 'assist:prune-preps')))->not->toBeNull();
 });
 

@@ -115,36 +115,31 @@ it('counts a PDF\'s pages with qpdf, and refuses to guess when it can\'t', funct
     expect($pdf->pages(pdfFixture(7)))->toBeNull();
 });
 
-it('reads a long PDF a part at a time, with its pages from qpdf and a budget check before every call', function () {
+it('cuts a long PDF into parts and reads one part as a PDF of its own, with its pages from qpdf', function () {
     requireQpdf();
     config(['assist_prep.pdf_part_pages' => 10]);
+    expect(DocumentText::pdfParts(25))->toBe([[1, 10], [11, 20], [21, 25]])
+        ->and(DocumentText::pdfParts(10))->toBe([[1, 10]]);
+
     $reader = documentTextReader();
-    $before = 0;
-    $spent = [];
-    $read = (new DocumentText($reader))->read(pdfFixture(25), DocumentText::PDF, 'cv.pdf', function () use (&$before): void {
-        $before++;
-    }, function (array $used) use (&$spent): void {
-        $spent[] = $used['model'];
+    $text = new DocumentText($reader);
+    $part = $text->readPdfPart(pdfFixture(25), 21, 25, 'cv.pdf');
+    expect($part['model'])->toBe('claude-haiku-5-5')->and((new PdfTool)->pages($reader->sent[0][2]))->toBe(5);
+
+    // A whole read: the pages are qpdf's (the model's page markers say 1), and what it used is reported.
+    $used = [];
+    $whole = $text->read(pdfFixture(7), DocumentText::PDF, 'cv.pdf', function (array $u) use (&$used): void {
+        $used[] = $u['model'];
     });
+    expect($whole['pages'])->toBe(7)->and($used)->toBe(['claude-haiku-5-5']);
+    expect(fn () => $text->read('%PDF-1.4 broken', DocumentText::PDF, 'x.pdf'))->toThrow(RuntimeException::class, DocumentText::PDF_PAGES_UNKNOWN);
+});
 
-    expect($reader->sent)->toHaveCount(3)->and($before)->toBe(3)->and($spent)->toHaveCount(3)
-        // The model's own page markers say 1 each time: the count is qpdf's.
-        ->and($read['pages'])->toBe(25)->and($read['tokens']['input'])->toBe(30);
-    $parts = array_map(fn (array $sent): int => (int) (new PdfTool)->pages($sent[2]), $reader->sent);
-    expect($parts)->toBe([10, 10, 5]);
-
-    // A budget check that stops it stops it before the next call.
-    $reader = documentTextReader();
-    $calls = 0;
-    expect(fn () => (new DocumentText($reader))->read(pdfFixture(25), DocumentText::PDF, 'cv.pdf', function () use (&$calls): void {
-        if (++$calls === 2) {
-            throw new RuntimeException('budget');
-        }
-    }))->toThrow(RuntimeException::class, 'budget');
-    expect($reader->sent)->toHaveCount(1);
-
-    expect(fn () => (new DocumentText(documentTextReader()))->read('%PDF-1.4 broken', DocumentText::PDF, 'x.pdf'))
-        ->toThrow(RuntimeException::class, DocumentText::PDF_PAGES_UNKNOWN);
+it('tells whether qpdf runs here', function () {
+    requireQpdf();
+    expect((new PdfTool)->version())->toStartWith('qpdf version');
+    config(['assist_prep.qpdf' => '/nonexistent/qpdf-'.uniqid()]);
+    expect((new PdfTool)->available())->toBeFalse();
 });
 
 it('knows a file by its first bytes, not its name', function () {

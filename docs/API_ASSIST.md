@@ -185,18 +185,19 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   saved-CV uploads to 30 (`429`). Every model call (each read, digest, build and correction) checks the month's prep
   budget just before it is made.
 - `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
-- `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text, Markdown,
-  or a photo (JPEG, PNG, WebP), at most 5 files per section. The file's first bytes must fit its type (`%PDF-`, a Word
-  zip, a picture, UTF-8 text). Word and text are read before anything is stored; a PDF (its pages as images plus text,
-  so scanned and Urdu PDFs work; read 10 pages at a time) or a photo (on white, scaled to a 1,568 px long edge) is
-  `reading` until the prep queue read it. A PDF's pages are counted by the server (qpdf), never by the model. A long
-  document also gets a short digest on the prep queue, which Get ready reads instead. The original is encrypted on disk
-  and counts toward storage. `422 file_type_not_supported` (also a file that isn't what its name says), `422
-  file_too_large` (`limit`, `value` in MB), `422 file_unreadable` (a Word or text file with no words to read), `422
-  pdf_pages_unknown` (a PDF whose pages can't be counted, such as an encrypted one: the count is never guessed), `422
-  photo_too_large` (more than about 40 MP, from its header), `403 limit_reached` (`limit`: `files`, `files_per_box` or
-  `pages`, checked against the real page count), `402 budget_exhausted` (the reading would cross the month's prep
-  budget, checked before any model call), `429 prep_busy`, `507 storage_full`.
+- `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text,
+  Markdown, or a photo (JPEG, PNG, WebP), at most 5 files per section. The file's first bytes must fit its type
+  (`%PDF-`, a Word zip, a picture, UTF-8 text). Word and text are read before anything is stored; a PDF (its pages as
+  images plus text, so scanned and Urdu PDFs work; read 10 pages at a time, one queued job per part) or a photo (on
+  white, scaled to a 1,568 px long edge) is `reading` until the prep queue read it. A PDF's pages are counted by the
+  server (qpdf), never by the model. A long document also gets a short digest on the prep queue, which Get ready reads
+  instead. The original is encrypted on disk and counts toward storage. `422 file_type_not_supported` (also a file
+  that isn't what its name says), `422 file_too_large` (`limit`, `value` in MB), `422 file_unreadable` (a Word or text
+  file with no words to read), `422 pdf_pages_unknown` (a PDF whose pages can't be counted, such as an encrypted one:
+  the count is never guessed), `503 pdf_not_set_up` (the server can't count PDF pages yet), `422 photo_too_large`
+  (more than 24 MP, from its header), `403 limit_reached` (`limit`: `files`, `files_per_box` or `pages`, checked
+  against the real page count), `402 budget_exhausted` (the reading would cross the month's prep budget, checked
+  before any model call), `429 prep_busy`, `507 storage_full`.
 - `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}` (at most 3 minutes) → `201` item with its words,
   in the request. The audio is deleted when the request ends; its minutes count as transcription minutes.
   The audio must be an audio file (m4a, mp3, AAC, ogg or opus, webm, wav, flac, AMR). Voice notes are counted as they
