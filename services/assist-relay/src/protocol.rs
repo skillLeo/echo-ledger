@@ -427,7 +427,8 @@ pub struct ServerEnvelope<'a> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
-    Ready(Ready),
+    // Boxed: the largest message by far, and sent once per connection.
+    Ready(Box<Ready>),
     SuggestionStart(SuggestionStart),
     Token(TokenChunk),
     SuggestionEnd(SuggestionEnd),

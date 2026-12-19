@@ -726,7 +726,7 @@ impl Engine {
             rewrites: crate::protocol::REWRITES.to_vec(),
             key_words: true,
         };
-        self.emit(ServerMessage::Ready(ready));
+        self.emit(ServerMessage::Ready(Box::new(ready)));
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
     }
 
