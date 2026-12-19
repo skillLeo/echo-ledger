@@ -142,10 +142,25 @@ const PROMPT_PADDING_LOGICAL: f64 = 10.0;
 /// else its old size.
 fn review_floor() -> (f64, f64) {
     use std::sync::atomic::Ordering::SeqCst;
-    if REVIEW_PROMPT.load(SeqCst) && REVIEW_ASKING.load(SeqCst) {
-        return REVIEW_PROMPT_SIZE;
+    review_floor_for(REVIEW_PROMPT.load(SeqCst), REVIEW_ASKING.load(SeqCst), REVIEW_SMALL.load(SeqCst))
+}
+
+/// The after-call window's smallest size (pure): the prompt's while its second look asks (whatever card waits behind it),
+/// the small card's while that shows and nothing asks, else its old size.
+fn review_floor_for(prompt: bool, asking: bool, small: bool) -> (f64, f64) {
+    if prompt_in_window(prompt, asking) {
+        REVIEW_PROMPT_SIZE
+    } else if small && !asking {
+        crate::after_call_card::WINDOW
+    } else {
+        REVIEW_SIZE
     }
-    if REVIEW_SMALL.load(SeqCst) && !REVIEW_ASKING.load(SeqCst) { crate::after_call_card::WINDOW } else { REVIEW_SIZE }
+}
+
+/// Whether the after-call window is the prompt's (pure): at the top right, at the prompt's size. Only while its second
+/// look asks; once it is answered or gone the window is the after-call card's again, beside the pill.
+fn prompt_in_window(prompt: bool, asking: bool) -> bool {
+    prompt && asking
 }
 
 /// Where the prompt's window goes (pure): its prompt [`PROMPT_EDGE_LOGICAL`] from the top right of the work area.
@@ -638,7 +653,7 @@ fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
     // The prompt's second look: at the top right of the main display, wherever the pill is.
-    if REVIEW_PROMPT.load(std::sync::atomic::Ordering::SeqCst) && REVIEW_ASKING.load(std::sync::atomic::Ordering::SeqCst) {
+    if prompt_in_window(REVIEW_PROMPT.load(std::sync::atomic::Ordering::SeqCst), REVIEW_ASKING.load(std::sync::atomic::Ordering::SeqCst)) {
         let (area, scale) = desk.primary();
         put(window, prompt_spot(area, size_at(size, frame_scale(window), scale), scale));
         return;
@@ -1876,6 +1891,31 @@ mod tests {
         let poll = &poll[..poll.find("\n}\n").unwrap()];
         assert!(poll.contains("let over = !want_ignore && prompt_reads_keys("), "only over its shape: {poll}");
         assert!(poll.contains("let _ = app.emit_to(REVIEW, \"window:enter\", ());"));
+    }
+
+    #[test]
+    fn the_prompt_and_an_after_call_card_never_share_the_window_at_once() {
+        // The prompt asking: the window is the prompt's (its size, its place), whatever card waits behind it.
+        assert!(prompt_in_window(true, true));
+        assert_eq!(review_floor_for(true, true, true), REVIEW_PROMPT_SIZE, "the small card waits behind it");
+        assert_eq!(review_floor_for(true, true, false), REVIEW_PROMPT_SIZE);
+        // Answered or gone: the card's again (its own size, beside the pill), never the prompt's place.
+        assert!(!prompt_in_window(true, false));
+        assert_eq!(review_floor_for(true, false, true), crate::after_call_card::WINDOW);
+        assert_eq!(review_floor_for(false, false, false), REVIEW_SIZE);
+        // The first look asks beside the pill, at the old size.
+        assert_eq!(review_floor_for(false, true, true), REVIEW_SIZE);
+        let code = include_str!("mod.rs");
+        let body = |start: &str| {
+            let from = &code[code.find(start).unwrap()..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        // Every placing of the window (a card shown, grown, a screen check) goes through place_beside_pill, which keeps
+        // it at the top right while the prompt asks; hiding the prompt puts the card back beside the pill.
+        assert!(body("pub fn place_beside_pill<").contains("if prompt_in_window("));
+        assert!(body("pub fn hide_ask(").contains("if prompt {\n        // Back beside the pill"));
+        // The small card never resizes the window while anything asks in it.
+        assert!(body("pub fn fit_review_to(").contains("if !REVIEW_SMALL.load(SeqCst) || REVIEW_ASKING.load(SeqCst) {"));
     }
 
     #[test]

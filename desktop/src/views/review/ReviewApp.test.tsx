@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ReviewApp from "./ReviewApp";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeAfterCallState, makeAskPayload, makeCallDone, makeCallGroup, makeChipItem } from "../../test/fixtures";
@@ -565,6 +565,23 @@ describe("the Record? prompt, its second look (CA-A6)", () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
     expect(prompt()).toBeInTheDocument();
+  });
+
+  it("shows alone in front of any after-call card (larger or small), which comes back as it was when it goes", async () => {
+    for (const compact of [false, true]) {
+      await renderWindow(makeAfterCallState({ ask: makeChipItem("p1"), compact }));
+      await emitEvent("ask:show", v2({ id: `ask-c${compact}` }));
+      expect(prompt()).toBeInTheDocument();
+      expect(chip()).toBeNull();
+      expect(screen.queryByTestId("after-call-mini")).toBeNull();
+      // Only the prompt is a hit region: nothing of the card behind it takes a click.
+      expect([...document.querySelectorAll("[data-hit]")].every((el) => el.closest(".el-mic-chip-stack"))).toBe(true);
+      await emitEvent("ask:hide", null);
+      expect(prompt()).toBeNull();
+      // The small card is loaded on its own: it comes back once loaded.
+      expect(compact ? await screen.findByTestId("after-call-mini") : chip()).toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it("names it again in place when the core learns its site (the Automation permission given)", async () => {
