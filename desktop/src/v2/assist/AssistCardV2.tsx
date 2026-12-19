@@ -70,6 +70,11 @@ const EXPLAIN: readonly { kind: SendKind; words: () => string }[] = [
   { kind: "translate_arabic", words: () => t("Arabic") },
 ];
 
+/** A line's language as its letters say (pure): Urdu or Arabic letters keep the window's; Latin ones are English. */
+export function scriptLang(text: string): "en" | undefined {
+  return /[\u0600-\u06FF]/.test(text) ? undefined : "en";
+}
+
 function Keyed({ text }: { text: string }) {
   return <>{keyParts(text).map((p, i) => (p.key ? <mark key={i} className="el-assist__key">{p.text}</mark> : <span key={i}>{p.text}</span>))}</>;
 }
@@ -80,7 +85,8 @@ function Answer({ text, rtlWindow }: { text: string; rtlWindow: boolean }) {
   const bullets = lines.filter((l) => l.kind === "bullet");
   return (
     <>
-      {lines.filter((l) => l.kind === "said").map((l, i) => <p key={i} className="el-assist__answer" dir="auto"><Keyed text={l.text} /></p>)}
+      {/* The answer's own language: Latin letters read in the English face and line, whatever the window speaks. */}
+      {lines.filter((l) => l.kind === "said").map((l, i) => <p key={i} className="el-assist__answer" dir="auto" lang={scriptLang(l.text)}><Keyed text={l.text} /></p>)}
       {bullets.length > 0 && (
         <ul className="el-assist__bullets" dir={rtlWindow ? "auto" : undefined}>{bullets.map((b, i) => <li key={i} dir="auto"><Keyed text={b.text} /></li>)}</ul>
       )}
@@ -271,7 +277,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
           {sessionActive}
           <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
-              {question && <p className="el-assist__question el-caption" dir="auto">{question}</p>}
+              {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}
               {captionsOnly ? null : s?.text ? (
                 <Answer text={s.text} rtlWindow={rtlWindow} />
               ) : writing ? (
@@ -305,7 +311,7 @@ export function AssistCardV2({ state, hint, muted, badge, actions, reveal = 0, h
                     {older.map((o) => (
                       <li key={o.id}>
                         {o.turnId && state.turns[o.turnId] && <p className="el-assist__question el-caption" dir="auto">{state.turns[o.turnId]}</p>}
-                        <p className="el-assist__older-text" dir="auto"><Keyed text={answerLines(o.text).map((l) => l.text).join(" ")} /></p>
+                        <p className="el-assist__older-text" dir="auto" lang={scriptLang(o.text)}><Keyed text={answerLines(o.text).map((l) => l.text).join(" ")} /></p>
                       </li>
                     ))}
                   </ol>

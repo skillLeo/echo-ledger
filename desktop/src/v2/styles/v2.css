@@ -1375,14 +1375,14 @@ button.el-step__head { cursor: pointer; }
   margin: 0;
   font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-body-weight);
 }
-.el-assist__answer:lang(ur), :lang(ur) > .el-assist__answer { line-height: var(--el-text-urdu-body-line); }
+.el-assist__answer:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 /* A key word: the brand's teal tint behind it, the same weight as the rest (never bold), no brackets. */
 .el-assist__key { background: var(--el-role-accent-soft); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
 /* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
 .el-assist__menu--v2 {
-  position: absolute; z-index: 2; inset-inline: var(--el-space-8); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-4));
+  position: absolute; z-index: var(--el-layer-menu); inset-inline: var(--el-space-8); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-4));
   max-block-size: calc(100% - var(--el-space-8) * 2 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
   flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
   background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
