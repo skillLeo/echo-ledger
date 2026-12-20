@@ -254,18 +254,34 @@ final class AssistSessionController extends Controller
         return response()->noContent();
     }
 
-    /** POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action — `sessions:write`. */
+    /**
+     * POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action — `sessions:write`: what the person did with a
+     * suggestion, or `shown` with the card's `render_ms` and `e2e_ms` (the first ones stay).
+     */
     public function action(Request $request, string $id, string $suggestionId): Response
     {
         $session = $this->find($request, $id);
         if (preg_match('/^[A-Za-z0-9._:\/-]{1,128}$/', $suggestionId) !== 1) {
             throw new NotFoundHttpException;
         }
-        $data = $request->validate(['action' => ['required', Rule::in(AssistSuggestion::ACTIONS)]]);
-        AssistSuggestion::query()->updateOrCreate(
-            ['assist_session_id' => $session->id, 'suggestion_id' => $suggestionId],
-            ['action' => $data['action'], 'action_at' => now()],
-        );
+        $data = $request->validate([
+            'action' => ['required', Rule::in([...AssistSuggestion::ACTIONS, 'shown'])],
+            // With `shown` (V23-25, V23-31): how long the card took, numbers only, at most 10 minutes.
+            'render_ms' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:600000'],
+            'e2e_ms' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:600000'],
+        ]);
+        $key = ['assist_session_id' => $session->id, 'suggestion_id' => $suggestionId];
+        if ($data['action'] === 'shown') {
+            // The first time it was drawn counts; what the person did with it is never changed.
+            $row = AssistSuggestion::query()->firstOrCreate($key);
+            $row->forceFill([
+                'render_ms' => $row->render_ms ?? (isset($data['render_ms']) ? (int) $data['render_ms'] : null),
+                'e2e_ms' => $row->e2e_ms ?? (isset($data['e2e_ms']) ? (int) $data['e2e_ms'] : null),
+            ])->save();
+
+            return response()->noContent();
+        }
+        AssistSuggestion::query()->updateOrCreate($key, ['action' => $data['action'], 'action_at' => now()]);
 
         return response()->noContent();
     }

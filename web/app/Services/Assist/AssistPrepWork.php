@@ -26,12 +26,14 @@ use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Uid\Ulid;
 use Throwable;
 
 /**
@@ -240,7 +242,8 @@ final class AssistPrepWork
     {
         // A new id for this build: a job of an earlier build that timed out (still queued, or running late) finds
         // another id and neither builds nor writes.
-        $build = (string) Str::ulid();
+        // Its time is now's (the queue's wait is measured from it, PrepUsage's `queue_ms`).
+        $build = (string) Str::ulid(now());
         $this->locked($prep->user_id, function () use ($prep, $fields, $build): void {
             $live = fn ($q) => $q->where('prep_status', 'building')->where('updated_at', '>', now()->subMinutes(self::BUILD_STALE_MINUTES));
             $mine = fn () => AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($prep->id);
@@ -270,6 +273,7 @@ final class AssistPrepWork
     public function build(AssistPrep $prep, string $mode, ?string $correction = null, ?string $build = null): void
     {
         $build ??= $prep->prep_build_id;
+        $waited = self::queueWait($build);
         $version = $prep->items_version;
         $items = $prep->items()->get();
         $own = $this->ownAnswers($prep);
@@ -290,12 +294,12 @@ final class AssistPrepWork
             $answer = $correcting ? $ai->correct((array) $prep->prep_result, (string) $correction, $input, $model) : $ai->build($input, $model);
         } catch (AssistPrepFailed $e) {
             PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier,
-                $e->usage ?? ['model' => $model, 'tokens' => ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]], 'error');
+                $e->usage ?? ['model' => $model, 'tokens' => ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]], 'error', $waited);
             $this->finish($prep->id, $build, fn (AssistPrep $fresh) => $fresh->forceFill(['prep_status' => 'failed', 'prep_error' => $e->code()]));
 
             return;
         }
-        PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier, $answer);
+        PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier, $answer, latency: $waited);
         $result = AssistPrepBuild::clean($answer['data'], $input, $own, $correcting ? (string) $correction : '');
         $this->finish($prep->id, $build, function (AssistPrep $fresh) use ($result, $answer, $items, $version): void {
             AssistPrepBuild::writeBack($fresh, $result);
@@ -305,6 +309,21 @@ final class AssistPrepWork
                 'prep_items_version' => $version,
             ]);
         });
+    }
+
+    /**
+     * How long build [$build] waited on the prep queue (V23-31): from its id's time (startBuilding) to now, in ms.
+     *
+     * @return array{queue_ms: int}|null
+     */
+    private static function queueWait(?string $build): ?array
+    {
+        if ($build === null || ! Ulid::isValid($build)) {
+            return null;
+        }
+        $queued = Carbon::instance(Ulid::fromString($build)->getDateTime());
+
+        return ['queue_ms' => max(0, (int) round($queued->diffInMilliseconds(now())))];
     }
 
     /**

@@ -3,20 +3,28 @@
 declare(strict_types=1);
 
 use App\Filament\Admin\Pages\LiveAssistStats;
+use App\Jobs\BuildAssistPrepJob;
+use App\Models\AssistPrep;
 use App\Models\AssistSession;
+use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\StaffRole;
 use App\Models\Workspace;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistStats;
+use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/assist_helpers.php';
+require_once __DIR__.'/Support/prep_helpers.php';
 
 uses(ApiClient::class);
 
@@ -131,4 +139,209 @@ it('is the super admin\'s only, and shows numbers, never a word anyone said', fu
     Livewire::test(LiveAssistStats::class)->assertOk()->assertSee('$0.1200')->assertSee('Cache hits')->assertSee('1,200 ms')->assertSee('Pro')
         ->assertDontSee('SECRET-WORDS-SAID')
         ->set('filters.preset', 'last_month')->assertSee('No Live Assist in this period.');
+});
+
+describe('speed and cost per route (V23-31)', function () {
+    /** Posts one usage record as the relay signs it. */
+    function statsUsage(object $test, array $body): TestResponse
+    {
+        $raw = (string) json_encode($body);
+
+        return (fn () => $this->call('POST', '/api/internal/assist/usage', [], [], [], $this->transformHeadersToServerVars(relayHeaders('POST', '/api/internal/assist/usage', $raw)), $raw))->call($test);
+    }
+
+    it('stores the apps\' e2e_ms and render_ms from the shown action, and never changes what the person did with it', function () {
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $id = $api->postJson('/api/assist/sessions', ['platform' => 'desktop'])->assertCreated()->json('session.id');
+
+        $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-1/action", ['action' => 'shown', 'render_ms' => 412, 'e2e_ms' => 1480])->assertNoContent();
+        $row = AssistSuggestion::query()->where('suggestion_id', 'sg-1')->sole();
+        expect($row->only(['render_ms', 'e2e_ms', 'action']))->toBe(['render_ms' => 412, 'e2e_ms' => 1480, 'action' => null]);
+
+        // Used, then shown again (a window opened later): the action stays, the first timings stay.
+        $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-1/action", ['action' => 'used'])->assertNoContent();
+        $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-1/action", ['action' => 'shown', 'render_ms' => 9000, 'e2e_ms' => 9000])->assertNoContent();
+        expect($row->fresh()->only(['render_ms', 'e2e_ms', 'action']))->toBe(['render_ms' => 412, 'e2e_ms' => 1480, 'action' => 'used']);
+
+        // An app from before e2e_ms; numbers out of range are refused; someone else's session is a 404.
+        $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-2/action", ['action' => 'shown', 'render_ms' => 300])->assertNoContent();
+        expect(AssistSuggestion::query()->where('suggestion_id', 'sg-2')->sole()->e2e_ms)->toBeNull();
+        $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-3/action", ['action' => 'shown', 'e2e_ms' => -1])->assertStatus(422);
+        $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-3/action", ['action' => 'shown', 'e2e_ms' => 700000])->assertStatus(422);
+        $this->api(Fx::token(assistPerson('pro')))->postJson("/api/assist/sessions/{$id}/suggestions/sg-1/action", ['action' => 'shown', 'e2e_ms' => 1])->assertNotFound();
+    });
+
+    it('stores the relay\'s route, error, refusal and Go deeper units on a usage record', function () {
+        $device = assistPerson('pro');
+        $id = $this->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop'])->assertCreated()->json('session.id');
+        $base = ['session_id' => $id, 'model' => 'claude-opus-5-5', 'provider' => 'anthropic', 'mode' => 'fast', 'kind' => 'deeper',
+            'tokens' => ['input' => 1, 'cached' => 0, 'written' => 0, 'output' => 1], 'cost_usd' => 0.01];
+
+        statsUsage($this, [...$base, 'suggestion_id' => 'u-1', 'route' => 'go_deeper', 'deeper_units' => 2.5, 'refusal' => 'Cyber', 'error' => 'model_unavailable'])->assertOk();
+        expect(AssistUsage::query()->sole()->only(['route', 'deeper_units', 'refusal', 'error']))
+            ->toBe(['route' => 'go_deeper', 'deeper_units' => 2.5, 'refusal' => 'cyber', 'error' => 'model_unavailable']);
+        // Codes only: anything else is left out, and the record (its cost) still counts; a relay that sends none records too.
+        statsUsage($this, [...$base, 'suggestion_id' => 'u-2', 'route' => 'Go Deeper!', 'refusal' => str_repeat('a', 33), 'deeper_units' => 'many'])->assertOk()->assertJsonPath('stored', true);
+        expect(AssistUsage::query()->where('suggestion_id', 'u-2')->sole()->only(['route', 'refusal', 'deeper_units']))->toBe(['route' => null, 'refusal' => null, 'deeper_units' => null])
+            ->and((float) AssistUsage::query()->where('suggestion_id', 'u-2')->sole()->cost_usd)->toBe(0.01);
+        statsUsage($this, [...$base, 'suggestion_id' => 'u-4'])->assertOk();
+        expect(AssistUsage::query()->where('suggestion_id', 'u-4')->sole()->route)->toBeNull();
+    });
+
+    it('gives daily p50 and p90 first-word times per route, from the relay\'s timings and the apps\' e2e_ms', function () {
+        $rows = [];
+        foreach (range(1, 10) as $n) {
+            $rows[] = ['route' => 'answer', 'latency' => ['end_of_turn_to_first_token_ms' => 100 * $n], 'cost_usd' => 0.001];
+            $rows[] = ['route' => 'go_deeper', 'kind' => 'deeper', 'latency' => ['end_of_turn_to_first_token_ms' => 1000 * $n], 'cost_usd' => 0.01];
+        }
+        // An older relay with no route: its kind tells (shorter); a prepared answer has no model call but is timed.
+        $rows[] = ['kind' => 'shorter', 'latency' => ['end_of_turn_to_first_token_ms' => 700], 'cost_usd' => 0.001];
+        $rows[] = ['route' => 'prepared', 'kind' => 'answer', 'model' => 'prepared', 'latency' => ['end_of_turn_to_first_token_ms' => 40], 'cost_usd' => 0];
+        $session = statsSession('pro', 'fast', false, 600, $rows);
+        // Yesterday's answers, another day.
+        AssistUsage::query()->where('suggestion_id', $session->id.'-0')->update(['occurred_at' => now()->subDay()]);
+        // What the apps measured, for two answers.
+        foreach ([[$session->id.'-2', 1500], [$session->id.'-4', 2500]] as [$sid, $e2e]) {
+            AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => $sid, 'e2e_ms' => $e2e]);
+        }
+
+        $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+        $routes = collect($stats['routes'])->keyBy('route');
+        expect($routes->keys()->all())->toBe(['answer', 'shorter', 'go_deeper', 'prepared'])
+            ->and($routes['answer'])->toMatchArray(['calls' => 10, 'first_word' => ['p50' => 500.0, 'p90' => 900.0, 'n' => 10], 'on_screen' => ['p50' => 1500.0, 'p90' => 2500.0, 'n' => 2]])
+            ->and($routes['go_deeper']['first_word'])->toBe(['p50' => 5000.0, 'p90' => 9000.0, 'n' => 10])
+            ->and($routes['shorter']['first_word']['p50'])->toBe(700.0)
+            ->and($routes['prepared']['first_word']['p50'])->toBe(40.0);
+        $zone = app(SettingsRepository::class)->displayTimezone();
+        $today = now($zone)->subHour()->toDateString();
+        $yesterday = now($zone)->subDay()->subHour()->toDateString();
+        expect(array_keys($stats['daily']))->toBe([$yesterday, $today])
+            ->and($stats['daily'][$yesterday]['answer'])->toBe(['p50' => 100.0, 'p90' => 100.0, 'n' => 1])
+            ->and($stats['daily'][$today]['answer'])->toBe(['p50' => 600.0, 'p90' => 1000.0, 'n' => 9]);
+    });
+
+    it('gives cost per route per plan, and per budget: live, practice and prep', function () {
+        statsSession('pro', 'fast', false, 600, [['route' => 'answer', 'cost_usd' => 0.10], ['route' => 'go_deeper', 'kind' => 'deeper', 'cost_usd' => 0.40]]);
+        statsSession('business', 'fast', false, 600, [['route' => 'go_deeper', 'kind' => 'deeper', 'cost_usd' => 1.00], ['kind' => 'screen_help', 'cost_usd' => 0.05]]);
+        statsSession('pro', 'fast', true, 600, [['route' => 'practice', 'kind' => 'practice_question', 'cost_usd' => 0.02]]);
+        $device = assistPerson('pro');
+        AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'plan' => 'pro',
+            'suggestion_id' => 'prep-1', 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'standard', 'kind' => 'prep_build', 'outcome' => 'done',
+            'input_tokens' => 0, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 0, 'cost_usd' => 0.045, 'occurred_at' => now()->subHour()]);
+
+        $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+        expect($stats['route_plans']['go_deeper'])->toBe(['business' => 1.0, 'pro' => 0.4])
+            ->and($stats['route_plans']['screen'])->toBe(['business' => 0.05])
+            ->and($stats['route_plans']['prep'])->toBe(['pro' => 0.045])
+            ->and($stats['budgets'])->toBe(['live' => 1.55, 'practice' => 0.02, 'prep' => 0.045]);
+    });
+
+    it('counts Go deeper (Best at 2.5), screen looks and Get ready, trial accounts apart', function () {
+        statsSession('pro', 'fast', false, 600, [
+            ['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 1, 'cost_usd' => 0.01],
+            ['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 2.5, 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            // Never shown: no units, not counted.
+            ['route' => 'go_deeper', 'kind' => 'deeper', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
+            // An older relay: a Go deeper answered on Opus counts 2.5.
+            ['kind' => 'deeper', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'done', 'cost_usd' => 0.01],
+            ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'error', 'cost_usd' => 0.01],
+        ]);
+        $trial = statsSession('pro', 'fast', false, 600, [['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 1, 'cost_usd' => 0.01],
+            ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'partial', 'cost_usd' => 0.01]]);
+        Workspace::query()->whereKey($trial->workspace_id)->update(['trial_started_at' => now()->subDays(3), 'trial_ends_at' => now()->addDays(4)]);
+        foreach ([['claude-sonnet-5-5', 'done', $trial->workspace_id], ['claude-opus-5-5', 'done', $trial->workspace_id], ['claude-haiku-5-5', 'error', $trial->workspace_id]] as $i => [$model, $outcome, $ws]) {
+            AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $ws, 'user_id' => $trial->user_id, 'plan' => 'pro',
+                'suggestion_id' => "prep-{$i}", 'provider' => 'anthropic', 'model' => $model, 'mode' => 'standard', 'kind' => 'prep_build', 'outcome' => $outcome,
+                'input_tokens' => 0, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 0, 'cost_usd' => 0.01, 'occurred_at' => now()->subHour()]);
+        }
+
+        $counts = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay())['counts'];
+
+        expect($counts)->toBe([
+            'go_deeper' => ['all' => 7.0, 'trial' => 1.0],
+            'screen_looks' => ['all' => 2.0, 'trial' => 1.0],
+            'get_ready' => ['all' => 3.5, 'trial' => 3.5],
+        ]);
+    });
+
+    it('counts Get ready failures by reason and its queue wait, refusals by category, errors by code and upgrades thrown away', function () {
+        statsSession('pro', 'fast', false, 600, [
+            ['route' => 'answer', 'refusal' => 'cyber', 'cost_usd' => 0.001],
+            ['route' => 'answer', 'refusal' => 'cyber', 'error' => 'refused', 'outcome' => 'error', 'cost_usd' => 0.001],
+            ['route' => 'screen', 'kind' => 'screen_help', 'refusal' => 'unspecified', 'cost_usd' => 0.001],
+            ['route' => 'answer', 'error' => 'model_unavailable', 'outcome' => 'error', 'cost_usd' => 0.001],
+            ['route' => 'upgrade', 'kind' => 'upgrade', 'outcome' => 'discarded', 'cost_usd' => 0.001],
+            ['route' => 'upgrade', 'kind' => 'upgrade', 'outcome' => 'done', 'cost_usd' => 0.001],
+            ['route' => 'upgrade', 'kind' => 'upgrade', 'outcome' => 'done', 'cost_usd' => 0.001],
+            ['kind' => 'upgrade', 'outcome' => 'discarded', 'cost_usd' => 0.001],
+        ]);
+        $device = assistPerson('pro');
+        foreach ([[2000, 'done'], [4000, 'done'], [60000, 'error']] as $i => [$wait, $outcome]) {
+            AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'plan' => 'pro',
+                'suggestion_id' => "prep-{$i}", 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'standard', 'kind' => 'prep_build', 'outcome' => $outcome,
+                'latency' => ['queue_ms' => $wait], 'input_tokens' => 0, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 0, 'cost_usd' => 0.01, 'occurred_at' => now()->subHour()]);
+        }
+        foreach (['prep_unavailable', 'prep_unavailable', 'budget_exhausted'] as $code) {
+            AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+                'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft'])->forceFill(['prep_status' => 'failed', 'prep_error' => $code])->save();
+        }
+
+        $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+        expect($stats['prep'])->toBe(['builds' => 3, 'failed_calls' => 1, 'failures' => ['prep_unavailable' => 2, 'budget_exhausted' => 1],
+            'queue' => ['p50' => 4000.0, 'p90' => 60000.0, 'n' => 3]])
+            ->and($stats['refusals'])->toBe(['cyber' => 2, 'unspecified' => 1])
+            ->and($stats['errors'])->toBe(['model_unavailable' => 1, 'refused' => 1])
+            ->and($stats['upgrades'])->toBe(['all' => 4, 'discarded' => 2, 'percent' => 50.0]);
+    });
+
+    it('measures how long a Get ready waited on the prep queue', function () {
+        fakePrepAi();
+        Queue::fake();
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $prep = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->assertCreated()->json('id');
+        $api->postJson("/api/assist/preps/{$prep}/items", ['section' => 'cv', 'text' => 'Two years of sales.'])->assertCreated();
+        $api->postJson("/api/assist/preps/{$prep}/prepare", ['tier' => 'light'])->assertStatus(202);
+        $job = Queue::pushed(BuildAssistPrepJob::class)->sole();
+
+        $this->travel(12)->seconds();
+        $job->handle(app(AssistPrepWork::class));
+
+        expect(AssistUsage::query()->where('kind', 'prep_build')->sole()->latency)->toBe(['queue_ms' => 12000])
+            ->and(AssistUsage::query()->where('kind', 'prep_build')->sole()->plan)->toBe('pro');
+    });
+
+    it('shows the routes, the counts, Get ready and the refusals on the admin page, numbers only', function () {
+        $session = statsSession('pro', 'fast', false, 600, [
+            ['route' => 'answer', 'latency' => ['end_of_turn_to_first_token_ms' => 900], 'cost_usd' => 0.02],
+            ['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 2.5, 'latency' => ['end_of_turn_to_first_token_ms' => 3100], 'cost_usd' => 0.3],
+            ['route' => 'answer', 'refusal' => 'cyber', 'cost_usd' => 0.001],
+        ]);
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'o-1', 'channel' => 'other', 'start_ms' => 0, 'end_ms' => 1, 'text' => 'SECRET-WORDS-SAID']);
+        AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => $session->id.'-0', 'e2e_ms' => 1350, 'text' => 'SECRET-SUGGESTION']);
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(Fx::superAdmin(), 'web');
+
+        Livewire::test(LiveAssistStats::class)->assertOk()
+            ->assertSee('Speed and cost by route')->assertSee('Go deeper')->assertSee('900 ms')->assertSee('3,100 ms')->assertSee('1,350 ms')
+            ->assertSee('First word by day')->assertSee('Cost by route and plan')->assertSee('Counted this period')->assertSee('2.5')
+            ->assertSee('Refusals')->assertSee('cyber')
+            ->assertDontSee('SECRET-WORDS-SAID')->assertDontSee('SECRET-SUGGESTION');
+    });
+
+    it('has an Urdu line for every new word of the page', function () {
+        $urdu = json_decode((string) file_get_contents(lang_path('ur.json')), true, 512, JSON_THROW_ON_ERROR);
+        preg_match_all('/__\(\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', (string) file_get_contents(resource_path('views/filament/pages/live-assist-stats.blade.php')), $found);
+        $keys = array_unique([...array_map('stripslashes', $found[1]), ...array_values(AssistStats::ROUTES), ...array_values(AssistStats::BUDGETS)]);
+
+        expect(count($keys))->toBeGreaterThan(25);
+        foreach ($keys as $key) {
+            expect($urdu[$key] ?? '')->not->toBe('', "No Urdu for: {$key}");
+        }
+    });
 });

@@ -432,6 +432,21 @@ instructions** text is shown instead, as before.
   calls, or Practice, each against its own), staff who see usage get a notice in the bell: who it is and how much of
   the budget they used. Once per person a month, whichever passed first. It only warns; the plan's allowance is what
   stops Live Assist. The notice opens the person's page (or Server usage for staff who don't see customers).
+- **Admin panel → Usage → Live Assist** (super admin only; numbers and codes, never anything said): since 2.3 also
+  - **Speed and cost by route**: for each route (Answer, Shorter, Go deeper, Other rewrites, Automatic upgrade, Screen
+    help, Screen help Go deeper, Opening, Prepared answer, Practice, and the background calls), p50 / p90 of the first
+    word as the relay times it (end of their question to the first word) and as the apps time it (to the first word
+    on screen, from the computer and phone apps that send it), how many were measured, the calls and the cost.
+    **First word by day** has the relay's times per day and route.
+  - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**.
+  - **Counted this period**: Go deeper (one on Best counts 2.5), screen looks (answered ones) and Get ready (a Best
+    build counts 2.5), with the part used on a free trial beside them.
+  - **Get ready**: builds, model calls that failed, the wait on the prep queue (p50 / p90; a wait of minutes means the
+    queue's worker is behind), and the preps that stand failed, by reason code.
+  - **Refusals and errors**: the share of automatic upgrades thrown away, the models' refusals by category (`cyber`,
+    `unspecified`, …) and the error codes the apps got.
+  Rows from a relay before 2.3 have no route: the page reads it from their kind (a screen help answer counts as Screen
+  help then).
 - **Usage** (owners and admins): their workspace per person. A member sees only their own. Since v1.8.1 it shows the
   totals of every engine together and its CSV one line per use: which provider did what is only here, in **Server
   usage** (choose the workspace).
