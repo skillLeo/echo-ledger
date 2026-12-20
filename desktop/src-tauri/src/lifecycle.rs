@@ -237,11 +237,26 @@ pub fn phases<'a>(app: &AppHandle, labels: &[&'a str]) -> Vec<(&'a str, Phase)> 
 
 /// Puts `label` on screen for `reason`, building it first when it does not exist.
 pub fn show(app: &AppHandle, label: &'static str, reason: &'static str) {
-    if slots(app).show(label, reason, Instant::now()) {
+    let (build, ready) = {
+        let mut slots = slots(app);
+        let build = slots.show(label, reason, Instant::now());
+        (build, slots.phase(label) == Phase::Ready)
+    };
+    if build {
         spawn_build(app, label);
+    } else if comes_back(label, reason, ready) {
+        // A window kept built while unseen (the card for its session, the dictation box) and asked for now: shown as its
+        // first drawing would have (a card hidden before its page first drew never showed again on a Mac, V23-25).
+        overlay::drawn(app, label);
     }
     // The floating windows stay in order around the pill (PILL-06): one built now is put in order once it is.
     overlay::restack_later(app);
+}
+
+/// Whether a show of a built window brings it on (pure): a window kept built while unseen ([`WARM`]: the card, the
+/// dictation box), ready, asked for by something else than its warmth.
+pub fn comes_back(label: &str, reason: &str, ready: bool) -> bool {
+    ready && reason != WARM && (label == crate::privacy::ASSIST || label == DICTATION)
 }
 
 /// Whether something still asks for `label` to be on screen (the pill: its recording).
@@ -319,6 +334,18 @@ pub const WARM: &str = "warm";
 /// Keeps the dictation box built while a dictation shortcut is bound, and lets it go when none is.
 pub fn keep_dictation_warm(app: &AppHandle, bound: bool) {
     if bound { show(app, DICTATION, WARM) } else { hide(app, DICTATION, WARM) }
+}
+
+/// Keeps the Live Assist card built for its whole session (V23-25): hidden with its × or the pill, it comes back with
+/// one event instead of a second's build, and its first answer paints at once. Let go when the session ends. Kept
+/// built it is never seen unless something asks for it (`overlay::seen_now`).
+pub fn keep_card_warm(app: &AppHandle, session: bool) {
+    if session { show(app, crate::privacy::ASSIST, WARM) } else { hide(app, crate::privacy::ASSIST, WARM) }
+}
+
+/// Whether `keep_card_warm` should change (pure): a session started or ended since the last look.
+pub fn card_warm_change(warm: bool, session: bool) -> Option<bool> {
+    (warm != session).then_some(session)
 }
 
 /// Opens the main window for the person: shown at once when it exists, else built (and shown when its page is ready).
@@ -904,4 +931,24 @@ mod tests {
         assert!(LABELS.contains(&MAIN));
         assert!(HIDE_GRACE >= Duration::from_secs(30));
     }
+
+    #[test]
+    fn a_card_kept_built_comes_on_when_asked_for_even_if_hidden_before_its_page_first_drew() {
+        // Built for the session (warm) before its page drew, so never seen; then asked for: shown as a first drawing would.
+        let mut s = Slots::default();
+        let now = Instant::now();
+        assert!(s.show(crate::privacy::ASSIST, WARM, now), "built");
+        s.ready(crate::privacy::ASSIST, now);
+        assert!(!s.show(crate::privacy::ASSIST, "assist", now), "already built: no second build");
+        assert!(comes_back(crate::privacy::ASSIST, "assist", s.phase(crate::privacy::ASSIST) == Phase::Ready));
+        // Not the warmth itself, not before it is ready, not the other windows (they show when drawn).
+        assert!(!comes_back(crate::privacy::ASSIST, WARM, true));
+        assert!(!comes_back(crate::privacy::ASSIST, "assist", false));
+        assert!(!comes_back(OVERLAY, "captions", true) && !comes_back(PILL, "recording", true));
+        assert!(comes_back(DICTATION, "dictation", true));
+        let code = include_str!("lifecycle.rs");
+        let show = &code[code.find("pub fn show(app: &AppHandle, label: &'static str, reason: &'static str) {").unwrap()..];
+        assert!(show[..show.find("\n}\n").unwrap()].contains("} else if comes_back(label, reason, ready) {\n        // A window kept built"));
+    }
+
 }

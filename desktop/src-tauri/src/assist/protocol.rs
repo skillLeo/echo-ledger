@@ -226,6 +226,11 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
+    /// The person is speaking (`on`) or stopped (V23-25): no words, only while `ready.features` lists `me_speaking`. The
+    /// relay never swaps the card's text meanwhile; an `on` holds a few seconds unless refreshed.
+    MeSpeaking {
+        on: bool,
+    },
     TokenRefresh {
         token: String,
     },
@@ -302,6 +307,7 @@ impl ClientMessage {
             Self::Deeper { .. } => "deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
+            Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
         }
@@ -357,6 +363,9 @@ pub struct Ready {
     /// The relay marks key words when asked (1.9.0-t: `settings.key_words: "marked"`); none from an older relay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_words: Option<bool>,
+    /// What this relay takes beyond protocol 1 (`me_speaking`, `go_deeper`…); none from an older relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
 }
 
 /// `ready.thinking` and the `thinking` message (1.9.0-s): the level in use (`less` | `medium` | `more`), the model

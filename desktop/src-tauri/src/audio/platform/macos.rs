@@ -115,6 +115,16 @@ pub fn input_devices() -> Vec<super::InputDevice> {
     unsafe { input_devices_inner() }
 }
 
+/// The default output device's name (V23-25's headphones); Bluetooth from its name (AirPods, Beats…).
+pub fn output_device() -> Option<super::OutputDevice> {
+    let system_object = kAudioObjectSystemObject as AudioObjectID;
+    // SAFETY: plain property reads of the system object and of the device it names.
+    let device = unsafe { get_u32(system_object, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, None) }.filter(|&d| d != 0)?;
+    let name = unsafe { device_name(device) }?;
+    let bluetooth = super::is_bluetooth_mic(super::MicBus::Unknown, &name);
+    Some(super::OutputDevice { name, bluetooth })
+}
+
 unsafe fn input_devices_inner() -> Vec<super::InputDevice> {
     let system_object = kAudioObjectSystemObject as AudioObjectID;
     let default = unsafe { get_u32(system_object, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal, None) };
