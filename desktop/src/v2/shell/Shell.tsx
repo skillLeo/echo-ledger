@@ -138,6 +138,8 @@ export type ShellProps = {
   library?: ReactNode;
   /** At the top of the sidebar's foot: the Library's Trash and when it last synced (LibraryFoot). */
   footStart?: ReactNode;
+  /** Beside the person's avatar at the sidebar's foot (CA-A4: the main window's Private switch). */
+  meEnd?: ReactNode;
   /** Needs you's count: a dot on the Library's icon in the rail. */
   libraryAttention?: boolean;
   /**
@@ -439,7 +441,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
   );
 }
 
-function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, libraryAttention, children }: ShellProps) {
+function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, meEnd, libraryAttention, children }: ShellProps) {
   // One press records or stops: while that is under way (the core answering, then the status saying so) more presses
   // and held-down keys do nothing, so a double click never starts and stops at once.
   const [pressing, setPressing] = useState<{ from: boolean } | null>(null);
@@ -592,6 +594,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
                 <span className="el-visually-hidden" id="el-shell-me-hint">{t("Opens Settings")}</span>
               </button>
             )}
+            {meEnd}
             </div>
             {uploading && (
               <p className={`el-shell__uploads el-caption el-secondary${uploadsWait ? " el-shell__uploads--wait" : ""}`} aria-live="polite" data-testid="sidebar-uploads">

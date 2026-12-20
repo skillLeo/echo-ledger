@@ -550,6 +550,101 @@ fn visible_window_titles() -> Vec<(u32, String)> {
     ctx.out
 }
 
+/// The visible top-level windows (with a title) of the process tree `root`, its own processes' only.
+fn tree_windows(root: u32) -> Vec<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible};
+    use windows::core::BOOL;
+
+    struct Collect {
+        own: u32,
+        out: Vec<(u32, HWND)>,
+    }
+
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` is the `&mut Collect` passed to EnumWindows below, alive for the whole enumeration.
+        let ctx = unsafe { &mut *(lparam.0 as *mut Collect) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid != 0 && pid != ctx.own && unsafe { IsWindowVisible(hwnd) }.as_bool() && unsafe { GetWindowTextLengthW(hwnd) } > 0 {
+            ctx.out.push((pid, hwnd));
+        }
+        BOOL::from(true)
+    }
+
+    let mut ctx = Collect { own: std::process::id(), out: Vec::new() };
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut ctx as *mut Collect as isize)) };
+    let parents = parent_map();
+    ctx.out.into_iter().filter(|(pid, _)| descends_from(*pid, root, &parents)).map(|(_, hwnd)| hwnd).take(8).collect()
+}
+
+/// How long the address bars may take to read: past it the prompt goes on without them (the late answer is dropped).
+pub const ADDRESS_BAR_DEADLINE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The addresses a browser's windows show in their address bars (UI Automation, CA-A6): the value of the first edit
+/// field in the toolbar of each visible window of the tree `root` (Chrome's, Edge's and Brave's address and search bar,
+/// Firefox's URL bar). Read once while the browser holds the microphone, on a worker of its own (COM's multithreaded
+/// apartment) with UI Automation's own timeouts set; what comes after [`ADDRESS_BAR_DEADLINE`] is dropped (none). The
+/// caller keeps the hosts only.
+pub fn address_bars(root: u32) -> Option<Vec<String>> {
+    let (send, answer) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("el-address-bars".into()).spawn(move || {
+        let _ = send.send(read_address_bars(root));
+    });
+    if started.is_err() {
+        return None;
+    }
+    // None: it ran out of time (the caller tries once more later).
+    answer.recv_timeout(ADDRESS_BAR_DEADLINE).ok()
+}
+
+fn read_address_bars(root: u32) -> Vec<String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomation2, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ToolBarControlTypeId,
+        UIA_ValueValuePropertyId,
+    };
+    use windows::core::{BSTR, Interface};
+
+    let handles = tree_windows(root);
+    if handles.is_empty() {
+        return Vec::new();
+    }
+    // This worker's own apartment, ended when it is done.
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        return Vec::new();
+    }
+    let read = || -> Vec<String> {
+        let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return Vec::new() };
+        // A browser that doesn't answer gives up quickly rather than holding the worker.
+        if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { timed.SetConnectionTimeout(300) };
+            let _ = unsafe { timed.SetTransactionTimeout(300) };
+        }
+        let condition = |id: i32| unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id)) };
+        let (Ok(toolbar), Ok(edit)) = (condition(UIA_ToolBarControlTypeId.0), condition(UIA_EditControlTypeId.0)) else { return Vec::new() };
+        let mut out = Vec::new();
+        for hwnd in handles {
+            let Ok(window) = (unsafe { automation.ElementFromHandle(hwnd) }) else { continue };
+            // The toolbar first (it comes before the page), then its edit field: the page's own fields are never searched.
+            let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &toolbar) }) else { continue };
+            let Ok(field) = (unsafe { bar.FindFirst(TreeScope_Descendants, &edit) }) else { continue };
+            let Ok(value) = (unsafe { field.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { continue };
+            if let Ok(text) = BSTR::try_from(&value) {
+                let text = text.to_string();
+                if !text.trim().is_empty() {
+                    out.push(text);
+                }
+            }
+        }
+        out
+    };
+    let out = read();
+    unsafe { CoUninitialize() };
+    out
+}
+
 /// Walks up to 8 parents of `pid` and returns the first recognised call app. `identity` maps a pid to
 /// (image file name, package family name); injectable so the walk is testable without live processes.
 pub fn ancestor_app_with(
@@ -590,6 +685,57 @@ pub(crate) fn parent_map() -> std::collections::HashMap<u32, u32> {
     }
     let _ = unsafe { CloseHandle(snapshot) };
     map
+}
+
+/// The full path of a process's image (`QueryFullProcessImageNameW`); none when it can't be opened.
+fn image_path(pid: u32) -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::core::PWSTR;
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    let read = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok();
+    let _ = unsafe { CloseHandle(handle) };
+    (read && len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// The name an app's file gives itself (its version resource's FileDescription: "Zoiper", "Cisco Webex Meetings"),
+/// for the process `pid`; none when it has none or it can't be read.
+pub fn app_description(pid: u32) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    use windows::core::{HSTRING, w};
+
+    let path = HSTRING::from(image_path(pid)?);
+    let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
+    if size == 0 {
+        return None;
+    }
+    let mut data = vec![0u8; size as usize];
+    unsafe { GetFileVersionInfoW(&path, None, size, data.as_mut_ptr().cast()) }.ok()?;
+    let mut found: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut found_len: u32 = 0;
+    // SAFETY: `data` holds the version resource just read; an answer points into it, `found_len` bytes long.
+    let translations: Vec<u16> = if unsafe { VerQueryValueW(data.as_ptr().cast(), w!("\\VarFileInfo\\Translation"), &mut found, &mut found_len) }.as_bool() && !found.is_null() {
+        unsafe { std::slice::from_raw_parts(found as *const u16, found_len as usize / 2) }.to_vec()
+    } else {
+        Vec::new()
+    };
+    for table in crate::detect::names::version_string_tables(&translations) {
+        let key = HSTRING::from(format!("\\StringFileInfo\\{table}\\FileDescription"));
+        let mut text: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut chars: u32 = 0;
+        // SAFETY: as above; a string's length is in characters, its closing NUL included.
+        if unsafe { VerQueryValueW(data.as_ptr().cast(), &key, &mut text, &mut chars) }.as_bool() && !text.is_null() && chars > 0 {
+            let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text as *const u16, chars as usize) });
+            let value = value.trim_end_matches('\0').trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn process_identity(pid: u32) -> (String, Option<String>) {

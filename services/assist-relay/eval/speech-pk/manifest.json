@@ -1,0 +1,626 @@
+{
+  "version": 1,
+  "note": "Speech accuracy with Pakistani, Indian, Gulf, UK and US accents (plan V23-32). Run by hand only, with the owner's yes: it calls the speech engine and costs money. The audio never goes into git; see README.md.",
+  "measures": [
+    "question",
+    "names"
+  ],
+  "key_terms": {
+    "lumen": [
+      "Lumen Health",
+      "Maria Qureshi",
+      "React",
+      "TypeScript",
+      "Jest",
+      "Figma",
+      "GraphQL"
+    ],
+    "zara": [
+      "Zara Foods",
+      "Hamza Sheikh",
+      "JazzCash",
+      "Laravel",
+      "Firebase",
+      "Easypaisa"
+    ],
+    "tamarind": [
+      "Tamarind",
+      "Bilal Ahmed",
+      "Kotlin",
+      "Jetpack Compose",
+      "Redis",
+      "Kubernetes"
+    ]
+  },
+  "briefs": {
+    "lumen": {
+      "meeting_type": "interview",
+      "company": "Lumen Health",
+      "counterpart": "Maria Qureshi"
+    },
+    "zara": {
+      "meeting_type": "existing_client",
+      "company": "Zara Foods",
+      "counterpart": "Hamza Sheikh"
+    },
+    "tamarind": {
+      "meeting_type": "interview",
+      "company": "Tamarind",
+      "counterpart": "Bilal Ahmed"
+    }
+  },
+  "clips": [
+    {
+      "id": "pk-01",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Hi Ali, can you hear me okay?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "pk-02",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Tell me about yourself and your work with React.",
+      "is_question": true,
+      "names": [
+        "React"
+      ]
+    },
+    {
+      "id": "pk-03",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "How did you raise the test coverage with Jest?",
+      "is_question": true,
+      "names": [
+        "Jest"
+      ]
+    },
+    {
+      "id": "pk-04",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Have you worked with GraphQL in production?",
+      "is_question": true,
+      "names": [
+        "GraphQL"
+      ]
+    },
+    {
+      "id": "pk-05",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "How do you work with designers in Figma?",
+      "is_question": true,
+      "names": [
+        "Figma"
+      ]
+    },
+    {
+      "id": "pk-06",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "lumen",
+      "question": "Aap ka notice period kitna hai?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "pk-07",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "lumen",
+      "question": "TypeScript mein aap ne kitna kaam kiya hai?",
+      "is_question": true,
+      "names": [
+        "TypeScript"
+      ]
+    },
+    {
+      "id": "pk-08",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "lumen",
+      "question": "Lumen Health ke booking screens ke baare mein kya jaante hain?",
+      "is_question": true,
+      "names": [
+        "Lumen Health"
+      ]
+    },
+    {
+      "id": "pk-09",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "zara",
+      "question": "Hamza bhai, JazzCash ka approval kab tak aa jayega?",
+      "is_question": true,
+      "names": [
+        "Hamza",
+        "JazzCash"
+      ]
+    },
+    {
+      "id": "pk-10",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "zara",
+      "question": "Easypaisa bhi add ho sakta hai launch se pehle?",
+      "is_question": true,
+      "names": [
+        "Easypaisa"
+      ]
+    },
+    {
+      "id": "pk-11",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Can you give us a quick update on the app?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "pk-12",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Will Zara Foods still launch on the fifteenth?",
+      "is_question": true,
+      "names": [
+        "Zara Foods"
+      ]
+    },
+    {
+      "id": "pk-13",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Why is Firebase sending duplicate notifications?",
+      "is_question": true,
+      "names": [
+        "Firebase"
+      ]
+    },
+    {
+      "id": "pk-14",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Why did you choose Jetpack Compose over XML layouts?",
+      "is_question": true,
+      "names": [
+        "Jetpack Compose"
+      ]
+    },
+    {
+      "id": "pk-15",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "How would you use Redis for the cart?",
+      "is_question": true,
+      "names": [
+        "Redis"
+      ]
+    },
+    {
+      "id": "pk-16",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "tamarind",
+      "question": "Kotlin coroutines aap kaise use karte hain?",
+      "is_question": true,
+      "names": [
+        "Kotlin"
+      ]
+    },
+    {
+      "id": "pk-17",
+      "accent": "pk",
+      "mix": "ur-mix",
+      "brief": "tamarind",
+      "question": "Kubernetes ka experience hai aap ko?",
+      "is_question": true,
+      "names": [
+        "Kubernetes"
+      ]
+    },
+    {
+      "id": "pk-18",
+      "accent": "pk",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Bilal mentioned you led the checkout rewrite. Is that right?",
+      "is_question": true,
+      "names": [
+        "Bilal"
+      ]
+    },
+    {
+      "id": "in-01",
+      "accent": "in",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "What's the difference between props and state?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "in-02",
+      "accent": "in",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Walk me through a hard bug you fixed in React.",
+      "is_question": true,
+      "names": [
+        "React"
+      ]
+    },
+    {
+      "id": "in-03",
+      "accent": "in",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "How many years of TypeScript do you have?",
+      "is_question": true,
+      "names": [
+        "TypeScript"
+      ]
+    },
+    {
+      "id": "in-04",
+      "accent": "in",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Do you write tests with Jest or with something else?",
+      "is_question": true,
+      "names": [
+        "Jest"
+      ]
+    },
+    {
+      "id": "in-05",
+      "accent": "in",
+      "mix": "hi-mix",
+      "brief": "lumen",
+      "question": "Aapka current CTC kitna hai?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "in-06",
+      "accent": "in",
+      "mix": "hi-mix",
+      "brief": "zara",
+      "question": "Payment gateway ka integration kab tak ho jayega?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "in-07",
+      "accent": "in",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Is Laravel the right choice for the admin panel?",
+      "is_question": true,
+      "names": [
+        "Laravel"
+      ]
+    },
+    {
+      "id": "in-08",
+      "accent": "in",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Can JazzCash and Easypaisa both go live at launch?",
+      "is_question": true,
+      "names": [
+        "JazzCash",
+        "Easypaisa"
+      ]
+    },
+    {
+      "id": "in-09",
+      "accent": "in",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "How do you structure a Jetpack Compose screen?",
+      "is_question": true,
+      "names": [
+        "Jetpack Compose"
+      ]
+    },
+    {
+      "id": "in-10",
+      "accent": "in",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "What would you cache in Redis, and for how long?",
+      "is_question": true,
+      "names": [
+        "Redis"
+      ]
+    },
+    {
+      "id": "in-11",
+      "accent": "in",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Have you deployed anything on Kubernetes?",
+      "is_question": true,
+      "names": [
+        "Kubernetes"
+      ]
+    },
+    {
+      "id": "in-12",
+      "accent": "in",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "When could you start at Tamarind?",
+      "is_question": true,
+      "names": [
+        "Tamarind"
+      ]
+    },
+    {
+      "id": "gulf-01",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Maria will join in a minute. Shall we begin?",
+      "is_question": true,
+      "names": [
+        "Maria"
+      ]
+    },
+    {
+      "id": "gulf-02",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Why do you want to leave your current company?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "gulf-03",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "How would you speed up a slow booking page?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "gulf-04",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Hamza asked about the delivery tracking. Where are we?",
+      "is_question": true,
+      "names": [
+        "Hamza"
+      ]
+    },
+    {
+      "id": "gulf-05",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Can we add Arabic to the menu screens?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "gulf-06",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "zara",
+      "question": "What does Firebase cost us each month?",
+      "is_question": true,
+      "names": [
+        "Firebase"
+      ]
+    },
+    {
+      "id": "gulf-07",
+      "accent": "gulf",
+      "mix": "ar-mix",
+      "brief": "zara",
+      "question": "Yalla, when is the JazzCash part ready?",
+      "is_question": true,
+      "names": [
+        "JazzCash"
+      ]
+    },
+    {
+      "id": "gulf-08",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Do you have experience with Kotlin Multiplatform?",
+      "is_question": true,
+      "names": [
+        "Kotlin"
+      ]
+    },
+    {
+      "id": "gulf-09",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Tell me about a time you disagreed with your manager.",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "gulf-10",
+      "accent": "gulf",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Is Redis or the database better for sessions?",
+      "is_question": true,
+      "names": [
+        "Redis"
+      ]
+    },
+    {
+      "id": "uk-01",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Right, shall we crack on? Tell me about your last role.",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "uk-02",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "How do you keep a Figma design and the code in step?",
+      "is_question": true,
+      "names": [
+        "Figma"
+      ]
+    },
+    {
+      "id": "uk-03",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Have you used GraphQL subscriptions at all?",
+      "is_question": true,
+      "names": [
+        "GraphQL"
+      ]
+    },
+    {
+      "id": "uk-04",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Could you send over a revised timeline for Zara Foods?",
+      "is_question": true,
+      "names": [
+        "Zara Foods"
+      ]
+    },
+    {
+      "id": "uk-05",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Is the Laravel upgrade going to slow anything down?",
+      "is_question": true,
+      "names": [
+        "Laravel"
+      ]
+    },
+    {
+      "id": "uk-06",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "What's your take on Jetpack Compose performance?",
+      "is_question": true,
+      "names": [
+        "Jetpack Compose"
+      ]
+    },
+    {
+      "id": "uk-07",
+      "accent": "uk",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "How would you run Kubernetes for a small team?",
+      "is_question": true,
+      "names": [
+        "Kubernetes"
+      ]
+    },
+    {
+      "id": "us-01",
+      "accent": "us",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "So, what are you looking for in your next role?",
+      "is_question": true,
+      "names": []
+    },
+    {
+      "id": "us-02",
+      "accent": "us",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "How do you test a React hook?",
+      "is_question": true,
+      "names": [
+        "React"
+      ]
+    },
+    {
+      "id": "us-03",
+      "accent": "us",
+      "mix": "en",
+      "brief": "lumen",
+      "question": "Are you comfortable with TypeScript generics?",
+      "is_question": true,
+      "names": [
+        "TypeScript"
+      ]
+    },
+    {
+      "id": "us-04",
+      "accent": "us",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Can you walk me through the JazzCash flow?",
+      "is_question": true,
+      "names": [
+        "JazzCash"
+      ]
+    },
+    {
+      "id": "us-05",
+      "accent": "us",
+      "mix": "en",
+      "brief": "zara",
+      "question": "Hamza wants a demo Friday. Is that doable?",
+      "is_question": true,
+      "names": [
+        "Hamza"
+      ]
+    },
+    {
+      "id": "us-06",
+      "accent": "us",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "What do you know about Tamarind?",
+      "is_question": true,
+      "names": [
+        "Tamarind"
+      ]
+    },
+    {
+      "id": "us-07",
+      "accent": "us",
+      "mix": "en",
+      "brief": "tamarind",
+      "question": "Do you have any questions for Bilal or me?",
+      "is_question": true,
+      "names": [
+        "Bilal"
+      ]
+    }
+  ]
+}

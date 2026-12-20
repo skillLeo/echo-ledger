@@ -22,6 +22,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
+use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
@@ -34,7 +35,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Throwable;
 use ZipArchive;
 
@@ -58,9 +58,9 @@ final class ClientWorkspace
     public const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
     /** The most a Word file's body (`word/document.xml`) may unpack to: a small file can otherwise unpack into gigabytes. */
-    public const MAX_WORD_BODY_BYTES = self::MAX_FILE_BYTES;
+    public const MAX_WORD_BODY_BYTES = DocumentText::MAX_WORD_BODY_BYTES;
 
-    public const WORD_TOO_LARGE = 'This Word file is too large to read.';
+    public const WORD_TOO_LARGE = DocumentText::WORD_TOO_LARGE;
 
     /** A file's `error` when its stored original cannot be read. */
     public const UNREADABLE = 'The file could not be read.';
@@ -632,43 +632,16 @@ final class ClientWorkspace
         return $ext === 'markdown' ? 'text/markdown' : null;
     }
 
-    /** The words of a Word file: its paragraphs, one per line. */
+    /** The words of a Word file: its paragraphs, one per line (DocumentText, shared with Get ready). */
     public static function docxText(string $bytes): string
     {
-        $path = tempnam(sys_get_temp_dir(), 'el-docx-');
-        if ($path === false) {
-            throw new RuntimeException('Could not read the Word file.');
-        }
-        try {
-            file_put_contents($path, $bytes);
-            $zip = new ZipArchive;
-            if ($zip->open($path) !== true) {
-                throw new RuntimeException('This Word file could not be opened.');
-            }
-            try {
-                $size = self::wordBodySize($zip);
-                if ($size !== null && $size > self::MAX_WORD_BODY_BYTES) {
-                    throw new RuntimeException(self::WORD_TOO_LARGE);
-                }
-                // Read no more than the size it says it has, so a file that understates it cannot unpack further.
-                $xml = $size !== null && $size > 0 ? (string) $zip->getFromName('word/document.xml', $size) : '';
-            } finally {
-                $zip->close();
-            }
-        } finally {
-            @unlink($path);
-        }
-        $xml = (string) preg_replace(['~</w:p>~', '~<w:tab/>~', '~<w:br/>~'], ["\n", "\t", "\n"], $xml);
-
-        return trim(html_entity_decode(strip_tags($xml), ENT_QUOTES | ENT_XML1, 'UTF-8'));
+        return DocumentText::docxText($bytes);
     }
 
     /** How many bytes an open Word file's body unpacks to, as the file says; null when it has none. */
     public static function wordBodySize(ZipArchive $zip): ?int
     {
-        $stat = $zip->statName('word/document.xml');
-
-        return $stat === false ? null : (int) $stat['size'];
+        return DocumentText::wordBodySize($zip);
     }
 
     // ---- Ask and the bundle ----------------------------------------------------------------------------------------

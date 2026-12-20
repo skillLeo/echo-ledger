@@ -132,7 +132,7 @@ class V2NavigationTest : ScreenTest() {
                 androidx.compose.ui.semantics.Role.Tab
             )
         ).fetchSemanticsNodes().map { com.echoledger.mobile.ui.v2.ParityKit.name(it) }
-        assertEquals(listOf("Library", "Projects", "Live", "Ask"), tabs)
+        assertEquals(listOf("Library", "Projects", "Assistant", "Ask"), tabs)
         compose.onNodeWithContentDescription("Record").assertExists()
         // No Home tab.
         compose.onAllNodesWithText("Home").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
@@ -192,7 +192,7 @@ class V2NavigationTest : ScreenTest() {
         shell(UiFlags(v2.flags + ("live_assist" to true)))
         compose.onNodeWithContentDescription("Record").performTouchInput { longClick() }
         compose.onNodeWithText("New").assertExists()
-        val actions = listOf("Record now", "Voice note", "Import audio", "Start Live Assist", "Dictation", "Translate a game or video")
+        val actions = listOf("Record now", "Voice note", "Import audio", "Start Call Assistant", "Dictation", "Translate a game or video")
         actions.forEach { compose.onNodeWithText(it).assertExists() }
         // No switch and no statuses: they are on the Live tab and in Settings.
         assertTrue(compose.onAllNodes(isToggleable()).fetchSemanticsNodes().isEmpty())
@@ -222,7 +222,7 @@ class V2NavigationTest : ScreenTest() {
         seed()
         // This test phone can record calls but its capture helper isn't running.
         shell()
-        compose.onNode(hasText("Live") and !isHeading()).performClick()
+        compose.onNode(hasText("Assistant") and !isHeading()).performClick()
         compose.waitForIdle()
         compose.onNode(hasText("Auto-record calls") and isToggleable()).assertIsNotEnabled()
         compose.onAllNodesWithText("Calls: set up first").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
@@ -281,7 +281,7 @@ class V2NavigationTest : ScreenTest() {
             }
         }
         // Live Assist only with its flag; Live Translate not in the plan shows the plan's badge and opens the plans.
-        compose.onNodeWithText("Start Live Assist").assertDoesNotExist()
+        compose.onNodeWithText("Start Call Assistant").assertDoesNotExist()
         compose.onNodeWithText("Pro").performClick()
         compose.onNodeWithText("Record now").performClick()
         compose.onNodeWithText("Voice note").performClick()

@@ -1,6 +1,7 @@
 // Settings › Recording (v1.7): Calls & meetings (what records by itself, after a call, call sites), Microphone & audio
 // (the device, a 10-second test with its meters, the silent caller warning, the permissions) and Captions with its
 // Style sub-page. Every row comes from the settings registry.
+import { usePrivacyMode } from "../../components/ShareVisibility";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import {
   api,
@@ -23,7 +24,7 @@ import { BLUETOOTH_NOTE, bluetoothMic } from "../../lib/microphone";
 import { sourceAppLabel } from "../../lib/format";
 import { decisionText, lastNotRecordedLine, micTone, micUserName, sameMicApp } from "../../lib/explainer";
 import { useWindowShown } from "../../lib/visibility";
-import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleFromInput, rulePattern, withBuiltinEnabled } from "../../lib/sites";
+import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleDetail, ruleFromInput, ruleName, rulePattern, withBuiltinEnabled } from "../../lib/sites";
 import { skipShorterThan } from "../../lib/pending";
 import { CALL_APPS, setting } from "../../lib/settingsRegistry";
 import { SourceAppIcon } from "../../components/Icons";
@@ -230,8 +231,9 @@ export function CallSitesPage({ rules, onSave }: { rules: SiteRule[]; onSave: (r
     );
   };
   const userRow = (rule: SiteRule) => (
-    <EntityRow key={rule.id} leading={<SourceAppIcon app={isNeverRule(rule) ? undefined : rule.app} size={18} />} title={rulePattern(rule)} sub={isNeverRule(rule) ? undefined : sourceAppLabel(rule.app, "en")}>
-      <button type="button" className="btn ghost compact" aria-label={`Remove ${rulePattern(rule)}`} onClick={() => void onSave(rules.filter((r) => r.id !== rule.id))}>Remove</button>
+    <EntityRow key={rule.id} leading={<SourceAppIcon app={isNeverRule(rule) ? undefined : rule.app} size={18} />} title={ruleName(rule)}
+      sub={[ruleDetail(rule), isNeverRule(rule) ? null : sourceAppLabel(rule.app, "en")].filter(Boolean).join(" · ") || undefined}>
+      <button type="button" className="btn ghost compact" aria-label={`Remove ${ruleName(rule)}`} onClick={() => void onSave(rules.filter((r) => r.id !== rule.id))}>Remove</button>
     </EntityRow>
   );
   return (
@@ -412,13 +414,20 @@ export function CaptionPreview({ style, lines }: { style: CaptionStyle; lines?: 
 
 /** Whether the captions show in a screen share: hidden, unless the person shows them from their badge (until they close). */
 export const CAPTIONS_SHARE_LINE = "Captions are hidden from screen shares unless you show them from their badge, until they close.";
+/** The same with `ca_privacy_v2` (CA-A4): their Private switch. */
+export const CAPTIONS_SHARE_LINE_V2 = "Captions are private: hidden from screen shares and recordings unless you make them visible with their switch, until they close or the call ends.";
+/** The same while the account's "Private during calls" is off (V23-11). */
+export const CAPTIONS_SHARE_LINE_V2_OFF = "Private during calls is off: captions show in screen shares and recordings unless you make them private with their switch.";
+/** The captions' line for the pages' privacy mode (usePrivacyMode). */
+export const captionsShareLine = (mode: "legacy" | "private" | "shown") => (mode === "legacy" ? CAPTIONS_SHARE_LINE : mode === "private" ? CAPTIONS_SHARE_LINE_V2 : CAPTIONS_SHARE_LINE_V2_OFF);
 
 /** Recording › Captions. */
 export function CaptionsPage({ settings, patch, onStyle }: { settings: Settings; patch: Patch; onStyle: () => void }) {
+  const privacyMode = usePrivacyMode();
   return (
     <>
       <CaptionPreview style={settings.captionStyle} lines={settings.captionLines} />
-      <Section footer={<><p>{CAPTIONS_SHARE_LINE}</p><p>You can also right-click the captions while recording to change their style.</p></>}>
+      <Section footer={<><p>{captionsShareLine(privacyMode)}</p><p>You can also right-click the captions while recording to change their style.</p></>}>
         <SwitchRow id="captions.enabled" on={settings.captionsOnRecord} onChange={(v) => void patch({ captionsOnRecord: v })} />
         <LinkRow id="captions.style" onOpen={onStyle} chevron />
       </Section>

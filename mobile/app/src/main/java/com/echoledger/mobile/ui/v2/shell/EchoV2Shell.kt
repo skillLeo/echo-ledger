@@ -908,7 +908,8 @@ private fun ShellBody(
                         destinations = listOf(
                             EchoDestination(V2Tab.Library.name, text.library, EchoIcons.Library),
                             EchoDestination(V2Tab.Projects.name, stringResource(R.string.v2_nav_projects), EchoIcons.Projects),
-                            EchoDestination(V2Tab.Live.name, text.live, EchoIcons.Live),
+                            // Call Assistant's tab (D1): "Assistant", with its tools under Tools on the same page.
+                            EchoDestination(V2Tab.Live.name, text.live, EchoIcons.Assist),
                             EchoDestination(V2Tab.Ask.name, text.ask, EchoIcons.Ask)
                         ),
                         selectedKey = tab.name,

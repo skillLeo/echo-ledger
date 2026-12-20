@@ -91,6 +91,8 @@ windows = { version = "0.62.2", features = [
   "Win32_Storage_FileSystem",
   "Win32_Storage_Packaging_Appx",
   "Win32_UI_WindowsAndMessaging",
+  # CA-A6: a browser's address bar, read once as the "Record?" prompt shows (audio/platform/windows.rs address_bars).
+  "Win32_UI_Accessibility",
   # Whether the primary button is held (`overlay::pointer::button_held`): the pill's drag and a press outside it.
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_WinRT",
@@ -142,6 +144,8 @@ windows-future = "0.3.2"
 windows-collections = "0.3.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Screen help's Undo removes a file relative to a folder handle checked to be inside the project (unlinkat, F_GETPATH).
+libc = "0.2.191"
 # The small after-call card's notifications (after_call_card.rs), their buttons under our own translated menu title and a
 # wait for a click: the library under the notification plugin's notify-rust (MIT, at the version Cargo.lock keeps), so
 # the plugin itself follows none.
@@ -160,7 +164,7 @@ objc2-local-authentication = { version = "0.3.2", features = ["LAContext", "LAEr
 # pasteboard for Send to WhatsApp → Text and voice (share_sheet); a floating window's background, read by the smoke test.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSEvent", "NSMenu", "NSMenuItem", "NSView", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "NSGraphics", "NSGraphicsContext", "block2", "NSSharingService", "NSPasteboard", "NSVisualEffectView", "NSImage", "NSBezierPath", "NSColor", "NSAccessibility"] }
 # Screen moments (v1.5): screenshots of the meeting window or display, and the Screen Recording permission.
-objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics", "SCShareableContent", "SCStream", "SCScreenshotManager"] }
+objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics", "SCShareableContent", "SCStream", "SCScreenshotManager", "SCContentSharingPicker"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGDirectDisplay", "CGWindow", "CGColorSpace"] }
 
 [dev-dependencies]

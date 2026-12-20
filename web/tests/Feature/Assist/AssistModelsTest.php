@@ -127,11 +127,11 @@ it('sends the prompt as system blocks and one user message with cache breakpoint
         ->and($body['output_config'])->toBe(['effort' => 'low'])->and($body['thinking'])->toBe(['type' => 'disabled'])
         ->and($body)->not->toHaveKeys(['temperature', 'top_p', 'top_k']);
     $system = $body['system'];
-    expect($system[0]['cache_control'])->toBe(['type' => 'ephemeral'])->and($system[0]['text'])->toContain('Live Assist: system rules')
+    expect($system[0]['cache_control'])->toBe(['type' => 'ephemeral'])->and($system[0]['text'])->toContain('<live_assist_rules version="2.0">')
         ->and($body['messages'])->toHaveCount(1)->and($body['messages'][0]['role'])->toBe('user');
     $blocks = array_merge($system, $body['messages'][0]['content']);
     expect(count(array_filter($blocks, fn (array $b): bool => isset($b['cache_control']))))->toBeBetween(1, 3)
-        ->and(end($blocks)['text'])->toEndWith("What is your notice period?\n");
+        ->and(end($blocks)['text'])->toEndWith("</now>\n");
     // Sonnet turns thinking off with between_tools; Opus has no thinking option at all.
     expect(AnthropicModels::params(assistModelRequest('claude-sonnet-5-5'))['thinking'])->toBe(['type' => 'between_tools'])
         ->and(AnthropicModels::params(assistModelRequest('claude-opus-5-5')))->not->toHaveKey('thinking');
@@ -244,8 +244,8 @@ it('streams Groq\'s answer: the words, then the counts from the last chunk, the 
         return $request->url() === GroqModels::URL && $request->hasHeader('Authorization', 'Bearer '.ASSIST_GROQ_KEY)
             && $body['model'] === 'openai/gpt-oss-120b' && $body['stream'] === true && $body['stream_options'] === ['include_usage' => true]
             && $body['max_completion_tokens'] === 300 && $body['reasoning_effort'] === 'low'
-            && $body['messages'][0]['role'] === 'system' && str_contains($body['messages'][0]['content'], 'Live Assist: system rules')
-            && $body['messages'][1]['role'] === 'user' && str_ends_with($body['messages'][1]['content'], "What is your notice period?\n");
+            && $body['messages'][0]['role'] === 'system' && str_contains($body['messages'][0]['content'], '<live_assist_rules version="2.0">')
+            && $body['messages'][1]['role'] === 'user' && str_ends_with($body['messages'][1]['content'], "</now>\n") && str_contains($body['messages'][1]['content'], "What is your notice period?\n</question");
     });
 });
 

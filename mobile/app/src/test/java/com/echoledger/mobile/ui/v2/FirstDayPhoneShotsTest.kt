@@ -135,7 +135,7 @@ class FirstDayPhoneShotsTest : ScreenTest() {
     private fun all(width: String) {
         show { Screen() }
         shoot(width, "question", "question", "What will you use EchoLedger for?", "آپ EchoLedger کس کام کے لیے استعمال کریں گے؟")
-        shoot(width, "interviews", "interviews-checklist", "Get ready with Live Assist", "لائیو اسسٹ کے ساتھ تیاری کریں")
+        shoot(width, "interviews", "interviews-checklist", "Get ready with Call Assistant", "کال اسسٹنٹ کے ساتھ تیاری کریں")
         shoot(width, "sample-done", "sample-done", "Explore a sample recording", "نمونے کی ریکارڈنگ دیکھیں")
         shoot(width, "sample", "sample-recording", "Action items", "کرنے کے کام")
     }

@@ -8,7 +8,6 @@ use App\Enums\WorkspaceRole;
 use App\Models\AccountExport;
 use App\Models\AiFeedback;
 use App\Models\AppFeedback;
-use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
@@ -29,6 +28,7 @@ use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
 use App\Services\AiExport\AiExports;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\Entitlements\PaymentProofs;
@@ -150,10 +150,7 @@ final class AccountEraser
             ClientMemoryItem::query()->withoutGlobalScopes()->whereIn('assist_session_id', $ids)->delete();
             AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereIn('id', $ids)->forceDelete();
         }
-        AssistPrep::query()->withoutGlobalScopes()->withTrashed()->where('user_id', $user->id)->get()->each(function (AssistPrep $prep): void {
-            $prep->documents()->detach();
-            $prep->forceDelete();
-        });
+        $this->eraseAssistPreps($user);
 
         Device::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->get()
             ->each(fn (Device $device) => $device->delete());
@@ -207,5 +204,11 @@ final class AccountEraser
     private static function deleteFile(?string $path): void
     {
         app(RecordingFiles::class)->erase($path);
+    }
+
+    /** Every prep of [$user] with its documents' links, its bubbles and their originals, and the saved CVs (since 1.9.0-t). */
+    public function eraseAssistPreps(User $user): void
+    {
+        app(AssistPrepWork::class)->eraseAllOf($user);
     }
 }

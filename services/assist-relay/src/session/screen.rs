@@ -16,9 +16,9 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{Engine, Feed, Why, deliver, plain_error, retryable};
+use super::{Engine, Feed, Why, deeper_units, deliver, plain_error, retryable};
 use crate::budget::{allowed_modes, bound_micros, cost_micros, micros_to_usd};
-use crate::domain::{Channel, Mode, Plan, ProviderKind};
+use crate::domain::{Channel, DeeperTier, Mode, Plan, ProviderKind};
 use crate::internal::{Report, UsageRecord};
 use crate::protocol::{EndStatus, ErrorMessage, Latency, ServerMessage, SuggestionEnd, SuggestionKind, SuggestionStart, UsageReport};
 use crate::provider::{ImageInput, ProviderError, Usage};
@@ -95,6 +95,10 @@ struct ScreenActive {
     output_estimate: Arc<AtomicU32>,
     /// A screen Go deeper (counted as one Go deeper).
     deeper: bool,
+    /// A model refused on the way (its words were replaced, or the next model answered).
+    refused: bool,
+    /// Its Go deeper units in tenths (Standard 10, Best 25), from the month's shared count once its words are shown.
+    units: u32,
     /// The project files sent, to check the answer's edits against (in memory until the answer, never logged).
     project: Option<vision::ProjectData>,
 }
@@ -143,10 +147,16 @@ impl Engine {
         Some(by_token.min(per_session))
     }
 
+    /// The Go deeper units the screen answer in flight holds until it counts (0 once counted, or with none running).
+    pub(super) fn screen_units_held(&self) -> u32 {
+        self.screen.active.as_ref().filter(|active| active.deeper && !active.counted).map_or(0, |active| active.units)
+    }
+
     /// The models that may answer, best first: every plain look asks `models` (Claude Haiku 5.5), on every plan; a
     /// screen Go deeper asks `deeper_models` (Standard) or `best_models` (Best: the person chose mode `deep` or `max`).
-    /// Anthropic vision models the token allows only. A Go deeper on a plan without one (Free) gets none.
-    fn screen_models(&self, deeper: bool) -> Vec<String> {
+    /// Anthropic vision models the token allows only. A Go deeper on a plan without one (Free) gets none; with
+    /// `best_ok` false (only Standard's unit is left this month), never Best.
+    fn screen_models(&self, deeper: bool, best_ok: bool) -> Vec<String> {
         let config = self.config();
         let screen = &config.screen_help;
         let usable = |list: &[String]| -> Vec<String> {
@@ -165,11 +175,11 @@ impl Engine {
             let models = usable(if light { &screen.light_models } else { &screen.models });
             return if models.is_empty() { usable(&screen.light_models) } else { models };
         }
-        if !self.claims.plan.allows(Mode::Balanced) {
+        if !self.tier_allowed(DeeperTier::Standard) {
             return Vec::new();
         }
         // Best: the person chose it (mode deep or max) and the plan has it.
-        let best = matches!(self.requested, Mode::Deep | Mode::Max) && self.claims.plan.allows(Mode::Deep);
+        let best = best_ok && matches!(self.requested, Mode::Deep | Mode::Max) && self.tier_allowed(DeeperTier::Best);
         let models = usable(if best { &screen.best_models } else { &screen.deeper_models });
         // Best without Opus in the token: Standard's Go deeper.
         if models.is_empty() && best { usable(&screen.deeper_models) } else { models }
@@ -180,6 +190,10 @@ impl Engine {
         let screen = config.screen_help.clone();
         if self.screen.last_at.is_some_and(|last| at.saturating_duration_since(last) < Duration::from_millis(screen.min_gap_ms)) {
             self.error(ErrorMessage::new("rate_limited", "One screen question at a time: try again in a moment.").retry());
+            return;
+        }
+        if !self.has_feature("screen_help") {
+            self.feature_locked("screen_help");
             return;
         }
         let Some(mode) = self.effective.mode() else {
@@ -199,12 +213,21 @@ impl Engine {
             return;
         }
         let project = request.project.clone().filter(|p| !p.files.is_empty());
+        if project.is_some() && !self.has_feature("project_folder") {
+            self.feature_locked("project_folder");
+            return;
+        }
         if project.as_ref().is_some_and(|p| !p.fits(&screen)) {
             self.error(ErrorMessage::new("project_too_large", "Too many project files: at most 8 files and 48 KB."));
             return;
         }
         // Project files always go deeper.
         let deeper = request.deeper || project.is_some();
+        if deeper && self.in_grace() {
+            // The grace after the month's live minutes is for Light answers only; plain looks go on.
+            self.error(ErrorMessage::new("deeper_unavailable_in_grace", "Go deeper is off until your live minutes are topped up. Plain looks still work."));
+            return;
+        }
         let frame = match request.frame.as_ref().map(|frame| image::decode(frame, &screen)) {
             Some(Err(reason)) => {
                 self.error(ErrorMessage::new("frame_invalid", reason));
@@ -253,15 +276,42 @@ impl Engine {
             self.error(ErrorMessage::new("nothing_to_answer", "Ask a question, or send the screen."));
             return;
         }
-        let models = self.screen_models(deeper);
+        let mut models = self.screen_models(deeper, true);
         if models.is_empty() {
             self.error(ErrorMessage::new("screen_help_unavailable", "Screen help isn't available on this plan."));
             return;
         }
-        if deeper && self.ledger.deepers >= *screen.deeper_per_session.get(self.claims.plan) {
+        // The session's cap, shared with the card's Go deeper (one in flight holds its place).
+        if deeper && self.ledger.deepers.saturating_add(self.card_deepers_held()) >= *screen.deeper_per_session.get(self.claims.plan) {
             // Plain looks go on; this session's Go deeper is used up.
             self.error(ErrorMessage::new("deeper_used_up", "This session's Go deeper is used up. Plain looks still work."));
             return;
+        }
+        // The month's Go deeper, shared with the card's Go deeper (Standard 1 unit, Best 2.5): Best steps to Standard
+        // when only Standard's unit is left; nothing left, refused at once. Plain looks go on.
+        let tier_of = |model: &str| {
+            if !deeper {
+                DeeperTier::Light
+            } else if screen.best_models.iter().any(|m| m == model) {
+                DeeperTier::Best
+            } else if screen.deeper_models.iter().any(|m| m == model) {
+                DeeperTier::Standard
+            } else {
+                DeeperTier::Light
+            }
+        };
+        // The screen answer in flight is superseded below, which gives back its hold (if it hasn't counted yet).
+        if let Some(left) = self.deeper_units_left().map(|left| left + i64::from(self.screen_units_held())) {
+            if tier_of(&models[0]) == DeeperTier::Best && left < deeper_units(DeeperTier::Best) {
+                let standard = self.screen_models(deeper, false);
+                if !standard.is_empty() {
+                    models = standard;
+                }
+            }
+            if left < deeper_units(tier_of(&models[0])) {
+                self.error(ErrorMessage::new("deeper_used_up", "This month's Go deeper is used up. Plain looks still work."));
+                return;
+            }
         }
         // One answer about the screen at a time: a newer question takes its place, and its hold is released first.
         self.screen_stop(EndStatus::Superseded);
@@ -291,7 +341,6 @@ impl Engine {
                 .fold(0u64, u64::saturating_add)
         };
         let free = self.remaining();
-        let mut models = models;
         while !models.is_empty() && worst_of(&models) > free {
             models.remove(0);
         }
@@ -303,6 +352,7 @@ impl Engine {
         self.suggestions += 1;
         self.screen.last_at = Some(at);
         let model = models[0].clone();
+        let units = u32::try_from(deeper_units(tier_of(&model))).unwrap_or(0);
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
         self.emit(ServerMessage::SuggestionStart(SuggestionStart {
             suggestion_id: id.clone(),
@@ -379,6 +429,8 @@ impl Engine {
             counted: false,
             output_estimate,
             deeper,
+            refused: false,
+            units,
             project,
         });
     }
@@ -405,18 +457,20 @@ impl Engine {
             return;
         }
         active.counted = true;
-        let (look, deeper) = (active.look, active.deeper);
-        self.count(look, deeper);
+        let (look, deeper, units) = (active.look, active.deeper, active.units);
+        self.count(look, deeper, units);
     }
 
-    /// One look (a new picture) and one Go deeper, in the ledger: they outlive reconnects and token switches.
-    fn count(&mut self, look: Look, deeper: bool) {
+    /// One look (a new picture) and one Go deeper (and its units, from the month's shared count), in the ledger: they
+    /// outlive reconnects and token switches.
+    fn count(&mut self, look: Look, deeper: bool, units: u32) {
         if let Look::New(digest) = look {
             self.ledger.looks = self.ledger.looks.saturating_add(1);
             self.ledger.last_frame = Some(digest);
         }
         if deeper {
             self.ledger.deepers = self.ledger.deepers.saturating_add(1);
+            self.ledger.deeper_units = self.ledger.deeper_units.saturating_add(units);
         }
         if look != Look::None || deeper {
             self.save_ledger();
@@ -426,6 +480,9 @@ impl Engine {
     /// A model refused after its words reached the card: they are replaced at once by a calm line (the fallback's
     /// words, if it answers, replace that in turn), and the refusal is counted in the log.
     pub(super) fn on_screen_refused(&mut self, id: &str, model: &str) {
+        if let Some(active) = self.screen.active.as_mut().filter(|active| active.id == id) {
+            active.refused = true;
+        }
         let Some(active) = self.screen.active.as_mut().filter(|active| active.id == id && active.said) else {
             return;
         };
@@ -497,6 +554,8 @@ impl Engine {
                         model: model.clone(),
                         latency,
                         usage: report,
+                        // Screen help's words come whole in `screen_answer`.
+                        answer: None,
                     }));
                     self.record_screen(&active, &model, run.abandoned.len() > 1, "partial", Some(error.code()), latency, report);
                     self.evaluate_mode(Why::Spend);
@@ -520,7 +579,7 @@ impl Engine {
             Some(mut body) => {
                 // An answer: a new picture is now one look, a Go deeper one Go deeper (if its first words didn't count them).
                 if !active.counted {
-                    self.count(active.look, active.deeper);
+                    self.count(active.look, active.deeper, active.units);
                 }
                 if let Some(seen) = body.seen.take() {
                     self.screen.memory.push(seen);
@@ -537,6 +596,7 @@ impl Engine {
                     model: outcome.model.clone(),
                     latency,
                     usage: report,
+                    answer: None,
                 }));
                 self.record_screen(&active, &outcome.model, outcome.fallback_used, "done", None, latency, report);
             }
@@ -572,6 +632,7 @@ impl Engine {
             model: active.model.clone(),
             latency,
             usage: report,
+            answer: None,
         }));
         let outcome = match status {
             _ if active.said => "partial",
@@ -613,7 +674,12 @@ impl Engine {
             mode: active.mode,
             kind: config.usage_kind(SuggestionKind::ScreenHelp),
             trigger,
+            route: if active.deeper { "screen_go_deeper" } else { "screen" },
+            error,
+            refusal: active.refused.then(|| crate::provider::anthropic::refusal_category(None)),
             deeper: active.deeper,
+            deeper_units: if active.deeper && active.counted { f64::from(active.units) / 10.0 } else { 0.0 },
+            grace: self.in_grace(),
             outcome,
             fallback,
             tokens: UsageRecord::tokens_of(&usage),

@@ -14,6 +14,9 @@
 min_silence_ms = 128
 # More speech within this window after a speculative start cancels it and waits for the next pause.
 restart_window_ms = 700
+# The other side saying the same question again within this window (a broken line, a repeat) keeps the answer on the
+# card: no second answer.
+repeat_window_ms = 20000
 
 [context]
 # Older transcript is cut into blocks of about this many tokens; a full block never changes, so it stays cached.
@@ -37,6 +40,18 @@ upgrade_share = 0.3
 # A question turned away while background calls or other suggestions held the budget starts when they finish, if
 # within this many milliseconds of the question (and no newer line came from the other side, and Me hasn't spoken).
 hold_max_ms = 5000
+# The month's live minutes running out during a call never cut it: Light answers go on for at most this many minutes,
+# then the app gets the code live_minutes_used and captions continue.
+grace_minutes = 10
+# Time lost to our own failures is not charged: it starts after this many live answers in a row failed on every model
+# (provider errors only, never ones a client can bring about) and ends when words reach the card again, on a cancel or a
+# skip, a mode change, or the end of the connection. At most this much per outage and per session.
+outage_after_failures = 2
+uncharged_per_outage_secs = 600
+uncharged_per_session_secs = 1800
+# A first-word timeout counts toward an outage only with a context of at most this many tokens (a huge one may be slow
+# by itself).
+outage_timeout_max_tokens = 30000
 
 [session]
 # A session survives a dropped connection this long; a reconnect with a valid token resumes it.
@@ -66,6 +81,18 @@ max_connections = 1000
 questions = 8
 max_output_tokens = 120
 
+# Practice feedback and "Say it in English" (practice_answered, practice_in_english): the most each answer writes.
+feedback_max_output_tokens = 400
+
+[prepared]
+# Prepared answers (pack 2.1): a final question from the other side that scores at least this against one of Me's
+# prepared questions (shared words after filler words, common phrasings as one) shows Me's prepared answer at once,
+# with no model call. Tuned on eval/prep.
+match_score = 0.6
+# The answer fitted to the question then replaces the prepared one only if it was on the card this long or less and
+# Me is not speaking; otherwise it comes as better_ready (Me may be reading the prepared one silently).
+swap_ms = 1500
+
 [background]
 # Written by the relay with the Fast model, in the background, never blocking a suggestion, and posted to the server
 # (internal facts and summary endpoints): new facts after this many final turns, and the running summary at most this
@@ -75,15 +102,27 @@ summary_every_secs = 300
 max_output_tokens = 400
 
 [thinking]
-# The card's Less / Medium / More. Each model's `thinking` table says what changes at Medium and More; Less is its plain
-# `options`. The card shows each level's expected wait for the first words: the median of the relay's latest `window`
-# answers of the mode's model at that level, once there are `min_samples`, and these estimates before that.
-first_words_ms = { less = 800, medium = 1500, more = 3000 }
+# Older apps still send the card's Less / Medium / More. Live answers never think (no extended thinking, no
+# reasoning): every level runs each model's plain `options`, with no more time to the first word and no more output.
+# The card hears one expected wait for every level: the median of the relay's latest `window` answers of the mode's
+# model, once there are `min_samples`, and this estimate before that.
+first_words_ms = { less = 800 }
 min_samples = 5
 window = 50
-# Thinking first means a later first word and more output (a reasoning model's thinking is output): at Medium and More
-# each model's first-token timeout and the mode's output tokens grow by this much, and so does the budget held back.
-room = { medium = { first_token_ms = 4000, output_tokens = 1024 }, more = { first_token_ms = 12000, output_tokens = 4096 } }
+
+[answers]
+# The most tokens a live answer may write (max_tokens), by what was asked: an answer (also help now, New answer,
+# Professional tone, Simple English, Humanize), Shorter, More detail, Go deeper, and Explain in Urdu. The language-help
+# line, a Roman Urdu answer and an answer in Urdu or Arabic script (about a token a letter) get room of their own on
+# top, rewrites included, so they are never cut off.
+natural = 120
+shorter = 120
+detailed = 350
+deeper = 900
+translate = 200
+language_line = 80
+roman_urdu = 60
+urdu_script = 150
 
 [screen_help]
 # Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Plain looks run on `models` on
@@ -150,7 +189,29 @@ fallback = "claude-sonnet-5-5"
 transcript = "full"
 max_output_tokens = 600
 
+[routes]
+# Routes, not modes: every answer, help now and rewrite runs on one fast model with thinking off and its effort pinned,
+# whatever mode or thinking level the app sends (the cache stays valid for the whole session). Go deeper runs on the
+# plan's heavier model, streamed, with the provider's own fallback for refusals (`fallbacks`, a beta), adaptive thinking
+# at medium effort and its prefix cached for an hour. The server's catalog may replace these (a kill switch without an
+# app update). Adaptive thinking counts toward max_tokens: Go deeper asks for its visible cap plus thinking_tokens, and the
+# budget holds both; its thinking is never shown, but it keeps the wait for the first words alive.
+answer = { model = "claude-haiku-5-5", fallback = "openai/gpt-oss-120b", max_output_tokens = 300 }
+deeper_standard = { model = "claude-sonnet-5-5", max_output_tokens = 1500, thinking_tokens = 2048, first_token_timeout_ms = 6000, stream = true, options = { effort = "medium", thinking = "adaptive", fallbacks = "default", cache_ttl = "1h" } }
+deeper_best = { model = "claude-opus-5-5", max_output_tokens = 1500, thinking_tokens = 2048, first_token_timeout_ms = 6000, stream = true, options = { effort = "medium", thinking = "adaptive", fallbacks = "default", cache_ttl = "1h" } }
+# No first word from the answer model after this long: its fallback is asked too, and the first to speak is kept.
+hedge_after_ms = 1200
+# Go deeper at most every 5 s.
+deeper_gap_ms = 5000
+# Connected and quiet: the answer model's cached prefix is refreshed after 4.5 minutes (its cache lives 5). Once Go
+# deeper was used, its model's prefix (cached for an hour) is refreshed after 50 minutes.
+idle_refresh_secs = 270
+deeper_refresh_secs = 3000
+
 [upgrade]
+# The automatic Balanced upgrade is off: Go deeper is asked for instead. When on, its answer comes as better_ready and
+# never replaces the card's text.
+automatic = false
 # A question is hard when it has at least this many words or contains one of these phrases.
 min_words = 14
 phrases = [
@@ -161,9 +222,9 @@ phrases = [
   "لماذا", "كيف", "اشرح",
 ]
 
-# Models. `options` go to the provider as they are: thinking stays off where the model allows it (Opus 5.5 cannot turn
-# it off, so it runs at the lowest effort). `thinking` raises the effort at the card's Medium and More; thinking stays
-# off on Haiku and Sonnet, which allow that at effort high or below. `mock` is the latency of the mocked model (RELAY_PROVIDERS=mock).
+# Models. `options` go to the provider as they are, for every live answer: thinking stays off where the model allows it
+# (Opus 5.5 cannot turn it off, so it runs at the lowest effort; gpt-oss always reasons a little, at its lowest effort).
+# `mock` is the latency of the mocked model (RELAY_PROVIDERS=mock).
 
 # Anthropic API reference, checked 2026-11 (section in brackets); src/provider/anthropic.rs has the full list.
 # No model sets temperature, top_p or top_k: from anthropic-version 2026-10-21 they are a 400 [Versioning], and the
@@ -177,7 +238,6 @@ first_token_timeout_ms = 2500
 price = { input = 0.10, cache_write = 0.125, cache_read = 0.01, output = 0.50 }
 long_context = { above_tokens = 100000, input = 0.50, cache_write = 0.625, cache_read = 0.05, output = 2.50 }
 options = { effort = "low", thinking = "disabled" }
-thinking = { medium = { effort = "medium" }, more = { effort = "high" } }
 mock = { first_token_ms = 350, token_ms = 12 }
 
 # [Effort] Sonnet 5.5 defaults to high. [Extended thinking] disabled is a 400; between_tools turns thinking off, at
@@ -190,7 +250,6 @@ hold_until_complete = true
 first_token_timeout_ms = 4000
 price = { input = 2.00, cache_write = 2.50, cache_read = 0.10, output = 10.00 }
 options = { effort = "low", thinking = "between_tools" }
-thinking = { medium = { effort = "medium" }, more = { effort = "high" } }
 mock = { first_token_ms = 700, token_ms = 18 }
 
 # [Effort] Opus 5.5 defaults to medium. [Extended thinking] it can't turn thinking off at any effort (a 400), so it has
@@ -203,7 +262,6 @@ hold_until_complete = true
 first_token_timeout_ms = 6000
 price = { input = 4.00, cache_write = 5.00, cache_read = 0.20, output = 20.00 }
 options = { effort = "low" }
-thinking = { medium = { effort = "medium" }, more = { effort = "high" } }
 mock = { first_token_ms = 1100, token_ms = 25 }
 
 [models."openai/gpt-oss-120b"]
@@ -211,7 +269,6 @@ provider = "groq"
 first_token_timeout_ms = 2000
 price = { input = 0.15, cache_write = 0.15, cache_read = 0.15, output = 0.60 }
 options = { reasoning_effort = "low" }
-thinking = { medium = { reasoning_effort = "medium" }, more = { reasoning_effort = "high" } }
 mock = { first_token_ms = 200, token_ms = 4 }
 
 # Not in any mode yet: measured first (L9 latency benchmark), then added to the map.
@@ -229,5 +286,4 @@ first_token_timeout_ms = 2500
 # The price from 1 January 2027 (until then it is half), so the guard never underestimates.
 price = { input = 1.50, cache_write = 1.50, cache_read = 0.15, output = 7.50 }
 options = { thinking_budget = 0 }
-thinking = { medium = { thinking_budget = 512 }, more = { thinking_budget = 2048 } }
 mock = { first_token_ms = 450, token_ms = 10 }

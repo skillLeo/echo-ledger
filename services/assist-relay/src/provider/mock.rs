@@ -42,6 +42,8 @@ impl MockStats {
 pub enum MockBehavior {
     /// Fail before the first token.
     Fail(ProviderError),
+    /// Fail after this long, with no token sent (a model that gives up while a hedge is racing it).
+    FailAfter(Duration, ProviderError),
     /// Never send a token, so the relay's first-token timeout fires.
     Stall,
     /// Stream this text instead of the usual answer.
@@ -71,8 +73,12 @@ pub struct MockProvider {
     options: Mutex<Vec<toml::Table>>,
     /// Each request's output limit, in the same order as `requests`.
     outputs: Mutex<Vec<u32>>,
+    /// The model of every warm-up, in order.
+    warms: Mutex<Vec<String>>,
     /// Each request's picture (its media type and base64 length), in the same order as `requests`.
     images: Mutex<Vec<Option<(&'static str, usize)>>>,
+    /// Each request's whole text, in the same order as `requests` (the mock's memory only, for tests).
+    contexts: Mutex<Vec<String>>,
     stats: Arc<MockStats>,
 }
 
@@ -91,6 +97,8 @@ impl MockProvider {
             options: Mutex::new(Vec::new()),
             outputs: Mutex::new(Vec::new()),
             images: Mutex::new(Vec::new()),
+            contexts: Mutex::new(Vec::new()),
+            warms: Mutex::new(Vec::new()),
             stats,
         }
     }
@@ -119,9 +127,19 @@ impl MockProvider {
         self.outputs.lock().map(|o| o.clone()).unwrap_or_default()
     }
 
+    /// The model of every warm-up so far, in order.
+    pub fn warms(&self) -> Vec<String> {
+        self.warms.lock().map(|w| w.clone()).unwrap_or_default()
+    }
+
     /// Every request's picture so far (media type and base64 length), in order.
     pub fn images(&self) -> Vec<Option<(&'static str, usize)>> {
         self.images.lock().map(|i| i.clone()).unwrap_or_default()
+    }
+
+    /// Every request's whole text so far, in order.
+    pub fn contexts(&self) -> Vec<String> {
+        self.contexts.lock().map(|c| c.clone()).unwrap_or_default()
     }
 
     /// Every request's options so far (effort, thinking), in order.
@@ -168,25 +186,28 @@ pub const PRACTICE: [&str; 5] = [
     "What would you do in your first month here?",
 ];
 
-/// The mock's answer: SKIP for words that are not a question, otherwise a short answer in the output contract's shape.
+/// The mock's answer: SKIP for words that are not a question, otherwise a short answer in the natural style, its key
+/// words marked.
 pub fn mock_reply(purpose: Purpose, question: &str) -> String {
     let normalized = normalize(question);
     let topic = words(&normalized).into_iter().take(4).collect::<Vec<_>>().join(" ");
     let topic = if topic.is_empty() { "this".to_owned() } else { topic };
     match purpose {
         Purpose::Answer if !looks_like_question(question) => "SKIP".to_owned(),
-        Purpose::Answer | Purpose::HelpNow => format!(
-            "Yes, I can answer that about {topic}, and keep it short.\n- **Experience**: two projects like this one\n- **Result**: delivered on time\nSay next: Would an example help?"
-        ),
-        Purpose::Regenerate => {
-            format!("Here is another way to answer {topic}.\n- **Example**: the last project\n- **Lesson**: plan early")
+        Purpose::Answer | Purpose::HelpNow => {
+            format!("Yes, I can answer that about {topic}. I'd start with the ⟦main point⟧ and one ⟦example⟧ from my own work.")
         }
-        Purpose::Shorter => "Yes, I can do that.".to_owned(),
-        Purpose::Formal => "Certainly, I would be glad to explain.\n- **Experience**: two similar projects".to_owned(),
+        Purpose::Regenerate => format!("Here is another way to answer {topic}. My ⟦last project⟧ taught me to ⟦plan early⟧."),
+        Purpose::Shorter => "Yes, I can do that ⟦quickly⟧ and ⟦well⟧.".to_owned(),
+        Purpose::Formal => "I would be glad to explain. I have worked on ⟦two similar projects⟧, both ⟦delivered on time⟧.".to_owned(),
         Purpose::Detailed => format!(
-            "Yes, and here is why, about {topic}.\n- **Example**: the payments service I built\n- **Result**: delivered on time\n- **Next**: an example if it helps"
+            "Yes, and here is why, about {topic}. I built the ⟦payments service⟧ in my last role. It ⟦shipped on time⟧, and I can walk you through it."
         ),
-        Purpose::Humanize => "Hmm, yeah, so I'd say two years, mostly on the payments side, and I'm happy to walk you through one project.".to_owned(),
+        Purpose::Deeper => format!(
+            "Here is how it works, about {topic}. The ⟦scheduler⟧ runs timed jobs, and slow work goes to a ⟦queue⟧.\nCode:\n$schedule->job(new SendInvoices)->dailyAt('02:00');"
+        ),
+        Purpose::Simpler => "I can do this. I did it ⟦before⟧, ⟦many times⟧.".to_owned(),
+        Purpose::Humanize => "I'd say two years, mostly on the ⟦payments⟧ side. I'm happy to walk you through ⟦one project⟧.".to_owned(),
         Purpose::Translate => "اردو: وہ آپ کے تجربے کے بارے میں پوچھ رہے ہیں۔\nSay: I have two years of experience.".to_owned(),
         Purpose::Warm => String::new(),
         // `question` is the question's number.
@@ -194,6 +215,15 @@ pub fn mock_reply(purpose: Purpose, question: &str) -> String {
             let index: usize = question.trim().parse().unwrap_or(1);
             PRACTICE[(index.max(1) - 1) % PRACTICE.len()].to_owned()
         }
+        // `question` is Me's answer: feedback from its first words, as JSON, nothing invented.
+        Purpose::PracticeFeedback => serde_json::json!({
+            "good": "You answered the question directly.",
+            "tip": "Add one result from your own work.",
+            "better_answer": format!("I'd say this: {}", question.lines().last().unwrap_or("").trim()),
+            "english_fix": null,
+        })
+        .to_string(),
+        Purpose::PracticeEnglish => format!("In simple English: {}", question.lines().last().unwrap_or("").trim()),
         // `question` is the new lines of the call: each line with a number becomes a fact.
         Purpose::Facts => {
             let facts: Vec<String> =
@@ -222,6 +252,8 @@ impl Drop for CancelGuard {
 }
 
 struct Streaming {
+    /// The input side, sent at once as providers do at the start of a stream.
+    early: Option<Usage>,
     chunks: VecDeque<String>,
     first: Duration,
     next: Duration,
@@ -246,6 +278,9 @@ impl Provider for MockProvider {
         if let Ok(mut outputs) = self.outputs.lock() {
             outputs.push(request.max_output_tokens);
         }
+        if let Ok(mut contexts) = self.contexts.lock() {
+            contexts.push(request.context.text());
+        }
         if let Ok(mut images) = self.images.lock() {
             images.push(request.image.as_ref().map(|image| (image.media_type, image.base64.len())));
         }
@@ -255,6 +290,13 @@ impl Provider for MockProvider {
         let text = match behavior {
             Some(MockBehavior::Fail(error)) => {
                 let delay = first / 4;
+                return stream::once(async move {
+                    tokio::time::sleep(delay).await;
+                    Err(error)
+                })
+                .boxed();
+            }
+            Some(MockBehavior::FailAfter(delay, error)) => {
                 return stream::once(async move {
                     tokio::time::sleep(delay).await;
                     Err(error)
@@ -331,7 +373,9 @@ impl Provider for MockProvider {
         let chunks: VecDeque<String> = text.split_inclusive(char::is_whitespace).map(str::to_owned).collect();
         let mut usage = self.account(&request.model, &request.context);
         usage.output_tokens = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
+        let early = Some(Usage { output_tokens: 0, ..usage });
         let state = Streaming {
+            early,
             chunks,
             first,
             next: Duration::from_millis(latency.token_ms),
@@ -340,6 +384,9 @@ impl Provider for MockProvider {
             guard: CancelGuard { stats: self.stats.clone(), finished: false },
         };
         stream::unfold(state, |mut state| async move {
+            if let Some(early) = state.early.take() {
+                return Some((Ok(StreamEvent::Usage(early)), state));
+            }
             if let Some(chunk) = state.chunks.pop_front() {
                 tokio::time::sleep(if state.started { state.next } else { state.first }).await;
                 state.started = true;
@@ -354,6 +401,9 @@ impl Provider for MockProvider {
 
     fn warm(&self, request: CompletionRequest) -> BoxFuture<'static, Result<Usage, ProviderError>> {
         self.stats.warmed.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut warms) = self.warms.lock() {
+            warms.push(request.model.clone());
+        }
         let mut usage = self.account(&request.model, &request.context);
         // A warm-up sends the cached prefix and a one-line placeholder, and asks for no output.
         usage.input_tokens = 8;
@@ -376,13 +426,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn statements_get_skip_and_questions_get_the_output_contract() {
+    fn statements_get_skip_and_questions_get_the_natural_style() {
         assert_eq!(mock_reply(Purpose::Answer, "We will email you tomorrow"), "SKIP");
         let answer = mock_reply(Purpose::Answer, "What is your notice period?");
-        let first_line = answer.lines().next().unwrap();
-        assert!(first_line.split_whitespace().count() <= 25);
-        assert!(answer.lines().filter(|l| l.starts_with("- ")).count() <= 3);
-        assert!(answer.contains("**"));
+        assert!(answer.split_whitespace().count() <= 45 && !answer.contains("**") && !answer.contains('\n'));
+        assert_eq!(crate::marks::key_words(&answer).len(), 2);
         assert_eq!(mock_reply(Purpose::HelpNow, ""), mock_reply(Purpose::HelpNow, "this"));
     }
 }

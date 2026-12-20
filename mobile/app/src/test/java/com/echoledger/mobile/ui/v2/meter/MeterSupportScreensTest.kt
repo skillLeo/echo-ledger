@@ -128,7 +128,7 @@ class MeterSupportScreensTest {
             }
         }
         assertTrue(shows("52 of 120 free minutes left this month"))
-        assertTrue(shows("Live Assist: 12 of 15 minutes left"))
+        assertTrue(shows("Call Assistant: 12 of 15 min left"))
         assertTrue(shows("Resets 1 Jan"))
         assertTrue(compose.onAllNodes(hasText("Upgrade") and hasClickAction()).fetchSemanticsNodes().size == 1)
         // The meter replaces the plain minutes line: the month's minutes are said once.

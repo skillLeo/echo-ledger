@@ -152,6 +152,29 @@
             "limit": 144000,
             "used": 0,
             "resets_at": "2027-01-01T00:00:00+00:00"
+        },
+        "screen_looks": {
+            "limit": 200,
+            "used": 0,
+            "resets_at": "2027-01-01T00:00:00+00:00"
+        },
+        "prep": {
+            "files": 10,
+            "pages": 60,
+            "voice_notes": 10,
+            "saved_cvs": 3,
+            "voice_notes_month": 300,
+            "corrections": 5,
+            "file_mb": 20,
+            "photo_mb": 10,
+            "voice_seconds": 180,
+            "item_chars": 20000,
+            "tiers": [
+                "light",
+                "standard",
+                "best"
+            ],
+            "default_tier": "standard"
         }
     },
     "engines": [

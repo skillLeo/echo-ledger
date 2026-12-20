@@ -31,6 +31,16 @@ pub use mock::{MockBehavior, MockProvider, MockStats};
 pub use openai_compat::OpenAiCompatible;
 pub use unconfigured::Unconfigured;
 
+/// The user part of a request as one text, with the Now block (the per-request settings and task) last: providers
+/// without mid-conversation system messages get it as the last text of the user turn.
+pub fn user_text_now_last(context: &Context) -> String {
+    use crate::context::{Role, SegmentKind};
+    let user = context.segments.iter().filter(|s| s.role == Role::User);
+    let rest: String = user.clone().filter(|s| s.kind != SegmentKind::Now).map(|s| s.text.as_str()).collect();
+    let now: String = user.filter(|s| s.kind == SegmentKind::Now).map(|s| s.text.as_str()).collect();
+    format!("{rest}{now}")
+}
+
 /// Token counts as providers report them. `input_tokens` is the uncached rest only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -57,10 +67,15 @@ pub enum Purpose {
     Formal,
     Detailed,
     Humanize,
+    Deeper,
+    Simpler,
     Translate,
     Warm,
-    /// The relay's own calls: a practice question, new facts, the running summary.
+    /// The relay's own calls: a practice question, practice feedback and "Say it in English", new facts, the running
+    /// summary.
     PracticeQuestion,
+    PracticeFeedback,
+    PracticeEnglish,
     Facts,
     Summary,
     /// Screen help: a picture of one window and a question (src/vision).
@@ -77,9 +92,13 @@ impl fmt::Debug for Purpose {
             Purpose::Formal => "Formal",
             Purpose::Detailed => "Detailed",
             Purpose::Humanize => "Humanize",
+            Purpose::Deeper => "Deeper",
+            Purpose::Simpler => "Simpler",
             Purpose::Translate => "Translate",
             Purpose::Warm => "Warm",
             Purpose::PracticeQuestion => "PracticeQuestion",
+            Purpose::PracticeFeedback => "PracticeFeedback",
+            Purpose::PracticeEnglish => "PracticeEnglish",
             Purpose::Facts => "Facts",
             Purpose::Summary => "Summary",
             Purpose::ScreenHelp => "ScreenHelp",
@@ -132,8 +151,16 @@ impl fmt::Debug for CompletionRequest {
 pub enum StreamEvent {
     /// The next piece of the answer.
     Text(String),
-    /// Token counts, once, usually at the end.
+    /// Token counts: the input side at the start (Anthropic's `message_start`), all of them at the end.
     Usage(Usage),
+    /// The model is thinking (adaptive thinking on Go deeper): never shown, but it keeps the wait for the first words
+    /// alive.
+    Thinking,
+    /// With the provider's server-side fallback, each attempt's model and counts, after the final `Usage` (which adds
+    /// them up): each is billed at its own model's price.
+    Attempts(Vec<(String, Usage)>),
+    /// The model refused and the provider's server-side fallback took over; the refusal's category, for the counts.
+    Refusal(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

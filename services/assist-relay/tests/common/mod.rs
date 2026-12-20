@@ -50,6 +50,10 @@ pub fn claims(session: &str) -> Claims {
         practice: false,
         // The server's month count of screen-help looks: plenty.
         screen_looks_left: Some(1000),
+        tiers: None,
+        deeper_left: None,
+        grace_left_secs: None,
+        features: None,
         iat: now,
         exp: now + 600,
         jti: Some(format!("jti-{session}-{now}")),

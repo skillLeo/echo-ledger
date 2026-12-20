@@ -40,6 +40,9 @@
     <string name="cc_not_deleted_yet">Not deleted yet. Choose again.</string>
     <string name="cc_block_screens">Block screenshots of EchoLedger</string>
     <string name="cc_block_screens_help">Off: you can take screenshots of the app, except screens that show keys or recovery codes. On: EchoLedger\'s own screens can\'t be captured and are hidden in Recents.</string>
+    <!-- Since 2026-12-19 each live-words window has its own Private or Visible switch (strings_v2_share_capture.xml):
+         cc_hide_live_words, its two lines and cc_live_words_turned_off are no longer shown, and stay only until
+         docs/v2/copy/call-choice.md drops their rows. -->
     <string name="cc_hide_live_words">Hide EchoLedger\'s live words in screen shares</string>
     <string name="cc_hide_live_words_help">On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings. Screenshots keep working. The recording pill and the after-call card always show. Off: everything shows.</string>
     <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->

@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Jobs\MakeAssistReportJob;
+use App\Models\AssistLibraryFile;
 use App\Models\AssistPrep;
+use App\Models\AssistPrepItem;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\Client;
@@ -21,11 +24,14 @@ use App\Services\InterfaceFlags;
 use App\Services\Workspaces\Workspaces;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/assist_helpers.php';
+require_once __DIR__.'/Support/prep_helpers.php';
 
 uses(ApiClient::class);
 
@@ -235,4 +241,256 @@ it('writes a hostile report as inert Markdown: no HTML, no link, no image, no ce
     expect(preg_match_all('/(?<!\\\\)\|/', str_replace('\\\\', '', $row)))->toBe(7)
         ->and($row)->toContain('ends with a backslash\\\\ |')->toContain('A \| B')->toContain('\`code\` \*\*bold\*\* \~\~gone\~\~ \_i\_');
     expect(AssistRecords::md('\\'))->toBe('\\\\')->and(AssistRecords::md('a & <b>'))->toBe('a &amp; &lt;b\>');
+});
+
+describe('Get ready in the console (V23-30)', function () {
+    beforeEach(fn () => Storage::fake('recordings'));
+
+    /** A prep of [$device]'s person, made in the console's New prep, and the page it opens on. */
+    function consolePrep(Device $device, string $type = 'interview'): AssistPrep
+    {
+        consoleAs($device);
+        Livewire::test(AssistPreps::class)->callAction('create', ['meeting_type' => $type, 'title' => 'Sales role'])
+            ->assertHasNoActionErrors()->assertRedirect(AssistPrepPage::getUrl(['prep' => AssistPrep::query()->withoutGlobalScopes()->latest('created_at')->value('id')]));
+
+        return AssistPrep::query()->withoutGlobalScopes()->latest('created_at')->firstOrFail();
+    }
+
+    it('gets ready from the console: the two boxes, a typed message, a file, Get ready and what it understood, the same prep the apps read', function () {
+        $ai = fakePrepAi();
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+            ->assertSee('The job (optional)')->assertSee('About you')->assertSee('Add something first: type, paste or attach.')
+            ->set('drafts.job', 'Sales Executive at Mehran Foods, Faisalabad. Field sales to shops.')->call('send', 'job')
+            ->assertSet('drafts.job', '')
+            ->set('uploads.cv', UploadedFile::fake()->createWithContent('cv.txt', 'Ayesha Khan. Sales executive, 2 years at Qureshi Textiles, Faisalabad. About 40 shops on one route.'))
+            ->assertSee('Sales Executive at Mehran Foods')->assertSee('cv.txt')->assertSee('1 of 10 files');
+        expect($prep->items()->get()->map(fn (AssistPrepItem $i): array => [$i->section, $i->kind, $i->status])->all())
+            ->toBe([['job', 'text', 'ready'], ['cv', 'file', 'ready']])
+            // Kept encrypted, as the apps' bubbles are.
+            ->and((string) DB::table('assist_prep_items')->where('section', 'job')->value('text'))->not->toContain('Mehran');
+
+        // The plan's tiers only (Pro: Light and Standard); the name is kept with the prep.
+        $page->assertSee('Go deeper and Get ready use')->assertSeeHtml('<option value="standard"')->assertDontSeeHtml('<option value="best"')
+            ->set('myName', 'Ayesha')->set('tier', 'standard')->call('getReady')
+            ->assertSee('Here’s what I understood')->assertSee("I'm Ayesha. I've sold textiles to about 40 shops for two years.")
+            ->assertSee('Tell me about yourself.')->assertSee('A few quick questions')->assertSee('What is your notice period?')
+            ->assertSee('Get ready again');
+        expect($prep->fresh())->toMatchArray(['prep_status' => 'ready', 'prep_tier' => 'standard', 'my_name' => 'Ayesha'])
+            ->and(collect($ai->calls)->where('call', 'build')->first()['model'])->toBe('claude-sonnet-5-5');
+
+        // The apps read the same prep: its bubbles and its preparation.
+        $api = $this->api(Fx::token($device));
+        $read = $api->getJson("/api/assist/preps/{$prep->id}")->assertOk()->json();
+        expect(array_column($read['items'], 'section'))->toBe(['job', 'cv'])->and($read['prep']['status'])->toBe('ready')
+            ->and($read['prep']['result']['intro'])->toBe("I'm Ayesha. I've sold textiles to about 40 shops for two years.");
+        // And a message an app adds shows here, and asks for Get ready again.
+        $api->postJson("/api/assist/preps/{$prep->id}/items", ['section' => 'extra', 'text' => 'My notice period is one month.'])->assertCreated();
+        consoleAs($device);
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSee('Your notes')->assertSee('My notice period is one month.')
+            ->assertSee('You changed something since. Press Get ready again to use it.');
+    });
+
+    it('fixes the preparation: an answer in the person\'s own words, a quick answer, and five corrections', function () {
+        fakePrepAi();
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+            ->set('drafts.cv', 'I sold textiles to 40 shops.')->call('send', 'cv')->call('getReady');
+
+        $page->callAction(TestAction::make('editAnswer')->arguments(['index' => 1]), ['text' => 'Forty shops, every week.'])->assertHasNoActionErrors()
+            ->assertSee('Forty shops, every week.')->assertSee('Your words');
+        expect($prep->fresh()->prep_result['questions'][1])->toMatchArray(['answer' => 'Forty shops, every week.', 'own' => true]);
+
+        $page->set('correction', 'My route had 45 shops.')->call('correct')->assertSet('correction', '')->assertSee('4 left');
+        expect($prep->fresh()->corrections_used)->toBe(1)->and($prep->fresh()->prep_result['summary'])->toBe('Corrected: My route had 45 shops.');
+        $prep->fresh()->forceFill(['corrections_used' => 5])->save();
+        $page->set('correction', 'Again.')->call('correct')->assertNotified('Press Get ready again.');
+
+        $page->set('quick.0', 'One month.')->call('answerQuick', 0);
+        expect($prep->items()->where('section', 'extra')->value('text'))->toBe("What is your notice period?\nOne month.");
+    });
+
+    it('keeps to the plan: Free gets Light only, three files a prep and the server\'s numbers past them', function () {
+        fakePrepAi();
+        $device = assistPerson('free');
+        $prep = consolePrep($device, 'existing_client');
+
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+            ->assertSee('What did they ask for?')->assertSee('What have you done, and what’s left?')
+            ->assertDontSee('Go deeper and Get ready use');
+        foreach (['a', 'b', 'c'] as $name) {
+            $page->set('uploads.client_asked', UploadedFile::fake()->createWithContent("{$name}.txt", "Brief {$name}: login and payments."));
+        }
+        $page->assertSee('No more files: 3 of 3');
+        // Sent anyway (an old page): refused with the plan's number, nothing added.
+        $page->set('uploads.my_work', UploadedFile::fake()->createWithContent('d.txt', 'Login done.'))->assertNotified('Your plan takes 3 files in one prep.');
+        expect($prep->items()->count())->toBe(3);
+
+        // A tier above the plan, sent anyway, runs Light on Free.
+        $page->set('tier', 'best')->call('getReady');
+        expect($prep->fresh()->prep_tier)->toBe('light');
+        // Another limit, worded from its code: a file type the prep doesn't read.
+        $page->set('uploads.my_work', UploadedFile::fake()->createWithContent('song.mp3', 'ID3'))->assertNotified('Add a PDF, Word, text file or a photo.');
+    });
+
+    it('edits and deletes a message, and adds the saved CV to About you', function () {
+        fakePrepAi();
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        AssistLibraryFile::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'kind' => 'cv',
+            'name' => 'Ayesha CV.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1000, 'pages' => 1, 'text' => 'Ayesha Khan, sales.', 'status' => 'ready']);
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->set('drafts.job', 'Sales job')->call('send', 'job');
+        $item = $prep->items()->sole();
+
+        $page->callAction(TestAction::make('editItem')->arguments(['item' => $item->id]), ['text' => 'Sales job in Lahore'])->assertHasNoActionErrors();
+        expect($item->fresh())->toMatchArray(['text' => 'Sales job in Lahore', 'edited' => true]);
+        $page->callAction(TestAction::make('deleteItem')->arguments(['item' => $item->id]));
+        expect($prep->items()->count())->toBe(0);
+
+        $page->assertSee('Use my saved CV: Ayesha CV.pdf')->call('useSavedCv', AssistLibraryFile::query()->withoutGlobalScopes()->value('id'))
+            ->assertDontSee('Use my saved CV');
+        expect($prep->items()->sole()->only(['section', 'kind', 'text']))->toBe(['section' => 'cv', 'kind' => 'saved_cv', 'text' => 'Ayesha Khan, sales.']);
+    });
+
+    it('opens only the person\'s own prep; anyone else\'s is a 404, and their messages can\'t be touched', function () {
+        $device = assistPerson('pro');
+        $mine = consolePrep($device);
+        $teammate = Fx::user();
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($device->workspace_id), $teammate);
+        $theirs = AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $teammate->id, 'meeting_type' => 'boss',
+            'title' => 'TEAMMATE-PREP', 'hint_level' => 'full', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+        $theirItem = AssistPrepItem::query()->withoutGlobalScopes()->create(['assist_prep_id' => $theirs->id, 'workspace_id' => $device->workspace_id,
+            'user_id' => $teammate->id, 'section' => 'client_asked', 'kind' => 'text', 'text' => 'THEIR-WORDS', 'status' => 'ready', 'tokens' => 3]);
+        consoleAs($device);
+
+        $this->get(AssistPrepPage::getUrl(['prep' => $mine->id]))->assertOk()->assertSee('About you');
+        $this->get(AssistPrepPage::getUrl(['prep' => $theirs->id]))->assertNotFound();
+        $this->get(AssistPrepPage::getUrl(['prep' => '01ARZ3NDEKTSV4RRFFQ69G5FAV']))->assertNotFound();
+        // Their message's id, sent to my page: not found there, so nothing happens to it.
+        Livewire::test(AssistPrepPage::class, ['prep' => $mine->id])->callAction(TestAction::make('deleteItem')->arguments(['item' => $theirItem->id]))
+            ->callAction(TestAction::make('editItem')->arguments(['item' => $theirItem->id]), ['text' => 'changed']);
+        expect($theirItem->fresh()->text)->toBe('THEIR-WORDS');
+        // The flag off: no page at all, not even for the person's own prep.
+        $off = assistPerson('pro', flag: false);
+        $own = AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $off->workspace_id, 'user_id' => $off->user_id, 'meeting_type' => 'boss',
+            'hint_level' => 'full', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+        consoleAs($off);
+        $this->get(AssistPrepPage::getUrl(['prep' => $own->id]))->assertForbidden();
+    });
+
+    it('lets the small read-only console read a prep and change nothing', function () {
+        $owner = assistPerson('pro');
+        $viewer = Fx::user();
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($owner->workspace_id), $viewer, WorkspaceRole::Viewer);
+        app(Workspaces::class)->switchTo($viewer, Workspace::query()->findOrFail($owner->workspace_id));
+        app(InterfaceFlags::class)->set('live_assist', false, 0, [], [$owner->user_id, $viewer->id]);
+        $prep = AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $owner->workspace_id, 'user_id' => $viewer->id, 'meeting_type' => 'interview',
+            'title' => 'My own prep', 'hint_level' => 'full', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+        $this->actingAs($viewer->fresh(), 'web');
+
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSee('My own prep')->assertDontSee('Get ready again')
+            ->assertActionHidden('details')->assertActionHidden('delete')
+            ->set('drafts.job', 'Sneaky')->call('send', 'job')->call('getReady');
+        expect($prep->items()->count())->toBe(0)->and($prep->fresh()->prep_status)->toBe('none');
+    });
+
+    it('offers Use again for the next round once the call started, and opens the copy', function () {
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->set('drafts.cv', 'Two years of sales.')->call('send', 'cv')
+            ->assertActionHidden('useAgain');
+        $prep->fresh()->forceFill(['status' => 'done'])->save();
+
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertActionVisible('useAgain')->callAction('useAgain');
+        $copy = AssistPrep::query()->withoutGlobalScopes()->whereKeyNot($prep->id)->sole();
+        $page->assertRedirect(AssistPrepPage::getUrl(['prep' => $copy->id]));
+        expect($copy->items()->pluck('text')->all())->toBe(['Two years of sales.'])->and($copy->status)->toBe('draft');
+    });
+
+    it('holds typed messages to a few a minute per person and a cap per prep, in plain words', function () {
+        config(['assist_prep.per_minute.send' => 3, 'assist_prep.text_items' => 2]);
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id]);
+
+        $page->set('drafts.job', 'One')->call('send', 'job')->set('drafts.job', 'Two')->call('send', 'job')
+            ->set('drafts.job', 'Three')->call('send', 'job')->assertNotified('This prep takes 2 typed messages. Attach the rest as a file.')
+            ->assertSet('drafts.job', 'Three');
+        expect($prep->items()->count())->toBe(2);
+        // The fourth try in the minute: too many, whatever the cap.
+        $page->call('send', 'job')->assertNotified('Too many at once. Wait a minute, then try again.');
+        expect($prep->items()->count())->toBe(2);
+    });
+
+    it('words a file the upload refused as the prep does, and lets an upload reach the prep\'s own limit', function () {
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+        $mb = (int) config('assist_prep.file_mb');
+
+        // The console's upload rule takes a file as large as a prep's (PrepLimits), so the prep's own check words it.
+        expect(collect(config('livewire.temporary_file_upload.rules'))->first(fn ($r) => is_string($r) && str_starts_with($r, 'max:')))
+            ->toBe('max:'.max($mb, (int) config('assist_prep.photo_mb')) * 1024);
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+            ->call('_uploadErrored', 'uploads.cv', json_encode(['errors' => ['files.0' => ['The files.0 field must not be greater than 20480 kilobytes.']]]), false)
+            ->assertNotified("This file is too large. The most is {$mb} MB.")->assertHasNoErrors();
+    });
+
+    it('opens a prep from the list on its Get ready page', function () {
+        $device = assistPerson('pro');
+        $prep = consolePrep($device);
+
+        Livewire::test(AssistPreps::class)->assertActionHasUrl(TestAction::make('getReady')->table($prep), AssistPrepPage::getUrl(['prep' => $prep->id]));
+    });
+});
+
+describe('the report after the call (V23-30)', function () {
+    it('shows a client call\'s follow-up message with Copy, Open WhatsApp and Open email', function () {
+        $device = assistPerson('pro');
+        $session = reportedSession($device);
+        $ai = fakeAssistReportAi();
+        $ai->data = [...$ai->write(['questions' => []])['data'], 'follow_up' => ['message' => "Hi Sara,\nThanks for the call today. I'll send the test link today.", 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]];
+        $session->prep()->associate(AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'meeting_type' => 'existing_client', 'counterpart' => 'Sara', 'title' => 'Weekly call', 'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'done']))->save();
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'm-2', 'channel' => 'me', 'start_ms' => 9500, 'end_ms' => 12000, 'text' => 'I will send the test link today.']);
+        (new MakeAssistReportJob($session->id))->handle();
+        consoleAs($device);
+
+        $message = "Hi Sara,\nThanks for the call today. I'll send the test link today.";
+        $this->get(AssistReportPage::getUrl(['session' => $session->id]))->assertOk()
+            ->assertSee('Follow-up message')->assertSee('Thanks for the call today.')
+            ->assertSee('Copy')->assertSee('Open WhatsApp')->assertSee('Open email')
+            ->assertSee('https://wa.me/?text='.rawurlencode($message), false)
+            ->assertSee('mailto:?subject='.rawurlencode('Thank you').'&amp;body='.rawurlencode($message), false)
+            // One draft to send: the longer email is not shown beside it.
+            ->assertDontSee('Follow-up email');
+    });
+
+    it('shows an interview\'s questions to practise again and what came up from the prep, and uses the prep again for the next round', function () {
+        fakePrepAi();
+        $device = assistPerson('pro');
+        $session = reportedSession($device);
+        $prep = AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'meeting_type' => 'interview', 'title' => 'Sales role', 'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'done']);
+        $prep->forceFill(['prep_status' => 'ready', 'prep_result' => ['questions' => [['q' => 'Why do you want this job?', 'answer' => 'I like sales.'], ['q' => 'What is your notice period?', 'answer' => 'One month.']]]])->save();
+        AssistPrepItem::query()->withoutGlobalScopes()->create(['assist_prep_id' => $prep->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'section' => 'cv', 'kind' => 'text', 'text' => 'Two years of sales.', 'status' => 'ready', 'tokens' => 4]);
+        $session->prep()->associate($prep)->save();
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'pq-2', 'channel' => 'other', 'start_ms' => 10000, 'end_ms' => 12000, 'text' => 'When can you start?', 'is_question' => true]);
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'pq-3', 'channel' => 'other', 'start_ms' => 13000, 'end_ms' => 15000, 'text' => 'What is your notice period?', 'is_question' => true]);
+        (new MakeAssistReportJob($session->id))->handle();
+        consoleAs($device);
+
+        $this->get(AssistReportPage::getUrl(['session' => $session->id]))->assertOk()
+            ->assertSee('Practice the 2 hardest questions again')->assertSee('When can you start?')
+            ->assertSee('From your prep')->assertSee('1 of 2 questions came up')
+            ->assertSee('Use again for the next round')->assertDontSee('Follow-up message');
+
+        $page = Livewire::test(AssistReportPage::class, ['session' => $session->id])->callAction('useAgain');
+        $copy = AssistPrep::query()->withoutGlobalScopes()->whereKeyNot($prep->id)->sole();
+        $page->assertRedirect(AssistPrepPage::getUrl(['prep' => $copy->id]));
+        expect($copy->items()->pluck('text')->all())->toBe(['Two years of sales.'])->and($copy->prep_status)->toBe('none');
+    });
 });

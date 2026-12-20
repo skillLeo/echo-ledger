@@ -691,6 +691,44 @@ const SCREENS = [
     await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
     await page.addStyleTag({ content: SHOW_EDGES });
   }, { width: 560, height: 360 }]),
+  // CA-A4: each window with its own toggle, private and visible, in English and Urdu (light and dark), the window alone.
+  ...["private", "visible"].flatMap((state) => ["", "-urdu"].flatMap((lang) => {
+    const ur = lang ? "&lang=ur" : "";
+    return [
+      [`share-card-${state}${lang}`, `controls-assist&assistfixture=1&share=${state}${ur}`, async (page) => {
+        await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line]");
+        return { clip: "[data-testid=assist-card]" };
+      }, { width: 560, height: 360 }],
+      [`share-captions-${state}${lang}`, `controls&share=${state}${ur}`, async (page) => {
+        await page.waitForSelector(".overlay-card [data-testid=share-line]");
+        return { clip: ".overlay-card" };
+      }],
+      [`share-pill-${state}${lang}`, `controls&share=${state}${ur}`, async (page) => {
+        await page.waitForSelector(".rec-pill [data-testid=pill-share]");
+        return { clip: ".rec-pill" };
+      }],
+      [`share-main-${state}${lang}`, `library&share=${state}${ur}`, async (page) => {
+        await page.waitForSelector("[data-testid=main-share]");
+        await page.waitForSelector("[data-testid=main-share-toggle]");
+      }],
+    ];
+  })),
+  // V23-11: a window private by the account's switch says so on its line, and Settings' rows and switch (EN/UR).
+  ...["", "-urdu"].flatMap((lang) => {
+    const ur = lang ? "&lang=ur" : "";
+    return [
+      [`share-reason-card${lang}`, `controls-assist&assistfixture=1&share=account${ur}`, async (page) => {
+        await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line-reason]");
+        return { clip: "[data-testid=assist-card]" };
+      }, { width: 560, height: 360 }],
+      [`share-reason-settings${lang}`, `settings-share&share=account${ur}`, async (page) => {
+        await settingsReady(page);
+        await nav(page, lang ? "اسکرین شیئر کی پرائیویسی" : "Screen-share privacy");
+        await page.waitForSelector("[data-setting='share_privacy.calls']");
+        await page.waitForSelector("[data-setting='share_privacy.card'] [data-testid=share-line-reason]");
+      }],
+    ];
+  }),
   // The captions' More menu: Reset position, in the lines' place.
   ["controls-captions-menu", "controls", async (page) => {
     await page.waitForSelector(".overlay-card .caption-line");
@@ -894,12 +932,19 @@ async function menuWhole(page) {
   if (problems.length) throw new Error(`Menu: ${problems.join("; ")}`);
 }
 
-async function shoot(page, file, keepPointer = false) {
+async function shoot(page, file, keepPointer = false, clip = null) {
   // No hover state left from the last click (a row's menu button, a tooltip), unless the hover is the picture.
   if (!keepPointer) await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(400);
-  await page.screenshot({ path: file });
+  // `{ clip: selector }`: that window alone (a floating window drawn on a page with others), with room for its shadow.
+  if (clip) {
+    const box = await page.locator(clip).first().boundingBox();
+    const pad = 12;
+    await page.screenshot({ path: file, clip: { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: box.width + 2 * pad, height: box.height + 2 * pad } });
+  } else {
+    await page.screenshot({ path: file });
+  }
   console.log(file);
 }
 
@@ -924,7 +969,7 @@ try {
       try {
         // A screen whose picture is a hover says so (`{ keepPointer: true }`): the pointer stays where it left it.
         const kept = await prepare(page);
-        await shoot(page, join(out, `desktop-${name}-${theme}.png`), kept?.keepPointer === true);
+        await shoot(page, join(out, `desktop-${name}-${theme}.png`), kept?.keepPointer === true, kept?.clip ?? null);
       } catch (e) {
         // One screen that cannot be reached says so and the rest are still taken; the run fails at the end.
         failed.push(`${name}-${theme}`);

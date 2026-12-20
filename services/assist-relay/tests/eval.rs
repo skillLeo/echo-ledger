@@ -28,3 +28,21 @@ async fn natural_answers_reach_the_card_without_markdown_in_every_mode() {
     let problems = assist_relay::eval::run::natural_markdown_check(&cases).await;
     assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_golden_questions_pass_the_natural_lint_and_every_bad_answer_fails_as_named() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval/golden");
+    let sets = assist_relay::eval::golden::load_dir(&dir).expect("golden sets load");
+    let problems = assist_relay::eval::golden::ci_check(&sets).await;
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}
+
+#[test]
+fn the_prep_eval_holds_every_number_and_name_to_the_inputs_and_the_matching_to_its_vectors() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval/prep");
+    let (cases, vectors) = assist_relay::eval::prep::load_dir(&dir).expect("prep cases load");
+    let score = assist_relay::config::RelayConfig::built_in().prepared.match_score;
+    let problems = assist_relay::eval::prep::ci_check(&cases, &vectors, score);
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(cases.len() >= 3 && vectors.sets.iter().map(|s| s.asked.len()).sum::<usize>() >= 15);
+}

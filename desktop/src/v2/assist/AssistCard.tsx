@@ -1,14 +1,16 @@
 // The Live Assist card (v1.9 L4): the question in small grey, the first line big and bold, up to three bullets, an
 // optional "Say next" and the language line; the captions strip under it (Them / Me, last two lines); the in-call
 // controls on its top bar. Rendered token by token from the card state (card.ts). The window is the core's: hidden from
-// screen sharing like the other panels, with the privacy badge; [data-hit] marks what stays clickable. The app's words
+// screen shares unless the person shows it with its toggle (in the bar), with its line at its foot and a dashed frame
+// while hidden; [data-hit] marks what stays clickable. The app's words
 // are in the window's language (D-264); the suggestions, the captions and the consent line (said to the other side,
 // English in every language) are shown as they are.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { ScreenHelpMenuItem } from "./screenHelp/useScreenHelp";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
-import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
@@ -16,12 +18,6 @@ import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggesti
 
 export { CONSENT_LINE } from "./adapter";
 
-/** The reminder for an interview (in place of the consent line), in `lang`: the window's when left out. */
-export function interviewNote(lang?: Lang): string {
-  const { t: say } = wordsIn(lang);
-  return say("Some interviews don't allow AI help. Check the rules.");
-}
-export const INTERVIEW_NOTE = interviewNote("en");
 
 /** A hint level's name, in the window's language. */
 export function hintWords(level: HintLevel): string {
@@ -114,7 +110,7 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, helpWaiting = false }: {
+export function AssistCard({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -122,10 +118,23 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   reveal?: number;
   /** Help me now was pressed before the relay was ready: it asks once connected, and another press waits for that. */
   helpWaiting?: boolean;
-  /** The privacy badge (the window's last share check). */
+  /** The card's screen-share toggle, in its header. */
   badge?: ReactNode;
+  /** Screen help's panel (screenHelp/ScreenHelpPanel), under the answer's actions. */
+  screenHelp?: ReactNode;
+  /** Screen help on or off in More (shown while screen help may be used). */
+  screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
+  /** The offer before a session shows the toggle too (CA-A4, with ca_privacy_v2). */
+  offerBadge?: boolean;
+  /** The quiet line at its foot: what screen shares and recordings see of the card now. */
+  shareLine?: ReactNode;
+  /** Its frame: dashed while hidden from screen shares, solid while shown. */
+  frame?: "hidden" | "shown" | null;
+  /** CA-A5's tip before a whole-screen share on a Mac, or its line after one. */
+  shareNote?: ReactNode;
   actions: AssistCardActions;
 }) {
+  const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
   const rtlWindow = isRtl(lang);
   const [noteSeen, setNoteSeen] = useState(false);
@@ -165,9 +174,8 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   const heardNothing = state.captions.length === 0 && Object.keys(state.turns).length === 0;
   const modes = state.allowedModes;
   const nextMode = modes.length > 1 && !captionsOnly ? modes[(modes.indexOf(state.mode as AssistMode) + 1) % modes.length] : null;
-  const reminder = noteSeen ? null
-    : state.meetingType === "interview" ? "interview"
-      : state.meetingType ? "consent" : null;
+  // The consent line for a meeting the person says it in; never a warning about interviews (decision D9).
+  const reminder = noteSeen || !state.meetingType || state.meetingType === "interview" ? null : "consent";
   const rtl = parsed?.language && parsed.language.label !== "Roman Urdu";
   // In a right-to-left window the consent line is still English: in the English face, left to right.
   const english = rtlWindow ? { lang: "en", dir: "ltr" as const } : {};
@@ -190,8 +198,9 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   if (!state.sessionId) {
     if (!state.offer && !sessionActive && !state.error) return null;
     return (
-      <section className="el-assist el-assist--offer" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
+      <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
+          {offerBadge && badge}
           <span className="el-assist__budget" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
@@ -206,6 +215,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
         )}
         {sessionActive}
         {error}
+        {shareLine}
       </section>
     );
   }
@@ -213,7 +223,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
   const mode = modeLabel(state.mode);
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : 0;
   return (
-    <section className={`el-assist${minimised ? " el-assist--minimised" : ""}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
+    <section className={`el-assist${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {badge}
         <Button size="sm" variant="quiet" disabled={!nextMode}
@@ -227,7 +237,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
-        {actions.onResetPlace && (
+        {(actions.onResetPlace || screenHelpMenu) && (
           <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)} />
         )}
@@ -238,9 +248,10 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
           title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
-      {menuOpen && actions.onResetPlace && (
+      {menuOpen && (actions.onResetPlace || screenHelpMenu) && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
-          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>
+          {screenHelpMenu && <ScreenHelpMenuItem on={screenHelpMenu.on} onToggle={() => { setMenuOpen(false); screenHelpMenu.onToggle(); }} />}
+          {actions.onResetPlace && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>}
         </div>
       )}
       {/* Minimised: its bar alone, and a question about a running session, which waits for an answer. */}
@@ -248,10 +259,11 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
       {/* Below the bar it scrolls, the answer giving way first (to its question and one line), so a small card keeps its actions and
           Thinking in reach; the bar and the edges stay where they are. */}
       <div className="el-assist__scroll">
+      {shareNote}
       {reminder && (
         <div className="el-assist__note" role="note">
-          {reminder === "consent" ? <span {...english}>{CONSENT_LINE}</span> : <span>{interviewNote()}</span>}
-          {reminder === "consent" && <Button size="sm" variant="quiet" onClick={actions.onCopyConsent}>{t("Copy")}</Button>}
+          <span {...english}>{CONSENT_LINE}</span>
+          <Button size="sm" variant="quiet" onClick={actions.onCopyConsent}>{t("Copy")}</Button>
           <Button size="sm" variant="quiet" onClick={() => setNoteSeen(true)}>{t("OK")}</Button>
         </div>
       )}
@@ -321,6 +333,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
         </div>
       )}
 
+      {screenHelp}
       {state.captions.length > 0 && (
         <ol className="el-assist__captions" aria-label={t("Captions")}>
           {state.captions.map((c) => (
@@ -331,6 +344,7 @@ export function AssistCard({ state, hint, muted, badge, actions, reveal = 0, hel
         </ol>
       )}
       </div>
+      {shareLine}
       {/* Its edges and corners resize the window (the core follows the pointer). */}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}

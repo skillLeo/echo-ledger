@@ -61,6 +61,9 @@ data class AppSettings(
      * ([com.echoledger.mobile.core.ShareGuard]): captions, Live Assist and Live Translate are a black box in a share. Since
      * 2.1 (MOM-02) on by default from Android 15, where they carry FLAG_SECURE only while Android reports a share; off by
      * default before, where on blocks screenshots while they are open. The pill and the after-call card never carry it.
+     *
+     * Retired on 2026-12-19 (CA-A4): every window starts Private in each call and has its own switch. Nothing reads this
+     * any more; it is kept only so settings files written before still read (and their migrations below still run).
      */
     val hideLiveWords: Boolean = com.echoledger.mobile.core.ShareGuard.defaultHideLive(),
     /**

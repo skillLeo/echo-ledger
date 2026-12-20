@@ -142,7 +142,7 @@ class V2LiveTranslateParityTest : ScreenTest() {
                 language = EchoLanguage.English
             )
         }
-        compose.onAllNodes(hasText("Live") and hasClickAction()).onFirst().performClick()
+        compose.onAllNodes(hasText("Assistant") and hasClickAction()).onFirst().performClick()
         compose.waitForIdle()
         press("Watch translate")
         pumpUntil("the new page") { seen("Video settings") }

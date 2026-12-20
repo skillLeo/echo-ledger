@@ -44,10 +44,23 @@ function assistSequences(): array
     return json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR)['sequences'];
 }
 
+/**
+ * The prepared answer, the opening and better_ready (contract 1.9.0-t, pack 2.1): the file's `prep_sequences`, which the
+ * server plays now and the apps join with their prep work.
+ *
+ * @return list<array{name: string, steps: list<array{message: array<string, mixed>, expect: array<string, mixed>}>}>
+ */
+function assistPrepSequences(): array
+{
+    $file = dirname(__DIR__, 4).'/docs/v2/assist-card-sequences.json';
+
+    return json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR)['prep_sequences'] ?? [];
+}
+
 /** @return array{name: string, steps: list<array{message: array<string, mixed>, expect: array<string, mixed>}>} */
 function assistSequence(string $name): array
 {
-    foreach (assistSequences() as $sequence) {
+    foreach ([...assistSequences(), ...assistPrepSequences()] as $sequence) {
         if ($sequence['name'] === $name) {
             return $sequence;
         }
@@ -57,6 +70,8 @@ function assistSequence(string $name): array
 }
 
 dataset('card sequences', fn () => array_combine(array_column(assistSequences(), 'name'), array_map(fn (array $s): array => [$s], assistSequences())));
+
+dataset('prep card sequences', fn () => array_combine(array_column(assistPrepSequences(), 'name'), array_map(fn (array $s): array => [$s], assistPrepSequences())));
 
 /**
  * One HTTP stream's body: [$messages] sent through the server's own EventStream (the app's messages as events), the
@@ -101,6 +116,9 @@ function assistStreamsOf(array $messages): array
             $streams[] = $of[$m['suggestion_id']];
         } elseif (isset($m['suggestion_id'], $of[$m['suggestion_id']])) {
             $streams[] = $of[$m['suggestion_id']];
+        } elseif ($type === 'better_ready' && isset($m['for_suggestion'], $of[$m['for_suggestion']])) {
+            // A better answer comes in the stream of the answer it is for.
+            $streams[] = $of[$m['for_suggestion']];
         } else {
             // A message that names no suggestion (a skip without one): its own request.
             $streams[] = $next++;
@@ -111,6 +129,16 @@ function assistStreamsOf(array $messages): array
 }
 
 it('gives the same card through the relay\'s connection and through HTTP mode\'s streams, after every message', function (array $sequence) {
+    assistPlaySequence($sequence);
+})->with('card sequences');
+
+it('gives the same card for the prepared answer, the opening and better_ready through both transports', function (array $sequence) {
+    assistPlaySequence($sequence);
+})->with('prep card sequences');
+
+/** @param  array{name: string, steps: list<array{message: array<string, mixed>, expect: array<string, mixed>}>}  $sequence */
+function assistPlaySequence(array $sequence): void
+{
     $messages = array_column($sequence['steps'], 'message');
     $expected = array_column($sequence['steps'], 'expect');
 
@@ -154,7 +182,7 @@ it('gives the same card through the relay\'s connection and through HTTP mode\'s
         expect($relay[$i])->toBe($card, 'relay, step '.($i + 1).' ('.$messages[$i]['type'].')')
             ->and($http[$i])->toBe($relay[$i], 'HTTP mode, step '.($i + 1).' ('.$messages[$i]['type'].')');
     }
-})->with('card sequences');
+}
 
 it('has every sequence the apps run', function () {
     expect(count(assistSequences()))->toBeGreaterThanOrEqual(16);
@@ -198,6 +226,9 @@ function assistProject(array $messages): array
         }
         if (array_key_exists('replaces', $m)) {
             $p['replaces'] = $name($m['replaces']);
+        }
+        if (array_key_exists('for_suggestion', $m)) {
+            $p['for_suggestion'] = $name($m['for_suggestion']);
         }
         $out[] = $p;
     }
@@ -261,6 +292,8 @@ function assistWrittenSoFar(): int
 it('streams what the file\'s first sequence says: a suggestion token by token, ending done', function () {
     fakeAssistModels()->on('claude-haiku-5-5', ['Yes, ', '4,200 holds.', ['usage' => [300, 0, 0, 20]]]);
     [$api, $id] = httpSession($this);
+    // A classic style, so the model's words reach the app as they come (the natural style, the default, makes them plain).
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
 
     $events = assistLive($api, $id, ASSIST_Q1);
 
@@ -427,4 +460,55 @@ it('refuses a session under Automatic and Dedicated relay while the relay is dow
         $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'balanced', 'transports' => ['relay', 'http']])
             ->assertStatus(503)->assertJsonPath('code', 'relay_unavailable');
     }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The prepared answer, the opening and better_ready, from the server's own streams (pack 2.1)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** @return array<string, mixed> an interview's preparation with the file's prepared answers */
+function assistSequencePrep(): array
+{
+    return ['type' => 'context_update', 'brief' => ['meeting_type' => 'interview'], 'settings' => ['hint_level' => 'full'],
+        'prep' => ['pack' => 'Meeting: job interview', 'questions' => [
+            ['q' => 'Tell me about yourself.', 'answer' => "I'm Ayesha. For two years I've sold textiles to about 40 shops in Faisalabad.", 'type' => 'intro'],
+            ['q' => 'How big was your route?', 'answer' => 'About 40 shops on one route, visited every week.', 'type' => 'duty'],
+        ]]];
+}
+
+it('streams what the file says of the client opening, with the first context', function () {
+    fakeAssistModels();
+    [$api, $id] = httpSession($this, 'pro', ['mode' => 'fast']);
+    $name = 'The client opening arrives when the session starts, with no question';
+
+    $events = assistLive($api, $id, ['type' => 'context_update', 'brief' => ['meeting_type' => 'existing_client'],
+        'prep' => ['pack' => 'Meeting: a call about the order portal', 'opening' => 'Hi everyone, quick update on the order portal: login, the product list and payments are done.']]);
+
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 4)));
+});
+
+it('streams what the file says of a prepared answer replaced within 1.5 s', function () {
+    fakeAssistModels()->on('claude-haiku-5-5', ['I did route sales for two years.', ['usage' => [300, 0, 0, 10]]]);
+    [$api, $id] = httpSession($this, 'pro', ['mode' => 'fast']);
+    assistLive($api, $id, assistSequencePrep());
+    $name = 'A prepared answer at once, replaced by the fitted answer within 1.5 s';
+
+    $events = assistLive($api, $id, ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' => 'other', 'text' => 'Could you introduce yourself?', 'start_ms' => 1, 'end_ms' => 2]);
+
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 7)));
+});
+
+it('streams what the file says of a prepared answer shown longer than 1.5 s: better_ready, the card unchanged', function () {
+    config(['assist.prepared.swap_ms' => 50]);
+    fakeAssistModels()->on('claude-haiku-5-5', [['wait' => 0.15], 'About forty shops, every week.', ['usage' => [300, 0, 0, 10]]]);
+    [$api, $id] = httpSession($this, 'pro', ['mode' => 'fast']);
+    assistLive($api, $id, assistSequencePrep());
+    $name = 'A prepared answer on the card longer than 1.5 s stays; the fitted answer comes as better_ready';
+
+    $events = assistLive($api, $id, ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' => 'other', 'text' => 'How big was your route?', 'start_ms' => 1, 'end_ms' => 2]);
+
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 5)));
 });

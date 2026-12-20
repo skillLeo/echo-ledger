@@ -167,7 +167,7 @@ class AppShortcutsShellTest : ScreenTest() {
         seed()
         shell()
         awaitText("All recordings")
-        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Assistant").performClick()
         compose.onNodeWithText("Voice note").performClick()
         awaitText("Classic VoiceNote")
         assertEquals(listOf(AppShortcuts.VOICE_NOTE), reported)
@@ -195,7 +195,7 @@ class AppShortcutsShellTest : ScreenTest() {
         pumpUntil("search closed") {
             compose.onAllNodesWithText("Search in All recordings", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Assistant").performClick()
         awaitText("Record calls and meetings")
         compose.onNodeWithText("Library").performClick()
         awaitText("All recordings")

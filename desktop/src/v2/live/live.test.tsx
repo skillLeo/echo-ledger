@@ -5,7 +5,7 @@ import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondW
 import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import type { Prep } from "../assist/adapter";
 import { PrepScreen, TEMPLATES, newDraft, withType } from "../assist/PrepScreen";
-import { CONSENT_LINE, INTERVIEW_NOTE } from "../assist/AssistCard";
+import { CONSENT_LINE } from "../assist/AssistCard";
 import { LiveV2 } from "./LiveV2";
 import { CoachV2 } from "./CoachV2";
 
@@ -37,13 +37,14 @@ describe("prep templates", () => {
 describe("the prep screen", () => {
   const show = () => render(<PrepScreen projects={[{ id: "c1", name: "Qureshi Textiles" }]} onBack={vi.fn()} onStarted={vi.fn()} />);
 
-  it("asks for the meeting, documents, brief and how it helps; an interview says to check AI help is allowed", () => {
+  it("asks for the meeting, documents, brief and how it helps; an interview has no warning line (decision D9)", () => {
     show();
     expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /Meeting type/ })).toHaveAccessibleName("Meeting type Interview");
     for (const name of ["Goals", "Done so far", "Not done yet", "To discuss", "Instructions for the assistant"]) expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Outline" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Some interviews don't allow/);
   });
 
   it("a client meeting shows the consent line with Copy", () => {
@@ -254,6 +255,22 @@ describe("the Live tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Coach" }));
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "Upcoming sessions" })).toBeInTheDocument();
+  });
+
+  it("V23-01: a menu's Practice an Interview… opens the practice, as its button does", async () => {
+    respond("assist_preps_list", [PREP]);
+    const view = render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} practiceRequest={0} />);
+    await act(flushAsync);
+    expect(screen.getByRole("list", { name: "Upcoming sessions" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Practice an interview (free)" }));
+    const byButton = screen.getByRole("heading", { level: 1 }).textContent;
+    view.unmount();
+    const menu = render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} practiceRequest={0} />);
+    await act(flushAsync);
+    menu.rerender(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} practiceRequest={1} />);
+    await act(flushAsync);
+    expect(screen.queryByRole("list", { name: "Upcoming sessions" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(byButton);
   });
 
   it("UX-10: Auto-record calls & meetings is one line, On or Off with Change (Calls & meetings), or Needs setup with Fix (the setup)", async () => {

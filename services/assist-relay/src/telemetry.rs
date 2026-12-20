@@ -19,6 +19,8 @@ pub enum Trigger {
     Formal,
     Detailed,
     Humanize,
+    Deeper,
+    Simpler,
     Translate,
     /// The balanced mode's second model.
     Upgrade,
@@ -35,6 +37,8 @@ impl Trigger {
             Trigger::Formal => "formal",
             Trigger::Detailed => "detailed",
             Trigger::Humanize => "humanize",
+            Trigger::Deeper => "deeper",
+            Trigger::Simpler => "simpler",
             Trigger::Translate => "translate",
             Trigger::Upgrade => "upgrade",
         }
@@ -71,6 +75,8 @@ pub struct SuggestionRecord {
     pub session: String,
     pub suggestion: String,
     pub trigger: Trigger,
+    /// The route it ran on (`answer`, `deeper`, `upgrade`): stage timings per route.
+    pub route: &'static str,
     pub outcome: Outcome,
     pub mode: Mode,
     /// A model id from the settings, never free text.
@@ -137,6 +143,7 @@ impl TelemetrySink for LogSink {
             session = %r.session,
             suggestion = %r.suggestion,
             trigger = r.trigger.as_str(),
+            route = r.route,
             outcome = r.outcome.as_str(),
             mode = r.mode.as_str(),
             model = %r.model,

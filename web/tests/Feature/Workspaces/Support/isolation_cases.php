@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Models\AiExport;
 use App\Models\AiFeedback;
 use App\Models\AppFeedback;
+use App\Models\AssistLibraryFile;
 use App\Models\AssistPrep;
+use App\Models\AssistPrepItem;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\CallDeclinedOffer;
@@ -203,6 +205,11 @@ function isoWorld(bool $sameWorkspace = false): array
     app(InterfaceFlags::class)->set('live_assist', true, 0, [], []);
     $assistPrep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $bob->id, 'meeting_type' => 'boss', 'title' => 'BOB-SECRET-TITLE prep',
         'hint_level' => 'full', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+    // Since 1.9.0-t (Get ready): Bob's bubble and his saved CV.
+    $assistPrepItem = AssistPrepItem::query()->create(['assist_prep_id' => $assistPrep->id, 'workspace_id' => $device->workspace_id, 'user_id' => $bob->id,
+        'section' => 'job', 'kind' => 'text', 'text' => 'BOB-SECRET-JOB', 'status' => 'ready']);
+    $assistLibraryFile = AssistLibraryFile::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $bob->id, 'name' => 'bob-cv.txt',
+        'mime' => 'text/plain', 'size_bytes' => 10, 'text' => 'BOB-SECRET-CV', 'status' => 'ready']);
     $assistSession = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $bob->id, 'device_id' => $device->id, 'mode' => 'fast',
         'platform' => 'android', 'status' => 'active', 'started_at' => now(), 'last_token_at' => now(), 'summary' => 'BOBSECRETNOTE summary']);
     AssistTurn::query()->create(['assist_session_id' => $assistSession->id, 'client_ref' => 'bob-1', 'channel' => 'other', 'start_ms' => 0, 'end_ms' => 10, 'text' => 'BOBSECRETTRANSCRIPT asked']);
@@ -227,7 +234,7 @@ function isoWorld(bool $sameWorkspace = false): array
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
@@ -547,6 +554,20 @@ function isoApiCases(array $b): array
         'api.assist.preps.documents' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/documents", ['file_ids' => ['01ARZ3NDEKTSV4RRFFQ69G5FAV']], 404],
         'api.assist.preps.documents.destroy' => ['DELETE', "/api/assist/preps/{$b['assistPrep']->id}/documents/01ARZ3NDEKTSV4RRFFQ69G5FAV", [], 404],
         'api.assist.preps.arm' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/arm", [], 404],
+        // Since 1.9.0-t (Get ready): Bob's bubbles, his prep's Get ready and his saved CV are the same 404; the library lists Alice's only.
+        'api.assist.preps.items.store' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items", ['section' => 'job', 'text' => 'HIJACK'], 404],
+        'api.assist.preps.items.file' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/file", ['section' => 'job'], fn (TestResponse $r): bool => in_array($r->status(), [404, 422], true)],
+        'api.assist.preps.items.voice' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/voice", ['section' => 'job'], fn (TestResponse $r): bool => in_array($r->status(), [404, 422], true)],
+        'api.assist.preps.items.saved' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/saved", ['section' => 'cv', 'library_file_id' => $b['assistLibraryFile']->id], 404],
+        'api.assist.preps.items.update' => ['PATCH', "/api/assist/preps/{$b['assistPrep']->id}/items/{$b['assistPrepItem']->id}", ['text' => 'HIJACK'], 404],
+        'api.assist.preps.items.destroy' => ['DELETE', "/api/assist/preps/{$b['assistPrep']->id}/items/{$b['assistPrepItem']->id}", [], 404],
+        'api.assist.preps.prepare' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/prepare", [], 404],
+        'api.assist.preps.correct' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/correct", ['text' => 'HIJACK'], 404],
+        'api.assist.preps.answers' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/answers/0", ['text' => 'HIJACK'], 404],
+        'api.assist.preps.copy' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/copy", [], 404],
+        'api.assist.library' => ['GET', '/api/assist/library', [], 'list'],
+        'api.assist.library.store' => ['POST', '/api/assist/library', [], fn (TestResponse $r): bool => $r->status() === 422],
+        'api.assist.library.destroy' => ['DELETE', "/api/assist/library/{$b['assistLibraryFile']->id}", [], 404],
         'api.assist.sessions' => ['GET', '/api/assist/sessions', [], 'list'],
         'api.assist.sessions.store' => ['POST', '/api/assist/sessions', ['platform' => 'desktop', 'prep_id' => $b['assistPrep']->id], 404],
         'api.assist.sessions.show' => ['GET', "/api/assist/sessions/{$b['assistSession']->id}", [], 404],
