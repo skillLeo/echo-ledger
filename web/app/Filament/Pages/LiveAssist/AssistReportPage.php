@@ -12,6 +12,7 @@ use App\Filament\Support\RtlIcons;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Services\Assist\AssistAsk;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -28,7 +29,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * One Live Assist session's report (v1.9 L7/L8): the summary, the Q&A table, coaching, mistakes against the facts,
  * promises, action items and the follow-up email, as GET /api/assist/sessions/{id}/report gives them; Download as
- * Markdown, Print (or save as PDF from the browser), Delete. Only the person's own session in this workspace opens;
+ * Markdown, Print (or save as PDF from the browser), Delete; since V23-30 "Use again for the next round" copies the
+ * session's prep and opens the copy. Only the person's own session in this workspace opens;
  * anyone else's id is the same 404 as an unknown one. While the report is being made, the page looks again every
  * few seconds.
  */
@@ -126,6 +128,34 @@ class AssistReportPage extends Page
         ];
     }
 
+    /** "Use again for the next round": the session's prep copied (its messages' words), opened on its Get ready page. */
+    public function useAgainAction(): Action
+    {
+        return Action::make('useAgain')->label(__('Use again for the next round'))->icon(Heroicon::OutlinedDocumentDuplicate)->color('gray')->size('sm')
+            ->visible(fn (): bool => $this->ownPrep() instanceof AssistPrep)
+            ->action(function (): void {
+                $prep = $this->ownPrep();
+                if (! $prep instanceof AssistPrep) {
+                    return;
+                }
+                $copy = app(AssistPrepWork::class)->copy($prep);
+                Notification::make()->title(__('A copy for the next round is ready'))->body(__('Add what changed, then press Get ready.'))->success()->send();
+                $this->redirect(AssistPrepPage::getUrl(['prep' => $copy->id]));
+            });
+    }
+
+    /** The session's prep while it is still there and the person's own here, and they may change things. */
+    private function ownPrep(): ?AssistPrep
+    {
+        $id = $this->session()->assist_prep_id;
+        if (! self::canChange() || $id === null) {
+            return null;
+        }
+        $prep = AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->find($id);
+
+        return $prep instanceof AssistPrep ? $prep : null;
+    }
+
     /** @return array<string, mixed> */
     protected function getViewData(): array
     {
@@ -139,6 +169,7 @@ class AssistReportPage extends Page
             'meetingType' => __(AssistRecords::MEETING_TYPES[$prep instanceof AssistPrep ? $prep->meeting_type : 'general']),
             'tz' => app(SettingsRepository::class)->displayTimezone(),
             'answers' => $this->answers,
+            'canUseAgain' => $session->report !== null && $this->ownPrep() instanceof AssistPrep,
         ];
     }
 

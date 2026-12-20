@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, resetTauriMock, respondAll } from "../../test/tauri";
 import { RecordingPill, pillLabel, type PillActions, type PillModel } from "./RecordingPill";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -230,6 +230,32 @@ describe("one layout for every recording", () => {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "For 1 hour" }));
     expect(a.onHideFromShares.mock.calls).toEqual([[{ kind: "hour1" }]]);
     expect(callsOf("privacy_hide_all"), "never the main window's own commands").toHaveLength(0);
+  });
+
+  it("V23-11: with ca_privacy_v2 it is Show in screen shares, the four windows' own switches, a closed one greyed", () => {
+    const a = { ...actions(), onShareWindow: vi.fn() };
+    const shareWindows = { line: "Unticked windows are private", windows: [
+      { which: "main" as const, shown: false, open: true, held: true }, { which: "pill" as const, shown: false, open: true, held: true },
+      { which: "captions" as const, shown: true, open: true, held: true }, { which: "card" as const, shown: false, open: false, held: true },
+    ] };
+    render(<RecordingPill model={{ ...CALL, shareWindows }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
+    const menu = screen.getByRole("menu", { name: "Show in screen shares" });
+    expect(items(menu)).toEqual(["‹Show in screen shares", "Main window", "Recording controls", "Captions", "Live Assist card", "Check what a share shows…"], "without ca_names, as the tray says it");
+    expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
+    expect(within(menu).getByText("Unticked windows are private")).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Captions" }));
+    expect(a.onShareWindow.mock.calls).toEqual([["captions", false]]);
+    // A closed window can't be picked.
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "Live Assist card" })).toHaveAttribute("aria-disabled", "true");
+    cleanup();
+    render(<RecordingPill model={{ ...CALL, shareWindows: { ...shareWindows, names: true } }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
+    expect(within(screen.getByRole("menu", { name: "Show in screen shares" })).getByRole("menuitemcheckbox", { name: "Assistant card" })).toBeInTheDocument();
   });
 
   it("More always opens on its own list, even when it opens again while it is still closing", () => {
@@ -585,6 +611,20 @@ describe("the Live Assist button on a call's pill", () => {
     }
   });
 
+  it("in Urdu the storage says the phone's words, its tooltip too", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    try {
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      render(<RecordingPill model={{ ...LIVE, storage: "urgent" }} actions={actions()} />);
+      const storage = screen.getByTestId("pill-storage");
+      expect(storage.textContent).toBe(ur["Storage almost full"]);
+      expect(storage).toHaveAttribute("title", ur["Storage almost full"]);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
   it("in Urdu each status is Urdu, whole, in the Urdu face", async () => {
     const ur = UR as Record<string, string>;
     resetLanguageForTests(ur);
@@ -609,7 +649,7 @@ describe("the Live Assist button on a call's pill", () => {
     const slot = () => document.querySelector(".el-pill__summary .el-pill__slot")!;
     const sizers = () => [...slot().querySelectorAll("[aria-hidden=true].el-pill__sizer")].map((el) => el.textContent);
     const all = sizers();
-    expect(all).toEqual(["No sound", "Check mic", "Didn't work", "Storage low", "Storage full", "Voice note saved", "Recording saved"]);
+    expect(all).toEqual(["No sound", "Check mic", "Didn't work", "Storage almost full", "Storage full", "Voice note saved", "Recording saved"]);
     const before = () => [...document.querySelectorAll(".el-pill__summary > *")].map((el) => el.className);
     const parts = before();
     for (const [what, model] of [
@@ -626,6 +666,9 @@ describe("the Live Assist button on a call's pill", () => {
     rerender(<RecordingPill model={{ ...LIVE, storage: "full" }} actions={actions()} />);
     expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage full");
     expect(screen.getByTestId("pill-storage")).toHaveAttribute("title", "Storage full");
+    // The storage words are the same on both apps (STO-C): "Storage almost full", never a word of the pill's own.
+    rerender(<RecordingPill model={{ ...LIVE, storage: "urgent" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage").textContent).toBe("Storage almost full");
     // A kept screen: its camera and count in the same place for a moment.
     rerender(<RecordingPill model={LIVE} actions={actions()} />);
     await act(async () => { await emitEvent("screens:captured", { count: 3 }); });

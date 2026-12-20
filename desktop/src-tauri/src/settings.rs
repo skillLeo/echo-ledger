@@ -380,11 +380,24 @@ pub struct Settings {
     /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
     /// with it.
     pub assist_thinking: Option<String>,
+    /// The prep's "Screen help" switch: screen help comes on as each call's Call Assistant starts (off by default; the
+    /// card turns it on or off during a call).
+    pub assist_screen_help: bool,
+    /// The card's saved choices were set back to Natural once, with the new card (CA-A2): never again after that.
+    pub assist_style_reset: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
     /// or in `overlay_corner` with no pill, at the size the caption settings give.
     pub caption_place: Option<crate::overlay::place::WindowPlace>,
+    /// `caption_place` already holds the captions' screen-share line (`ca_privacy_v2`): a place saved before grew by it
+    /// once (`privacy::flag_changed`), so its lines keep their room.
+    pub caption_place_share_line: bool,
+    /// `ca_privacy_v2` turned "Private during calls" on once for a person who had the live words shown (V23-11's
+    /// one-time migration); never again after that, whatever they choose.
+    pub private_calls_migrated: bool,
+    /// The one-time line after that migration ([`crate::privacy::share::PRIVATE_CALLS_NOTICE`]); cleared once closed.
+    pub private_calls_notice: bool,
     /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
     pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
     /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
@@ -495,8 +508,13 @@ impl Default for Settings {
             assist_card_offset: None,
             assist_hint_level: None,
             assist_thinking: None,
+            assist_screen_help: false,
+            assist_style_reset: false,
             caption_offset: None,
             caption_place: None,
+            caption_place_share_line: false,
+            private_calls_migrated: false,
+            private_calls_notice: false,
             assist_card_place: None,
             dictation_place: None,
             browser_automation: false,

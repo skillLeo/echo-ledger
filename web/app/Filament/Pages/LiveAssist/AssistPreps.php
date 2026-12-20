@@ -43,7 +43,8 @@ use UnitEnum;
  * Live Assist preps (v1.9 L8, docs/API_ASSIST.md "Preps"): make one for a meeting (its type, who, the goals, what to
  * discuss, a project and its documents, the mode, the hint level and language help), schedule it, change or cancel
  * it. A prep is started from the desktop or phone app ("Start now", or armed before its time); the console holds the
- * same preps as the apps.
+ * same preps as the apps. Since V23-30 a prep opens on its Get ready page (AssistPrepPage): the boxes, Get ready and
+ * what it understood; the old brief fields are under More options.
  */
 class AssistPreps extends Page implements HasTable
 {
@@ -99,7 +100,9 @@ class AssistPreps extends Page implements HasTable
                 ->action(function (array $data): void {
                     $prep = new AssistPrep(['workspace_id' => (int) CurrentWorkspace::id(), 'user_id' => self::personId()]);
                     self::save($prep, $data);
-                    Notification::make()->title(__('Prep saved'))->body(__('Start it from the desktop or phone app.'))->success()->send();
+                    Notification::make()->title(__('Prep saved'))->body(__('Now tell the assistant what you know, then press Get ready.'))->success()->send();
+                    // Straight on to what the person does next: the boxes and Get ready.
+                    $this->redirect(AssistPrepPage::getUrl(['prep' => $prep->id]));
                 }),
         ];
     }
@@ -111,6 +114,7 @@ class AssistPreps extends Page implements HasTable
         return $table
             ->query(fn (): Builder => AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with(['project', 'documents']))
             ->defaultSort('updated_at', 'desc')
+            ->recordUrl(fn (AssistPrep $p): string => AssistPrepPage::getUrl(['prep' => $p->id]))
             ->columns([
                 TextColumn::make('title')->label(__('Meeting'))->weight('semibold')->placeholder(__('Untitled'))
                     ->description(fn (AssistPrep $p): string => $p->counterpart !== null
@@ -132,14 +136,12 @@ class AssistPreps extends Page implements HasTable
                     ->query(fn (Builder $q, array $data): Builder => ($data['value'] ?? 'open') === 'open' ? $q->whereIn('status', ['draft', 'scheduled', 'armed']) : $q),
             ])
             ->recordActions([
+                Action::make('getReady')->label(__('Get ready'))->icon(Heroicon::OutlinedSparkles)
+                    ->url(fn (AssistPrep $p): string => AssistPrepPage::getUrl(['prep' => $p->id])),
                 Action::make('edit')->label(__('Edit'))->icon(Heroicon::OutlinedPencilSquare)->color('gray')
                     ->visible(fn (AssistPrep $p): bool => self::canChange() && ! in_array($p->currentStatus(), ['done', 'cancelled'], true))
                     ->modalHeading(__('Edit prep'))->modalWidth('3xl')
-                    ->fillForm(fn (AssistPrep $p): array => [
-                        ...$p->only(['meeting_type', 'counterpart', 'company', 'goals', 'done', 'not_done', 'to_discuss', 'instructions', 'hint_level', 'mode', 'language_help']),
-                        'title' => $p->title, 'client_id' => $p->client_id, 'file_ids' => $p->documents->pluck('id')->all(),
-                        'scheduled_at' => $p->scheduled_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('Y-m-d H:i:s'),
-                    ])
+                    ->fillForm(fn (AssistPrep $p): array => self::formData($p))
                     ->schema(fn (): array => self::form())
                     ->modalSubmitActionLabel(__('Save prep'))
                     ->action(function (AssistPrep $p, array $data): void {
@@ -165,8 +167,13 @@ class AssistPreps extends Page implements HasTable
             ->emptyStateDescription(__('A prep tells Live Assist about a meeting: who it is with, your goals and what to discuss.'));
     }
 
-    /** @return list<Component|Field> */
-    private static function form(): array
+    /**
+     * The prep's details: what kind of call, its title, who and when; the old brief fields (Live Assist reads them as
+     * they are) under More options, folded.
+     *
+     * @return list<Component|Field>
+     */
+    public static function form(): array
     {
         $text = fn (string $name, string $label, string $placeholder = ''): Textarea => Textarea::make($name)->label($label)->rows(3)->maxLength(AssistPrep::MAX_TEXT)->placeholder($placeholder);
 
@@ -181,29 +188,41 @@ class AssistPreps extends Page implements HasTable
                     }),
                 TextInput::make('title')->label(__('Title'))->placeholder(__('Interview at Acme'))->maxLength(200),
                 TextInput::make('counterpart')->label(__('assist_context.with_person'))->placeholder(__('Sara Khan'))->maxLength(200),
-                TextInput::make('company')->label(__('Company'))->maxLength(200),
-                Select::make('client_id')->label(__('Project'))->placeholder(__('None'))->searchable()->live()
-                    ->options(fn (): array => self::projects()->pluck('name', 'id')->all())
-                    ->afterStateUpdated(fn (Set $set) => $set('file_ids', [])),
+                DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->displayTimezone())
+                    ->helperText(__('Leave empty to start it whenever you like.')),
+            ]),
+            Section::make(__('More options'))->compact()->collapsible()->collapsed()->schema([
+                Grid::make(2)->schema([
+                    TextInput::make('company')->label(__('Company'))->maxLength(200),
+                    Select::make('client_id')->label(__('Project'))->placeholder(__('None'))->searchable()->live()
+                        ->options(fn (): array => self::projects()->pluck('name', 'id')->all())
+                        ->afterStateUpdated(fn (Set $set) => $set('file_ids', [])),
+                ]),
                 Select::make('file_ids')->label(__('Documents'))->multiple()->maxItems(20)
                     ->helperText(__('Files of the project that Live Assist reads, such as a job description or a brief.'))
                     ->options(fn (Get $get): array => filled($get('client_id')) ? self::files((string) $get('client_id'))->pluck('name', 'id')->all() : [])
                     ->disabled(fn (Get $get): bool => blank($get('client_id'))),
-            ]),
-            Section::make(__('What to know'))->compact()->schema([
                 $text('goals', __('My goals'), __('Get the offer; agree the start date')),
                 Grid::make(2)->schema([$text('done', __('Done so far')), $text('not_done', __('Not done yet'))]),
                 $text('to_discuss', __('To discuss')),
                 $text('instructions', __('Instructions for Live Assist'), __('Keep answers short; mention my Laravel work')),
+                Grid::make(3)->schema([
+                    Select::make('mode')->label(__('Mode'))->options(self::words(AssistRecords::MODES))->required()->selectablePlaceholder(false)
+                        ->helperText(__('Your plan decides which modes start.')),
+                    Select::make('hint_level')->label(__('Hints'))->options(self::words(AssistRecords::HINT_LEVELS))->required()->selectablePlaceholder(false),
+                    Select::make('language_help')->label(__('Language help'))->options(self::words(AssistRecords::LANGUAGE_HELP))->required()->selectablePlaceholder(false),
+                ]),
             ]),
-            Grid::make(4)->schema([
-                Select::make('mode')->label(__('Mode'))->options(self::words(AssistRecords::MODES))->required()->selectablePlaceholder(false)
-                    ->helperText(__('Your plan decides which modes start.')),
-                Select::make('hint_level')->label(__('Hints'))->options(self::words(AssistRecords::HINT_LEVELS))->required()->selectablePlaceholder(false),
-                Select::make('language_help')->label(__('Language help'))->options(self::words(AssistRecords::LANGUAGE_HELP))->required()->selectablePlaceholder(false),
-                DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->displayTimezone())
-                    ->helperText(__('Leave empty to start it whenever you like.')),
-            ]),
+        ];
+    }
+
+    /** @return array<string, mixed> [$prep] as the form shows it */
+    public static function formData(AssistPrep $prep): array
+    {
+        return [
+            ...$prep->only(['meeting_type', 'counterpart', 'company', 'goals', 'done', 'not_done', 'to_discuss', 'instructions', 'hint_level', 'mode', 'language_help']),
+            'title' => $prep->title, 'client_id' => $prep->client_id, 'file_ids' => $prep->documents->pluck('id')->all(),
+            'scheduled_at' => $prep->scheduled_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('Y-m-d H:i:s'),
         ];
     }
 
@@ -212,7 +231,7 @@ class AssistPreps extends Page implements HasTable
      *
      * @param  array<string, mixed>  $data
      */
-    private static function save(AssistPrep $prep, array $data): void
+    public static function save(AssistPrep $prep, array $data): void
     {
         foreach (['meeting_type' => AssistRecords::MEETING_TYPES, 'mode' => AssistRecords::MODES, 'hint_level' => AssistRecords::HINT_LEVELS, 'language_help' => AssistRecords::LANGUAGE_HELP] as $field => $allowed) {
             if (array_key_exists((string) ($data[$field] ?? ''), $allowed)) {

@@ -175,27 +175,44 @@ async fn a_final_question_streams_word_by_word_with_latency_and_usage() {
     assert_eq!(usage["estimated"], false);
 }
 
+/// The automatic Balanced upgrade turned on (it is off by default).
+fn upgrade_config() -> RelayConfig {
+    let mut config = RelayConfig::built_in();
+    config.upgrade.automatic = true;
+    config
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_hard_question_in_balanced_gets_a_draft_then_the_upgrade() {
+async fn the_automatic_upgrade_is_off_by_default() {
     let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(claims("s-no-upgrade"));
+    ready(&mut s).await;
+    s.send(final_turn("o-7", "other", HARD)).await;
+    let draft = s.until("suggestion_end").await;
+    assert_eq!(draft[0]["draft"], false);
+    assert!(s.drain(Duration::from_secs(3)).await.is_empty());
+    assert!(h.mock(ProviderKind::Anthropic).requests().iter().all(|(m, _)| m != "claude-sonnet-5-5"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hard_question_s_upgrade_comes_as_better_ready_and_never_replaces_the_card() {
+    let h = harness(upgrade_config());
     let mut s = h.connect(claims("s-upgrade"));
     ready(&mut s).await;
     s.send(final_turn("o-7", "other", HARD)).await;
     let draft = s.until("suggestion_end").await;
     assert_eq!((draft[0]["draft"].as_bool(), draft[0]["model"].as_str()), (Some(true), Some("claude-haiku-5-5")));
     let draft_id = draft[0]["suggestion_id"].as_str().unwrap().to_owned();
-    let upgrade = s.until("suggestion_end").await;
-    let start = &upgrade[0];
-    assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("upgrade"), Some("claude-sonnet-5-5")));
-    assert_eq!(start["replaces"], draft_id.as_str());
-    let tokens = of_type(&upgrade, "token");
-    assert_eq!(tokens.len(), 1, "the upgrade arrives whole");
-    assert_eq!(tokens[0]["text"], unmarked(&mock_reply(Purpose::Answer, HARD)));
+    let better = s.next().await;
+    assert_eq!(better["type"], "better_ready");
+    assert_eq!(better["for_suggestion"], draft_id.as_str());
+    assert_eq!(better["text"], unmarked(&mock_reply(Purpose::Answer, HARD)));
+    assert!(s.drain(Duration::from_secs(1)).await.is_empty(), "no suggestion_start takes the card");
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_upgrade_is_dropped_once_i_start_speaking() {
-    let h = harness(RelayConfig::built_in());
+    let h = harness(upgrade_config());
     let mut s = h.connect(claims("s-upgrade-me"));
     ready(&mut s).await;
     s.send(final_turn("o-8", "other", HARD)).await;
@@ -203,7 +220,7 @@ async fn the_upgrade_is_dropped_once_i_start_speaking() {
     // I start answering before the upgrade is ready (Sonnet's mock takes about 1.3 s).
     s.send(json!({"type": "turn_partial", "turn_id": "m-8", "channel": "me", "text": "So at Acme I", "silence_ms": 0})).await;
     let later = s.drain(Duration::from_secs(3)).await;
-    assert!(of_type(&later, "suggestion_start").is_empty(), "{later:?}");
+    assert!(of_type(&later, "suggestion_start").is_empty() && of_type(&later, "better_ready").is_empty(), "{later:?}");
     let upgrade = h.telemetry.suggestions().into_iter().find(|r| r.trigger == Trigger::Upgrade).expect("an upgrade record");
     assert_eq!(upgrade.outcome, Outcome::Discarded);
 }
@@ -237,7 +254,7 @@ async fn a_model_that_breaks_mid_answer_is_replaced_by_the_fallback_model() {
     let first = &of_type(&seen, "suggestion_start")[0];
     let broken = first["suggestion_id"].as_str().unwrap();
     assert_eq!(first["model"], "claude-haiku-5-5");
-    // The plain filter of the natural style (the default) holds a space until the next word comes.
+    // The natural style's filters (the default) hold a space until the next word comes.
     assert_eq!(text_of(&seen, broken), "Yes, I can", "three words reached the card");
     let end = seen.last().unwrap();
     assert_eq!((end["suggestion_id"].as_str(), end["status"].as_str()), (Some(broken), Some("superseded")));
@@ -276,24 +293,23 @@ async fn broken_draft(h: &Harness, s: &mut Driver, turn: &str) -> (String, Strin
 
 #[tokio::test(start_paused = true)]
 async fn a_draft_replaced_mid_answer_keeps_its_upgrade() {
-    let h = harness(RelayConfig::built_in());
+    let h = harness(upgrade_config());
     let mut s = h.connect(claims("s-break-upgrade"));
     let (_, fallback_id) = broken_draft(&h, &mut s, "o-21").await;
-    let upgrade = s.until("suggestion_end").await;
-    let start = &upgrade[0];
-    assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("upgrade"), Some("claude-sonnet-5-5")));
-    assert_eq!(start["replaces"], fallback_id.as_str(), "it replaces the fallback's answer");
-    assert_eq!(text_of(&upgrade, start["suggestion_id"].as_str().unwrap()), unmarked(&mock_reply(Purpose::Answer, HARD)));
+    let better = s.next().await;
+    assert_eq!(better["type"], "better_ready");
+    assert_eq!(better["for_suggestion"], fallback_id.as_str(), "it is for the fallback's answer");
+    assert_eq!(better["text"], unmarked(&mock_reply(Purpose::Answer, HARD)));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_draft_replaced_mid_answer_loses_its_upgrade_once_i_speak() {
-    let h = harness(RelayConfig::built_in());
+    let h = harness(upgrade_config());
     let mut s = h.connect(claims("s-break-upgrade-me"));
     broken_draft(&h, &mut s, "o-22").await;
     s.send(json!({"type": "turn_partial", "turn_id": "m-22", "channel": "me", "text": "So at Acme I", "silence_ms": 0})).await;
     let later = s.drain(Duration::from_secs(3)).await;
-    assert!(of_type(&later, "suggestion_start").is_empty(), "{later:?}");
+    assert!(of_type(&later, "better_ready").is_empty(), "{later:?}");
     let upgrade = h.telemetry.suggestions().into_iter().find(|r| r.trigger == Trigger::Upgrade).expect("an upgrade record");
     assert_eq!(upgrade.outcome, Outcome::Discarded);
 }
@@ -354,8 +370,18 @@ fn ladder_config() -> RelayConfig {
         model.long_context = None;
     }
     config.budget.expected_output_tokens = 32;
-    // Short longest answers: a mode's worst case (both models, the longest answer) stays near its usual reserve, so the
-    // budget steps down mode by mode as it is spent.
+    // Short longest answers: a mode's worst case (the answer's two models and its Go deeper, the longest answers)
+    // stays near its usual reserve, so the budget steps down mode by mode as it is spent.
+    for mode in Mode::LADDER {
+        config.modes.get_mut(mode).max_output_tokens = 40;
+    }
+    config.routes.answer.max_output_tokens = 40;
+    config.routes.deeper_standard.max_output_tokens = 40;
+    config.routes.deeper_best.max_output_tokens = 40;
+    config.routes.deeper_standard.thinking_tokens = 0;
+    config.routes.deeper_best.thinking_tokens = 0;
+    // Every answer runs on the fast lane: priced so that a few of them spend the budget.
+    config.models.get_mut("claude-haiku-5-5").unwrap().price.output = 100.0;
     config.answers.natural = 40;
     // The same hard question again and again spends the budget down: each time is a new question here.
     config.speculative.repeat_window_ms = 0;
@@ -384,9 +410,14 @@ async fn the_budget_steps_down_one_mode_at_a_time_and_captions_never_stop() {
                 assert_eq!(message["reason"], "budget", "{message}");
                 steps.push(message["to"].as_str().unwrap().to_owned());
             }
+            if message["type"] == "notice" {
+                steps.push(format!("notice {}", message["code"].as_str().unwrap()));
+            }
         }
     }
-    assert_eq!(steps, ["deep", "balanced", "fast", "captions_only"]);
+    // Max and Deep are both Best (Opus for Go deeper): the deep jobs step down first (Best to Standard, then Light,
+    // each with the code budget_light), then the fast answers stop.
+    assert_eq!(steps, ["balanced", "notice budget_light", "fast", "notice budget_light", "captions_only"]);
 
     // Captions only: turns keep coming in without errors, the connection stays, help now says why it is off.
     for turn in 0..5 {
@@ -532,12 +563,17 @@ async fn practice_gets_fast_on_free_and_a_live_free_session_gets_fast_only() {
 
 #[tokio::test(start_paused = true)]
 async fn assist_time_running_out_leaves_captions_only() {
-    let h = harness(RelayConfig::built_in());
+    // No grace here (tests/budget.rs has the grace after the month's live minutes).
+    let mut config = RelayConfig::built_in();
+    config.budget.grace_minutes = 0;
+    let h = harness(config);
     let mut short = claims("s-time");
     short.budget.seconds_left = 5;
     let mut s = h.connect(short);
     ready(&mut s).await;
-    let changed = s.next_within(Duration::from_secs(10)).await.expect("a notice");
+    let used = s.next_within(Duration::from_secs(10)).await.expect("a notice");
+    assert_eq!(used, json!({"type": "notice", "code": "live_minutes_used"}));
+    let changed = s.next().await;
     assert_eq!((changed["to"].as_str(), changed["reason"].as_str()), (Some("captions_only"), Some("assist_time")));
 }
 

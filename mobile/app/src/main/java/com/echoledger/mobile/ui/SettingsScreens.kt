@@ -921,9 +921,9 @@ private fun ConsentCard(vm: MainViewModel, settings: AppSettings) {
 
 /**
  * Settings → Privacy & data (since 2.0.5, the owner's decision; words from docs/v2/copy/call-choice.md): Block
- * screenshots of EchoLedger (the app's own screens, off by default) and Hide EchoLedger's live words in screen shares
- * (captions, Live Assist and Live Translate; on by default from Android 15, off before; the pill and the after-call card
- * always show; 2.1, MOM-02). They replace During screen sharing.
+ * screenshots of EchoLedger (the app's own screens, off by default) and, since 2026-12-19 (CA-A4), the note that each
+ * live-words window starts Private in a call with its own switch (the pill and the after-call card always show). They
+ * replace During screen sharing.
  */
 @Composable
 private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
@@ -932,20 +932,17 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_block_screens_help),
         settings.blockScreens
     ) { v -> vm.updateSettings { it.copy(blockScreens = v) } }
-    ScreenSwitch(
-        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_hide_live_words),
-        androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.hideLiveWordsHelp()),
-        settings.hideLiveWords
-    ) { v -> vm.updateSettings { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } }
-    // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
-    if (settings.liveWordsTurnedOff) {
-        SectionCard {
-            Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_live_words_turned_off), fontSize = 13.sp)
-            TextButton(onClick = { vm.updateSettings { it.copy(liveWordsTurnedOff = false) } }) {
-                Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_close))
-            }
-        }
-    }
+    // Each live-words window starts Private in a call; its own switch, in its header, decides until it closes (CA-A4).
+    Text(
+        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.share_settings_title),
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp)
+    )
+    Text(
+        androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.shareSettingsNote()),
+        color = Brand.Muted,
+        fontSize = 12.sp
+    )
 }
 
 /** One switch of Privacy & data with its words and line; TalkBack reads the words. */

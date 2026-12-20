@@ -585,7 +585,10 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     };
     let size = match (label, kept) {
         (_, Some(kept)) => (kept.w.max(place::min_size(label).0), kept.h.max(place::min_size(label).1)),
-        (OVERLAY, _) => caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width),
+        (OVERLAY, _) => {
+            let (w, h) = caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width);
+            (w, h + crate::privacy::caption_line_px(app))
+        }
         (DICTATION, _) => scaled_size(DICTATION_SIZE, text_scale()),
         (PILL, _) => scaled_size(base_now(PILL).unwrap_or(PILL_SIZE), text_scale()),
         (ASSIST, _) => ASSIST_SIZE,
@@ -1107,6 +1110,7 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
 pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style: &CaptionStyle, corner: Corner, shape_changed: bool) {
     let Some(window) = app.get_webview_window(OVERLAY) else { return };
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
+    let h = h + crate::privacy::caption_line_px(app);
     let placed = app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some());
     if placed {
         if shape_changed && let Some((at, _)) = frame_of(&window) {
@@ -1742,7 +1746,8 @@ mod tests {
         assert!(use_escape.contains("listen(\"window:escape\", () => latest.current())"));
         for (page, call) in [
             ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
-            ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
+            // Card v2's ⋯, when open, takes the Esc first; then the card hides.
+            ("src/v2/assist/AssistApp.tsx", "if (escapeFirst.current?.()) return;\n    onHide();"),
             // Its right-click menu, when open, takes the Esc first.
             ("src/views/dictation/DictationApp.tsx", "useEscape(escape, cancel);"),
         ] {

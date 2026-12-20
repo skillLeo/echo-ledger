@@ -120,7 +120,99 @@ pub trait ScreenSystem: Send + Sync {
     fn window_title(&self, _target: Target) -> Option<String> {
         None
     }
+    /// Every window of other apps now (EchoLedger's own left out), the meeting app's marked: screen help's picker
+    /// ([`pickable`]). None where the system can't list them, or without the permission.
+    fn windows(&self, _meeting: Option<&MeetingTree>) -> Vec<SysWindow> {
+        Vec::new()
+    }
+    /// The system's own window picker (macOS 14 `SCContentSharingPicker`, the Windows.Graphics.Capture picker): what
+    /// the person picked, to be found among [`ScreenSystem::windows`] ([`picked_window`]); none when they cancelled.
+    /// `Err` where there is no system picker or it failed: the app's own list is shown instead.
+    fn system_pick(&self, _excluded: &[String]) -> Result<Option<SystemPick>, String> {
+        Err("no system picker".into())
+    }
 }
+
+/// What a system picker says of the window picked: its id when the system tells it (macOS 15.2), its title (Windows),
+/// its size in points or pixels (macOS 14).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SystemPick {
+    pub id: Option<isize>,
+    pub title: Option<String>,
+    pub size: Option<(f64, f64)>,
+}
+
+/// A window screen help may look at, as its picker lists it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Pickable {
+    pub id: isize,
+    /// The app's name as people know it ("Visual Studio Code", "Code" for `Code.exe`).
+    pub app: String,
+    pub title: String,
+    /// A window of the meeting app (it shows the other side's share).
+    pub meeting: bool,
+}
+
+/// Screen help's windows are this many pixels at least (a toolbar or a notification is never one).
+pub const PICKABLE_AREA: i64 = 300 * 200;
+
+/// An app's name as people read it (pure): a Windows image name without `.exe`.
+pub fn app_name(process: &str) -> String {
+    let name = process.trim();
+    name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name).to_string()
+}
+
+/// The windows screen help offers (pure): shown now, not a palette or a toolbar, big enough, with a title, and never
+/// an app the person keeps out of screens (password managers by default). The meeting app's windows come first, the
+/// rest in the system's order (front to back).
+pub fn pickable(windows: &[SysWindow], excluded: &[String]) -> Vec<Pickable> {
+    let mut out: Vec<Pickable> = windows
+        .iter()
+        .filter(|w| w.facts.showing() && !w.facts.tool && w.facts.area >= PICKABLE_AREA && !w.facts.title.trim().is_empty() && !w.excluded(excluded))
+        .map(|w| Pickable { id: w.id, app: app_name(&w.facts.process), title: w.facts.title.trim().to_string(), meeting: w.meeting })
+        .collect();
+    out.sort_by_key(|p| !p.meeting);
+    out
+}
+
+/// The window a system picker's answer names among `windows` (pure): by its id, else the one with its title, else
+/// the only one of its size (within a point); none when it isn't there, is kept out of screens, or can't be told apart.
+pub fn picked_window(pick: &SystemPick, windows: &[SysWindow], excluded: &[String]) -> Result<Pickable, &'static str> {
+    let listed = pickable(windows, excluded);
+    let found = |w: &SysWindow| listed.iter().find(|p| p.id == w.id).cloned();
+    let kept_out = |w: &SysWindow| w.excluded(excluded);
+    let one = |mut matches: Vec<&SysWindow>| -> Option<Result<Pickable, &'static str>> {
+        match matches.len() {
+            0 => None,
+            1 => {
+                let w = matches.remove(0);
+                Some(if kept_out(w) { Err(KEPT_OUT) } else { found(w).ok_or(NOT_PICKABLE) })
+            }
+            _ => Some(Err(NOT_PICKABLE)),
+        }
+    };
+    if let Some(id) = pick.id
+        && let Some(found) = one(windows.iter().filter(|w| w.id == id).collect())
+    {
+        return found;
+    }
+    if let Some(title) = pick.title.as_deref().map(str::trim).filter(|t| !t.is_empty())
+        && let Some(found) = one(windows.iter().filter(|w| w.facts.title.trim() == title).collect())
+    {
+        return found;
+    }
+    if let Some((w, h)) = pick.size
+        && let Some(found) = one(windows.iter().filter(|x| x.facts.showing() && x.size.is_some_and(|(xw, xh)| (f64::from(xw) - w).abs() <= 1.0 && (f64::from(xh) - h).abs() <= 1.0)).collect())
+    {
+        return found;
+    }
+    Err(NOT_PICKABLE)
+}
+
+/// A window of an app the person keeps out of screens was picked.
+pub const KEPT_OUT: &str = "That app is kept out of screens, so screen help can't look at it.";
+/// The system picker's window can't be found or used.
+pub const NOT_PICKABLE: &str = "Screen help can't use that window. Pick another one.";
 
 /// The capture of this computer: Windows.Graphics.Capture on Windows, ScreenCaptureKit on macOS, none elsewhere.
 pub struct Native;
@@ -177,6 +269,30 @@ impl ScreenSystem for Native {
         chosen_title(target)
     }
 
+    fn windows(&self, meeting: Option<&MeetingTree>) -> Vec<SysWindow> {
+        #[cfg(windows)]
+        return windows::windows_list(meeting);
+        #[cfg(target_os = "macos")]
+        return macos::windows_list(meeting);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            let _ = meeting;
+            Vec::new()
+        }
+    }
+
+    fn system_pick(&self, excluded: &[String]) -> Result<Option<SystemPick>, String> {
+        #[cfg(windows)]
+        return windows::system_pick(excluded);
+        #[cfg(target_os = "macos")]
+        return macos::system_pick(excluded);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            let _ = excluded;
+            Err("no system picker".into())
+        }
+    }
+
     fn open(&self, target: Target) -> Result<Box<dyn Grab>, String> {
         #[cfg(windows)]
         return windows::open(target);
@@ -203,6 +319,8 @@ pub struct SysWindow {
     /// The app's bundle id (macOS), compared with the excluded apps beside its name.
     pub bundle: Option<String>,
     pub facts: WindowFacts,
+    /// Its size in whole points (macOS), to find what the system picker picked.
+    pub size: Option<(i32, i32)>,
 }
 
 impl SysWindow {
@@ -312,6 +430,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn screen_help_offers_big_titled_windows_never_an_excluded_app_the_meeting_first() {
+        let mut windows = vec![
+            win(1, "Code.exe", "UserController.php - acme-api - Visual Studio Code", false, 1),
+            win(2, "Bitwarden.exe", "Bitwarden", false, 1),
+            win(3, "Zoom.exe", "Zoom Meeting", true, 1),
+            win(4, "chrome.exe", "", false, 1),
+        ];
+        windows.push(SysWindow { facts: WindowFacts { area: 100 * 100, ..windows[0].facts.clone() }, id: 5, ..windows[0].clone() });
+        windows.push(SysWindow { facts: WindowFacts { tool: true, ..windows[0].facts.clone() }, id: 6, ..windows[0].clone() });
+        windows.push(SysWindow { facts: WindowFacts { minimised: true, ..windows[0].facts.clone() }, id: 7, ..windows[0].clone() });
+        let listed = pickable(&windows, &excluded());
+        assert_eq!(listed.iter().map(|p| p.id).collect::<Vec<_>>(), [3, 1], "the meeting first; no vault, untitled, small, palette or minimised window");
+        assert_eq!((listed[1].app.as_str(), listed[1].meeting), ("Code", false));
+    }
+
+    #[test]
+    fn a_system_picker_s_window_is_found_by_id_title_or_size_and_a_vault_is_refused() {
+        let mut code = win(1, "Visual Studio Code", "UserController.php — acme-api", false, 1);
+        code.size = Some((1440, 900));
+        let mut vault = win(2, "1Password", "1Password", false, 1);
+        vault.size = Some((800, 600));
+        let mut other = win(3, "Safari", "Docs", false, 1);
+        other.size = Some((1440, 900));
+        let windows = vec![code, vault, other];
+        let by = |pick: SystemPick| picked_window(&pick, &windows, &excluded());
+        assert_eq!(by(SystemPick { id: Some(1), ..Default::default() }).unwrap().id, 1);
+        assert_eq!(by(SystemPick { title: Some("Docs".into()), ..Default::default() }).unwrap().id, 3);
+        assert_eq!(by(SystemPick { id: Some(2), ..Default::default() }), Err(KEPT_OUT));
+        assert_eq!(by(SystemPick { size: Some((800.0, 600.4)), ..Default::default() }), Err(KEPT_OUT));
+        assert_eq!(by(SystemPick { size: Some((1440.0, 900.0)), ..Default::default() }), Err(NOT_PICKABLE), "two of that size: not a guess");
+        assert_eq!(by(SystemPick::default()), Err(NOT_PICKABLE));
+    }
+
+    #[test]
     fn coregraphics_layouts_are_read_as_bgra() {
         // ScreenCaptureKit: 32-bit little-endian, premultiplied alpha first.
         assert_eq!(pixel_order((2 << 12) | 2), Some(PixelOrder::Bgra));
@@ -338,7 +490,7 @@ mod tests {
     }
 
     fn win(id: isize, process: &str, title: &str, meeting: bool, display: isize) -> SysWindow {
-        SysWindow { id, meeting, displays: vec![display], bundle: None, facts: WindowFacts { title: title.into(), process: process.into(), visible: true, area: 1_000_000, ..Default::default() } }
+        SysWindow { id, meeting, displays: vec![display], bundle: None, size: None, facts: WindowFacts { title: title.into(), process: process.into(), visible: true, area: 1_000_000, ..Default::default() } }
     }
 
     fn tree(app: SourceApp, name: &str, browser: bool) -> MeetingTree {

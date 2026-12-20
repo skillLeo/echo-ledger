@@ -38,6 +38,8 @@ export interface SettingRequires {
   urdu?: boolean;
   /** Only while the account's call rules are on (contract 2.0.0-w, the call_rules flag). */
   callRules?: boolean;
+  /** Only with ca_privacy_v2 (CA-A4: every window private in calls, each with its own switch). */
+  privacyV2?: boolean;
 }
 
 export interface SettingEntry {
@@ -233,6 +235,18 @@ export const SETTINGS: readonly SettingEntry[] = [
   // Screen-share privacy (since v1.8.1; it replaces Captions › "Show during screen share").
   { id: "share_privacy", title: "Screen-share privacy", page: null, root: "App", kind: "page",
     keywords: ["privacy", "screen sharing", "screen share", "hide from screen sharing", "presentation", "private notes", "zoom", "teams", "meet"], ru: ["screen share", "chupao"], ur: ["اسکرین شیئر"] },
+  // V23-11 (ca_privacy_v2): the account's switch, which decides the four windows' default during calls only (a call keeps
+  // it as it was when the call started), and the Learn more under the rows.
+  { id: "share_privacy.calls", title: "Private during calls", page: "share_privacy", kind: "switch", requires: { privacyV2: true },
+    description: "People watching your screen share or recording don't see the assistant card, captions or controls. You can show any window from the window itself.",
+    // Titles stay short (31 characters); the switch's whole sentence is found by search too.
+    aliases: ["During calls, keep EchoLedger windows private", "Hide live words", "Hide EchoLedger from screen sharing"],
+    keywords: ["screen share", "screen sharing", "private", "during calls", "recording", "hide from screen shares", "account"], ru: ["screen share", "private rakho"], ur: ["اسکرین شیئر", "نجی رکھیں"] },
+  { id: "share_privacy.main_timed", title: "Hide main window for a while", page: "share_privacy", kind: "info", requires: { privacyV2: true },
+    keywords: ["hide for", "15 minutes", "1 hour", "until i quit", "main window", "screen share"], ru: ["main window chupao"], ur: ["مین ونڈو چھپائیں"] },
+  { id: "share_privacy.learn", title: "Learn more", page: "share_privacy", kind: "info", requires: { privacyV2: true },
+    description: "Private means EchoLedger keeps its own windows out of screen shares, screen recordings and screenshots made on this computer. It does not change what people in the room, or monitoring and exam software, can see.",
+    keywords: ["learn more", "private", "screen share", "exam software", "monitoring"], ru: ["private ka matlab"], ur: ["نجی کا مطلب"] },
   // Since v2.0 each window has its own: the main window shown unless hidden for a while, the Live Assist card and the
   // captions hidden unless shown on that window; the other floating windows follow "Other floating windows".
   { id: "share_privacy.main", title: "Main window", page: "share_privacy", kind: "info",
@@ -247,6 +261,9 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "share_privacy.always", title: "Recording controls", page: "share_privacy", kind: "info",
     aliases: ["Recording controls & after-call card", "After-call card"],
     keywords: ["always shown", "screenshots", "screen recording"], ru: ["hamesha dikhe"], ur: ["ہمیشہ دکھائی دے"] },
+  // CA-A4 (ca_privacy_v2): the recording controls have their own switch, so the after-call card has its own row.
+  { id: "share_privacy.after_call", title: "After-call card", page: "share_privacy", kind: "info", requires: { privacyV2: true },
+    keywords: ["always shown", "after-call card", "screenshots", "screen recording"], ru: ["hamesha dikhe"], ur: ["کال کے بعد کا کارڈ"] },
   { id: "share_privacy.dictation", title: "Dictation box", page: "share_privacy", kind: "info",
     keywords: ["always shown", "dictation", "your own words", "screenshots"], ru: ["dictation hamesha dikhe"], ur: ["ڈکٹیشن"] },
   { id: "share_privacy.hiding", title: "Live Translate", page: "share_privacy", kind: "choice", resettable: true,

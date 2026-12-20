@@ -5,6 +5,7 @@
 // page under the one title row (UX-20: ← →, the page's title and count, the search, the status items). The rail and the
 // panel run to the top: on a Mac the window's buttons sit in the rail's top cell. Clicking the selected place again
 // starts that place over; ⌘1…⌘6 go to the places.
+import { newNames } from "../../i18n/names";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Icons } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -13,7 +14,7 @@ import { initials } from "../settings/initials";
 import { FirstRunTips, tipDone } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
-import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, KEYED_PLACES, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
+import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, keyedPlaces, railPlaces, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
 import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
@@ -371,7 +372,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     const at = /^[1-6]$/.test(key) ? Number(key) - 1 : -1;
     if (at < 0) return;
     e.preventDefault();
-    press(KEYED_PLACES[at]);
+    const keyed = keyedPlaces()[at];
+    if (keyed) press(keyed);
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
@@ -539,7 +541,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   // Only Activity shows a number (DES-01, UX-08); the Library has no badge.
   const counts: Partial<Record<Place, number | undefined>> = { activity: activityCount || undefined };
   const icons: Record<Place, Parameters<typeof RailItem>[0]["icon"]> = {
-    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: Icons.WaveIcon, coach: Icons.SparkleIcon, ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
+    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: newNames() ? Icons.ToolsIcon : Icons.WaveIcon, coach: newNames() ? Icons.HeadsetIcon : Icons.SparkleIcon,
+    ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
   };
   // A high zoom (UX-07): the places that don't fit whole above Settings and Account go into "⋯ More" (a menu of them),
   // or, when not even More fits whole, into the avatar's menu; none is ever cut. Their room is measured (the places' box
@@ -560,7 +563,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     watch.observe(el);
     return () => watch.disconnect();
   }, [compactRail, short]);
-  const places: Place[] = RAIL_PLACES.filter((p) => p !== "settings" && (p !== "coach" || coach));
+  const places: Place[] = railPlaces().filter((p) => p !== "settings" && (p !== "coach" || coach));
   const fit = space ? railFit(places.length, space.room, space.each) : { keep: places.length, more: false };
   const moved = places.slice(fit.keep);
   // Not even More fits whole: the places go into the avatar's menu; before the account is read (no avatar yet) they wait

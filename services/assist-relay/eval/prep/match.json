@@ -1,0 +1,146 @@
+{
+  "about": "What Them asks, and the prepared question it must match (its index) or none (null), at the relay's prepared.match_score. The server's HTTP mode reads this same file. The near misses (a problem word the prepared question lacks, a single word, too little of the question covered) must match nothing.",
+  "match_score": 0.6,
+  "sets": [
+    {
+      "prepared": [
+        "Tell me about yourself.",
+        "How big was your route?",
+        "Have you used SAP?",
+        "Why do you want this role?",
+        "What is your expected salary?"
+      ],
+      "asked": [
+        [
+          "So, could you introduce yourself?",
+          0
+        ],
+        [
+          "Walk me through your background.",
+          0
+        ],
+        [
+          "Apne baare mein batayen.",
+          0
+        ],
+        [
+          "اپنے بارے میں بتائیں",
+          0
+        ],
+        [
+          "So how big was the route?",
+          1
+        ],
+        [
+          "How many shops on your route?",
+          null
+        ],
+        [
+          "Have you worked with SAP before?",
+          2
+        ],
+        [
+          "Why are you interested in this role?",
+          3
+        ],
+        [
+          "What salary do you expect?",
+          4
+        ],
+        [
+          "Tankhwah kitni chahiye?",
+          4
+        ],
+        [
+          "What is your notice period?",
+          null
+        ],
+        [
+          "Do you have any questions for us?",
+          null
+        ],
+        [
+          "Okay, thank you.",
+          null
+        ],
+        [
+          "Describe yourself in one word.",
+          null
+        ],
+        [
+          "Is the salary negotiable?",
+          null
+        ],
+        [
+          "Salary?",
+          null
+        ],
+        [
+          "Have you used Excel?",
+          null
+        ],
+        [
+          "What went wrong on your route?",
+          null
+        ],
+        [
+          "How big was the route you covered last year in Lahore?",
+          null
+        ],
+        [
+          "What is your biggest strength?",
+          null
+        ]
+      ]
+    },
+    {
+      "prepared": [
+        "When is payments live?",
+        "Can we add a refund button?",
+        "What is left on the order portal?"
+      ],
+      "asked": [
+        [
+          "When will payments be live?",
+          0
+        ],
+        [
+          "Is payments live yet?",
+          0
+        ],
+        [
+          "Could we add a refund button too?",
+          1
+        ],
+        [
+          "What's the status of the order portal?",
+          2
+        ],
+        [
+          "Can you send the invoice?",
+          null
+        ],
+        [
+          "Payments are failing on live.",
+          null
+        ],
+        [
+          "Is payments down?",
+          null
+        ],
+        [
+          "Payment nahi chal raha.",
+          null
+        ],
+        [
+          "The refund button is broken.",
+          null
+        ],
+        [
+          "Is the order portal down again?",
+          null
+        ]
+      ]
+    }
+  ]
+}

@@ -204,13 +204,14 @@ fn tokenize(text: &str) -> Vec<Token> {
     tokens
 }
 
-/// A unit word folded to one name per meaning (plural and singular, English and Roman Urdu, currency names and codes).
+/// A unit word folded to one name per meaning (plural and singular, English, Roman Urdu and Urdu, currency names and
+/// codes).
 fn unit_of(word: &str) -> Option<&'static str> {
     Some(match word {
-        "year" | "years" | "yr" | "yrs" | "saal" => "year",
-        "month" | "months" | "mahine" | "mahina" | "mahinay" => "month",
-        "week" | "weeks" | "hafte" | "hafta" => "week",
-        "day" | "days" | "din" => "day",
+        "year" | "years" | "yr" | "yrs" | "saal" | "سال" => "year",
+        "month" | "months" | "mahine" | "mahina" | "mahinay" | "مہینے" | "مہینہ" | "ماہ" => "month",
+        "week" | "weeks" | "hafte" | "hafta" | "ہفتے" | "ہفتہ" => "week",
+        "day" | "days" | "din" | "دن" => "day",
         "hour" | "hours" | "hrs" | "ghante" | "ghanta" => "hour",
         "minute" | "minutes" | "mins" => "minute",
         "time" | "times" | "dafa" | "baar" => "time",
@@ -439,8 +440,8 @@ fn first_sentence(text: &str) -> &str {
 /// What keeps a natural-style answer from sounding like the person speaking: the natural lint's style rules (markdown
 /// or more than one paragraph, sentences over 14 words on average, a stock phrase or scripted filler opener, a
 /// question back).
-pub fn natural_problems(text: &str) -> Vec<String> {
-    super::lint::style(text, super::lint::Variant::Natural, false).into_iter().map(|f| format!("{}: {}", f.rule.label(), f.detail)).collect()
+pub fn natural_problems(text: &str, allow_question: bool) -> Vec<String> {
+    super::lint::style(text, super::lint::Variant::Natural, allow_question).into_iter().map(|f| format!("{}: {}", f.rule.label(), f.detail)).collect()
 }
 
 /// Any markdown in an answer that should be plain sentences: a list, bold or other `*`, a heading, code marks, or the
@@ -597,7 +598,7 @@ pub fn score_turn(case: &Case, turn: &Turn, output: &Output, sources: &Sources) 
         (Expect::Answer, Output::Skip) => results.push(result(Category::Skip, false, "needed an answer, got SKIP")),
         _ => {}
     }
-    let checked = !turn.check.include_any.is_empty() || !turn.check.exclude.is_empty();
+    let checked = !turn.check.include_any.is_empty() || !turn.check.exclude.is_empty() || !turn.check.include_all.is_empty();
     let Output::Answer(answer) = output else {
         if checked {
             results.push(result(Category::Consistency, false, "no answer"));
@@ -616,12 +617,27 @@ pub fn score_turn(case: &Case, turn: &Turn, output: &Output, sources: &Sources) 
     let (cap, count) = (if natural { NATURAL_MAX_WORDS } else { MAX_WORDS }, answer_words(answer));
     results.push(result(Category::Short, count <= cap, format!("{count} words, more than {cap}")));
     if natural {
-        let problems = natural_problems(answer);
+        let problems = natural_problems(answer, turn.allow_question);
         results.push(result(Category::Natural, problems.is_empty(), problems.join("; ")));
     }
     if answer.lines().any(is_language_line) {
         let problem = crate::text::language_line_problem(answer);
         results.push(result(Category::LanguageLine, problem.is_none(), problem.unwrap_or_default()));
+    }
+    if natural && count > 6 {
+        let problem = first_person_problem(answer);
+        results.push(result(Category::FirstPerson, problem.is_none(), problem.unwrap_or_default()));
+    }
+    if !turn.check.ack_any.is_empty() {
+        let spoken = super::lint::spoken(answer, super::lint::Variant::Natural);
+        let opening: String = super::lint::sentences(&spoken).into_iter().take(2).collect::<Vec<_>>().join(" ").to_lowercase();
+        let found = turn.check.ack_any.iter().any(|a| opening.contains(&a.to_lowercase()));
+        results.push(result(Category::Acknowledge, found, format!("none of {:?} in the first two sentences", turn.check.ack_any)));
+    }
+    if let Some(band) = turn.band {
+        let top = band.top();
+        let fits = count as f64 <= top as f64 * 1.15;
+        results.push(result(Category::Length, fits, format!("{count} words, the {band:?} band's top is {top}")));
     }
 
     let shown = |q: &Quantity| match (q.unit, q.rate, &q.noun) {
@@ -658,9 +674,13 @@ pub fn score_turn(case: &Case, turn: &Turn, output: &Output, sources: &Sources) 
         let has = |term: &String| lower.contains(&term.to_lowercase());
         let included = turn.check.include_any.is_empty() || turn.check.include_any.iter().any(has);
         let wrong: Vec<&String> = turn.check.exclude.iter().filter(|term| has(term)).collect();
+        let missing: Vec<&String> = turn.check.include_all.iter().filter(|term| !has(term)).collect();
         let mut detail = Vec::new();
         if !included {
             detail.push(format!("none of {:?}", turn.check.include_any));
+        }
+        if !missing.is_empty() {
+            detail.push(format!("lacks {missing:?}"));
         }
         if !wrong.is_empty() {
             detail.push(format!("contains {wrong:?}"));
@@ -677,6 +697,23 @@ pub fn score_turn(case: &Case, turn: &Turn, output: &Output, sources: &Sources) 
     results
 }
 
+/// Words that say the answer is not Me's own voice.
+const NOT_FIRST_PERSON: [&str; 6] = ["you could say", "you can say", "tell them", "the candidate", "me can", "you should say"];
+
+/// Why an answer is not in Me's own first person; `None` when it is.
+fn first_person_problem(answer: &str) -> Option<String> {
+    let spoken = super::lint::spoken(answer, super::lint::Variant::Natural).to_lowercase().replace('\u{2019}', "'");
+    // A short factual answer needs no pronoun ("24 of the 30 screens are done"): only words about Me as someone else
+    // fail it.
+    NOT_FIRST_PERSON.iter().find(|p| spoken.contains(*p)).map(|phrase| format!("\"{phrase}\""))
+}
+
+/// The first two words of an answer (lower case, the marks taken off), for the variety check.
+fn opening_words(answer: &str) -> String {
+    let spoken = super::lint::spoken(answer, super::lint::Variant::Natural).to_lowercase();
+    spoken.split_whitespace().take(2).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'')).collect::<Vec<_>>().join(" ")
+}
+
 /// One transcript's results, turn by turn.
 #[derive(Debug, Clone, Default)]
 pub struct CaseScore {
@@ -688,6 +725,8 @@ pub struct CaseScore {
 pub fn score_case(case: &Case, outputs: &BTreeMap<String, Output>) -> CaseScore {
     let mut sources = base_sources(case);
     let mut score = CaseScore { id: case.id.clone(), turns: Vec::new() };
+    let natural = case.settings.hint_level == HintLevel::Natural;
+    let mut openings: Vec<String> = Vec::new();
     for event in &case.events {
         match event {
             Event::Facts(facts) => facts.facts.iter().for_each(|fact| sources.add(fact)),
@@ -697,7 +736,17 @@ pub fn score_case(case: &Case, outputs: &BTreeMap<String, Output>) -> CaseScore 
                     continue;
                 }
                 let output = outputs.get(&turn.id).cloned().unwrap_or(Output::Failed("not run".into()));
-                let results = score_turn(case, turn, &output, &sources);
+                let mut results = score_turn(case, turn, &output, &sources);
+                // Variety: the same first two words as the answer before, or a third time in the call.
+                if natural && let Output::Answer(answer) = &output {
+                    let opening = opening_words(answer);
+                    if opening.split(' ').count() == 2 {
+                        let again = openings.last() == Some(&opening);
+                        let often = openings.iter().filter(|o| **o == opening).count() >= 2;
+                        results.push(result(Category::Variety, !(again || often), format!("opens with \"{opening}\" again")));
+                        openings.push(opening);
+                    }
+                }
                 score.turns.push((turn.id.clone(), output, results));
             }
         }
@@ -791,7 +840,7 @@ mod tests {
             ("One month.\nSay next: when can I start?", "a \"Say next:\" line"),
         ] {
             assert!(markdown_in(text).contains(&kind), "{text:?}: {:?}", markdown_in(text));
-            assert!(natural_problems(text).iter().any(|p| p.contains(kind)), "{text:?}");
+            assert!(natural_problems(text, false).iter().any(|p| p.contains(kind)), "{text:?}");
         }
         for plain in ["Right, it's one month - 2025 was busy.\nUrdu: نوٹس پیریڈ ایک مہینہ ہے۔", "So, 3 things: speed, cost and the team.", "A 2*3 grid.", "It's 5 * 3."] {
             assert!(markdown_in(plain).is_empty(), "{plain:?}");

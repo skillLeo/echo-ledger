@@ -258,6 +258,7 @@ async fn ask(providers: &Providers, kind: ProviderKind, request: CompletionReque
                 ttft.get_or_insert(started.elapsed());
             }
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
+            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
             Err(e) => {
                 error = Some(e.code().to_owned());
                 break;
@@ -280,7 +281,7 @@ async fn measure(config: &RelayConfig, providers: &Providers, result: &mut Model
             to_discuss: "Salary, notice period, start date".into(),
             ..Brief::default()
         },
-        documents: vec![Document { id: "cv".into(), title: "CV".into(), text: cv() }],
+        documents: vec![Document { id: "cv".into(), title: "CV".into(), text: cv(), kind: Default::default() }],
         ..CallContext::default()
     };
     let transcript = Transcript::new(&config.context);

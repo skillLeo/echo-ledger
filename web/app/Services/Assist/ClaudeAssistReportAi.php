@@ -27,7 +27,7 @@ class ClaudeAssistReportAi implements AssistReportAi
     private const INSTRUCTIONS = <<<'TXT'
         You write the report of one conversation a person had with help from Live Assist, a coach that showed short
         suggested answers on their screen. The person is often not confident in English. The input is JSON: the meeting
-        (type, title, the other person, goals), whether it was a Practice session (an AI asked the questions), the
+        (type, title, the other person, goals, the person's own name), whether it was a Practice session (an AI asked the questions), the
         questions with the answers (each with its index, the question, what the person actually said and the hint shown),
         the facts ledger kept during the call, the running summary, the transcript lines ("Me" is the person, "Them" the
         other side) and the language for a translated summary.
@@ -49,6 +49,14 @@ class ClaudeAssistReportAi implements AssistReportAi
         - action_items: what the person should do next, one short line each, at most 8.
         - follow_up_email: a short, polite follow-up email from the person to the other side (subject and body, at most
           150 words); empty strings for a Practice session.
+        - follow_up: only when follow_up_wanted is true (a work call with the boss or a customer); otherwise empty strings and
+          empty lists. message: a short follow-up message the person can paste into WhatsApp or an email, from them to
+          the other side, at most 80 words, plain text with no subject, no markdown and no list: a greeting with the
+          other person's name when it is known, what was shown, what was agreed, the next date and what is needed from
+          them, then a short sign-off with the person's name when it is known. Write it the way the person talks in the
+          transcript: first person, simple words, contractions. Leave out a part the call did not have. shown, agreed
+          and needed: one short line each, as in the message; next_date: the next date or time exactly as said in the
+          call, or "". Never add a price, a date, a name or a promise that was not said in the call.
         TXT;
 
     private const LANGUAGES = [
@@ -156,6 +164,8 @@ class ClaudeAssistReportAi implements AssistReportAi
             'grammar' => ['type' => 'array', 'items' => $object(['said' => $string, 'better' => $string, 'why' => $string])],
             'action_items' => ['type' => 'array', 'items' => $string],
             'follow_up_email' => $object(['subject' => $string, 'body' => $string]),
+            'follow_up' => $object(['message' => $string, 'shown' => ['type' => 'array', 'items' => $string], 'agreed' => ['type' => 'array', 'items' => $string],
+                'next_date' => $string, 'needed' => ['type' => 'array', 'items' => $string]]),
         ]);
     }
 

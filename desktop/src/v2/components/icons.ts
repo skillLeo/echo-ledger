@@ -14,6 +14,10 @@ export {
   LucideTriangleAlertIcon as WarningIcon,
   LucideInfoIcon as InfoIcon,
   LucideMicIcon as MicIcon,
+  // V23-02: the Call Assistant's headset, Tools' wrench, Interviews' briefcase.
+  LucideHeadsetIcon as HeadsetIcon,
+  LucideWrenchIcon as ToolsIcon,
+  LucideBriefcaseBusinessIcon as BriefcaseIcon,
   // The pill's short statuses: the other side not heard, the microphone to check.
   LucideVolumeXIcon as SoundOffIcon,
   LucideMicOffIcon as MicOffIcon,

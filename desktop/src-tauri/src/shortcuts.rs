@@ -28,6 +28,8 @@ pub enum Action {
     /// in [`Action::ALL`]): a global Ctrl+Shift+T would otherwise take "reopen closed tab" from every browser.
     TranslateLock,
     TranslateHide,
+    /// Screen help's Look at screen: registered only while screen help is on in a call (never in [`Action::ALL`]).
+    LookAtScreen,
 }
 
 impl Action {
@@ -65,6 +67,7 @@ impl Action {
             Action::CaptureScreen => "Capture screen now",
             Action::TranslateLock => "Lock or move Live Translate",
             Action::TranslateHide => "Hide Live Translate",
+            Action::LookAtScreen => "Look at screen",
         }
     }
 
@@ -81,6 +84,7 @@ impl Action {
             Action::CaptureScreen => Some(CAPTURE_KEYS),
             Action::TranslateLock => Some("CommandOrControl+Shift+T"),
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
+            Action::LookAtScreen => Some(LOOK_KEYS),
         }
     }
 }
@@ -90,6 +94,29 @@ pub const STOP_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+R"
 
 /// Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (three modifiers, like Stop and save).
 pub const CAPTURE_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+
+/// Look at screen: ⌃⌥⌘L on a Mac, Ctrl + Alt + Shift + L elsewhere (three modifiers, clear of every other default).
+pub const LOOK_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+L" } else { "CommandOrControl+Alt+Shift+L" };
+
+/// Registers a shortcut held only while its feature runs (Look at screen): its keys as people read them, or none when
+/// another app holds them.
+pub fn register_live_only(app: &AppHandle, action: Action) -> Option<String> {
+    let accelerator = action.default_accelerator()?;
+    let shortcut = parse(accelerator).ok()?;
+    if app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).get(&action) == Some(&shortcut) {
+        return Some(label(accelerator, cfg!(target_os = "macos")));
+    }
+    app.global_shortcut().register(shortcut).ok()?;
+    app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).insert(action, shortcut);
+    Some(label(accelerator, cfg!(target_os = "macos")))
+}
+
+/// Lets go of a shortcut [`register_live_only`] holds: out of the table first, then unregistered with no lock held.
+pub fn unregister_live_only(app: &AppHandle, action: Action) {
+    for shortcut in app.state::<Bindings>().take(&[action]) {
+        let _ = app.global_shortcut().unregister(shortcut);
+    }
+}
 
 /// The shortcuts' version this build writes (`Settings::shortcuts_version`): the default keys that moved up to it have
 /// been moved, once.

@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useUiFlags } from "../../v2/flags";
+import { newNames, setNewNames } from "../../i18n/names";
 import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
-import { WindowShareBadge } from "../../components/ShareVisibility";
-import { CloseIcon, CopyIcon, GripIcon, SparkleIcon } from "../../components/Icons";
+import { ShareLine, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
+import { CloseIcon, CopyIcon, GripIcon, LucideHeadsetIcon as HeadsetIcon, SparkleIcon } from "../../components/Icons";
 import { assistButtonFailure } from "../../lib/assistButton";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -135,6 +137,9 @@ export default function OverlayApp() {
   // Where the stream stands, in the main window's language; the window keeps its own layout for the captions.
   useKeptLanguage({ root: false });
   const { t } = useT();
+  // V23-02: the Call Assistant's names on the captions while `ca_names` is on.
+  const [ui] = useUiFlags(true, "captions", false);
+  setNewNames(!!ui.flags.ca_names);
   const [state, dispatch] = useReducer(captionsReducer, initialCaptions);
   const [visible, setVisible] = useState(false);
   const [lines, setLines] = useState<2 | 3 | 5>(3);
@@ -385,15 +390,17 @@ export default function OverlayApp() {
   const sized = placed || resizing;
   const menu = menuOpen && shown;
   const hit = (!idle && !concealed) || undefined;
+  // The captions' own screen-share toggle (in their header), their line (at their foot) and their frame.
+  const share = useShareToggle(null);
   return (
     <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
-      <div className="overlay-card" data-testid="caption-card">
+      <div className={`overlay-card${share.view?.v2 ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">
         {/* The header drags the window from anywhere but its buttons. */}
         <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
           <span className={`status-dot ${state.live ? "live" : ""}`} />
           <span lang={urdu(t("Captions"))}>{state.live ? t("Live") : t("Captions")}</span>
-          {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
-              reads it back, with the captions' own switch. */}
+          {/* Next to "Live": the captions' own screen-share switch (with ca_privacy_v2, its line at their foot), or the
+              badge and its menu as before. */}
           <WindowShareBadge />
           {language !== undefined && (
             <button type="button" className="overlay-lang" data-hit={hit} aria-label={chipWords}
@@ -405,7 +412,7 @@ export default function OverlayApp() {
           {assist && (
             <button type="button" className={`overlay-assist${assistBusy ? " overlay-assist--busy" : ""}`} data-hit={hit} title={assistTip} aria-description={assistTip}
               aria-busy={assistBusy || undefined} aria-disabled={assistBusy || undefined} onClick={openAssist}>
-              <SparkleIcon size={13} />
+              {newNames() ? <HeadsetIcon size={16} /> : <SparkleIcon size={13} />}
               <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>
           )}
@@ -465,6 +472,7 @@ export default function OverlayApp() {
         {shown && !following && !picking && !menu && (
           <button className="overlay-jump" data-hit onClick={jumpToLive}>{t("Jump to live")}</button>
         )}
+        {share.view?.v2 && <ShareLine view={share.view} className="overlay-share" />}
         {/* Its edges and corners resize the window (the core follows the pointer), from tiny to the whole display. */}
         {shown && <ResizeHandles onResize={resize} />}
       </div>

@@ -5,8 +5,10 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useHitRegions } from "../../lib/hitRegions";
-import { useConcealed } from "../../lib/privacy";
-import { WindowShareBadge } from "../../components/ShareVisibility";
+import { useConcealed, usePrivacyStatus } from "../../lib/privacy";
+import { api } from "../../lib/ipc";
+import { Button } from "../components";
+import { ShareLine, ShareToggle, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
 import { announceReady } from "../../lib/ipc";
 import { useEscape } from "../../lib/callChoice";
 import { t, useLanguage } from "../../i18n";
@@ -15,6 +17,9 @@ import { useKeptLanguage } from "../../i18n/language";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
+import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
+import { useScreenHelp } from "./screenHelp/useScreenHelp";
+import { AssistCardV2 } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
@@ -95,6 +100,7 @@ export default function AssistApp() {
   // to the card, never one look to another.
   const [ui, , readFor] = useUiFlags(true, "assist", false);
   const [state, dispatch, local] = useAssistCard(fixture);
+  const screenHelp = useScreenHelp(state.ended ? null : state.sessionId, ui.flags);
   const [now, setNow] = useState(() => Date.now());
   const concealed = useConcealed();
   // Hidden with its × (or by the core): off the screen at once, its clicks going through; the core showing the card
@@ -163,15 +169,74 @@ export default function AssistApp() {
     if (state.connected) setHelpWaiting(false);
   }, [state.connected]);
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
+  // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
+  const share = useShareToggle(null);
+  // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
+  // after one (the card stepped away for it) the line that says so.
+  const privacyNow = usePrivacyStatus();
+  const v2 = !!share.view?.v2;
+  const unchecked = v2 && privacyNow?.platform === "macos" && privacyNow.lastCheck?.result !== "pass";
+  // The tip once per session: the core keeps which sessions showed it, so a card window built again doesn't repeat it.
+  const [tipFor, setTipFor] = useState<string | null>(null);
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    const session = state.sessionId;
+    if (!unchecked || !session || asked.current === session) return;
+    asked.current = session;
+    void assist.shareTipOnce(session).then((first) => first && setTipFor(session)).catch(() => undefined);
+  }, [unchecked, state.sessionId]);
+  // The card really stepped away for a whole-screen share (private, and the safety net held EchoLedger off): it says so
+  // when it comes back.
+  const away = v2 && !!privacyNow?.hiddenForShare && !!share.view && !share.view.shown;
+  const wasAway = useRef(false);
+  const [afterShare, setAfterShare] = useState(false);
+  useEffect(() => {
+    if (wasAway.current && !away && !privacyNow?.hiddenForShare) setAfterShare(true);
+    if (away) wasAway.current = true;
+    else if (!privacyNow?.hiddenForShare) wasAway.current = false;
+  }, [away, privacyNow?.hiddenForShare]);
+  const tip = tipFor !== null && tipFor === state.sessionId && !afterShare;
+  const shareNote = afterShare ? (
+    <div className="el-assist__note" role="status" data-testid="assist-after-share">
+      {/* CA-A5: the line the card comes back with after a whole-screen share took it off the screen. */}
+      <span>{t("Your Assistant was hidden while you shared the whole screen.")}</span>
+      <Button size="sm" variant="quiet" onClick={() => setAfterShare(false)}>{t("Share one window next time")}</Button>
+    </div>
+  ) : tip ? (
+    <div className="el-assist__note" role="note" data-testid="assist-share-tip">
+      {/* CA-A5: once per session on a Mac that failed or never ran the Share Check, before a share. */}
+      <span>{t("On this Mac, share one window or a tab, not the whole screen. Then only you can see the Assistant.")}</span>
+      <Button size="sm" variant="quiet" onClick={() => void api.privacyOpenCheck().catch(() => undefined)}>{t("How")}</Button>
+      <Button size="sm" variant="quiet" onClick={() => setTipFor(null)}>{t("Got it")}</Button>
+    </div>
+  ) : null;
   // Esc over the card hides it, as its × does (PILL-06).
-  useEscape(showing, onHide);
+  // The card's own Esc first (card v2's ⋯ closes before the card hides).
+  const escapeFirst = useRef<(() => boolean) | null>(null);
+  const registerEscape = useCallback((first: (() => boolean) | null) => { escapeFirst.current = first; }, []);
+  useEscape(showing, () => {
+    if (escapeFirst.current?.()) return;
+    onHide();
+  });
 
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
+  // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
+  const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
+  // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
+  const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
   return (
     <div className="el-root el-embedded el-assist-root">
-      <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
-      <AssistCard state={state} hint={local.hint} muted={local.mutedUntil > now} badge={<WindowShareBadge />} reveal={reveal} helpWaiting={helpWaiting}
+      <h1 className="el-visually-hidden">{featureName}</h1>
+      <Card state={state} hint={local.hint} muted={local.mutedUntil > now}
+        badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
+        offerBadge={!!share.view?.v2}
+        shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
+        reveal={reveal} helpWaiting={helpWaiting} name={featureName}
+        screenHelp={screenHelp.shown ? <ScreenHelpPanel {...screenHelp.props} /> : null}
+        screenHelpMenu={screenHelp.shown && !screenHelp.props.locked ? { on: screenHelp.props.state.on, onToggle: screenHelp.toggle } : null}
         actions={{
+          onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
+          registerEscape,
           onSend: (kind: SendKind) => {
             if (kind === "help_now" && state.sessionId && !state.connected) {
               if (helpWaiting) return;

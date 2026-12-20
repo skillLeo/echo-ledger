@@ -58,9 +58,10 @@ class LiveStatus(
 class RecordingNoticeAsk(val onAnswer: (remind: Boolean) -> Unit)
 
 /**
- * The Live tab v2 (behind `ui_v2.live`): everything during a call or session, as plain rows. Live Assist shows only
- * while `live_assist` is on for this person, led by the coach card at the top; Live Translate only where the build has
- * it. Each row opens its screen. [notice]: the recording notice's question, until it is answered.
+ * The Assistant tab v2 (behind `ui_v2.live`; "Live" until D1): Call Assistant first, only while `live_assist` is on for
+ * this person, as the coach card at the top, then everything else under Tools as plain rows (auto-record, recording, a
+ * voice note, Live Translate where the build has it, dictation and captions). Each row opens its screen. [notice]: the
+ * recording notice's question, until it is answered.
  */
 @Composable
 fun V2LiveTab(
@@ -74,9 +75,11 @@ fun V2LiveTab(
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_livetab_title), large = true) { com.echoledger.mobile.ui.v2.shell.AccountButton() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Live Assist, named for what it is, first: the interview and meeting coach.
+            // Call Assistant, named for what it is, first: the interview and meeting coach.
             if (liveAssist) CoachCard { onOpen(LiveEntry.LiveAssist) }
             notice?.let { NoticeCard(it) }
+            // The tools, under Tools (D1): recording, voice notes, translate, dictation and captions.
+            EchoSectionHeader(stringResource(R.string.v2_livetab_tools_section))
             // Auto-record calls, with how calls stand (it was in the New sheet).
             status?.let { s ->
                 // Its icon in the same column as the rows' icons below.
@@ -112,7 +115,6 @@ fun V2LiveTab(
                 icon = EchoIcons.VoiceNote,
                 onClick = { onOpen(LiveEntry.VoiceNote) }
             )
-            EchoSectionHeader(stringResource(R.string.v2_livetab_tools_section))
             if (liveTranslate) {
                 EchoSettingRow(
                     stringResource(R.string.v2_rs_game),
@@ -143,7 +145,7 @@ fun V2LiveTab(
     }
 }
 
-/** "Interview or important meeting coming up?": Live Assist as the interview and meeting coach, with Start Live Assist. */
+/** "Interview or important meeting coming up?": Call Assistant as the interview and meeting coach, with its Start button. */
 @Composable
 private fun CoachCard(onStart: () -> Unit) {
     val c = EchoV2.colors

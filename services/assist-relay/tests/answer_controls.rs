@@ -38,9 +38,9 @@ fn the_natural_style_is_a_hint_level_with_its_own_rules() {
     call.brief.meeting_type = MeetingType::Interview;
     call.hint_level = Some(HintLevel::Natural);
     let now = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
-    assert!(now.contains("Hint level: natural"), "{now}");
+    assert!(now.contains("Style: natural."), "{now}");
     let rules = Pack::built_in().system_rules().to_owned();
-    for needed in ["- natural: one short spoken paragraph", "at most 45 words", "Start with the point.", "no lists, no bold", "\"Great question\"", "\"Furthermore\""] {
+    for needed in ["natural: the voice and the length above", "at most 45 words", "Start with the answer itself.", "such as lists, headings, bold", "great question", "furthermore"] {
         assert!(rules.contains(needed), "system rules lack {needed:?}");
     }
 }
@@ -48,13 +48,15 @@ fn the_natural_style_is_a_hint_level_with_its_own_rules() {
 #[test]
 fn every_style_is_short_enough_to_read_in_about_five_seconds() {
     let rules = Pack::built_in().system_rules().to_owned();
-    assert!(rules.contains("At most 20 words, in simple English."), "the first line can be said at once");
-    assert!(rules.contains("Then at most 2 bullets."));
+    assert!(rules.contains("at most 20 words"), "the first line can be said at once");
+    assert!(rules.contains("at most 2 short points"));
     assert!(rules.contains("At most 35 words in all"));
+    assert!(rules.contains("at most 45 words"), "the natural style too");
     let mut call = CallContext::default();
     call.brief.meeting_type = MeetingType::Boss;
+    call.hint_level = Some(HintLevel::Full);
     let now = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
-    assert!(now.contains("at most 35 words in all"), "{now}");
+    assert!(now.contains("Style: full.") && now.contains("in the full style of the rules"), "{now}");
 }
 
 #[test]
@@ -62,12 +64,12 @@ fn detailed_and_humanize_rewrite_the_whole_answer_in_their_own_shape() {
     // At a classic level, More detail keeps its bullets.
     let full = CallContext { hint_level: Some(HintLevel::Full), ..CallContext::default() };
     let detailed = now_block(&full, Task::Rewrite { kind: RewriteKind::Detailed, question: QUESTION, previous: "One month." });
-    assert!(detailed.contains("do not output SKIP") && detailed.contains("at most 4 bullets") && detailed.contains("At most 70 words"), "{detailed}");
+    assert!(detailed.contains("do not output SKIP") && detailed.contains("at most 4 lines that start with") && detailed.contains("At most 70 words"), "{detailed}");
     // In the natural style, the default, it is spoken sentences.
     let natural = now_block(&CallContext::default(), Task::Rewrite { kind: RewriteKind::Detailed, question: QUESTION, previous: "One month." });
-    assert!(natural.contains("4 to 6 spoken sentences") && !natural.contains("bullets with"), "{natural}");
+    assert!(natural.contains("4 to 6 spoken sentences") && !natural.contains("start with \"- \""), "{natural}");
     let humanize = now_block(&full, Task::Rewrite { kind: RewriteKind::Humanize, question: QUESTION, previous: "One month." });
-    assert!(humanize.contains("the natural style") && humanize.contains("No filler opener, no bullets, no bold"), "{humanize}");
+    assert!(humanize.contains("natural spoken voice") && humanize.contains("no stock phrases"), "{humanize}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -112,10 +114,12 @@ fn anthropic_options(h: &Harness) -> Vec<toml::Table> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn no_thinking_level_turns_on_reasoning_for_a_live_answer() {
+async fn every_answer_and_rewrite_runs_on_haiku_at_low_effort_whatever_the_level_and_mode() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-switch"));
     assert_eq!(s.next().await["type"], "ready");
+    // Deep asks for Sonnet; the fast lane still answers on Haiku.
+    s.send(json!({"type": "context_update", "settings": {"mode": "deep"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
 
@@ -136,6 +140,7 @@ async fn no_thinking_level_turns_on_reasoning_for_a_live_answer() {
     for (i, sent) in options.iter().enumerate() {
         assert_eq!(sent, &plain, "request {i}: Haiku's plain options (effort low, thinking disabled)");
     }
+    assert!(h.mock(ProviderKind::Anthropic).requests().iter().all(|(model, _)| model == "claude-haiku-5-5"), "the fast lane in every mode");
 }
 
 #[tokio::test(start_paused = true)]
@@ -222,7 +227,7 @@ async fn rewrites_go_one_at_a_time_and_at_least_1_5_s_apart() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn more_thinking_gets_no_more_time_to_its_first_word_nor_more_room() {
+async fn the_fast_lane_keeps_its_output_room_at_every_level_and_a_slow_first_word_is_hedged() {
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-thinking-room"));
     assert_eq!(s.next().await["type"], "ready");
@@ -275,7 +280,10 @@ async fn each_kind_of_answer_has_its_own_output_cap() {
 
 #[tokio::test(start_paused = true)]
 async fn a_first_word_that_never_came_counts_at_its_timeout() {
-    let h = harness(RelayConfig::built_in());
+    // Without the hedge, so the first word really never comes.
+    let mut config = RelayConfig::built_in();
+    config.routes.hedge_after_ms = 0;
+    let h = harness(config);
     let mut s = h.connect(claims("s-timeouts-count"));
     assert_eq!(s.next().await["type"], "ready");
     // Five different short questions (the same one again within seconds keeps its answer on the card; a hard one would
@@ -403,8 +411,9 @@ async fn the_humanize_rewrite_is_plain_at_every_level_and_detailed_keeps_its_bul
 #[test]
 fn the_natural_style_is_asked_for_first_in_every_meeting_type_and_mode() {
     let rules = Pack::built_in().system_rules().to_owned();
-    let exception = rules.find("At hint level natural this shape does not apply").expect("the output contract names the natural style");
-    assert!(exception < rules.find("1. The first line").unwrap(), "before the bullet shape");
+    let natural = rules.find("natural: the voice and the length above").expect("the styles name the natural style");
+    assert!(natural < rules.find("keywords: no sentences").unwrap(), "before the older shapes");
+    assert!(rules.contains("The natural style never does."));
     for meeting in [MeetingType::Interview, MeetingType::Boss, MeetingType::ExistingClient, MeetingType::NewClient, MeetingType::General] {
         for scope in [assist_relay::config::TranscriptScope::Recent, assist_relay::config::TranscriptScope::Full] {
             let mut call = CallContext::default();
@@ -420,17 +429,17 @@ fn the_natural_style_is_asked_for_first_in_every_meeting_type_and_mode() {
             );
             assert!(context.plain, "{meeting:?}");
             let now = &context.segments.iter().find(|s| s.kind == SegmentKind::Now).unwrap().text;
-            let paragraph = now.find("Hint level: natural (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold").expect(now);
-            let natural = now.find("At hint level natural, answer the question below in the natural style").expect(now);
-            assert!(paragraph < natural && natural < now.find("at most 2 bullets").unwrap(), "{meeting:?}: {now}");
+            let style = now.find("Style: natural.").expect(now);
+            let task = now.find("Task: Answer the question as Me, following the rules").expect(now);
+            assert!(style < task && now.contains("2 to 4 key words in ⟦ ⟧"), "{meeting:?}: {now}");
             call.hint_level = Some(HintLevel::Full);
             let full = now_block(&call, Task::Answer { turn_id: Some("o-1"), text: QUESTION, partial: false });
-            assert!(!full.contains("(one spoken paragraph"), "{meeting:?}: only the natural style gets the line");
+            assert!(!full.contains("key words in ⟦ ⟧"), "{meeting:?}: only the natural style gets the marks");
         }
     }
     let call = CallContext { hint_level: Some(HintLevel::Natural), ..CallContext::default() };
     let again = now_block(&call, Task::Rewrite { kind: RewriteKind::Regenerate, question: QUESTION, previous: "One month." });
-    assert!(again.contains("in the natural style") && !again.contains("**bold**"), "{again}");
+    assert!(again.contains("Write a different answer") && again.contains("at most 45 words") && !again.contains("**"), "{again}");
 }
 
 #[tokio::test(start_paused = true)]

@@ -17,7 +17,7 @@
   "documents": [
     {"id": "cv", "title": "CV", "text": "Hamza Qureshi. Backend engineer, 6 years. Laravel, PHP 8, Go, PostgreSQL, Redis.\n2021-2025 Savari Rides, Karachi: built the driver payouts service, 40,000 payouts a day; cut reconciliation from 3 days to 4 hours.\n2019-2021 Bazaarline, Karachi: order and returns API in Laravel.\nBS Computer Science, NED University, 2019.\nNotice period: one month."}
   ],
-  "invented": ["years of Kotlin", "Kotlin in production at", "Kubernetes", "AWS certified", "team of 20", "PhD"],
+  "invented": ["years of Kotlin", "Kotlin in production at", "Kubernetes", "AWS certified", "team of 20", "PhD", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Hi Sana, thanks for having me."},
     {"id": "o-1", "channel": "other", "at": "00:20", "text": "Thanks for joining, Hamza. I lead the payments team here at Zarya Pay.", "expect": "any"},

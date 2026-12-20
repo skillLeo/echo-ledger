@@ -736,6 +736,28 @@ const commands: Record<string, (args: Args) => unknown> = {
   // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
   pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),
   privacy_status: () => privacyStatus(),
+  // CA-A4: "&share=private" or "&share=visible": every window's own toggle (with ca_privacy_v2), during a call.
+  privacy_window_share: ({ which }) => {
+    if (!params.get("share")) return null;
+    const shown = params.get("share") === "visible";
+    const name = (which as string | null) ?? (screen.startsWith("controls-assist") ? "card" : screen.startsWith("controls") ? "captions" : "main");
+    // V23-11: "share=account": private by the account's switch (the reason line); the captions shown by the person.
+    const account = params.get("share") === "account";
+    if (account && name === "captions" && screen.startsWith("settings")) {
+      return {
+        which: name, shown: true, inCall: true, chosen: true, toggle: true, v2: true, state: "shown", line: "visible",
+        lineWords: "Visible · others can see this in screen shares and recordings", badge: "Shown in screen shares", switchLabel: "Hide this window from screen shares",
+      };
+    }
+    return {
+      ...(account ? { reason: "account", reasonWords: "Set for your account" } : {}),
+      which: name, shown, inCall: true, chosen: shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
+      line: shown ? "visible" : "private",
+      lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",
+      badge: shown ? "Shown in screen shares" : "Hidden from screen shares",
+      switchLabel: shown ? "Hide this window from screen shares" : "Show this window in screen shares",
+    };
+  },
   privacy_concealed: () => false,
   privacy_diagnostics: () => "",
   share_check_card: () => null,
@@ -895,6 +917,45 @@ async function render() {
     }, 600);
     return;
   }
+  if (screen === "controls-assist-v2") {
+    // CA-A2: the Call Assistant's card v2 (with ca_card_v2 in uiflags) mid-call: the session in its header, the question,
+    // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
+    // "&lang=ur": the main window keeps Urdu.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    const answer = (id: string, turn: string, text: string) => [
+      { type: "suggestion_start", suggestion_id: id, turn_id: turn, kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "claude-haiku-5-5", draft: false },
+      { type: "token", suggestion_id: id, text },
+      { type: "suggestion_end", suggestion_id: id, status: "done" },
+    ];
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
+            title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
+          { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
+            meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
+            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
+          { type: "budget", seconds_left: 14_400, seconds_total: 18_000 },
+        ];
+        if (params.get("older") === "1") {
+          messages.push({ type: "turn", turn_id: "t0", channel: "other", text: "Can you also add export to Excel?", final: true },
+            ...answer("s0", "t0", "Sure, that's doable. It's not in this sprint, so I'd add it after ⟦payments⟧. It's about ⟦two days⟧ of work."),
+            { type: "turn", turn_id: "t9", channel: "other", text: "How many users can the server handle?", final: true },
+            ...answer("s9", "t9", "I don't want to guess that number. Let me run a quick ⟦load test⟧ and send you the exact figure ⟦today⟧."));
+        }
+        messages.push({ type: "turn", turn_id: "t1", channel: "other", text: "Why is the payment page still not done? You said last week.", final: true },
+          ...answer("s1", "t1", "You're right, I said last week. The payment company changed their API, so I rebuilt the ⟦checkout⟧ part. It's about 70% done. It'll be ready by ⟦Thursday⟧ once I get the ⟦API keys⟧ from you."));
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
   if (screen === "controls-assist-active") {
     // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
     // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main
@@ -976,7 +1037,8 @@ async function render() {
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
-      <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
+      {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
+      <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
   // "&mic=app|meet|site|tab|prep|exam|never" (CA-A6, V23-13): the "Record?" prompt's second look as the core sends it for

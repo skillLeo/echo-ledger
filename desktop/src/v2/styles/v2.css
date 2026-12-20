@@ -1428,6 +1428,46 @@ button.el-step__head { cursor: pointer; }
 @container assist-card (max-height: 400px) {
   .el-assist__question { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+/* ---- Card v2 (CA-A2): the session in the header, the answer large with its key words tinted, three chips and Help me
+   now; the rest in ⋯. Nothing is cut with an ellipsis: lines wrap, and the body scrolls past the window's height. */
+.el-assist--v2 .el-assist__bar { flex-wrap: nowrap; }
+.el-assist__session { display: inline-flex; align-items: center; gap: var(--el-space-4); flex: 1 1 auto; min-inline-size: 0; overflow-wrap: anywhere; font-weight: var(--el-text-body-strong-weight); }
+.el-assist__live { flex: none; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
+.el-assist__live--off { background: var(--el-role-text-secondary); }
+.el-assist__time { flex: none; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.el-assist__title { min-inline-size: 0; }
+.el-assist__privacy { flex: none; display: inline-flex; }
+.el-assist--v2 .el-assist__question { margin: 0; white-space: normal; overflow: visible; }
+.el-assist__answer {
+  margin: 0;
+  font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-body-weight);
+}
+.el-assist__answer:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
+/* A key word: the brand's teal tint behind it, the same weight as the rest (never bold), no brackets. */
+.el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.el-assist__chips { align-items: center; }
+.el-assist__chips > .el-assist__help { margin-inline-start: auto; }
+/* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
+.el-assist__menu--v2 {
+  position: absolute; z-index: var(--el-layer-menu); inset-inline-end: var(--el-space-48); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-2));
+  inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-16));
+  max-block-size: calc(100% - var(--el-space-8) * 2 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
+  flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
+  background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
+}
+.el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
+.el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
+.el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
+.el-assist__item > .el-assist__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
+.el-assist__heading { color: var(--el-role-text-secondary); }
+.el-assist__mark { display: inline-flex; inline-size: var(--el-space-16); justify-content: center; color: var(--el-role-accent-text); }
+.el-assist__sep { display: block; block-size: var(--el-border-hairline); margin: var(--el-space-4) 0; background: var(--el-role-border-default); }
+.el-assist__info { padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.el-assist__earlier { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-assist__disclosure { align-self: flex-start; padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+.el-assist__older { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-assist__older > li { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-assist__older-text { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); color: var(--el-role-text-secondary); }
 .el-assist__first {
   margin: 0;
   font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight);

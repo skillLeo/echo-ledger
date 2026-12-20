@@ -12,7 +12,8 @@ use Illuminate\Support\Carbon;
  * same cost as one row, so the month's totals include it.
  *
  * @property int $id
- * @property string $assist_session_id
+ * @property string|null $assist_session_id null for a prep's usage (Get ready, reading its files)
+ * @property string|null $assist_prep_id
  * @property int $workspace_id
  * @property int $user_id
  * @property string $suggestion_id
@@ -31,7 +32,7 @@ final class AssistUsage extends Model
     protected $table = 'assist_usage';
 
     protected $fillable = [
-        'assist_session_id', 'workspace_id', 'user_id', 'suggestion_id', 'provider', 'model', 'mode', 'plan', 'kind', 'trigger', 'outcome',
+        'assist_session_id', 'assist_prep_id', 'workspace_id', 'user_id', 'suggestion_id', 'provider', 'model', 'mode', 'plan', 'kind', 'trigger', 'outcome',
         'fallback', 'input_tokens', 'cached_tokens', 'written_tokens', 'output_tokens', 'cost_usd', 'estimated', 'latency', 'occurred_at',
     ];
 

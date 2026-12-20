@@ -167,9 +167,14 @@ class PhoneAssist(
     /** The style and thinking level last chosen on the card, for a session without a style of its own. */
     remembered: AssistChoice = AssistChoice(),
     /** The person picked another style or thinking level on the card: kept for the next call. */
-    private val onChosen: (AssistChoice) -> Unit = {}
+    private val onChosen: (AssistChoice) -> Unit = {},
+    /** Card v2 (`ca_card_v2`) tints key words: ask a relay that marks them for the marks. */
+    private val markKeyWords: Boolean = false
 ) : AssistAdapter {
     private val lock = Any()
+
+    /** The rewrites the relay takes (its `ready.rewrites`); null from a relay before 1.9.0-t. */
+    private var rewrites: List<String>? = null
 
     /** The settings as the person chose them; the relay hears them as it takes them ([AssistSettings.forRelay]). */
     private var settings = AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)
@@ -269,7 +274,9 @@ class PhoneAssist(
     /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
     override fun send(kind: SendKind) {
         if (kind.needsControls && !synchronized(lock) { controls }) return
-        relay.send(ClientMessage.Command(kind, language = "urdu".takeIf { kind == SendKind.Translate }))
+        // Go deeper only to a relay that lists it (1.9.0-t); an older one would refuse the frame.
+        if (kind == SendKind.Deeper && synchronized(lock) { rewrites }?.contains("deeper") != true) return
+        relay.send(ClientMessage.Command(kind, language = kind.language))
     }
 
     override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
@@ -315,7 +322,12 @@ class PhoneAssist(
                 val (now, resend) = synchronized(lock) {
                     val changed = controls != (event.thinking != null)
                     controls = event.thinking != null
-                    settings to settings.forRelay(controls).takeIf { changed }
+                    rewrites = event.rewrites
+                    // Card v2 asks for the key words' marks, only from a relay that says it marks them.
+                    val marks = markKeyWords && event.keyWords
+                    val marksChanged = settings.keyWords != marks
+                    if (marksChanged) settings = settings.copy(keyWords = marks)
+                    settings to settings.forRelay(controls).takeIf { changed || marksChanged }
                 }
                 resend?.let(relay::send)
                 emit(
@@ -327,7 +339,9 @@ class PhoneAssist(
                         meetingType,
                         // The level just sent is the one the next answer uses.
                         thinking = event.thinking?.let { if (resend != null) it.copy(level = now.thinking) else it },
-                        hintLevel = now.hintLevel
+                        hintLevel = now.hintLevel,
+                        rewrites = event.rewrites,
+                        keyWords = now.keyWords
                     )
                 )
             }

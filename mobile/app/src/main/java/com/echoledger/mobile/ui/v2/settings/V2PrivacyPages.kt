@@ -165,17 +165,17 @@ internal val LOCK_REASONS: Map<String, Int> = mapOf(
 )
 
 /**
- * The line under Hide EchoLedger's live words (2.1, MOM-02): from Android 15 screenshots keep working; before, the switch
- * blocks them while live words are open.
+ * The note on screen shares and recordings (CA-A4): in a call each live-words window starts Private and has its own
+ * switch; from Android 15 screenshots keep working, before a Private window blocks them while it is open (MOM-02).
  */
-internal fun hideLiveWordsHelp(): Int =
-    if (com.echoledger.mobile.core.ShareGuard.detectsShares()) R.string.cc_hide_live_words_help else R.string.cc_hide_live_words_help_old
+internal fun shareSettingsNote(): Int =
+    if (com.echoledger.mobile.core.ShareGuard.detectsShares()) R.string.share_settings_note else R.string.share_settings_note_old
 
 /**
- * Privacy & data: recording consent (I understand, and the Recording notice as calls are recorded), Block screenshots of EchoLedger (off by default: the app's own
- * screens), Hide EchoLedger's live words in screen shares (captions, Live Assist and Live Translate; on by default from
- * Android 15, off before; the pill and the after-call card always show), and Export or delete my data (on Sign-in & security,
- * [onOpenPage]).
+ * Privacy & data: recording consent (I understand, and the Recording notice as calls are recorded), Block screenshots of
+ * EchoLedger (off by default: the app's own screens), the note on screen shares and recordings (each live-words window
+ * starts Private in a call and has its own switch; the pill and the after-call card always show), and Export or delete my
+ * data (on Sign-in & security, [onOpenPage]).
  */
 @Composable
 fun PrivacyPage(
@@ -208,7 +208,7 @@ fun PrivacyPage(
                 )
             }
         }
-        // Their own card: the consent heading above is for the consent switch only.
+        // Its own card: the consent heading above is for the consent switch only.
         EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s24)) {
             EchoSwitch(
                 checked = settings.blockScreens,
@@ -217,23 +217,11 @@ fun PrivacyPage(
                 supporting = stringResource(R.string.cc_block_screens_help),
                 modifier = Modifier.highlightedIf(highlight == "privacy.block")
             )
-            EchoSwitch(
-                checked = settings.hideLiveWords,
-                onCheckedChange = { v -> update { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } },
-                label = stringResource(R.string.cc_hide_live_words),
-                supporting = stringResource(hideLiveWordsHelp()),
-                modifier = Modifier.highlightedIf(highlight == "privacy.share")
-            )
         }
-        // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
-        if (settings.liveWordsTurnedOff) {
-            EchoBanner(
-                stringResource(R.string.cc_live_words_turned_off),
-                EchoBannerKind.Info,
-                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
-                onClose = { update { it.copy(liveWordsTurnedOff = false) } },
-                closeLabel = stringResource(R.string.v2_close)
-            )
+        // Each window's own switch, in its header, decides for that window until it closes or the call ends (CA-A4).
+        Column(Modifier.highlightedIf(highlight == "privacy.share")) {
+            EchoSectionHeader(stringResource(R.string.share_settings_title))
+            Note(stringResource(shareSettingsNote()))
         }
         if (yourData != null) {
             yourData()

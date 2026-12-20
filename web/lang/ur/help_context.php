@@ -15,6 +15,7 @@ return [
     'record-automatically' => 'خودبخود ریکارڈ کریں',
     'live-captions' => 'لائیو کیپشنز',
     'after-a-call' => 'کال کے بعد',
+    'call-assistant-get-ready-on-the-web-and-leave-with-a-follow-up' => 'کال اسسٹنٹ: ویب پر تیاری کریں، اور کال کے بعد فالو اپ لے کر جائیں',
     'bookmarks' => 'بک مارکس',
     'dictation' => 'ڈکٹیشن',
     'search' => 'تلاش',

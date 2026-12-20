@@ -34,6 +34,48 @@ pub trait Affinity {
     fn get(&self, hwnd: isize) -> Option<u32>;
     /// `IsWindow`: the handle still names a window (one destroyed meanwhile is never read).
     fn exists(&self, hwnd: isize) -> bool;
+    /// Every top-level window on this desktop, with its owner and its process (`EnumWindows`, `GetWindow(GW_OWNER)`,
+    /// `GetWindowThreadProcessId`), for [`owned_windows`]; this process's id with it. None where it can't be listed.
+    fn top_levels(&self) -> (Vec<TopLevel>, u32) {
+        (Vec::new(), 0)
+    }
+}
+
+/// One top-level window as the owned-window walk sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TopLevel {
+    pub hwnd: isize,
+    /// The window that owns it (`GW_OWNER`): none for a window no one owns.
+    pub owner: Option<isize>,
+    /// The process that made it.
+    pub pid: u32,
+}
+
+/// The windows owned by `root`, directly or through another owned window, that this process made (pure). A child window
+/// is drawn into its top-level window, so it follows that window's affinity; an owned window (a menu, a tooltip, a
+/// dialog of a hidden window) is a top-level window of its own and needs the same affinity set on it. A window another
+/// process made (WebView2's own pop-ups, such as a list's drop-down) can't be set from here: it is left out, and
+/// docs/capture-matrix.md says so.
+pub fn owned_windows(all: &[TopLevel], root: isize, pid: u32) -> Vec<isize> {
+    let mut found: Vec<isize> = Vec::new();
+    let mut owners = vec![root];
+    while let Some(owner) = owners.pop() {
+        for w in all.iter().filter(|w| w.owner == Some(owner) && w.pid == pid && w.hwnd != root) {
+            if !found.contains(&w.hwnd) {
+                found.push(w.hwnd);
+                owners.push(w.hwnd);
+            }
+        }
+    }
+    found
+}
+
+/// Gives the windows `root` owns the same affinity (`wanted`), as [`owned_windows`] finds them in `all` (the top-level
+/// windows listed once for the pass, `pid` this process); EchoLedger's own registered windows (`ours`) keep the flag
+/// the policy gives them and are never set from here. Returns those whose affinity did not read back as set (logged by
+/// the caller once, never their contents).
+pub fn apply_owned(system: &dyn Affinity, all: &[TopLevel], pid: u32, root: isize, wanted: u32, ours: &[isize]) -> Vec<isize> {
+    owned_windows(all, root, pid).into_iter().filter(|hwnd| !ours.contains(hwnd)).filter(|hwnd| apply(system, *hwnd, wanted) != Readback::Held).collect()
 }
 
 /// Whether this machine can keep a window's capture flag (pure): Windows 10 version 2004 or later ([`EXCLUDE_BUILD`]), in
@@ -182,6 +224,11 @@ impl Watch {
         }
     }
 
+    /// What EchoLedger set on `label` last, if anything.
+    pub fn applied_to(&self, label: &str) -> Option<u32> {
+        self.applied.get(label).copied()
+    }
+
     /// The window is gone (destroyed, or closed by the Share Check).
     pub fn forget(&mut self, label: &str) {
         self.last.remove(label);
@@ -289,6 +336,27 @@ impl Affinity for System {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::IsWindow;
         unsafe { IsWindow(Some(HWND(hwnd as *mut _))) }.as_bool()
+    }
+
+    fn top_levels(&self) -> (Vec<TopLevel>, u32) {
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId};
+        unsafe extern "system" fn each(hwnd: HWND, list: LPARAM) -> windows::core::BOOL {
+            // SAFETY: `list` is the address of the Vec below, alive for the whole of EnumWindows, on this thread.
+            let list = unsafe { &mut *(list.0 as *mut Vec<TopLevel>) };
+            let mut pid = 0u32;
+            // SAFETY: plain queries of a window handle Windows just gave us; the pid goes into a local.
+            let owner = unsafe { GetWindow(hwnd, GW_OWNER) }.ok().filter(|o| !o.0.is_null()).map(|o| o.0 as isize);
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid as *mut u32)) };
+            list.push(TopLevel { hwnd: hwnd.0 as isize, owner, pid });
+            true.into()
+        }
+        let mut list: Vec<TopLevel> = Vec::new();
+        // SAFETY: `each` only reads the handles it is given and pushes to `list`, which outlives the call.
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut list as *mut Vec<TopLevel> as isize)) };
+        // SAFETY: a plain query of this process's id.
+        (list, unsafe { GetCurrentProcessId() })
     }
 }
 
@@ -487,4 +555,65 @@ mod tests {
         assert!(lines(Some(26_100), false, OldWindowsSharing::BlackBox, false, false).is_empty(), "nothing to say");
         assert_eq!(lines(Some(26_100), false, OldWindowsSharing::BlackBox, true, false)[0].text, MISMATCH_LINE);
     }
+
+    #[test]
+    fn a_hidden_window_s_owned_windows_get_its_affinity_and_other_processes_windows_are_left_out() {
+        let ours = 100;
+        let all = [
+            TopLevel { hwnd: 1, owner: None, pid: ours },     // the card
+            TopLevel { hwnd: 2, owner: Some(1), pid: ours },  // its menu
+            TopLevel { hwnd: 3, owner: Some(2), pid: ours },  // the menu's sub-menu
+            TopLevel { hwnd: 4, owner: Some(1), pid: 777 },   // WebView2's drop-down: another process
+            TopLevel { hwnd: 5, owner: None, pid: ours },     // the main window, not the card's
+            TopLevel { hwnd: 6, owner: Some(5), pid: ours },  // the main window's tooltip
+        ];
+        assert_eq!(owned_windows(&all, 1, ours), [2, 3], "owned, and owned by an owned window");
+        assert_eq!(owned_windows(&all, 5, ours), [6]);
+        assert!(owned_windows(&all, 6, ours).is_empty());
+        // A loop in the list (a handle reused meanwhile) never walks forever.
+        let looped = [TopLevel { hwnd: 7, owner: Some(8), pid: ours }, TopLevel { hwnd: 8, owner: Some(7), pid: ours }];
+        assert_eq!(owned_windows(&looped, 7, ours), [8]);
+        // Applied: each owned window gets the same affinity, read back; one that does not keep it is reported.
+        struct Listed {
+            fake: FakeWindows,
+            all: Vec<TopLevel>,
+        }
+        impl Affinity for Listed {
+            fn build(&self) -> Option<u32> { self.fake.build() }
+            fn remote_session(&self) -> bool { self.fake.remote_session() }
+            fn set(&self, hwnd: isize, affinity: u32) -> bool { self.fake.set(hwnd, affinity) }
+            fn get(&self, hwnd: isize) -> Option<u32> { self.fake.get(hwnd) }
+            fn exists(&self, hwnd: isize) -> bool { self.fake.exists(hwnd) }
+            fn top_levels(&self) -> (Vec<TopLevel>, u32) { (self.all.clone(), 100) }
+        }
+        let listed = Listed { fake: FakeWindows { build: Some(22_631), stuck: vec![3], ..FakeWindows::default() }, all: all.to_vec() };
+        let (listed_all, pid) = listed.top_levels();
+        assert_eq!(apply_owned(&listed, &listed_all, pid, 1, WDA_EXCLUDEFROMCAPTURE, &[]), [3], "the sub-menu did not keep it");
+        assert_eq!(listed.fake.get(2), Some(WDA_EXCLUDEFROMCAPTURE));
+        assert_eq!(listed.fake.get(4), None, "another process's window is never touched");
+        // EchoLedger's own registered windows keep the flag the policy gives them, even when owned.
+        let mine = Listed { fake: FakeWindows { build: Some(22_631), ..FakeWindows::default() }, all: all.to_vec() };
+        let (mine_all, _) = mine.top_levels();
+        assert!(apply_owned(&mine, &mine_all, ours, 1, WDA_EXCLUDEFROMCAPTURE, &[2]).is_empty());
+        assert_eq!(mine.fake.get(2), None, "registered: left to the policy");
+        assert_eq!(mine.fake.get(3), Some(WDA_EXCLUDEFROMCAPTURE), "what it owns still follows");
+        // An older build: the same call gives the owned windows a black box, as their owner has.
+        let old = Listed { fake: FakeWindows { build: Some(18_363), ..FakeWindows::default() }, all: all.to_vec() };
+        assert_eq!(apply_owned(&old, &all, ours, 1, WDA_MONITOR, &[]), Vec::<isize>::new());
+        assert_eq!(old.fake.get(2), Some(WDA_MONITOR));
+        // Wired: every set of a window's flag sets its owned windows too, and the 5 s check catches ones that came later,
+        // the top-level windows listed once for the pass; the log line is said once.
+        let code = include_str!("mod.rs");
+        let set = &code[code.find("fn set_and_read_back<").unwrap()..];
+        let set = &set[..set.find("\n}\n").unwrap()];
+        assert!(set.contains("let (all, pid, ours) = pass.listed_top_levels(app);") && set.contains("win::apply_owned(&win::System, all, *pid, hwnd, wanted, ours)") && set.contains("diag::has("));
+        // apply_all lists them once for the whole pass, every window it sets sharing that list.
+        let all_pass = &code[code.find("pub fn apply_all<").unwrap()..];
+        let all_pass = &all_pass[..all_pass.find("\n}\n").unwrap()];
+        assert!(all_pass.contains("let pass = Pass::default();") && all_pass.contains("gate(app, &window, false, &pass)") && all_pass.contains("enforce(app, &window, protect, &settings, &pass)"));
+        let watch = &code[code.find("pub fn spawn_recheck(").unwrap()..];
+        let watch = &watch[..watch.find("\n}\n").unwrap()];
+        assert!(watch.contains("let (all, pid) = win::System.top_levels();") && watch.contains("win::apply_owned(&win::System, &all, pid, w.hwnd, wanted, &ours)"));
+    }
+
 }

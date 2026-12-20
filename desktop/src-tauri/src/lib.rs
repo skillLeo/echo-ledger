@@ -654,6 +654,8 @@ pub fn run() {
             privacy::check::spawn_auto(handle.clone());
             // The main window shows in screen shares again by itself when its hide is over (v2.0).
             privacy::spawn_main_hide_timer(handle.clone());
+            privacy::spawn_call_watch(handle.clone());
+            assist::stop::spawn_watch(handle.clone());
             // Newer sharing-bar patterns, when the server has them: in a task of their own, once a day.
             privacy::bars::spawn_refresh(handle.clone());
             detect::web_calls::spawn_refresh(handle.clone());
@@ -708,6 +710,9 @@ pub fn run() {
             commands::privacy_hide_again,
             commands::privacy_set_hidden,
             commands::privacy_open_check,
+            commands::privacy_open_share_settings,
+            commands::privacy_share_windows,
+            commands::pill_share_window,
             commands::privacy_diagnostics,
             commands::privacy_move_to_other_display,
             commands::privacy_main_hide,
@@ -716,6 +721,8 @@ pub fn run() {
             commands::privacy_window_share,
             commands::privacy_window_share_set,
             commands::share_notice_dismiss,
+            commands::private_calls_notice_dismiss,
+            commands::privacy_share_tip_once,
             commands::translate_apps,
             commands::translate_status,
             commands::live_translate_status,
@@ -827,6 +834,22 @@ pub fn run() {
             commands::assist_shown,
             commands::assist_card_hide,
             commands::assist_card_show,
+            commands::screen_help_state,
+            commands::screen_help_set,
+            commands::screen_help_windows,
+            commands::screen_help_pick,
+            commands::screen_help_pick_system,
+            commands::screen_help_look,
+            commands::screen_help_default,
+            commands::screen_help_default_set,
+            commands::screen_help_folder_connect,
+            commands::screen_help_folder_forget,
+            commands::screen_help_search,
+            commands::screen_help_pin,
+            commands::screen_help_check,
+            commands::screen_help_apply,
+            commands::screen_help_undo,
+            commands::screen_help_plans,
             commands::assist_open,
             commands::assist_state,
             commands::ask_answer,

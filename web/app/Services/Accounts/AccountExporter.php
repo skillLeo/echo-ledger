@@ -12,7 +12,9 @@ use App\Mail\ExportReadyMail;
 use App\Models\AccountExport;
 use App\Models\AiFeedback;
 use App\Models\AppFeedback;
+use App\Models\AssistLibraryFile;
 use App\Models\AssistPrep;
+use App\Models\AssistPrepItem;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
@@ -344,6 +346,11 @@ final class AccountExporter
         if ($preps !== []) {
             $this->addText('live-assist/preps.json', $json($preps));
         }
+        // Since 1.9.0-t (Get ready): every bubble's words and the preparation, and the saved CVs' words.
+        $prepData = $this->prepData($user);
+        if ($prepData['preps'] !== [] || $prepData['library'] !== []) {
+            $this->addText('live-assist/get-ready.json', $json($prepData));
+        }
 
         $sessions = [];
         AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('user_id', $user->id)->orderBy('started_at')
@@ -387,6 +394,29 @@ final class AccountExporter
     }
 
     /** PR-H08: the person's ratings and reports of AI answers (kept 90 days), as answer-feedback.json. */
+    /**
+     * Get ready's material of [$user]: each prep's bubbles (their words), its preparation and pack, and the saved CVs'
+     * words.
+     *
+     * @return array{preps: list<array<string, mixed>>, library: list<array<string, mixed>>}
+     */
+    private function prepData(User $user): array
+    {
+        $preps = AssistPrep::query()->withoutGlobalScopes()->withTrashed()->where('user_id', $user->id)->orderBy('created_at')->get()
+            ->map(fn (AssistPrep $p): array => [
+                'id' => $p->id,
+                'my_name' => $p->my_name,
+                'items' => AssistPrepItem::query()->withoutGlobalScopes()->where('assist_prep_id', $p->id)->orderBy('position')->get()
+                    ->map(fn (AssistPrepItem $i): array => ['section' => $i->section, 'kind' => $i->kind, 'name' => $i->name, 'text' => $i->text, 'language' => $i->language])->all(),
+                'preparation' => $p->prep_result,
+                'pack' => $p->prep_pack,
+            ])->filter(fn (array $p): bool => $p['items'] !== [] || $p['preparation'] !== null)->values()->all();
+        $library = AssistLibraryFile::query()->withoutGlobalScopes()->where('user_id', $user->id)->orderBy('created_at')->get()
+            ->map(fn (AssistLibraryFile $f): array => ['kind' => $f->kind, 'name' => $f->name, 'text' => $f->text])->values()->all();
+
+        return ['preps' => $preps, 'library' => $library];
+    }
+
     private function answerFeedback(User $user): ?string
     {
         $rows = AiFeedback::query()->where('user_id', $user->id)->orderBy('created_at')->get()

@@ -123,6 +123,7 @@ pub enum HintLevel {
 
 /// How long the model may think before it answers: the card's Less, Medium and More. Each model maps a level to its
 /// own request options (`ModelSpec::thinking`); Less is the models' plain options, the fastest.
+/// Since the fast lane, answers and rewrites always run at Less; the levels stay in the settings for admin tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Thinking {
@@ -187,6 +188,39 @@ impl AnswerLanguage {
             AnswerLanguage::RomanUrdu => "Roman Urdu",
             AnswerLanguage::Urdu => "Urdu",
             AnswerLanguage::Arabic => "Arabic",
+        }
+    }
+}
+
+/// How a practice interviewer plays (`settings.practice_level`): Gentle asks the prepared questions, the easiest
+/// first, with no follow-ups; Real asks them in order with some follow-ups; Tough follows up more and asks one question
+/// outside the role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PracticeLevel {
+    #[default]
+    Gentle,
+    Real,
+    Tough,
+}
+
+/// The language of the app's own words (`settings.ui_language`): practice feedback's "good" and "tip" are written in
+/// it; the better answer and the English fix are always English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiLanguage {
+    #[default]
+    #[serde(alias = "english")]
+    En,
+    #[serde(alias = "urdu")]
+    Ur,
+}
+
+impl UiLanguage {
+    pub fn label(self) -> &'static str {
+        match self {
+            UiLanguage::En => "English",
+            UiLanguage::Ur => "Urdu (Urdu script)",
         }
     }
 }
@@ -268,5 +302,28 @@ mod tests {
         let channel: Channel = serde_json::from_str("\"client\"").unwrap();
         assert_eq!(channel, Channel::Other);
         assert_eq!(serde_json::to_string(&Channel::Other).unwrap(), "\"other\"");
+    }
+}
+
+/// The model Go deeper uses, as the person chose it within what the plan and the token allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeeperTier {
+    /// The fast model with the Go deeper task (plans without a heavier model).
+    Light,
+    /// Claude Sonnet 5.5.
+    #[default]
+    Standard,
+    /// Claude Opus 5.5.
+    Best,
+}
+
+impl DeeperTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeeperTier::Light => "light",
+            DeeperTier::Standard => "standard",
+            DeeperTier::Best => "best",
+        }
     }
 }

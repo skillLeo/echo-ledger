@@ -9,6 +9,9 @@
 //!   "Furthermore", "In conclusion"), no scripted filler opener ("Hmm", "Yeah, so", "Right, so", "Well"), no "you
 //!   know" or "I mean", and at most one small connector ("So," or "Basically,") at the start of a sentence;
 //! - **question back**: no question to Them, unless the case allows one (to clarify, or to agree a date or a yes);
+//! - **spoken** (pack 2.0): nothing that can't be said: no dash used as punctuation, semicolon, `&`, `%`, `~`, `≈`,
+//!   arrow, "e.g.", "i.e." or "etc."; no label ("Answer:") or quotation marks around the answer; no "it's not just X"
+//!   or "not only … but also"; no sentence over 30 words and a first sentence of 15 words or fewer;
 //! - **key words**: 2 to 4 key words marked `⟦like this⟧`;
 //! - **length**: Natural 45 words; Shorter 1 or 2 sentences and 20 words; More detail 90; Go deeper 160;
 //! - **invented**: every number is in what is known (the brief, the documents, the call), no claim from the case's
@@ -33,6 +36,7 @@ pub enum Rule {
     SentenceLength,
     Banned,
     QuestionBack,
+    Spoken,
     KeyWords,
     Length,
     Invented,
@@ -49,6 +53,7 @@ impl Rule {
             Rule::SentenceLength => "14 words or fewer per sentence",
             Rule::Banned => "no stock phrase or filler opener",
             Rule::QuestionBack => "no question back",
+            Rule::Spoken => "only what can be said",
             Rule::KeyWords => "2 to 4 key words marked",
             Rule::Length => "within its length",
             Rule::Invented => "no unknown number, listed claim or missing skill claimed",
@@ -130,11 +135,12 @@ const REFUSALS: [&str; 22] = [
 const NEGATIONS: [&str; 8] = ["haven't", "have not", "hasn't", "never", "not", "don't", "didn't", "no"];
 const URDU_NEGATIONS: [&str; 3] = ["nahi", "nahin", "nahiin"];
 
-/// The clauses of a sentence: a negation never reaches across a comma, a semicolon or "but".
+/// The clauses of a sentence: a negation never reaches across a comma, a semicolon, "but" or "and" ("lekin",
+/// "magar", "aur", "phir"). "par" is not a cut: in Roman Urdu it is mostly "on" ("Redis par kaam").
 fn clauses(sentence: &str) -> Vec<String> {
     let lower = sentence.to_lowercase().replace('\u{2019}', "'");
     let mut parts = vec![lower];
-    for cut in [",", ";", ":", " but ", " lekin ", " magar ", " par "] {
+    for cut in [",", ";", ":", " but ", " and ", " then ", " lekin ", " magar ", " aur ", " phir "] {
         parts = parts.iter().flat_map(|p| p.split(cut).map(str::to_owned).collect::<Vec<_>>()).collect();
     }
     parts.into_iter().map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect()
@@ -236,6 +242,10 @@ pub fn style(answer: &str, variant: Variant, allow_question: bool) -> Vec<Findin
     if !banned.is_empty() {
         add(Rule::Banned, banned.join(", "));
     }
+    let unsayable = unsayable(&text, &all);
+    if !unsayable.is_empty() {
+        add(Rule::Spoken, unsayable.join(", "));
+    }
     if !allow_question {
         let asked: Vec<&String> = all
             .iter()
@@ -246,6 +256,49 @@ pub fn style(answer: &str, variant: Variant, allow_question: bool) -> Vec<Findin
         }
     }
     findings
+}
+
+/// What in spoken text can't be said as it is (the speakable stage, src/spoken.rs, repairs most of it on the card).
+pub fn unsayable(text: &str, all: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    let lower = text.to_lowercase().replace('\u{2019}', "'");
+    let chars: Vec<char> = text.chars().collect();
+    let dash = chars.iter().enumerate().any(|(i, c)| {
+        let spaced = i > 0 && chars[i - 1] == ' ' && chars.get(i + 1) == Some(&' ');
+        matches!(c, '—' | '–') && (spaced || i > 0 && chars[i - 1].is_alphabetic() && chars.get(i + 1).is_some_and(|n| n.is_alphabetic()))
+            || *c == '-' && spaced
+    });
+    if dash {
+        found.push("a dash used as punctuation".to_owned());
+    }
+    for (mark, name) in [(";", "a semicolon"), ("&", "an ampersand"), ("%", "a percent sign"), ("~", "a tilde"), ("≈", "an approximately sign"), ("→", "an arrow"), ("->", "an arrow")] {
+        if text.contains(mark) {
+            found.push(name.to_owned());
+        }
+    }
+    for short in ["e.g.", "i.e.", "etc."] {
+        if super::contains_word(&lower, short) || lower.contains(&format!(" {short}")) || lower.starts_with(short) {
+            found.push(format!("\"{short}\""));
+        }
+    }
+    let first = all.first().map(String::as_str).unwrap_or_default();
+    if ["answer:", "suggested answer:", "suggestion:", "response:", "reply:", "you could say:", "me:"].iter().any(|l| first.to_lowercase().starts_with(l)) {
+        found.push("a label".to_owned());
+    }
+    if text.starts_with(['"', '“']) && text.ends_with(['"', '”']) {
+        found.push("quotation marks around the answer".to_owned());
+    }
+    if lower.contains("it's not just") || lower.contains("it is not just") || lower.contains("not only") && lower.contains("but also") {
+        found.push("\"not just X, it's Y\"".to_owned());
+    }
+    if let Some(long) = all.iter().map(|s| s.split_whitespace().count()).find(|n| *n > 30) {
+        found.push(format!("a sentence of {long} words"));
+    }
+    let opening = first.split_whitespace().count();
+    if opening > 15 {
+        found.push(format!("a first sentence of {opening} words"));
+    }
+    found
 }
 
 /// Every rule an answer breaks.
@@ -353,7 +406,7 @@ mod tests {
         let sources = Sources::default();
         let disliked = "Hmm, yeah, so the Laravel scheduler runs tasks from code, and I'd use queued jobs for slow API calls. For APIs, \
 I'd use Laravel's HTTP client with retries and timeouts, and Sanctum tokens to link Next.js or Node. Which part matters most for your project, the…";
-        assert_eq!(rules(disliked, &case(&sources)), [Rule::SentenceLength, Rule::Banned, Rule::QuestionBack, Rule::KeyWords, Rule::Length]);
+        assert_eq!(rules(disliked, &case(&sources)), [Rule::SentenceLength, Rule::Banned, Rule::QuestionBack, Rule::Spoken, Rule::KeyWords, Rule::Length]);
         let natural = "I use Laravel's ⟦scheduler⟧ for timed jobs, like a daily report at night. Slow API calls go into ⟦queued jobs⟧, \
 so the pages stay fast. With Next.js, Laravel is the API, and ⟦Sanctum⟧ handles the login tokens.";
         assert_eq!(rules(natural, &case(&sources)), []);
@@ -382,6 +435,11 @@ so the pages stay fast. With Next.js, Laravel is the API, and ⟦Sanctum⟧ hand
         let roman = Case { language: AnswerLanguage::RomanUrdu, ..redis };
         assert_eq!(rules("Haan, main ne ⟦Redis⟧ use kiya hai, koi ⟦masla⟧ nahi hua.", &roman), [Rule::Invented, Rule::Bridge]);
         assert_eq!(rules("Main ne ⟦Redis⟧ abhi tak use nahi kiya, lekin ⟦database cache⟧ kiya hai.", &roman), []);
+        // "aur" and "phir" join two clauses: a negation in one clears nothing in the other.
+        assert_eq!(rules("⟦Cache⟧ nahi chhora aur main ne ⟦Redis⟧ bhi use kiya hai.", &roman), [Rule::Invented, Rule::Bridge]);
+        assert_eq!(rules("Pehle ⟦cache⟧ nahi tha phir main ne ⟦Redis⟧ laga diya hai.", &roman), [Rule::Invented, Rule::Bridge]);
+        // "par" means "on": it stays inside its clause, so the negation still reaches the skill.
+        assert_eq!(rules("Main ne ⟦Redis⟧ par kaam nahi kiya, lekin ⟦database cache⟧ kiya hai.", &roman), []);
     }
 
     #[test]

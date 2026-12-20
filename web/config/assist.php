@@ -86,15 +86,17 @@ return [
         ],
     ],
 
-    // The card's thinking levels (Less, Medium, More; services/assist-relay/config/relay.toml [thinking]): each model's
-    // `thinking` above is what changes at Medium and More, on top of its `options`. The expected wait for the first
-    // words before the relay has measured it; HTTP mode always tells these.
+    // The card's thinking levels (Less, Medium, More), which older apps still send. Live answers never think (contract
+    // 1.9.0-t; relay.toml [thinking]): every level runs each model's plain `options` with its own first-token timeout,
+    // and the card hears one expected wait for every level. Each model's `thinking` above is for admin tests only.
     'thinking' => [
-        'first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000], 'min_samples' => 5, 'window' => 50,
-        // As relay.toml's [thinking] room: thinking first means a later first word and more output (a reasoning
-        // model's thinking is output), added to each model's first-token timeout and the mode's output tokens.
-        'room' => ['medium' => ['first_token_ms' => 4000, 'output_tokens' => 1024], 'more' => ['first_token_ms' => 12000, 'output_tokens' => 4096]],
+        'first_words_ms' => ['less' => 800], 'min_samples' => 5, 'window' => 50,
     ],
+
+    // The most tokens each kind of live answer may write (relay.toml [answers]): an answer, help now and the one-line
+    // rewrites, Shorter, More detail, Go deeper and Explain in Urdu; more for the language-help line, a Roman Urdu answer
+    // and an answer in Urdu or Arabic script (about a token a letter).
+    'answers' => ['natural' => 120, 'shorter' => 120, 'detailed' => 350, 'deeper' => 900, 'translate' => 200, 'language_line' => 80, 'roman_urdu' => 60, 'urdu_script' => 150],
 
     // HTTP mode (since 1.9.0-q, docs/API_ASSIST.md): the relay's role inside Laravel, one POST per app message.
     // `reserve_suggestions`: a mode needs room for this many suggestions (one in Fast); `upgrade_share`: the share of
@@ -116,7 +118,10 @@ return [
     // facts ledger after this many final lines, the running summary at most this often, and what a call may write; and
     // Practice: the questions it asks (one per `practice_next`) and the length of each.
     'background' => ['facts_every_finals' => 3, 'summary_every_secs' => 300, 'max_output_tokens' => 400],
-    'practice' => ['questions' => 8, 'max_output_tokens' => 120],
+    'practice' => ['questions' => 8, 'max_output_tokens' => 120, 'feedback_max_output_tokens' => 400],
+    // Prepared answers (pack 2.1; relay.toml [prepared]): the least match score that shows Me's prepared answer at once,
+    // and how long it may be on the card before the fitted answer comes as better_ready instead of replacing it.
+    'prepared' => ['match_score' => 0.6, 'swap_ms' => 1500],
 
     // What a request is made of (services/assist-relay/config/relay.toml [context]): the older transcript is cut into
     // blocks of about this many tokens (a closed block never changes, so it stays cached), the newest turns go word for
@@ -137,7 +142,7 @@ return [
     // The usage kinds the relay reports (1.9.0-h): a suggestion's (`suggestion`, or the relay's own kind of it) and its
     // background calls. `report` is the server's own: the post-call report (L7). `screen_help`: a screen answer (plan
     // CA-C2), its `trigger` `screen_look` when a picture went to the model (one look of the month) or `screen_text`.
-    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'upgrade', 'practice_question', 'facts', 'summary', 'report', 'ask', 'screen_help'],
+    'usage_kinds' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'deeper', 'simpler', 'translate', 'upgrade', 'practice_question', 'practice_feedback', 'practice_english', 'facts', 'summary', 'report', 'ask', 'screen_help', 'prep_read', 'prep_build', 'prep_update'],
 
     // The post-call report (L7): the model that writes its words (from the catalog above, for its price), how much of the
     // transcript it reads, and the coaching numbers' settings.

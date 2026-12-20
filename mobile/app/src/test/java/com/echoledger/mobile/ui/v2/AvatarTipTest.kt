@@ -142,7 +142,7 @@ class AvatarTipTest : ScreenTest() {
         // No Record hint in the same session.
         assertTrue(compose.onAllNodes(SemanticsMatcher.keyIsDefined(RecordHintText)).fetchSemanticsNodes().isEmpty())
         // Live's avatar carries it too.
-        compose.onNode(hasText("Live") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        compose.onNode(hasText("Assistant") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
         pumpUntil("the tip on Live") { tips().isNotEmpty() }
         restoration.emulateSavedInstanceStateRestore()
         pumpUntil("still there after the rotation") { tips().isNotEmpty() }

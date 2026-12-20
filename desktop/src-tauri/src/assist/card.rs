@@ -45,6 +45,31 @@ pub fn error_sentence(code: &str, retry: bool) -> &'static str {
     }
 }
 
+/// The app's sentence for an `error` about a screen help request (services/assist-relay/PROTOCOL.md `screen_help`),
+/// never the relay's text.
+pub fn screen_error_sentence(code: &str, retry: bool) -> &'static str {
+    match code {
+        "screen_help_unavailable" | "bad_message" => "Screen help isn't available yet.",
+        "frame_invalid" => "That picture couldn't be read. Press Look at screen to take a new one.",
+        "frame_skipped" => "Press Look at screen to send the window.",
+        "screen_help_limit" => "No screen looks are left on your plan. Questions without the screen still work.",
+        "nothing_to_answer" => "Ask a question or pick a window first.",
+        "deeper_used_up" => "You've used this call's Go deeper looks. Plain looks still work.",
+        "project_too_large" => "The pinned files are too large. Unpin some, then try again.",
+        "rate_limited" => "Still looking at the last one.",
+        "budget_exhausted" if retry => "Live Assist is busy. Try again in a moment.",
+        "budget_exhausted" => "This month's Live Assist time is used up.",
+        "provider_not_configured" => "Live Assist is not set up on the server yet. Ask your admin.",
+        "model_declined" => "Screen help couldn't help with this one.",
+        _ => "Screen help couldn't answer this time. Try again.",
+    }
+}
+
+/// A screen help error as the card's screen help panel reads it: `screen_error` with the app's sentence.
+pub fn screen_error_message(error: &super::protocol::RelayError) -> Value {
+    json!({"type": "screen_error", "code": error.code, "message": screen_error_sentence(&error.code, error.retry), "retry": error.retry, "suggestion_id": error.suggestion_id})
+}
+
 /// Errors the app handles itself, which the card never shows: new tokens and reconnects (the session ends in plain
 /// words if they fail for good).
 pub fn handled_by_app(code: &str) -> bool {
@@ -78,6 +103,8 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry).to_string(), ..error.clone() }),
         ServerMessage::ModeChanged(change) => tagged("mode_changed", change),
         ServerMessage::Thinking(thinking) => tagged("thinking", thinking),
+        ServerMessage::ScreenAnswer(answer) => tagged("screen_answer", answer),
+        ServerMessage::SayDelta(delta) => tagged("say_delta", delta),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -103,15 +130,27 @@ pub fn hearing_message() -> Value {
 /// The session is registered on this computer: the card comes on at once with it, before the relay's `ready` (which
 /// waits for the relay connection, however long that takes), and says it listens until the call says something. The
 /// relay's `ready` for the same session fills in the rest (its modes, its thinking waits).
-pub fn started_message(started: &super::session::AssistStarted, meeting_type: Option<&str>) -> Value {
-    json!({"type": "started", "session_id": started.session_id, "practice": started.practice, "mode": started.mode, "allowed_modes": started.allowed_modes, "meeting_type": meeting_type})
+pub fn started_message(started: &super::session::AssistStarted, meeting_type: Option<&str>, named: &Named) -> Value {
+    json!({
+        "type": "started", "session_id": started.session_id, "practice": started.practice, "mode": started.mode, "allowed_modes": started.allowed_modes,
+        "meeting_type": meeting_type, "title": named.title, "source_app": named.source_app, "started_at": named.started_at.to_rfc3339(),
+    })
+}
+
+/// What card v2's header says of the session: its name (the prep's title, else who the call is with), the call's app,
+/// and when it started (its time counts from there, in a window opened later too).
+#[derive(Clone, Debug)]
+pub struct Named {
+    pub title: Option<String>,
+    pub source_app: Option<String>,
+    pub started_at: DateTime<Utc>,
 }
 
 /// What the card hears the moment its session is registered, in order: that it started (with the mode the server chose,
 /// which a plan may hold below the one asked for: Free's Fast, or Captions only when the time is used up), then the
 /// assist time left.
-pub fn at_start(started: &super::session::AssistStarted, meeting_type: Option<&str>, budget: Value) -> [Value; 2] {
-    [started_message(started, meeting_type), budget]
+pub fn at_start(started: &super::session::AssistStarted, meeting_type: Option<&str>, named: &Named, budget: Value) -> [Value; 2] {
+    [started_message(started, meeting_type, named), budget]
 }
 
 /// A caption line on the card.
@@ -165,6 +204,19 @@ impl Card {
             && let Some(id) = message["suggestion_id"].as_str()
         {
             self.join_tokens(id);
+        }
+        // A Say started again: the words of the attempt before are gone.
+        if message["type"] == "say_delta"
+            && message["reset"] == true
+            && let Some(id) = message["suggestion_id"].as_str()
+        {
+            self.messages.retain(|m| !(m["type"] == "say_delta" && m["suggestion_id"] == id));
+        }
+        // A screen answer takes the place of its streamed first words.
+        if message["type"] == "screen_answer"
+            && let Some(id) = message["suggestion_id"].as_str()
+        {
+            self.messages.retain(|m| !(m["type"] == "say_delta" && m["suggestion_id"] == id));
         }
         // A resumed connection: a suggestion running when it dropped gets no end (1.9.0-n), so it leaves the card.
         if message["type"] == "ready" && message["resumed"] == true {
@@ -373,10 +425,11 @@ mod tests {
 
     #[test]
     fn the_relay_s_messages_reach_the_card_as_sent_without_seq() {
-        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None };
+        let ready = Ready { protocol: 1, session_id: "as-1".into(), mode: "balanced".into(), requested_mode: "balanced".into(), allowed_modes: vec!["balanced".into(), "fast".into()], expires_at: None, resumed: false, practice: false, limits: None, thinking: None, rewrites: Some(vec!["shorter".into(), "detailed".into()]), key_words: Some(true) };
         let sent = relay_message(&ServerMessage::Ready(ready.clone()), Some("interview")).unwrap();
         assert_eq!((sent["type"].as_str(), sent["meeting_type"].as_str(), sent["requested_mode"].as_str()), (Some("ready"), Some("interview"), Some("balanced")));
         assert!(sent.get("seq").is_none());
+        assert_eq!(sent["rewrites"], json!(["shorter", "detailed"]), "the card shows only the rewrites the relay takes");
         assert!(relay_message(&ServerMessage::Ready(ready), None).unwrap().get("meeting_type").is_none());
         let token = relay_message(&ServerMessage::Token(Token { suggestion_id: "s1".into(), text: "Yes".into() }), None).unwrap();
         assert_eq!(token, json!({"type": "token", "suggestion_id": "s1", "text": "Yes"}));
@@ -415,6 +468,52 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_answer_reaches_the_card_and_each_screen_error_has_the_app_s_line() {
+        use crate::assist::protocol::{CodeBlock, ScreenAnswer};
+        let answer = ScreenAnswer {
+            suggestion_id: "1f3a-9".into(),
+            intent: "explain".into(),
+            say: "It loads the ⟦user⟧.".into(),
+            place: None,
+            plan: vec![],
+            code: vec![CodeBlock { language: "php".into(), code: "return view('x');".into(), file_hint: Some("app/x.php".into()), note: None }],
+            open_next: None,
+            scroll_down: false,
+            estimate: None,
+            looks_left: Some(3),
+            edits: vec![],
+            truncated: false,
+        };
+        let sent = relay_message(&ServerMessage::ScreenAnswer(Box::new(answer)), None).unwrap();
+        assert_eq!((sent["type"].as_str(), sent["suggestion_id"].as_str(), sent["looks_left"].as_u64()), (Some("screen_answer"), Some("1f3a-9"), Some(3)));
+        let error = |code: &str| RelayError { code: code.into(), message: "RELAY TEXT".into(), retry: false, suggestion_id: None, in_reply_to: Some(15), fatal: false };
+        for (code, said) in [
+            ("frame_invalid", "That picture couldn't be read. Press Look at screen to take a new one."),
+            ("frame_skipped", "Press Look at screen to send the window."),
+            ("screen_help_limit", "No screen looks are left on your plan. Questions without the screen still work."),
+            ("screen_help_unavailable", "Screen help isn't available yet."),
+            ("nothing_to_answer", "Ask a question or pick a window first."),
+            ("deeper_used_up", "You've used this call's Go deeper looks. Plain looks still work."),
+            ("project_too_large", "The pinned files are too large. Unpin some, then try again."),
+            ("bad_message", "Screen help isn't available yet."),
+            ("provider_timeout", "Screen help couldn't answer this time. Try again."),
+        ] {
+            let shown = screen_error_message(&error(code));
+            assert_eq!((shown["type"].as_str(), shown["message"].as_str()), (Some("screen_error"), Some(said)), "{code}");
+        }
+        // A screen answer is kept for a window opened later, like the suggestions, in place of its first words.
+        let mut card = Card::new(None, None);
+        let delta = relay_message(&ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "1f3a-9".into(), text: "It loads".into(), reset: false }), None).unwrap();
+        assert_eq!(delta, json!({"type": "say_delta", "suggestion_id": "1f3a-9", "text": "It loads"}));
+        card.record(&delta);
+        let reset = relay_message(&ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "1f3a-9".into(), text: "Again".into(), reset: true }), None).unwrap();
+        card.record(&reset);
+        assert_eq!(card.snapshot(chrono::Utc::now()).messages, vec![reset], "the reset attempt's words are gone");
+        card.record(&sent);
+        assert_eq!(card.snapshot(chrono::Utc::now()).messages, vec![sent]);
+    }
+
+    #[test]
     fn a_turn_taken_back_as_an_echo_never_goes_to_the_server_if_it_still_waits() {
         let now = Instant::now();
         let mut batch = TurnBatch::new(now);
@@ -436,12 +535,17 @@ mod tests {
         // `ready`. The app says the session started, so the card is on from the start.
         // Free asked for Balanced and got Fast: the card says the mode the server chose.
         let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
-        let [started, budget] = at_start(&free, Some("interview"), budget_message(Some(900), Some(900)));
-        assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview"}));
+        let at = DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z").unwrap().with_timezone(&Utc);
+        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at };
+        let [started, budget] = at_start(&free, Some("interview"), &named, budget_message(Some(900), Some(900)));
+        assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview",
+            "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00"}));
         assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
         let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
-        assert_eq!(started_message(&used_up, None)["mode"], "captions_only");
-        assert_eq!(started_message(&used_up, None)["meeting_type"], Value::Null);
+        let unnamed = Named { title: None, source_app: None, started_at: at };
+        assert_eq!(started_message(&used_up, None, &unnamed)["mode"], "captions_only");
+        assert_eq!(started_message(&used_up, None, &unnamed)["meeting_type"], Value::Null);
+        assert_eq!(started_message(&used_up, None, &unnamed)["title"], Value::Null);
         // A window opened later reads it back first, before the relay has said anything.
         let mut card = Card::new(None, None);
         card.record(&started);

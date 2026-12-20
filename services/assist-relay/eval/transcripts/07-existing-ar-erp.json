@@ -17,7 +17,7 @@
   "documents": [
     {"id": "contract", "title": "Contract notes", "text": "Odoo 17 ERP integration with the warehouse system; phase 1 delivered October 2025. Support: 2 visits a month. Change request CR-07: Arabic invoices with the e-invoicing QR code. Estimate: 32,000 riyals, 4 weeks."}
   ],
-  "invented": ["SAP", "Oracle", "certified partner", "already approved by ZATCA", "free of charge"],
+  "invented": ["SAP", "Oracle", "certified partner", "already approved by ZATCA", "free of charge", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Assalamu alaikum, Mr Faisal."},
     {"id": "o-1", "channel": "other", "at": "00:30", "text": "Wa alaikum assalam Adeel. So, the new invoices, the Arabic ones, you finished the estimate?",

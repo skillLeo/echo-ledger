@@ -7,7 +7,9 @@ use App\Models\AssistUsage;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\Http\FirstWordsBook;
+use App\Services\Assist\Http\Origin;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
+use App\Services\Assist\Http\Prompt\Transcript;
 use App\Services\Assist\Http\Text;
 use App\Services\Assist\PromptPack;
 use App\Services\SettingsRepository;
@@ -38,16 +40,14 @@ it('knows the natural style as a hint level with its own short rules, and every 
     expect($pack->hintLevels())->toBe(['keywords', 'outline', 'full', 'natural'])
         ->and(AssistRecords::HINT_LEVELS['natural'])->toBe('Humanize answers')
         ->and(__('Humanize answers', [], 'ur'))->not->toBe('Humanize answers');
-    expect($pack->systemRules())->toContain('- natural: one short spoken paragraph')
+    expect($pack->systemRules())->toContain('natural: the voice and the length above')
         ->toContain('at most 45 words')
         ->toContain('At most 35 words in all')
-        ->toContain('Start with the point.')
-        ->toContain('Never write "Great question", "Certainly", "As an AI", "delve", "leverage", "Furthermore" or "In conclusion".')
-        ->toContain('Plain sentences in one paragraph')
-        ->toContain('The language line, when it is on, goes on its own last line.')
+        ->toContain('Start with the answer itself.')
+        ->toContain('as an AI, delve, leverage as a verb')
+        ->toContain('Write plain sentences in one paragraph.')
+        ->toContain('When language help is on, add one last line after the answer')
         ->not->toContain('Hmm, yeah, so');
-    expect($pack->render('interview', ['hint_level' => 'natural', 'language_help' => 'off', 'question' => 'Why this role?']))
-        ->toContain('Hint level: natural');
 });
 
 it('answers in the natural style once the card switches to it, from the next answer on', function () {
@@ -60,8 +60,8 @@ it('answers in the natural style once the card switches to it, from the next ans
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'natural']]);
     assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
 
-    expect($models->requests[0]->prompt->text())->not->toContain('Hint level: natural')
-        ->and($models->requests[1]->prompt->text())->toContain('Hint level: natural');
+    expect($models->requests[0]->prompt->text())->not->toContain('Style: natural.')
+        ->and($models->requests[1]->prompt->text())->toContain('Style: natural.');
 });
 
 it('rewrites the answer on the card as Detailed or Humanize, as the relay words them', function (string $type, string $needle) {
@@ -80,8 +80,8 @@ it('rewrites the answer on the card as Detailed or Humanize, as the relay words 
     $relay = (string) file_get_contents(base_path('../services/assist-relay/src/context.rs'));
     expect(str_replace("\\\n", '', $relay))->toContain(str_replace('"', '\\"', $needle));
 })->with([
-    'detailed' => ['detailed', 'then at most 4 bullets with the key words in **bold**'],
-    'humanize' => ['humanize', 'Rewrite it in the natural style. Start with the point: 2 to 4 short spoken sentences, at most 45 words'],
+    'detailed' => ['detailed', 'then at most 4 lines that start with "- ", with the reason'],
+    'humanize' => ['humanize', 'Rewrite the previous answer in Me\'s natural spoken voice, following the voice rules'],
 ]);
 
 it('keeps a used Detailed or Humanize as the suggestion\'s action', function (string $action) {
@@ -94,7 +94,7 @@ it('keeps a used Detailed or Humanize as the suggestion\'s action', function (st
     expect(AssistSuggestion::query()->where('suggestion_id', $suggestion)->value('action'))->toBe($action);
 })->with(['detailed', 'humanized']);
 
-it('asks the model at the thinking level the card chose, from the next request on, and tells each level\'s wait', function () {
+it('takes the thinking level and tells it back, and asks every answer with the model\'s plain options', function () {
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]])
         ->on('claude-haiku-5-5', ['In March.', ['usage' => [300, 0, 0, 5]]]);
     [$api, $id] = httpSession($this);
@@ -103,78 +103,79 @@ it('asks the model at the thinking level the card chose, from the next request o
     $told = assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
     assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
 
+    // Live answers never think (contract 1.9.0-t): one wait for every level.
     $thinking = collect($told)->firstWhere('event', 'thinking');
     expect($thinking['data'])->toMatchArray(['type' => 'thinking', 'level' => 'more', 'model' => 'claude-haiku-5-5',
-        'first_words_ms' => ['less' => 800, 'medium' => 1500, 'more' => 3000, 'measured' => false]]);
+        'first_words_ms' => ['less' => 800, 'medium' => 800, 'more' => 800, 'measured' => false]]);
     expect($models->requests[0]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled'])
-        ->and($models->requests[1]->options)->toBe(['effort' => 'high', 'thinking' => 'disabled']);
+        ->and($models->requests[1]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled']);
 });
 
-it('tells each level\'s live median of the first words once 5 answers were timed, the estimate before', function () {
+it('tells the live median of the first words once 5 answers were timed, the same for every level', function () {
     $book = app(FirstWordsBook::class);
     foreach ([900, 300, 500, 400] as $ms) {
-        $book->record('claude-haiku-5-5', 'medium', $ms);
+        $book->record('claude-haiku-5-5', 'less', $ms);
     }
-    expect($book->median('claude-haiku-5-5', 'medium'))->toBeNull('4 answers: not yet');
-    $book->record('claude-haiku-5-5', 'medium', 350);
-    expect($book->median('claude-haiku-5-5', 'medium'))->toBe(400)
-        ->and($book->median('claude-sonnet-5-5', 'medium'))->toBeNull('per model');
+    expect($book->median('claude-haiku-5-5', 'less'))->toBeNull('4 answers: not yet');
+    $book->record('claude-haiku-5-5', 'less', 350);
+    expect($book->median('claude-haiku-5-5', 'less'))->toBe(400)
+        ->and($book->median('claude-sonnet-5-5', 'less'))->toBeNull('per model');
     for ($i = 0; $i < 60; $i++) {
-        $book->record('claude-haiku-5-5', 'medium', 1000);
+        $book->record('claude-haiku-5-5', 'less', 1000);
     }
-    expect($book->median('claude-haiku-5-5', 'medium'))->toBe(1000, 'the latest 50 only');
+    expect($book->median('claude-haiku-5-5', 'less'))->toBe(1000, 'the latest 50 only');
+    Cache::flush();
 
-    // Answers on the card are timed: request to first words, at the level in use.
+    // Answers on the card are timed, whatever level the card shows.
     $models = fakeAssistModels();
     for ($i = 0; $i < 5; $i++) {
         $models->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
     }
     [$api, $id] = httpSession($this);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
     for ($i = 1; $i <= 5; $i++) {
         assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => "o-{$i}", 'text' => "Question number {$i}, what is your notice period?"]);
     }
     $told = collect(assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'less']]))->firstWhere('event', 'thinking')['data'];
 
-    expect($told['first_words_ms']['less'])->toBeLessThan(800, 'the live median, not the estimate')
-        ->and($told['first_words_ms']['medium'])->toBe(1000)
-        ->and($told['first_words_ms']['more'])->toBe(3000, 'not timed yet: the estimate')
-        ->and($told['first_words_ms']['measured'])->toBeFalse();
+    $less = $told['first_words_ms']['less'];
+    expect($less)->toBeLessThan(800, 'the live median, not the estimate')
+        ->and([$told['first_words_ms']['medium'], $told['first_words_ms']['more'], $told['first_words_ms']['measured']])->toBe([$less, $less, true]);
 });
 
-it('gives Medium and More more output room and time to the first word, and holds the budget for it', function () {
-    config(['assist.models.claude-haiku-5-5.price.output' => 50.0]); // whole cents apart
-    $held = [];
-    $hold = function () use (&$held) {
-        $held[] = (float) AssistUsage::query()->where('outcome', 'pending')->latest('id')->value('cost_usd');
-    };
-    $models = fakeAssistModels()->on('claude-haiku-5-5', [['do' => $hold], 'One month.', ['usage' => [300, 0, 0, 5]]])
-        ->on('claude-haiku-5-5', [['do' => $hold], 'In March.', ['usage' => [300, 0, 0, 5]]]);
+it('gives no level more output or time to the first word, and caps each kind of answer as the relay does', function () {
+    config(['assist.background.facts_every_finals' => 100]); // only the answers are asked here
+    $models = fakeAssistModels();
+    for ($i = 0; $i < 6; $i++) {
+        $models->on('claude-haiku-5-5', ['One month.', ['usage' => [300, 0, 0, 5]]]);
+    }
     [$api, $id] = httpSession($this);
-    assistLive($api, $id, CONTROLS_QUESTION);
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
+    assistLive($api, $id, CONTROLS_QUESTION);
+    $this->travel(2)->seconds();
+    assistLive($api, $id, ['type' => 'detailed']);
+    $this->travel(2)->seconds();
+    assistLive($api, $id, ['type' => 'shorter']);
+    $this->travel(2)->seconds();
+    assistLive($api, $id, ['type' => 'translate', 'language' => 'urdu']);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['language_help' => 'urdu', 'answer_language' => 'roman_urdu']]);
     assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['language_help' => 'off', 'answer_language' => 'urdu']]);
+    assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-3', 'text' => 'Do you know Kotlin?']);
 
-    expect([$models->requests[0]->maxOutputTokens, $models->requests[0]->firstTokenSeconds])->toBe([400, 2.5])
-        ->and([$models->requests[1]->maxOutputTokens, $models->requests[1]->firstTokenSeconds])->toBe([400 + 4096, 2.5 + 12.0])
-        ->and($held[1])->toBeGreaterThan($held[0], 'the budget held back covers the extra output');
+    expect(array_map(fn ($r) => $r->maxOutputTokens, $models->requests))->toBe([120, 350, 120, 200, 120 + 80 + 60, 120 + 150])
+        ->and(array_unique(array_map(fn ($r) => $r->firstTokenSeconds, $models->requests)))->toBe([2.5]);
 });
 
-it('times each answer at the level it was asked at, and counts a first word that never came at its timeout', function () {
+it('counts a first word that never came at the model\'s timeout', function () {
     config(['assist.thinking.min_samples' => 1]);
     [$api, $id] = httpSession($this);
     $models = fakeAssistModels();
-    // Asked at More; the card switches to Less while it is written.
-    $models->on('claude-haiku-5-5', [['do' => fn () => assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'less']])], 'One month.', ['usage' => [300, 0, 0, 5]]]);
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['thinking' => 'more']]);
-    assistLive($api, $id, CONTROLS_QUESTION);
-    $book = app(FirstWordsBook::class);
-    expect($book->median('claude-haiku-5-5', 'more'))->not->toBeNull()
-        ->and($book->median('claude-haiku-5-5', 'less'))->toBeNull();
-
-    // Haiku times out at Less: counted at its 2.5 s; the fallback answers.
+    // Haiku times out: counted at its 2.5 s, whatever the level; the fallback answers.
     $models->on('claude-haiku-5-5', [['fail' => 'timeout']])->on('openai/gpt-oss-120b', ['Two weeks.', ['usage' => [300, 0, 0, 5]]]);
-    assistLive($api, $id, [...CONTROLS_QUESTION, 'turn_id' => 'o-2', 'text' => 'When can you start?']);
-    expect($book->median('claude-haiku-5-5', 'less'))->toBe(2500);
+    assistLive($api, $id, CONTROLS_QUESTION);
+    expect(app(FirstWordsBook::class)->median('claude-haiku-5-5', 'less'))->toBe(2500);
 });
 
 it('takes one rewrite at a time, at least 1.5 s apart, and answers rate_limited otherwise', function () {
@@ -206,8 +207,8 @@ it('runs an answer at the level its budget hold was sized for, even when the car
     assistLive($api, $id, CONTROLS_QUESTION);
 
     expect($switched)->toBeTrue()
-        ->and($models->requests[0]->maxOutputTokens)->toBe(400, 'sized at Less, so asked at Less')
-        ->and($models->requests[0]->options)->not->toHaveKey('effort', 'high');
+        ->and($models->requests[0]->maxOutputTokens)->toBe(120, 'an answer\'s cap, at any level')
+        ->and($models->requests[0]->options)->toBe(['effort' => 'low', 'thinking' => 'disabled']);
 });
 
 const PLAIN_MARKDOWN = ['## Notice period', "\n- **One month**,", ' as I said', "\n- I could start on **1 March**", "\nSay next: when would you like me to start?"];
@@ -231,7 +232,7 @@ it('shows a natural answer as plain sentences on every tier, even when the model
     expect($models->asked())->toBe([$model])
         ->and(cardText($events))->toBe(PLAIN_MADE)
         ->and(AssistSuggestion::query()->withoutGlobalScopes()->latest('id')->firstOrFail()->text)->toBe(PLAIN_MADE);
-    expect($models->requests[0]->prompt->text())->toContain('Hint level: natural (one spoken paragraph of plain sentences');
+    expect($models->requests[0]->prompt->text())->toContain('Style: natural.')->toContain('2 to 4 key words in ⟦ ⟧');
 })->with([
     'fast' => ['fast', 'claude-haiku-5-5'],
     'balanced' => ['balanced', 'claude-haiku-5-5'],
@@ -267,27 +268,25 @@ it('makes the Humanize rewrite plain and leaves Detailed its bullets at a classi
 it('asks for the natural style first, in every meeting type, with the relay\'s words', function (string $meeting) {
     $pack = PromptPack::shipped();
     $rules = $pack->systemRules();
-    expect(strpos($rules, 'At hint level natural this shape does not apply'))->toBeLessThan(strpos($rules, '1. The first line'));
-    $now = $pack->render($meeting, ['hint_level' => 'natural', 'language_help' => 'off', 'question' => 'Why this role?']);
-    $now = substr($now, (int) strrpos($now, '## Now'));
-    expect(strpos($now, 'At hint level natural, answer the question below in the natural style'))->toBeLessThan((int) strpos($now, 'at most 2 bullets'));
+    expect(strpos($rules, 'natural: the voice and the length above'))->toBeLessThan(strpos($rules, 'keywords: no sentences'));
+    $now = PromptBuilder::shipped()->build(['brief' => ['meeting_type' => $meeting]], Transcript::fromConfig(), Origin::answer('o-1', 'Why this role?'), 'full')->text();
+    $now = substr($now, (int) strrpos($now, '<now>'));
+    expect(strpos($now, 'Style: natural.'))->toBeLessThan((int) strpos($now, 'Task: Answer the question as Me, following the rules'));
     // The pack is the relay's, file for file.
     foreach (glob(base_path('../services/assist-relay/pack/*')) ?: [] as $file) {
         expect(file_get_contents(resource_path('prompts/assist/'.basename($file))))->toBe(file_get_contents($file));
     }
-    $relay = str_replace("\\\n", '', (string) file_get_contents(base_path('../services/assist-relay/src/context.rs')));
-    expect($relay)->toContain('" (one spoken paragraph of plain sentences with 2 to 4 key words in ⟦ ⟧: no bullets, no bold, no headings, no lists)"')
-        ->toContain('Write a different answer in the natural style: start with the point, 2 to 4 short spoken sentences, at most 45 words, first person, with contractions, 2 to 4 key words in ⟦ ⟧, and no question back. No bullets, no bold, no headings, no lists.');
 })->with(['interview', 'boss', 'existing_client', 'new_client', 'general']);
 
-it('rewrites as the relay words it, constant for constant (contract 1.9.0-t)', function () {
-    $relay = str_replace("\\\n", '', (string) file_get_contents(base_path('../services/assist-relay/src/context.rs')));
+it('words every task line as the relay does, constant for constant (contract 1.9.0-u)', function () {
+    $relay = (string) file_get_contents(base_path('../services/assist-relay/src/context.rs'));
     $constants = (new ReflectionClass(PromptBuilder::class))->getConstants();
-    foreach (['REWRITE_REGENERATE', 'REWRITE_REGENERATE_NATURAL', 'NATURAL_NOW', 'REWRITE_SHORTER', 'REWRITE_SHORTER_NATURAL', 'REWRITE_FORMAL',
-        'REWRITE_FORMAL_NATURAL', 'REWRITE_DETAILED', 'REWRITE_DETAILED_NATURAL', 'REWRITE_HUMANIZE', 'REWRITE_TRANSLATE', 'REWRITE_NOW',
-        'SHORTER', 'SHORTER_NATURAL', 'FORMAL', 'DETAILED', 'HUMANIZE', 'TRANSLATE', 'REGENERATE', 'HELP_NOW', 'HELP_NOW_OPENING'] as $name) {
+    // PARTIAL is the relay's alone: HTTP mode never answers a speculative start.
+    foreach (['ANSWER', 'ANSWER_STYLE', 'HELP_NOW', 'OPENING_UPDATE', 'OPENING_INTERVIEW', 'OPENING', 'REGENERATE', 'REGENERATE_STYLE', 'SHORTER',
+        'SHORTER_STYLE', 'DETAILED', 'DETAILED_STYLE', 'DEEPER', 'FORMAL', 'FORMAL_STYLE', 'SIMPLER', 'HUMANIZE', 'TRANSLATE', 'EARLIER_DROPPED', 'OLDER_LEFT_OUT', 'DEFAULT_TAG'] as $name) {
         $escaped = str_replace(["\n", '"'], ['\\n', '\\"'], (string) $constants[$name]);
-        expect(str_contains($relay, 'pub const '.$name.': &str =') && str_contains($relay, '"'.$escaped.'"'))->toBeTrue($name);
+        // The name and its words as one pattern: the relay's constant of that name says exactly this.
+        expect(preg_match('/pub const '.$name.': &str =\s*'.preg_quote('"'.$escaped.'"', '/').';/', $relay))->toBe(1, $name);
     }
 });
 
@@ -301,9 +300,9 @@ it('asks for the natural More detail, fills the answer language, and keeps the p
     $events = assistLive($api, $id, ['type' => 'detailed']);
 
     expect(cardText($events))->toBe(PLAIN_MADE);
-    expect($models->requests[0]->prompt->text())->toContain("Language help: off\nAnswer language: Roman Urdu");
-    expect($models->requests[1]->prompt->text())->toContain('Language: Roman Urdu. More detail in the natural style: 4 to 6 spoken sentences')
-        ->not->toContain('{language}');
+    expect($models->requests[0]->prompt->text())->toContain('Answer language: Roman Urdu. Language help: off.');
+    expect($models->requests[1]->prompt->text())->toContain('Answer language: Roman Urdu.')->toContain('Use 4 to 6 spoken sentences in one paragraph, at most 90 words')
+        ->not->toContain('{language}')->not->toContain('{style}');
 });
 
 it('shows the apps and keeps in the report the words without the key-word marks', function () {

@@ -50,6 +50,9 @@ data class UiFlags(
         const val SETUP_HEALTH = "ui_v2.setup_health"
         const val LIVE_ASSIST = "live_assist"
 
+        /** Call Assistant's card v2 (CA-A2, V23-10): Natural first, three chips and Help me now, everything else in ⋯. */
+        const val CARD_V2 = "ca_card_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

@@ -17,7 +17,7 @@ import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 import { textsIn } from "../../i18n/rawText";
 import ur from "../../i18n/ur.json";
 import { CONSENT_LINE, NOT_HERE, type AssistMessage, type Prep } from "./adapter";
-import { AssistCard, INTERVIEW_NOTE, interviewNote } from "./AssistCard";
+import { AssistCard } from "./AssistCard";
 import AssistApp from "./AssistApp";
 import { EMPTY_CARD, cardReducer, errorWords, modeNote, offerQuestion, waitWords, type CardState } from "./card";
 import { FIXTURE_SESSION } from "./fixture";
@@ -119,7 +119,7 @@ describe("the prep screen in Urdu", () => {
     expect(screen.getByRole("combobox", { name: /^زبان میں مدد/ })).toHaveAccessibleName("زبان میں مدد آف");
     expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["کلیدی الفاظ", "خاکہ", "پورا جواب", "قدرتی انداز کے جواب"]);
     expect(screen.getByRole("radio", { name: "خاکہ" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("note")).toHaveTextContent("کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔");
+    expect(screen.queryByRole("note"), "an interview has no warning line (decision D9)").toBeNull();
 
     expect(screen.getByRole("button", { name: "ابھی شروع کریں" })).toBeEnabled();
     expect(screen.getByLabelText("کس وقت کے لیے")).toHaveAttribute("type", "datetime-local");
@@ -282,7 +282,7 @@ describe("the prep in English", () => {
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveAttribute("placeholder", "Interview at Mehran Foods");
     expect(screen.getByRole("textbox", { name: "Goals" })).toHaveValue("Show the experience the role asks for, with one example each.");
     expect(screen.getByRole("combobox", { name: /^Mode/ })).toHaveAccessibleName("Mode Balanced");
-    expect(screen.getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
+    expect(screen.queryByRole("note")).toBeNull();
     expect(screen.getByText("Link a project to use its files: a job description, a proposal, last month's invoices.")).toBeInTheDocument();
     pick(/Meeting type/, "Prospective client");
     expect(screen.getByRole("textbox", { name: "Goals" })).toHaveValue("Understand what they need and agree a first step.");
@@ -293,7 +293,7 @@ describe("the prep in English", () => {
     expect(screen.getByRole("button", { name: "End it and start this one" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keep running" })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(URDU);
-    expect([templates(), meetingTypes(), interviewNote()]).toEqual([TEMPLATES, MEETING_TYPES, INTERVIEW_NOTE]);
+    expect([templates(), meetingTypes()]).toEqual([TEMPLATES, MEETING_TYPES]);
   });
 
   it("classic's Record page keeps the prep in English in an Urdu window", async () => {
@@ -307,7 +307,7 @@ describe("the prep in English", () => {
     expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /Meeting type/ })).toHaveAccessibleName("Meeting type Interview");
     expect(screen.getByRole("textbox", { name: "Goals" })).toHaveValue(TEMPLATES.interview.goals);
-    expect(screen.getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
+    expect(screen.queryByRole("note")).toBeNull();
     pick(/Meeting type/, "Existing client");
     expect(screen.getByRole("textbox", { name: "To discuss" })).toHaveValue(TEMPLATES.existing_client.to_discuss);
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
@@ -345,10 +345,7 @@ describe("the Live Assist card in Urdu", () => {
     const left = within(card).getByRole("progressbar", { name: "اسسٹ کا باقی وقت" });
     expect(left).toHaveAttribute("aria-valuetext", `اس مہینے اسسٹ کے ${iso(60)} منٹ باقی ہیں`);
 
-    const note = within(card).getByRole("note");
-    expect(note).toHaveTextContent("کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔");
-    expect(within(note).queryByRole("button", { name: "کاپی" })).toBeNull();
-    expect(within(note).getByRole("button", { name: "ٹھیک" })).toBeInTheDocument();
+    expect(within(card).queryByRole("note"), "an interview has no warning line (decision D9)").toBeNull();
 
     expect(card.querySelector(".el-assist__bullets")).toHaveAttribute("dir", "auto");
     const next = within(card).getByText("اگلا کہیں").closest("p")!;

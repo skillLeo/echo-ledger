@@ -12,6 +12,7 @@ import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { PROJECT_SORTS, projectOrder, useProjectSort } from "./projectSort";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { isolate, isRtl, t } from "../../i18n";
+import { newNames } from "../../i18n/names";
 import { ariaKeys } from "../actions/registry";
 
 /** UX-03: the panel's width, dragged or set from the keyboard, from 200 to 360 px; let go below 160 px it closes. */
@@ -30,12 +31,20 @@ export type Place = "library" | "projects" | "live" | "coach" | "ask" | "activit
 export const RAIL_PLACES: readonly Place[] = ["library", "projects", "live", "coach", "ask", "activity", "settings"];
 /** The places ⌘1…⌘6 reach, as they always have: Coach has no number of its own. */
 export const KEYED_PLACES: readonly Place[] = ["library", "projects", "live", "ask", "activity", "settings"];
+/** With the Call Assistant's names (`ca_names`, D1): Library, Projects, Assistant, Ask, Tools, Activity, Settings. */
+export const NAMED_RAIL_PLACES: readonly Place[] = ["library", "projects", "coach", "ask", "live", "activity", "settings"];
+/** …and ⌘1…⌘6: the Assistant on ⌘3; Settings keeps ⌘, (its own key everywhere). */
+export const NAMED_KEYED_PLACES: readonly Place[] = ["library", "projects", "coach", "ask", "live", "activity"];
+/** The rail's places in order now. */
+export const railPlaces = (): readonly Place[] => (newNames() ? NAMED_RAIL_PLACES : RAIL_PLACES);
+/** The places ⌘1…⌘6 reach now. */
+export const keyedPlaces = (): readonly Place[] => (newNames() ? NAMED_KEYED_PLACES : KEYED_PLACES);
 /** A place's name in the window's language (the rail, its tooltips, More's menu, the panel's head). */
 export function placeName(place: Place): string {
   switch (place) {
     case "library": return t("Library");
     case "projects": return t("Projects");
-    case "live": return t("Live");
+    case "live": return newNames() ? t("Tools") : t("Live");
     case "coach": return t("Coach");
     case "ask": return t("Ask");
     case "activity": return t("Activity");
@@ -53,9 +62,9 @@ const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 /** ⌘\ (Ctrl+\ on Windows): the panel's own key, hiding or closing it. */
 const PANEL_KEYS = `${MAC ? "⌘" : "Ctrl+"}\\`;
 /** ⌘1 on a Mac, Ctrl+1 elsewhere. */
-export const placeKey = (place: Place) => (KEYED_PLACES.includes(place) ? `${MAC ? "⌘" : "Ctrl+"}${KEYED_PLACES.indexOf(place) + 1}` : undefined);
-const placeShortcut = (place: Place) => (KEYED_PLACES.includes(place)
-  ? [`⌘${KEYED_PLACES.indexOf(place) + 1}`, `Ctrl+${KEYED_PLACES.indexOf(place) + 1}`].map(ariaKeys).join(" ") : undefined);
+export const placeKey = (place: Place) => (keyedPlaces().includes(place) ? `${MAC ? "⌘" : "Ctrl+"}${keyedPlaces().indexOf(place) + 1}` : undefined);
+const placeShortcut = (place: Place) => (keyedPlaces().includes(place)
+  ? [`⌘${keyedPlaces().indexOf(place) + 1}`, `Ctrl+${keyedPlaces().indexOf(place) + 1}`].map(ariaKeys).join(" ") : undefined);
 /** What assistive tools hear for a place whose short name says less than it is: Coach is Live Assist. */
 export const placeSpokenName = (place: Place): string | undefined => (place === "coach" ? t("Live Assist, interview and meeting coach") : undefined);
 

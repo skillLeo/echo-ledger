@@ -1,0 +1,234 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Assist;
+
+use App\Exceptions\ApiError;
+use App\Models\AssistPrep;
+use App\Models\AssistUsage;
+use App\Services\Entitlements\Entitlements;
+use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Get ready's limits (V23-14): one source, config/assist_prep.php, read per plan. Every prep payload and GET
+ * /api/me/entitlements (`limits.prep`) carry the same numbers; the apps never hard-code one. A limit reached answers a
+ * code (`403 limit_reached` with `limit`, `value` and `lowest_plan`), never a sentence for the apps to show.
+ */
+final class PrepLimits
+{
+    public const TIERS = ['light', 'standard', 'best'];
+
+    public function __construct(private readonly PlanLimits $plans, private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
+
+    /**
+     * The limits of [$workspaceId]'s plan for [$userId].
+     *
+     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
+     */
+    public function for(int $workspaceId, int $userId): array
+    {
+        $key = $this->plans->plan($workspaceId)->key;
+        $limits = self::planLimits($key);
+        $tiers = $this->tiers($workspaceId, $userId);
+
+        return [
+            'files' => $limits['files'],
+            'pages' => $limits['pages'],
+            'voice_notes' => $limits['voice_notes'],
+            'saved_cvs' => $limits['saved_cvs'],
+            'voice_notes_month' => $limits['voice_notes_month'],
+            'corrections' => (int) config('assist_prep.corrections', 5),
+            'file_mb' => (int) config('assist_prep.file_mb', 20),
+            'photo_mb' => (int) config('assist_prep.photo_mb', 10),
+            'voice_seconds' => (int) config('assist_prep.voice_seconds', 180),
+            'item_chars' => (int) config('assist_prep.item_chars', 20000),
+            'tiers' => $tiers['tiers'],
+            'default_tier' => $tiers['default'],
+        ];
+    }
+
+    /** @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int} */
+    public static function planLimits(string $planKey): array
+    {
+        $all = (array) config('assist_prep.limits', []);
+        $limits = (array) ($all[$planKey] ?? $all['default'] ?? []);
+
+        return [
+            'files' => (int) ($limits['files'] ?? 3),
+            'pages' => (int) ($limits['pages'] ?? 10),
+            'voice_notes' => (int) ($limits['voice_notes'] ?? 3),
+            'saved_cvs' => (int) ($limits['saved_cvs'] ?? 1),
+            'voice_notes_month' => (int) ($limits['voice_notes_month'] ?? 10),
+        ];
+    }
+
+    /**
+     * The tiers [$userId] may pick on [$workspaceId]'s plan and its default; the super admin every tier.
+     *
+     * @return array{tiers: list<string>, default: string}
+     */
+    public function tiers(int $workspaceId, int $userId): array
+    {
+        if ($this->assist->hasNoLimit($userId)) {
+            return ['tiers' => self::TIERS, 'default' => 'standard'];
+        }
+
+        return self::planTiers($this->plans->plan($workspaceId)->key);
+    }
+
+    /** @return array{tiers: list<string>, default: string} */
+    public static function planTiers(string $planKey): array
+    {
+        $all = (array) config('assist_prep.plan_tiers', []);
+        $plan = (array) ($all[$planKey] ?? $all['default'] ?? ['tiers' => ['light'], 'default' => 'light']);
+        $tiers = array_values(array_intersect(self::TIERS, (array) ($plan['tiers'] ?? ['light'])));
+
+        return ['tiers' => $tiers === [] ? ['light'] : $tiers, 'default' => in_array($plan['default'] ?? null, $tiers, true) ? (string) $plan['default'] : $tiers[0] ?? 'light'];
+    }
+
+    /**
+     * The tier a Get ready runs at: the one asked for when the plan has it (its default when none is asked). Free (a plan
+     * with Light only) runs Light whatever is asked; a tier above another plan answers `403 feature_not_in_plan`.
+     */
+    public function tierFor(int $workspaceId, int $userId, ?string $asked): string
+    {
+        $tiers = $this->tiers($workspaceId, $userId);
+        if ($asked === null || $asked === '') {
+            return $tiers['default'];
+        }
+        if (in_array($asked, $tiers['tiers'], true)) {
+            return $asked;
+        }
+        if ($tiers['tiers'] === ['light']) {
+            return 'light';
+        }
+        throw new ApiError(403, 'feature_not_in_plan', 'This tier is not in the plan.', ['feature' => 'prep_'.$asked, 'lowest_plan' => $this->lowestPlan(fn (string $key): bool => in_array($asked, self::planTiers($key)['tiers'], true))]);
+    }
+
+    public static function model(string $tier): string
+    {
+        return (string) (config("assist_prep.tiers.{$tier}") ?? config('assist_prep.tiers.light', 'claude-haiku-5-5'));
+    }
+
+    /** `403 limit_reached` when [$used] of [$limit] reach [$key]'s value. */
+    public function assertBelow(int $workspaceId, int $userId, string $key, int $used): void
+    {
+        if ($this->assist->hasNoLimit($userId)) {
+            return;
+        }
+        $value = $this->for($workspaceId, $userId)[$key];
+        if ($used >= $value) {
+            throw $this->reached($key, $value);
+        }
+    }
+
+    public function reached(string $key, int $value): ApiError
+    {
+        return new ApiError(403, 'limit_reached', 'This limit is reached.', [
+            'limit' => $key,
+            'value' => $value,
+            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => (self::planLimits($plan)[$key] ?? 0) > $value),
+        ]);
+    }
+
+    /** The cheapest plan on offer [$fits] holds for. */
+    private function lowestPlan(callable $fits): ?string
+    {
+        foreach (app(Entitlements::class)->offered() as $plan) {
+            if ($fits($plan->key)) {
+                return $plan->key;
+            }
+        }
+
+        return null;
+    }
+
+    /** The month's prep budget of [$workspaceId]'s plan, in US cents (none for the super admin: PHP_INT_MAX). */
+    public function budgetCents(int $workspaceId, int $userId): int
+    {
+        if ($this->assist->hasNoLimit($userId)) {
+            return PHP_INT_MAX;
+        }
+        $all = (array) config('assist_prep.budget_cents', []);
+        $key = $this->plans->plan($workspaceId)->key;
+
+        return (int) ($all[$key] ?? $all['default'] ?? 0);
+    }
+
+    /** What [$userId] spent preparing this month, in US cents: every usage row with no session (preps and saved CVs). */
+    public function spentCents(int $userId): float
+    {
+        return (float) AssistUsage::query()->where('user_id', $userId)->whereNull('assist_session_id')
+            ->where('occurred_at', '>=', $this->monthStart())->sum('cost_usd') * 100;
+    }
+
+    /** `402 budget_exhausted` past the month's prep budget, or when [$cents] more would cross it. */
+    public function assertBudget(int $workspaceId, int $userId, float $cents = 0.0): void
+    {
+        $budget = $this->budgetCents($workspaceId, $userId);
+        $spent = $this->spentCents($userId);
+        if ($budget !== PHP_INT_MAX && ($spent >= $budget || $spent + $cents > $budget)) {
+            $budgets = (array) config('assist_prep.budget_cents', []);
+            throw new ApiError(402, 'budget_exhausted', 'This month\'s preparing budget is used.', ['lowest_plan' => $this->lowestPlan(fn (string $plan): bool => (int) ($budgets[$plan] ?? 0) > $budget)]);
+        }
+    }
+
+    /** Whether Get ready should run on Light to save the month's budget (at `light_from` of it). */
+    public function saving(int $workspaceId, int $userId): bool
+    {
+        $budget = $this->budgetCents($workspaceId, $userId);
+
+        return $budget !== PHP_INT_MAX && $this->spentCents($userId) >= $budget * (float) config('assist_prep.light_from', 0.9);
+    }
+
+    /**
+     * The voice notes [$userId] added this month, in every prep (assist_prep_voice_counts): counted when one is
+     * reserved, never lowered by a delete.
+     */
+    public function voiceNotesThisMonth(int $userId): int
+    {
+        return (int) DB::table('assist_prep_voice_counts')->where('user_id', $userId)->where('month', $this->month())->value('count');
+    }
+
+    /**
+     * Takes one voice note of [$prep]'s limits before the engine is asked: one of the prep's and one of its person's
+     * month, each by a conditional update (`… WHERE count < limit`), so two notes added at once can't both take the
+     * last one. `403 limit_reached` when either is used up (then neither is taken). Always counted, also without
+     * limits; nothing is given back (a deleted note, a failed transcription).
+     */
+    public function reserveVoiceNote(AssistPrep $prep): void
+    {
+        $unlimited = $this->assist->hasNoLimit($prep->user_id);
+        $limits = $this->for($prep->workspace_id, $prep->user_id);
+        $month = $this->month();
+        DB::transaction(function () use ($prep, $unlimited, $limits, $month): void {
+            DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $prep->user_id, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
+            $mine = DB::table('assist_prep_voice_counts')->where('user_id', $prep->user_id)->where('month', $month)
+                ->when(! $unlimited, fn ($q) => $q->where('count', '<', $limits['voice_notes_month']));
+            if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
+                throw $this->reached('voice_notes_month', $limits['voice_notes_month']);
+            }
+            $taken = AssistPrep::query()->withoutGlobalScopes()->whereKey($prep->id)
+                ->when(! $unlimited, fn ($q) => $q->where('voice_notes_added', '<', $limits['voice_notes']))
+                ->toBase()->increment('voice_notes_added');
+            if ($taken === 0) {
+                throw $this->reached('voice_notes', $limits['voice_notes']);
+            }
+        });
+    }
+
+    /** This month in the display time zone, as `YYYY-MM`. */
+    private function month(): string
+    {
+        return Carbon::now($this->settings->displayTimezone())->format('Y-m');
+    }
+
+    private function monthStart(): Carbon
+    {
+        return Carbon::now($this->settings->displayTimezone())->startOfMonth()->utc();
+    }
+}

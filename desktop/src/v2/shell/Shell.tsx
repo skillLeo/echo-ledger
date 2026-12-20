@@ -3,6 +3,8 @@
 // line. Record opens the page where recording starts (today's Home and its Live Assist card). Modules not rebuilt yet
 // show today's page inside the new frame; Live and Ask, without their page yet, say where to find them meanwhile. Every
 // word is the window's language (D-253, D-255); keys and the app's name stay as they are.
+import { newNames } from "../../i18n/names";
+import { placeName } from "./NavRail";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Avatar, Badge, Button, EmptyState, Icon, Icons, NavItem, Sidebar, Status } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -136,6 +138,8 @@ export type ShellProps = {
   library?: ReactNode;
   /** At the top of the sidebar's foot: the Library's Trash and when it last synced (LibraryFoot). */
   footStart?: ReactNode;
+  /** Beside the person's avatar at the sidebar's foot (CA-A4: the main window's Private switch). */
+  meEnd?: ReactNode;
   /** Needs you's count: a dot on the Library's icon in the rail. */
   libraryAttention?: boolean;
   /**
@@ -437,7 +441,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
   );
 }
 
-function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, libraryAttention, children }: ShellProps) {
+function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, meEnd, libraryAttention, children }: ShellProps) {
   // One press records or stops: while that is under way (the core answering, then the status saying so) more presses
   // and held-down keys do nothing, so a double click never starts and stops at once.
   const [pressing, setPressing] = useState<{ from: boolean } | null>(null);
@@ -590,6 +594,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
                 <span className="el-visually-hidden" id="el-shell-me-hint">{t("Opens Settings")}</span>
               </button>
             )}
+            {meEnd}
             </div>
             {uploading && (
               <p className={`el-shell__uploads el-caption el-secondary${uploadsWait ? " el-shell__uploads--wait" : ""}`} aria-live="polite" data-testid="sidebar-uploads">
@@ -632,7 +637,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
         </div>
         {/* With the Library's sections (PLAN_LIBRARY_FILTERS), Live and Ask stay at the top with Record, the foot stays put, and
             only the middle scrolls: LIBRARY, MY VIEWS, LABELS and PROJECTS. */}
-        {library && item("live", t("Live"), Icons.WaveIcon)}
+        {library && item("live", placeName("live"), newNames() ? Icons.ToolsIcon : Icons.WaveIcon)}
         {library && item("ask", t("Ask"), Icons.AskIcon)}
         <div ref={middle} className={library ? "el-sidebar__middle" : "el-sidebar__flow"}
           data-more-above={library && edges.above ? "" : undefined} data-more-below={library && edges.below ? "" : undefined}>
@@ -695,11 +700,11 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
           </ul>
         )}
         </div>
-        {!library && item("live", t("Live"), Icons.WaveIcon)}
+        {!library && item("live", placeName("live"), newNames() ? Icons.ToolsIcon : Icons.WaveIcon)}
         {!library && item("ask", t("Ask"), Icons.AskIcon)}
       </Sidebar>
       {width !== undefined && onWidth && !rail && <ResizeEdge width={width} onWidth={onWidth} />}
-      <main className="el-shell__main" aria-label={own === "live" ? t("Live") : own === "ask" ? t("Ask") : undefined}>
+      <main className="el-shell__main" aria-label={own === "live" ? placeName("live") : own === "ask" ? t("Ask") : undefined}>
         {notices}
         {banners}
         {own === "live" && live ? (

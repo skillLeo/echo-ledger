@@ -16,8 +16,6 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "STO-C: the phone's words (اسٹوریج تقریباً بھر گئی) on the Record button and the pill, where the web says بھر چکی ہے.",
   "About":
     "The app's About page (its version and licences: معلومات), where the web's About is the site's page about the company (ہمارے بارے میں).",
-  "Some interviews don't allow AI help. Check the rules.":
-    "Written all in Urdu letters here (اے آئی), as every Live Assist prep and card line is, where the web's page keeps AI in Latin letters.",
   "Recordings kept":
     "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
   ":used minutes used this month":
@@ -28,6 +26,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "Two forms: the profile card's meter (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
   "Live Assist: :left of :limit minutes left":
     "Two forms: the profile card's Live Assist line (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
+  "Call Assistant: :left of :limit minutes left":
+    "Two forms, as the line it renames (V23-02); the web adds the same key in V23-04. Remove the old key in V23-34.",
   "Report":
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
 };
