@@ -77,12 +77,15 @@ export type CardState = {
    * and each level's time to the first words; null waits until a relay tells them.
    */
   thinking: { level: Thinking; waits: FirstWords | null };
+  /** Practice (V23-08): the question to answer now, and once every one was asked, how many. */
+  practiceQuestion: { id: string; index: number; total: number; text: string } | null;
+  practiceDone: { asked: number } | null;
 };
 
 export const EMPTY_CARD: CardState = {
   sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
-  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null },
+  offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -275,6 +278,15 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
     case "ended":
       return { ...state, ended: true };
+    // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
+    case "practice_question":
+      return {
+        ...state, practiceDone: null,
+        practiceQuestion: { id: m.question_id, index: m.index, total: m.total, text: m.text },
+        turns: m.turn_id ? { ...state.turns, [m.turn_id]: m.text } : state.turns,
+      };
+    case "practice_done":
+      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked } };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":

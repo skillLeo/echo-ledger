@@ -67,6 +67,8 @@ export type AssistStarted = { session_id: string; auto_saved: boolean; mode: Ass
 
 export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
 export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
+  /** Practice's Next question (V23-08). */
+  | "practice_next"
   /** Card v2: Go deeper (more detail, thought through more), Explain the question in Roman Urdu or Arabic. */
   | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export type LiveMode = AssistMode | "captions_only";
@@ -102,6 +104,10 @@ export type AssistMessage =
   /** Screen help's answer and its errors (services/assist-relay/PROTOCOL.md "Screen help"), read by screenHelp/. */
   | ({ type: "screen_answer" } & import("./screenHelp/screenHelp").ScreenAnswer)
   | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean; n?: number }
+  /** Practice (V23-08): the question to answer now (1-based `index` of `total`), as Them's turn `turn_id`. */
+  | { type: "practice_question"; question_id: string; turn_id: string; index: number; total: number; text: string; prepared?: boolean; follow_up?: boolean; attempt?: number }
+  /** Practice: every question was asked. */
+  | { type: "practice_done"; asked: number }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */

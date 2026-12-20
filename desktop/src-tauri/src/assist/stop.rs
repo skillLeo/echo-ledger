@@ -392,6 +392,7 @@ mod tests {
             started_recording: None,
             captions_were_on: false,
             practice: false,
+            practice_begun: false,
             settings: Default::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));

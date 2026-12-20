@@ -539,9 +539,26 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
     }
 }
 
+/// A practice's words (V23-08): partials for the card, finals for the relay as the person's answer.
+fn practice_heard(app: &AppHandle, channel: Channel, event: &SttEvent, caption: Option<&CaptionEvent>) {
+    let state = app.state::<crate::AppState>();
+    let line = match (event, caption) {
+        (SttEvent::Partial { text }, _) => state.assist.heard_partial(channel, text),
+        (SttEvent::Final { text, .. }, Some(CaptionEvent::Final { start_ms, end_ms, .. })) => state.assist.heard_final(channel, text, *start_ms, *end_ms),
+        _ => return,
+    };
+    crate::assist::live::emit_line(app, line);
+}
+
 fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, stream: (u64, Instant), event: SttEvent) {
-    let hub = app.state::<CaptionHub>();
     let caption = caption_event(channel, stream, &event);
+    // Practice (V23-08): the person's words on the microphone alone go to Live Assist as their turns, and nowhere else
+    // (no recording's captions, no screen moments, no dictation).
+    if recording == Some(shared::PRACTICE_RUN) {
+        practice_heard(app, channel, &event, caption.as_ref());
+        return;
+    }
+    let hub = app.state::<CaptionHub>();
     let record_turns = recording.is_some();
     let state = app.state::<crate::AppState>();
     // Screen moments: "look at this page" in a recording's captions takes a screen (since v1.5).

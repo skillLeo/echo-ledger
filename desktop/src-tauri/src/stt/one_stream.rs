@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 pub enum Feature {
     Captions,
     Assist,
+    /// Practice (V23-08): the microphone alone with no recording (`audio::mic_only`), only while none runs.
+    Practice,
 }
 
 /// How a provider session ended, as far as trying again goes.

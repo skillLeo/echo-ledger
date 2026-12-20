@@ -226,6 +226,9 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
+    /// Practice (V23-08): the next question (the first after `ready`, then the card's Next question). Only in a practice
+    /// session; the relay answers `practice_question`, or `practice_done` once every question was asked.
+    PracticeNext,
     TokenRefresh {
         token: String,
     },
@@ -302,6 +305,7 @@ impl ClientMessage {
             Self::Deeper { .. } => "deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
+            Self::PracticeNext => "practice_next",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
         }
@@ -494,8 +498,48 @@ pub enum ServerMessage {
     ScreenAnswer(Box<ScreenAnswer>),
     /// The first words of a screen answer's Say, before its `screen_answer` (append them; the answer replaces them).
     SayDelta(SayDelta),
+    /// Practice (V23-08): the question to answer now, as Them's turn.
+    PracticeQuestion(PracticeQuestion),
+    /// Practice: every question was asked (or practice stopped).
+    PracticeDone(PracticeDone),
     #[serde(other)]
     Unknown,
+}
+
+/// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeQuestion {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub turn_id: String,
+    #[serde(default)]
+    pub index: u32,
+    #[serde(default)]
+    pub total: u32,
+    #[serde(default)]
+    pub text: String,
+    /// One of the person's prepared questions; a follow-up on their last answer; the same question again (2 or more).
+    #[serde(default)]
+    pub prepared: bool,
+    #[serde(default)]
+    pub follow_up: bool,
+    #[serde(default)]
+    pub attempt: u32,
+}
+
+/// The words stay out of logs.
+impl fmt::Debug for PracticeQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeQuestion({}, {} of {}, <{} chars>)", self.question_id, self.index, self.total, self.text.chars().count())
+    }
+}
+
+/// `practice_done`: how many questions were asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeDone {
+    #[serde(default)]
+    pub asked: u32,
 }
 
 /// The next words of a screen answer's Say; `reset`: the words so far are dropped (a new attempt) and these replace them.

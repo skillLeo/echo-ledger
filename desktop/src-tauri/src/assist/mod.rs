@@ -76,6 +76,9 @@ pub struct Running {
     pub captions_were_on: bool,
     /// A practice (no call, no recording): it ends when its card closes.
     pub practice: bool,
+    /// Practice asked the relay for its first question (`practice_next` after the first `ready`, V23-08): a resumed
+    /// connection never asks again.
+    pub practice_begun: bool,
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
