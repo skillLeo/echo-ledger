@@ -243,6 +243,22 @@ reports.
   no limit. While **Interface flags › Call Assistant: screen help** is on for them, people see "Screen help: 55 of 60
   looks left" under **Settings › Profile › This month**. The pictures are never saved; each one's cost is in the Live
   Assist usage like any other answer.
+- **Get ready, Go deeper and the preparing budget** (since 2.3, the **Call Assistant** section of each plan), each person
+  their own a month:
+  - **Get ready a month**: how many times a person may prepare from their files and voice notes. Defaults: Free 3,
+    Pro 30, Business 40, Personal 100. A Best build counts 2.5; when only a Standard one fits, the build runs on Standard.
+  - **Go deeper a month**: fuller answers from a stronger model. Defaults: Free 0, Pro 30, Business 60, Personal
+    100. A Best answer counts 2.5, and Screen help's Go deeper answers count here too. Answers that failed or were
+    stopped before any words don't count.
+  - **Preparing budget (US$ a month)**: the most preparing may cost a person a month. Defaults: Free 0.15, Pro 1.50,
+    Business 2.00, Personal 5.00.
+
+  Which models a plan may use: Light on every plan, Standard on Pro and up, Best on Business and Personal. The
+  project folder is on Business and Personal. You (the super admin) get every model and no counts.
+  When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
+  then captions keep working without answers. Minutes lost to a provider outage or a relay restart are not
+  counted (at most 30 minutes a call). **Trial** (at the top of the page) sets the free trial's own counts: Get ready 5,
+  Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |
