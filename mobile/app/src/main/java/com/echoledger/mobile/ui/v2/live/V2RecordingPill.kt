@@ -213,7 +213,9 @@ private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (Pill
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     style = EchoV2.type.meta,
                     privateColor = c.success,
-                    visibleColor = c.warning
+                    visibleColor = c.warning,
+                    window = share.window,
+                    failedColor = c.danger
                 )
             }
         }

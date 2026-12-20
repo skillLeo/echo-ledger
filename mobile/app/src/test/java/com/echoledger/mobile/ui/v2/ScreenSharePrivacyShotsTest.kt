@@ -5,6 +5,8 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -12,11 +14,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.overlay.CaptionFeed
@@ -27,8 +33,14 @@ import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.assist.AssistCard
+import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.LiveMode
+import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
+import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.PrivacyPage
+import com.echoledger.mobile.ui.v2.settings.shareRowTag
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -50,7 +62,9 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
 /**
  * MOM-02's pictures (docs/design/screens/phone/mom-02), at the S25's size: Privacy & data as Android 15 shows it (the note
  * on Private windows, CA-A4), and the captions panel with its "Screenshots are blocked" note (Android 14, Private by
- * default), each light and dark in English, and in Urdu.
+ * default), each light and dark in English, and in Urdu. V23-12's (phone/v23-12): with `ca_privacy_v2`, the account's
+ * switch with the windows' rows during a call, its one-time notice, and the Assistant card Private by the account's switch
+ * ("Private · Set for your account · Change"), light and dark, English and Urdu.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -62,7 +76,9 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
     @After
     fun forget() = ShareGuard.resetForTest()
 
-    private fun privacy(name: String) {
+    private val v2312 = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/v23-12")
+
+    private fun privacy(name: String, dir: File = out, scrollTo: String? = null, all: Boolean = false) {
         show {
             val settings by vm.settings.collectAsState()
             EchoV2Theme(darkTheme = dark, language = language) {
@@ -71,14 +87,101 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
                 }
             }
         }
-        for ((l, d) in listOf(EchoLanguage.English to false, EchoLanguage.English to true, EchoLanguage.Urdu to false)) {
+        val variants = listOf(EchoLanguage.English to false, EchoLanguage.English to true, EchoLanguage.Urdu to false) +
+            if (all) listOf(EchoLanguage.Urdu to true) else emptyList()
+        for ((l, d) in variants) {
             language = l
             dark = d
             compose.waitForIdle()
+            scrollTo?.let { compose.onNodeWithTag(it).performScrollTo() }
+            compose.waitForIdle()
             val variant = "${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}"
-            compose.onRoot().captureRoboImage(File(out, "$name-$variant.png"))
+            compose.onRoot().captureRoboImage(File(dir, "$name-$variant.png"))
         }
     }
+
+    /**
+     * V23-12: in a call, the account's switch on, the recording controls open as the account set them and the captions
+     * shown by the person; the card is not open. Android 14, so the line that the switch decides shows.
+     */
+    @Test
+    fun privacyAccountRows() {
+        vm.updateSettings { it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        ShareGuard.opened(LiveWindow.PILL)
+        ShareGuard.opened(LiveWindow.CAPTIONS)
+        ShareGuard.toggleCapture(LiveWindow.CAPTIONS)
+        privacy("privacy-account-rows", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true)
+    }
+
+    /** V23-12: the one-time notice after the switch was turned on for someone whose live words were shown (Android 15). */
+    @Test
+    @Config(sdk = [35])
+    fun privacyAccountNotice() {
+        vm.updateSettings {
+            it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true, privateCallsNotice = true)
+        }
+        pumpUntil("stored") { vm.settings.value.privateCallsNotice }
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        privacy("privacy-account-notice", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true)
+    }
+
+    /** V23-12: the Assistant card, Private by the account's switch, over a light and a dark app. */
+    private fun accountCard(suffix: String, language: EchoLanguage, question: String, answer: String) {
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        val state = AssistCard.reduce(
+            listOf(
+                AssistMessage.Ready("s1", LiveMode.Balanced, emptyList(), false, null, rewrites = listOf("shorter", "detailed", "deeper")),
+                AssistMessage.Turn("t1", other = true, text = question, final = true),
+                AssistMessage.SuggestionStart(
+                    "g1",
+                    "t1",
+                    com.echoledger.mobile.ui.v2.assist.SuggestionKind.Answer,
+                    speculative = false,
+                    replaces = null,
+                    mode = LiveMode.Balanced,
+                    draft = false
+                ),
+                AssistMessage.Token("g1", answer),
+                AssistMessage.SuggestionEnd("g1", com.echoledger.mobile.ui.v2.assist.EndStatus.Done)
+            )
+        )
+        var backdrop by mutableStateOf(Color(0xFFF4F4F2))
+        show {
+            Box(Modifier.fillMaxSize().background(backdrop)) {
+                Box(Modifier.testTag("shot").width(411.dp).padding(12.dp)) {
+                    EchoV2Theme(darkTheme = true, language = language) {
+                        V2AssistCardV2(state, {}, {}, {}, {}, {}, share = ShareCapture(hidden = true, LiveWindow.ASSIST) {})
+                    }
+                }
+            }
+        }
+        val reason = app.getString(R.string.share_set_for_account)
+        compose.onNodeWithText(reason, substring = true).assertExists()
+        for ((name, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
+            backdrop = colour
+            compose.waitForIdle()
+            compose.onNodeWithTag("shot").captureRoboImage(File(v2312, "card-account-$name$suffix.png"))
+        }
+    }
+
+    @Test
+    fun cardAccount() = accountCard(
+        "-en",
+        EchoLanguage.English,
+        "Can you hold the rate at 4,200 per carton?",
+        "Yes, 4,200 holds for sixty cartons if payment stays at 45 days."
+    )
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun cardAccountUrdu() = accountCard(
+        "-ur",
+        EchoLanguage.Urdu,
+        "کیا آپ 4,200 کا ریٹ رکھ سکتے ہیں؟",
+        "جی، 4,200 کا ریٹ ساٹھ کارٹن پر برقرار ہے اگر ادائیگی 45 دن میں ہو۔"
+    )
 
     /** What the S25 shows: the note that says Private windows leave screenshots working. */
     @Test

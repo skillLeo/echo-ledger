@@ -120,7 +120,8 @@ object SettingsIndex {
             "privacy",
             "screen-share",
             "Screen shares and recordings",
-            "screen share sharing recording cast meeting floating windows captions live assist translate black box private live words"
+            "screen share sharing recording cast meeting floating windows captions live assist translate black box private live words " +
+                "during calls keep windows private assistant card recording controls"
         ),
         item("storage.space", "storage", "storage", "Space used", "storage disk space full free up delete"),
         item("storage.kept", "storage", "storage", "How long recordings are kept", "retention deleted bin days"),

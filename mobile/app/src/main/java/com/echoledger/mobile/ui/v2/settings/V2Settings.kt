@@ -301,7 +301,8 @@ fun V2SettingsScreen(
                     { if (settings.serverUrl != null) YourDataPage(data, settings.serverUrl, highlight, onBack = back, everywhere = false) }
                 } else {
                     null
-                }
+                },
+                onPrivateCalls = vm::setPrivateCalls
             )
 
             "storage" -> {

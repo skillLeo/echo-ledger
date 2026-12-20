@@ -938,6 +938,26 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 8.dp)
     )
+    // With ca_privacy_v2 (V23-12): the account's switch decides how each new call's windows start.
+    val account = settings.accountPrivateCalls
+    if (account != null) {
+        ScreenSwitch(
+            androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.share_account_switch),
+            androidx.compose.ui.res.stringResource(
+                if (account) com.echoledger.mobile.R.string.share_account_line else com.echoledger.mobile.R.string.share_account_off
+            ),
+            account
+        ) { v -> vm.setPrivateCalls(v) }
+        val inCall by com.echoledger.mobile.core.ShareGuard.inCall.collectAsState()
+        if (inCall) {
+            Text(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.share_next_call),
+                color = Brand.Muted,
+                fontSize = 12.sp
+            )
+        }
+        return
+    }
     Text(
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.shareSettingsNote()),
         color = Brand.Muted,

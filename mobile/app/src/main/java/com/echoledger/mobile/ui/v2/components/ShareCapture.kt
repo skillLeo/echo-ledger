@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2.components
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -12,6 +13,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +25,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,17 +33,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.LiveWindow
+import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /**
  * A live-words window's Private or Visible state as its header shows it (docs/PLAN_CALL_ASSISTANT.md CA-A4): [hidden]
- * (Private: left out of screen shares and recordings, still shown to the person), and [onToggle] to change it.
+ * (Private: left out of screen shares and recordings, still shown to the person), and [onToggle] to change it. Its
+ * [window], where known, lets the line say why it is Private or that its flag did not hold ([ShareCaptureLine]).
  */
 @Immutable
-data class ShareCapture(val hidden: Boolean, val onToggle: () -> Unit)
+data class ShareCapture(val hidden: Boolean, val window: LiveWindow? = null, val onToggle: () -> Unit)
 
 /**
  * The colours of the switch, the line and the border: the private colour (green) while Private, the warning colour
@@ -51,6 +60,9 @@ object ShareCaptureColors {
 
     /** Private where it is not yet measured (Android 15+): said quietly, never in the private colour. */
     val unchecked: Color = EchoTokens.Dark.textSecondary
+
+    /** A window whose flag did not hold ("Couldn't keep this window private"). */
+    val failed: Color = EchoTokens.Dark.dangerDefault
 
     /** How strongly the border shows the colour: a thin, quiet line, so the words stay what the eye reads. */
     const val BORDER_ALPHA = 0.7f
@@ -65,16 +77,22 @@ fun ShareCaptureButton(
     capture: ShareCapture,
     modifier: Modifier = Modifier,
     /** The state's word, in the window's own type (Urdu in Nastaliq where the window uses it). */
-    textStyle: TextStyle = EchoV2.type.caption
+    textStyle: TextStyle = EchoV2.type.caption,
+    /** False where the window is not open (Privacy & data's rows): greyed, and a tap does nothing. */
+    enabled: Boolean = true,
+    /** The state's colours: the floating windows' (always dark) unless a page in the app's theme says its own. */
+    privateColor: Color = ShareCaptureColors.private,
+    visibleColor: Color = ShareCaptureColors.visible
 ) {
     val name = stringResource(R.string.share_switch)
     val state = stringResource(if (capture.hidden) R.string.share_private else R.string.share_visible)
-    val colour = if (capture.hidden) ShareCaptureColors.private else ShareCaptureColors.visible
+    val colour = (if (capture.hidden) privateColor else visibleColor)
+        .let { if (enabled) it else it.copy(alpha = DISABLED_ALPHA) }
     Row(
         modifier
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
             .clip(CircleShape)
-            .toggleable(value = capture.hidden, role = Role.Switch, onValueChange = { capture.onToggle() })
+            .toggleable(value = capture.hidden, enabled = enabled, role = Role.Switch, onValueChange = { capture.onToggle() })
             .semantics {
                 contentDescription = name
                 stateDescription = state
@@ -108,9 +126,10 @@ fun ShareCaptureButton(
 
 /**
  * The line at a window's bottom: "Private · only you can see this" in green (from Android 15, until measured there,
- * "Private · not yet checked on this phone" in a muted colour; [com.echoledger.mobile.core.ShareGuard.privateClaimChecked]),
- * or
- * "Visible · others can see this…" in the warning colour.
+ * "Private · not yet checked on this phone" in a muted colour; [ShareGuard.privateClaimChecked]), or "Visible · others
+ * can see this…" in the warning colour. With its [window] (V23-12): "Private · Set for your account · Change" while the
+ * account's switch made it Private (Change opens Privacy & data), and "Couldn't keep this window private. It may show in
+ * screen shares. Try again" in red while its flag did not hold.
  */
 @Composable
 fun ShareCaptureLine(
@@ -119,25 +138,66 @@ fun ShareCaptureLine(
     style: TextStyle = EchoV2.type.meta,
     privateColor: Color = ShareCaptureColors.private,
     visibleColor: Color = ShareCaptureColors.visible,
-    uncheckedColor: Color = ShareCaptureColors.unchecked
+    uncheckedColor: Color = ShareCaptureColors.unchecked,
+    window: LiveWindow? = null,
+    failedColor: Color = ShareCaptureColors.failed
 ) {
-    val checked = com.echoledger.mobile.core.ShareGuard.privateClaimChecked()
+    val fromAccount by ShareGuard.fromAccount.collectAsState()
+    val failed by ShareGuard.failed.collectAsState()
+    if (window != null && window in failed) {
+        LineWithAction(stringResource(R.string.share_failed_line), failedColor, stringResource(R.string.share_try_again), style, modifier) {
+            ShareGuard.retry()
+        }
+        return
+    }
+    val checked = ShareGuard.privateClaimChecked()
+    val colour = when {
+        !hidden -> visibleColor
+        checked -> privateColor
+        else -> uncheckedColor
+    }
+    if (hidden && window != null && window in fromAccount) {
+        val context = LocalContext.current
+        val base = stringResource(if (checked) R.string.share_private else R.string.share_not_checked_line)
+        val words = base + SEPARATOR + stringResource(R.string.share_set_for_account)
+        LineWithAction(words, colour, stringResource(R.string.share_change), style, modifier) { openShareSettings(context) }
+        return
+    }
     val words = when {
         !hidden -> R.string.share_visible_line
         checked -> R.string.share_private_line
         else -> R.string.share_not_checked_line
     }
-    Text(
-        stringResource(words),
-        style = style,
-        color = when {
-            !hidden -> visibleColor
-            checked -> privateColor
-            else -> uncheckedColor
-        },
-        modifier = modifier
-    )
+    Text(stringResource(words), style = style, color = colour, modifier = modifier)
 }
+
+/** The line's words and, after them, an action in the same colour, underlined: a button for screen readers. */
+@Composable
+private fun LineWithAction(words: String, colour: Color, action: String, style: TextStyle, modifier: Modifier, onAction: () -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(words + SEPARATOR, style = style, color = colour, modifier = Modifier.weight(1f, fill = false))
+        Text(
+            action,
+            style = style.copy(textDecoration = TextDecoration.Underline),
+            color = colour,
+            maxLines = 1,
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = onAction)
+                .padding(vertical = EchoTokens.Space.s2)
+        )
+    }
+}
+
+/** Privacy & data, where the account's switch is (a window's "Set for your account · Change"), from a floating window. */
+fun openShareSettings(context: android.content.Context) {
+    val open = android.content.Intent(context, MainActivity::class.java)
+        .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS_PREFIX + "privacy")
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    runCatching { context.startActivity(open) }
+}
+
+private const val SEPARATOR = " · "
+private const val DISABLED_ALPHA = 0.38f
 
 /**
  * The window's border in [shape]: dashed in the private colour while Private, solid in the warning colour while Visible,
