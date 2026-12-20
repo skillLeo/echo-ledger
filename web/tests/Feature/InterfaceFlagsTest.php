@@ -260,7 +260,7 @@ describe('the admin panel', function () {
         $sana = Fx::user();
         $this->actingAs($admin, 'web');
 
-        Livewire::test(InterfaceFlagsPage::class)->assertOk()->assertSee('Live Assist')
+        Livewire::test(InterfaceFlagsPage::class)->assertOk()->assertSee('Call Assistant')
             ->set('data.ui_v2__home.availability', 'everyone')
             ->set('data.live_assist.people', [$sana->id])
             ->set('data.ui_v2__library.percent', 25)

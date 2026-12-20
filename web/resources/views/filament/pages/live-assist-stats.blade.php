@@ -1,4 +1,4 @@
-{{-- Live Assist's numbers for the super admin (App\Filament\Admin\Pages\LiveAssistStats). Numbers only. --}}
+{{-- Call Assistant's numbers for the super admin (App\Filament\Admin\Pages\LiveAssistStats). Numbers only. --}}
 @php
     $t = $stats['totals'];
     $head = 'padding:.5rem .75rem;text-align:right';
@@ -27,9 +27,9 @@
         @endforeach
     </div>
 
-    <x-filament::section heading="By plan" description="The sold plan the session started on, with the Live Assist tier it gives." data-assist-plans>
+    <x-filament::section heading="By plan" description="The sold plan the session started on, with the Call Assistant tier it gives." data-assist-plans>
         @if ($stats['plans'] === [])
-            <p style="margin:0;opacity:.7">No Live Assist in this period.</p>
+            <p style="margin:0;opacity:.7">No Call Assistant in this period.</p>
         @else
             <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">Plan</th><th scope="col" style="padding:.5rem .75rem">Tier</th>

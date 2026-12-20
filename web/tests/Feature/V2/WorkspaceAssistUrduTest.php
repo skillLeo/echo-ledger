@@ -228,14 +228,14 @@ it('words the Workspace page\'s windows and notices in Urdu, and keeps them in E
 it('shows Live Assist preps in Urdu in the new frame, and in English otherwise', function () {
     $url = AssistPreps::getUrl(panel: 'app');
     $ur = workspaceAssistPage($this, $url, 'ur');
-    expect($ur)->toContain('لائیو اسسٹ کی تیاریاں')
+    expect($ur)->toContain('کال اسسٹنٹ کی تیاریاں')
         ->toContain('یہاں میٹنگ کی تیاری کریں، پھر اسے کمپیوٹر یا فون ایپ سے شروع کریں۔')
         ->toContain('نئی تیاری')
         ->toContain('انٹرویو · Sara کے ساتھ')
         ->toContain('اشارے: خاکہ')
         ->toContain('مسودہ')
         ->toContain('وقت طے نہیں')
-        ->not->toContain('Live Assist preps')
+        ->not->toContain('Call Assistant preps')
         ->not->toContain('Get ready for a meeting here')
         ->not->toContain('New prep')
         ->not->toContain('Interview · with Sara')
@@ -243,7 +243,7 @@ it('shows Live Assist preps in Urdu in the new frame, and in English otherwise',
         ->not->toContain('Not scheduled');
 
     $en = workspaceAssistPage($this, $url, 'en');
-    expect($en)->toContain('Live Assist preps')
+    expect($en)->toContain('Call Assistant preps')
         ->toContain('Get ready for a meeting here, then start it from the desktop or phone app.')
         ->toContain('New prep')
         ->toContain('Interview · with Sara')

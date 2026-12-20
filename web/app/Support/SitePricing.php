@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 
 /**
  * The public Pricing page (since v2.1): which currency and period a visitor sees, and each plan on offer as a card and
- * a column of the comparison. The limits are the plan's own (Admin › Plans, Live Assist's through AssistPlans), the
+ * a column of the comparison. The limits are the plan's own (Admin › Plans, Call Assistant's through AssistPlans), the
  * rupee price a month the plan's own too; the yearly and the dollar prices are in config/echoledger.php `site.prices`
  * (the plans table has no column for them). A currency without a price is "Contact us".
  */
@@ -129,7 +129,7 @@ final class SitePricing
                 default => number_format((int) $minutes),
             };
         });
-        $row(__('Live Assist during calls'), function (Plan $plan) use ($none): string {
+        $row(__('Call Assistant during calls'), function (Plan $plan) use ($none): string {
             $assist = self::assist($plan);
             if ($assist['live'] <= 0) {
                 return $none;
@@ -138,6 +138,10 @@ final class SitePricing
             return self::shared($plan) ? __(':time per person', ['time' => self::duration($assist['live'])]) : self::duration($assist['live']);
         });
         $row(__('Interview practice'), fn (Plan $plan): string => self::assist($plan)['practice'] > 0 ? self::duration(self::assist($plan)['practice']) : $none);
+        // Since V23-15: Call Assistant's counts and tiers, where "See plans" leads.
+        foreach (self::callAssistantRows($plans) as $assistRow) {
+            $rows[] = $assistRow;
+        }
         $row(__('People'), fn (Plan $plan): string => self::count($plan->limit('seats')));
         $row(__('Devices'), fn (Plan $plan): string => self::count($plan->limit('devices')));
         $row(__('Storage'), fn (Plan $plan): string => $plan->limit('storage_bytes') === null ? __('No limit') : Formats::size((int) $plan->limit('storage_bytes')));
@@ -147,6 +151,38 @@ final class SitePricing
         foreach (array_keys(Features::ALL) as $key) {
             $row(self::featureName($key), fn (Plan $plan): bool => $plan->allows($key));
         }
+
+        return $rows;
+    }
+
+    /**
+     * Since V23-15: Call Assistant's rows for the pricing table and the plan page's matrix, from each plan's own counts
+     * (Admin › Plans, else config/assist.php): Get ready and Go deeper a month, screen help's looks, the Best model and the
+     * project folder. A plan shared by a team says "per person": each person has their own counts.
+     *
+     * @param  list<Plan>  $plans
+     * @return list<array{label: string, values: list<string|bool>}>
+     */
+    public static function callAssistantRows(array $plans): array
+    {
+        $count = function (Plan $plan, string $key): string {
+            $value = AssistPlans::config($plan->key, $plan)[$key];
+            if ($value <= 0) {
+                return '—';
+            }
+
+            return self::shared($plan) ? __(':count per person', ['count' => number_format($value)]) : number_format($value);
+        };
+        $rows = [];
+        foreach ([
+            'prep_builds' => __('Get ready (prepare from your files and voice notes)'),
+            'deeper_units' => __('Go deeper (fuller answers from a stronger model)'),
+            'screen_looks' => __('Screen help (looks a month)'),
+        ] as $key => $label) {
+            $rows[] = ['label' => $label, 'values' => array_map(fn (Plan $plan): string => $count($plan, $key), $plans)];
+        }
+        $rows[] = ['label' => __('Best model'), 'values' => array_map(fn (Plan $plan): bool => in_array('best', AssistPlans::config($plan->key, $plan)['tiers'], true), $plans)];
+        $rows[] = ['label' => __('Project folder'), 'values' => array_map(fn (Plan $plan): bool => in_array('project_folder', AssistPlans::config($plan->key, $plan)['features'], true), $plans)];
 
         return $rows;
     }
@@ -169,7 +205,7 @@ final class SitePricing
     }
 
     /**
-     * Since PR-H01, for the Interview coach page: what Live Assist gives on each plan on offer, from the plan's own
+     * Since PR-H01, for the Interview coach page: what Call Assistant gives on each plan on offer, from the plan's own
      * allowances (Admin › Plans), with the plan's price a month in rupees and US dollars ("Contact us" without one).
      *
      * @param  list<Plan>  $plans
@@ -305,7 +341,7 @@ final class SitePricing
         return $seats === null || $seats > 1;
     }
 
-    /** @return array{live: int, practice: int} Live Assist's minutes a month, live during calls and in practice */
+    /** @return array{live: int, practice: int} Call Assistant's minutes a month, live during calls and in practice */
     private static function assist(Plan $plan): array
     {
         $config = AssistPlans::config($plan->key, $plan);
@@ -338,7 +374,7 @@ final class SitePricing
         return Brand::fill(__(Features::ALL[$feature]['name']));
     }
 
-    /** @return list<string> the plan's limits: minutes (and whether the team shares them), Live Assist, storage, devices, keeping */
+    /** @return list<string> the plan's limits: minutes (and whether the team shares them), Call Assistant, storage, devices, keeping */
     private static function limits(Plan $plan): array
     {
         $minutes = $plan->limit('monthly_minutes');
@@ -356,8 +392,8 @@ final class SitePricing
                 default => __(':minutes transcription minutes a month', ['minutes' => number_format((int) $minutes)]),
             },
             $assist['live'] > 0 ? ($perPerson
-                ? __('Live Assist during calls: :time a month per person', ['time' => self::duration($assist['live'])])
-                : __('Live Assist during calls: :time a month', ['time' => self::duration($assist['live'])])) : null,
+                ? __('Call Assistant during calls: :time a month per person', ['time' => self::duration($assist['live'])])
+                : __('Call Assistant during calls: :time a month', ['time' => self::duration($assist['live'])])) : null,
             $assist['practice'] > 0 ? __('Interview practice: :time a month', ['time' => self::duration($assist['practice'])]) : null,
             $storage === null ? __('Storage: no limit') : __(':size of storage', ['size' => Formats::size((int) $storage)]),
             $devices === null ? __('Devices: no limit') : trans_choice(':count device|:count devices', (int) $devices, ['count' => number_format((int) $devices)]),

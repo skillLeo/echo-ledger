@@ -54,10 +54,8 @@
     @endpush
     <section class="home-coach" aria-labelledby="home-coach-title" data-home-coach>
         <div>
-            <p class="eyebrow">{{ __('Live Assist') }}</p>
-            <h2 id="home-coach-title">{{ __('Your interview and meeting coach') }}</h2>
-            <p class="muted">{{ __('Prepare for an interview or an important call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
-            <p class="rules">{{ __("Some interviews don't allow AI help. Check the rules.") }}</p>
+            <h2 id="home-coach-title">{{ __('Call Assistant: help in interviews and client calls') }}</h2>
+            <p class="muted">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
             <a class="button" href="{{ route('site.interview-coach') }}">{{ __('See how it works') }}</a>
         </div>
         <ol aria-label="{{ __('How it works') }}">

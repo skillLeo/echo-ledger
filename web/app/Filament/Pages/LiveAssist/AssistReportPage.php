@@ -27,7 +27,7 @@ use Livewire\Attributes\Locked;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * One Live Assist session's report (v1.9 L7/L8): the summary, the Q&A table, coaching, mistakes against the facts,
+ * One Call Assistant session's report (v1.9 L7/L8): the summary, the Q&A table, coaching, mistakes against the facts,
  * promises, action items and the follow-up email, as GET /api/assist/sessions/{id}/report gives them; Download as
  * Markdown, Print (or save as PDF from the browser), Delete; since V23-30 "Use again for the next round" copies the
  * session's prep and opens the copy. Only the person's own session in this workspace opens;
@@ -70,12 +70,12 @@ class AssistReportPage extends Page
         $session = $this->session();
         $prep = $session->prep;
 
-        return $prep instanceof AssistPrep && $prep->title !== null ? $prep->title : ($session->practice ? __('Practice report') : __('Live Assist report'));
+        return $prep instanceof AssistPrep && $prep->title !== null ? $prep->title : ($session->practice ? __('Practice report') : __('Call Assistant report'));
     }
 
     public function getBreadcrumbs(): array
     {
-        return [AssistSessions::getUrl() => __('Live Assist sessions'), __('Report')];
+        return [AssistSessions::getUrl() => __('Call Assistant sessions'), __('Report')];
     }
 
     protected function getHeaderActions(): array

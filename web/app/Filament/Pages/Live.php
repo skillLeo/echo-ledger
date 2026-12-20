@@ -12,7 +12,7 @@ use Illuminate\Contracts\Support\Htmlable;
 
 /**
  * Live (v2.0, docs/v2/IA.md 3): everything during a call. On the web that is a voice note recorded in the browser and,
- * where it is on, Live Assist's sessions and preps; recording calls and meetings, Live Translate, Dictation and
+ * where it is on, Call Assistant's sessions and preps; recording calls and meetings, Live Translate, Dictation and
  * Captions are in the apps, so they are listed with where to find them, never hidden. Only under ui_v2.shell.
  */
 class Live extends Page
@@ -53,7 +53,7 @@ class Live extends Page
                 ...(AssistSessions::canAccess() ? [[
                     'title' => __('During a call'),
                     'rows' => [
-                        ['icon' => 'sparkle', 'title' => __('Live Assist sessions'), 'help' => __('Past sessions, reports and practice'), 'url' => AssistSessions::getUrl(), 'reason' => null],
+                        ['icon' => 'sparkle', 'title' => __('Call Assistant sessions'), 'help' => __('Past sessions, reports and practice'), 'url' => AssistSessions::getUrl(), 'reason' => null],
                         ['icon' => 'file', 'title' => __('Preps'), 'help' => __('Get ready for a meeting or an interview'), 'url' => AssistPreps::canAccess() ? AssistPreps::getUrl() : null, 'reason' => null],
                     ],
                 ]] : []),

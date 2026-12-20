@@ -127,7 +127,7 @@ class AssistPrepPage extends Page
 
     public function getBreadcrumbs(): array
     {
-        return [AssistPreps::getUrl() => __('Live Assist preps'), __('Get ready')];
+        return [AssistPreps::getUrl() => __('Call Assistant preps'), __('Get ready')];
     }
 
     protected function getHeaderActions(): array

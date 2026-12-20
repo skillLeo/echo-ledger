@@ -79,7 +79,7 @@ final class AuditLog
         'role_changed' => 'Role changed',
         'workspace_renamed' => 'Workspace renamed',
         'settings_changed' => 'Settings changed',
-        'assist_connection_changed' => 'Live Assist connection changed',
+        'assist_connection_changed' => 'Call Assistant connection changed',
         // Since V23-15.
         'trial_counts_changed' => 'Trial counts changed',
         'test_email_sent' => 'Test email sent',

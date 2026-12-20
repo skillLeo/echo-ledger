@@ -142,7 +142,7 @@ it('compares the plans in a table and answers the common questions', function ()
     $html = (string) $this->get('/pricing')->getContent();
 
     expect($html)->toContain('<table class="pr-compare"')->toContain('<th scope="col"')
-        ->toContain('Transcription minutes a month')->toContain('Live Assist during calls')->toContain('Interview practice')
+        ->toContain('Transcription minutes a month')->toContain('Call Assistant during calls')->toContain('Interview practice')
         ->toContain('Storage')->toContain('Recordings kept')
         ->and(substr_count($html, '<details class="pr-faq-item"'))->toBeGreaterThanOrEqual(6)
         ->and($html)->toContain('href="'.route('site.refund').'"');

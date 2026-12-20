@@ -20,7 +20,11 @@
         </details>
         <details class="pr-faq-item">
             <summary>{{ __('Is it free?') }}</summary>
-            <p>{{ __('The Free plan costs nothing and needs no card. Paid plans add more minutes, more Live Assist time and team features.') }}@if ($pricingOn) {!! $link('site.pricing', __('See the prices')) !!}@endif</p>
+            <p>{{ __('The Free plan costs nothing and needs no card. Paid plans add more minutes, more Call Assistant time and team features.') }}@if ($pricingOn) {!! $link('site.pricing', __('See the prices')) !!}@endif</p>
+        </details>
+        <details class="pr-faq-item">
+            <summary>{{ __('Can I use it in a job interview?') }}</summary>
+            <p>{{ __("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.") }}</p>
         </details>
         <details class="pr-faq-item">
             <summary>{{ __('Who can see my recordings?') }}</summary>

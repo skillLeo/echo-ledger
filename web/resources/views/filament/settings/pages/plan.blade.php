@@ -129,6 +129,24 @@
                             @endforeach
                         </tr>
                     @endforeach
+                    {{-- Since V23-15: Call Assistant's counts and tiers, each person their own. --}}
+                    <tr class="el-matrix-group"><td colspan="{{ count($matrixPlans) + 1 }}">{{ __('Call Assistant') }}</td></tr>
+                    @foreach (\App\Support\SitePricing::callAssistantRows(array_map(fn (array $c): \App\Models\Plan => $c['plan'], $matrixPlans)) as $assistRow)
+                        <tr data-assist-row>
+                            <td>{{ $assistRow['label'] }}</td>
+                            @foreach ($assistRow['values'] as $value)
+                                <td>
+                                    @if ($value === true)
+                                        @svg('heroicon-o-check', ['aria-label' => __('Included'), 'role' => 'img'])
+                                    @elseif ($value === false)
+                                        <span class="sr-only">{{ __('Not included') }}</span>
+                                    @else
+                                        {{ $value }}
+                                    @endif
+                                </td>
+                            @endforeach
+                        </tr>
+                    @endforeach
                     <tr class="el-matrix-group"><td colspan="{{ count($matrixPlans) + 1 }}">{{ __('Limits') }}</td></tr>
                     @foreach ([['monthly_minutes', 'Transcription minutes a month'], ['storage_bytes', 'Storage'], ['retention_days', 'Recordings kept'], ['devices', 'Devices'], ['max_file_minutes', 'Longest recording'], ['uploads_per_day', 'Uploads a day'], ['seats', 'Team members']] as [$key, $label])
                         <tr>

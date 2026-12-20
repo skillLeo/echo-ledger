@@ -10,7 +10,7 @@ use App\Models\AssistSession;
 use App\Models\ClientMemoryItem;
 
 /**
- * What the device API and the console do alike with a person's Live Assist preps and sessions (v1.9 L1, L8): erase one
+ * What the device API and the console do alike with a person's Call Assistant preps and sessions (v1.9 L1, L8): erase one
  * with every word of it, and write a report as Markdown.
  */
 final class AssistRecords
@@ -60,7 +60,7 @@ final class AssistRecords
     {
         $one = fn (mixed $v): string => self::md((string) preg_replace('/\s+/u', ' ', is_scalar($v) ? (string) $v : ''));
         $when = isset($report['started_at']) ? now()->parse((string) $report['started_at'])->setTimezone($timezone)->format('j M Y, H:i') : '';
-        $kind = ($report['practice'] ?? false) ? 'Practice' : 'Live Assist';
+        $kind = ($report['practice'] ?? false) ? 'Practice' : 'Call Assistant';
         $title = trim((string) ($report['title'] ?? ''));
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
         $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'General', $when, self::duration((int) ($report['seconds'] ?? 0))));

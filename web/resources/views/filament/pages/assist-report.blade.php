@@ -1,5 +1,5 @@
 {{--
-    A Live Assist session's report (v1.9 L7/L8, App\Filament\Pages\LiveAssist\AssistReportPage): the summary, the Q&A
+    A Call Assistant session's report (v1.9 L7/L8, App\Filament\Pages\LiveAssist\AssistReportPage): the summary, the Q&A
     table, coaching, mistakes, promises, action items and the follow-up email. Being made: it looks again every 5 s.
     Since V23-30, after the summary: a client or boss call's follow-up message (Copy, Open WhatsApp, Open email), an
     interview's questions to practice again, and what came up from the prep with "Use again for the next round".

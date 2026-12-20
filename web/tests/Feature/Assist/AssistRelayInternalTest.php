@@ -289,7 +289,7 @@ describe('the admin panel', function () {
     });
 
     it('generates a relay secret, shows it once in a modal with a copy box, keeps the old one for its overlap, and has a Moonshot key', function () {
-        $page = Livewire::test(ApiCredentials::class)->assertSee('Live Assist relay')->assertSee('Moonshot')
+        $page = Livewire::test(ApiCredentials::class)->assertSee('Call Assistant relay')->assertSee('Moonshot')
             ->callFormComponentAction('assist_relay__secret', 'generate_assist_relay_secret');
 
         $relay = app(RelaySecret::class);

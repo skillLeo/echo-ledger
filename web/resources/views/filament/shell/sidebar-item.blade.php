@@ -3,6 +3,9 @@
     x-bind:title="rail() ? @js($label) : @js($title ?? null)">
     @if (isset($heroicon))
         <x-filament::icon :icon="$heroicon" class="el-sb-icon" />
+    @elseif (isset($elIcon))
+        {{-- The console's own glyphs (x-el.v2.icon) where Heroicons has none, such as Call Assistant's headset. --}}
+        <x-el.v2.icon :name="$elIcon" :filled="$active" class="el-sb-icon" />
     @else
         @svg(($active ? 'heroicon-s-' : 'heroicon-o-').$icon, ['class' => 'el-sb-icon', 'aria-hidden' => 'true'])
     @endif

@@ -10,7 +10,7 @@ use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 
 /**
- * A Live Assist page of the console (v1.9 L8): only for a person the `live_assist` flag is on for in this workspace,
+ * A Call Assistant page of the console (v1.9 L8): only for a person the `live_assist` flag is on for in this workspace,
  * like the device routes; for anyone else it is not there (403, and no menu item). Each person sees only their own
  * preps and sessions, whatever their role; the small read-only console reads them and changes nothing.
  */

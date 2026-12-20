@@ -10,9 +10,10 @@ use App\Services\SettingsRepository;
 require_once __DIR__.'/../../Support/vendor_names.php';
 
 /*
- * PR-H01: Live Assist, the interview and meeting coach, on the website: its own page (/interview-coach) in three steps
- * with the honest-use note, what each plan gives from Admin › Plans, and a section on the home page, linked from the
- * header and footer of every site page. English and Urdu.
+ * PR-H01, renamed by V23-04 and CA-A7: Call Assistant on the website, help in interviews and client calls: its own page
+ * (/interview-coach) in three steps, what each plan gives from Admin › Plans, one FAQ answer on using it in a job
+ * interview (the owner's D9: no warning line on the page), and a section on the home page, linked from the header and
+ * footer of every site page. English and Urdu.
  */
 
 beforeEach(function (): void {
@@ -22,22 +23,23 @@ beforeEach(function (): void {
 });
 
 it('serves the coach page to anyone, phone-sized, throttled with the site', function () {
-    $this->get('/interview-coach')->assertOk()->assertSee('Your interview and meeting coach')->assertSee('width=device-width', false);
+    $this->get('/interview-coach')->assertOk()->assertSee('Call Assistant: help in interviews and client calls')->assertSee('width=device-width', false);
 
     $route = app('router')->getRoutes()->match(request()->create('/interview-coach'));
     expect($route->gatherMiddleware())->toContain('throttle:site');
 });
 
-it('explains it in three steps and says plainly that some interviews do not allow AI help', function () {
+it('explains it in three steps, with no warning line, and answers whether it may be used in a job interview', function () {
     $html = (string) $this->get('/interview-coach')->getContent();
 
-    expect($html)->toContain('data-honest-use')->toContain('Some interviews don&#039;t allow AI help. Check the rules.')
+    expect($html)->not->toContain('data-honest-use')->not->toContain('Check the rules')
         ->toContain('>Prepare<')->toContain('>Practise<')->toContain('>Get help live<')
         // Marketing never says the card is kept out of a screen share: on an interview page that reads as hiding it.
         ->not->toContain('screen share')
-        ->toContain('href="'.route('sign-up').'"');
-    // The note comes before the steps: nobody reads how it works without reading it.
-    expect(strpos($html, 'data-honest-use'))->toBeLessThan(strpos($html, '>How it works<'));
+        ->toContain('href="'.route('sign-up').'"')
+        // The one FAQ answer (CA-A7).
+        ->toContain('<summary>Can I use it in a job interview?</summary>')
+        ->toContain('You decide where you use it. Follow each company&#039;s rules.');
 });
 
 it('lists what each plan gives from Admin › Plans, with the prices', function () {
@@ -63,8 +65,8 @@ it('mentions the free trial only while it is on', function () {
 
 it('has its own section on both home pages, and a link in every site header and footer', function () {
     $home = (string) $this->get('/')->getContent();
-    expect($home)->toContain('data-home-coach')->toContain('Your interview and meeting coach')
-        ->toContain('Some interviews don&#039;t allow AI help. Check the rules.')
+    expect($home)->toContain('data-home-coach')->toContain('Call Assistant: help in interviews and client calls')
+        ->not->toContain('Check the rules')
         ->and(substr_count($home, 'href="'.route('site.interview-coach').'"'))->toBeGreaterThanOrEqual(3);
     // Right under the opening, before what else it does.
     expect(strpos($home, 'data-home-coach'))->toBeLessThan(strpos($home, 'Calls that don'));
@@ -75,7 +77,7 @@ it('has its own section on both home pages, and a link in every site header and 
 
     app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
     $v2 = (string) $this->get('/')->getContent();
-    expect($v2)->toContain('s-body')->toContain('data-home-coach')->toContain('Check the rules.')
+    expect($v2)->toContain('s-body')->toContain('data-home-coach')->toContain('Call Assistant: help in interviews and client calls')->not->toContain('Check the rules')
         ->and($v2)->toContain('href="'.route('site.interview-coach').'"');
 });
 
@@ -92,8 +94,7 @@ it('reads in Urdu, right to left', function () {
     $html = (string) $this->get('/interview-coach?lang=ur')->assertOk()->getContent();
 
     expect($html)->toContain('lang="ur"')->toContain('dir="rtl"')
-        ->not->toContain('Your interview and meeting coach')
-        ->not->toContain('Some interviews don&#039;t allow AI help');
+        ->not->toContain('Call Assistant: help in interviews and client calls')->toContain('کال اسسٹنٹ');
 });
 
 it('is one of the public pages: in sitemap.xml, with a canonical address and a link preview', function () {
