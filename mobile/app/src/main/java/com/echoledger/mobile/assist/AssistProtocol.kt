@@ -108,7 +108,11 @@ sealed interface RelayEvent {
         val messagesPerSecond: Int,
         val maxMessageBytes: Int,
         /** The thinking level and its waits (1.9.0-s): the relay takes the answer controls; null from an older one. */
-        val thinking: ThinkingInfo? = null
+        val thinking: ThinkingInfo? = null,
+        /** The rewrites this relay takes (1.9.0-t: `shorter`, `detailed`, `deeper`…); null from a relay before it. */
+        val rewrites: List<String>? = null,
+        /** It marks key words (`⟦ ⟧`) for an app that asks (`settings.key_words = marked`, 1.9.0-t). */
+        val keyWords: Boolean = false
     ) : RelayEvent
 
     data class TokenRefreshed(val expiresAt: String?) : RelayEvent
@@ -140,7 +144,9 @@ object RelayDecoder {
                 expiresAt = o.str("expires_at"),
                 messagesPerSecond = o.obj("limits")?.int("messages_per_second")?.takeIf { it > 0 } ?: AssistOutbox.DEFAULT_RATE,
                 maxMessageBytes = o.obj("limits")?.int("max_message_bytes")?.takeIf { it > 0 } ?: MAX_MESSAGE_BYTES,
-                thinking = o.obj("thinking")?.let(::thinking)
+                thinking = o.obj("thinking")?.let(::thinking),
+                rewrites = if (o["rewrites"] is kotlinx.serialization.json.JsonArray) o.list("rewrites") else null,
+                keyWords = o.bool("key_words") ?: false
             )
 
             "thinking" -> RelayEvent.Card(AssistMessage.Thinking(thinking(o)))
@@ -263,7 +269,13 @@ data class AssistChoice(val hintLevel: HintLevel? = null, val thinking: Thinking
  * thinking level and whether automatic suggestions are paused. The phone never picks a mode on the card, so `mode` and
  * `language_help` stay as the session started.
  */
-data class AssistSettings(val hintLevel: HintLevel, val thinking: ThinkingLevel, val paused: Boolean) {
+data class AssistSettings(
+    val hintLevel: HintLevel,
+    val thinking: ThinkingLevel,
+    val paused: Boolean,
+    /** Ask for key words marked `⟦ ⟧` (card v2 tints them): only to a relay whose `ready.key_words` says it marks them. */
+    val keyWords: Boolean = false
+) {
     /**
      * The message for a relay: to one without the answer controls ([controls] false: its `ready` had no `thinking`),
      * `natural` goes as `full` and the thinking level not at all (an older relay refuses the whole frame).
@@ -276,6 +288,7 @@ data class AssistSettings(val hintLevel: HintLevel, val thinking: ThinkingLevel,
                     put("hint_level", hintLevel.forRelay(controls).wire)
                     put("assist", if (paused) "paused" else "on")
                     if (controls) put("thinking", thinking.wire)
+                    if (keyWords) put("key_words", "marked")
                 }
             )
         }
@@ -284,11 +297,12 @@ data class AssistSettings(val hintLevel: HintLevel, val thinking: ThinkingLevel,
     companion object {
         /**
          * A session's first settings: the prep's own style, else (Start now, or a prep without one) the one last chosen
-         * on the card, else outline; the thinking level last chosen, else less.
+         * on the card, else Natural (D3, V23-10). A thinking level kept from the card before is ignored: live answers
+         * never think (1.9.0-t), so every session starts at less.
          */
         fun first(prepHintLevel: String?, remembered: AssistChoice, paused: Boolean) = AssistSettings(
-            hintLevel = HintLevel.from(prepHintLevel) ?: remembered.hintLevel ?: HintLevel.Outline,
-            thinking = remembered.thinking ?: ThinkingLevel.Less,
+            hintLevel = HintLevel.from(prepHintLevel) ?: remembered.hintLevel ?: HintLevel.Natural,
+            thinking = ThinkingLevel.Less,
             paused = paused
         )
     }

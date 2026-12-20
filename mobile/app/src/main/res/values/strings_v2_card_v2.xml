@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Call Assistant's card v2 (CA-A2, V23-10), the desktop's words (desktop/src/v2/assist/AssistCardV2.tsx): values/ is
+     English, values-ur/ Urdu (the desktop's ur.json): keep the keys the same. -->
+<resources>
+    <string name="cv2_more">More</string>
+    <string name="cv2_new_answer">New answer</string>
+    <string name="cv2_style">Style</string>
+    <string name="cv2_style_natural">Natural</string>
+    <string name="cv2_style_keywords">Key words only</string>
+    <string name="cv2_style_professional">Professional</string>
+    <string name="cv2_explain">Explain the question in</string>
+    <string name="cv2_urdu">Urdu</string>
+    <string name="cv2_roman_urdu">Roman Urdu</string>
+    <string name="cv2_arabic">Arabic</string>
+    <string name="cv2_copy_answer">Copy answer</string>
+    <string name="cv2_copy_notice">Copy recording notice</string>
+    <plurals name="cv2_minutes_left">
+        <item quantity="one">%1$d minute of Call Assistant left this month</item>
+        <item quantity="other">%1$d minutes of Call Assistant left this month</item>
+    </plurals>
+    <string name="cv2_more_detail">More detail</string>
+    <string name="cv2_go_deeper">Go deeper</string>
+    <string name="cv2_earlier">Earlier answers (%1$d)</string>
+    <string name="cv2_say_next">Say next</string>
+    <string name="cv2_listening">Listening…</string>
+    <string name="cv2_waiting">Suggestions appear here when they ask you something.</string>
+    <string name="cv2_writing">Writing a suggestion</string>
+    <string name="cv2_no_reply">No reply needed</string>
+    <string name="cv2_copied">Copied</string>
+    <!-- One line inside the card for each chip and Help me now (V23-09's lines, D3's chips): on first use and long-press. -->
+    <string name="cv2_help_shorter">Shorter: the same answer in fewer words.</string>
+    <string name="cv2_help_detail">More detail: adds one example or step.</string>
+    <string name="cv2_help_deeper">Go deeper: a fuller answer from a stronger model.</string>
+    <string name="cv2_help_now">Help me now: an answer to the last thing they said.</string>
+    <string name="cv2_show_help">Show what it does</string>
+    <string name="cv2_open">Open</string>
+    <string name="cv2_closed">Closed</string>
+</resources>

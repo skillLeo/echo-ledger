@@ -99,7 +99,7 @@ fun modeNote(change: Pair<LiveMode, ModeReason>): String? {
 }
 
 @Composable
-private fun problemWords(state: CardState): String? {
+internal fun problemWords(state: CardState): String? {
     val problem = state.problem ?: return null
     if (problem == AssistProblem.NotSetUp) return state.problemText ?: stringResource(R.string.v2_assist_error_not_set_up)
     return stringResource(

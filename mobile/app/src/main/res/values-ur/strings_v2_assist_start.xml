@@ -14,5 +14,5 @@
     <string name="v2_assist_start_end_other">اسے ختم کر کے یہاں شروع کریں</string>
     <string name="v2_assist_start_no_overlay">کال کے اوپر کارڈ دکھانے کے لیے EchoLedger کو دوسری ایپس کے اوپر آنے کی اجازت دیں۔</string>
     <string name="v2_assist_start_allow">اجازت دیں</string>
-    <string name="v2_assist_auto_paused">خودکار تجاویز کے لیے کال کی دونوں طرفیں الگ الگ ریکارڈ ہونی چاہئیں۔ جب ضرورت ہو تو \'ابھی مدد کریں\' دبائیں۔</string>
+    <string name="v2_assist_auto_paused">خودکار جوابات کے لیے کال کی دونوں طرفیں چاہئیں۔ \'ابھی مدد کریں\' دبائیں۔</string>
 </resources>
