@@ -66,6 +66,9 @@ export function CoachV2({ projects, recordingRef, run, practiceRequest = 0 }: Co
     api.settings().then(setSettings, () => undefined);
   }, []);
 
+  const named = newNames();
+  // People who used Live Assist read once, for 30 days from the first time they see the new name, that it was renamed.
+  const renamed = useRenameNotice(named, !!settings && (settings.assistHintLevel != null || settings.assistThinking != null || settings.assistEveryCall));
   if (prep) {
     return <PrepScreen prep={typeof prep === "object" ? prep : null} practice={prep === "practice"} projects={projects} backLabel={t("Coach")}
       onBack={() => setPrep(null)} onStarted={() => setPrep(null)} />;
@@ -80,9 +83,6 @@ export function CoachV2({ projects, recordingRef, run, practiceRequest = 0 }: Co
       setHelping(false);
     }
   };
-  const named = newNames();
-  // People who used Live Assist read once, for 30 days from the first time they see the new name, that it was renamed.
-  const renamed = useRenameNotice(named, !!settings && (settings.assistHintLevel != null || settings.assistThinking != null || settings.assistEveryCall));
   const everyCall = (on: boolean) => {
     // Shown at once; put back when it isn't kept.
     setSettings((s) => (s ? { ...s, assistEveryCall: on } : s));

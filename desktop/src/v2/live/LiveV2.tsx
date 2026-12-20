@@ -194,7 +194,8 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
       </p>
 
       <ul className="el-live-cards" aria-label={t("Live tools")}>
-        {assistOn && (call ? (
+        {/* With the new names (ca_names) Tools is Live Translate, Dictation and Captions: the assistant has its own place. */}
+        {assistOn && !newNames() && (call ? (
           helpOffered ? (
             <LiveCard icon={assistIcon()} title={t("Live Assist")} primary busy={helping}
               purpose={t("Hints on what to say, on the call you're on")} action={t("Get help on this call")} onAction={() => void helpNow()} />
