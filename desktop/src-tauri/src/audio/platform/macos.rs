@@ -800,7 +800,21 @@ pub fn responsible_app(pid: u32) -> Option<(String, String)> {
 /// Active-tab URLs of a running browser through Apple Events (`osascript`, 1 s timeout). Needs the Automation
 /// permission (`NSAppleEventsUsageDescription` in Info.plist); without it the script fails and the list is empty.
 fn tab_urls(application: &str, safari: bool) -> Vec<String> {
-    run_tab_script(application, safari, std::time::Duration::from_secs(1)).unwrap_or_default()
+    run_tab_script(&plain_tab_script(application, safari), std::time::Duration::from_secs(1)).map(|out| crate::detect::sites::parse_osascript_list(&out)).unwrap_or_default()
+}
+
+/// The prompt's second look: one read of a browser's tabs, hosts only, and whether a private window is open; none when
+/// it failed (not allowed, too slow), so it isn't kept.
+fn tab_read(application: &str, safari: bool) -> Option<crate::detect::prompt::TabRead> {
+    let counts = counts_private(application, safari);
+    let out = run_tab_script(&tab_script(application, safari), std::time::Duration::from_secs(1))?;
+    crate::detect::prompt::tab_read_from(&out, counts)
+}
+
+/// The tab reads kept for the browsers holding the microphone (the prompt's second look).
+fn tab_reads() -> std::sync::MutexGuard<'static, crate::detect::prompt::TabReads> {
+    static READS: std::sync::OnceLock<std::sync::Mutex<crate::detect::prompt::TabReads>> = std::sync::OnceLock::new();
+    READS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// The "Record?" prompt names a browser's site for the first time (CA-A6): the Automation permission is asked (macOS's
@@ -808,26 +822,42 @@ fn tab_urls(application: &str, safari: bool) -> Vec<String> {
 /// was given; none when it was refused, or the browser can't report them.
 pub fn ask_tab_urls(bundle_id: &str) -> Option<Vec<String>> {
     let (application, safari) = crate::detect::classify::browser_script(bundle_id)?;
-    run_tab_script(application, safari, std::time::Duration::from_secs(120))
+    let counts = counts_private(application, safari);
+    let out = run_tab_script(&tab_script(application, safari), std::time::Duration::from_secs(120))?;
+    let read = crate::detect::prompt::tab_read_from(&out, counts)?;
+    Some(read.hosts_to_use())
 }
 
-/// The script that reads a browser's tab addresses (pure): the tab in front of each window, never a private window's
-/// where the browser can tell them apart (Chrome, Edge and Brave's `mode` "incognito"; Safari and Arc don't say).
+/// Whether a browser says which of its windows are private (Chrome, Edge and Brave's `mode` "incognito"; Safari and Arc
+/// don't).
+pub fn counts_private(application: &str, safari: bool) -> bool {
+    !safari && application != "Arc"
+}
+
+/// The script the prompt's second look reads a browser's tabs with (pure): where the browser can tell, the number of its
+/// private windows first, then the tab in front of each other window (never a private one's); else every window's.
 pub fn tab_script(application: &str, safari: bool) -> String {
-    let tab = if safari { "current tab" } else { "active tab" };
-    let windows = if safari || application == "Arc" { "every window".to_string() } else { "(every window whose mode is not \"incognito\")".to_string() };
-    format!("tell application \"{application}\" to get URL of {tab} of {windows}")
+    if !counts_private(application, safari) {
+        return plain_tab_script(application, safari);
+    }
+    format!(
+        "tell application \"{application}\" to return {{count of (every window whose mode is \"incognito\")}} & (URL of active tab of (every window whose mode is not \"incognito\"))"
+    )
 }
 
-/// Runs `get URL of <tab> of every window` for a browser: its output read, or none when the script failed (not allowed)
-/// or took longer than `wait`.
-fn run_tab_script(application: &str, safari: bool, wait: std::time::Duration) -> Option<Vec<String>> {
+/// The script as before (the first look): the tab in front of every window.
+pub fn plain_tab_script(application: &str, safari: bool) -> String {
+    let tab = if safari { "current tab" } else { "active tab" };
+    format!("tell application \"{application}\" to get URL of {tab} of every window")
+}
+
+/// Runs a tab script: its output, or none when it failed (not allowed) or took longer than `wait`.
+fn run_tab_script(script: &str, wait: std::time::Duration) -> Option<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let script = tab_script(application, safari);
-    let mut child = Command::new("/usr/bin/osascript").arg("-e").arg(&script).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new("/usr/bin/osascript").arg("-e").arg(script).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
@@ -845,7 +875,7 @@ fn run_tab_script(application: &str, safari: bool, wait: std::time::Duration) ->
     if let Some(mut stdout) = child.stdout.take() {
         let _ = stdout.read_to_string(&mut text);
     }
-    Some(crate::detect::sites::parse_osascript_list(&text))
+    Some(text)
 }
 
 /// The processes macOS says EchoLedger is responsible for are its own (its web view's GPU, content and network
@@ -929,6 +959,8 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
     let own = std::process::id();
     let processes = audio_processes();
     if !processes.iter().any(|p| p.input && p.pid != own) {
+        // Nothing holds the microphone: a browser that takes it again is read again, never its old site.
+        tab_reads().clear();
         return Vec::new();
     }
     let active: Vec<&AudioProcess> = processes.iter().filter(|p| p.input || p.output).collect();
@@ -940,19 +972,27 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
     if name_web_pages {
         out = crate::detect::prompt::name_web_processes(out, |pid| responsible_app(pid).map(|(bundle, _)| bundle));
     }
-    if read_urls {
-        use std::sync::{Mutex, OnceLock};
-        static READS: Mutex<Option<crate::detect::prompt::TabReads>> = Mutex::new(None);
-        static START: OnceLock<std::time::Instant> = OnceLock::new();
+    if read_urls && name_web_pages {
+        // The prompt's second look: only a browser using the microphone, never one that only plays sound; its hosts
+        // only, none while a private window is open; read again at most every 15 s, a failed read tried again.
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
-        let mut guard = READS.lock().unwrap_or_else(|p| p.into_inner());
-        let reads = guard.get_or_insert_with(Default::default);
-        // Only a browser using the microphone, never one that only plays sound; read again at most every 15 s.
+        let mut reads = tab_reads();
         let holding: Vec<String> = out.iter().filter(|t| t.capture_active && is_browser_bundle(&t.name)).map(|t| t.name.clone()).collect();
         reads.keep_only(&holding.iter().map(String::as_str).collect::<Vec<_>>());
         for tree in out.iter_mut().filter(|t| t.capture_active && is_browser_bundle(&t.name)) {
             if let Some((application, safari)) = browser_script(&tree.name) {
-                tree.urls = reads.get(&tree.name, now, || tab_urls(application, safari));
+                tree.urls = reads.get(&tree.name, now, || tab_read(application, safari));
+            }
+        }
+    } else {
+        tab_reads().clear();
+        if read_urls {
+            // As before: a browser using the microphone, its tabs at each look.
+            for tree in out.iter_mut().filter(|t| t.capture_active && is_browser_bundle(&t.name)) {
+                if let Some((application, safari)) = browser_script(&tree.name) {
+                    tree.urls = tab_urls(application, safari);
+                }
             }
         }
     }
@@ -977,13 +1017,23 @@ mod tests {
 
     #[test]
     fn a_private_window_s_tab_is_never_read_where_the_browser_can_tell() {
-        assert_eq!(tab_script("Google Chrome", false), r#"tell application "Google Chrome" to get URL of active tab of (every window whose mode is not "incognito")"#);
+        assert_eq!(
+            tab_script("Google Chrome", false),
+            r#"tell application "Google Chrome" to return {count of (every window whose mode is "incognito")} & (URL of active tab of (every window whose mode is not "incognito"))"#
+        );
         assert_eq!(tab_script("Safari", true), r#"tell application "Safari" to get URL of current tab of every window"#);
         assert_eq!(tab_script("Arc", false), r#"tell application "Arc" to get URL of active tab of every window"#);
-        // The tabs are read at most every 15 s, never each second (the detection loop's).
+        assert!(counts_private("Microsoft Edge", false) && counts_private("Brave Browser", false));
+        // The first look (ca_mic_prompt_v2 off) reads as before.
+        assert_eq!(plain_tab_script("Google Chrome", false), r#"tell application "Google Chrome" to get URL of active tab of every window"#);
+        // The second look reads at most every 15 s (never each second, the detection loop's), forgets every read once
+        // nothing holds the microphone, and the first look keeps nothing.
         let code = include_str!("macos.rs");
         let observe = &code[code.find("pub fn observe_trees(").unwrap()..];
-        assert!(observe.contains("reads.get(&tree.name, now, || tab_urls(application, safari))"));
+        let (second, first) = observe.split_once("} else {").unwrap();
+        assert!(second.contains("if read_urls && name_web_pages") && second.contains("reads.get(&tree.name, now, || tab_read(application, safari))"));
+        assert!(second.find("tab_reads().clear();\n        return Vec::new();").is_some(), "cleared before the early return");
+        assert!(first.trim_start().starts_with("tab_reads().clear();") && first.contains("tree.urls = tab_urls(application, safari);"));
     }
 
     #[test]

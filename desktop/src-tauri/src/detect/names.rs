@@ -156,6 +156,20 @@ pub fn version_string_tables(translations: &[u16]) -> Vec<String> {
     tables
 }
 
+/// Whether a browser's window titles show a private window (Windows: Edge's "[InPrivate]", Firefox's "Private
+/// Browsing", Chrome's and Brave's "Incognito" or "Private" at the title's end). macOS reads no titles.
+pub fn private_window(titles: &[String]) -> bool {
+    titles.iter().any(|t| {
+        let t = t.trim();
+        t.contains("[InPrivate]")
+            || t.ends_with("Mozilla Firefox Private Browsing")
+            || t.ends_with("(Incognito)")
+            || t.ends_with("(Private)")
+            || t.ends_with("- Incognito")
+            || t.ends_with("- Private")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +236,16 @@ mod tests {
         assert_eq!(version_string_tables(&[0x0409, 0x04B0]), ["040904b0", "040904e4"]);
         assert_eq!(version_string_tables(&[]), ["040904b0", "040904e4"]);
         assert_eq!(version_string_tables(&[0x0409]), ["040904b0", "040904e4"], "half a pair is no table");
+    }
+
+    #[test]
+    fn a_private_window_is_told_by_its_title() {
+        let t = |s: &str| vec![s.to_string()];
+        assert!(private_window(&t("New tab and 1 more page - [InPrivate] - Microsoft\u{200b} Edge")));
+        assert!(private_window(&t("Meet \u{2014} Mozilla Firefox Private Browsing")));
+        assert!(private_window(&t("Meet - abc - Google Chrome (Incognito)")));
+        assert!(!private_window(&t("How private browsing works - Google Chrome")));
+        assert!(!private_window(&t("Meet - abc - Google Chrome")));
     }
 
     #[test]

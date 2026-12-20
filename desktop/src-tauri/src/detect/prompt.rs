@@ -47,7 +47,8 @@ pub fn chip_subject(t: &TreeAudio, system: Option<&str>, sites: &CallSites) -> C
     }
     let app = names::display_name(&t.name, system);
     if is_browser_tree(t) {
-        let site = tab_site(sites, &t.urls, &t.titles);
+        // A private window open (its title says so on Windows): which tab uses the microphone can't be told.
+        let site = if names::private_window(&t.titles) { None } else { tab_site(sites, &t.urls, &t.titles) };
         let mark = site.as_ref().and_then(|s| s.source_app.clone());
         return ChipSubject { app, browser: true, mark, can_rule: site.is_some(), site };
     }
@@ -226,33 +227,74 @@ impl AskClock {
     }
 }
 
-/// How often a browser holding the microphone has its tab addresses read again (macOS, Apple Events): never every
-/// second, as `osascript` starts a process each time.
+/// How often a browser holding the microphone has its tab addresses read again (macOS, Apple Events, the prompt's
+/// second look): never every second, as `osascript` starts a process each time.
 pub const TAB_READ_EVERY_MS: u64 = 15_000;
 
-/// The tab addresses last read for each browser holding the microphone, and when (pure but for `read`).
+/// One read of a browser's tabs: the hosts of the tab in front of each window (never more of an address), and whether a
+/// private window is open (then which tab uses the microphone can't be told, and no site is named).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TabRead {
+    pub hosts: Vec<String>,
+    pub private_open: bool,
+}
+
+impl TabRead {
+    /// The hosts to judge the browser by: none while a private window is open.
+    pub fn hosts_to_use(&self) -> Vec<String> {
+        if self.private_open { Vec::new() } else { self.hosts.clone() }
+    }
+}
+
+/// What the tab script answered (pure): with `counts_private` its first item is the number of private windows, then the
+/// other windows' addresses; else the addresses alone. Reduced to hosts here, so nothing more is ever kept. None when the
+/// answer doesn't read.
+pub fn tab_read_from(output: &str, counts_private: bool) -> Option<TabRead> {
+    let items = sites::parse_osascript_list(output);
+    if !counts_private {
+        return Some(TabRead { hosts: hosts_only(&items), private_open: false });
+    }
+    let (count, urls) = items.split_first()?;
+    let private = count.trim().parse::<u32>().ok()?;
+    Some(TabRead { hosts: hosts_only(urls), private_open: private > 0 })
+}
+
+/// The tabs last read for each browser holding the microphone, and when (pure but for `read`).
 #[derive(Clone, Debug, Default)]
 pub struct TabReads {
-    kept: std::collections::HashMap<String, (u64, Vec<String>)>,
+    kept: std::collections::HashMap<String, (u64, TabRead)>,
 }
 
 impl TabReads {
-    /// The addresses of `bundle`'s tabs at `now`: read again only when none were read or they are older than
-    /// [`TAB_READ_EVERY_MS`].
-    pub fn get(&mut self, bundle: &str, now: u64, read: impl FnOnce() -> Vec<String>) -> Vec<String> {
-        match self.kept.get(bundle) {
-            Some((at, urls)) if now.saturating_sub(*at) < TAB_READ_EVERY_MS => urls.clone(),
-            _ => {
-                let urls = read();
-                self.kept.insert(bundle.to_string(), (now, urls.clone()));
-                urls
+    /// The hosts of `bundle`'s tabs at `now`: read again when none were read in time or they are older than
+    /// [`TAB_READ_EVERY_MS`]. A read that failed (`None`) is never kept: the next look tries again.
+    pub fn get(&mut self, bundle: &str, now: u64, read: impl FnOnce() -> Option<TabRead>) -> Vec<String> {
+        if let Some((at, kept)) = self.kept.get(bundle)
+            && now.saturating_sub(*at) < TAB_READ_EVERY_MS
+        {
+            return kept.hosts_to_use();
+        }
+        match read() {
+            Some(fresh) => {
+                let hosts = fresh.hosts_to_use();
+                self.kept.insert(bundle.to_string(), (now, fresh));
+                hosts
+            }
+            None => {
+                self.kept.remove(bundle);
+                Vec::new()
             }
         }
     }
 
-    /// Forgets the browsers no longer holding the microphone.
+    /// Forgets the browsers no longer holding the microphone: one that takes it again is read again.
     pub fn keep_only(&mut self, holding: &[&str]) {
         self.kept.retain(|bundle, _| holding.contains(&bundle.as_str()));
+    }
+
+    /// Forgets everything (nothing holds the microphone).
+    pub fn clear(&mut self) {
+        self.kept.clear();
     }
 }
 
@@ -471,21 +513,52 @@ mod tests {
 
     #[test]
     fn a_browser_s_tabs_are_read_at_most_every_15_s_while_it_holds_the_microphone() {
+        let meet = || Some(TabRead { hosts: vec!["meet.google.com".into()], private_open: false });
         let mut reads = TabReads::default();
         let mut count = 0;
         for second in 0..30u64 {
             reads.get("com.google.Chrome", second * 1_000, || {
                 count += 1;
-                vec!["https://meet.google.com/x".into()]
+                meet()
             });
         }
         assert_eq!(count, 2, "at 0 s and 15 s, not 30 times");
+        // It lets go (or nothing holds the microphone) and takes it again at once: read again, never the old site.
         reads.keep_only(&[]);
-        reads.get("com.google.Chrome", 31_000, || {
-            count += 1;
-            Vec::new()
+        let now = reads.get("com.google.Chrome", 31_000, || Some(TabRead { hosts: vec!["claude.ai".into()], private_open: false }));
+        assert_eq!(now, ["claude.ai"]);
+        reads.clear();
+        assert_eq!(reads.get("com.google.Chrome", 32_000, || None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_failed_read_is_not_kept_and_the_next_look_reads_again() {
+        let mut reads = TabReads::default();
+        assert!(reads.get("com.google.Chrome", 0, || None).is_empty(), "not allowed or too slow");
+        let mut asked = false;
+        let hosts = reads.get("com.google.Chrome", 1_000, || {
+            asked = true;
+            Some(TabRead { hosts: vec!["meet.google.com".into()], private_open: false })
         });
-        assert_eq!(count, 3, "let go and held again: read again");
+        assert!(asked, "tried again at once");
+        assert_eq!(hosts, ["meet.google.com"]);
+    }
+
+    #[test]
+    fn a_private_window_open_names_no_site_and_only_hosts_are_kept() {
+        let read = tab_read_from("1, https://meet.google.com/abc-defg?authuser=x, https://docs.example.com/d/1", true).unwrap();
+        assert_eq!(read, TabRead { hosts: vec!["meet.google.com".into(), "docs.example.com".into()], private_open: true });
+        assert!(read.hosts_to_use().is_empty(), "which tab uses the microphone can't be told");
+        let normal = tab_read_from("0, https://meet.google.com/abc", true).unwrap();
+        assert_eq!(normal.hosts_to_use(), ["meet.google.com"]);
+        assert_eq!(tab_read_from("0", true).unwrap().hosts_to_use(), Vec::<String>::new());
+        // Safari and Arc can't say: their addresses alone, hosts only.
+        assert_eq!(tab_read_from("https://claude.ai/chat/1?x=2, missing value", false).unwrap().hosts, ["claude.ai"]);
+        assert_eq!(tab_read_from("not a count, https://a.example", true), None);
+        // The chip then says "A website in Google Chrome", with no rule.
+        let tab = TreeAudio { urls: read.hosts_to_use(), ..tree("com.google.Chrome", &[], &[]) };
+        let chip = subject(&tab, None);
+        assert_eq!((chip.site, chip.can_rule), (None, false));
     }
 
     #[test]

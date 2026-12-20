@@ -169,13 +169,24 @@ fn load_kept(data_dir: &Path) -> Option<Kept> {
     std::fs::read(kept_path(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
-/// The list to use (pure but for the file read): the server's last answer or the built-in one, whichever is newer.
+/// The list to use (pure but for the file read): the server's last answer or the built-in one, whichever is newer, with
+/// the built-in test and exam pages added when it has none of its own ([`with_assessment`]).
 pub fn current(data_dir: &Path) -> CallSites {
     let built_in = CallSites::fallback();
-    match load_kept(data_dir).and_then(|k| CallSites::parse(&k.body).ok()).filter(|s| !s.sites.is_empty()) {
+    let list = match load_kept(data_dir).and_then(|k| CallSites::parse(&k.body).ok()).filter(|s| !s.sites.is_empty()) {
         Some(kept) if kept.version >= built_in.version => kept,
-        _ => built_in,
+        _ => built_in.clone(),
+    };
+    with_assessment(list, &built_in)
+}
+
+/// A list with the test and exam pages always in it (pure): its own when it has any, else the built-in ones, so the
+/// Assistant stays off there whatever list a server sends.
+pub fn with_assessment(mut list: CallSites, built_in: &CallSites) -> CallSites {
+    if !list.sites.iter().any(|s| s.kind == SiteKind::Assessment) {
+        list.sites.extend(built_in.sites.iter().filter(|s| s.kind == SiteKind::Assessment).cloned());
     }
+    list
 }
 
 /// Asks the server for a newer list (with the kept ETag) and keeps a new answer; a server without the list answers none.
@@ -338,6 +349,45 @@ mod tests {
         let leet = tab_site(&list, &crate::detect::hosts_only(&["https://leetcode.com/assessment/7".to_string()]), &[]).unwrap();
         assert_eq!((leet.host.as_str(), leet.assessment), ("leetcode.com", true));
         assert!(!tab_site(&list, &crate::detect::hosts_only(&["https://leetcode.com/problems/1".to_string()]), &[]).unwrap().assessment);
+    }
+
+    #[test]
+    fn a_test_page_is_known_by_its_title_alone_each_by_its_own_site() {
+        let list = CallSites::fallback();
+        for (title, host) in [
+            ("Python (Basic) - HackerRank", "hackerrank.com"),
+            ("Task 1 - Codility", "codility.com"),
+            ("Interview - CoderPad", "coderpad.io"),
+            ("CodeSignal | General Coding Assessment", "codesignal.com"),
+            ("TestGorilla", "testgorilla.com"),
+            ("HireVue", "hirevue.com"),
+            ("LeetCode Assessment", "leetcode.com"),
+            ("Test - HackerEarth", "hackerearth.com"),
+            ("Mercer Mettl", "mettl.com"),
+            ("Karat", "karat.com"),
+            ("iMocha", "imocha.io"),
+            ("Examity", "examity.com"),
+            ("ProctorU", "proctoru.com"),
+            ("Exam - Honorlock", "honorlock.com"),
+        ] {
+            let site = tab_site(&list, &[], &[format!("{title} - Google Chrome")]).unwrap_or_else(|| panic!("{title}"));
+            assert_eq!((site.host.as_str(), site.assessment), (host, true), "{title}");
+        }
+        // LeetCode's other pages aren't tests.
+        assert!(tab_site(&list, &[], &["Two Sum - LeetCode - Google Chrome".to_string()]).is_none_or(|s| !s.assessment));
+    }
+
+    #[test]
+    fn a_list_without_test_pages_gets_the_built_in_ones() {
+        let built_in = CallSites::fallback();
+        let server = CallSites::parse(r#"{"version": 99, "sites": [{"id": "x", "kind": "call", "name": "Example Calls", "domains": ["calls.example"]}]}"#).unwrap();
+        let list = with_assessment(server, &built_in);
+        assert!(list.is_assessment("https://www.hackerrank.com/test/1"));
+        assert_eq!(list.sites[0].id, "x");
+        // A list with its own keeps them.
+        let own = CallSites::parse(r#"{"version": 99, "sites": [{"id": "t", "kind": "assessment", "domains": ["tests.example"]}]}"#).unwrap();
+        let kept = with_assessment(own, &built_in);
+        assert!(kept.is_assessment("tests.example") && !kept.is_assessment("hackerrank.com"));
     }
 
     #[test]

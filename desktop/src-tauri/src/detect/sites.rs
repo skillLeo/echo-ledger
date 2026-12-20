@@ -87,24 +87,11 @@ pub const ASSESSMENT: [&str; 14] = [
     "honorlock.com",
 ];
 
-/// Whether an address or a host is a test or exam page: the known sites' assessment group, else the built-in copy.
+/// Whether an address or a host is a test or exam page: the known sites' assessment group (the built-in one when the
+/// list in use has none: `web_calls::with_assessment`).
 pub fn is_assessment(url_or_host: &str) -> bool {
-    let sites = super::web_calls::now();
-    if sites.sites.iter().any(|s| s.kind == super::web_calls::SiteKind::Assessment) {
-        return sites.is_assessment(url_or_host);
-    }
-    let fallback = super::web_calls::CallSites {
-        version: 0,
-        sites: vec![super::web_calls::KnownSite {
-            id: "assessment".into(),
-            kind: super::web_calls::SiteKind::Assessment,
-            name: None,
-            domains: ASSESSMENT.iter().map(|d| d.to_string()).collect(),
-            titles: Vec::new(),
-            source_app: None,
-        }],
-    };
-    fallback.is_assessment(url_or_host)
+    let list = super::web_calls::with_assessment((*super::web_calls::now()).clone(), &super::web_calls::CallSites::fallback());
+    list.is_assessment(url_or_host)
 }
 
 /// Window-title suffixes browsers append (Edge puts a zero-width space inside "Microsoft Edge").
