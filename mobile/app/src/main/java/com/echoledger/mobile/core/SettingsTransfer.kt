@@ -97,6 +97,7 @@ object SettingsTransfer {
         // were chosen.
         "assistHintLevel",
         "assistThinking",
+        "cardChoicesReset",
         // Where the control pill sits belongs to this phone's screen.
         "pillEdge",
         "pillY",
