@@ -43,19 +43,18 @@ pub const NO_COMPUTER_SOUND: &str = "No computer sound: recording your voice onl
 /// The few words the closed pill has room for (its name's place); the whole line on hover and for screen readers.
 pub const NO_SOUND_SHORT: &str = "No sound coming in";
 
-/// Words in a microphone's name that mean a headset or earbuds (the sound goes to the ears, not the room).
-const HEADSET_NAMES: [&str; 7] = ["headset", "headphone", "earphone", "earbud", "airpods", "buds", "hands-free"];
+/// Words in a device's name that mean a headset or earbuds (the sound goes to the ears, not the room).
+const HEADSET_NAMES: [&str; 8] = ["headset", "headphone", "earphone", "earbud", "airpods", "buds", "hands-free", "beats"];
 
-/// Whether headphones are in use (pure on the microphone in use, V23-25): a Bluetooth headset or earbuds, or a name that
-/// says headset or headphones. Then the microphone hears only the person, not the other side through speakers.
-pub fn headphones_in_use(mic: Option<&crate::audio::platform::InputDevice>) -> bool {
-    mic.is_some_and(|m| m.bluetooth || HEADSET_NAMES.iter().any(|w| m.name.to_lowercase().contains(w)))
+/// Whether headphones are in use (pure, V23-25): the sound plays on a Bluetooth device, or one whose name says headset
+/// or headphones. Then the microphone hears only the person, not the other side through speakers.
+pub fn headphones_in_use(output: Option<&crate::audio::platform::OutputDevice>) -> bool {
+    output.is_some_and(|o| o.bluetooth || HEADSET_NAMES.iter().any(|w| o.name.to_lowercase().contains(w)))
 }
 
-/// [`headphones_in_use`] for the microphone a recording opens now.
+/// [`headphones_in_use`] for the output now (the device listing can take a moment: called off the async runtime).
 pub fn headphones_now() -> bool {
-    let devices = crate::audio::platform::input_devices();
-    headphones_in_use(crate::audio::platform::mic_in_use(&devices, crate::audio::platform::preferred_mic().as_deref()))
+    headphones_in_use(crate::audio::platform::output_device().as_ref())
 }
 
 /// The line for a recording that has had no audio at all for `silent_ms` (pure): none before [`NO_SOUND_AFTER`].

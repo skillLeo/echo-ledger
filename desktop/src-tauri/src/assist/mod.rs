@@ -245,8 +245,15 @@ impl Registry {
 /// How often the levels are looked at during a session (V23-25): the early start's 150-250 ms and `me_speaking`'s
 /// 300 ms need about this.
 pub const SPEECH_TICK: std::time::Duration = std::time::Duration::from_millis(50);
-/// How often whether headphones are in use is read again (the microphone in use: a headset or earbuds).
+/// How often whether headphones are in use is read again (the output device: a headset or earbuds).
 pub const HEADPHONES_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often the loop looks for a session while none runs (it never wakes every 50 ms all day).
+pub const IDLE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How long the loop sleeps before its next look (pure): [`SPEECH_TICK`] during a session, [`IDLE_TICK`] otherwise.
+pub fn speech_sleep(session: bool) -> std::time::Duration {
+    if session { SPEECH_TICK } else { IDLE_TICK }
+}
 
 /// Looks at the levels every [`SPEECH_TICK`] while a session runs (and does nothing otherwise): the other side's real
 /// silence for the partials and the early start, and whether the person speaks.
@@ -255,10 +262,11 @@ pub fn spawn_speech(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut headphones = (false, None::<std::time::Instant>);
         let mut warm = false;
+        let mut session = false;
         loop {
-            tokio::time::sleep(SPEECH_TICK).await;
+            tokio::time::sleep(speech_sleep(session)).await;
             let state = app.state::<crate::AppState>();
-            let session = state.assist.session_id().is_some();
+            session = state.assist.session_id().is_some();
             // The card stays built for the whole session (a hidden card comes back at once).
             if let Some(keep) = crate::lifecycle::card_warm_change(warm, session) {
                 warm = keep;
@@ -270,7 +278,9 @@ pub fn spawn_speech(app: tauri::AppHandle) {
             }
             let now = std::time::Instant::now();
             if headphones.1.is_none_or(|at| now.saturating_duration_since(at) >= HEADPHONES_EVERY) {
-                headphones = (crate::audio::devices::headphones_now(), Some(now));
+                // The device listing can take a moment: off the async runtime.
+                let found = tauri::async_runtime::spawn_blocking(crate::audio::devices::headphones_now).await.unwrap_or(false);
+                headphones = (found, Some(now));
             }
             let wall = crate::stt::now_ms();
             let [mic, system] = state.capture.levels_between(wall.saturating_sub(100), wall);
