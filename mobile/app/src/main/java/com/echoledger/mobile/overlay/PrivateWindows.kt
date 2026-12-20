@@ -24,7 +24,10 @@ import com.echoledger.mobile.core.ShareGuard
  * screen over our overlays); screenshots are not affected. Neither ever hides it from the person's own screen.
  *
  * Every window also holds [ShareWatch] while it is open, from before it is added, so a share already running gives a
- * new live-words window its flag from the first frame. Main thread only; a change made on another thread is posted to it.
+ * new live-words window its flag from the first frame. Each window's [LiveWindow] is reported open and closed
+ * ([ShareGuard.opened], [ShareGuard.gone]: the account's switch never changes a window that is open), and a flag Android
+ * refused is reported ([ShareGuard.failed]) until Try again ([ShareGuard.retry]) sets it. Main thread only; a change
+ * made on another thread is posted to it.
  */
 internal object PrivateWindows {
     private class Open(val wm: WindowManager, val view: View, val params: WindowManager.LayoutParams, val follows: Set<LiveWindow>)
@@ -55,23 +58,26 @@ internal object PrivateWindows {
             return false
         }
         open += Open(wm, view, params, live)
+        live.singleOrNull()?.let { ShareGuard.opened(it) }
         return true
     }
 
     /** Applies [params] (moved, resized, new flags) to an open window, with the secure flag the setting asks for. */
     fun update(wm: WindowManager, view: View, params: WindowManager.LayoutParams) {
         val live = open.firstOrNull { it.view === view }?.follows ?: follows(params.title)
-        params.flags = ShareGuard.windowFlags(params.flags, secure(live))
-        runCatching { wm.updateViewLayout(view, params) }
+        val secure = secure(live)
+        params.flags = ShareGuard.windowFlags(params.flags, secure)
+        held(live, secure, runCatching { wm.updateViewLayout(view, params) }.isSuccess)
     }
 
     /** Removes a window [add] opened; nothing happens for one it does not know. */
     fun remove(wm: WindowManager, view: View) {
         val index = open.indexOfFirst { it.view === view }
         if (index < 0) return
-        open.removeAt(index)
+        val gone = open.removeAt(index)
         runCatching { wm.removeView(view) }
         ShareWatch.release(view.context)
+        gone.follows.singleOrNull()?.let { ShareGuard.gone(it) }
     }
 
     /** How many floating windows are open (tests). */
@@ -88,16 +94,27 @@ internal object PrivateWindows {
         if (view.contentSensitivity != wanted) view.contentSensitivity = wanted
     }
 
-    /** A choice or the share changed: the open live-words windows get the flag set or cleared now. */
-    private fun apply() {
-        open.forEach { w ->
+    /**
+     * A choice or the share changed: the open live-words windows get the flag set or cleared now. [again]: Try again,
+     * so each secure window is set once more even where its flags look right.
+     */
+    private fun apply(again: Boolean = false) {
+        open.toList().forEach { w ->
             sensitivity(w.view, w.follows)
-            val flags = ShareGuard.windowFlags(w.params.flags, secure(w.follows))
-            if (flags != w.params.flags) {
+            val secure = secure(w.follows)
+            val flags = ShareGuard.windowFlags(w.params.flags, secure)
+            if (flags != w.params.flags || (again && secure)) {
                 w.params.flags = flags
-                runCatching { w.wm.updateViewLayout(w.view, w.params) }
+                held(w.follows, secure, runCatching { w.wm.updateViewLayout(w.view, w.params) }.isSuccess)
             }
         }
+    }
+
+    /** Whether a window's flag holds: one that should be secure and that Android refused is reported ([ShareGuard.failed]). */
+    private fun held(follows: Set<LiveWindow>, secure: Boolean, applied: Boolean) {
+        val window = follows.singleOrNull() ?: return
+        val failed = secure && !applied
+        if (failed != (window in ShareGuard.failed.value)) ShareGuard.setFailed(window, failed)
     }
 
     /**
@@ -112,6 +129,7 @@ internal object PrivateWindows {
         }
         ShareGuard.observeCaptureHidden(onChange)
         ShareGuard.observeLiveSecure(onChange)
+        ShareGuard.onRetry { if (Looper.myLooper() == Looper.getMainLooper()) apply(again = true) else main.post { apply(again = true) } }
     }
 }
 

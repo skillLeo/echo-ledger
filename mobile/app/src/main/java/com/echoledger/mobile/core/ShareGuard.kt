@@ -30,8 +30,14 @@ import kotlinx.coroutines.flow.asStateFlow
  * - The person's own Hide EchoLedger windows (the pill's menu, the Quick Settings tile) shrinks every floating window to
  *   a grey dot until they show them again; it lasts the session only.
  *
- * Nothing is kept between processes: a new process starts every window Private, so the first frame of any window is
- * already left out of a share. Public APIs only; nothing here hides EchoLedger from other software.
+ * - With `ca_privacy_v2` the account's "During calls, keep EchoLedger windows private" (V23-12, the desktop's V23-11;
+ *   [PrivateCalls]) decides how the recording pill, the captions and the Assistant card ([CALL_WINDOWS]) start: only for
+ *   a new call ([setAccountDefault]: a value that changes while one of them is open waits until the last one closes), and
+ *   a window the person showed or hid keeps that choice until it closes ([chosen]). Live Translate always starts Private.
+ *   A window the account made Private says so ([fromAccount]); one whose flag did not hold says that ([failed]).
+ *
+ * Nothing is kept between processes: a new process starts every window Private until the settings say otherwise, so
+ * the first frame of any window is already left out of a share. Public APIs only; nothing here hides EchoLedger from other software.
  *
  * Safe from any thread: changes are made under one lock and listeners are told in order, on the thread that made the
  * change.
@@ -83,6 +89,23 @@ object ShareGuard {
     private val _hiddenByUser = MutableStateFlow(false)
     private val _textVisible = MutableStateFlow(true)
     private val _liveSecure = MutableStateFlow(emptySet<LiveWindow>())
+    private val _fromAccount = MutableStateFlow(emptySet<LiveWindow>())
+    private val _failed = MutableStateFlow(emptySet<LiveWindow>())
+    private val _inCall = MutableStateFlow(false)
+    private val _openWindows = MutableStateFlow(emptySet<LiveWindow>())
+
+    /** The windows the person showed or hid on themselves, until each closes. */
+    private val chosen = mutableSetOf<LiveWindow>()
+
+    /** How many floating windows of each [LiveWindow] are open now ([opened], [gone]). */
+    private val open = mutableMapOf<LiveWindow, Int>()
+
+    /** The account's switch for the call now (or the next one) and whether the account keeps it; [wanted] waits for it. */
+    private var accountDefault = true
+    private var accountKept = false
+    private var wanted: Pair<Boolean, Boolean>? = null
+
+    private val retriers = CopyOnWriteArrayList<() -> Unit>()
     private val listeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
     private val hiddenListeners = CopyOnWriteArrayList<(Set<LiveWindow>) -> Unit>()
     private val liveSecureListeners = CopyOnWriteArrayList<(Set<LiveWindow>) -> Unit>()
@@ -111,8 +134,81 @@ object ShareGuard {
      */
     val textVisible: StateFlow<Boolean> = _textVisible.asStateFlow()
 
+    /** The windows the account's switch follows (V23-12): the recording pill, the captions and the Assistant card. */
+    val CALL_WINDOWS: Set<LiveWindow> = setOf(LiveWindow.PILL, LiveWindow.CAPTIONS, LiveWindow.ASSIST)
+
+    /**
+     * The call windows whose state the account's switch set: while the account keeps it, each one the person has not
+     * chosen on itself. A Private one says "Set for your account · Change".
+     */
+    val fromAccount: StateFlow<Set<LiveWindow>> = _fromAccount.asStateFlow()
+
+    /** The windows whose FLAG_SECURE did not hold: "Couldn't keep this window private" until [retry] holds it. */
+    val failed: StateFlow<Set<LiveWindow>> = _failed.asStateFlow()
+
+    /** The windows open now (Privacy & data's rows: a window's switch works there while it is open). */
+    val openWindows: StateFlow<Set<LiveWindow>> = _openWindows.asStateFlow()
+
+    /** One of the call windows is open: a call (or the Assistant) is on, and the account's switch waits for the next. */
+    val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
+
+    /**
+     * The account's switch ([private]) and whether the account keeps it ([kept]; false: `ca_privacy_v2` is off or the
+     * server says nothing, and every window starts Private). Applies to the call windows that are neither open nor
+     * chosen, and only once no call window is open: a call keeps the switch as it started.
+     */
+    fun setAccountDefault(private: Boolean, kept: Boolean) = change {
+        wanted = private to kept
+        adopt()
+    }
+
+    /** A floating window of [window] opened (PrivateWindows). */
+    fun opened(window: LiveWindow) = change { open[window] = (open[window] ?: 0) + 1 }
+
+    /** A floating window of [window] closed (PrivateWindows); the last call window to close takes a waiting value. */
+    fun gone(window: LiveWindow) = change {
+        val left = (open[window] ?: 0) - 1
+        if (left > 0) {
+            open[window] = left
+        } else {
+            open.remove(window)
+            _failed.value = _failed.value - window
+        }
+        adopt()
+    }
+
+    /** [window]'s flag did not hold ([failed]) or holds again. */
+    fun setFailed(window: LiveWindow, failed: Boolean) = change {
+        _failed.value = if (failed) _failed.value + window else _failed.value - window
+    }
+
+    /** Try again: the floating windows set their flag again ([onRetry]). */
+    fun retry() = retriers.forEach { it() }
+
+    /** Calls [retry] at each [retry] (PrivateWindows, once per process); returns how to stop. */
+    fun onRetry(retry: () -> Unit): () -> Unit {
+        retriers += retry
+        return { retriers -= retry }
+    }
+
+    /** Under the lock: a waiting account value is taken once no call window is open. */
+    private fun adopt() {
+        val next = wanted ?: return
+        if (CALL_WINDOWS.any { (open[it] ?: 0) > 0 }) return
+        wanted = null
+        accountDefault = next.first
+        accountKept = next.second
+        val follow = CALL_WINDOWS.filterTo(mutableSetOf()) { it !in chosen }
+        _captureHidden.value = if (accountDefault) _captureHidden.value + follow else _captureHidden.value - follow
+    }
+
+    /** What [window] starts as: the account's switch for a call window, Private for Live Translate. */
+    private fun startsHidden(window: LiveWindow) = window !in CALL_WINDOWS || accountDefault
+
     /** Makes [window] Private ([hide]) or Visible. */
-    fun setCaptureHidden(window: LiveWindow, hide: Boolean) = change {
+    fun setCaptureHidden(window: LiveWindow, hide: Boolean) = change { set(window, hide) }
+
+    private fun set(window: LiveWindow, hide: Boolean) {
         _captureHidden.value = if (hide) _captureHidden.value + window else _captureHidden.value - window
     }
 
@@ -120,10 +216,19 @@ object ShareGuard {
     fun toggleCapture(window: LiveWindow) = change {
         val now = _captureHidden.value
         _captureHidden.value = if (window in now) now - window else now + window
+        chosen += window
     }
 
-    /** [window] closed, or its call ended: its choice ends with it, and it opens Private next time. */
-    fun closed(window: LiveWindow) = setCaptureHidden(window, true)
+    /**
+     * [window] closed, or its call ended: its choice ends with it, and it opens next time as it starts ([startsHidden]:
+     * the account's switch for a call window, Private otherwise).
+     */
+    fun closed(window: LiveWindow) = change {
+        chosen -= window
+        _failed.value = _failed.value - window
+        set(window, startsHidden(window))
+        adopt()
+    }
 
     fun setShared(shared: Boolean) = change { _shared.value = shared }
 
@@ -173,6 +278,9 @@ object ShareGuard {
             block()
             val hidden = _captureHidden.value
             if (hidden != before) hiddenListeners.forEach { it(hidden) }
+            _fromAccount.value = if (accountKept) CALL_WINDOWS - chosen else emptySet()
+            _openWindows.value = open.keys.toSet()
+            _inCall.value = CALL_WINDOWS.any { it in open }
             val detects = detectsShares()
             val secure = hidden.filterTo(mutableSetOf()) {
                 secureWindow(liveWords = true, hideLive = true, shared = _shared.value, detects = detects)
@@ -201,6 +309,12 @@ object ShareGuard {
             _shared.value = false
             _hiddenByUser.value = false
             _textVisible.value = true
+            chosen.clear()
+            open.clear()
+            accountDefault = true
+            accountKept = false
+            wanted = null
+            _failed.value = emptySet()
         }
         change { _captureHidden.value = LiveWindow.ALL }
     }

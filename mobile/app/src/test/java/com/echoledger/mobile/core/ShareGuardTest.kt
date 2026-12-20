@@ -275,6 +275,83 @@ class ShareGuardTest {
         assertFalse(ShareGuard.defaultHideLive(34))
     }
 
+    @Test
+    fun `the account's switch off - a new call's windows start Visible, Live Translate still Private`() {
+        ShareGuard.setAccountDefault(private = false, kept = true)
+        assertEquals(setOf(translate), ShareGuard.captureHidden.value)
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        assertEquals(LiveWindow.ALL, ShareGuard.captureHidden.value)
+    }
+
+    @Test
+    fun `a sync in a call applies from the next call, never to a window that is open`() {
+        ShareGuard.opened(LiveWindow.PILL)
+        ShareGuard.setAccountDefault(private = false, kept = true)
+        assertTrue("the pill is open: it stays as it started", ShareGuard.hides(LiveWindow.PILL))
+        assertTrue("the call keeps the switch as it started", ShareGuard.hides(captions))
+        assertTrue(ShareGuard.inCall.value)
+        ShareGuard.opened(captions)
+        ShareGuard.gone(captions)
+        ShareGuard.closed(captions)
+        assertTrue("closed in the same call: still the call's default", ShareGuard.hides(captions))
+        ShareGuard.gone(LiveWindow.PILL)
+        ShareGuard.closed(LiveWindow.PILL)
+        assertFalse(ShareGuard.inCall.value)
+        assertFalse("the next call starts Visible", ShareGuard.hides(LiveWindow.PILL))
+        assertFalse(ShareGuard.hides(captions))
+        assertFalse(ShareGuard.hides(assist))
+        assertTrue(ShareGuard.hides(translate))
+    }
+
+    @Test
+    fun `a closed window opens next time with the account's default, Live Translate always Private`() {
+        ShareGuard.setAccountDefault(private = false, kept = true)
+        ShareGuard.opened(assist)
+        ShareGuard.toggleCapture(assist)
+        assertTrue(ShareGuard.hides(assist))
+        ShareGuard.gone(assist)
+        ShareGuard.closed(assist)
+        assertFalse("the choice ended with the window", ShareGuard.hides(assist))
+        ShareGuard.toggleCapture(translate)
+        ShareGuard.closed(translate)
+        assertTrue(ShareGuard.hides(translate))
+    }
+
+    @Test
+    fun `the reason shows only for a call window the account set, never for one the person chose`() {
+        assertEquals("no account value kept: no reason", emptySet<LiveWindow>(), ShareGuard.fromAccount.value)
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        assertEquals(setOf(LiveWindow.PILL, captions, assist), ShareGuard.fromAccount.value)
+        ShareGuard.opened(captions)
+        ShareGuard.toggleCapture(captions)
+        ShareGuard.toggleCapture(captions)
+        assertTrue(ShareGuard.hides(captions))
+        assertEquals("Private again, but by the person's own choice", setOf(LiveWindow.PILL, assist), ShareGuard.fromAccount.value)
+        ShareGuard.gone(captions)
+        ShareGuard.closed(captions)
+        assertEquals(setOf(LiveWindow.PILL, captions, assist), ShareGuard.fromAccount.value)
+        ShareGuard.setAccountDefault(private = true, kept = false)
+        assertEquals("the flag went off", emptySet<LiveWindow>(), ShareGuard.fromAccount.value)
+    }
+
+    @Test
+    fun `a window whose flag did not hold says so until Try again holds it`() {
+        val tries = AtomicInteger()
+        val stop = ShareGuard.onRetry { tries.incrementAndGet() }
+        ShareGuard.setFailed(captions, true)
+        assertEquals(setOf(captions), ShareGuard.failed.value)
+        ShareGuard.retry()
+        assertEquals(1, tries.get())
+        ShareGuard.setFailed(captions, false)
+        assertEquals(emptySet<LiveWindow>(), ShareGuard.failed.value)
+        ShareGuard.setFailed(captions, true)
+        ShareGuard.closed(captions)
+        assertEquals("closed: nothing left to fail", emptySet<LiveWindow>(), ShareGuard.failed.value)
+        stop()
+        ShareGuard.retry()
+        assertEquals(1, tries.get())
+    }
+
     private companion object {
         /** Even, so the four togglers end where they began. */
         const val TOGGLES = 20_000

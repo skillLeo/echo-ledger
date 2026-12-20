@@ -1,6 +1,9 @@
 package com.echoledger.mobile.core
 
 import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.data.ServerConfig
+import com.echoledger.mobile.data.SettingsStore
+import com.echoledger.mobile.net.ApiClient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -46,7 +49,7 @@ object PrivateCalls {
         var notice = local.privateCallsNotice
         if (!migrated) {
             migrated = true
-            if (!account.migrated && !value) {
+            if (!account.migrated && !value && local.privateCallsPending == null) {
                 value = true
                 notice = true
                 send += KEY to true
@@ -65,4 +68,44 @@ object PrivateCalls {
 
     /** The default each new call's windows start with: the account's switch, or Private where it isn't kept. */
     fun default(settings: AppSettings): Boolean = settings.accountPrivateCalls ?: true
+}
+
+/** The account's switch kept in step with the server: read with each config, sent as the person turns it. */
+object PrivateCallsSync {
+    /** After `GET /api/config`: the merge rule ([PrivateCalls.merge]) under `ca_privacy_v2`; the flag off forgets it. */
+    suspend fun follow(store: SettingsStore, api: ApiClient, config: ServerConfig) {
+        val account = PrivateCalls.read(config.callRules?.preferences)
+        if (config.uiFlags[PrivateCalls.FLAG] != true || account == null) {
+            if (store.current().accountPrivateCalls != null) {
+                store.update { it.copy(accountPrivateCalls = null, privateCallsPending = null) }
+            }
+            return
+        }
+        var send = emptyList<Pair<String, Boolean>>()
+        store.update { local ->
+            val merged = PrivateCalls.merge(local, account)
+            send = merged.send
+            merged.settings
+        }
+        send(store, api, send)
+    }
+
+    /** The person turned "During calls, keep EchoLedger windows private": kept at once, then sent. */
+    suspend fun turn(store: SettingsStore, api: ApiClient?, on: Boolean) {
+        store.update { PrivateCalls.chosen(it, on) }
+        if (api != null) send(store, api, listOf(PrivateCalls.KEY to on))
+    }
+
+    /**
+     * Each key on its own. A switch the server has is no longer waiting; one that failed waits for the next config.
+     * The account-wide marker is best effort: a server that doesn't keep it refuses it, and it is not asked again here.
+     */
+    private suspend fun send(store: SettingsStore, api: ApiClient, keys: List<Pair<String, Boolean>>) {
+        for ((key, value) in keys) {
+            val sent = runCatching { api.setCallPreference(key, value) }.isSuccess
+            if (sent && key == PrivateCalls.KEY) {
+                store.update { if (it.privateCallsPending == value) it.copy(privateCallsPending = null) else it }
+            }
+        }
+    }
 }

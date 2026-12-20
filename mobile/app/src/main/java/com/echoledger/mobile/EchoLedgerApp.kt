@@ -24,8 +24,9 @@ class EchoLedgerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Screen-share privacy needs nothing here: every live-words window starts Private in each process and each call
-        // (core.ShareGuard), and the person's Hide lasts the session only.
+        // Screen-share privacy: every live-words window starts Private in each process until the settings are read; then
+        // the account's "During calls, keep EchoLedger windows private" decides how each new call's windows start
+        // (core.ShareGuard, core.PrivateCalls). The person's Hide lasts the session only.
         // The person's design (classic or the new one), before any screen, overlay or notice asks the flags.
         com.echoledger.mobile.ui.v2.shell.DesignChoice.load(this)
         // The language of the last settings seen, for the first words before the settings store answers.
@@ -73,6 +74,15 @@ class EchoLedgerApp : Application() {
         cancelStartCheck = {
             autoRecord()
             main.removeCallbacks(warm)
+        }
+        graph.scope.launch {
+            graph.liveSettings.collect { saved ->
+                saved ?: return@collect
+                com.echoledger.mobile.core.ShareGuard.setAccountDefault(
+                    com.echoledger.mobile.core.PrivateCalls.default(saved),
+                    kept = saved.accountPrivateCalls != null
+                )
+            }
         }
         // Send to WhatsApp's voice copies an hour old or more (WhatsApp has read them by then).
         graph.scope.launch(Dispatchers.IO) { com.echoledger.mobile.share.WhatsAppShare.clearOldCopies(this@EchoLedgerApp) }
