@@ -2,6 +2,7 @@
 // account's from the plan, this computer's free space) and "Switch back to classic" while any redesigned screen is on
 // (docs/API.md "Interface flags"). Today's Settings already shows the profile, so the app shows the storage numbers
 // and the switch above it; the profile card waits for Settings' own flag (ui_v2.settings).
+import { newNames } from "../../i18n/names";
 import { useEffect, useState } from "react";
 import { api, errorMessage, type Account, type Entitlements, type StorageInfo } from "../../lib/ipc";
 import { fileSize, rowDate } from "../../lib/format";
@@ -40,6 +41,8 @@ export function assistLeftLine(usedSeconds: number | null | undefined, limitSeco
   if (limitSeconds === undefined || limitSeconds <= 0) return null;
   const limit = Math.round(limitSeconds / 60);
   const left = Math.max(0, Math.min(limit, Math.floor((limitSeconds - (usedSeconds ?? 0)) / 60)));
+  // The Call Assistant's name (ca_names): its own line, with Urdu's two forms (tc() alone chooses).
+  if (newNames()) return tc("Call Assistant: :left of :limit minutes left", left, { left, limit });
   return tc("Live Assist: :left of :limit minutes left", left, { left, limit });
 }
 
