@@ -40,7 +40,7 @@ use Illuminate\Support\Carbon;
 use UnitEnum;
 
 /**
- * Live Assist preps (v1.9 L8, docs/API_ASSIST.md "Preps"): make one for a meeting (its type, who, the goals, what to
+ * Call Assistant preps (v1.9 L8, docs/API_ASSIST.md "Preps"): make one for a meeting (its type, who, the goals, what to
  * discuss, a project and its documents, the mode, the hint level and language help), schedule it, change or cancel
  * it. A prep is started from the desktop or phone app ("Start now", or armed before its time); the console holds the
  * same preps as the apps.
@@ -54,13 +54,13 @@ class AssistPreps extends Page implements HasTable
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::ClipboardDocumentList;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Live Assist';
+    protected static string|UnitEnum|null $navigationGroup = 'Call Assistant';
 
     protected static ?string $navigationLabel = 'Preps';
 
     protected static ?int $navigationSort = 1;
 
-    protected static ?string $title = 'Live Assist preps';
+    protected static ?string $title = 'Call Assistant preps';
 
     protected static ?string $slug = 'live-assist/preps';
 
@@ -69,7 +69,7 @@ class AssistPreps extends Page implements HasTable
     /** In the console's language (the new frame in Urdu); English reads as before. */
     public function getTitle(): string
     {
-        return __('Live Assist preps');
+        return __('Call Assistant preps');
     }
 
     public static function getNavigationLabel(): string
@@ -162,7 +162,7 @@ class AssistPreps extends Page implements HasTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedClipboardDocumentList)
             ->emptyStateHeading(__('No preps yet'))
-            ->emptyStateDescription(__('A prep tells Live Assist about a meeting: who it is with, your goals and what to discuss.'));
+            ->emptyStateDescription(__('A prep tells Call Assistant about a meeting: who it is with, your goals and what to discuss.'));
     }
 
     /** @return list<Component|Field> */
@@ -173,7 +173,7 @@ class AssistPreps extends Page implements HasTable
         return [
             Grid::make(2)->schema([
                 Select::make('meeting_type')->label(__('Meeting type'))->options(self::words(AssistRecords::MEETING_TYPES))->required()->selectablePlaceholder(false)->live()
-                    // A new meeting type brings its defaults (Live Assist → Settings).
+                    // A new meeting type brings its defaults (Call Assistant → Settings).
                     ->afterStateUpdated(function (Set $set, ?string $state): void {
                         foreach (AssistDefaults::for(self::person(), (string) $state) as $field => $value) {
                             $set($field, $value);
@@ -186,7 +186,7 @@ class AssistPreps extends Page implements HasTable
                     ->options(fn (): array => self::projects()->pluck('name', 'id')->all())
                     ->afterStateUpdated(fn (Set $set) => $set('file_ids', [])),
                 Select::make('file_ids')->label(__('Documents'))->multiple()->maxItems(20)
-                    ->helperText(__('Files of the project that Live Assist reads, such as a job description or a brief.'))
+                    ->helperText(__('Files of the project that Call Assistant reads, such as a job description or a brief.'))
                     ->options(fn (Get $get): array => filled($get('client_id')) ? self::files((string) $get('client_id'))->pluck('name', 'id')->all() : [])
                     ->disabled(fn (Get $get): bool => blank($get('client_id'))),
             ]),
@@ -194,7 +194,7 @@ class AssistPreps extends Page implements HasTable
                 $text('goals', __('My goals'), __('Get the offer; agree the start date')),
                 Grid::make(2)->schema([$text('done', __('Done so far')), $text('not_done', __('Not done yet'))]),
                 $text('to_discuss', __('To discuss')),
-                $text('instructions', __('Instructions for Live Assist'), __('Keep answers short; mention my Laravel work')),
+                $text('instructions', __('Instructions for Call Assistant'), __('Keep answers short; mention my Laravel work')),
             ]),
             Grid::make(4)->schema([
                 Select::make('mode')->label(__('Mode'))->options(self::words(AssistRecords::MODES))->required()->selectablePlaceholder(false)

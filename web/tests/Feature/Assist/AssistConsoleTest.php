@@ -68,25 +68,25 @@ describe('who sees it', function () {
 
         $this->get(AssistSessions::getUrl())->assertForbidden();
         $this->get(AssistPreps::getUrl())->assertForbidden();
-        expect((string) $this->get('/app')->getContent())->not->toContain('Live Assist');
+        expect((string) $this->get('/app')->getContent())->not->toContain('Call Assistant');
     });
 
     it('is in the sidebar and opens for a person the flag is on for', function () {
         consoleAs(assistPerson('pro'));
 
-        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h 0 min left')->assertSee('Live Assist: 5 h 0 min left')->getContent();
-        expect($html)->toContain('Live Assist')->toContain(AssistPreps::getUrl());
+        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h 0 min left')->assertSee('Call Assistant: 5 h 0 min left')->getContent();
+        expect($html)->toContain('Call Assistant')->toContain(AssistPreps::getUrl());
         $this->get(AssistPreps::getUrl())->assertOk()->assertSee('No preps yet');
     });
 
     it('says Free\'s 15 live minutes beside Practice\'s 30, and a plan without live modes that calls are not in it', function () {
         consoleAs(assistPerson('free'));
 
-        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: 15 min left')->assertSee('Practice: 30 min left')
-            ->assertDontSee('Live Assist in calls is not in your plan');
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Call Assistant: 15 min left')->assertSee('Practice: 30 min left')
+            ->assertDontSee('Call Assistant in calls is not in your plan');
 
         config(['assist.plans.free.live_modes' => []]);
-        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist in calls is not in your plan')->assertSee('Practice: 30 min left');
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Call Assistant in calls is not in your plan')->assertSee('Practice: 30 min left');
     });
 });
 
@@ -176,7 +176,7 @@ describe('sessions and reports', function () {
 
         Livewire::test(AssistSessions::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$other]);
         $this->get(AssistReportPage::getUrl(['session' => $mine->id]))->assertOk()
-            ->assertSee('Live Assist report')->assertSee('They asked about your notice period and salary.')
+            ->assertSee('Call Assistant report')->assertSee('They asked about your notice period and salary.')
             ->assertSee('Why this job?')->assertSee('Um I like Laravel.')->assertSee('Good')
             ->assertSee('Words per minute')->assertSee('Thank you for your time today.')->assertSee('Send my portfolio by Friday');
         // Anyone else's session is the same 404 as an unknown one.

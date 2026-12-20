@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use UnitEnum;
 
 /**
- * Live Assist's numbers for the super admin (v1.9 L8, App\Services\Assist\AssistStats): cost and calls per model and per
+ * Call Assistant's numbers for the super admin (v1.9 L8, App\Services\Assist\AssistStats): cost and calls per model and per
  * sold plan (with its tier), cost per assist-hour by mode, the prompt cache's share of the input, how calls ended, and
  * p50 / p95 of each latency stage, overall and per model; since B4 also the relay's state (up or down, uptime, outages,
  * last contact) and the sessions and speed right now. Numbers only: never a word anyone said.
@@ -42,7 +42,7 @@ class LiveAssistStats extends Page
 
     protected static ?int $navigationSort = 2;
 
-    protected static ?string $title = 'Live Assist';
+    protected static ?string $title = 'Call Assistant stats';
 
     protected static ?string $slug = 'live-assist';
 
@@ -58,7 +58,7 @@ class LiveAssistStats extends Page
 
     public function getSubheading(): string
     {
-        return 'What Live Assist costs and how fast it answers, from the usage records. No content.';
+        return 'What Call Assistant costs and how fast it answers, from the usage records. No content.';
     }
 
     public function mount(): void

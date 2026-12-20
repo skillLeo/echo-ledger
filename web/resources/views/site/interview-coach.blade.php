@@ -1,11 +1,11 @@
 {{--
-    Interview coach (since PR-H01): Live Assist, the interview and meeting coach, in three steps (prepare, practise,
-    get help live), the honest-use note right under the opening, what each plan gives (Admin › Plans) and the
-    questions people ask first. English and Urdu.
+    Call Assistant (since PR-H01; the page keeps its /interview-coach address): help in interviews and client calls, in
+    three steps (prepare, practise, get help live), what each plan gives (Admin › Plans) and the questions people ask
+    first, with whether it may be used in a job interview. English and Urdu.
 --}}
 @extends('site.layout')
 
-@section('title', __('Interview coach').' · '.\App\Support\Brand::name())
+@section('title', __('Call Assistant: help in interviews and client calls').' · '.\App\Support\Brand::name())
 @section('languages', 'en ur')
 
 @php
@@ -44,24 +44,19 @@
         </style>
     @endpush
     <div class="page coach">
-        <p class="eyebrow">{{ __('Live Assist') }}</p>
-        <h1>{{ __('Your interview and meeting coach') }}</h1>
-        <p class="lead">{{ __('Prepare for an interview or an important call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
+        <h1>{{ __('Call Assistant: help in interviews and client calls') }}</h1>
+        <p class="lead">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
         <p class="actions">
             <a class="button" href="{{ $signUp }}">{{ __('Practise an interview free') }}</a>
             @if ($pricing)<a class="button secondary" href="{{ route('site.pricing') }}">{{ __('See prices') }}</a>@endif
         </p>
 
-        <p class="rules" role="note" data-honest-use>
-            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 6a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-            <span><strong>{{ __("Some interviews don't allow AI help. Check the rules.") }}</strong>{{ __('Where it is not allowed, use Practice to get ready, and go in on your own.') }}</span>
-        </p>
 
         <h2>{{ __('How it works') }}</h2>
         <ol class="three">
             <li>
                 <h3>{{ __('Prepare') }}</h3>
-                <p>{{ __('Add the job description, your CV or your notes for the call. Live Assist reads them first, so its suggestions fit you.') }}</p>
+                <p>{{ __('Add the job description, your CV or your notes for the call. Call Assistant reads them first, so its suggestions fit you.') }}</p>
             </li>
             <li>
                 <h3>{{ __('Practise') }}</h3>
@@ -105,13 +100,13 @@
                     </tbody>
                 </table>
             </div>
-            <p class="note" style="margin-top: 12px;">{{ __('Interview copilots on their own often cost US$50 or more a month. Here Live Assist is part of the plan, with your calls recorded and written down too.') }}</p>
+            <p class="note" style="margin-top: 12px;">{{ __('Interview copilots on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
         @endif
 
         <h2>{{ __('Questions') }}</h2>
         <details>
-            <summary>{{ __('Is it allowed in my interview?') }}</summary>
-            <p>{{ __("It depends on the company. Some interviews don't allow AI help, so check the rules first. If it is not allowed, use Practice before the day and go in on your own.") }}</p>
+            <summary>{{ __('Can I use it in a job interview?') }}</summary>
+            <p>{{ __("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.") }}</p>
         </details>
         <details>
             <summary>{{ __('Can I try it for free?') }}</summary>

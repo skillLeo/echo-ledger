@@ -25,7 +25,7 @@ use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
 /**
- * Live Assist's settings (v1.9 L8): for each meeting type the mode, the hint level and the language help a new prep
+ * Call Assistant's settings (v1.9 L8): for each meeting type the mode, the hint level and the language help a new prep
  * starts with (App\Services\Assist\AssistDefaults), here and in the apps. The shortcuts are the desktop app's own
  * (Settings → Shortcuts there), as its other shortcuts are. The small read-only console reads them and changes nothing.
  *
@@ -39,13 +39,13 @@ class AssistSettings extends Page
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::AdjustmentsHorizontal;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Live Assist';
+    protected static string|UnitEnum|null $navigationGroup = 'Call Assistant';
 
     protected static ?string $navigationLabel = 'Settings';
 
     protected static ?int $navigationSort = 3;
 
-    protected static ?string $title = 'Live Assist settings';
+    protected static ?string $title = 'Call Assistant settings';
 
     protected static ?string $slug = 'live-assist/settings';
 
@@ -55,7 +55,7 @@ class AssistSettings extends Page
     /** In the console's language (the new frame in Urdu); English reads as before. */
     public function getTitle(): string
     {
-        return __('Live Assist settings');
+        return __('Call Assistant settings');
     }
 
     public static function getNavigationLabel(): string
@@ -89,7 +89,7 @@ class AssistSettings extends Page
 
         return $schema->components([
             ...$sections,
-            Text::make(__("Live Assist's shortcuts (help me now, shorter, hide the card and the rest) are set in the desktop app, under Settings → Shortcuts.")),
+            Text::make(__("Call Assistant's shortcuts (help me now, shorter, hide the card and the rest) are set in the desktop app, under Settings → Shortcuts.")),
         ])->statePath('data')->disabled(fn (): bool => ! self::canChange());
     }
 
@@ -108,7 +108,7 @@ class AssistSettings extends Page
             return;
         }
         AssistDefaults::save($user, $this->form->getState());
-        Notification::make()->title(__('Live Assist settings saved'))->success()->send();
+        Notification::make()->title(__('Call Assistant settings saved'))->success()->send();
     }
 
     /**

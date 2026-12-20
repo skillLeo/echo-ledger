@@ -24,7 +24,7 @@
         $shared = Shell::sharedPlaces();
         $activityBadge = Activity::canAccess() ? Activity::getNavigationBadge() : null;
         $sharedActive = collect($shared)->contains(fn (array $s): bool => request()->routeIs($s['route']));
-        // Since v1.9 (L8): Live Assist's sessions and preps, for the people its flag is on for.
+        // Since v1.9 (L8): Call Assistant's sessions and preps, for the people its flag is on for.
         $assist = Shell::assistPlaces();
         $assistActive = request()->routeIs('filament.app.pages.live-assist.*');
     }
@@ -143,10 +143,10 @@
                     @if ($assist !== [])
                         <div class="el-sb-group">
                             <div class="el-sb-row">
-                                @include('filament.shell.sidebar-item', ['label' => __('Live Assist'), 'url' => $assist[0]['url'], 'icon' => 'sparkles', 'active' => $assistActive])
-                                @include('filament.shell.sidebar-expander', ['group' => 'assist', 'label' => 'Live Assist'])
+                                @include('filament.shell.sidebar-item', ['label' => __('Call Assistant'), 'url' => $assist[0]['url'], 'elIcon' => 'headset', 'active' => $assistActive])
+                                @include('filament.shell.sidebar-expander', ['group' => 'assist', 'label' => 'Call Assistant'])
                             </div>
-                            <ul class="el-sb-sub" x-show="isOpen('assist') && ! rail()" aria-label="{{ __('Live Assist') }}" x-cloak>
+                            <ul class="el-sb-sub" x-show="isOpen('assist') && ! rail()" aria-label="{{ __('Call Assistant') }}" x-cloak>
                                 @foreach ($assist as $a)
                                     @php($here = request()->routeIs($a['route']))
                                     <li>

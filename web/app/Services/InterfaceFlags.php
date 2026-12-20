@@ -12,7 +12,7 @@ use Laravel\Pennant\Feature;
 
 /**
  * The interface flags (since 2.0.0-a, docs/API.md "Interface flags" and, since 2.0.0-g, "The design switch"): the
- * redesigned screens and Live Assist, off by default. Since 2.0.0-g each flag has an availability (off: the admin's
+ * redesigned screens and Call Assistant, off by default. Since 2.0.0-g each flag has an availability (off: the admin's
  * lists only; opt_in: whoever chose the new design, and the lists; everyone) and each person a design choice (classic,
  * v2 or none), decided in decide()'s order. The super admin turns one on for everyone, for a share of accounts (the same accounts every time), for a
  * workspace or for a person (Admin → Interface flags). A person's "Switch back to classic" turns every ui_v2.* flag off
@@ -64,7 +64,7 @@ final class InterfaceFlags
         'ui_v2.setup_health' => 'New setup and health checks',
         'ui_v2.admin' => 'New admin panel',
         'ui_v2.website' => 'New website',
-        'live_assist' => 'Live Assist',
+        'live_assist' => 'Call Assistant',
         'v21_aftercall_notify' => 'v2.1 phone: the after-call notification (Transcribe, Delete)',
         'v21_aftercall_card' => 'v2.1 desktop: the small after-call card',
         'v21_panel_flyout' => 'v2.1: the panel opens over the page under 1200 px',

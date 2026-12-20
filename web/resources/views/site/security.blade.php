@@ -50,13 +50,16 @@
             <li>{{ __('Our staff see how much an account uses, never what it recorded. If you ask for help with a recording, you can let support look for a limited time; every look is logged and shown to you.') }}</li>
         </ul>
 
+        <h2>{{ __('Screen shares') }}</h2>
+        <p>{{ __('Private in screen shares. Only you can see it.') }} {{ __('In the Mac and Windows apps, the Call Assistant card and captions stay out of the screen you share; each window has its own switch in Settings.') }}</p>
+
         <h2>{{ __('Where your data is kept') }}</h2>
         <p>{{ filled($host)
             ? __('Your account and recordings are kept on our server, hosted by :host. Its backups keep the audio encrypted too.', ['host' => $host])
             : __('Your account and recordings are kept on our server. Its backups keep the audio encrypted too.') }}</p>
 
         <h2>{{ __('AI and the engines we use') }}</h2>
-        <p>{!! __('To write a transcript, notes or Live Assist suggestions, the server sends only what that task needs to a speech or language engine. Each one is named in the :privacy, with what it receives. The server asks each to delete its copy once it has answered, where the engine allows it.', ['privacy' => $privacy(__('Privacy Policy'))]) !!}</p>
+        <p>{!! __('To write a transcript, notes or Call Assistant suggestions, the server sends only what that task needs to a speech or language engine. Each one is named in the :privacy, with what it receives. The server asks each to delete its copy once it has answered, where the engine allows it.', ['privacy' => $privacy(__('Privacy Policy'))]) !!}</p>
         <p>{{ __('We never use your recordings to train AI models.') }}</p>
 
         <h2>{{ __('Signing in') }}</h2>
