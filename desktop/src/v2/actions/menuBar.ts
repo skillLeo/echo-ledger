@@ -7,11 +7,12 @@
 // The menus' and items' words are the window's language (D-248), Title Case in English only; useMenuBar draws the bar
 // again when the language changes. macOS's own items get their words too (the core may draw them with them); every word
 // the core draws has its "&" written "&&" (nativeWords: the core's menus take a single "&" for a mnemonic marker).
-import { ACTIONS, CONDITIONS, accelerator, actionLabel, available, canRun, findAction, namesIn, nativeWords, personKeys, type ActionContext } from "./registry";
+import { ACTIONS, CONDITIONS, accelerator, actionLabel, available, canRun, findAction, keysOf, namesIn, nativeWords, personKeys, type ActionContext } from "./registry";
 import { t } from "../../i18n";
 
 /** One place in the layout: an action, a line, or a sub-menu (its own title, or an action's; its choices from the page). */
-type Layout = string | { title?: string; action?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[]; only?: "privacyV2" | "notPrivacyV2" };
+type Layout = string | { title?: string; action?: string; item?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[];
+  only?: "privacyV2" | "notPrivacyV2" | "assistantNames" | "notAssistantNames" };
 const LINE = "-";
 
 /** The menus, in the plan's order (3b, FIX-05). */
@@ -50,7 +51,10 @@ export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items
     title: "Go",
     items: [
       "go.back", "go.forward", LINE,
-      "go.library", "go.projects", "go.live", "go.ask", "go.activity", LINE,
+      // The places in the rail's order: Live third before the assistant's new names (ca_names), Assistant third and
+      // Tools fifth with them.
+      "go.library", "go.projects", { item: "go.live", only: "notAssistantNames" }, { item: "go.coach", only: "assistantNames" }, "go.ask",
+      { item: "go.live", only: "assistantNames" }, "go.activity", LINE,
       "go.allRecordings", "go.needsYou", "go.unread", "go.audioOnly", "go.shared", "go.trash", { action: "go.myViews", choices: true },
     ],
   },
@@ -161,6 +165,8 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
   const runs = (id: string) => kinds.some((kind) => canRun(id, kind)) || canRun(id, ctx.kind);
   const entry = (layout: Layout): NativeEntry => {
     if (layout === LINE) return { kind: "separator" };
+    // One item for one side of a flag only (`only`): the item itself.
+    if (typeof layout === "object" && layout.item) return entry(layout.item);
     if (typeof layout === "string") {
       const action = findAction(layout);
       if (!action) throw new Error(`${layout} is not in actions.json`);
@@ -169,7 +175,7 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
       const core = CORE_RUNS.includes(action.id);
       const enabled = CORE_ACTIONS.has(action.id) || ((core || runs(action.id)) && available(action.id, at));
       return {
-        kind: "item", action: action.id, label: nativeWords(actionLabel(action.id, at)), accelerator: itemKeys(action.id, action.mac, at), enabled,
+        kind: "item", action: action.id, label: nativeWords(actionLabel(action.id, at)), accelerator: itemKeys(action.id, keysOf(action, "macos", namesIn(at)), at), enabled,
         checked: action.state?.check ? !!at.state?.[action.state.check] : null,
         ...(core ? { core: coreItem(action.id, at) } : {}),
       };
@@ -201,6 +207,7 @@ export function menuBarActions(): string[] {
   const walk = (items: readonly Layout[]) => items.forEach((l) => {
     if (typeof l === "string") { if (l !== LINE) out.push(l); return; }
     if (l.action) out.push(l.action);
+    if (l.item) out.push(l.item);
     if (l.items) walk(l.items);
     if (l.after) walk(l.after);
   });

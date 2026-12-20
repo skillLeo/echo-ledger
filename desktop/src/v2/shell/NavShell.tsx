@@ -493,7 +493,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     const offs = [
       registerAction("go.back", () => r.current.walk("back")),
       registerAction("go.forward", () => r.current.walk("forward")),
-      ...(["library", "projects", "live", "ask", "activity"] as const).map((p) => registerAction(`go.${p}`, () => r.current.press(p))),
+      ...(["library", "projects", "coach", "live", "ask", "activity"] as const).map((p) => registerAction(`go.${p}`, () => r.current.press(p))),
       registerAction("view.sidebar", () => r.current.togglePanel()),
       registerAction("edit.find", () => (r.current.hasSearch ? r.current.find() : r.current.onSearch?.())),
       registerAction("edit.searchEverything", () => r.current.onSearch?.()),
