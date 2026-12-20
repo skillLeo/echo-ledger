@@ -197,7 +197,8 @@
             "screen_help",
             "project_folder"
         ],
-        "trial": false
+        "trial": false,
+        "view_as": null
     },
     "engines": [
         "own_groq",

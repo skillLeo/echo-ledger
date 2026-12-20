@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\LiveAssist\AssistSessions;
+use App\Filament\Support\SettingsContext;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Models\Device;
@@ -16,6 +18,7 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\DatabaseNotification;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -147,4 +150,74 @@ it('says No time limit on the Sessions page for a super admin, in Urdu too, and 
     superAdminUsedUp($customer);
     $this->actingAs($customer->user->fresh(), 'web');
     $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Call Assistant: 0 min left')->assertDontSee('No time limit');
+});
+
+describe('View as (V23-15)', function () {
+    it('tries Call Assistant as Free, Pro or Business: that plan\'s tiers, counts, minutes and modes, still counted', function () {
+        $device = makeSuperAdmin(assistPerson('business'));
+        $plans = app(AssistPlans::class);
+        $plans->setViewAs($device->user, 'free');
+        $api = $this->api(Fx::token($device));
+
+        // Free has Fast only: Max is refused with the plan that has it, as for anyone on Free.
+        $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'max'])->assertForbidden()
+            ->assertJsonPath('code', 'feature_not_in_plan')->assertJsonPath('lowest_plan', 'business');
+        $live = $api->postJson('/api/assist/sessions', ['platform' => 'desktop'])->assertCreated()
+            ->assertJsonPath('session.mode', 'fast')->assertJsonPath('plan.seconds_total', AssistPlans::config('free')['seconds']);
+        $claims = relayClaims($live->json('relay.token'));
+        expect($claims['tiers'])->toBe(['light'])->and($claims['features'])->toBe(['screen_help'])
+            ->and($claims['deeper_left'])->toEqual(0)->and($claims['screen_looks_left'])->toBe(AssistPlans::config('free')['screen_looks'])
+            ->and($claims['budget']['seconds_left'])->toBe(AssistPlans::config('free')['seconds'])
+            ->and($claims['grace_left_secs'])->toBe(AssistPlans::config('free')['grace_seconds']);
+        $api->postJson('/api/assist/sessions/'.$live->json('session.id').'/end')->assertOk();
+        $entitlements = $api->getJson('/api/me/entitlements')->assertOk();
+        expect($entitlements->json('call_assistant'))->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => 'free'])
+            ->and($entitlements->json('limits.go_deeper.limit'))->toBe(0)->and($entitlements->json('limits.get_ready.limit'))->toBe(3);
+
+        // Pro: Standard, Pro's counts; the session row keeps the plan it ran as, for the admin's numbers. (A second
+        // super admin: the test's controllers keep what they read for the first.)
+        $other = makeSuperAdmin(assistPerson('business'));
+        $plans->setViewAs($other->user, 'pro');
+        $pro = $this->api(Fx::token($other))->postJson('/api/assist/sessions', ['platform' => 'desktop'])->assertCreated();
+        expect(relayClaims($pro->json('relay.token'))['tiers'])->toBe(['light', 'standard'])
+            ->and(relayClaims($pro->json('relay.token'))['deeper_left'])->toEqual(30)
+            ->and(AssistSession::query()->whereKey($pro->json('session.id'))->value('plan'))->toBe('pro');
+    });
+
+    it('goes back to everything with no limits, and nobody else can choose it', function () {
+        $device = makeSuperAdmin(assistPerson('business'));
+        $plans = app(AssistPlans::class);
+        $plans->setViewAs($device->user, 'free');
+        $plans->setViewAs($device->user->fresh(), null);
+        $claims = relayClaims($this->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'max'])->assertCreated()->json('relay.token'));
+        expect($claims['tiers'])->toBe(AssistPlans::TIERS)->and($claims)->not->toHaveKey('deeper_left')
+            ->and($claims['budget']['seconds_left'])->toBe(AssistPlans::NO_LIMIT_SECONDS);
+
+        // A customer, or staff who are not the super admin: refused, and a choice left in their preferences is ignored.
+        $customer = assistPerson('free');
+        expect(fn () => $plans->setViewAs($customer->user, 'business'))->toThrow(HttpException::class);
+        $customer->user->forceFill(['console_preferences' => [AssistPlans::VIEW_AS_PREFERENCE => 'business']])->save();
+        expect(app(AssistPlans::class)->viewAs($customer->user_id))->toBeNull()
+            ->and(app(AssistPlans::class)->tiers($customer->workspace_id, $customer->user_id))->toBe(['light']);
+    });
+
+    it('shows the switch on Settings › Plan for the super admin only, and saves it', function () {
+        Filament::setCurrentPanel('app');
+        $device = makeSuperAdmin(assistPerson('business'));
+        $this->actingAs($device->user->fresh(), 'web');
+        expect((string) $this->get('/app/settings/plan')->assertOk()->getContent())->toContain('id="setting-plan.view_as"')->toContain('Super admin, no limits');
+
+        Livewire\Livewire::test(EditProfile::class, ['subpage' => 'plan'])->call('viewAssistAs', 'pro')->assertReturned(true);
+        expect(app(AssistPlans::class)->viewAs($device->user_id))->toBe('pro');
+        Livewire\Livewire::test(EditProfile::class, ['subpage' => 'plan'])->call('viewAssistAs', 'nope')->assertReturned(false);
+        Livewire\Livewire::test(EditProfile::class, ['subpage' => 'plan'])->call('viewAssistAs', '')->assertReturned(true);
+        expect(app(AssistPlans::class)->viewAs($device->user_id))->toBeNull();
+
+        $customer = assistPerson('business');
+        $this->actingAs($customer->user->fresh(), 'web');
+        SettingsContext::forget();
+        expect((string) $this->get('/app/settings/plan')->assertOk()->getContent())->not->toContain('setting-plan.view_as');
+        Livewire\Livewire::test(EditProfile::class, ['subpage' => 'plan'])->call('viewAssistAs', 'pro')->assertReturned(false);
+        expect(app(AssistPlans::class)->viewAs($customer->user_id))->toBeNull();
+    });
 });

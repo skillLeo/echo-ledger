@@ -46,7 +46,7 @@ final class AssistBudget
             return AssistUsage::query()->create([
                 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
                 'suggestion_id' => $id, 'provider' => (string) config("assist.models.{$model}.provider", 'anthropic'), 'model' => $model,
-                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id)['key'],
+                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $kind, 'trigger' => $kind, 'outcome' => self::PENDING, 'estimated' => true,
                 'cost_usd' => round($cents / 100, 6), 'occurred_at' => now(),
             ]);

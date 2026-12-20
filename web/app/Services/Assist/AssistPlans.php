@@ -47,8 +47,17 @@ final class AssistPlans
     /** The Go deeper tiers, cheapest first. */
     public const TIERS = ['light', 'standard', 'best'];
 
+    /**
+     * Since V23-15: where the super admin's "View Call Assistant as" choice is kept, in their `console_preferences`
+     * (Settings › Plan): a plan key, or none for everything.
+     */
+    public const VIEW_AS_PREFERENCE = 'call_assistant_view_as';
+
     /** @var array<int, bool> whether each person asked about is the server's super admin (one query per person). */
     private array $noLimit = [];
+
+    /** @var array<int, string|null> each super admin's "View Call Assistant as" plan key, null for everything. */
+    private array $viewAs = [];
 
     public function __construct(private readonly PlanLimits $limits, private readonly SettingsRepository $settings) {}
 
@@ -58,19 +67,85 @@ final class AssistPlans
      */
     public function hasNoLimit(int $userId): bool
     {
+        return $this->isSuperAdmin($userId) && $this->viewAs($userId) === null;
+    }
+
+    /**
+     * Since V23-15: the plan the super admin chose to see Call Assistant as, to test it (Settings › Plan › View Call
+     * Assistant as): its tiers, counts, minutes and budgets instead of everything with no limit. Their usage is recorded
+     * as always. Null for everyone else, and for a plan that is gone or archived.
+     */
+    public function viewAs(int $userId): ?string
+    {
+        if (array_key_exists($userId, $this->viewAs)) {
+            return $this->viewAs[$userId];
+        }
+        $key = null;
+        if ($this->isSuperAdmin($userId)) {
+            $chosen = data_get(User::query()->whereKey($userId)->value('console_preferences'), self::VIEW_AS_PREFERENCE);
+            $key = is_string($chosen) && Plan::query()->where('key', $chosen)->whereNull('archived_at')->exists() ? $chosen : null;
+        }
+
+        return $this->viewAs[$userId] = $key;
+    }
+
+    /**
+     * Since V23-15: sets the super admin's "View Call Assistant as" to [$planKey] (a plan on offer), or back to
+     * everything with null. Nobody else can.
+     */
+    public function setViewAs(User $user, ?string $planKey): void
+    {
+        abort_unless($user->is_super_admin, 403);
+        abort_unless($planKey === null || in_array($planKey, array_keys(self::viewAsChoices()), true), 422);
+        $preferences = (array) ($user->console_preferences ?? []);
+        if ($planKey === null) {
+            unset($preferences[self::VIEW_AS_PREFERENCE]);
+        } else {
+            $preferences[self::VIEW_AS_PREFERENCE] = $planKey;
+        }
+        $user->forceFill(['console_preferences' => $preferences])->save();
+        unset($this->viewAs[$user->id]);
+    }
+
+    /**
+     * The plans the super admin may view Call Assistant as: the ones on offer, cheapest first (key => name).
+     *
+     * @return array<string, string>
+     */
+    public static function viewAsChoices(): array
+    {
+        $out = [];
+        foreach (app(Entitlements::class)->offered() as $plan) {
+            $out[$plan->key] = $plan->name;
+        }
+
+        return $out;
+    }
+
+    private function isSuperAdmin(int $userId): bool
+    {
         return $this->noLimit[$userId] ??= (bool) User::query()->whereKey($userId)->value('is_super_admin');
     }
 
     /**
-     * The workspace's plan for Live Assist.
+     * The workspace's plan for Live Assist; for the super admin viewing it as another plan ([$userId], viewAs()), that
+     * plan.
      *
      * @return array{key: string, claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int, deeper_units: int, prep_builds: int, grace_seconds: int, features: list<string>, tiers: list<string>}
      */
-    public function for(int $workspaceId): array
+    public function for(int $workspaceId, ?int $userId = null): array
     {
-        $plan = $this->limits->plan($workspaceId);
+        $plan = $this->plan($workspaceId, $userId);
 
         return ['key' => $plan->key, ...self::config($plan->key, $plan)];
+    }
+
+    /** The plan Call Assistant counts [$userId] on: [$workspaceId]'s, or the one the super admin views it as. */
+    public function plan(int $workspaceId, ?int $userId = null): Plan
+    {
+        $as = $userId !== null ? $this->viewAs($userId) : null;
+
+        return ($as !== null ? Plan::query()->where('key', $as)->first() : null) ?? $this->limits->plan($workspaceId);
     }
 
     /**
@@ -78,9 +153,9 @@ final class AssistPlans
      *
      * @return list<string>
      */
-    public function modes(int $workspaceId, bool $practice): array
+    public function modes(int $workspaceId, bool $practice, ?int $userId = null): array
     {
-        return $practice ? array_values((array) config('assist.practice_modes', ['fast'])) : $this->for($workspaceId)['live_modes'];
+        return $practice ? array_values((array) config('assist.practice_modes', ['fast'])) : $this->for($workspaceId, $userId)['live_modes'];
     }
 
     /**
@@ -89,9 +164,9 @@ final class AssistPlans
      * whose live modes stop at Fast (Free, since 2026-12-16) starts from the same apps and preps as the others; Deep and
      * Max are chosen on purpose and stay as asked, for assertMode() to refuse with the plan that has them.
      */
-    public function liveMode(int $workspaceId, string $asked): string
+    public function liveMode(int $workspaceId, string $asked, ?int $userId = null): string
     {
-        $live = $this->for($workspaceId)['live_modes'];
+        $live = $this->for($workspaceId, $userId)['live_modes'];
         if ($asked !== 'balanced' || in_array($asked, $live, true)) {
             return $asked;
         }
@@ -112,9 +187,9 @@ final class AssistPlans
      *
      * @return array{seconds: int, cents: int}
      */
-    public function allowance(int $workspaceId, bool $practice): array
+    public function allowance(int $workspaceId, bool $practice, ?int $userId = null): array
     {
-        $plan = $this->for($workspaceId);
+        $plan = $this->for($workspaceId, $userId);
 
         return $practice ? $plan['practice'] : ['seconds' => $plan['seconds'], 'cents' => $plan['cents']];
     }
@@ -132,7 +207,7 @@ final class AssistPlans
         if ($this->hasNoLimit($userId)) {
             return ['seconds_left' => self::NO_LIMIT_SECONDS, 'cents_left' => max(1, (int) config('assist.super_admin_cents', 100_000_000))];
         }
-        $allowance = $this->allowance($workspaceId, $practice);
+        $allowance = $this->allowance($workspaceId, $practice, $userId);
         $seconds = $this->secondsUsed($userId, $practice);
         $spent = $this->spent($userId, $practice, $withPending);
 
@@ -167,7 +242,7 @@ final class AssistPlans
         if ($this->hasNoLimit($userId)) {
             return ['limit' => null, 'used' => $this->secondsUsed($userId, false), 'resets_at' => $this->resetsAt()->toAtomString()];
         }
-        $allowance = $this->allowance($workspaceId, false)['seconds'];
+        $allowance = $this->allowance($workspaceId, false, $userId)['seconds'];
         $left = $this->left($workspaceId, $userId, false)['seconds_left'];
 
         return ['limit' => $allowance, 'used' => max(0, $allowance - $left), 'resets_at' => $this->resetsAt()->toAtomString()];
@@ -196,7 +271,7 @@ final class AssistPlans
             return max(1, (int) config('assist.super_admin_screen_looks', 100_000));
         }
 
-        return max(0, $this->counts($workspaceId)['screen_looks'] - $this->screenLooksUsed($userId));
+        return max(0, $this->counts($workspaceId, $userId)['screen_looks'] - $this->screenLooksUsed($userId));
     }
 
     /**
@@ -209,21 +284,22 @@ final class AssistPlans
     public function screenMeter(int $workspaceId, int $userId): array
     {
         $used = $this->screenLooksUsed($userId);
-        $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId)['screen_looks'];
+        $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId, $userId)['screen_looks'];
 
         return ['limit' => $limit, 'used' => $limit === null ? $used : min($limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
     }
 
     /**
      * The month's counts of [$workspaceId]'s plan per person, or (since V23-15) the 7-day trial's own while it runs:
-     * Admin › Plans › Trial (settings `assist.trial.*`), else config/assist.php's `trial`.
+     * Admin › Plans › Trial (settings `assist.trial.*`), else config/assist.php's `trial`. The super admin viewing
+     * Call Assistant as a plan ([$userId], viewAs()) gets that plan's.
      *
      * @return array{screen_looks: int, deeper_units: int, prep_builds: int, trial: bool}
      */
-    public function counts(int $workspaceId): array
+    public function counts(int $workspaceId, ?int $userId = null): array
     {
-        $plan = $this->for($workspaceId);
-        if (app(Entitlements::class)->trialEndsAt($workspaceId) === null) {
+        $plan = $this->for($workspaceId, $userId);
+        if (($userId !== null && $this->viewAs($userId) !== null) || app(Entitlements::class)->trialEndsAt($workspaceId) === null) {
             return ['screen_looks' => $plan['screen_looks'], 'deeper_units' => $plan['deeper_units'], 'prep_builds' => $plan['prep_builds'], 'trial' => false];
         }
 
@@ -264,7 +340,7 @@ final class AssistPlans
             return null;
         }
 
-        return max(0.0, round($this->counts($workspaceId)['deeper_units'] - $this->deeperUsed($userId), 1));
+        return max(0.0, round($this->counts($workspaceId, $userId)['deeper_units'] - $this->deeperUsed($userId), 1));
     }
 
     /**
@@ -294,7 +370,7 @@ final class AssistPlans
     public function counterMeter(int $workspaceId, int $userId, string $counter): array
     {
         $used = $counter === 'deeper_units' ? $this->deeperUsed($userId) : $this->prepBuildsUsed($userId);
-        $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId)[$counter];
+        $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId, $userId)[$counter];
 
         return ['limit' => $limit, 'used' => $limit === null ? $used : min((float) $limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
     }
@@ -311,7 +387,7 @@ final class AssistPlans
         if (! $graced) {
             return 0;
         }
-        $plan = $this->for($workspaceId);
+        $plan = $this->for($workspaceId, $userId);
 
         return min($plan['grace_seconds'], max(0, $this->secondsUsed($userId, false) - $plan['seconds']));
     }
@@ -326,7 +402,7 @@ final class AssistPlans
             return 0;
         }
 
-        return max(0, $this->for($workspaceId)['grace_seconds'] - $this->graceUsed($workspaceId, $userId));
+        return max(0, $this->for($workspaceId, $userId)['grace_seconds'] - $this->graceUsed($workspaceId, $userId));
     }
 
     /**
@@ -337,7 +413,7 @@ final class AssistPlans
      */
     public function tiers(int $workspaceId, int $userId): array
     {
-        return $this->hasNoLimit($userId) ? self::TIERS : $this->for($workspaceId)['tiers'];
+        return $this->hasNoLimit($userId) ? self::TIERS : $this->for($workspaceId, $userId)['tiers'];
     }
 
     /**
@@ -348,7 +424,7 @@ final class AssistPlans
      */
     public function features(int $workspaceId, int $userId): array
     {
-        return $this->hasNoLimit($userId) ? self::FEATURES : $this->for($workspaceId)['features'];
+        return $this->hasNoLimit($userId) ? self::FEATURES : $this->for($workspaceId, $userId)['features'];
     }
 
     /**
@@ -419,12 +495,12 @@ final class AssistPlans
     }
 
     /** `403 feature_not_in_plan` for a live session on a plan without live modes, or a mode the plan leaves out. */
-    public function assertMode(int $workspaceId, string $mode, bool $practice): void
+    public function assertMode(int $workspaceId, string $mode, bool $practice, ?int $userId = null): void
     {
         if ($practice) {
             return;
         }
-        $live = $this->for($workspaceId)['live_modes'];
+        $live = $this->for($workspaceId, $userId)['live_modes'];
         if ($live === []) {
             throw new ApiError(403, 'feature_not_in_plan', 'Live Assist during calls is not in your plan. Practice is.', [
                 'feature' => 'live_assist', 'lowest_plan' => $this->lowestPlan(null),

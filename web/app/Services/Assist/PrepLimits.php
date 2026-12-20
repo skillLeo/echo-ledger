@@ -10,7 +10,6 @@ use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
-use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -23,7 +22,7 @@ final class PrepLimits
 {
     public const TIERS = ['light', 'standard', 'best'];
 
-    public function __construct(private readonly PlanLimits $plans, private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
 
     /**
      * The limits of [$workspaceId]'s plan for [$userId].
@@ -32,7 +31,7 @@ final class PrepLimits
      */
     public function for(int $workspaceId, int $userId): array
     {
-        $key = $this->plans->plan($workspaceId)->key;
+        $key = $this->assist->plan($workspaceId, $userId)->key;
         $limits = self::planLimits($key);
         $tiers = $this->tiers($workspaceId, $userId);
 
@@ -78,7 +77,7 @@ final class PrepLimits
             return ['tiers' => self::TIERS, 'default' => 'standard'];
         }
 
-        return self::planTiers($this->plans->plan($workspaceId)->key);
+        return self::planTiers($this->assist->plan($workspaceId, $userId)->key);
     }
 
     /** @return array{tiers: list<string>, default: string} */
@@ -157,7 +156,7 @@ final class PrepLimits
         if ($this->assist->hasNoLimit($userId)) {
             return PHP_INT_MAX;
         }
-        $plan = $this->plans->plan($workspaceId);
+        $plan = $this->assist->plan($workspaceId, $userId);
         if ($plan->prep_usd !== null) {
             return max(0, (int) round((float) $plan->prep_usd * 100));
         }
@@ -176,7 +175,7 @@ final class PrepLimits
         if ($this->assist->hasNoLimit($userId)) {
             return $tier;
         }
-        $limit = $this->assist->counts($workspaceId)['prep_builds'];
+        $limit = $this->assist->counts($workspaceId, $userId)['prep_builds'];
         $left = $limit - $this->assist->prepBuildsUsed($userId);
         $units = (array) config('assist.tier_units', []);
         if ((float) ($units[$tier] ?? 1.0) <= $left + 1e-9) {

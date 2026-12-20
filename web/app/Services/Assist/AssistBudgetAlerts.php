@@ -57,7 +57,7 @@ final class AssistBudgetAlerts
             if (Cache::has($told)) {
                 return;
             }
-            $budget = $this->plans->allowance($session->workspace_id, $session->practice)['cents'];
+            $budget = $this->plans->allowance($session->workspace_id, $session->practice, $session->user_id)['cents'];
             // The super admin has no limit, so there is no 80% of one to tell about.
             if ($budget <= 0 || $this->plans->hasNoLimit($session->user_id)) {
                 return;

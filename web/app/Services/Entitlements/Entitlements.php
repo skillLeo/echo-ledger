@@ -331,11 +331,13 @@ final class Entitlements
                 'go_deeper' => app(AssistPlans::class)->counterMeter($workspaceId, $user->id, 'deeper_units'),
                 'get_ready' => app(AssistPlans::class)->counterMeter($workspaceId, $user->id, 'prep_builds'),
             ],
-            // Since V23-15: Call Assistant's Go deeper tiers and features on this plan, as the relay token has them.
+            // Since V23-15: Call Assistant's Go deeper tiers and features on this plan, as the relay token has them;
+            // `view_as`: the plan the super admin is testing it as (Settings › Plan), null otherwise.
             'call_assistant' => [
                 'tiers' => app(AssistPlans::class)->tiers($workspaceId, $user->id),
                 'features' => app(AssistPlans::class)->features($workspaceId, $user->id),
-                'trial' => app(AssistPlans::class)->counts($workspaceId)['trial'],
+                'trial' => app(AssistPlans::class)->counts($workspaceId, $user->id)['trial'],
+                'view_as' => app(AssistPlans::class)->viewAs($user->id),
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),

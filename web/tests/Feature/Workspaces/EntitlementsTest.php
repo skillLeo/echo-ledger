@@ -100,7 +100,7 @@ describe('GET /api/me/entitlements', function () {
                 'get_ready' => ['limit' => 3, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
             ])
             // Since V23-15: Call Assistant's tiers and features, as the relay token has them.
-            ->and($body['call_assistant'])->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false])
+            ->and($body['call_assistant'])->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => null])
             ->and($body['engines'])->toBe(['own_groq', 'on_device'])
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])
             ->and($body['upgrade_request'])->toBeNull()

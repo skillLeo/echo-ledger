@@ -121,7 +121,7 @@ final class InternalAssistController extends Controller
                 'mode' => $data['mode'],
                 // The plan the session started on (the workspace's plan now for a session from before it was kept): what the
                 // admin panel's cost per plan counts.
-                'plan' => $session->plan ?? app(AssistPlans::class)->for($session->workspace_id)['key'],
+                'plan' => $session->plan ?? app(AssistPlans::class)->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $data['kind'],
                 'trigger' => $data['trigger'] ?? null,
                 'outcome' => $data['outcome'] ?? null,

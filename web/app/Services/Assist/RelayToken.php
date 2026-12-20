@@ -70,8 +70,8 @@ final class RelayToken
      */
     public function claims(AssistSession $session, int $issuedAt, int $expiresAt): array
     {
-        $plan = $this->plans->for($session->workspace_id);
-        $modes = $this->plans->modes($session->workspace_id, $session->practice);
+        $plan = $this->plans->for($session->workspace_id, $session->user_id);
+        $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
 
         $claims = [
             'iss' => self::ISSUER,

@@ -6,7 +6,8 @@ carry `deeper`, `deeper_units`, `grace`, `route`, `error` and `refusal`; the ser
 `route` and counts Go deeper from them. New `POST /api/internal/assist/uncharged`. Each plan has, per person a month, Go
 deeper units, Get ready builds and preparing's money, the 7-day trial its own counts; `GET /api/me/entitlements` gains
 `limits.go_deeper`, `limits.get_ready` and `call_assistant` (see "Plans"). Get ready past the month's builds answers `403
-limit_reached` (`limit: prep_builds`, `lowest_plan`). Additions only: older apps and relays are unaffected.
+limit_reached` (`limit: prep_builds`, `lowest_plan`). The super admin may view Call Assistant as a plan on offer
+(`call_assistant.view_as`). Additions only: older apps and relays are unaffected.
 
 1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
 sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
@@ -177,7 +178,13 @@ grace is the live time past the month's minutes in a month the relay answered in
 
 `GET /api/me/entitlements` carries `limits.go_deeper` and `limits.get_ready` (`{"limit", "used", "resets_at"}`, `used`
 in units, never above `limit`; `limit: null` for the super admin) and `call_assistant` `{"tiers", "features",
-"trial"}`.
+"trial", "view_as"}`.
+
+**View as.** To test a plan, the super admin chooses one under Settings › Plan › View as (the console only; kept in
+their `console_preferences`). Until they set it back, every Call Assistant answer for them is that plan's: the modes a
+session may run, the minutes and budgets, the counts, the grace, the tiers and features in the relay token and in
+`GET /api/me/entitlements` (`call_assistant.view_as` names the plan; null otherwise), and the session's `plan`. Their
+usage is recorded and counted as anyone's. Nobody else can choose it.
 
 ### Budgets per usage kind (since 1.9.0-v)
 

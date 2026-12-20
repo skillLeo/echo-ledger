@@ -259,6 +259,9 @@ reports.
   then captions keep working without answers. Minutes lost to a provider outage or a relay restart are not
   counted (at most 30 minutes a call). **Trial** (at the top of the page) sets the free trial's own counts: Get ready 5,
   Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
+- **View as** (since 2.3, you only, in the console under **Settings › Plan › Call Assistant**): try the Assistant as
+  Free, Pro or Business, with that plan's models, counts and minutes, in every app you sign in to. Your use is
+  counted as anyone's while it is on. Choose **Super admin, no limits** to go back.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |
