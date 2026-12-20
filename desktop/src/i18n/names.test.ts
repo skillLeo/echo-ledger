@@ -1,0 +1,106 @@
+// V23-02 (PLAN_CALL_ASSISTANT D1): the Call Assistant's names behind `ca_names`. Every line the person can see that
+// says "Live Assist" in the files V23-02 owns has its new line (RENAMED) with its Urdu; t() says the new one while the
+// flag is on and the old one while it is off; the rail reads Library, Projects, Assistant, Ask, Tools, Activity, Settings
+// with the Assistant on ⌘3; the rename notice shows for 30 days to someone who used Live Assist.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { act } from "@testing-library/react";
+import { resetLanguageForTests, setLanguage, stripIsolates, t, tc } from "./index";
+import ur from "./ur.json";
+import { OLD_NAME_ALIAS, RENAMED, RENAME_NOTICE, newNames, setNewNames } from "./names";
+import { keyedPlaces, placeKey, placeName, placeSpokenName, railPlaces } from "../v2/shell/NavRail";
+import { renameNoticeShows } from "../v2/live/CoachV2";
+
+const src = join(dirname(fileURLToPath(import.meta.url)), "..");
+const catalogue = ur as Record<string, string>;
+
+/** The files V23-02 owns that show the assistant's name (the card window, the menus' actions.json and the share pages
+ * belong to other items). */
+const OWNED = [
+  "v2/shell/NavRail.tsx", "v2/shell/NavShell.tsx", "v2/shell/Shell.tsx", "v2/shell/PlacePanels.tsx", "v2/shell/FirstRunTips.tsx",
+  "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/live/LiveAssistSection.tsx", "v2/live/offered.ts", "v2/home/HomeV2.tsx",
+  "v2/library/LibraryTop.tsx", "v2/settings/AccountCard.tsx", "v2/ask/AnswerFeedback.tsx", "v2/controls/RecordingPill.tsx",
+  "views/overlay/OverlayApp.tsx", "views/pill/PillApp.tsx", "views/main/PrivacySettings.tsx", "views/main/RecordView.tsx",
+  "views/main/ScreenSettings.tsx", "views/main/CommandPalette.tsx", "views/main/HelpDialog.tsx", "views/main/HomeView.tsx",
+  "views/dictation/DictationApp.tsx", "lib/callChoice.ts", "lib/settingsRegistry.ts", "lib/assistButton.ts",
+];
+
+/** The strings in a file the person can see: its quoted strings and JSX text, comments left out. */
+function shownStrings(file: string): string[] {
+  const code = readFileSync(join(src, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+  const quoted = [...code.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]);
+  const jsx = [...code.matchAll(/>([^<>{}\n]*Live Assist[^<>{}\n]*)</g)].map((m) => m[1].trim());
+  return [...quoted, ...jsx];
+}
+
+afterEach(() => {
+  setNewNames(false);
+  resetLanguageForTests();
+});
+
+describe("the Call Assistant's names (ca_names)", () => {
+  it("every line in V23-02's files that names Live Assist has its new line, with its Urdu", () => {
+    const old = OWNED.flatMap((file) => shownStrings(file).filter((s) => s.includes("Live Assist")).map((s) => [file, s] as const));
+    expect(old.length).toBeGreaterThan(5);
+    const missing = old.filter(([, s]) => !(s.trim() in RENAMED) && s !== OLD_NAME_ALIAS).map(([file, s]) => `${file}: ${s}`);
+    expect(missing).toEqual([]);
+    for (const [from, to] of Object.entries(RENAMED)) {
+      expect(to, from).not.toMatch(/Live Assist/);
+      if (catalogue[from]) expect(catalogue[to], `Urdu for ${to}`).toMatch(/[؀-ۿ]/);
+    }
+    for (const line of [RENAME_NOTICE, "Tools", "Help in interviews and client meetings."]) expect(catalogue[line], line).toMatch(/[؀-ۿ]/);
+  });
+
+  it("t() says the new line while the flag is on, the old one while off, in English and Urdu", async () => {
+    expect(t("Live Assist")).toBe("Live Assist");
+    setNewNames(true);
+    expect(newNames()).toBe(true);
+    expect(t("Live Assist")).toBe("Call Assistant");
+    expect(t("Coach")).toBe("Assistant");
+    expect(t("Show Live Assist card")).toBe("Show the assistant card");
+    expect(tc("Live Assist: :left of :limit minutes left", 12, { left: 12, limit: 30 })).toBe("Call Assistant: 12 of 30 minutes left");
+    resetLanguageForTests(catalogue);
+    await act(() => setLanguage("ur", { root: false }));
+    setNewNames(true);
+    expect(t("Live Assist")).toBe("کال اسسٹنٹ");
+    expect(t("Coach")).toBe("اسسٹنٹ");
+    expect(stripIsolates(placeName("live"))).toBe("ٹولز");
+    setNewNames(false);
+    expect(t("Live Assist")).toBe("لائیو اسسٹ");
+  });
+
+  it("the rail: Library, Projects, Assistant, Ask, Tools, Activity, Settings; the Assistant on ⌘3", () => {
+    expect(railPlaces()).toEqual(["library", "projects", "live", "coach", "ask", "activity", "settings"]);
+    expect(placeName("live")).toBe("Live");
+    setNewNames(true);
+    expect(railPlaces().map(placeName)).toEqual(["Library", "Projects", "Assistant", "Ask", "Tools", "Activity", "Settings"]);
+    expect(keyedPlaces()).toEqual(["library", "projects", "coach", "ask", "live", "activity"]);
+    expect(placeKey("coach")).toMatch(/3$/);
+    expect(placeKey("live")).toMatch(/5$/);
+    expect(placeSpokenName("coach")).toBe("Call Assistant: help in interviews and client meetings");
+  });
+
+  it("Tools is Live Translate, Dictation and Captions: the assistant's card is in its own place", () => {
+    const live = readFileSync(join(src, "v2/live/LiveV2.tsx"), "utf8");
+    expect(live).toContain("{assistOn && !newNames() && (call ? (");
+  });
+
+  it("the rename notice: once someone who used Live Assist sees the new name, for 30 days", () => {
+    const day = 24 * 3600 * 1000;
+    const now = Date.parse("2027-01-10T00:00:00Z");
+    expect(renameNoticeShows(true, true, null, now), "first time").toBe(true);
+    expect(renameNoticeShows(true, true, now - 29 * day, now)).toBe(true);
+    expect(renameNoticeShows(true, true, now - 30 * day, now), "after 30 days").toBe(false);
+    expect(renameNoticeShows(true, false, null, now), "never used it").toBe(false);
+    expect(renameNoticeShows(false, true, null, now), "the old names").toBe(false);
+  });
+
+  it("the assistant's icon is the headset with the new names, never a sparkle", () => {
+    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx"]) {
+      const code = readFileSync(join(src, file), "utf8");
+      expect(code, file).toMatch(/newNames\(\)\s*\?\s*(<?Icons\.HeadsetIcon|<HeadsetIcon|Icons\.HeadsetIcon)|named \? Icons\.HeadsetIcon/);
+    }
+  });
+});
