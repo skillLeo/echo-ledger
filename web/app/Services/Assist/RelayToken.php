@@ -92,6 +92,16 @@ final class RelayToken
         // Since CA-A10: screen help's looks left this month (the relay allows no more, and fewer when its per-session
         // count is lower). The relay takes no picture without it, so the super admin's carries a large number.
         $claims['screen_looks_left'] = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);
+        // Since V23-15 (PROTOCOL.md "Plan claims"): the Go deeper tiers and features the plan gives, the month's Go
+        // deeper units left, and the grace left after the month's live minutes (0 once used, and in Practice: then the
+        // relay answers no more past the minutes and the session goes on with captions). The super admin's token has
+        // every tier and feature and no counts (the relay counts nothing without them).
+        $claims['tiers'] = $this->plans->tiers($session->workspace_id, $session->user_id);
+        $claims['features'] = $this->plans->features($session->workspace_id, $session->user_id);
+        if (! $this->plans->hasNoLimit($session->user_id)) {
+            $claims['deeper_left'] = (float) $this->plans->deeperLeft($session->workspace_id, $session->user_id);
+            $claims['grace_left_secs'] = $this->plans->graceLeft($session->workspace_id, $session->user_id, $session->practice);
+        }
 
         return $claims;
     }

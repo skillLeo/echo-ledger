@@ -1,4 +1,12 @@
-# Live Assist contract — revision 1.9.0-u (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20)
+# Live Assist contract — revision 1.9.0-v (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21)
+
+1.9.0-v (V23-15, plans and tiers): the relay token gains the plan claims of services/assist-relay/PROTOCOL.md "Plan
+claims": `tiers`, `features`, `deeper_left` and `grace_left_secs` (see "Relay token"). The relay's usage records may
+carry `deeper`, `deeper_units`, `grace`, `route`, `error` and `refusal`; the server keeps `deeper_units`, `grace` and
+`route` and counts Go deeper from them. New `POST /api/internal/assist/uncharged`. Each plan has, per person a month, Go
+deeper units, Get ready builds and preparing's money, the 7-day trial its own counts; `GET /api/me/entitlements` gains
+`limits.go_deeper`, `limits.get_ready` and `call_assistant` (see "Plans"). Get ready past the month's builds answers `403
+limit_reached` (`limit: prep_builds`, `lowest_plan`). Additions only: older apps and relays are unaffected.
 
 1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
 sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
@@ -143,7 +151,61 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 | Ultra (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
-wall-clock session time while the session is on, whichever transport carries it.
+wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as
+lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session).
+
+### Tiers and counts per person (since 1.9.0-v, V23-15)
+
+Go deeper answers on a tier the plan gives: Light (the fast model) on every plan, Standard (Sonnet) with `balanced`,
+Best (Opus) with `deep`. The super admin has every tier and no counts (their usage is still recorded). The counts are a
+month's, per person (two people on one Business team each have their own), editable in Admin › Plans (empty: the
+default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs:
+
+| | Free | Pro | Business | Personal | Trial |
+|---|---|---|---|---|---|
+| Go deeper (units; a Best answer 2.5; screen help's Go deeper shares it) | 0 | 30 | 60 | 100 | 5 |
+| Get ready (builds; a Best build 2.5) | 3 (Light) | 30 | 40 | 100 | 5 |
+| Screen help looks | 5 | 60 | 200 | 200 | 10 |
+| Preparing's money (prep_usd) | $0.15 | $1.50 | $2.00 | $5.00 | Pro's |
+| Grace after the live minutes, during a call | 10 min | 10 min | 10 min | 10 min | Pro's |
+| Features | screen help | screen help | screen help, project folder | screen help, project folder | Pro's |
+
+A Go deeper unit counts when the relay's usage record has `deeper_units` and `outcome` `done` or `partial`. A Get ready
+build counts when it is written (`prep_build`, outcome `done`); at the month's builds a new one answers `403
+limit_reached` (`limit: prep_builds`, `value`, `lowest_plan`), and a Best one takes Standard when only that fits. The
+grace is the live time past the month's minutes in a month the relay answered in it (`grace: true`), at most the plan's.
+
+`GET /api/me/entitlements` carries `limits.go_deeper` and `limits.get_ready` (`{"limit", "used", "resets_at"}`, `used`
+in units, never above `limit`; `limit: null` for the super admin) and `call_assistant` `{"tiers", "features",
+"trial"}`.
+
+### Budgets per usage kind (since 1.9.0-v)
+
+Each usage kind draws from one budget (config/assist.php `budgets`; a test keeps every kind in exactly one):
+
+| Budget | Kinds |
+|---|---|
+| Live (the plan's live AI budget) | `suggestion`, `answer`, `help_now`, `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `deeper`, `simpler`, `translate`, `upgrade`, `facts`, `summary`, `screen_help`, and the grace's answers |
+| Practice (its own budget; a Practice session's every kind) | `practice_question`, `practice_feedback`, `practice_english` |
+| Preparing (prep_usd) | `prep_read`, `prep_build`, `prep_update` |
+| The session's (live or Practice, as before) | `report`, `ask` |
+
+Voice notes for Get ready count against the plan's transcription minutes. At 90% of a month's money the relay steps
+deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence).
+
+### Worst case per person (estimates)
+
+A live minute about US$0.0023 (after V23-25), a screen look about US$0.0008, a Go deeper unit up to US$0.035 (a
+Standard answer; a Best one is 2.5 units, up to US$0.075), a Get ready build US$0.017 on Light and US$0.045 on Standard.
+A test checks that each plan's counts at these costs fit its budgets.
+
+| Plan | Live budget | Worst live month | Preparing budget | Worst preparing month |
+|---|---|---|---|---|
+| Free | $0.25 | 15 min 0.035 + grace 0.023 + 5 looks 0.004 = about $0.06 | $0.15 | 3 on Light 0.05 |
+| Pro | $3.00 | 300 min 0.69 + grace 0.023 + 60 looks 0.05 + 30 Go deeper 1.05 = about $1.81 | $1.50 | 30 on Standard 1.35 |
+| Business | $3.00 | 180 min 0.41 + grace 0.023 + 200 looks 0.16 + 60 units 2.10 = about $2.70 | $2.00 | 40 on Standard 1.80 |
+| Personal | $60.00 | 2,400 min 5.52 + 100 units 3.50 + looks 0.16 = about $9.20 | $5.00 | 100 on Standard 4.50 |
+| Trial | Pro's | Pro's live + 5 Go deeper 0.18 + 10 looks 0.01 | Pro's | 5 builds 0.23 |
 
 ## REST (server)
 
@@ -369,6 +431,10 @@ at deploy time. Never reachable with a device token.
   cost, latency stages; idempotent per `suggestion_id`.
 - `POST /api/internal/assist/suggestions` — the final text of each suggestion (for the report).
 - `POST /api/internal/assist/facts` · `POST /api/internal/assist/summary` — the facts ledger and the running summary.
+- `POST /api/internal/assist/uncharged` (since 1.9.0-v) `{"id", "session_id", "seconds", "reason", "at"}` — seconds of
+  a session lost to our own failures (`reason` `provider_outage` | `relay_restart`), which the month's assist time
+  leaves out; once per `id` (`{"stored": false}` for a repeat), at most 1,800 s a session in all; `404` for a session
+  the server does not know, `422` for another reason or more than 1,800 s.
 
 ## Relay token (claims)
 
@@ -376,6 +442,12 @@ A compact signed token (HS256, the `assist_relay` secret): `iss` "echoledger", `
 `ws` workspace id, `sid` assist session id, `plan`, `modes` (allowed), `models` (allowed ids), `budget`
 (`seconds_left`, `cents_left`), `practice`, `iat`, `exp` (≤ 15 minutes), `jti`. The relay rejects a bad signature, a
 wrong `aud`, an expired token, or a token whose `sid` does not match the socket's session.
+
+Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist-relay/PROTOCOL.md "Plan claims"):
+`tiers` (of `light`, `standard`, `best`), `features` (of `screen_help`, `project_folder`), `deeper_left` (the month's
+Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
+once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
+admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
 
 ## WebSocket (relay)
 

@@ -326,6 +326,16 @@ final class Entitlements
                 'screen_looks' => $meters['screen_looks'],
                 // Since 1.9.0-t (Get ready, V23-14): the prep limits, the same as every prep payload's `limits`.
                 'prep' => app(PrepLimits::class)->for($workspaceId, $user->id),
+                // Since V23-15: the month's Go deeper units (a Best answer counts 2.5) and Get ready builds per person, the
+                // trial's own while it runs; `limit: null` for the super admin.
+                'go_deeper' => app(AssistPlans::class)->counterMeter($workspaceId, $user->id, 'deeper_units'),
+                'get_ready' => app(AssistPlans::class)->counterMeter($workspaceId, $user->id, 'prep_builds'),
+            ],
+            // Since V23-15: Call Assistant's Go deeper tiers and features on this plan, as the relay token has them.
+            'call_assistant' => [
+                'tiers' => app(AssistPlans::class)->tiers($workspaceId, $user->id),
+                'features' => app(AssistPlans::class)->features($workspaceId, $user->id),
+                'trial' => app(AssistPlans::class)->counts($workspaceId)['trial'],
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),

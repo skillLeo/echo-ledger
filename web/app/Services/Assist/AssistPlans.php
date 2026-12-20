@@ -6,6 +6,7 @@ namespace App\Services\Assist;
 
 use App\Exceptions\ApiError;
 use App\Models\AssistSession;
+use App\Models\AssistUncharged;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\User;
@@ -40,6 +41,12 @@ final class AssistPlans
     /** The outcomes of a look that counts: it answered, fully or in part. */
     public const SCREEN_LOOK_OUTCOMES = ['done', 'partial'];
 
+    /** Since V23-15: the plan features the relay token's `features` names (services/assist-relay/PROTOCOL.md). */
+    public const FEATURES = ['screen_help', 'project_folder'];
+
+    /** The Go deeper tiers, cheapest first. */
+    public const TIERS = ['light', 'standard', 'best'];
+
     /** @var array<int, bool> whether each person asked about is the server's super admin (one query per person). */
     private array $noLimit = [];
 
@@ -57,7 +64,7 @@ final class AssistPlans
     /**
      * The workspace's plan for Live Assist.
      *
-     * @return array{key: string, claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int}
+     * @return array{key: string, claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int, deeper_units: int, prep_builds: int, grace_seconds: int, features: list<string>, tiers: list<string>}
      */
     public function for(int $workspaceId): array
     {
@@ -189,7 +196,7 @@ final class AssistPlans
             return max(1, (int) config('assist.super_admin_screen_looks', 100_000));
         }
 
-        return max(0, $this->for($workspaceId)['screen_looks'] - $this->screenLooksUsed($userId));
+        return max(0, $this->counts($workspaceId)['screen_looks'] - $this->screenLooksUsed($userId));
     }
 
     /**
@@ -202,18 +209,165 @@ final class AssistPlans
     public function screenMeter(int $workspaceId, int $userId): array
     {
         $used = $this->screenLooksUsed($userId);
-        $limit = $this->hasNoLimit($userId) ? null : $this->for($workspaceId)['screen_looks'];
+        $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId)['screen_looks'];
 
         return ['limit' => $limit, 'used' => $limit === null ? $used : min($limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
     }
 
-    /** Seconds [$userId]'s live sessions, or Practice's, ran this month. */
+    /**
+     * The month's counts of [$workspaceId]'s plan per person, or (since V23-15) the 7-day trial's own while it runs:
+     * Admin › Plans › Trial (settings `assist.trial.*`), else config/assist.php's `trial`.
+     *
+     * @return array{screen_looks: int, deeper_units: int, prep_builds: int, trial: bool}
+     */
+    public function counts(int $workspaceId): array
+    {
+        $plan = $this->for($workspaceId);
+        if (app(Entitlements::class)->trialEndsAt($workspaceId) === null) {
+            return ['screen_looks' => $plan['screen_looks'], 'deeper_units' => $plan['deeper_units'], 'prep_builds' => $plan['prep_builds'], 'trial' => false];
+        }
+
+        return [...self::trialCounts($this->settings), 'trial' => true];
+    }
+
+    /**
+     * The trial's counts: Admin › Plans › Trial's, else config/assist.php's.
+     *
+     * @return array{screen_looks: int, deeper_units: int, prep_builds: int}
+     */
+    public static function trialCounts(SettingsRepository $settings): array
+    {
+        $out = [];
+        foreach (['screen_looks', 'deeper_units', 'prep_builds'] as $key) {
+            $value = $settings->get('assist.trial.'.$key);
+            $out[$key] = max(0, is_numeric($value) ? (int) $value : (int) config('assist.trial.'.$key, 0));
+        }
+
+        /** @var array{screen_looks: int, deeper_units: int, prep_builds: int} $out */
+        return $out;
+    }
+
+    /**
+     * Go deeper units [$userId] took this month (V23-15): the `deeper_units` of the relay's usage records (1 a Standard
+     * answer, 2.5 a Best one) that showed words (`outcome` done or partial), in every workspace and session.
+     */
+    public function deeperUsed(int $userId): float
+    {
+        return round((float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
+            ->where('deeper_units', '>', 0)->whereIn('outcome', self::SCREEN_LOOK_OUTCOMES)->sum('deeper_units'), 1);
+    }
+
+    /** Go deeper units [$userId] has left this month, never below 0; null for the super admin (not counted). */
+    public function deeperLeft(int $workspaceId, int $userId): ?float
+    {
+        if ($this->hasNoLimit($userId)) {
+            return null;
+        }
+
+        return max(0.0, round($this->counts($workspaceId)['deeper_units'] - $this->deeperUsed($userId), 1));
+    }
+
+    /**
+     * Get ready builds [$userId] took this month (V23-15): each prep build that was written (`prep_build`, outcome
+     * done), a Best one counting 2.5 (`assist.tier_units`).
+     */
+    public function prepBuildsUsed(int $userId): float
+    {
+        $units = (array) config('assist.tier_units', []);
+        $used = 0.0;
+        AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())->where('kind', 'prep_build')
+            ->where('outcome', 'done')->selectRaw('mode, COUNT(*) AS n')->groupBy('mode')->toBase()->get()
+            ->each(function (object $row) use ($units, &$used): void {
+                $used += (int) $row->n * (float) ($units[(string) $row->mode] ?? 1.0);
+            });
+
+        return round($used, 1);
+    }
+
+    /**
+     * A month's counter for the apps' meters and the console (GET /api/me/entitlements' `limits.go_deeper` and
+     * `limits.get_ready`): the limit (null for the super admin), what is used (never above the limit) and when it starts
+     * again.
+     *
+     * @return array{limit: int|null, used: float, resets_at: string}
+     */
+    public function counterMeter(int $workspaceId, int $userId, string $counter): array
+    {
+        $used = $counter === 'deeper_units' ? $this->deeperUsed($userId) : $this->prepBuildsUsed($userId);
+        $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId)[$counter];
+
+        return ['limit' => $limit, 'used' => $limit === null ? $used : min((float) $limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
+    }
+
+    /**
+     * The grace [$userId] used this month (V23-15): once their live minutes ran out during a call, the relay answered
+     * on for at most the grace, its usage records marked `grace`. The grace's seconds are the live time past the month's
+     * allowance, counted only in a month that had a graced answer, and never more than the plan's grace.
+     */
+    public function graceUsed(int $workspaceId, int $userId): int
+    {
+        $graced = AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())->where('grace', true)
+            ->whereIn('assist_session_id', $this->sessionsOf($userId, false)->select('id'))->exists();
+        if (! $graced) {
+            return 0;
+        }
+        $plan = $this->for($workspaceId);
+
+        return min($plan['grace_seconds'], max(0, $this->secondsUsed($userId, false) - $plan['seconds']));
+    }
+
+    /**
+     * The grace [$userId] has left this month after the live minutes run out (the relay token's `grace_left_secs`; 0:
+     * none). Practice has none.
+     */
+    public function graceLeft(int $workspaceId, int $userId, bool $practice): int
+    {
+        if ($practice) {
+            return 0;
+        }
+
+        return max(0, $this->for($workspaceId)['grace_seconds'] - $this->graceUsed($workspaceId, $userId));
+    }
+
+    /**
+     * The Go deeper tiers [$userId] may use on [$workspaceId]'s plan (the relay token's `tiers`): every tier for the
+     * super admin.
+     *
+     * @return list<string>
+     */
+    public function tiers(int $workspaceId, int $userId): array
+    {
+        return $this->hasNoLimit($userId) ? self::TIERS : $this->for($workspaceId)['tiers'];
+    }
+
+    /**
+     * The Call Assistant features of [$workspaceId]'s plan (the relay token's `features`): all of them for the super
+     * admin.
+     *
+     * @return list<string>
+     */
+    public function features(int $workspaceId, int $userId): array
+    {
+        return $this->hasNoLimit($userId) ? self::FEATURES : $this->for($workspaceId)['features'];
+    }
+
+    /**
+     * Seconds [$userId]'s live sessions, or Practice's, ran this month, less what each lost to our own failures
+     * (AssistUncharged; since V23-15, at most AssistUncharged::PER_SESSION_SECONDS a session).
+     */
     private function secondsUsed(int $userId, bool $practice): int
     {
+        $sessions = $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->get();
+        if ($sessions->isEmpty()) {
+            return 0;
+        }
+        $uncharged = AssistUncharged::query()->where('user_id', $userId)->whereIn('assist_session_id', $sessions->modelKeys())
+            ->selectRaw('assist_session_id, SUM(seconds) AS seconds')->groupBy('assist_session_id')->toBase()->pluck('seconds', 'assist_session_id');
         $seconds = 0;
-        $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->each(function (AssistSession $session) use (&$seconds): void {
-            $seconds += $session->seconds();
-        });
+        foreach ($sessions as $session) {
+            $back = min(AssistUncharged::PER_SESSION_SECONDS, (int) ($uncharged[$session->id] ?? 0));
+            $seconds += max(0, $session->seconds() - $back);
+        }
 
         return $seconds;
     }
@@ -299,7 +453,7 @@ final class AssistPlans
     /**
      * The Live Assist values of one plan key; a plan the file does not name gets Free's.
      *
-     * @return array{claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int}
+     * @return array{claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int, deeper_units: int, prep_builds: int, grace_seconds: int, features: list<string>, tiers: list<string>}
      */
     public static function config(string $planKey, ?Plan $row = null): array
     {
@@ -308,11 +462,13 @@ final class AssistPlans
         // Since v2.0 the plan's own allowances (Admin › Plans) win; an empty one is the config's.
         $minutes = fn (?int $value, int $fallback): int => $value !== null ? max(0, $value) * 60 : $fallback;
         $cents = fn (mixed $usd, int $fallback): int => $usd !== null ? max(0, (int) round((float) $usd * 100)) : $fallback;
+        $count = fn (?int $value, mixed $fallback): int => max(0, $value ?? (int) $fallback);
+        $live = array_values(array_filter((array) ($plan['live_modes'] ?? []), fn (mixed $m): bool => in_array($m, (array) config('assist.modes_order'), true)));
 
         return [
             'claim' => in_array($plan['claim'] ?? null, ['free', 'pro', 'ultra'], true) ? (string) $plan['claim'] : 'free',
             // In the plan's own order (the cheapest first, as the contract's example); only modes there are.
-            'live_modes' => array_values(array_filter((array) ($plan['live_modes'] ?? []), fn (mixed $m): bool => in_array($m, (array) config('assist.modes_order'), true))),
+            'live_modes' => $live,
             'seconds' => $minutes($row?->assist_minutes, (int) ($plan['seconds'] ?? 0)),
             'cents' => $cents($row?->assist_usd, (int) ($plan['cents'] ?? 0)),
             'practice' => [
@@ -320,8 +476,31 @@ final class AssistPlans
                 'cents' => $cents($row?->practice_usd, (int) ($plan['practice']['cents'] ?? 0)),
             ],
             // Since CA-A10: screen help's looks a month per person; the plan's own (Admin › Plans) wins.
-            'screen_looks' => $row?->screen_looks !== null ? max(0, $row->screen_looks) : max(0, (int) ($plan['screen_looks'] ?? 0)),
+            'screen_looks' => $count($row?->screen_looks, $plan['screen_looks'] ?? 0),
+            // Since V23-15: Go deeper units and Get ready builds a month per person, the plan's own winning; the grace
+            // after the live minutes; the features and the Go deeper tiers.
+            'deeper_units' => $count($row?->deeper_units, $plan['deeper_units'] ?? 0),
+            'prep_builds' => $count($row?->prep_builds, $plan['prep_builds'] ?? 0),
+            'grace_seconds' => max(0, (int) ($plan['grace_seconds'] ?? 0)),
+            'features' => array_values(array_intersect(self::FEATURES, (array) ($plan['features'] ?? []))),
+            'tiers' => self::tiersOf($live),
         ];
+    }
+
+    /**
+     * The Go deeper tiers [$modes] give (the relay's own rule when the token names none): Light always, Standard with
+     * balanced, Best with deep.
+     *
+     * @param  list<string>  $modes
+     * @return list<string>
+     */
+    public static function tiersOf(array $modes): array
+    {
+        return array_values(array_filter([
+            'light',
+            in_array('balanced', $modes, true) ? 'standard' : null,
+            in_array('deep', $modes, true) ? 'best' : null,
+        ]));
     }
 
     private function monthStart(): Carbon

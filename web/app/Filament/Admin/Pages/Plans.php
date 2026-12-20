@@ -10,6 +10,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Assist\AssistPlans;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
@@ -249,6 +250,27 @@ class Plans extends Page implements HasTable
                         app(AuditLog::class)->record('entitlements_changed', (int) auth()->id(), $user, 'Features and limits changed for '.Str::limit($user->email, 120, ''));
                         Notification::make()->title(e("Saved for {$user->email}"))->url(ViewCustomer::getUrl(['record' => $user], panel: 'admin'))->success()->send();
                     }),
+                // Since V23-15: the 7-day Pro trial's own Call Assistant counts, in place of Pro's while it runs.
+                Action::make('trialCounts')->label('Trial')->icon(Heroicon::OutlinedClock)->color('gray')
+                    ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
+                    ->modalDescription('Call Assistant during the free Pro trial (7 days): these counts replace Pro\'s while the trial runs. Its live minutes and budgets are Pro\'s.')
+                    ->fillForm(fn (): array => AssistPlans::trialCounts(app(SettingsRepository::class)))
+                    ->schema([Grid::make(['default' => 3])->schema([
+                        TextInput::make('prep_builds')->label('Get ready')->integer()->required()->minValue(0)->maxValue(1000)->helperText('Default 5.'),
+                        TextInput::make('deeper_units')->label('Go deeper')->integer()->required()->minValue(0)->maxValue(1000)->helperText('Default 5.'),
+                        TextInput::make('screen_looks')->label('Screen help looks')->integer()->required()->minValue(0)->maxValue(1000)->helperText('Default 10.'),
+                    ])])
+                    ->action(function (array $data): void {
+                        $settings = app(SettingsRepository::class);
+                        $before = AssistPlans::trialCounts($settings);
+                        $after = collect($before)->map(fn (int $old, string $key): int => max(0, (int) ($data[$key] ?? $old)))->all();
+                        $settings->setMany(collect($after)->mapWithKeys(fn (int $v, string $k): array => ['assist.trial.'.$k => $v])->all());
+                        $changes = collect($after)->filter(fn (int $v, string $k): bool => $v !== $before[$k])->map(fn (int $v, string $k): array => ['from' => $before[$k], 'to' => $v])->all();
+                        if ($changes !== []) {
+                            app(AuditLog::class)->record('trial_counts_changed', (int) auth()->id(), null, 'Trial\'s Call Assistant counts changed', ['changes' => $changes]);
+                        }
+                        Notification::make()->title('Trial saved')->success()->send();
+                    }),
                 Action::make('create')->label('New plan')->icon(Heroicon::OutlinedPlus)
                     ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
                     ->schema(fn (): array => [
@@ -418,8 +440,8 @@ class Plans extends Page implements HasTable
                         ->minValue(0)->maxValue(Plan::FULL_DEVICE_DAYS_MAX)->default(Plan::FULL_DEVICE_DAYS_DEFAULT)
                         ->helperText('0 = off: calls are not recorded while full. 1 to 14: kept on the phone or computer and uploaded once there is space.'),
                 ]),
-            // Since v2.0: Live Assist's monthly allowances; empty is the server's default for the plan (config/assist.php).
-            Section::make('Live Assist')->description('A month\'s allowance per person. Live: the assist time and AI budget of live calls and meetings. Practice: its own, counted apart. Screen help: the pictures of a window sent to the Assistant. Leave a box empty for the default.')
+            // Since v2.0: Call Assistant's monthly allowances; empty is the server's default for the plan (config/assist.php).
+            Section::make('Call Assistant')->description('A month\'s allowance per person. Live: the assist time and AI budget of live calls and meetings. Practice: its own, counted apart. Screen help: the pictures of a window sent to the Assistant. Get ready and Go deeper: how many, and what preparing may cost. Leave a box empty for the default.')
                 ->columns(['default' => 2])->schema([
                     TextInput::make('assist_minutes')->label('Live minutes a month')->integer()->minValue(0)->maxValue(100000),
                     TextInput::make('assist_usd')->label('Live AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
@@ -428,6 +450,13 @@ class Plans extends Page implements HasTable
                     // Since CA-A10: each look is one picture sent to the model; the super admin has no limit.
                     TextInput::make('screen_looks')->label('Screen help looks a month')->integer()->minValue(0)->maxValue(100000)
                         ->helperText('Defaults: Free 5, Pro 60, Business 200. Questions without the screen are not counted.'),
+                    // Since V23-15: Get ready builds and Go deeper units a month (a Best one counts 2.5), and preparing's money.
+                    TextInput::make('prep_builds')->label('Get ready a month')->integer()->minValue(0)->maxValue(100000)
+                        ->helperText('Defaults: Free 3, Pro 30, Business 40. A Best Get ready counts 2.5.'),
+                    TextInput::make('deeper_units')->label('Go deeper a month')->integer()->minValue(0)->maxValue(100000)
+                        ->helperText('Defaults: Free 0, Pro 30, Business 60. A Best answer counts 2.5. Screen help\'s Go deeper shares it.'),
+                    TextInput::make('prep_usd')->label('Preparing budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01)
+                        ->helperText('Reading files and voice notes, building and correcting preps. Defaults: $0.15, $1.50, $2.00.'),
                 ]),
             // Since STO-A (docs/PLAN_STORAGE.md §6): what people on the plan may choose in Settings › Storage › Keep recordings for.
             Section::make('Keep recordings')->description('How long people on this plan may keep recordings. Each person chooses in Settings › Storage; older recordings go to Trash (their audio only, unless they chose everything).')
@@ -519,6 +548,9 @@ class Plans extends Page implements HasTable
             'practice_minutes' => $plan->practice_minutes,
             'practice_usd' => $plan->practice_usd,
             'screen_looks' => $plan->screen_looks,
+            'prep_builds' => $plan->prep_builds,
+            'deeper_units' => $plan->deeper_units,
+            'prep_usd' => $plan->prep_usd,
             ...collect($plan->featureMap())->mapWithKeys(fn (bool $on, string $f): array => ["feature_{$f}" => $on])->all(),
         ];
     }
@@ -564,6 +596,9 @@ class Plans extends Page implements HasTable
             'practice_minutes' => $number('practice_minutes'),
             'practice_usd' => filled($data['practice_usd'] ?? null) ? round((float) $data['practice_usd'], 2) : null,
             'screen_looks' => $number('screen_looks'),
+            'prep_builds' => $number('prep_builds'),
+            'deeper_units' => $number('deeper_units'),
+            'prep_usd' => filled($data['prep_usd'] ?? null) ? round((float) $data['prep_usd'], 2) : null,
             'features' => collect(Plan::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["feature_{$f}"] ?? false)])->all(),
         ];
     }

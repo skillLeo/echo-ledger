@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
+use App\Models\AssistUncharged;
 use App\Models\AssistUsage;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
@@ -79,6 +80,12 @@ final class InternalAssistController extends Controller
             'estimated' => ['sometimes', 'boolean'],
             'latency' => ['sometimes', 'nullable', 'array'],
             'at' => ['sometimes', 'nullable', 'date'],
+            // Since V23-15 (PROTOCOL.md 9, 10): a Go deeper answer's units once its words were shown (1 Standard, 2.5
+            // Best), an answer in the grace after the month's live minutes, and the route it took.
+            'deeper' => ['sometimes', 'boolean'],
+            'deeper_units' => ['sometimes', 'numeric', 'min:0', 'max:10'],
+            'grace' => ['sometimes', 'boolean'],
+            'route' => ['sometimes', 'nullable', 'string', 'max:24'],
         ]);
         // A session deleted since is still charged: deleting it never undoes what it spent.
         $session = $this->session((string) $data['session_id'], withTrashed: true);
@@ -126,6 +133,9 @@ final class InternalAssistController extends Controller
                 'cost_usd' => round((float) $data['cost_usd'], 6),
                 'estimated' => (bool) ($data['estimated'] ?? false),
                 'latency' => is_array($data['latency'] ?? null) ? array_filter($data['latency'], 'is_numeric') : null,
+                'deeper_units' => round((float) ($data['deeper_units'] ?? 0), 1),
+                'grace' => (bool) ($data['grace'] ?? false),
+                'route' => $data['route'] ?? null,
                 'occurred_at' => $at,
             ]);
             self::ledger($session, $data, $at);
@@ -218,6 +228,40 @@ final class InternalAssistController extends Controller
         ]);
 
         return $this->replace((string) $data['session_id'], 'summary', $data['summary'], $data['at'] ?? null);
+    }
+
+    /**
+     * POST /api/internal/assist/uncharged (V23-15, PROTOCOL.md 9) `{id, session_id, seconds, reason, at}`: seconds of a
+     * session lost to our own failures (a provider outage or a relay restart), which the month's time leaves out. Once
+     * per id (a retry changes nothing); a session gives back at most AssistUncharged::PER_SESSION_SECONDS in all, a
+     * session the server does not know answers 404.
+     */
+    public function uncharged(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'id' => ['required', 'string', 'max:128'],
+            'session_id' => ['required', 'string', 'max:26'],
+            'seconds' => ['required', 'integer', 'min:0', 'max:'.AssistUncharged::PER_SESSION_SECONDS],
+            'reason' => ['required', Rule::in(AssistUncharged::REASONS)],
+            'at' => ['sometimes', 'nullable', 'date'],
+        ]);
+        $session = $this->session((string) $data['session_id'], withTrashed: true);
+        $stored = DB::transaction(function () use ($data, $session): bool {
+            AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereKey($session->id)->lockForUpdate()->first();
+            if (AssistUncharged::query()->whereKey($data['id'])->exists()) {
+                return false;
+            }
+            $given = (int) AssistUncharged::query()->where('assist_session_id', $session->id)->sum('seconds');
+            AssistUncharged::query()->create([
+                'id' => $data['id'], 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
+                'seconds' => max(0, min((int) $data['seconds'], AssistUncharged::PER_SESSION_SECONDS - $given)), 'reason' => $data['reason'],
+                'occurred_at' => isset($data['at']) ? Carbon::parse((string) $data['at'])->utc() : now(),
+            ]);
+
+            return true;
+        });
+
+        return response()->json(['stored' => $stored]);
     }
 
     /** Stores [$value] as the session's [$field] (facts or summary) written at [$at], unless what is stored is newer. */
