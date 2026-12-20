@@ -44,7 +44,7 @@ describe("the modules plain Node imports", () => {
   it("import only relative .ts files, all the way down (no React, no folder, no path without .ts)", () => {
     for (const entry of PLAIN) expect(walk(entry).refused).toEqual([]);
     // format.ts names apps from the table it shares with the core (appNames.ts, no imports of its own).
-    expect(walk("lib/format.ts").files).toEqual(["lib/format.ts", "lib/appNames.ts", "i18n/locale.ts", "i18n/context.ts"]);
+    expect(walk("lib/format.ts").files).toEqual(["lib/format.ts", "lib/appNames.ts", "i18n/locale.ts", "i18n/context.ts", "i18n/names.ts"]);
   });
 
   it("the check refuses what Node can't load, and lets a whole import type through", () => {

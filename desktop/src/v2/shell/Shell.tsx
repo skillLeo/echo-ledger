@@ -3,6 +3,8 @@
 // line. Record opens the page where recording starts (today's Home and its Live Assist card). Modules not rebuilt yet
 // show today's page inside the new frame; Live and Ask, without their page yet, say where to find them meanwhile. Every
 // word is the window's language (D-253, D-255); keys and the app's name stay as they are.
+import { newNames } from "../../i18n/names";
+import { placeName } from "./NavRail";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Avatar, Badge, Button, EmptyState, Icon, Icons, NavItem, Sidebar, Status } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -635,7 +637,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
         </div>
         {/* With the Library's sections (PLAN_LIBRARY_FILTERS), Live and Ask stay at the top with Record, the foot stays put, and
             only the middle scrolls: LIBRARY, MY VIEWS, LABELS and PROJECTS. */}
-        {library && item("live", t("Live"), Icons.WaveIcon)}
+        {library && item("live", placeName("live"), newNames() ? Icons.ToolsIcon : Icons.WaveIcon)}
         {library && item("ask", t("Ask"), Icons.AskIcon)}
         <div ref={middle} className={library ? "el-sidebar__middle" : "el-sidebar__flow"}
           data-more-above={library && edges.above ? "" : undefined} data-more-below={library && edges.below ? "" : undefined}>
@@ -698,11 +700,11 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
           </ul>
         )}
         </div>
-        {!library && item("live", t("Live"), Icons.WaveIcon)}
+        {!library && item("live", placeName("live"), newNames() ? Icons.ToolsIcon : Icons.WaveIcon)}
         {!library && item("ask", t("Ask"), Icons.AskIcon)}
       </Sidebar>
       {width !== undefined && onWidth && !rail && <ResizeEdge width={width} onWidth={onWidth} />}
-      <main className="el-shell__main" aria-label={own === "live" ? t("Live") : own === "ask" ? t("Ask") : undefined}>
+      <main className="el-shell__main" aria-label={own === "live" ? placeName("live") : own === "ask" ? t("Ask") : undefined}>
         {notices}
         {banners}
         {own === "live" && live ? (

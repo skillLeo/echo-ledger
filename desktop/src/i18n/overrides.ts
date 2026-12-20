@@ -26,6 +26,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "Two forms: the profile card's meter (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
   "Live Assist: :left of :limit minutes left":
     "Two forms: the profile card's Live Assist line (given to tc() alone) says باقی ہے for 1, where the web's line has the plural only.",
+  "Call Assistant: :left of :limit minutes left":
+    "Two forms, as the line it renames (V23-02); the web adds the same key in V23-04. Remove the old key in V23-34.",
   "Report":
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
 };

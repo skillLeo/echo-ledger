@@ -207,7 +207,7 @@ export function paletteCommands(status: AppStatus, actions: {
     )) : []),
     { id: "projects", ...goTo("Projects"), keywords: "clients folders workspace brief notes files ask", run: () => actions.go("projects") },
     // Home, one name in both designs (REC-04): the page's heading and Record's menu say it too.
-    { id: "record", ...goTo("Home"), keywords: actions.v2 ? "home record microphone detection start live assist" : "record microphone detection start", run: () => actions.go("record") },
+    { id: "record", ...goTo("Home"), keywords: actions.v2 ? "home record microphone detection start live assist call assistant" : "record microphone detection start", run: () => actions.go("record") },
     { id: "ready", ...said("Check calls will be recorded"), keywords: "ready check permissions microphone fix readiness", run: () => actions.go("record") },
     { id: "activity", ...goTo("Activity"), keywords: "notifications bell", run: () => actions.go("activity") },
     { id: "shared", ...goTo("Shared"), keywords: "shared with me links request links", run: () => actions.go("shared") },
