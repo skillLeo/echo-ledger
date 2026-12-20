@@ -475,7 +475,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const keys = model.shortcuts ?? {};
   // The Live Assist button: the same words for the whole call, so it never changes width; its tip says what a click does.
   const assistWord = t("Live Assist");
-  const assistTip = model.assistRunning ? t("Show Live Assist card") : t("Get help on this call");
+  const assistTip = model.assistBusy ? t("Starting…") : model.assistRunning ? t("Show Live Assist card") : t("Get help on this call");
   const assistTipProps = tipFor(assistTip);
   /** A menu item runs and the pill closes. */
   const pick = (run: () => void) => () => {

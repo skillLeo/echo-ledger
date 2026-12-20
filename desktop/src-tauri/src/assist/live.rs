@@ -360,6 +360,16 @@ pub fn stream_trouble(app: &AppHandle, code: &'static str) {
     }
 }
 
+/// The provider's limit on new sessions holds the first start back (CA-A9): the card says "Starting…" until the words
+/// of the call reach it, never a failure.
+pub fn stream_starting(app: &AppHandle) {
+    let message = card::starting_message();
+    let state = app.state::<crate::AppState>();
+    if state.assist.with_current(|r| r.card.record(&message)).is_some() {
+        emit(app, &message);
+    }
+}
+
 /// The words of the call reach Live Assist again: the card drops what [`stream_trouble`] said.
 pub fn stream_back(app: &AppHandle) {
     let message = card::hearing_message();
@@ -521,7 +531,24 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             emit(&plan_app, &message);
         }
     });
-    let answer = match api.assist_start_or_active(&request).await {
+    // CA-A9: a server or a speech engine at its limit for new sessions holds the start back for a moment: asked again
+    // with growing waits for about a minute while the buttons say it is starting, never a failure meanwhile.
+    let asked_at = Instant::now();
+    let mut tries = 0;
+    let first = loop {
+        let answer = api.assist_start_or_active(&request).await;
+        let Err(e) = &answer else { break answer };
+        let Some(wait) = start_again_after(e, tries, asked_at.elapsed()) else { break answer };
+        tries += 1;
+        tokio::time::sleep(wait).await;
+        // The call it was for ended meanwhile: nothing more to start.
+        let running_now = state.capture.info().map(|i| i.client_ref);
+        if gone_meanwhile(client_ref.as_deref(), running_now.as_deref()) {
+            undo(app, &attempt).await;
+            return Err(AppError::msg(OFFER_GONE));
+        }
+    };
+    let answer = match first {
         Ok(Ok(answer)) => answer,
         Ok(Err(active)) => {
             let this_device = state.settings().device_id.clone();
@@ -775,6 +802,31 @@ pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<S
 
 /// An offer's call has ended (or another one runs).
 pub const OFFER_GONE: &str = "That call has ended, so Live Assist didn't start.";
+
+/// How long a start refused for capacity waits before it asks again (pure), none when it is not asked again: a server
+/// or engine at its limit for new sessions (`429`, or `503` busy or unavailable for a moment) or no connection for a
+/// moment, within [`START_AGAIN_WITHIN`] of the first ask; its own `Retry-After` when it sent one, else 2, 4, 8 then
+/// 15 s; never past the minute.
+pub fn start_again_after(e: &AppError, tries: u32, elapsed: Duration) -> Option<Duration> {
+    let busy = match e {
+        AppError::Server { status: 429, .. } => true,
+        AppError::Server { status: 503, code, .. } => !matches!(code.as_deref(), Some("maintenance" | "provider_not_configured")),
+        AppError::Network(_) => true,
+        _ => false,
+    };
+    if !busy || elapsed >= START_AGAIN_WITHIN {
+        return None;
+    }
+    let own = match e {
+        AppError::Server { retry_after_secs: Some(secs), .. } => Some(Duration::from_secs(*secs)),
+        _ => None,
+    };
+    let wait = own.unwrap_or(crate::stt::one_stream::CAPACITY_WAITS[(tries as usize).min(crate::stt::one_stream::CAPACITY_WAITS.len() - 1)]);
+    Some(wait.min(START_AGAIN_WITHIN - elapsed))
+}
+
+/// How long a start refused for capacity is asked again (CA-A9): about a minute, then it says it didn't start.
+pub const START_AGAIN_WITHIN: Duration = Duration::from_secs(60);
 
 /// The call a start named is no longer the one recording once the server answered (pure): its session must not run.
 pub fn gone_meanwhile(asked: Option<&str>, running: Option<&str>) -> bool {
@@ -1541,6 +1593,24 @@ mod tests {
         assert!(quiet_for_automatic(&AppError::msg(OFFER_GONE)), "the call is over: no notice that Live Assist isn't helping");
         let used_up = AppError::Server { status: 402, message: "x".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
         assert!(!quiet_for_automatic(&used_up), "the month's time is said once");
+    }
+
+    #[test]
+    fn a_start_refused_for_capacity_is_asked_again_for_about_a_minute() {
+        let server = |status: u16, code: Option<&str>, after: Option<u64>| AppError::Server { status, message: "x".into(), code: code.map(String::from), retry_after_secs: after };
+        let s = Duration::from_secs;
+        // Busy: the engine's or the server's limit on new sessions, or no connection for a moment.
+        assert_eq!(start_again_after(&server(429, Some("rate_limited"), None), 0, s(0)), Some(s(2)));
+        assert_eq!(start_again_after(&server(503, Some("provider_unavailable"), None), 2, s(6)), Some(s(8)));
+        assert_eq!(start_again_after(&AppError::Network("offline".into()), 9, s(20)), Some(s(15)), "15 s apart after the first few");
+        assert_eq!(start_again_after(&server(429, None, Some(7)), 0, s(0)), Some(s(7)), "its own Retry-After");
+        assert_eq!(start_again_after(&server(429, None, None), 5, s(55)), Some(s(5)), "never past the minute");
+        assert_eq!(start_again_after(&server(429, None, None), 6, s(60)), None, "then it didn't start");
+        // Not busy: said at once.
+        for e in [server(403, Some("feature_not_in_plan"), None), server(402, Some("budget_exhausted"), None), server(503, Some("maintenance"), None), server(503, Some("provider_not_configured"), None), AppError::msg("x")] {
+            assert_eq!(start_again_after(&e, 0, s(0)), None, "{e:?}");
+        }
+        assert_eq!(START_AGAIN_WITHIN, s(60));
     }
 
     #[test]

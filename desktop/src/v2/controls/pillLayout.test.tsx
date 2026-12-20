@@ -722,12 +722,13 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry")).not.toBeNull();
   });
 
-  it("starting: busy, the same words and width, and a click does nothing; its tip is its description", () => {
+  it("starting: busy, the same words and width, and a click does nothing; its tip says Starting…, never a failure (CA-A9)", () => {
     const a = { ...actions(), onAssist: vi.fn() };
     render(<RecordingPill model={{ ...LIVE, assistBusy: true }} actions={a} />);
     expect(assist()).toHaveAttribute("aria-busy", "true");
     expect(assist()).toHaveTextContent("Live Assist");
-    expect(assist()).toHaveAttribute("aria-description", "Get help on this call");
+    expect(assist()).toHaveAttribute("aria-description", "Starting…");
+    expect(assist()).toHaveAttribute("data-tip", "Starting…");
     fireEvent.click(assist());
     expect(a.onAssist).not.toHaveBeenCalled();
   });

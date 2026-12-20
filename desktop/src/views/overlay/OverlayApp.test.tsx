@@ -1022,6 +1022,8 @@ describe("the Live Assist button on the captions", () => {
     // The pill's click under way: the core says so, and this one waits too.
     await emitEvent("recording:state", { ...onCall, assistStarting: true });
     expect(button).toHaveAttribute("aria-busy", "true");
+    // Its start asked again while the speech engine is busy (CA-A9): it says it starts, never that it failed.
+    expect(button).toHaveAttribute("aria-description", "Starting…");
     fireEvent.click(button);
     expect(callsOf("assist_open")).toHaveLength(1);
     // Another click's start got there first: no failure line.

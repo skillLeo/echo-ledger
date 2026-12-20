@@ -382,7 +382,7 @@ export default function OverlayApp() {
 
   const partials = Object.entries(state.partial);
   // The header in the main window's language (the captions themselves and who said them stay as the core sends them).
-  const assistTip = assist?.running ? t("Show Live Assist card") : t("Get help on this call");
+  const assistTip = assistBusy ? t("Starting…") : assist?.running ? t("Show Live Assist card") : t("Get help on this call");
   const chipWords = language === undefined ? "" : `${t("Captions language")}: ${languageLabel(language)}`;
   const picking = choosing && language !== undefined;
   const compact = !!style?.compact;

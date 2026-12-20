@@ -1807,7 +1807,9 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
             && crate::ui_flags::cached(&state).is_on("live_assist"),
         assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
         assist_running: info.is_some() && state.assist.practice() == Some(false),
-        assist_starting: info.is_some() && crate::assist::live::starting(),
+        // Its start asked again while the server or the speech engine is at its limit for new sessions (CA-A9).
+        assist_starting: info.is_some()
+            && (crate::assist::live::starting() || state.stream.shown(crate::stt::one_stream::Feature::Assist) == crate::stt::one_stream::Shown::Starting),
     }
 }
 
