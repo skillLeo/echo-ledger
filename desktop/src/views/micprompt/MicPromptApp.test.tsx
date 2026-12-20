@@ -219,8 +219,11 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(prompt()).toBeNull();
     fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(callsOf("ask_undo")).toEqual([{ id: "ask-n" }]));
-    await flushAsync();
+    // The core brings the prompt back for that call, its time from the start.
+    await emitEvent("ask:show", v2({ id: "ask-n2", site: "claude.ai", ai: true }));
     expect(screen.queryByTestId("mic-chip-never")).toBeNull();
+    expect(title()).toHaveTextContent("claude.ai is using your microphone");
+    expect(buttons()[0]).toBe("Never for claude.ai");
     // Without Undo, the core's ask:hide takes the line away.
     await emitEvent("ask:show", v2({ id: "ask-o", name: "net.whatsapp.WhatsApp", app: "WhatsApp", browser: false, site: null }));
     fireEvent.click(more());
@@ -230,15 +233,42 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(screen.queryByTestId("mic-chip-never")).toBeNull();
   });
 
+  it("Never for … not saved: it says so, without Undo, until the core takes it away", async () => {
+    fail("ask_answer", "Couldn't write the settings file.");
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-x", site: "claude.ai", ai: true }));
+    fireEvent.click(button("Never for claude.ai"));
+    const line = await screen.findByTestId("mic-chip-never");
+    expect(line).toHaveTextContent("Couldn't save that. claude.ai may be asked about again.");
+    expect(within(line).queryByRole("button", { name: "Undo" })).toBeNull();
+    await emitEvent("ask:hide", null);
+    expect(screen.queryByTestId("mic-chip-never")).toBeNull();
+  });
+
   it("the keyboard's focus in it holds its time, as the pointer does", async () => {
     await renderPrompt();
     await emitEvent("ask:show", v2({ id: "ask-f" }));
-    fireEvent.focus(button("Not now"));
+    act(() => button("Not now").focus());
     expect(prompt()).toHaveClass("el-mic-chip--held");
     expect(callsOf("ask_hold")).toEqual([{ id: "ask-f", over: true }]);
-    fireEvent.blur(button("Not now"), { relatedTarget: null });
+    act(() => button("Not now").blur());
     expect(prompt()).not.toHaveClass("el-mic-chip--held");
     expect(callsOf("ask_hold")).toEqual([{ id: "ask-f", over: true }, { id: "ask-f", over: false }]);
+  });
+
+  it("a focus while its window hasn't the keyboard (it never takes it) doesn't hold it", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-g" }));
+    const noKeyboard = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fireEvent.focus(button("Not now"));
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    // Its menu's first item takes the focus as it opens: the menu holds it, the focus doesn't once it closes.
+    fireEvent.click(more());
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-g", over: true }]);
+    fireEvent.click(more());
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-g", over: true }, { id: "ask-g", over: false }]);
+    noKeyboard.mockRestore();
   });
 
   it("names it again in place when the core learns its site (the Automation permission given)", async () => {

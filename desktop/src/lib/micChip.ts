@@ -119,8 +119,17 @@ export function chipSeconds(ask: Pick<AskPayload, "seconds" | "v2">): number {
   return Number.isFinite(ask.seconds) && ask.seconds > 0 ? ask.seconds : ask.v2 ? 12 : 8;
 }
 
+/** What Never for … is for: a browser's site, else the app. */
+function neverName(ask: AskPayload): string {
+  return (ask.browser ? ask.site?.trim() : null) || chipApp(ask) || chipSubject(ask) || "";
+}
+
 /** The line after Never for … (5 s, with Undo): "claude.ai won't be asked about again." */
 export function neverLine(ask: AskPayload): string {
-  const name = (ask.browser ? ask.site?.trim() : null) || chipApp(ask) || chipSubject(ask) || "";
-  return t(":name won't be asked about again.", { name });
+  return t(":name won't be asked about again.", { name: neverName(ask) });
+}
+
+/** Never for … couldn't be saved: the prompt says so before it goes. */
+export function neverNotKeptLine(ask: AskPayload): string {
+  return t("Couldn't save that. :name may be asked about again.", { name: neverName(ask) });
 }

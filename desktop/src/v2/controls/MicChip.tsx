@@ -10,16 +10,18 @@
 // - Enter is the main button and Esc is Not now, read from the system once the pointer has moved onto it (the window
 //   never takes the keyboard; overlay::PromptKeys). A line along its foot shows its 12 s, standing still while anything
 //   holds it (`held`: the pointer, its menu, the Automation dialog; the core's). Its time is the core's alone: it goes on
-//   the core's ask:hide, which counts as Not now. The keyboard's focus in it holds it too.
+//   the core's ask:hide, which counts as Not now. The keyboard's focus in it holds it too, while its window has the
+//   keyboard (a menu's item focused in a window that never takes it doesn't count).
 // - On a test or exam page (the assessment group) it offers recording only. After Never for …, it says
-//   "claude.ai won't be asked about again." with Undo for 5 s (the core takes it away).
+//   "claude.ai won't be asked about again." with Undo for 5 s (the core takes it away; Undo brings the prompt back for
+//   that call), or that it couldn't be saved.
 // Nothing moves under the pointer: an error shows under the buttons, the menu under the card. It speaks the main
 // window's language (Urdu: Nastaliq, right to left), as the whole after-call window does.
 import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type AskAnswer, type AskPayload } from "../../lib/ipc";
 import { useEscape } from "../../lib/callChoice";
-import { chipChoices, chipIcon, chipSeconds, chipSecondLine, chipTitle, chipTitleLine, neverLine } from "../../lib/micChip";
+import { chipChoices, chipIcon, chipSeconds, chipSecondLine, chipTitle, chipTitleLine, neverLine, neverNotKeptLine } from "../../lib/micChip";
 import { SourceLogo } from "../../components/SourceLogos";
 import { GlobeIcon, LucideMicIcon } from "../../components/Icons";
 import { lineDir, t, withParts } from "../../i18n";
@@ -37,6 +39,9 @@ function useHold(id: string, held: boolean) {
     if (told.current) void api.askHold(id, false).catch(() => undefined);
   }, [id]);
 }
+
+/** Whether its window has the keyboard: only then does the focus inside it hold its time. */
+const hasKeyboard = () => typeof document.hasFocus !== "function" || document.hasFocus();
 
 /** Enter: in the page (a focused window, a test), or read from the system while the pointer is over it (`window:enter`). */
 function useEnter(action: () => void) {
@@ -72,8 +77,9 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [focused, setFocused] = useState(false);
-  // Never for …: "claude.ai won't be asked about again." with Undo, until the core takes it away (5 s).
-  const [never, setNever] = useState(false);
+  // Never for …: "claude.ai won't be asked about again." with Undo, or that it couldn't be saved, until the core takes
+  // it away (5 s).
+  const [never, setNever] = useState<"kept" | "not_kept" | null>(null);
   const busy = useRef(false);
   const menuId = useId();
   const firstItem = useRef<HTMLButtonElement | null>(null);
@@ -87,19 +93,21 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
     setMenu(false);
     try {
       await api.askAnswer(ask.id, value);
-      if (value === "never") setNever(true);
+      if (value === "never") setNever("kept");
       else onClose(ask.id);
     } catch (e) {
-      setError(errorMessage(e));
+      // Never for … not saved: the line says so, and the prompt goes with the core's 5 s as after one saved.
+      if (value === "never") setNever("not_kept");
+      else setError(errorMessage(e));
     } finally {
       busy.current = false;
     }
   }, [ask.id, onClose]);
 
+  // Undo: the core puts the rules back and shows the prompt again for that call (ask:show), or takes it away (ask:hide).
   const undo = async () => {
     try {
       await api.askUndo(ask.id);
-      onClose(ask.id);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -114,7 +122,7 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
   useEffect(() => {
     if (menu) firstItem.current?.focus();
     // A menu item that held the focus is gone with the menu (no blur comes): the focus is read again.
-    else setFocused(!!stack.current && stack.current.contains(document.activeElement));
+    else setFocused(hasKeyboard() && !!stack.current && stack.current.contains(document.activeElement));
   }, [menu]);
 
   const { line, subject } = chipTitleLine(ask);
@@ -137,19 +145,19 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
 
   // Focus inside it (a keyboard, a screen reader) holds its time as the pointer does; leaving it lets go.
   const focusHandlers = {
-    onFocus: () => setFocused(true),
+    onFocus: () => setFocused(hasKeyboard()),
     onBlur: (e: FocusEvent<HTMLDivElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
     },
   };
   if (never) {
-    const line = neverLine(ask);
+    const line = never === "kept" ? neverLine(ask) : neverNotKeptLine(ask);
     return (
       <div className="el-root el-embedded el-mic-chip-stack" {...focusHandlers}>
-        <section className="el-mic-chip el-mic-chip--done" data-hit data-testid="mic-chip-never" role="status" aria-label={line}>
+        <section className="el-mic-chip el-mic-chip--done" data-hit data-testid="mic-chip-never" data-kept={never === "kept"} role="status" aria-label={line}>
           <div className="el-mic-chip__done">
             <p className="el-mic-chip__title" dir={lineDir(line)}>{line}</p>
-            <Button variant="quiet" size="sm" onClick={() => void undo()}>{t("Undo")}</Button>
+            {never === "kept" && <Button variant="quiet" size="sm" onClick={() => void undo()}>{t("Undo")}</Button>}
           </div>
           {error && <p className="el-mic-chip__error" role="alert" dir={lineDir(error)}>{error}</p>}
         </section>
