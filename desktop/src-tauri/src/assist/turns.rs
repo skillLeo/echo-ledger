@@ -160,21 +160,30 @@ pub fn e2e_ms(other_voiced_wall_ms: Option<u64>, painted_wall_ms: Option<u64>) -
     painted.checked_sub(voiced).filter(|ms| *ms <= 60_000)
 }
 
-/// Words that start a question in the languages people speak on calls (English, Roman Urdu), for the early start.
-const QUESTION_STARTS: [&str; 30] = [
+/// Words that start a question in English, after any lead-in word ([`LEAD_INS`]).
+const QUESTION_STARTS: [&str; 24] = [
     "what", "why", "how", "when", "where", "who", "which", "whose", "can", "could", "would", "will", "do", "does", "did", "are",
-    "is", "have", "has", "should", "tell", "describe", "explain", "walk", "kya", "kaise", "kyun", "kab", "kahan", "kaun",
+    "is", "have", "has", "should", "tell", "describe", "explain", "walk",
 ];
+/// Words people put before a question ("so what is…", "and how…").
+const LEAD_INS: [&str; 10] = ["so", "and", "okay", "ok", "well", "now", "then", "but", "right", "alright"];
+/// Roman Urdu's question words, wherever they are in the sentence ("aap kaise hain", "notice period kitna hai").
+const ROMAN_QUESTION_WORDS: [&str; 10] = ["kya", "kaise", "kyun", "kyon", "kab", "kahan", "kaun", "kitna", "kitne", "kitni"];
+/// Urdu's, wherever they are.
+const URDU_QUESTION_WORDS: [&str; 6] = ["کیا", "کیسے", "کیوں", "کب", "کہاں", "کتنا"];
 
-/// Whether partial words look like a question (pure): a question mark, or a question word first. The relay decides;
-/// this only keeps the early start from going for every pause.
+/// Whether partial words look like a question (pure): a question mark, an English question word first (after a
+/// lead-in), or an Urdu or Roman Urdu question word anywhere. The relay decides; this only keeps the early start from
+/// going for every pause.
 pub fn question_like(text: &str) -> bool {
     let text = text.trim();
     if text.contains('?') || text.contains('؟') {
         return true;
     }
-    let first = text.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-    QUESTION_STARTS.contains(&first.as_str()) || text.starts_with("کیا") || text.starts_with("کیسے") || text.starts_with("کیوں")
+    let words: Vec<String> = text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
+    let first = words.iter().find(|w| !LEAD_INS.contains(&w.as_str()));
+    first.is_some_and(|w| QUESTION_STARTS.contains(&w.as_str()))
+        || words.iter().any(|w| ROMAN_QUESTION_WORDS.contains(&w.as_str()) || URDU_QUESTION_WORDS.contains(&w.as_str()))
 }
 
 /// Turns of one Live Assist session, per side, and who speaks.
@@ -427,13 +436,19 @@ mod tests {
     fn the_early_start_fires_on_a_real_pause_after_a_question_and_once() {
         let mut feeder = TurnFeeder::default();
         let t0 = Instant::now();
+        let mut during = None;
         let sent = play(&mut feeder, "other_pauses_after_question.json", t0, |f, ms| {
             if ms == 1_400 {
                 // A question-like partial while they still speak: the levels' silence then (one look ago at most).
                 let first = f.partial(AudioChannel::System, "so what is your notice period", t0 + Duration::from_millis(ms));
                 assert!(matches!(first, Some(ClientMessage::TurnPartial(Turn { silence_ms: Some(s), .. })) if s <= 100));
             }
+            if ms == 1_800 {
+                // The same words again during the pause carry the real silence, not the words' age.
+                during = f.partial(AudioChannel::System, "so what is your notice period", t0 + Duration::from_millis(ms));
+            }
         });
+        assert!(matches!(during, Some(ClientMessage::TurnPartial(Turn { silence_ms: Some(s), .. })) if (300..=400).contains(&s)), "{during:?}");
         let partials: Vec<(u64, u64)> = sent.iter().filter_map(|(ms, m)| match m {
             ClientMessage::TurnPartial(t) => Some((*ms, t.silence_ms.unwrap())),
             _ => None,
@@ -442,9 +457,7 @@ mod tests {
         assert_eq!(partials.len(), 1, "{partials:?}");
         let (at, silence) = partials[0];
         assert!((1_650..=1_750).contains(&at) && (150..=250).contains(&silence), "{at} ms, silence {silence}");
-        // A partial that arrives during the pause carries the real silence, not the words' age.
-        let later = feeder.partial(AudioChannel::System, "so what is your notice period please", t0 + Duration::from_millis(1_800));
-        assert!(matches!(later, Some(ClientMessage::TurnPartial(Turn { silence_ms: Some(s), .. })) if s >= 250));
+
     }
 
     #[test]
@@ -457,7 +470,9 @@ mod tests {
             }
         });
         assert!(sent.iter().all(|(_, m)| !matches!(m, ClientMessage::TurnPartial(_))));
-        assert!(question_like("What is your notice period") && question_like("aap kaise hain") && question_like("notice period?") && !question_like("okay great"));
+        assert!(question_like("What is your notice period") && question_like("so what is your notice period") && question_like("aap kaise hain"));
+        assert!(question_like("notice period kitna hai") && question_like("notice period?") && question_like("آپ کیسے ہیں"));
+        assert!(!question_like("okay great") && !question_like("so that is fine"));
     }
 
     #[test]
@@ -471,6 +486,34 @@ mod tests {
         speech.hear(t0, 5_000, Some(0.0), Some(0.05), false);
         speech.hear(t0 + Duration::from_millis(50), 5_050, Some(0.0), Some(0.0), false);
         assert_eq!(speech.other_voiced_wall_ms(), Some(5_000));
+    }
+
+
+    #[test]
+    fn the_levels_are_looked_at_every_50_ms_in_a_session_and_the_card_stays_built_for_it() {
+        let module = include_str!("mod.rs");
+        let speech = &module[module.find("pub fn spawn_speech(").unwrap()..];
+        assert!(speech.contains("state.capture.levels_between(wall.saturating_sub(100), wall)"));
+        assert!(speech.contains("crate::lifecycle::keep_card_warm(&app, keep);"));
+        assert_eq!(super::super::SPEECH_TICK, Duration::from_millis(50));
+        assert!(include_str!("../lib.rs").contains("assist::spawn_speech(handle.clone());"));
+        // `me_speaking` only to a relay whose ready lists it.
+        assert!(include_str!("live.rs").contains("r.turns.me_speaking = me_speaking;"));
+        // The card kept built for the session is let go when it ends.
+        assert_eq!(crate::lifecycle::card_warm_change(false, true), Some(true));
+        assert_eq!(crate::lifecycle::card_warm_change(true, false), Some(false));
+        assert_eq!(crate::lifecycle::card_warm_change(true, true), None);
+        // Headphones: a Bluetooth headset or earbuds, or a headset's name.
+        use crate::audio::devices::headphones_in_use;
+        use crate::audio::platform::InputDevice;
+        let mic = |name: &str, bluetooth: bool| InputDevice { id: "m".into(), name: name.into(), is_default: true, bluetooth };
+        assert!(headphones_in_use(Some(&mic("AirPods Pro", true))));
+        assert!(headphones_in_use(Some(&mic("Headset Microphone (USB)", false))));
+        assert!(!headphones_in_use(Some(&mic("MacBook Pro Microphone", false))));
+        assert!(!headphones_in_use(None));
+        // End to end goes with the shown report.
+        let live = include_str!("live.rs");
+        assert!(live.contains("let e2e = super::turns::e2e_ms(state.assist.other_voiced_wall_ms(), painted_at_ms);"));
     }
 
 }
