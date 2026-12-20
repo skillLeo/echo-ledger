@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { setNewNames } from "../../i18n/names";
 import { listen } from "@tauri-apps/api/event";
 import { announceReady, api, errorMessage, listenForFileDrops, listenTo, type AppStatus, type ClientFolder, type LibraryItem, type LibraryViews, type LockStatus, type SmartFolder } from "../../lib/ipc";
 import { loadMainView, rememberMainView, restoreScroll, trackScroll, type MainTab, type MainView } from "../../lib/mainView";
@@ -211,6 +212,8 @@ export default function MainApp() {
   // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts).
   const [ui, setUi, flagsReadFor] = useUiFlags(!!status?.paired, tab, !!status?.recording);
+  // V23-02: the Call Assistant's names in this window while `ca_names` is on, before its page draws.
+  setNewNames(!!ui.flags.ca_names);
   // UX-07 (v21_zoom): zoom like Chrome, in this window only. Off, the window is at 100% (main.tsx may have put a kept
   // zoom back before the flags were known). On: the kept zoom, the keys (⌘+ ⌘= ⌘− ⌘0, Ctrl elsewhere, the number pad's
   // too; the menu bar's own on a Mac), Ctrl + the wheel, and the menu bar's View items.

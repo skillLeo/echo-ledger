@@ -4,6 +4,7 @@
 // AdminTranscriptPlayerTest compares the transcript copy formats with format.ts's). index.ts loads the catalogues, sets
 // the window's <html lang dir> and gives React its hooks, and re-exports all of this: the app imports "../i18n".
 import { CONTEXT_EN } from "./context.ts";
+import { renamedKey } from "./names.ts";
 
 export type Lang = "en" | "ur";
 export const LANGS: readonly Lang[] = ["en", "ur"];
@@ -161,7 +162,11 @@ export function fill(line: string, values: Values, rtl = isRtl()): string {
 }
 
 /** The line for a key: the catalogue's; else a context key's English (context.ts); else the English key itself. */
-const lineOf = (text: string): string => lines[text] ?? CONTEXT_EN[text] ?? text;
+const lineOf = (said: string): string => {
+  // The Call Assistant's new names while `ca_names` is on (names.ts).
+  const text = renamedKey(said);
+  return lines[text] ?? CONTEXT_EN[text] ?? text;
+};
 
 /**
  * The words for `text` (English: the key itself, or a context key's English: t("library_context.saved_view") is
@@ -276,7 +281,7 @@ export function subscribeLanguage(listener: () => void): () => void {
 export function wordsIn(lang?: Lang): { t: (text: string, values?: Values) => string; tc: (text: string, n: number, values?: Values) => string } {
   if (lang !== "en") return { t, tc };
   return {
-    t: (text, values) => (values ? fill(CONTEXT_EN[text] ?? text, values, false) : CONTEXT_EN[text] ?? text),
-    tc: (text, n, values) => fill(choose(CONTEXT_EN[text] ?? text, n, "en"), values?.count === undefined || values.count === null ? { ...values, count: n } : values, false),
+    t: (said, values) => { const text = renamedKey(said); return values ? fill(CONTEXT_EN[text] ?? text, values, false) : CONTEXT_EN[text] ?? text; },
+    tc: (said, n, values) => { const text = renamedKey(said); return fill(choose(CONTEXT_EN[text] ?? text, n, "en"), values?.count === undefined || values.count === null ? { ...values, count: n } : values, false); },
   };
 }

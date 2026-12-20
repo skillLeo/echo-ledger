@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useUiFlags } from "../../v2/flags";
+import { newNames, setNewNames } from "../../i18n/names";
 import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
 import { ShareLine, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
-import { CloseIcon, CopyIcon, GripIcon, SparkleIcon } from "../../components/Icons";
+import { CloseIcon, CopyIcon, GripIcon, LucideHeadsetIcon as HeadsetIcon, SparkleIcon } from "../../components/Icons";
 import { assistButtonFailure } from "../../lib/assistButton";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -135,6 +137,9 @@ export default function OverlayApp() {
   // Where the stream stands, in the main window's language; the window keeps its own layout for the captions.
   useKeptLanguage({ root: false });
   const { t } = useT();
+  // V23-02: the Call Assistant's names on the captions while `ca_names` is on.
+  const [ui] = useUiFlags(true, "captions", false);
+  setNewNames(!!ui.flags.ca_names);
   const [state, dispatch] = useReducer(captionsReducer, initialCaptions);
   const [visible, setVisible] = useState(false);
   const [lines, setLines] = useState<2 | 3 | 5>(3);
@@ -407,7 +412,7 @@ export default function OverlayApp() {
           {assist && (
             <button type="button" className={`overlay-assist${assistBusy ? " overlay-assist--busy" : ""}`} data-hit={hit} title={assistTip} aria-description={assistTip}
               aria-busy={assistBusy || undefined} aria-disabled={assistBusy || undefined} onClick={openAssist}>
-              <SparkleIcon size={13} />
+              {newNames() ? <HeadsetIcon size={16} /> : <SparkleIcon size={13} />}
               <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>
           )}

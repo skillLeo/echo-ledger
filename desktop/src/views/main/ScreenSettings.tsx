@@ -6,7 +6,7 @@ import { api, type ScreensDuring, type ScreensStatus, type ScreenTarget, type Se
 import { setting } from "../../lib/settingsRegistry";
 import { useLockedTag, useLocked } from "./Upgrade";
 import { EntityRow, InfoRow, LinkRow, ResetRow, Section, SelectRow, SwitchRow } from "./SettingsControls";
-import { t } from "../../i18n";
+import { t, wordsIn } from "../../i18n";
 
 export const TARGET_HINT: Record<ScreenTarget, string> = {
   get meeting_window() { return t("Only the meeting app's window: nothing else on your screen is kept."); },
@@ -63,7 +63,7 @@ export function ScreenMomentsPage({ settings, patch, onExcluded }: { settings: S
     blocked,
     // SCR-01: the rule in one plain line ("Screens: off, on during calls"); a plan without screens says what they are.
     locked ? setting("screen.enabled").description : screensRuleLine({ ...settings, screenMoments: on }),
-    on ? TARGET_HINT[settings.screenTarget] + (settings.screenTarget === "whole_screen" && status?.platform === "windows" ? WINDOWS_WHOLE_SCREEN : "") : null,
+    on ? TARGET_HINT[settings.screenTarget] + (settings.screenTarget === "whole_screen" && status?.platform === "windows" ? ` ${wordsIn("en").t(WINDOWS_WHOLE_SCREEN.trim())}` : "") : null,
     on && status?.platform === "windows" ? (status.borderless
       ? "Windows 11 captures without the yellow border. If it still shows, allow borderless capture for EchoLedger in Windows Settings."
       : "Windows 10 draws a yellow border around the meeting window while screens are on. Windows 11 captures without it.") : null,
