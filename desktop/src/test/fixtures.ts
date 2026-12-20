@@ -146,6 +146,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistHintLevel: null,
     assistThinking: null,
     assistScreenHelp: false,
+    screenHelpTarget: "auto",
     assistStyleReset: false,
     captionOffset: null,
     captionPlace: null,

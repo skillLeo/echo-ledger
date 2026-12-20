@@ -31,6 +31,9 @@ pub const HIDE_LIVE_WORDS: &str = "hide_live_words";
 /// V23-11: "Private during calls" was turned on once for this account (`privacy::share::migrate_private_calls`): no
 /// other device of it does it again.
 pub const PRIVATE_CALLS_MIGRATED: &str = "private_calls_migrated";
+/// Settings that stay on this computer and are never part of the account's preferences (the R2 lesson): screen help's
+/// switch and what it looks at.
+pub const DEVICE_ONLY: [&str; 2] = ["assistScreenHelp", "screenHelpTarget"];
 
 /// The most contacts and apps whose choices are counted for the offer (the oldest goes first).
 pub const OFFER_COUNTS: usize = 100;
@@ -724,6 +727,23 @@ fn was_declined(rules: &CallRules, offer: &RuleOffer) -> bool {
 mod tests {
     use super::*;
     use crate::net::models::CallRule;
+
+    #[test]
+    fn screen_help_s_settings_stay_on_this_computer() {
+        for key in DEVICE_ONLY {
+            assert!(!sendable(key, &Value::Bool(true)), "{key}");
+            assert!(!sendable(key, &Value::String("meeting".into())), "{key}");
+        }
+        assert_eq!(DEVICE_ONLY, ["assistScreenHelp", "screenHelpTarget"]);
+        // An account's prefs that name them are read as if they didn't, and nothing of them is ever sent.
+        let named = read(Some(&serde_json::json!({"assistScreenHelp": true, "screenHelpTarget": "mine"})));
+        assert_eq!(named, read(Some(&serde_json::json!({}))));
+        let local = Settings { assist_screen_help: true, screen_help_target: "mine".into(), ..Settings::default() };
+        if let Some(account) = named {
+            let merged = merge(&local, &account, &Outbox::default());
+            assert!(merged.send.iter().all(|(key, _)| !DEVICE_ONLY.contains(key)));
+        }
+    }
 
     #[test]
     fn the_streak_reads_and_writes_the_contract_s_names_and_counts() {

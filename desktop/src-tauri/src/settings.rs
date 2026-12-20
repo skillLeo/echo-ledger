@@ -383,6 +383,9 @@ pub struct Settings {
     /// The prep's "Screen help" switch: screen help comes on as each call's Call Assistant starts (off by default; the
     /// card turns it on or off during a call).
     pub assist_screen_help: bool,
+    /// What screen help looks at first: `auto` (the window being shared, else the meeting window), `meeting`, `mine`
+    /// (the window in front) or `ask` (the person picks each call). On this computer only (`call_prefs::DEVICE_ONLY`).
+    pub screen_help_target: String,
     /// The card's saved choices were set back to Natural once, with the new card (CA-A2): never again after that.
     pub assist_style_reset: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
@@ -509,6 +512,7 @@ impl Default for Settings {
             assist_hint_level: None,
             assist_thinking: None,
             assist_screen_help: false,
+            screen_help_target: "auto".into(),
             assist_style_reset: false,
             caption_offset: None,
             caption_place: None,

@@ -39,6 +39,8 @@ pub const FLAG: &str = "ca_screen_help";
 pub const FOLDER_FLAG: &str = "ca_project_folder";
 /// A frame goes out at most this wide (and this tall).
 pub const MAX_WIDTH: u32 = 1280;
+/// Look closer: the same window, this wide at most (a new picture: one more look).
+pub const CLOSER_WIDTH: u32 = 1920;
 pub const MAX_HEIGHT: u32 = 1600;
 /// The other side's words send a frame only when this share of the window changed since the last frame sent.
 pub const CHANGE_SHARE: f32 = 0.10;
@@ -63,6 +65,8 @@ pub const NOT_AVAILABLE: &str = "Screen help isn't available yet.";
 pub const NOT_RUNNING: &str = "Live Assist isn't running.";
 pub const PICK_FIRST: &str = "Pick a window first.";
 pub const BUSY: &str = "Still looking at the last one.";
+/// The card's question when the window seems to show a secret.
+pub const SECRET_QUESTION: &str = "This screen seems to show a password or key. Send it anyway?";
 pub const RECONNECTING: &str = "Live Assist is reconnecting. Try again in a moment.";
 pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
@@ -70,6 +74,28 @@ pub const NO_ANSWER: &str = "Screen help didn't answer. Try again.";
 /// Apply of a file tools can run on their own (or a dot file) asks for a second click with this line.
 pub const CONFIRM: &str = "This adds a file other tools can run on their own. Check the code, then press Apply anyway.";
 pub const ALLOW_CAPTURE: &str = crate::screens::ALLOW_SCREEN_CAPTURE;
+
+// ---- Test and exam pages -------------------------------------------------------------------------------------
+
+/// The assessment group (plan V23-13's list, until it arrives through the call sites): screen help never looks at them.
+pub const ASSESSMENT_SITES: [&str; 14] = [
+    "hackerrank.com", "codility.com", "coderpad.io", "codesignal.com", "testgorilla.com", "hirevue.com", "leetcode.com/assessment", "hackerearth.com",
+    "mettl.com", "karat.com", "imocha.io", "examity.com", "proctoru.com", "honorlock.com",
+];
+pub const ASSESSMENT_REFUSED: &str = "Screen help is off on test and exam pages.";
+
+/// Whether a window's title names a test or exam site (pure): its address, or the site's name as a whole word
+/// ("HackerRank", "CoderPad"); LeetCode only with "assessment".
+pub fn is_assessment(title: &str) -> bool {
+    let lower = title.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    ASSESSMENT_SITES.iter().any(|site| {
+        let (host, path) = site.split_once('/').unwrap_or((site, ""));
+        let name = host.split('.').next().unwrap_or(host);
+        let named = lower.contains(host) || words.contains(&name);
+        named && (path.is_empty() || words.contains(&path))
+    })
+}
 
 // ---- What the other side's words point at --------------------------------------------------------------------
 
@@ -128,7 +154,12 @@ pub fn content_area(frame: &Frame) -> (u32, u32, u32, u32) {
 
 /// The size a `width` × `height` area goes out at (pure): 1280 px wide and 1600 px tall at most, its shape kept.
 pub fn send_size(width: u32, height: u32) -> (u32, u32) {
-    let scale = (f64::from(MAX_WIDTH) / f64::from(width.max(1))).min(f64::from(MAX_HEIGHT) / f64::from(height.max(1))).min(1.0);
+    send_size_at(width, height, MAX_WIDTH)
+}
+
+/// [`send_size`] at `max_width` (Look closer's [`CLOSER_WIDTH`]).
+pub fn send_size_at(width: u32, height: u32, max_width: u32) -> (u32, u32) {
+    let scale = (f64::from(max_width) / f64::from(width.max(1))).min(f64::from(MAX_HEIGHT) / f64::from(height.max(1))).min(1.0);
     (((f64::from(width) * scale).round() as u32).max(1), ((f64::from(height) * scale).round() as u32).max(1))
 }
 
@@ -150,10 +181,15 @@ impl std::fmt::Debug for Encoded {
 /// The frame as the relay gets it: its content area, scaled down ([`send_size`]), a JPEG within `max_chars` of base64
 /// (less quality, then smaller, until it fits).
 pub fn encode(frame: &Frame, max_chars: usize) -> Result<Encoded, &'static str> {
+    encode_at(frame, max_chars, MAX_WIDTH)
+}
+
+/// [`encode`] at `max_width` wide at most.
+pub fn encode_at(frame: &Frame, max_chars: usize, max_width: u32) -> Result<Encoded, &'static str> {
     let (x, y, w, h) = content_area(frame);
     let offset = y as usize * frame.stride + x as usize * 4;
     let area = &frame.bgra[offset..];
-    let (base_w, base_h) = send_size(w, h);
+    let (base_w, base_h) = send_size_at(w, h, max_width);
     for (shrink, quality) in [(1.0, 80u8), (1.0, 65), (0.8, 60), (0.64, 50)] {
         let (ow, oh) = (((f64::from(base_w) * shrink) as u32).max(1), ((f64::from(base_h) * shrink) as u32).max(1));
         let rgb = crate::screens::encode::bgra_to_rgb(area, w, h, frame.stride, ow, oh);
@@ -259,6 +295,8 @@ pub struct Helper {
     connected: bool,
     /// Numbers the Say's sentences in arrival order ([`Route::Numbered`]).
     deltas: u64,
+    /// The last look stopped to ask about a secret on the screen ([`SECRET_QUESTION`]).
+    secret_pending: bool,
 }
 
 /// The panel's state for the card.
@@ -284,6 +322,8 @@ pub struct HelpState {
     pub nudge: bool,
     /// The system's own window picker is offered (macOS); Windows offers the app's list only.
     pub system_picker: bool,
+    /// The last look stopped to ask: the screen seems to show a password or key (Send anyway sends it).
+    pub secret_pending: bool,
     /// The Look at screen shortcut as people read it, while it is held.
     pub hotkey: Option<String>,
     /// macOS lets EchoLedger capture the screen.
@@ -446,6 +486,7 @@ impl Helper {
             return Err(BUSY);
         }
         self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now });
+        self.secret_pending = false;
         self.notice = None;
         self.nudge_at = None;
         Ok(())
@@ -618,6 +659,7 @@ impl Helper {
             notice: self.notice.clone(),
             nudge: self.nudge_at.is_some_and(|at| at.elapsed() < NUDGE_FOR),
             system_picker: cfg!(target_os = "macos"),
+            secret_pending: self.secret_pending,
             hotkey: self.hotkey.clone(),
             permission,
         }
@@ -626,6 +668,18 @@ impl Helper {
 
 /// The smart default window (pure): while the person shares, the window in front that isn't the meeting app's (what
 /// they present); else the meeting window, which shows the other side's share; else none.
+/// The window screen help starts with, by Settings' "Looks at" (pure): `meeting` the meeting window, `mine` the window
+/// in front, `ask` none (the person picks), `auto` the smart default ([`default_window`]).
+pub fn target_window(target: &str, listed: &[Pickable], person_shares: bool) -> Option<Picked> {
+    let to = |p: &Pickable, kind| Picked { kind, id: p.id, title: p.title.clone(), app: p.app.clone() };
+    match target {
+        "meeting" => listed.iter().find(|p| p.meeting).map(|p| to(p, Kind::Meeting)),
+        "mine" => listed.iter().find(|p| !p.meeting).map(|p| to(p, Kind::Window)),
+        "ask" => None,
+        _ => default_window(listed, person_shares),
+    }
+}
+
 pub fn default_window(listed: &[Pickable], person_shares: bool) -> Option<Picked> {
     let to = |p: &Pickable, kind| Picked { kind, id: p.id, title: p.title.clone(), app: p.app.clone() };
     if person_shares && let Some(front) = listed.iter().find(|p| !p.meeting) {
@@ -759,7 +813,7 @@ pub fn set_on(app: &AppHandle, on: bool) -> AppResult<HelpState> {
             system.request_permission();
         }
         if current(app).window().is_none()
-            && let Some(picked) = default_window(&windows(app), person_shares(app))
+            && let Some(picked) = target_window(&app_state.settings().screen_help_target, &windows(app), person_shares(app))
         {
             current(app).pick(picked);
         }
@@ -774,6 +828,13 @@ pub fn set_on(app: &AppHandle, on: bool) -> AppResult<HelpState> {
 
 /// A session started: screen help comes on when the prep's switch asked for it (Settings `assist_screen_help`).
 pub fn session_started(app: &AppHandle) {
+    // Help me now from anywhere while the call runs (registered on a worker: it waits for the main thread).
+    let keys = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        for action in live_keys(true, false) {
+            let _ = crate::shortcuts::register_live_only(&keys, action);
+        }
+    });
     if app.state::<crate::AppState>().settings().assist_screen_help && flag_on(app, FLAG) {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
@@ -845,6 +906,19 @@ fn resolve(app: &AppHandle, picked: &Picked) -> Result<(Target, Picked), &'stati
     }
 }
 
+/// Whether what a look would send shows a secret's strong shape ([`crate::screens::secrets`]): the text read on the
+/// picture (on this computer, in memory), the question, the pinned files.
+fn shows_secret(frame: Option<&Encoded>, question: &str, project: Option<&ScreenProject>) -> bool {
+    use crate::screens::secrets::looks_secret;
+    if looks_secret(question) || project.is_some_and(|p| p.files.iter().any(|f| looks_secret(&f.text))) {
+        return true;
+    }
+    frame
+        .and_then(|f| base64::engine::general_purpose::STANDARD.decode(&f.data).ok())
+        .and_then(|jpeg| crate::screens::ocr::read_picture(&jpeg))
+        .is_some_and(|text| looks_secret(&text))
+}
+
 /// What starts a look: always one of the person's presses. The other side's words never send a picture ([`heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trigger {
@@ -875,7 +949,19 @@ impl Trigger {
 /// One look, at a press of the person's (blocking: captures and encodes): a frame of the window (none when no window
 /// is picked and the person typed a question), the question with the project's file names that may matter, and the
 /// files they pinned go to the relay. Every problem is said on the panel; nothing is sent then.
-pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
+pub fn look(app: &AppHandle, trigger: Trigger, question: &str) -> HelpState {
+    look_with(app, trigger, question, Look::default())
+}
+
+/// How a look goes: Look closer (a larger picture, one more look), and Send anyway after the secrets question.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub closer: bool,
+    pub send_anyway: bool,
+}
+
+/// [`look`] with its options.
+pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) -> HelpState {
     let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
     let (picked, folder, pinned) = {
         let h = current(app);
@@ -908,6 +994,10 @@ pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
                 Ok(found) => found,
                 Err(why) => return fail(why),
             };
+            // Test and exam pages: never looked at.
+            if is_assessment(&now.title) {
+                return fail(ASSESSMENT_REFUSED);
+            }
             seen = Some(now);
             let app_state = app.state::<crate::AppState>();
             let system = app_state.screens.system();
@@ -916,7 +1006,7 @@ pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
                 Err(_) => return fail(CAPTURE_FAILED),
             };
             luma = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride);
-            match encode(&frame, MAX_IMAGE) {
+            match encode_at(&frame, MAX_IMAGE, if how.closer { CLOSER_WIDTH } else { MAX_WIDTH }) {
                 Ok(encoded) => Some(encoded),
                 Err(why) => return fail(why),
             }
@@ -926,6 +1016,13 @@ pub fn look(app: &AppHandle, _trigger: Trigger, question: &str) -> HelpState {
     // Names only from the folder's list (no file is read for them); the pinned files go whole.
     let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
     let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
+    // A password or a key on the screen, in the question or in a pinned file: the card asks before anything goes.
+    if !how.send_anyway && shows_secret(frame.as_ref(), question, project.as_ref()) {
+        current(app).abandon();
+        current(app).secret_pending = true;
+        emit_state(app);
+        return state(app);
+    }
     if project.is_some() {
         current(app).with_folder();
     }
@@ -1008,6 +1105,16 @@ pub fn sent_as(app: &AppHandle, id: &str, seq: u64) {
     }
 }
 
+/// The shortcuts a call holds (pure): Help me now while a session runs, Look at screen too while screen help is on.
+pub fn live_keys(session: bool, screen_help_on: bool) -> Vec<crate::shortcuts::Action> {
+    use crate::shortcuts::Action;
+    match (session, screen_help_on) {
+        (false, _) => Vec::new(),
+        (true, false) => vec![Action::HelpNow],
+        (true, true) => vec![Action::HelpNow, Action::LookAtScreen],
+    }
+}
+
 /// Session `id` ended: everything of its screen help is forgotten, and its shortcut let go (only when it holds it).
 pub fn session_ended(app: &AppHandle, id: &str) {
     let owned = {
@@ -1019,11 +1126,15 @@ pub fn session_ended(app: &AppHandle, id: &str) {
         h.follow(None);
         owned
     };
-    // Let go on a worker: unregistering waits for the main thread, and the caller may hold the session's lock.
-    if owned {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::shortcuts::unregister_live_only(&app, crate::shortcuts::Action::LookAtScreen));
-    }
+    // Let go on a worker: unregistering waits for the main thread, and the caller may hold the session's lock. Help
+    // me now goes with the call; Look at screen only when this call's screen help held it.
+    let app_for_keys = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::shortcuts::unregister_live_only(&app_for_keys, crate::shortcuts::Action::HelpNow);
+        if owned {
+            crate::shortcuts::unregister_live_only(&app_for_keys, crate::shortcuts::Action::LookAtScreen);
+        }
+    });
     emit_state(app);
 }
 
@@ -1335,6 +1446,44 @@ mod tests {
         for line in ["What is your notice period?", "This codec is old", "Tell me about yourself", "I'll share the code later", "", "screens are fine"] {
             assert!(!refers_to_screen(line), "{line}");
         }
+    }
+
+    #[test]
+    fn test_and_exam_pages_are_never_looked_at() {
+        for title in [
+            "Question 3 - HackerRank - Google Chrome",
+            "codility.com — Microsoft Edge",
+            "CoderPad Interview",
+            "CodeSignal Pre-Screen",
+            "LeetCode Assessment - Arc",
+            "HireVue | Interview",
+            "Online test · hackerearth.com",
+            "Karat Interview",
+            "ProctorU",
+        ] {
+            assert!(is_assessment(title), "{title}");
+        }
+        for title in ["UserController.php - shop-admin - Visual Studio Code", "Zoom Meeting", "LeetCode - Two Sum", "Karate class schedule", "Google Meet"] {
+            assert!(!is_assessment(title), "{title}");
+        }
+    }
+
+    #[test]
+    fn the_live_shortcuts_follow_the_call_and_the_switch() {
+        use crate::shortcuts::Action;
+        assert_eq!(live_keys(false, false), Vec::<Action>::new(), "no call: none held");
+        assert_eq!(live_keys(true, false), [Action::HelpNow], "a call: Help me now only");
+        assert_eq!(live_keys(true, true), [Action::HelpNow, Action::LookAtScreen], "screen help on: Look at screen too");
+        assert_eq!(live_keys(false, true), Vec::<Action>::new(), "the switch alone holds nothing");
+    }
+
+    #[test]
+    fn look_closer_goes_out_1920_px_wide_at_most() {
+        let window = code_window(2880, 1800);
+        let closer = encode_at(&window, MAX_IMAGE, CLOSER_WIDTH).unwrap();
+        assert_eq!(closer.width, 1920);
+        assert_eq!(encode(&window, MAX_IMAGE).unwrap().width, 1280);
+        assert_eq!(send_size_at(4000, 1000, CLOSER_WIDTH), (1920, 480));
     }
 
     #[test]

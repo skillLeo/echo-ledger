@@ -30,6 +30,8 @@ pub enum Action {
     TranslateHide,
     /// Screen help's Look at screen: registered only while screen help is on in a call (never in [`Action::ALL`]).
     LookAtScreen,
+    /// The Call Assistant's Help me now: registered only while a session runs (never in [`Action::ALL`]).
+    HelpNow,
 }
 
 impl Action {
@@ -68,6 +70,7 @@ impl Action {
             Action::TranslateLock => "Lock or move Live Translate",
             Action::TranslateHide => "Hide Live Translate",
             Action::LookAtScreen => "Look at screen",
+            Action::HelpNow => "Help me now",
         }
     }
 
@@ -85,6 +88,7 @@ impl Action {
             Action::TranslateLock => Some("CommandOrControl+Shift+T"),
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
             Action::LookAtScreen => Some(LOOK_KEYS),
+            Action::HelpNow => Some(HELP_KEYS),
         }
     }
 }
@@ -95,20 +99,57 @@ pub const STOP_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+R"
 /// Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (three modifiers, like Stop and save).
 pub const CAPTURE_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
 
+/// Help me now: ⌃⌥H on a Mac (not ⌥⌘H, Hide Others), Ctrl + Alt + H elsewhere.
+pub const HELP_KEYS: &str = "Control+Alt+H";
+
 /// Look at screen: ⌃⌥⌘L on a Mac, Ctrl + Alt + Shift + L elsewhere (three modifiers, clear of every other default).
 pub const LOOK_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+L" } else { "CommandOrControl+Alt+Shift+L" };
 
 /// Registers a shortcut held only while its feature runs (Look at screen): its keys as people read them, or none when
 /// another app holds them.
 pub fn register_live_only(app: &AppHandle, action: Action) -> Option<String> {
-    let accelerator = action.default_accelerator()?;
-    let shortcut = parse(accelerator).ok()?;
+    let map = app.state::<crate::AppState>().settings().shortcuts;
+    let running: Vec<String> = {
+        let state = app.state::<crate::AppState>();
+        state.screens.system().windows(None).into_iter().map(|w| w.facts.process).collect()
+    };
+    let accelerator = live_accelerator(&map, action, &running)?;
+    let shortcut = parse(&accelerator).ok()?;
     if app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).get(&action) == Some(&shortcut) {
-        return Some(label(accelerator, cfg!(target_os = "macos")));
+        return Some(label(&accelerator, cfg!(target_os = "macos")));
     }
     app.global_shortcut().register(shortcut).ok()?;
     app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).insert(action, shortcut);
-    Some(label(accelerator, cfg!(target_os = "macos")))
+    Some(label(&accelerator, cfg!(target_os = "macos")))
+}
+
+/// Open apps' own shortcuts a live key would take from them (the clash check): the apps (by a word of their name) and
+/// the keys. A JetBrains IDE's Call Hierarchy is ⌃⌥H on a Mac and Ctrl+Alt+H elsewhere; VS Code and Office don't use
+/// Help me now's or Look at screen's keys.
+pub const KNOWN_APP_KEYS: [(&[&str], &str); 1] = [(
+    &["idea", "intellij", "pycharm", "webstorm", "phpstorm", "rider", "goland", "clion", "rubymine", "datagrip", "android studio", "studio64", "fleet"],
+    "Control+Alt+H",
+)];
+
+/// The keys a live-only action is held with (pure): the person's own from Settings (empty: cleared), else its
+/// default; none when another action of theirs has the same keys, or an open app uses them ([`KNOWN_APP_KEYS`]).
+pub fn live_accelerator(map: &HashMap<Action, String>, action: Action, running_apps: &[String]) -> Option<String> {
+    let accelerator = match map.get(&action) {
+        Some(own) => own.trim().to_string(),
+        None => action.default_accelerator()?.to_string(),
+    };
+    if accelerator.is_empty() {
+        return None;
+    }
+    let keys = parse(&accelerator).ok()?;
+    if map.iter().any(|(other, k)| *other != action && parse(k).is_ok_and(|o| o == keys)) {
+        return None;
+    }
+    let running: Vec<String> = running_apps.iter().map(|a| a.to_lowercase()).collect();
+    let app_uses = KNOWN_APP_KEYS.iter().any(|(apps, taken)| {
+        parse(taken).is_ok_and(|t| t == keys) && running.iter().any(|r| apps.iter().any(|a| r.contains(a)))
+    });
+    (!app_uses).then_some(accelerator)
 }
 
 /// Lets go of a shortcut [`register_live_only`] holds: out of the table first, then unregistered with no lock held.
@@ -331,6 +372,37 @@ mod tests {
         // Every unregister goes through `take`: never the plugin's `unregister_all` (it holds its table while it waits).
         let source = include_str!("shortcuts.rs").split("#[cfg(test)]").next().unwrap().to_string() + include_str!("translate/mod.rs");
         assert!(!source.contains(".unregister_all("));
+    }
+
+    #[test]
+    fn help_now_and_look_at_screen_clash_with_no_editor_office_or_action_default() {
+        assert_eq!(Action::HelpNow.default_accelerator(), Some("Control+Alt+H"));
+        assert_eq!(label("Control+Alt+H", true), "⌃⌥H");
+        assert_eq!(label("Control+Alt+H", false), "Ctrl + Alt + H");
+        for action in [Action::HelpNow, Action::LookAtScreen] {
+            let keys = parse(action.default_accelerator().unwrap()).unwrap();
+            assert!(!Action::ALL.contains(&action), "live only: never in Settings' always-held list");
+            let _ = keys;
+            for other in Action::ALL.iter().chain(&[Action::TranslateLock, Action::TranslateHide]) {
+                assert_ne!(Some(keys), other.default_accelerator().map(|k| parse(k).unwrap()), "{action:?} and {other:?}");
+            }
+        }
+        // The person's own keys win, unless they clash with another action of theirs.
+        let none: Vec<String> = Vec::new();
+        let mut map = default_map();
+        map.insert(Action::HelpNow, "Control+Alt+J".into());
+        assert_eq!(live_accelerator(&map, Action::HelpNow, &none), Some("Control+Alt+J".to_string()));
+        map.insert(Action::HelpNow, map[&Action::Mark].clone());
+        assert_eq!(live_accelerator(&map, Action::HelpNow, &none), None, "the same keys as Bookmark: not held");
+        map.insert(Action::HelpNow, String::new());
+        assert_eq!(live_accelerator(&map, Action::HelpNow, &none), None, "cleared: not held");
+        assert_eq!(live_accelerator(&default_map(), Action::LookAtScreen, &none), Some(LOOK_KEYS.to_string()));
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &none), Some("Control+Alt+H".to_string()));
+        // The clash check: an open app that uses the same keys (a JetBrains IDE's Call Hierarchy is ⌃⌥H / Ctrl+Alt+H) keeps
+        // them; Help me now isn't held then (Settings can give it others). VS Code and Office don't use them.
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["PhpStorm".to_string()]), None);
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["Code".to_string(), "Microsoft Word".to_string(), "WINWORD".to_string()]), Some("Control+Alt+H".to_string()));
+        assert_eq!(live_accelerator(&default_map(), Action::LookAtScreen, &["PhpStorm".to_string()]), Some(LOOK_KEYS.to_string()));
     }
 
     #[test]

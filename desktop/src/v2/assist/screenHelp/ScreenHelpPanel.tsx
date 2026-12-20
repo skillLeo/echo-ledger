@@ -10,7 +10,7 @@ import { lineDir, t, tc } from "../../../i18n";
 import { LucideFolderInputIcon, LucideMonitorIcon } from "../../../components/Icons";
 import { Button, Icons, Segmented } from "../../components";
 import {
-  CONFIRM_LINE, SWITCH_LINE, blockTitle, changeWords, keyWordParts, stripMarks,
+  CONFIRM_LINE, SECRET_QUESTION, SWITCH_LINE, blockTitle, changeWords, keyWordParts, stripMarks,
   type Answers, type CodeBlock, type Edit, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 import "./screenHelp.css";
@@ -27,6 +27,8 @@ export type ScreenHelpActions = {
   /** Choose another window: the system's picker (the list stays when there is none). */
   onPickSystem: () => void;
   onLook: (question: string) => void;
+  /** After the secrets question: the same look, sent as it is. */
+  onSendAnyway: () => void;
   onAllowCapture: () => void;
   onConnectFolder: () => void;
   onForgetFolder: () => void;
@@ -353,6 +355,12 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         <p className="el-caption" role="status">
           {state.hotkey ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
         </p>
+      )}
+      {state.secret_pending && !state.busy && (
+        <div className="el-assist__note el-sh__apply" role="alert">
+          <span>{t(SECRET_QUESTION)}</span>
+          <Button size="sm" variant="primary" onClick={actions.onSendAnyway}>{t("Send anyway")}</Button>
+        </div>
       )}
       {state.notice && <p className="el-caption" role="status" dir={lineDir(state.notice)}>{t(state.notice)}</p>}
       {errorLine && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>}

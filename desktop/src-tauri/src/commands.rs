@@ -4074,11 +4074,11 @@ pub async fn screen_help_pick_system(app: AppHandle) -> AppResult<crate::assist:
 
 /// Look at screen (`trigger` `button` or `hotkey`), with the person's question if they typed one.
 #[tauri::command]
-pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger: Option<String>) -> crate::assist::screen_help::HelpState {
+pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger: Option<String>, closer: Option<bool>, send_anyway: Option<bool>) -> crate::assist::screen_help::HelpState {
     let trigger = trigger.as_deref().and_then(crate::assist::screen_help::Trigger::parse);
     let trigger = trigger.unwrap_or(crate::assist::screen_help::Trigger::Button);
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::look(&handle, trigger, question.as_deref().unwrap_or("")))
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::look_with(&handle, trigger, question.as_deref().unwrap_or(""), crate::assist::screen_help::Look { closer: closer.unwrap_or(false), send_anyway: send_anyway.unwrap_or(false) }))
         .await
         .unwrap_or_else(|_| crate::assist::screen_help::state(&app))
 }
