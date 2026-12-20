@@ -13,7 +13,8 @@ use App\Models\AssistTurn;
  */
 class LiveHandler
 {
-    public const TYPES = ['context_update', 'turn_final', 'turn_partial', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'cancel', 'practice_next'];
+    public const TYPES = ['context_update', 'turn_final', 'turn_partial', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'cancel', 'practice_next',
+        'practice_answered', 'practice_retry', 'practice_in_english', 'screen_help'];
 
     public function __construct(
         private readonly LiveContext $context,
@@ -35,6 +36,12 @@ class LiveHandler
             'regenerate', 'shorter', 'formal', 'detailed', 'humanize' => $this->engine->rewrite($session, (string) $message['type'], self::turnId($message, 'suggestion_id'), null, $stream),
             'translate' => $this->translate($session, $message, $stream),
             'practice_next' => $this->practice->next($session, $stream),
+            // Since 1.9.0-t (pack 2.1): feedback on an answer, the same question again, an Urdu answer in English.
+            'practice_answered' => $this->practice->answered($session, self::turnId($message, 'question_id'), false, $stream),
+            'practice_in_english' => $this->practice->answered($session, self::turnId($message, 'question_id'), true, $stream),
+            'practice_retry' => $this->practice->retry($session, $stream),
+            // Screen help needs the relay (a picture over a stream); a code only, the apps hold the words.
+            'screen_help' => $stream->error('screen_http_unavailable', ''),
             'cancel' => $this->engine->cancel($session, self::turnId($message, 'suggestion_id'), $stream),
             default => $stream->error('bad_message', 'That message is not supported.'),
         };
@@ -48,7 +55,17 @@ class LiveHandler
             $stream->error('documents_too_large', 'Those documents are too large. Send the parts that matter.');
         } elseif ($error !== null) {
             $stream->error('bad_message', 'That update could not be read.');
-        } elseif (is_array($message['settings'] ?? null)) {
+        } else {
+            $this->settings($session, $message, $stream);
+            // The client opening (pack 2.1) comes with the first context that has one.
+            $this->engine->opening($session, $stream);
+        }
+    }
+
+    /** @param  array<string, mixed>  $message */
+    private function settings(AssistSession $session, array $message, EventStream $stream): void
+    {
+        if (is_array($message['settings'] ?? null)) {
             $settings = $message['settings'];
             if (($settings['assist'] ?? null) === 'paused') {
                 // No suggestion on the card while they are paused.

@@ -49,6 +49,21 @@ final class Run
     public ?array $abandoned = null;
 
     /**
+     * The answer fitted to a question that showed Me's prepared answer (pack 2.1): the prepared answer's id, and when it
+     * reached the card. Unseen until its first words; then it replaces the prepared one (`resolved`), or is finished
+     * unseen and comes as `better_ready` (`hidden`), or is dropped (`dropped`: the prepared one left the card).
+     */
+    public ?string $tailor = null;
+
+    public float $draftShownAt = 0.0;
+
+    public bool $resolved = false;
+
+    public bool $hidden = false;
+
+    public bool $dropped = false;
+
+    /**
      * @param  array{id: string, model: string, cents: int, reservation: AssistUsage|null, max: int, prompt: Prompt}|null  $upgrade  Balanced's upgrade for a hard question
      */
     public function __construct(
@@ -65,7 +80,7 @@ final class Run
         public ?array $upgrade = null,
     ) {
         $this->gate = new SkipGate;
-        $this->plain = $prompt->plain ? new PlainText : null;
+        $this->plain = $prompt->plain ? new PlainText($prompt->language) : null;
         $this->requestedAt = microtime(true);
     }
 
@@ -78,7 +93,7 @@ final class Run
         $this->text = '';
         $this->usage = null;
         $this->gate = new SkipGate;
-        $this->plain = $this->prompt->plain ? new PlainText : null;
+        $this->plain = $this->prompt->plain ? new PlainText($this->prompt->language) : null;
         $this->hold = false;
         $this->firstTokenAt = $this->lastTokenAt = null;
     }

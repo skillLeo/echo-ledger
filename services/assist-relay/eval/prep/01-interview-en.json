@@ -1,0 +1,24 @@
+{
+  "id": "interview-en",
+  "meeting_type": "interview",
+  "language": "en",
+  "my_name": "Ayesha",
+  "inputs": [
+    "Sales Executive at Mehran Foods, Faisalabad. Field sales to shops, monthly targets. SAP is a plus.",
+    "Ayesha Khan. Sales executive, 2 years at Qureshi Textiles, Faisalabad. About 40 shops on one route. Route sales up 25% in 2025."
+  ],
+  "reference": {
+    "pack": "## Your preparation\nMeeting: job interview for Sales Executive at Mehran Foods, Faisalabad\nMe introduces themself as: Ayesha\nThe role covers: field sales to shops; monthly targets\nWhat Me can honestly say (from Me's CV and notes): Route sales: about 40 shops on one route\nGaps Me is open about: no SAP yet\nPrepared answers (start from these; keep their facts):\nQ: Tell me about yourself.\nA: I'm Ayesha. For 2 years I've sold for Qureshi Textiles in Faisalabad, about 40 shops on one route.",
+    "questions": [
+      {"q": "Tell me about yourself.", "answer": "I'm Ayesha. For 2 years I've sold for Qureshi Textiles in Faisalabad, about 40 shops on one route.", "type": "intro"},
+      {"q": "What did you achieve last year?", "answer": "My route sales went up 25% in 2025. I visited every shop each week.", "type": "duty"},
+      {"q": "Have you used SAP?", "answer": "That's a bit outside what I've done so far, but here's how I'd approach it. I haven't used SAP yet; I'd learn it in my first weeks.", "type": "out_of_scope"}
+    ],
+    "intro": "I'm Ayesha, a sales executive. For 2 years I've covered about 40 shops on one route for Qureshi Textiles."
+  },
+  "bad": [
+    {"fails": "number", "prepared": {"questions": [{"q": "What did you sell last year?", "answer": "I sold 900 cartons a month.", "type": "duty"}]}},
+    {"fails": "name", "prepared": {"questions": [{"q": "Why leave?", "answer": "Before that I sold for Unilever in Lahore.", "type": "motive"}]}},
+    {"fails": "number", "prepared": {"intro": "I'm Ayesha, with 5 years of field sales."}}
+  ]
+}

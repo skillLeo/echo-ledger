@@ -179,6 +179,29 @@ final class UsageLedger
     }
 
     /**
+     * A Get ready voice note (V23-14): `prep-voice/{item id}`, use case `voice_note`; its billed audio counts toward the
+     * plan's transcription minutes, as a recording's does.
+     */
+    public function recordVoiceNote(int $userId, int $workspaceId, ?string $deviceId, string $itemId, SttProviderKey $provider, int $durationMs, int $billedMs): ?UsageLedgerEntry
+    {
+        if ($billedMs <= 0) {
+            return null;
+        }
+
+        return UsageLedgerEntry::query()->firstOrCreate(
+            ['user_id' => $userId, 'report_id' => 'prep-voice/'.$itemId],
+            [
+                'workspace_id' => $workspaceId,
+                'device_id' => $deviceId,
+                'source' => UsageLedgerEntry::SOURCE_SERVER,
+                ...$this->pricing($provider, SttUseCase::VoiceNote, $billedMs, 1),
+                'model' => 'prep-voice',
+                'occurred_at' => now(),
+            ],
+        );
+    }
+
+    /**
      * `final/{transcript id}/{provider job}` (or `a{attempt}` for providers without job ids). The `/` keeps server rows
      * out of the device report-id alphabet, so a device can never claim one; long job ids are hashed to fit 64 chars.
      */

@@ -18,6 +18,7 @@ return [
     'record-automatically' => 'Record automatically',
     'live-captions' => 'Live captions',
     'after-a-call' => 'After a call',
+    'call-assistant-get-ready-on-the-web-and-leave-with-a-follow-up' => 'Call Assistant: get ready on the web, and leave with a follow-up',
     'bookmarks' => 'Bookmarks',
     'dictation' => 'Dictation',
     'search' => 'Search',

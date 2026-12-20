@@ -275,6 +275,11 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
     case "ended":
       return { ...state, ended: true };
+    // Screen help's (screenHelp/): its own panel reads them.
+    case "screen_answer":
+    case "say_delta":
+    case "screen_error":
+      return state;
   }
 }
 

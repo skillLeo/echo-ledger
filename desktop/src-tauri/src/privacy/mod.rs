@@ -107,6 +107,8 @@ pub struct Choice {
     pub demo: bool,
     /// A call, a recording or Live Assist is on ([`in_call_now`]): the four windows' default is hidden.
     pub in_call: bool,
+    /// The account's "During calls, keep EchoLedger windows private" as the call started (always with the flag off).
+    pub private: bool,
     /// The main window is hidden from screen shares: its toggle (or its default during a call), or a timed hide from
     /// before 2.1 whose time has not come.
     pub main_hidden: bool,
@@ -123,22 +125,35 @@ impl Choice {
     /// ([`Privacy::own_choices`]). `v2`: the `ca_privacy_v2` flag (CA-A4): every window private in calls, the pill and the
     /// main window with their own toggle. Off, as before: the pill always shown, the main window only by a timed hide,
     /// the card and the captions hidden unless shown on their own toggle.
-    pub fn of(settings: &Settings, demo: bool, now_ms: i64, in_call: bool, own: [Option<bool>; 4], v2: bool) -> Self {
+    ///
+    /// `private`: the account's "During calls, keep EchoLedger windows private" as the call on now started
+    /// ([`Privacy::call_private`]). With `ca_privacy_v2` it decides the four windows' default during calls; without it
+    /// the card and the captions are hidden unless shown on their own toggle, as before.
+    pub fn of(settings: &Settings, demo: bool, now_ms: i64, in_call: bool, private: bool, own: [Option<bool>; 4], v2: bool) -> Self {
         let [main, pill, captions, card] = own;
         let timed = share::main_hidden(settings.main_share_hide.as_ref(), now_ms);
+        // Without the flag the account's switch keeps its old meaning (Live Translate's), so the defaults are private.
+        let private = private || !v2;
         let (main_hidden, show_pill) = if v2 {
-            (timed || !share::Pinned::Main.shown(main, in_call), share::Pinned::Pill.shown(pill, in_call))
+            (timed || !share::Pinned::Main.shown(main, in_call, private), share::Pinned::Pill.shown(pill, in_call, private))
         } else {
             (timed, true)
         };
+        // During a call with the flag, Live Translate follows the switch as the call started too (a sync changes nothing).
+        let hiding = match (v2 && in_call, private, settings.hide_from_sharing) {
+            (true, false, _) => ShareHiding::Off,
+            (true, true, ShareHiding::Off) => ShareHiding::All,
+            (_, _, hiding) => hiding,
+        };
         Self {
-            hiding: settings.hide_from_sharing,
+            hiding,
             demo,
             in_call,
+            private,
             main_hidden,
             show_pill,
-            show_card: share::Pinned::Card.shown(card, in_call),
-            show_captions: share::Pinned::Captions.shown(captions, in_call),
+            show_card: share::Pinned::Card.shown(card, in_call, private),
+            show_captions: share::Pinned::Captions.shown(captions, in_call, private),
         }
     }
 
@@ -177,7 +192,9 @@ pub fn choice_now<R: Runtime>(app: &AppHandle<R>) -> Choice {
     let own = privacy.as_ref().map_or([None; 4], |p| p.own_choices());
     let now = now_ms();
     let v2 = privacy_v2(app);
-    app.try_state::<crate::AppState>().map_or_else(|| Choice::of(&Settings::default(), demo, now, in_call, own, v2), |s| s.settings_with(|s| Choice::of(s, demo, now, in_call, own, v2)))
+    let private = |s: &Settings| privacy.as_ref().map_or(s.hide_from_sharing != ShareHiding::Off, |p| p.call_private(s.hide_from_sharing != ShareHiding::Off, in_call));
+    app.try_state::<crate::AppState>()
+        .map_or_else(|| Choice::of(&Settings::default(), demo, now, in_call, true, own, v2), |s| s.settings_with(|s| Choice::of(s, demo, now, in_call, private(s), own, v2)))
 }
 
 /// No notification now (CA-A5, pure in its inputs): with `ca_privacy_v2`, while the Mac safety net holds EchoLedger off
@@ -481,6 +498,9 @@ pub struct Privacy {
     /// A call was on at the last look ([`Privacy::note_in_call`]), and when that last changed.
     in_call_seen: AtomicBool,
     call_changed_at: Mutex<Option<Instant>>,
+    /// The account's "During calls, keep EchoLedger windows private" as it was when the call on now started: a sync in
+    /// the middle of a call never changes a window (V23-11). None outside calls.
+    call_private: Mutex<Option<bool>>,
     /// The Live Assist sessions whose card showed CA-A5's Mac tip.
     tip_sessions: Mutex<BTreeSet<String>>,
     /// `ca_privacy_v2` as it was last applied ([`flag_changed`]).
@@ -554,7 +574,8 @@ impl Privacy {
     /// Whether `label` should be left out of shares now (none for a window that never registered); `in_call`: a call, a
     /// recording or Live Assist is on; `v2`: the `ca_privacy_v2` flag.
     pub fn wants(&self, label: &str, settings: &Settings, now: Instant, now_ms: i64, in_call: bool, v2: bool) -> Option<bool> {
-        Some(protected(self.kind_of(label)?, &Choice::of(settings, self.demo_active(now), now_ms, in_call, self.own_choices(), v2)))
+        let private = self.call_private(settings.hide_from_sharing != ShareHiding::Off, in_call);
+        Some(protected(self.kind_of(label)?, &Choice::of(settings, self.demo_active(now), now_ms, in_call, private, self.own_choices(), v2)))
     }
 
     /// The four windows' own choices now, in [`share::Pinned::ALL`]'s order.
@@ -600,6 +621,18 @@ impl Privacy {
             *lock(&self.call_changed_at) = Some(at);
         }
         changed
+    }
+
+    /// A call started (`Some`: the account's switch then) or ended (`None`).
+    pub fn note_call_private(&self, private: Option<bool>) {
+        *lock(&self.call_private) = private;
+    }
+
+    /// Whether the account's default keeps the windows private now (pure but for the note): during a call the switch as
+    /// that call started (the switch now, before the start was noted); outside one the switch now (which hides nothing
+    /// then: [`share::Pinned::shown_by_default`]).
+    pub fn call_private(&self, account: bool, in_call: bool) -> bool {
+        if in_call { lock(&self.call_private).unwrap_or(account) } else { account }
     }
 
     /// The last change of a call, when it has held for [`CALL_SETTLE`] at `now`: taken once, the Visible choices made
@@ -920,10 +953,12 @@ fn flag_held_here<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, pro
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = (app, pass);
+        let _ = pass;
         let set = window.set_content_protected(protect).is_ok();
         let wanted = if protect { share::Read::Hidden } else { share::Read::Shown };
-        set && read_flag_here(window) == Some(wanted)
+        let held = set && read_flag_here(window) == Some(wanted);
+        note_flag(app, window.label(), held);
+        held
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
@@ -952,10 +987,24 @@ fn enforce<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: b
     {
         let _ = (settings, pass);
         let refused = window.set_content_protected(protect).is_err();
-        if let Some(privacy) = app.try_state::<Privacy>() {
-            let mut failed = lock(&privacy.set_failed);
-            if refused { failed.insert(window.label().to_string()) } else { failed.remove(window.label()) };
+        note_flag(app, window.label(), !refused);
+        // Read back on the main thread too (the pill, the main window: every window, as the card's and the captions'
+        // gate does), so the menus' line and the badges never claim a flag the system didn't keep (V23-11).
+        #[cfg(target_os = "macos")]
+        if !refused {
+            let (app, label, read) = (app.clone(), window.label().to_string(), window.clone());
+            let wanted = if protect { share::Read::Hidden } else { share::Read::Shown };
+            let _ = window.run_on_main_thread(move || note_flag(&app, &label, read_flag_here(&read) == Some(wanted)));
         }
+    }
+}
+
+/// What the last setting of `label`'s flag came to (macOS): kept for the badges and the menus' line ([`SystemFlag`]).
+#[cfg(not(windows))]
+fn note_flag<R: Runtime>(app: &AppHandle<R>, label: &str, held: bool) {
+    if let Some(privacy) = app.try_state::<Privacy>() {
+        let mut failed = lock(&privacy.set_failed);
+        if held { failed.remove(label) } else { failed.insert(label.to_string()) };
     }
 }
 
@@ -1250,7 +1299,8 @@ pub fn set_shown_in_shares(app: &AppHandle, which: share::Pinned, shown: bool) -
     if !toggle_offered(which, privacy_v2(app)) {
         return Err(crate::error::AppError::msg("This window has no screen-share toggle yet."));
     }
-    app.state::<Privacy>().set_own(which, share::choice_to_keep(which, shown, in_call_now(app)));
+    let private = choice_now(app).private;
+    app.state::<Privacy>().set_own(which, share::choice_to_keep(which, shown, in_call_now(app), private));
     if which == share::Pinned::Main && shown {
         let state = app.state::<crate::AppState>();
         if state.settings_with(|s| s.main_share_hide.is_some()) {
@@ -1318,9 +1368,13 @@ pub fn settle_due(changed_at: Option<Instant>, now: Instant) -> bool {
 /// change is one reset, whoever saw it first.
 pub fn calls_changed<R: Runtime>(app: &AppHandle<R>) {
     let Some(privacy) = app.try_state::<Privacy>() else { return };
-    if !privacy.note_in_call(in_call_now(app), Instant::now()) {
+    let in_call = in_call_now(app);
+    if !privacy.note_in_call(in_call, Instant::now()) {
         return;
     }
+    // A call starts with the account's switch as it is now, and keeps it until it ends (V23-11).
+    let account = app.try_state::<crate::AppState>().is_none_or(|s| s.settings_with(|s| s.hide_from_sharing != ShareHiding::Off));
+    privacy.note_call_private(in_call.then_some(account));
     apply_all(app);
     if let Some(app) = (app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
         crate::actions::emit_status(app);
@@ -1337,11 +1391,34 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
     // Off this call's path (the status update that announced the flag): every flag is set on its own task.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let mut turned_on = false;
         if let Some(state) = app.try_state::<crate::AppState>() {
-            let settings = if on { state.update_settings(grow_caption_place).unwrap_or_else(|_| state.settings()) } else { state.settings() };
+            let settings = if on {
+                // V23-11: "Private during calls" on once for someone whose live words were shown, and they are told.
+                // With the account's choices kept (call_rules), the account's answer decides it (`call_prefs::follow`),
+                // so a second device never does it again; without them, this computer alone.
+                let local_only = !crate::call_rules::flag_on(&state);
+                state
+                    .update_settings(|s| {
+                        grow_caption_place(s);
+                        if local_only {
+                            turned_on = share::migrate_private_calls(s, None);
+                        }
+                    })
+                    .unwrap_or_else(|_| state.settings())
+            } else {
+                state.settings()
+            };
             resize_open_captions(&app, &settings);
         }
         apply_all(&app);
+        if turned_on && let Some(app) = (&app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
+            // The account's switch follows (a sync would turn it back otherwise), and the window says so once.
+            crate::call_prefs::queue(app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(true));
+            crate::call_prefs::queue(app, crate::call_prefs::PRIVATE_CALLS_MIGRATED, serde_json::Value::Bool(true));
+            let _ = app.emit("settings:changed", &app.state::<crate::AppState>().settings());
+            crate::actions::emit_status(app);
+        }
     });
 }
 
@@ -1437,6 +1514,13 @@ pub struct WindowShareView {
     pub line_words: &'static str,
     pub badge: &'static str,
     pub switch_label: &'static str,
+    /// Why it is private when the person didn't choose it there ([`share::share_reason`]): the account's switch (its
+    /// line has Change, which opens Settings) or a screen picture being taken; none otherwise.
+    pub reason: Option<share::ShareReason>,
+    pub reason_words: Option<&'static str>,
+    /// The account's "During calls, keep EchoLedger windows private" as it is set now (not the call's): the pages' honest
+    /// lines say what it does (V23-11).
+    pub account_private: bool,
 }
 
 /// The real state of one window's flag, read back from the system on the main thread (never call it there).
@@ -1551,7 +1635,24 @@ pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinn
     let chosen = app.try_state::<Privacy>().is_some_and(|p| p.own_choices()[share::Pinned::ALL.iter().position(|w| *w == which).unwrap_or(0)].is_some());
     let v2 = privacy_v2(app);
     let toggle = toggle_offered(which, v2);
-    WindowShareView { which, shown, in_call: choice.in_call, chosen, toggle, v2, state, line, line_words: line.words(), badge: state.badge(), switch_label: which.switch_label(shown) }
+    let shielded = app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden());
+    let reason = share::share_reason(v2, shielded, shown, chosen, choice.in_call, choice.private);
+    WindowShareView {
+        which,
+        shown,
+        in_call: choice.in_call,
+        chosen,
+        toggle,
+        v2,
+        state,
+        line,
+        line_words: line.words(),
+        badge: state.badge(),
+        switch_label: which.switch_label(shown),
+        reason,
+        reason_words: reason.map(share::ShareReason::words),
+        account_private: app.try_state::<crate::AppState>().is_none_or(|s| s.settings_with(|s| s.hide_from_sharing != ShareHiding::Off)),
+    }
 }
 
 /// "Show EchoLedger windows" (the tray, Settings): "Hide EchoLedger windows" ends; during a whole-screen share the
@@ -1781,7 +1882,7 @@ mod tests {
     /// The choices during a call with the main window hidden or not, the pill, the card and the captions at their default
     /// (hidden).
     fn choice(hiding: ShareHiding, main_hidden: bool) -> Choice {
-        Choice { hiding, demo: false, in_call: true, main_hidden, show_pill: false, show_card: false, show_captions: false }
+        Choice { hiding, demo: false, in_call: true, private: true, main_hidden, show_pill: false, show_card: false, show_captions: false }
     }
 
     /// A privacy service with the four windows' own choices (in `Pinned::ALL`'s order: main, pill, captions, card).
@@ -1897,15 +1998,26 @@ mod tests {
         let privacy = Privacy::new();
         assert_eq!(privacy.wants(crate::lifecycle::MAIN, &timed, now, t.timestamp_millis(), false, true), Some(true));
         assert_eq!(privacy.wants(crate::lifecycle::MAIN, &timed, now, t.timestamp_millis() + 16 * 60_000, false, true), Some(false));
-        // The demo and Live Translate's setting never show any of the four.
+        // The demo never shows any of the four.
         privacy.set_demo(Some(Demo::starting(now, SystemTime::now(), DEMO)));
+        for label in [crate::lifecycle::MAIN, crate::overlay::PILL, crate::overlay::OVERLAY, ASSIST] {
+            assert_eq!(privacy.wants(label, &settings, now, ms, true, true), Some(true), "{label}");
+        }
+        // V23-11: the account's "During calls, keep EchoLedger windows private" off when the call started shows all four;
+        // a call that started with it on keeps them private whatever arrives later.
         let off = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
         for label in [crate::lifecycle::MAIN, crate::overlay::PILL, crate::overlay::OVERLAY, ASSIST] {
-            assert_eq!(privacy.wants(label, &off, now, ms, true, true), Some(true), "{label}");
+            assert_eq!(privacy.wants(label, &off, now, ms, true, true), Some(false), "{label}");
         }
+        privacy.note_call_private(Some(true));
+        for label in [crate::lifecycle::MAIN, crate::overlay::PILL, crate::overlay::OVERLAY, ASSIST] {
+            assert_eq!(privacy.wants(label, &off, now, ms, true, true), Some(true), "{label}: the switch as the call started");
+        }
+        // Without the flag the switch is Live Translate's alone, as before.
+        assert_eq!(privacy.wants(ASSIST, &off, now, ms, true, false), Some(true));
         // The toggle keeps a choice only when it isn't the default now.
         let toggle = body_of(include_str!("mod.rs"), "pub fn set_shown_in_shares(");
-        assert!(toggle.contains("set_own(which, share::choice_to_keep(which, shown, in_call_now(app)))"));
+        assert!(toggle.contains("set_own(which, share::choice_to_keep(which, shown, in_call_now(app), private))"));
     }
 
     #[test]
@@ -1936,7 +2048,7 @@ mod tests {
         let watch = body_of(include_str!("mod.rs"), "pub fn spawn_call_watch(");
         assert!(watch.contains("if let Some(changed) = privacy.call_settled(Instant::now())") && watch.contains("privacy.forget_visible_own(changed)"));
         let calls = body_of(include_str!("mod.rs"), "pub fn calls_changed<");
-        assert!(calls.contains("if !privacy.note_in_call(in_call_now(app), Instant::now())"));
+        assert!(calls.contains("if !privacy.note_in_call(in_call, Instant::now())"));
     }
 
     #[test]
@@ -2335,7 +2447,7 @@ mod tests {
     fn the_capture_policy_table() {
         // Outside a call (the defaults): the main window shown; the pill, the captions and the card hidden (they belong to
         // calls); Live Translate by its setting (hidden); the after-call card and the dictation box shown.
-        let idle = Choice::of(&Settings::default(), false, 0, false, [None; 4], true);
+        let idle = Choice::of(&Settings::default(), false, 0, false, true, [None; 4], true);
         assert_eq!(policy(&idle), vec![
             ("main window", false),
             ("captions", true),
@@ -2350,14 +2462,14 @@ mod tests {
             ("microphone prompt", true),
         ]);
         // During a call, a recording or Live Assist: the main window is hidden too.
-        let call = Choice::of(&Settings::default(), false, 0, true, [None; 4], true);
+        let call = Choice::of(&Settings::default(), false, 0, true, true, [None; 4], true);
         assert_eq!(call, choice(ShareHiding::All, true));
         let during = policy(&call);
         assert!(during.contains(&("main window", true)));
         assert_eq!(during.iter().filter(|(_, hidden)| *hidden).count(), policy(&idle).iter().filter(|(_, hidden)| *hidden).count() + 1);
         // Each window shown by its own toggle, the others as they were (the microphone prompt has none: it follows the
         // setting, as Live Translate does).
-        let shown = Choice::of(&Settings::default(), false, 0, true, [Some(true); 4], true);
+        let shown = Choice::of(&Settings::default(), false, 0, true, true, [Some(true); 4], true);
         assert!(policy(&shown).iter().all(|(name, hidden)| !hidden || ["Live Translate", "test window of the check", "test card", "microphone prompt"].contains(name)));
         // "Hide from screen shares" off: Live Translate is shown; the four keep their toggles.
         let off = policy(&Choice { hiding: ShareHiding::Off, ..call });
@@ -2408,7 +2520,7 @@ mod tests {
 
     #[test]
     fn while_screens_capture_a_whole_screen_every_echoledger_window_is_left_out_of_the_picture() {
-        let everything_shown = Choice { hiding: ShareHiding::Off, demo: true, in_call: true, main_hidden: false, show_pill: true, show_card: true, show_captions: true };
+        let everything_shown = Choice { hiding: ShareHiding::Off, demo: true, in_call: true, private: true, main_hidden: false, show_pill: true, show_card: true, show_captions: true };
         let kinds = [Kind::Main, Kind::Floating, Kind::Pill, Kind::Controls, Kind::Dictation, Kind::Card, Kind::Captions, Kind::Test];
         for kind in kinds {
             assert!(capture_hidden(kind, &everything_shown, true), "{kind:?} is hidden while the whole screen is captured");

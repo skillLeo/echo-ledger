@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\Invitations;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\PrepLimits;
 use App\Services\CredentialVault;
 use App\Services\DoubleCheck;
 use App\Services\Entitlements\Entitlements;
@@ -92,6 +93,8 @@ describe('GET /api/me/entitlements', function () {
                 'assist_seconds' => ['limit' => app(AssistPlans::class)->allowance($device->workspace_id, false)['seconds'], 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
                 // Since CA-A10: screen help's looks this month (a plan the config does not name has Free's 5).
                 'screen_looks' => ['limit' => 5, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
+                // Since 1.9.0-t: Get ready's limits (a plan config/assist_prep.php does not name has the paid defaults).
+                'prep' => app(PrepLimits::class)->for($device->workspace_id, $device->user_id),
             ])
             ->and($body['engines'])->toBe(['own_groq', 'on_device'])
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, resetTauriMock, respondAll } from "../../test/tauri";
 import { RecordingPill, pillLabel, type PillActions, type PillModel } from "./RecordingPill";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -230,6 +230,32 @@ describe("one layout for every recording", () => {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "For 1 hour" }));
     expect(a.onHideFromShares.mock.calls).toEqual([[{ kind: "hour1" }]]);
     expect(callsOf("privacy_hide_all"), "never the main window's own commands").toHaveLength(0);
+  });
+
+  it("V23-11: with ca_privacy_v2 it is Show in screen shares, the four windows' own switches, a closed one greyed", () => {
+    const a = { ...actions(), onShareWindow: vi.fn() };
+    const shareWindows = { line: "Unticked windows are private", windows: [
+      { which: "main" as const, shown: false, open: true, held: true }, { which: "pill" as const, shown: false, open: true, held: true },
+      { which: "captions" as const, shown: true, open: true, held: true }, { which: "card" as const, shown: false, open: false, held: true },
+    ] };
+    render(<RecordingPill model={{ ...CALL, shareWindows }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
+    const menu = screen.getByRole("menu", { name: "Show in screen shares" });
+    expect(items(menu)).toEqual(["‹Show in screen shares", "Main window", "Recording controls", "Captions", "Live Assist card", "Check what a share shows…"], "without ca_names, as the tray says it");
+    expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
+    expect(within(menu).getByText("Unticked windows are private")).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Captions" }));
+    expect(a.onShareWindow.mock.calls).toEqual([["captions", false]]);
+    // A closed window can't be picked.
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "Live Assist card" })).toHaveAttribute("aria-disabled", "true");
+    cleanup();
+    render(<RecordingPill model={{ ...CALL, shareWindows: { ...shareWindows, names: true } }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in screen shares" }));
+    expect(within(screen.getByRole("menu", { name: "Show in screen shares" })).getByRole("menuitemcheckbox", { name: "Assistant card" })).toBeInTheDocument();
   });
 
   it("More always opens on its own list, even when it opens again while it is still closing", () => {

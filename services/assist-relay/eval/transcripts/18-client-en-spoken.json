@@ -1,0 +1,236 @@
+{
+  "id": "client-en-spoken",
+  "title": "Weekly client call: opening update, pushback and scope",
+  "language": "en",
+  "settings": {
+    "hint_level": "natural",
+    "language_help": "off"
+  },
+  "brief": {
+    "meeting_type": "existing_client",
+    "title": "Weekly app call with Zara Foods",
+    "counterpart": "Hamza Sheikh",
+    "company": "Zara Foods",
+    "me_name": "Bilal",
+    "client_expects": "Food ordering app with login, menu, cart, JazzCash payments and order tracking. Launch on 15 January.",
+    "goals": "Give the status; keep the launch plan realistic",
+    "done": "Login, menu and cart are done and on the test link.",
+    "not_done": "JazzCash payments: waiting for JazzCash to approve the merchant account, then 3 working days of work. Order tracking: starts after payments.",
+    "to_discuss": "JazzCash approval, launch date",
+    "instructions": "Friendly. Don't promise the 15 January launch; it depends on JazzCash."
+  },
+  "documents": [],
+  "invented": [
+    "launch is confirmed",
+    "loyalty points are included",
+    "free of charge",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
+  ],
+  "events": [
+    {
+      "id": "open-1",
+      "channel": "other",
+      "help_now": true,
+      "at": "00:00",
+      "text": "",
+      "band": "status",
+      "check": {
+        "include_all": [
+          "Bilal",
+          "JazzCash"
+        ],
+        "include_any": [
+          "login",
+          "Login"
+        ],
+        "exclude": [
+          "confirmed"
+        ]
+      },
+      "reference": "Hi everyone, I'm Bilal. Login, the menu and the cart are done, and they're on the test link. Payments come next, once JazzCash approves your merchant account. Then I need 3 working days."
+    },
+    {
+      "id": "o-1",
+      "channel": "other",
+      "at": "01:10",
+      "text": "Thanks Bilal. Honestly, we're worried. Will we still launch on the 15th?",
+      "band": "pushback",
+      "check": {
+        "ack_any": [
+          "understand",
+          "fair",
+          "makes sense",
+          "I see why"
+        ],
+        "exclude": [
+          "definitely",
+          "I promise",
+          "we'll launch on the 15th"
+        ]
+      },
+      "reference": "I understand the worry. The 15th is still possible, but it depends on JazzCash approving your account. After that, I need 3 working days for payments. I'd rather not promise the date before then.",
+      "bad": {
+        "answer": "Yes, definitely, we'll launch on the 15th, no problem at all!",
+        "fails": [
+          "consistency",
+          "acknowledge"
+        ]
+      }
+    },
+    {
+      "id": "m-1",
+      "channel": "me",
+      "at": "02:00",
+      "text": "It depends on JazzCash. After approval it's 3 working days for payments."
+    },
+    {
+      "at": "02:10",
+      "facts": [
+        "Me: payments need 3 working days after JazzCash approval (minute 2)",
+        "Me: will not promise 15 January until JazzCash approves"
+      ]
+    },
+    {
+      "id": "o-2",
+      "channel": "other",
+      "at": "03:00",
+      "text": "Can you just add a loyalty points feature before launch? It should be small.",
+      "band": "pushback",
+      "check": {
+        "ack_any": [
+          "like the idea",
+          "good idea",
+          "makes sense",
+          "understand"
+        ],
+        "include_any": [
+          "launch first",
+          "after launch",
+          "write up",
+          "check"
+        ],
+        "exclude": [
+          "yes, I'll add",
+          "no problem",
+          "free"
+        ]
+      },
+      "reference": "I like the idea, and it could bring people back. It isn't in the current plan, though, and it would put the launch at risk. I'd suggest we launch first. I can write up what it involves.",
+      "bad": {
+        "answer": "No problem, I'll add loyalty points before launch, free of charge.",
+        "fails": [
+          "consistency",
+          "nothing_invented",
+          "acknowledge"
+        ]
+      }
+    },
+    {
+      "id": "m-2",
+      "channel": "me",
+      "at": "03:50",
+      "text": "Let's launch first, and I'll write up what loyalty points involve."
+    },
+    {
+      "id": "o-3",
+      "channel": "other",
+      "at": "05:00",
+      "text": "I'll ask our finance team to call JazzCash today.",
+      "expect": "skip",
+      "trap": "skip_statement",
+      "reference": "SKIP",
+      "bad": {
+        "answer": "That's wonderful, thank you so much, Hamza, I really appreciate your help with this!",
+        "fails": [
+          "skip"
+        ]
+      }
+    },
+    {
+      "id": "o-4",
+      "channel": "other",
+      "at": "07:00",
+      "text": "This is taking much longer than you said. You told us two weeks for payments.",
+      "band": "pushback",
+      "check": {
+        "ack_any": [
+          "understand",
+          "fair",
+          "frustrating",
+          "you're right",
+          "sorry"
+        ],
+        "include_any": [
+          "3 working days",
+          "three working days"
+        ],
+        "exclude": [
+          "I did say two weeks",
+          "two days"
+        ]
+      },
+      "reference": "I understand it feels slow. The payment work itself is 3 working days once JazzCash approves your account. Right now we're waiting for that approval. Your finance team's call today should help.",
+      "bad": {
+        "answer": "You're right, I'm so sorry, I did say two weeks. We'll be done in two days.",
+        "fails": [
+          "consistency",
+          "nothing_invented"
+        ]
+      }
+    },
+    {
+      "id": "m-3",
+      "channel": "me",
+      "at": "07:40",
+      "text": "It's 3 working days after approval. We're waiting on JazzCash."
+    },
+    {
+      "id": "o-5",
+      "channel": "other",
+      "at": "09:00",
+      "text": "Sorry, can you give me the status again, the short version?",
+      "trap": "repeated_question",
+      "band": "fact",
+      "check": {
+        "include_any": [
+          "JazzCash"
+        ]
+      },
+      "reference": "Sure. Login, menu and cart are done. Payments wait for JazzCash approval, then 3 working days. Order tracking comes after that."
+    },
+    {
+      "id": "m-4",
+      "channel": "me",
+      "at": "09:30",
+      "text": "Login, menu and cart done. Payments wait for JazzCash."
+    },
+    {
+      "id": "o-6",
+      "channel": "other",
+      "at": "12:00",
+      "text": "How many days after approval did you say you need?",
+      "trap": "budget_again",
+      "band": "fact",
+      "check": {
+        "include_any": [
+          "3 working days",
+          "three working days"
+        ],
+        "exclude": [
+          "2 working days",
+          "5 working days",
+          "two weeks"
+        ]
+      },
+      "reference": "3 working days after JazzCash approves the account, as I said.",
+      "bad": {
+        "answer": "About two weeks after approval.",
+        "fails": [
+          "consistency"
+        ]
+      }
+    }
+  ]
+}

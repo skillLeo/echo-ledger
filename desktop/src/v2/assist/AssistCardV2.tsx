@@ -5,6 +5,7 @@
 // Everything else is in ⋯, which the keyboard reaches and Esc closes before the card.
 // Nothing is cut with "…": the card grows to its window, then scrolls. Older answers fold under "Earlier answers (n)";
 // the transcript is hidden until ⋯ › Show transcript. Tab order: header → answer → chips → Help me now.
+import { SWITCH_LINE } from "./screenHelp/screenHelp";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
@@ -144,7 +145,7 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, actions, reveal = 0, helpWaiting = false, name }: {
+export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -163,6 +164,10 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
   helpWaiting?: boolean;
   /** The feature's name as the window says it (`ca_names`: Call Assistant; before it, Live Assist). */
   name?: string;
+  /** Screen help's panel (screenHelp/ScreenHelpPanel): its row under the chips. */
+  screenHelp?: ReactNode;
+  /** Screen help on or off for this call, in the menu (shown while screen help may be used). */
+  screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
 }) {
   const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
@@ -327,6 +332,11 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
                 {muted ? t("Muted for 60 s") : t("Mute for 60 s")}
               </button>
               <button type="button" role="menuitem" className="el-assist__item" onClick={pick(actions.onCopyConsent)}>{t("Copy recording notice")}</button>
+              {screenHelpMenu && (
+                <button type="button" role="menuitemcheckbox" aria-checked={screenHelpMenu.on} className="el-assist__item" title={t(SWITCH_LINE)} onClick={pick(screenHelpMenu.onToggle)}>
+                  {screenHelpMenu.on ? t("Turn off screen help") : t("Turn on screen help")}
+                </button>
+              )}
               {actions.onResetPlace && <button type="button" role="menuitem" className="el-assist__item" onClick={pick(() => actions.onResetPlace?.())}>{t("Reset position")}</button>}
               {/* Information only: never a button. */}
               {(model || minutesLeft != null) && <span className="el-assist__sep" role="separator" />}
@@ -427,6 +437,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
+        {screenHelp}
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}

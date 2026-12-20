@@ -231,7 +231,7 @@ class LaunchPhoneUiTest : ScreenTest() {
         assist = true
         compose.onNodeWithTag(COACH_TAG).assertExists()
         compose.onNodeWithText("Interview or important meeting coming up?").assertExists()
-        compose.onNode(hasText("Start Live Assist") and hasClickAction()).performClick()
+        compose.onNode(hasText("Start Call Assistant") and hasClickAction()).performClick()
         assertEquals(listOf(LiveEntry.LiveAssist), opened)
 
         compose.onNodeWithTag(NOTICE_TAG).assertExists()

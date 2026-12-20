@@ -11,12 +11,20 @@ use Illuminate\Support\Facades\Crypt;
 
 /**
  * What the app told HTTP mode about a call, apart from the transcript (docs/API_ASSIST.md `context_update`): brief,
- * settings, documents, memory, facts, summary. A field present in an update replaces what was there. Kept encrypted in
+ * settings, documents, memory, facts, summary, and since 1.9.0-t the preparation (`prep`: pack, questions, opening,
+ * intro). A field present in an update replaces what was there. Kept encrypted in
  * the cache for the session's life (text is user data), with the moment Me last spoke.
  */
 class LiveContext
 {
-    public const FIELDS = ['brief', 'settings', 'documents', 'memory', 'facts', 'summary'];
+    public const FIELDS = ['brief', 'settings', 'documents', 'memory', 'facts', 'summary', 'prep'];
+
+    /** Prepared questions at most, and each question's and answer's length (the relay's). */
+    public const MAX_PREPARED = 20;
+
+    public const MAX_PREPARED_QUESTION_CHARS = 300;
+
+    public const MAX_PREPARED_ANSWER_CHARS = 1500;
 
     public const TTL_SECONDS = 10800;
 
@@ -37,7 +45,8 @@ class LiveContext
     {
         $stored = Cache::get(self::key($session));
         $data = is_string($stored) ? json_decode(Crypt::decryptString($stored), true) : null;
-        $data = is_array($data) ? $data : ['brief' => [], 'settings' => [], 'documents' => [], 'memory' => '', 'facts' => [], 'summary' => ''];
+        $data = is_array($data) ? $data : ['brief' => [], 'settings' => [], 'documents' => [], 'memory' => '', 'facts' => [], 'summary' => '', 'prep' => []];
+        $data['prep'] ??= [];
         $me = Cache::get(self::meKey($session));
 
         return [...$data, 'last_me_ms' => is_int($me) ? $me : null];
@@ -60,6 +69,13 @@ class LiveContext
     private function apply(AssistSession $session, array $message): ?string
     {
         $context = $this->get($session);
+        // An older app sent the brief under the name `prep`: an object without `pack` is still the brief.
+        if (is_array($message['prep'] ?? null) && ! array_key_exists('pack', $message['prep'])) {
+            if (! array_key_exists('brief', $message)) {
+                $message['brief'] = $message['prep'];
+            }
+            unset($message['prep']);
+        }
         $new = [];
         foreach (self::FIELDS as $field) {
             if (array_key_exists($field, $message)) {
@@ -103,6 +119,13 @@ class LiveContext
             }
             $new['facts'] = $facts;
         }
+        if (array_key_exists('prep', $new)) {
+            $prep = self::prep($new['prep']);
+            if ($prep === null) {
+                return 'bad_message';
+            }
+            $new['prep'] = $prep;
+        }
         foreach (['memory', 'summary'] as $text) {
             if (array_key_exists($text, $new) && (! is_string($new[$text]) || mb_strlen($new[$text]) > self::MAX_FIELD_CHARS)) {
                 return 'bad_message';
@@ -127,6 +150,44 @@ class LiveContext
         $this->put($session, [...$context, ...$new]);
 
         return null;
+    }
+
+    /**
+     * A preparation as kept: its pack, questions, opening and introduction; null when it is too long or misshapen.
+     *
+     * @return array{pack: string, questions: list<array{q: string, answer: string, type: string}>, opening: string, intro: string}|null
+     */
+    private static function prep(mixed $prep): ?array
+    {
+        if ($prep === []) {
+            return ['pack' => '', 'questions' => [], 'opening' => '', 'intro' => ''];
+        }
+        if (! is_array($prep)) {
+            return null;
+        }
+        $text = [];
+        foreach (['pack', 'opening', 'intro'] as $field) {
+            $value = $prep[$field] ?? '';
+            if (! is_string($value) || mb_strlen($value) > self::MAX_FIELD_CHARS) {
+                return null;
+            }
+            $text[$field] = $value;
+        }
+        $questions = $prep['questions'] ?? [];
+        if (! is_array($questions) || ! array_is_list($questions) || count($questions) > self::MAX_PREPARED) {
+            return null;
+        }
+        $kept = [];
+        foreach ($questions as $question) {
+            $q = is_array($question) ? ($question['q'] ?? null) : null;
+            $answer = is_array($question) ? ($question['answer'] ?? '') : null;
+            if (! is_string($q) || ! is_string($answer) || mb_strlen($q) > self::MAX_PREPARED_QUESTION_CHARS || mb_strlen($answer) > self::MAX_PREPARED_ANSWER_CHARS) {
+                return null;
+            }
+            $kept[] = ['q' => $q, 'answer' => $answer, 'type' => is_string($question['type'] ?? null) ? mb_substr($question['type'], 0, 32) : ''];
+        }
+
+        return ['pack' => $text['pack'], 'questions' => $kept, 'opening' => $text['opening'], 'intro' => $text['intro']];
     }
 
     /**

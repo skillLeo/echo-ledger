@@ -575,8 +575,8 @@ mod tests {
         assert_eq!(messages[0]["role"], "user");
         assert!(messages[0]["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().contains("notice period"), "the question ends the user turn");
         assert_eq!(messages[1]["role"], "system");
-        assert!(messages[1]["content"][0]["text"].as_str().unwrap().contains("## Now"));
-        assert!(!messages[0].to_string().contains("## Now"), "the Now block only once");
+        assert!(messages[1]["content"][0]["text"].as_str().unwrap().contains("<now>"));
+        assert!(!messages[0].to_string().contains("<now>"), "the now block only once");
         let warm = body(&request, true);
         assert_eq!(warm["messages"].as_array().unwrap().len(), 1, "no Now block in a warm-up");
 

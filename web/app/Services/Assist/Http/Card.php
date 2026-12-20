@@ -113,6 +113,20 @@ class Card
         });
     }
 
+    /**
+     * Me pressed cancel while a prepared answer (or an opening) is on the card: it stays, `kept`, so the answer fitted
+     * to it that another request is writing is dropped instead of replacing it.
+     */
+    public function keep(AssistSession $session): void
+    {
+        $this->locked($session, function () use ($session): void {
+            $record = $this->current($session);
+            if ($record !== null && $record['status'] === 'done' && in_array($record['kind'] ?? null, ['prepared', 'opening'], true)) {
+                Cache::put(self::key($session), [...$record, 'status' => 'kept'], self::TTL_SECONDS);
+            }
+        });
+    }
+
     /** What ended [$id] while its writer was still working (`superseded` or `cancelled`), or null. */
     public function endedAs(AssistSession $session, string $id): ?string
     {

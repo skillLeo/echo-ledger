@@ -44,6 +44,10 @@ pub struct RelayConfig {
     pub upgrade: UpgradeConfig,
     #[serde(default)]
     pub practice: PracticeConfig,
+    /// Prepared answers (pack 2.1): when a question matches one, and how long its draft may be on the card before the
+    /// fitted answer comes as better_ready instead of replacing it.
+    #[serde(default)]
+    pub prepared: PreparedConfig,
     #[serde(default)]
     pub background: BackgroundConfig,
     #[serde(default)]
@@ -142,14 +146,38 @@ impl Default for AnswersConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PracticeConfig {
-    /// Questions in one practice session; then `practice_done`.
+    /// Questions in one practice session (or the prepared questions, when there are more); then `practice_done`.
     pub questions: u32,
     pub max_output_tokens: u32,
+    /// Practice feedback and "Say it in English": the most each answer may write.
+    #[serde(default = "default_feedback_tokens")]
+    pub feedback_max_output_tokens: u32,
+}
+
+fn default_feedback_tokens() -> u32 {
+    400
 }
 
 impl Default for PracticeConfig {
     fn default() -> Self {
-        PracticeConfig { questions: 8, max_output_tokens: 120 }
+        PracticeConfig { questions: 8, max_output_tokens: 120, feedback_max_output_tokens: default_feedback_tokens() }
+    }
+}
+
+/// Prepared answers (pack 2.1).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparedConfig {
+    /// The least `text::prepared_score` that shows a prepared answer (tuned on eval/prep).
+    pub match_score: f64,
+    /// A draft on the card this long or less, while Me is not speaking, is replaced by the fitted answer; longer, the
+    /// fitted answer comes as better_ready (Me may be reading it).
+    pub swap_ms: u64,
+}
+
+impl Default for PreparedConfig {
+    fn default() -> Self {
+        PreparedConfig { match_score: 0.6, swap_ms: 1500 }
     }
 }
 
@@ -612,7 +640,8 @@ impl RelayConfig {
     /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,
     /// `humanize`) or 1.9.0-t (`deeper`, `simpler`) a server that hasn't said it takes them would refuse, so it is
     /// still billed whatever the deploy order. Screen help is billed as `help_now` by a server that doesn't take
-    /// `screen_help` yet.
+    /// `screen_help` yet. Practice feedback and "Say it in English" (1.9.0-t, pack 2.1) are billed as
+    /// `practice_question` until the server takes them: practice usage stays in the practice allowance either way.
     pub fn usage_kind(&self, kind: SuggestionKind) -> SuggestionKind {
         let new = matches!(
             kind,
@@ -621,6 +650,7 @@ impl RelayConfig {
         let taken = self.usage_kinds.as_ref().is_some_and(|kinds| kinds.iter().any(|k| k == kind.as_str()));
         match kind {
             SuggestionKind::ScreenHelp if !taken => SuggestionKind::HelpNow,
+            SuggestionKind::PracticeFeedback | SuggestionKind::PracticeEnglish if !taken => SuggestionKind::PracticeQuestion,
             _ if new && !taken => SuggestionKind::Regenerate,
             _ => kind,
         }

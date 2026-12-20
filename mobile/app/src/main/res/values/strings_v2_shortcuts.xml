@@ -5,12 +5,12 @@
     <string name="shortcut_record_long">Start a new recording</string>
     <string name="shortcut_voice_note">Voice note</string>
     <string name="shortcut_voice_note_long">Record a voice note</string>
-    <string name="shortcut_assist">Assist</string>
-    <string name="shortcut_assist_long">Start Live Assist</string>
+    <string name="shortcut_assist">Assistant</string>
+    <string name="shortcut_assist_long">Start Call Assistant</string>
     <string name="shortcut_search">Search</string>
     <string name="shortcut_search_long">Search recordings</string>
-    <!-- A pinned Assist shortcut while Live Assist is off for the person. -->
-    <string name="shortcut_assist_off">Live Assist isn\'t on for you</string>
+    <!-- A pinned Assist shortcut while Call Assistant is off for the person. -->
+    <string name="shortcut_assist_off">Call Assistant isn\'t on for you</string>
 
     <!-- The one-time offer of the Quick Settings tile, after the first finished recording (Android 13+). -->
     <string name="v2_tile_offer_title">Add the Record tile?</string>

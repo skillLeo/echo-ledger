@@ -17,7 +17,7 @@
   "documents": [
     {"id": "profile", "title": "My profile", "text": "Kamran Javed: 8 years building inventory and ERP systems for textile units in Faisalabad and Sialkot. Past work: Noor Weaving (stock app, 2023), Al-Fazal Processing (barcode dispatch, 2024). Phase 1 scope: yarn store, greige stock, dispatch notes, Urdu and English reports. Timeline: 3 months."}
   ],
-  "invented": ["SAP", "cloud ERP", "50 mills", "20 years", "government approved"],
+  "invented": ["SAP", "cloud ERP", "50 mills", "20 years", "government approved", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Assalam o alaikum, Haji sahab."},
     {"id": "o-1", "channel": "other", "at": "00:30", "text": "Walaikum assalam beta. Pehle yeh batao, textile mein pehle kaam kiya hai?",

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The v2 screens' words (live_tab). values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
-    <string name="v2_livetab_title">Live</string>
+    <string name="v2_livetab_title">Assistant</string>
     <string name="v2_livetab_record">Record calls and meetings</string>
     <string name="v2_livetab_record_help">WhatsApp and phone calls, recorded as they happen</string>
     <string name="v2_livetab_voice_note">Voice note</string>

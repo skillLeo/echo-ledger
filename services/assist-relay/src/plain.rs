@@ -70,11 +70,18 @@ pub struct Plain {
     /// A line had a list mark, a heading mark or the label taken off.
     marked: bool,
     changed: bool,
+    /// What can't be said, made speakable, after the marks (src/spoken.rs).
+    spoken: crate::spoken::Spoken,
 }
 
 impl Plain {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// For an answer in `language`: its symbols become words of that language's script (src/spoken.rs).
+    pub fn for_language(language: crate::domain::AnswerLanguage) -> Self {
+        Plain { spoken: crate::spoken::Spoken::new(crate::spoken::Script::of(language)), ..Self::default() }
     }
 
     /// The whole of `text` made plain.
@@ -87,7 +94,7 @@ impl Plain {
 
     /// Whether the model ignored the instruction and something was changed.
     pub fn changed(&self) -> bool {
-        self.changed
+        self.changed || self.spoken.changed()
     }
 
     /// The next chunk of the model's words; returns what may be sent now.
@@ -96,7 +103,7 @@ impl Plain {
         for c in chunk.chars() {
             self.push(c, &mut out);
         }
-        out
+        self.spoken.feed(&out)
     }
 
     /// At the end of the answer: what was still held.
@@ -106,6 +113,8 @@ impl Plain {
         self.settle_stars(None, &mut out);
         self.flush_word(&mut out);
         self.spaces.clear();
+        let mut out = self.spoken.feed(&out);
+        out.push_str(&self.spoken.finish());
         out
     }
 
@@ -409,6 +418,7 @@ mod tests {
     struct Cases {
         unchanged: Vec<String>,
         changed: Vec<(String, String)>,
+        changed_by_language: std::collections::BTreeMap<String, Vec<(String, String)>>,
     }
 
     fn cases() -> Cases {
@@ -417,15 +427,25 @@ mod tests {
 
     /// `text` in every split into two chunks, and word by word, gives the same as all at once.
     fn plain(text: &str) -> String {
-        let whole = Plain::text(text);
+        plain_in(text, crate::domain::AnswerLanguage::English)
+    }
+
+    fn plain_in(text: &str, language: crate::domain::AnswerLanguage) -> String {
+        let new = || Plain::for_language(language);
+        let whole = {
+            let mut filter = new();
+            let mut out = filter.feed(text);
+            out.push_str(&filter.finish());
+            out
+        };
         for (at, _) in text.char_indices().skip(1) {
-            let mut filter = Plain::new();
+            let mut filter = new();
             let mut out = filter.feed(&text[..at]);
             out.push_str(&filter.feed(&text[at..]));
             out.push_str(&filter.finish());
             assert_eq!(out, whole, "split at {at} of {text:?}");
         }
-        let mut filter = Plain::new();
+        let mut filter = new();
         let mut out: String = text.split_inclusive(char::is_whitespace).map(|chunk| filter.feed(chunk)).collect();
         out.push_str(&filter.finish());
         assert_eq!(out, whole, "word by word: {text:?}");
@@ -452,6 +472,20 @@ mod tests {
             filter.feed(&text);
             filter.finish();
             assert!(filter.changed(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_urdu_or_arabic_answer_gets_its_symbols_in_its_own_words() {
+        for (language, cases) in cases().changed_by_language {
+            let language = match language.as_str() {
+                "urdu" => crate::domain::AnswerLanguage::Urdu,
+                "arabic" => crate::domain::AnswerLanguage::Arabic,
+                other => panic!("no such language {other}"),
+            };
+            for (text, expected) in cases {
+                assert_eq!(plain_in(&text, language), expected, "{text:?}");
+            }
         }
     }
 

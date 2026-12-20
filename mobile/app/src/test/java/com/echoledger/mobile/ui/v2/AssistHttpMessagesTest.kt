@@ -83,22 +83,22 @@ class AssistHttpMessagesTest {
             "update-app",
             AssistMessage.Error("app_update_required", AssistHub.UPDATE_APP, false, null, true),
             AssistProblem.UpdateApp,
-            "Live Assist needs the latest version of the app.",
-            "لائیو اسسٹ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔"
+            "Call Assistant needs the latest version of the app.",
+            "کال اسسٹنٹ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔"
         ),
         Case(
             "cant-connect",
             AssistMessage.Error("relay_unavailable", AssistHub.RELAY_DOWN, true, null, false),
             AssistProblem.CantConnect,
-            "Live Assist can't connect right now. Try again in a few minutes.",
-            "لائیو اسسٹ ابھی رابطہ نہیں کر پا رہا۔ چند منٹ بعد دوبارہ کوشش کریں۔"
+            "Call Assistant can't connect right now. Try again in a few minutes.",
+            "کال اسسٹنٹ ابھی رابطہ نہیں کر پا رہا۔ چند منٹ بعد دوبارہ کوشش کریں۔"
         ),
         Case(
             "unreachable",
             AssistMessage.Error("connection_failed", HttpLiveClient.CONNECTION_FAILED, true, null, false),
             AssistProblem.Unreachable,
-            "Live Assist couldn't reach the server. Try again.",
-            "لائیو اسسٹ سرور تک نہیں پہنچ سکا۔ دوبارہ کوشش کریں۔"
+            "Call Assistant couldn't reach the server. Try again.",
+            "کال اسسٹنٹ سرور تک نہیں پہنچ سکا۔ دوبارہ کوشش کریں۔"
         ),
         Case(
             "too-many",

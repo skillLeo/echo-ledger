@@ -302,7 +302,7 @@ class ShellReviewFixesTest : ScreenTest() {
     fun theLiveTabOpensWatchTranslate() {
         seed()
         shell()
-        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Assistant").performClick()
         compose.onNodeWithText("Watch translate").performClick()
         // Watch translate's own page in the new design (parity.csv PH-OTH-030), not Game translate's.
         compose.onNodeWithText("Video settings").performScrollTo().assertExists()

@@ -223,7 +223,7 @@ it('rewrites the summary from the last one and the new lines, and the next sugge
     // The next suggestion reads it, in the running summary block.
     assistLive($api, $id, ['type' => 'context_update', 'settings' => ['assist' => 'on']]);
     assistLive($api, $id, ['type' => 'help_now']);
-    expect(end($models->requests)->prompt->text())->toContain("## Running summary\nThe call so far, in short.\n\nSalary talk, and a start date in May.");
+    expect(end($models->requests)->prompt->text())->toMatch('/<summary id="[0-9a-f]{8}">\nSalary talk, and a start date in May.\n<\/summary id="[0-9a-f]{8}">/');
 });
 
 it('runs both as queued jobs that are tried once, so a retry never bills the model twice', function () {

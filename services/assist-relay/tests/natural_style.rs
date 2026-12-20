@@ -1,4 +1,4 @@
-//! The natural style (contract 1.9.0-t, pack 1.2.0): what every live answer sounds like by default. Spoken words Me
+//! The natural style (contract 1.9.0-t, pack 1.2.0, kept in pack 2.1.0): what every live answer sounds like by default. Spoken words Me
 //! can say as they are: the point first, short sentences, key words marked, no question back, nothing invented, in
 //! the session's answer language. And the variants the card asks for: Shorter, More detail, Go deeper, Professional
 //! tone, Simple English, Explain in Urdu.
@@ -38,33 +38,35 @@ fn natural_is_the_default_style_of_every_meeting_type() {
         let call = CallContext { brief: assist_relay::protocol::Brief { meeting_type: meeting, ..Default::default() }, ..CallContext::default() };
         let built = context(&call, answer());
         assert!(built.plain, "{meeting:?}: an app that names no style gets the natural one, made plain");
-        assert!(now(&call, answer()).contains("Hint level: natural"), "{meeting:?}");
+        assert!(now(&call, answer()).contains("Style: natural."), "{meeting:?}");
     }
-    assert_eq!((pack.version.as_str(), pack.contract.as_str()), ("1.2.0", "1.9.0-t"));
+    assert_eq!((pack.version.as_str(), pack.contract.as_str()), ("2.2.0", "1.9.0-u"));
 }
 
 #[test]
 fn the_natural_rules_say_how_a_person_speaks_and_never_script_a_filler() {
     let rules = Pack::built_in().system_rules().to_owned();
     for needed in [
-        "Start with the point.",
+        "Start with the answer itself.",
         "8 to 14 words",
-        "Simple English (B1 level)",
+        "common everyday words",
         "contractions",
-        "one idea in each",
-        "Say \"I\", not \"we\"",
-        "2 to 4 key words",
+        "one idea each",
+        "we only for work Me's team did together",
+        "Mark 2 to 4 key words",
         "⟦queued jobs⟧",
-        "no lists, no bold, no headings, no numbered points, no markdown",
-        "End on a point, not with a question to Them.",
+        "such as lists, headings, bold, italics",
+        "do not end with a question to Them",
         "\"Does Thursday work?\"",
-        "\"Great question\", \"Certainly\", \"As an AI\", \"delve\", \"leverage\", \"Furthermore\" or \"In conclusion\"",
-        "Never write a refusal; when a fact is missing, use the honest line (see Honesty).",
+        "great question",
+        "as an AI, delve, leverage as a verb",
+        "furthermore",
+        "in conclusion",
+        "Never write a refusal and never lecture Me or Them.",
         "Speak in the first person only about what the CV, the brief or the call shows Me did",
         "I haven't used X in production, but I've used Y, which is similar.",
-        "That's a bit outside what this role lists, but",
-        "## Answer language",
-        "Roman Urdu is Urdu written in English (Latin) letters",
+        "<language>",
+        "Roman Urdu is Urdu written in English letters",
     ] {
         assert!(rules.contains(needed), "the system rules lack {needed:?}");
     }
@@ -72,7 +74,7 @@ fn the_natural_rules_say_how_a_person_speaks_and_never_script_a_filler() {
         assert!(!rules.contains(scripted), "the rules still script {scripted:?}");
     }
     // The honesty rules stay as they were.
-    for kept in ["Never invent experience, skills, numbers, dates, clients, results or promises.", "Never suggest a line that would mislead Them."] {
+    for kept in ["Never invent experience, skills, numbers, dates, clients, results or promises.", "Never suggest a line that would mislead Them.", "When an answer needs a fact you do not have, suggest an honest line instead"] {
         assert!(rules.contains(kept), "{kept:?}");
     }
 }
@@ -82,38 +84,38 @@ fn every_template_asks_for_the_natural_style_before_the_other_shapes() {
     for meeting in [MeetingType::Interview, MeetingType::Boss, MeetingType::ExistingClient, MeetingType::NewClient, MeetingType::General] {
         let call = CallContext { brief: assist_relay::protocol::Brief { meeting_type: meeting, ..Default::default() }, ..CallContext::default() };
         let now = now(&call, answer());
-        let natural = now.find("At hint level natural, answer the question below in the natural style").expect(&now);
-        assert!(natural < now.find("at most 2 bullets").unwrap(), "{meeting:?}");
-        assert!(now.contains("2 to 4 key words in ⟦ ⟧") && now.contains("no question back"), "{meeting:?}: {now}");
+        let style = now.find("Style: natural.").expect(&now);
+        assert!(style < now.find("Task: Answer the question as Me").unwrap(), "{meeting:?}");
+        assert!(now.contains("2 to 4 key words in ⟦ ⟧"), "{meeting:?}: {now}");
     }
 }
 
 #[test]
 fn the_answer_language_follows_the_session_and_english_says_nothing_extra() {
     let mut call = CallContext { hint_level: Some(HintLevel::Natural), ..CallContext::default() };
-    assert!(!now(&call, answer()).contains("Answer language"), "English is the default: the Now block is as before");
+    assert!(now(&call, answer()).contains("Answer language: English."), "English is the default");
     call.answer_language = AnswerLanguage::RomanUrdu;
     let roman = now(&call, answer());
-    assert!(roman.contains("Language help: off\nAnswer language: Roman Urdu"), "{roman}");
+    assert!(roman.contains("Answer language: Roman Urdu. Language help: off."), "{roman}");
     call.answer_language = AnswerLanguage::Urdu;
     assert!(now(&call, answer()).contains("Answer language: Urdu"));
     // A rewrite keeps the language: a Roman Urdu answer is made shorter in Roman Urdu.
     call.answer_language = AnswerLanguage::RomanUrdu;
     let shorter = now(&call, rewrite(RewriteKind::Shorter));
-    assert!(shorter.contains("Language: Roman Urdu.") && !shorter.contains("Language: English."), "{shorter}");
+    assert!(shorter.contains("Answer language: Roman Urdu.") && !shorter.contains("English."), "{shorter}");
 }
 
 #[test]
 fn each_variant_asks_for_its_own_length_in_the_natural_style() {
     let call = CallContext { hint_level: Some(HintLevel::Natural), ..CallContext::default() };
     for (kind, needed) in [
-        (RewriteKind::Regenerate, vec!["a different answer in the natural style", "at most 45 words"]),
-        (RewriteKind::Shorter, vec!["1 or 2 short sentences", "at most 20 words"]),
+        (RewriteKind::Regenerate, vec!["a different answer", "at most 45 words"]),
+        (RewriteKind::Shorter, vec!["one or two full spoken sentences", "at most 20 words"]),
         (RewriteKind::Detailed, vec!["4 to 6 spoken sentences", "at most 90 words", "one concrete example"]),
         (RewriteKind::Deeper, vec!["Go deeper", "at most 160 words", "the brief, the documents and the project memory", "Code:"]),
-        (RewriteKind::Formal, vec!["professional", "at most 45 words"]),
+        (RewriteKind::Formal, vec!["formal setting", "the same length or shorter"]),
         (RewriteKind::Simpler, vec!["Simple English", "at most 12 words", "at most 45 words"]),
-        (RewriteKind::Humanize, vec!["the natural style", "Start with the point", "at most 45 words"]),
+        (RewriteKind::Humanize, vec!["natural spoken voice", "the direct answer first", "at most 45 words"]),
     ] {
         let now = now(&call, rewrite(kind));
         for phrase in needed {
@@ -121,13 +123,11 @@ fn each_variant_asks_for_its_own_length_in_the_natural_style() {
         }
         assert!(now.contains("do not output SKIP"), "{kind:?}");
         assert!(!now.contains("Hmm"), "{kind:?} scripts a filler: {now}");
-        if kind != RewriteKind::Deeper {
-            assert!(now.contains("2 to 4 key words in ⟦ ⟧") || kind == RewriteKind::Shorter && now.contains("key words in ⟦ ⟧"), "{kind:?}: {now}");
-        }
+        assert!(now.contains("2 to 4 key words in ⟦ ⟧") || kind == RewriteKind::Shorter && now.contains("key words in ⟦ ⟧"), "{kind:?}: {now}");
     }
     // Explain in Urdu is for Me to read, as before: lines in Urdu, then the English line to say.
     let translate = now(&call, rewrite(RewriteKind::Translate(assist_relay::domain::LanguageHelp::Urdu)));
-    assert!(translate.contains("\"Urdu:\"") && translate.contains("\"Say:\""), "{translate}");
+    assert!(translate.contains("starts with Urdu:") && translate.contains("starts with Say:"), "{translate}");
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn the_natural_variants_reach_the_card_as_plain_sentences_and_go_deeper_keeps_it
     assert!(!context(&outline, rewrite(RewriteKind::Detailed)).plain && !context(&outline, rewrite(RewriteKind::Shorter)).plain);
     assert!(context(&outline, rewrite(RewriteKind::Simpler)).plain);
     let shorter = now(&outline, rewrite(RewriteKind::Shorter));
-    assert!(shorter.contains("at most one bullet"), "{shorter}");
+    assert!(shorter.contains("at most one line that starts with \"- \""), "{shorter}");
 }
 
 // -----------------------------------------------------------------------------------------------------------------

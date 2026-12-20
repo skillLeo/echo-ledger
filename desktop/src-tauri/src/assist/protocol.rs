@@ -24,6 +24,8 @@ pub enum SuggestionKind {
     Humanize,
     Translate,
     Upgrade,
+    /// A screen help answer: its words come in `screen_answer`, never on the card's suggestion.
+    ScreenHelp,
     #[serde(other)]
     Other,
 }
@@ -232,6 +234,62 @@ pub enum ClientMessage {
     TokenRefresh {
         token: String,
     },
+    /// Screen help: one frame of the window the person picked (or none: code asked for without a window) and the
+    /// question. Sent only to a relay whose `ready.features` has `screen_help` ([`Ready::takes_screen_help`]).
+    ScreenHelp(Box<ScreenHelp>),
+}
+
+/// `screen_help` (services/assist-relay/PROTOCOL.md `screen_help`): one picture of the window the person picked (none
+/// for a question that needs no screen) and the question. The relay answers with `suggestion_start` (kind
+/// `screen_help`), one `screen_answer` and `suggestion_end`.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenHelp {
+    /// Absent: the line `turn_id` names, else the other side's latest line, else "explain what's on the screen".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    /// `auto` | `explain` | `change` | `write`.
+    pub intent: String,
+    /// `tap` (Look at screen, its shortcut, Help me now) | `auto` (the other side's words pointed at the screen).
+    pub trigger: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<ScreenFrame>,
+    /// The connected project folder: `connected` lets the answer carry `edits`; `files` are the ones the person pinned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<ScreenProject>,
+}
+
+/// `screen_help.project`: at most 8 files and 48 KB of text in all.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenProject {
+    pub connected: bool,
+    pub files: Vec<ScreenFile>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// The window's picture: `media_type` `image/jpeg` | `image/png`, `data` base64, the window's name (`source`) and
+/// whose screen it shows (`screen_of` `me` | `other`).
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenFrame {
+    pub media_type: String,
+    pub data: String,
+    pub width: u32,
+    pub height: u32,
+    pub source: String,
+    pub screen_of: String,
+}
+
+/// The size only: never the picture or the window's name.
+impl fmt::Debug for ScreenFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ScreenFrame({}, {}x{}, <{} chars>)", self.media_type, self.width, self.height, self.data.len())
+    }
 }
 
 impl ClientMessage {
@@ -251,6 +309,7 @@ impl ClientMessage {
             Self::Cancel { .. } => "cancel",
             Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
+            Self::ScreenHelp(_) => "screen_help",
         }
     }
 
@@ -441,8 +500,113 @@ pub enum ServerMessage {
     TokenRefreshed {
         expires_at: String,
     },
+    ScreenAnswer(Box<ScreenAnswer>),
+    /// The first words of a screen answer's Say, before its `screen_answer` (append them; the answer replaces them).
+    SayDelta(SayDelta),
     #[serde(other)]
     Unknown,
+}
+
+/// The next words of a screen answer's Say; `reset`: the words so far are dropped (a new attempt) and these replace them.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SayDelta {
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
+}
+
+impl fmt::Debug for SayDelta {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SayDelta({}, <{} chars>, reset: {})", self.suggestion_id, self.text.chars().count(), self.reset)
+    }
+}
+
+/// `screen_answer` (between `suggestion_start` kind `screen_help` and `suggestion_end`): what to say (Natural, with
+/// ⟦key words⟧), where a change goes, its plan, the code (one block per file), the next step, the time it needs and the
+/// looks left.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScreenAnswer {
+    pub suggestion_id: String,
+    /// `explain` | `change` | `write`.
+    #[serde(default)]
+    pub intent: String,
+    #[serde(default)]
+    pub say: String,
+    #[serde(default, rename = "where")]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub plan: Vec<PlanItem>,
+    #[serde(default)]
+    pub code: Vec<CodeBlock>,
+    #[serde(default)]
+    pub open_next: Option<String>,
+    #[serde(default)]
+    pub scroll_down: bool,
+    #[serde(default)]
+    pub estimate: Option<Estimate>,
+    #[serde(default)]
+    pub looks_left: Option<u32>,
+    /// The changes to the connected folder, applied only by the person's Apply (only when the request said `connected`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<Edit>,
+    /// Cut at the model's longest answer: the code may be incomplete.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+/// One file of a change: `change` `new`, `+N lines` or `edit`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanItem {
+    pub file: String,
+    #[serde(default)]
+    pub change: String,
+}
+
+/// One block of code with Copy: its language (`text` when unknown), the code, the file it belongs in and a short note.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeBlock {
+    #[serde(default)]
+    pub language: String,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub file_hint: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// A change's time for exact, tested code after the call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Estimate {
+    pub min_minutes: u32,
+    pub max_minutes: u32,
+}
+
+/// One edit to a file of the connected project: `find` (exact text found once; empty for a new file) becomes `replace`.
+/// The app makes them from an answer's new files (the person's Apply writes them).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    pub path: String,
+    #[serde(default)]
+    pub find: String,
+    #[serde(default)]
+    pub replace: String,
+}
+
+/// The path only: never the code.
+impl fmt::Debug for Edit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Edit({}, new: {})", self.path, self.find.is_empty())
+    }
+}
+
+/// The id and the sizes only: never what to say, the code or the files.
+impl fmt::Debug for ScreenAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ScreenAnswer({}, {}, say <{} chars>, {} blocks, {} files)", self.suggestion_id, self.intent, self.say.chars().count(), self.code.len(), self.plan.len())
+    }
 }
 
 /// A frame from the relay: its `seq` and the message; none for a frame that is not a JSON object with a `type`.
@@ -562,6 +726,68 @@ mod tests {
         assert_eq!(serde_json::to_value(&start).unwrap()["kind"], "answer");
         assert_eq!(serde_json::to_value(EndStatus::Superseded).unwrap(), "superseded");
         assert_eq!(serde_json::to_value(ModeReason::AssistTime).unwrap(), "assist_time");
+    }
+
+    #[test]
+    fn a_screen_help_request_has_the_relay_s_shape() {
+        let frame = ScreenFrame { media_type: "image/jpeg".into(), data: "AAAA".into(), width: 1280, height: 800, source: "UserController.php - shop-admin - Visual Studio Code".into(), screen_of: "me".into() };
+        let request = ScreenHelp { question: Some("Can you add an optional phone number to the signup?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame), project: None };
+        assert_eq!(
+            sent(&ClientMessage::ScreenHelp(Box::new(request.clone())), 15),
+            json!({"type": "screen_help", "seq": 15, "question": "Can you add an optional phone number to the signup?", "intent": "auto", "trigger": "tap",
+                   "frame": {"media_type": "image/jpeg", "data": "AAAA", "width": 1280, "height": 800, "source": "UserController.php - shop-admin - Visual Studio Code", "screen_of": "me"}})
+        );
+        // Code asked for with no window: no frame; always a press (`tap`), never sent on its own.
+        let bare = ScreenHelp { frame: None, ..request.clone() };
+        assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(bare)), 16)["trigger"], "tap");
+        // A connected folder with the pinned files.
+        let project = ScreenProject { connected: true, files: vec![ScreenFile { path: "routes/web.php".into(), text: "<?php".into() }] };
+        let with = ScreenHelp { frame: None, project: Some(project), ..request };
+        assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(with)), 17)["project"], json!({"connected": true, "files": [{"path": "routes/web.php", "text": "<?php"}]}));
+    }
+
+    #[test]
+    fn a_screen_answer_is_read_as_the_relay_sends_it() {
+        let (_, start) = parse(r#"{"type":"suggestion_start","seq":30,"suggestion_id":"1f3a-9","turn_id":null,"kind":"screen_help","mode":"balanced","model":"m","speculative":false,"draft":false,"replaces":null}"#).unwrap();
+        assert!(matches!(start, ServerMessage::SuggestionStart(ref s) if s.kind == SuggestionKind::ScreenHelp));
+        let (_, answer) = parse(r#"{"type":"screen_answer","seq":31,"suggestion_id":"1f3a-9","intent":"change",
+            "say":"I'd add an optional ⟦phone⟧ rule.","where":"In app/Http/Controllers/UserController.php, in the store method.",
+            "plan":[{"file":"app/Http/Controllers/UserController.php","change":"+2 lines"},{"file":"database/migrations/x.php","change":"new"}],
+            "code":[{"language":"php","code":"'phone' => ['nullable']","file_hint":"app/Http/Controllers/UserController.php","note":"Validate the phone."}],
+            "open_next":null,"scroll_down":false,"estimate":{"min_minutes":30,"max_minutes":60},"looks_left":59,
+            "edits":[{"path":"app/Http/Controllers/UserController.php","find":"'email' => 1,","replace":"'email' => 1,\n'phone' => 2,"}]}"#).unwrap();
+        let ServerMessage::ScreenAnswer(answer) = answer else { panic!("{answer:?}") };
+        assert_eq!((answer.suggestion_id.as_str(), answer.intent.as_str(), answer.plan.len(), answer.looks_left), ("1f3a-9", "change", 2, Some(59)));
+        assert_eq!(answer.place.as_deref(), Some("In app/Http/Controllers/UserController.php, in the store method."));
+        assert_eq!(answer.code[0].file_hint.as_deref(), Some("app/Http/Controllers/UserController.php"));
+        assert_eq!(answer.estimate, Some(Estimate { min_minutes: 30, max_minutes: 60 }));
+        assert_eq!(answer.edits.len(), 1);
+        assert_eq!(serde_json::to_value(&answer).unwrap()["where"], "In app/Http/Controllers/UserController.php, in the store method.", "written back in the relay's words");
+        let (_, least) = parse(r#"{"type":"screen_answer","suggestion_id":"s","say":"Okay."}"#).unwrap();
+        assert!(matches!(least, ServerMessage::ScreenAnswer(ref a) if a.code.is_empty() && a.place.is_none() && a.estimate.is_none() && !a.truncated));
+        let (_, cut) = parse(r#"{"type":"screen_answer","suggestion_id":"s","say":"Okay.","truncated":true}"#).unwrap();
+        assert!(matches!(cut, ServerMessage::ScreenAnswer(ref a) if a.truncated));
+        // The Say's first words stream before the answer.
+        let (_, delta) = parse(r#"{"type":"say_delta","seq":30,"suggestion_id":"1f3a-9","text":"This is the "}"#).unwrap();
+        assert!(matches!(delta, ServerMessage::SayDelta(ref t) if t.suggestion_id == "1f3a-9" && t.text == "This is the " && !t.reset));
+        let (_, reset) = parse(r#"{"type":"say_delta","suggestion_id":"1f3a-9","text":"Here","reset":true}"#).unwrap();
+        assert!(matches!(reset, ServerMessage::SayDelta(ref t) if t.reset));
+    }
+
+    #[test]
+    fn debug_output_never_shows_a_frame_or_an_answer() {
+        let request = ClientMessage::ScreenHelp(Box::new(ScreenHelp {
+            question: Some("SECRET-QUESTION".into()),
+            turn_id: None,
+            intent: "auto".into(),
+            trigger: "tap".into(),
+            frame: Some(ScreenFrame { media_type: "image/jpeg".into(), data: "SECRET-FRAME".into(), width: 1, height: 1, source: "SECRET-TITLE".into(), screen_of: "me".into() }),
+            project: Some(ScreenProject { connected: true, files: vec![ScreenFile { path: "x".into(), text: "SECRET-FILE".into() }] }),
+        }));
+        let (_, answer) = parse(r#"{"type":"screen_answer","suggestion_id":"s","say":"SECRET-SAY","code":[{"language":"sql","code":"SECRET-CODE"}]}"#).unwrap();
+        let frame = ScreenFrame { media_type: "image/png".into(), data: "SECRET".into(), width: 1, height: 1, source: "SECRET".into(), screen_of: "other".into() };
+        let shown = format!("{request:?} {answer:?} {frame:?}");
+        assert!(!shown.contains("SECRET"), "{shown}");
     }
 
     #[test]
