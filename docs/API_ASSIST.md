@@ -1,4 +1,50 @@
-# Live Assist contract — revision 1.9.0-s (frozen 2026-11-17 for the sprint; 1.9.0-s 2026-12-17)
+# Live Assist contract — revision 1.9.0-u (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20)
+
+1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
+sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
+meeting's material (brief, documents, memory, transcript, facts, summary, last turns, question, a rewrite's previous
+answer) sits in a tag carrying a random per-session id, so nothing in the call can pose as an instruction; the closed
+transcript blocks come before the facts and the summary, so they stay cached; the settings, a question-type hint and
+one task line per action come last (on Claude as a mid-conversation system message). The relay and HTTP mode build the
+same prompt byte for byte (services/assist-relay/tests/fixtures/prompt_vectors.json). New optional fields:
+`context_update.brief.me_name` (Me's name, for the opening update's hello), `brief.client_expects` (what the client
+asked for) and `documents[].kind` (`job_description` | `cv` | `client_requirements` | `work_status` | `other`,
+default; an unknown kind is `other`); an app that sends none loses nothing. Help now before Them said anything asks for
+the opening update in a client or boss meeting (a hello, Me's name when it helps, what is done, what is left only when
+something is, one ask, a hand-over), a short hello in an interview. A question outside a loaded job description opens
+"That's a bit outside this role, but here's how I'd approach it." (in Roman Urdu "Yeh is role ki list se thora bahar hai,
+lekin main bataata hoon."). Every live answer and rewrite in the natural style
+is also made speakable before any `token`: a label ("Answer:"), quotes around the answer, a thinking sound or a
+praise opener go; dashes used as punctuation, semicolons, brackets, `&`, `%`, `~`, `5+` ("5 or more"), a range before a
+unit ("3-4 weeks"), "e.g.", "etc.", markdown links, emojis and stage directions become what can be said, in an Urdu or
+Arabic answer in its own words ("30 فیصد", "3 سے 4 ہفتے"); words, numbers and names never change. The interview reminder
+and `reminder_kind` in the manifest are unchanged; the prompt never repeats it.
+
+1.9.0-t also brings Get ready to the call (pack 2.1.0): `context_update.prep` (`pack`, `questions`, `opening`, `intro`)
+fills a Your preparation block between the brief and the documents; the relay shows a prepared answer at once
+(`kind: "prepared"`), the client opening at the start (`kind: "opening"`), and practice asks the prepared questions
+with `practice_answered` → `practice_feedback`, `practice_retry` and `practice_in_english` (services/assist-relay/
+PROTOCOL.md; HTTP mode the same, below). Usage kinds `practice_feedback` and `practice_english`.
+
+1.9.0-t: natural answers (pack 1.2.0). `natural` is every meeting type's default hint level: what Me can say out loud,
+the point first, 2 to 4 short sentences, at most 45 words, 2 to 4 key words marked `⟦like this⟧`, no question back
+(one to clarify, or to agree a date or a yes with a client or boss), no scripted filler, nothing the brief, the
+documents or the call don't say; missing experience is bridged honestly and a question outside a loaded job
+description opens "That's a bit outside what this role lists, but". New `context_update.settings`:
+`answer_language` (`english` default | `roman_urdu` | `urdu` | `arabic`) for the whole answer and its rewrites, and
+`key_words` (`plain` default | `marked`): only an app that sends `marked` gets the marks in `token` text; every other
+app, and the server's report, gets the words without them. New rewrites `deeper` (Go deeper: at most 160 words from the
+prep's context, code after a `Code:` line, on a stronger model where the token allows it) and `simpler` (Simple
+English); `shorter` (1 or 2 sentences, at most 20 words) and `detailed` (4 to 6 spoken sentences, at most 90 words) are
+spoken at the natural level; the classic levels keep their shapes. `ready.rewrites` lists the rewrites a relay takes
+and `ready.key_words: true` says it marks key words; an app sends `deeper` and `simpler` only when listed. A
+`suggestion_end` with status `done` carries `text` (the answer without marks; Go deeper's spoken part), `key_words` and,
+for Go deeper with code, `code`. Live answers never think: `settings.thinking` is still taken and told back, but every
+level runs the model's plain options with one cap per kind of answer (an answer 120 tokens, More detail 350, Go deeper
+900, more for the language line and for Roman Urdu, Urdu or Arabic). Tech checks ("Can you hear me?", "Can you see my
+screen?") get an instant reply with no model call (`model: "instant"`, zero usage); small talk ("hello", "one second",
+"let me share my screen") starts nothing; the same question again within 20 s keeps the answer on the card. Usage kinds
+`deeper` and `simpler` are billed as `regenerate` until the server's `usage_kinds` list them.
 
 1.9.0-s: answer controls on the card. Hint level `natural` ("Humanize answers": one short spoken paragraph); the
 messages `detailed` and `humanize` rewrite the card like `shorter` (actions `detailed`, `humanized`);
@@ -123,7 +169,7 @@ Errors added by Live Assist:
    "scheduled_at": "2026-12-01T10:00:00Z", "status": "draft"}
   ```
   `meeting_type`: `interview` | `boss` | `existing_client` | `new_client` | `general`; `hint_level`: `keywords` |
-  `outline` | `full` | `natural` (interview defaults to `outline`); `mode`: `fast` | `balanced` | `deep` | `max` (refused per
+  `outline` | `full` | `natural` (`natural` by default for every meeting type since pack 1.2.0); `mode`: `fast` | `balanced` | `deep` | `max` (refused per
   plan at start, not at save); `language_help`: `off` | `urdu` | `roman_urdu` | `arabic`; `status`: `draft` |
   `scheduled` | `armed` | `done` | `cancelled`. Text fields at most 4,000 characters each. Soft deleted. A prep created without `mode`, `hint_level` or
   `language_help` takes the person's Live Assist settings for that meeting type (Live Assist → Settings).
@@ -132,6 +178,92 @@ Errors added by Live Assist:
   text only on this single read, never in lists), and the app sends them in its first `context_update`; `DELETE /api/assist/preps/{id}/documents/{fileId}`.
 - `POST /api/assist/preps/{id}/arm` → `200 {"armed_until": "…"}`: a scheduled prep is armed 2 minutes early and waits
   up to 10 minutes for the meeting; then it is cancelled.
+
+#### Get ready (since 1.9.0-t)
+
+The person gives raw material in any language (typed text, files, photos, voice notes, the saved CV), in the composer's
+sections, and the server prepares the assistant from it. Writes need `sessions:write`, reads `library:read`; another
+person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (the apps word them), never sentences.
+
+- A prep also has `my_name` (how Me introduces themself), `use_project` (a client meeting reads its project's brief
+  and memory, default true), `keep` (holds it past retention), `delete_after`, `items` and `prep`, and `limits` (below):
+  ```json
+  {"my_name": "Ayesha", "use_project": true, "keep": false, "delete_after": "2027-06-30T10:00:00+00:00",
+   "items": [{"id": "01J…", "section": "cv", "kind": "file", "name": "cv.pdf", "mime": "application/pdf",
+              "size_bytes": 81234, "pages": 2, "duration_ms": null, "library_file_id": null, "language": "en",
+              "status": "ready", "error": null, "edited": false, "position": 0, "text": "…"}],
+   "prep": {"status": "ready", "tier": "standard", "model": "claude-sonnet-5-5", "built_at": "…", "error": null,
+            "notice": null, "corrections_used": 1, "corrections_left": 4, "result": {…}, "pack": "## Your preparation…"},
+   "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "voice_notes_month": 100, "corrections": 5, "file_mb": 20,
+              "photo_mb": 10, "voice_seconds": 180, "item_chars": 20000, "tiers": ["light", "standard"],
+              "default_tier": "standard"}}
+  ```
+  Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
+  `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
+  `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` (a PDF or photo waiting for the prep
+  queue) | `failed` (`error`: `file_unreadable`, `pdf_pages_unknown`, `limit_reached`, `budget_exhausted`); `language`:
+  `en` | `ur` | `roman_ur` | `mixed`. `prep.status`: `none` | `building` | `ready` | `stale` (a bubble, or `my_name`,
+  changed since it was built) | `failed` (`error`: `prep_unavailable`, `prep_not_set_up`, `budget_exhausted`);
+  `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The apps poll `GET` every
+  2 s while a bubble is `reading` or the prep is `building`.
+- At most one Get ready is built per person at a time and three files wait to be read (`429 prep_busy`, `limit`:
+  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice and
+  saved-CV uploads to 30 (`429`). Every model call (each read, digest, build and correction) checks the month's prep
+  budget just before it is made.
+- `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
+- `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text,
+  Markdown, or a photo (JPEG, PNG, WebP), at most 5 files per section. The file's first bytes must fit its type
+  (`%PDF-`, a Word zip, a picture, UTF-8 text). Word and text are read before anything is stored; a PDF (its pages as
+  images plus text, so scanned and Urdu PDFs work; read 10 pages at a time, one queued job per part) or a photo (on
+  white, scaled to a 1,568 px long edge) is `reading` until the prep queue read it. A PDF's pages are counted by the
+  server (qpdf), never by the model. A long document also gets a short digest on the prep queue, which Get ready reads
+  instead. The original is encrypted on disk and counts toward storage. `422 file_type_not_supported` (also a file
+  that isn't what its name says), `422 file_too_large` (`limit`, `value` in MB), `422 file_unreadable` (a Word or text
+  file with no words to read), `422 pdf_pages_unknown` (a PDF whose pages can't be counted, such as an encrypted one:
+  the count is never guessed), `503 pdf_not_set_up` (the server can't count PDF pages yet), `422 photo_too_large`
+  (more than 24 MP, from its header), `403 limit_reached` (`limit`: `files`, `files_per_box` or `pages`, checked
+  against the real page count), `402 budget_exhausted` (the reading would cross the month's prep budget, checked
+  before any model call), `429 prep_busy`, `507 storage_full`.
+- `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}` (at most 3 minutes) → `201` item with its words,
+  in the request. The audio is deleted when the request ends; its minutes count as transcription minutes.
+  The audio must be an audio file (m4a, mp3, AAC, ogg or opus, webm, wav, flac, AMR). Voice notes are counted as they
+  are added: one of `voice_notes` per prep and one of `voice_notes_month` per person in all preps are taken together,
+  atomically, after the note is decoded and just before the engine is asked; deleting a note or a prep gives none back.
+  `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`,
+  `voice_notes_month`), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`.
+- `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
+  words (replacing the CV later never changes an old prep).
+- `PATCH /api/assist/preps/{id}/items/{item}` `{"text"}` (fix a transcript; the item becomes `edited`) | `{"section"}` |
+  `{"position"}`; `DELETE /api/assist/preps/{id}/items/{item}` (with its original).
+- `POST /api/assist/preps/{id}/prepare` `{"tier"?: "light" | "standard" | "best"}` → `202` prep: Get ready, on the server's
+  own `assist-prep` queue. Tiers per plan (`limits.tiers`, `limits.default_tier`): Free Light only (any tier asked runs
+  Light), Pro Light or Standard (default Standard), Business and Personal also Best; a tier above the plan answers
+  `403 feature_not_in_plan` (`feature`: `prep_best` or `prep_standard`, `lowest_plan`). From 90 % of the month's prep
+  budget it runs on Light (`notice: prep_light_to_save`); past it, `402 budget_exhausted`. A new Get ready starts the
+  corrections again. The result: an interview's role, scope and out_of_scope, strengths with evidence, gaps, about 10
+  likely questions with first-person spoken answers (one out-of-scope bridge), stories, a 60-second intro, questions to
+  ask and at most 3 `missing_info` questions; a client or boss call's asked, done, not_done (status, and reason and date
+  only when given), an opening of at most 60 words (no "left" part when nothing is left), likely questions and what to
+  ask. Contact details are left out; anything with a number or a name the person never gave is dropped (a field left
+  empty, a prepared answer or row removed), the opening cut at a sentence end. A Best Get ready costs the budget
+  what its model costs. `409 prep_building` while this prep is being built. It also fills
+  the empty brief fields (title, counterpart, company, goals, done, not done, to discuss), so today's apps use it.
+  `prep.pack` (at most 20,000 characters) is what the live assistant reads.
+- `POST /api/assist/preps/{id}/correct` `{"text"}` ("Something wrong? Tell me") → `202`: on Light, from the prep
+  budget, 5 per Get ready; the sixth answers `429 corrections_used` (the apps say "Press Get ready again");
+  `409 prep_not_ready` before the first Get ready, `409 prep_building` while one is being built.
+- `POST /api/assist/preps/{id}/answers/{n}` `{"text"}` → `200` prep: answer `n` in the person's own words, kept as
+  "Your words" (`own: true`) through later builds.
+- `POST /api/assist/preps/{id}/copy` → `201` the new prep with the read bubbles' words (not their originals, nor
+  bubbles still being read or failed), not prepared ("Use again for the next round").
+- `GET /api/assist/library` · `POST /api/assist/library` multipart `{file}` → `201` · `DELETE /api/assist/library/{id}`:
+  the saved CVs ("My documents"), `{"id", "kind": "cv", "name", "mime", "size_bytes", "pages", "language", "status",
+  "error", "created_at"}`; `403 limit_reached` (`saved_cvs`). A saved CV is the person's: deleting the workspace it was
+  saved in keeps it.
+- Usage kinds `prep_read`, `prep_build`, `prep_update`, with `assist_prep_id` and no session.
+- Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
+  last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.
+- The same `limits` are in `GET /api/me/entitlements` as `limits.prep`; the apps read them from there or the prep.
 
 ### Sessions
 - `POST /api/assist/sessions` — start (also "Start now" from a prep):
@@ -195,8 +327,30 @@ Errors added by Live Assist:
   "ai": {"status", "reason", "model", "runs"}, "summary", "summary_translation", "qa": [{question, answer, hint,
   verdict, better_answer, missed}], "mistakes": [], "promises": [], "coaching": {"words_per_minute", "fillers",
   "talk_ratio", "pauses", "grammar": []}, "action_items": [], "memory_added", "follow_up_email", "facts",
-  "running_summary", "suggestions", "used"}`; without the model (`ai.status` not `done`) the Q&A table, coaching,
-  running summary and facts are still there · `DELETE /api/assist/sessions/{id}`.
+  "follow_up", "practice_again", "prep_id", "prep_coverage", "running_summary", "suggestions", "used"}`; without the
+  model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there ·
+  `DELETE /api/assist/sessions/{id}`.
+  **After the call (since V23-30, additive; the apps show these in their report views):**
+  - `follow_up`: a client or boss call's (`meeting_type` `boss`, `existing_client` or `new_client`; never Practice)
+    follow-up message draft, `{"message", "shown": [], "agreed": [], "next_date", "needed": []}`, or `null`. `message`
+    is plain text of at most 800 characters (line breaks kept), from the person to the other side, for Copy, Open
+    WhatsApp (`https://wa.me/?text=…`) and Open email (`mailto:?subject=…&body=…`). It holds only what the call said:
+    a sentence with a number or a name that is not in the transcript, the facts, the summary or the prep's own fields
+    (title, counterpart, company, `my_name`) is left out, as is such a line of `shown`, `agreed` or `needed` and such a
+    `next_date` (then `""`); with nothing grounded left it is `null`. A name is also a capitalised first word that is not
+    a usual opener (Hi, Thanks, We, I, Please, Could…); amounts count in digits or in words ("two", "teen", and a scale
+    word such as "thousand" or "lakh" only as said); a day, a month or a relative date ("tomorrow", "next week", "end of
+    the month", "kal", "agle hafte") must have been said; every word of `next_date` must be in the transcript. Written in the same report call (no extra charge
+    beyond its tokens, from the session's report budget).
+  - `practice_again`: an interview's or Practice's questions to practice again, at most 3, `[{"index", "question"}]`
+    (`index` as in `qa`): missed first, then weak, then those with no verdict; a good answer never; `[]` otherwise.
+  - `prep_id`: the session's prep while it exists (for `POST /api/assist/preps/{id}/copy`, "Use again for the next
+    round"), else `null`.
+  - `prep_coverage`: `{"came_up", "total", "questions": ["…"]}`, how many of the prep's prepared questions came up in a
+    live call (a `prepared` suggestion showed its answer, or a question asked in the call shares three quarters of its
+    meaning words with it and a Dice score of 0.6), or `null` (Practice, no prep, or a prep with no prepared questions).
+  The web console's Preps page opens each prep on its Get ready page (the composer's boxes, Get ready, "Here's what I
+  understood") with the same items, limits and codes as above.
 - `POST /api/assist/sessions/{id}/ask` — `sessions:write`, 20 a minute per person. `{"question": "…"}` (at most 500
   characters) → `200 {"answer": "…", "citations": [{"at_ms", "channel", "text"}]}`: the answer comes only from the
   session's own lines, summary and facts; citations are the session's own lines, never the model's words; nothing is
@@ -340,6 +494,37 @@ like a question (≥ 128 ms of silence) is cancelled and restarted if they keep 
 is replaced by its upgrade only if the person has not started speaking; captions never stop when the budget runs out.
 The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; this file wins where they differ.
 
+### Screen help (since 1.9.0-t)
+
+One picture of one window the person picked, and a question about it; only when the person turns screen help on.
+The full shape is `services/assist-relay/PROTOCOL.md`, sections `screen_help`, `say_delta` and `screen_answer`.
+
+- Client → relay: `screen_help` {`question?`, `turn_id?`, `intent` auto | explain | change | write, `trigger` tap,
+  `deeper?`, `project?` {`connected`, `files` [{`path`, `text`}], 8 files and 48 KB at most}, `frame?` {`media_type`
+  image/jpeg | image/png, `data` base64, `width`, `height`, `source` (200 characters at most), `screen_of` me | other}}.
+  JPEG at about quality 80, 1,280 px wide or less (Look closer: 1,920 px), 1.4 MB decoded and 8,000 px a side at
+  most. One picture per press: `trigger: auto` is refused on every plan.
+- Relay → client: `suggestion_start` (`kind: screen_help`), `say_delta` (`text`, `reset`) sentence by sentence, one
+  `screen_answer` {`intent`, `say`, `where`, `plan`, `code` (6 blocks at most), `open_next`, `scroll_down`,
+  `estimate` {`min_minutes`, `max_minutes`}, `truncated`, `looks_left`, `edits?` (only when `project.connected`)},
+  `suggestion_end`. `say` marks 2–4 key words with ⟦ ⟧ (U+27E6/U+27E7): apps tint them, Copy and read-aloud drop
+  them; the marks are never in `where`, `plan`, `code` or `edits`.
+- Routing (the owner's plan, CA-C2): plain looks on Claude Sonnet 5.5 on Standard and Best, Claude Haiku 5.5 on
+  Light; `deeper: true` (or project files) runs on the plan's Go deeper model (Sonnet; Opus when the person chose Best
+  and the plan has it) and counts as one Go deeper once shown (Best counts 2.5); at most `deeper_per_session` (Free
+  0, Pro 10, Business 20) per session.
+- Every change answer's `say` ends with "The logic is right. To make it exact and tested, I'd need about <time> after
+  the call.": 20 changed lines or fewer "15 to 30 minutes", 100 or fewer "30 to 60 minutes", more "1 to 2 hours";
+  `estimate` carries the same minutes. The apps show it as sent.
+- Edits: the app refuses an empty-`find` edit for a file that exists and never writes outside the connected folder.
+- Claims: `screen_looks_left` (the month's looks left; without it no picture is taken) and `deeper_left`. Usage
+  records: `trigger` `screen_look` | `screen_repeat` | `screen_text`, `deeper: true` for a Go deeper; a look is a
+  `screen_look` with `outcome` `done` or `partial`, and only `deeper` records with `outcome` `done` or `partial`
+  count as a Go deeper.
+- Errors (codes; the apps hold the sentences): `frame_invalid`, `frame_skipped`, `screen_help_limit`,
+  `screen_help_unavailable`, `nothing_to_answer`, `project_too_large`, `deeper_used_up`.
+- Pictures, project files, questions and `screen_answer` text are never stored, logged or posted to the server.
+
 ## HTTP mode (since 1.9.0-q)
 
 The same messages as the WebSocket, without a long-lived connection: for servers that can't hold one (shared
@@ -347,7 +532,9 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
 
 - **One POST per app message:** `POST {http.live_url}` — `sessions:write`, the device token (no relay token),
   `Accept: text/event-stream`, the body one app message exactly as on the WebSocket (`context_update`, `turn_final`,
-  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`; no `auth`,
+  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`, since
+  1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`; `screen_help` answers `error`
+  `screen_http_unavailable` with no message (the apps hold the words; screen help needs the relay); no `auth`,
   `token_refresh` or `seq` needed). Before the stream starts the usual REST errors apply (`401`, `404`,
   `409 session_ended`, `422`, `429`, `426 app_update_required` on a session whose transport is `relay`).
 - **The answer is a stream** of server-sent events, `200 text/event-stream`, one relay message per event:
@@ -373,7 +560,19 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` (HTTP `429`
   instead). At most 4 streams open per session; a fifth answers `429`.
 - **Practice:** `practice_next` answers `practice_question` and then, in the same stream, the hint for it
-  (unless paused), or `practice_done`.
+  (unless paused), or `practice_done`. Since 1.9.0-t as on the relay: with a preparation, Me's prepared questions in
+  order with no model call, by `settings.practice_level`, and no hint for a prepared question; `practice_answered` →
+  `practice_feedback` (with `prepared_answer` for a prepared question), `practice_retry` → the same `practice_question`
+  with `attempt` 2…, `practice_in_english` → `practice_english`.
+- **Get ready on the call (since 1.9.0-t, pack 2.1):** `context_update.prep` as on the relay (the quick answers read
+  Your preparation instead of the documents). A final `other` turn that matches a prepared question answers, in its
+  stream, Me's prepared answer first (`kind: "prepared"`, `draft: true`, no model call), then the fitted answer: a
+  `suggestion_start` with `replaces` when the prepared one has been on the card for 1.5 s or less and Me hasn't spoken
+  since the question, otherwise `better_ready` (`for_suggestion`: the prepared one) at its end; a `cancel` keeps the
+  prepared answer and drops the fitted one. The matches are the relay's (the same vectors,
+  services/assist-relay/eval/prep/match.json). The client opening comes in the stream of the first `context_update`
+  that has one (`kind: "opening"`, once a session); `help_now` before the other side spoke in an interview answers the
+  prepared `intro`.
 - **Apps:** use the HTTP/2 connection the platform keeps alive (no new TLS handshake per message); keep the card logic
   shared with the relay transport; on a dropped stream, the suggestion it was writing gets no end: clear it as after a
   resumed `ready`.
@@ -384,7 +583,11 @@ First line at most 25 words in simple English; at most 3 bullets with the key wo
 an optional Urdu / Roman Urdu line explaining the question; exactly `SKIP` when no reply is needed; never ask for
 something already said; consistent with the facts ledger; never invent experience, numbers or promises.
 
-The pack (web/resources/prompts/assist/, version 1.0.1) fixes two things the apps rely on: the language line starts
+Since 1.9.0-u (pack 2.2.0) the natural style is every meeting type's default and the shape above applies to the
+older styles only (keywords, outline, full); a natural answer is one spoken paragraph with 2 to 4 key words marked, at
+most 45 words (Shorter 20, More detail 90, Go deeper 160).
+
+The pack (web/resources/prompts/assist/, version 2.2.0) fixes two things the apps rely on: the language line starts
 with "Urdu:", "Roman Urdu:" or "Arabic:" (apps may style it apart), and the consent line for boss, client and general
 meetings is "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me.
 Is that okay with you?" (the honest version: it also suggests answers; Hassam reviews the wording before launch, N7).

@@ -2,12 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
+import { SHARE_LINE_MS, pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
+import { ShareLine, ShareToggle, useShareToggle, useShareWindows } from "../../components/ShareVisibility";
 import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
 import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
@@ -17,6 +18,7 @@ import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
+import { assistButtonFailure } from "../../lib/assistButton";
 
 // The pill in the new look (ui_v2.recording_controls), loaded only when its flag is on.
 const RecordingPillV2 = lazy(() => import("../../v2/controls/RecordingPill").then((m) => ({ default: m.RecordingPill })));
@@ -142,6 +144,8 @@ export default function PillApp() {
   const [error, setError] = useState<string | null>(null);
   /** The new look's failed control: its line, and Retry (none when the line says what to do instead). */
   const [failed, setFailed] = useState<{ line: string; again: () => void; retry?: boolean } | null>(null);
+  /** The Live Assist button's click is on its way: the button says it is busy until the core answers. */
+  const [assistPending, setAssistPending] = useState(false);
   const [mark, setMark] = useState<MarkPayload | null>(null);
   const [markAt, setMarkAt] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -161,6 +165,16 @@ export default function PillApp() {
   const [keys, setKeys] = useState<PillModel["shortcuts"]>({});
   /** How long the main window is hidden from screen shares (the share menu ticks it); null while it is not. */
   const [shareHide, setShareHide] = useState<PillModel["shareHide"]>(null);
+  /** The pill's own lock (CA-A4, with ca_privacy_v2), and its line for a moment after a press (the classic look). */
+  const share = useShareToggle(null);
+  // V23-11: More's Show in screen shares › (the four windows, with ca_privacy_v2).
+  const shareWindows = useShareWindows();
+  const [shareSaid, setShareSaid] = useState(false);
+  useEffect(() => {
+    if (!shareSaid) return;
+    const timer = window.setTimeout(() => setShareSaid(false), SHARE_LINE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shareSaid]);
   useEffect(() => {
     let alive = true;
     // The platform from the core itself: the page's own mark may come after this window opened.
@@ -443,6 +457,8 @@ export default function PillApp() {
   const concealed = useConcealed();
   // "Nothing was recorded: …" as the pill closes: two lines fit the closed window; a taller one gets the warning's room
   // (never while EchoLedger is hidden from a screen share).
+  // With a call's Live Assist button a failed control's short row fits the closed window: the window never grows (and
+  // the windows around the pill never move) for a line that lasts seconds.
   const warning = (shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && (banner || reminder) && !expanded))) || (!shown && !concealed && nothing !== null && tall);
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
@@ -479,8 +495,16 @@ export default function PillApp() {
   const tray = menu && shown ? "menu" : banner ? "start" : reminder ? "reminder" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : storage ? "storage" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner || reminder) && !!missing;
-  useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked]);
+  useHitRegions([shown, menu, tray, warningWithOpen, concealed, blocked, !!failed]);
 
+  /** Live Assist from the pill (its button, More › Get help on this call): the card, or Live Assist on this call. The card
+   * asking about a running session, or another click's start, is no failure; the plan's refusal says its own words. */
+  const openAssist = () => {
+    setAssistPending(true);
+    void run("assist", () => api.assistOpen().catch((e) => {
+      if (assistButtonFailure(e)) throw e;
+    }), (e) => assistButtonFailure(e)?.line ?? FAILED.assist).finally(() => setAssistPending(false));
+  };
   /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
    * the command once more) and resyncs with the core. */
   const run = async (action: Action, command: () => Promise<unknown>, line: string | ((e: unknown) => string) = FAILED[action], again?: () => void) => {
@@ -492,8 +516,10 @@ export default function PillApp() {
     } catch (e) {
       setError(errorMessage(e));
       const said = typeof line === "string" ? line : line(e);
-      // A sentence that says what to do (resume, turn screens on, allow capture) has no Retry: a press again won't help.
-      const retry = action !== "screens" || said === FAILED.screens || said === SCREEN_PRESS_WORDS[SCREEN_PRESS_WORDS.length - 1];
+      // A sentence that says what to do (resume, turn screens on, allow capture, the plan that has Live Assist) has no
+      // Retry: a press again won't help.
+      const retry = action === "assist" ? said === FAILED.assist
+        : action !== "screens" || said === FAILED.screens || said === SCREEN_PRESS_WORDS[SCREEN_PRESS_WORDS.length - 1];
       setFailed({ line: said, retry, again: again ?? (() => void run(action, command, line)) });
     } finally {
       busy.current = null;
@@ -697,11 +723,12 @@ export default function PillApp() {
             model={{
               elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice: banner ? null : notice,
               // One calm line: a failed control first (Retry), then what the recording is missing right now.
-              problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false }
-                : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
+              problem: failed ? { text: failed.line, retry: failed.retry ?? true, click: true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false, kind: deviceNote.device === "mic" ? "mic" : "no_sound" }
+                : farSide && running ? { text: "Not hearing the other side", retry: false, kind: "no_sound" } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, screensAuto: live.screensAuto,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, shareWindows, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
+              assistButton: !!live.assistButton, assistRunning: !!live.assistRunning, assistBusy: assistPending || !!live.assistStarting,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
@@ -710,12 +737,17 @@ export default function PillApp() {
               onAutoSlides: (on) => void run("slides", () => api.screensSetAutomatic(on)),
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
+              onShareToggle: share.toggle,
+              // Through the core, as the menu bar's pick (the pill's own command changes only the pill).
+              onShareWindow: (which) => void run("shares", () => api.pillShareWindow(which), FAILED.shares),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
               onReminderDone: () => setReminding(false),
               onShowAssist: () => void api.assistCardShow().catch(() => undefined),
-              onAssistNow: () => void run("assist", () => api.assistStart(null, null, false, live.recordingId ?? null)),
+              onAssistNow: () => openAssist(),
+              // The card asking about a session on another device is no failure; the plan's refusal says its own words.
+              onAssist: () => openAssist(),
             }} />
         </Suspense>
       </div>
@@ -741,7 +773,7 @@ export default function PillApp() {
 
   return (
     <div className={`pill-root${placed}`} onClickCapture={swallowDragClick}>
-      <div className={`rec-pill${paused ? " paused" : ""}`} data-hit data-testid="recording-pill" role="toolbar"
+      <div className={`rec-pill${paused ? " paused" : ""}${share.view?.toggle ? ` el-share-frame el-share-frame--${share.view.shown ? "shown" : "hidden"}` : ""}`} data-hit data-testid="recording-pill" role="toolbar"
         aria-label="Recording controls" onMouseDown={pressBody}>
         <button type="button" className="rec-choice" data-testid="pill-choice" data-drag aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
           aria-label={`${paused ? "Paused" : "Recording"} ${elapsed}. ${menu ? "Hide" : "Show"} what happens to this recording`}
@@ -767,7 +799,9 @@ export default function PillApp() {
           </span>
         )}
         <span className="rec-actions">
-            <PrivacyBadge compact />
+            {share.view?.toggle
+              ? <ShareToggle view={share.view} compact testId="pill-share" onToggle={() => { share.toggle(); setShareSaid(true); }} />
+              : <PrivacyBadge compact />}
             <PillButton label={paused ? "Resume recording" : "Pause recording"} onClick={togglePause}>
               {paused ? <PlayIcon size={14} /> : <PauseIcon size={14} />}
             </PillButton>
@@ -790,6 +824,7 @@ export default function PillApp() {
         </span>
       </div>
       {warningWithOpen && missingRow}
+      {shareSaid && !warningWithOpen && !tray && share.view && <ShareLine view={share.view} className="rec-share" />}
       {tray === "menu" && (
         <div className="rec-menu" id="rec-menu" lang="en" data-hit role="menu" aria-label={CALL_WORDS.setting_title} data-testid="pill-menu">
           {PILL_MENU.filter((m) => live.mode === "call" || m.choice === "delete").map((m) => (

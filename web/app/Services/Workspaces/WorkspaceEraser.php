@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Workspaces;
 
+use App\Models\AssistPrep;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\RequestLink;
 use App\Models\RequestUpload;
+use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\AuditLog;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Projects\ProjectTree;
@@ -22,8 +25,9 @@ use InvalidArgumentException;
 /**
  * Deleting a workspace (since v1.5, its owner only): allowed once nobody else is in it and it is not the owner's only
  * workspace. Everything still in it goes, recordings with their encrypted audio and screens (purgeMedia()), projects
- * with their files, request links, devices and the usage rows, the same way an erased account's own workspace goes;
- * what people removed from it had made goes too. Then the row, whose other tables cascade.
+ * with their files, Live Assist preps with theirs, request links, devices and the usage rows, the same way an erased
+ * account's own workspace goes; what people removed from it had made goes too. Then the row, whose other tables
+ * cascade.
  */
 final class WorkspaceEraser
 {
@@ -32,6 +36,7 @@ final class WorkspaceEraser
         private readonly RequestLinks $requestLinks,
         private readonly Workspaces $workspaces,
         private readonly AuditLog $audit,
+        private readonly AssistPrepWork $prepWork,
     ) {}
 
     public function assertCanDelete(Workspace $workspace, User $owner): void
@@ -65,6 +70,14 @@ final class WorkspaceEraser
                 $this->projects->delete($project);
             }
         }
+        // Live Assist preps (since 1.9.0-t) with their bubbles' encrypted originals; saved CVs are the person's and stay
+        // (their workspace_id becomes null).
+        AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->withTrashed()->where('workspace_id', $id)->get()
+            ->each(function (AssistPrep $prep): void {
+                $this->prepWork->eraseItems($prep);
+                $prep->documents()->detach();
+                $prep->forceDelete();
+            });
         RequestLink::acrossPeople()->where('workspace_id', $id)->get()->each(function (RequestLink $link): void {
             RequestUpload::query()->where('request_link_id', $link->id)->where('status', 'uploading')->get()
                 ->each(fn (RequestUpload $upload) => $this->requestLinks->abandon($upload));

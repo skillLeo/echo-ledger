@@ -31,6 +31,7 @@ Why move:
 | Redis | 7 | Bound to localhost, with a password |
 | Supervisor | current | Keeps the queue workers running |
 | ffmpeg | current | Audio preparation for the speech engines |
+| qpdf | 10 or later | Counts a PDF's pages and splits long ones for Live Assist's Get ready; without it PDFs are refused (`ASSIST_QPDF_BINARY` names another path) |
 | Composer, Node 22 | current | Only to build; Node is not needed on the server if `public/build` is uploaded |
 
 ## Settings that change on a VPS

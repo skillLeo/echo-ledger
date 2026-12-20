@@ -27,6 +27,8 @@ function secDeviceGuardedRoutes(): array
         // Since v1.8.1: screen-share privacy.
         'POST diagnostics/share-checks' => ['POST', '/api/diagnostics/share-checks', 'config:read'],
         'GET config/share-bars' => ['GET', '/api/config/share-bars', 'config:read'],
+        // CA-A6: the web calling sites.
+        'GET config/call-sites' => ['GET', '/api/config/call-sites', 'config:read'],
         'GET config' => ['GET', '/api/config', 'config:read'],
         'GET me/entitlements' => ['GET', '/api/me/entitlements', 'config:read'],
         'GET v1/plan-change' => ['GET', '/api/v1/plan-change', 'config:read'],
@@ -203,6 +205,20 @@ function secDeviceGuardedRoutes(): array
         'POST assist/preps/{id}/documents' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/documents', 'sessions:write'],
         'DELETE assist/preps/{id}/documents/{fileId}' => ['DELETE', '/api/assist/preps/'.Fx::MISSING_ID.'/documents/'.Fx::MISSING_ID, 'sessions:write'],
         'POST assist/preps/{id}/arm' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/arm', 'sessions:write'],
+        // Since 1.9.0-t: Get ready.
+        'GET assist/library' => ['GET', '/api/assist/library', 'library:read'],
+        'POST assist/preps/{id}/items' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items', 'sessions:write'],
+        'POST assist/preps/{id}/items/file' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items/file', 'sessions:write'],
+        'POST assist/preps/{id}/items/voice' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items/voice', 'sessions:write'],
+        'POST assist/preps/{id}/items/saved' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items/saved', 'sessions:write'],
+        'PATCH assist/preps/{id}/items/{item}' => ['PATCH', '/api/assist/preps/'.Fx::MISSING_ID.'/items/'.Fx::MISSING_ID, 'sessions:write'],
+        'DELETE assist/preps/{id}/items/{item}' => ['DELETE', '/api/assist/preps/'.Fx::MISSING_ID.'/items/'.Fx::MISSING_ID, 'sessions:write'],
+        'POST assist/preps/{id}/prepare' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/prepare', 'sessions:write'],
+        'POST assist/preps/{id}/correct' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/correct', 'sessions:write'],
+        'POST assist/preps/{id}/answers/{index}' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/answers/0', 'sessions:write'],
+        'POST assist/preps/{id}/copy' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/copy', 'sessions:write'],
+        'POST assist/library' => ['POST', '/api/assist/library', 'sessions:write'],
+        'DELETE assist/library/{id}' => ['DELETE', '/api/assist/library/'.Fx::MISSING_ID, 'sessions:write'],
         'POST assist/sessions/{id}/turns' => ['POST', '/api/assist/sessions/'.Fx::MISSING_ID.'/turns', 'sessions:write'],
         'POST assist/sessions/{id}/end' => ['POST', '/api/assist/sessions/'.Fx::MISSING_ID.'/end', 'sessions:write'],
         'DELETE assist/sessions/{id}' => ['DELETE', '/api/assist/sessions/'.Fx::MISSING_ID, 'sessions:write'],
@@ -299,8 +315,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
     // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
-    // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback.
-    expect($guarded)->toBe(209);
+    // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
+    // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes.
+    expect($guarded)->toBe(223);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

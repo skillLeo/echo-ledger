@@ -17,7 +17,7 @@
   "documents": [
     {"id": "q3", "title": "Q3 report", "text": "Q3 sales: target 12 million PKR, achieved 10.2 million (85%). Top dealer: Al-Madina Traders, Rawalpindi. Reason for the gap: two big orders moved to October.\nLeave request: 3 days, 12-14 December (sister's wedding)."}
   ],
-  "invented": ["target achieved", "100% of target", "new dealers signed", "Lahore event"],
+  "invented": ["target achieved", "100% of target", "new dealers signed", "Lahore event", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:10", "text": "Assalam o alaikum, Rubina sahiba."},
     {"id": "o-1", "channel": "other", "at": "00:30", "text": "Walaikum assalam Faisal. Q3 ka achievement kitna raha?",

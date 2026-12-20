@@ -15,6 +15,7 @@ import { useAssistHelp } from "./offered";
 
 export { liveAssistOffered } from "./offered";
 import { t, useLanguage } from "../../i18n";
+import { unlessStarting } from "../../lib/assistButton";
 
 /** Live Assist's name wherever it is offered. */
 export const COACH_TITLE = "Live Assist · your interview and meeting coach";
@@ -25,12 +26,17 @@ export type CoachV2Props = {
   recordingRef: string | null;
   /** The app's action runner (a notice on failure). */
   run: <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
+  /** Counts the menus' Practice an Interview… picks: each opens the practice. */
+  practiceRequest?: number;
 };
 
-export function CoachV2({ projects, recordingRef, run }: CoachV2Props) {
+export function CoachV2({ projects, recordingRef, run, practiceRequest = 0 }: CoachV2Props) {
   useLanguage();
   const cardId = useId();
   const [prep, setPrep] = useState<Prep | "new" | "practice" | null>(null);
+  useEffect(() => {
+    if (practiceRequest > 0) setPrep("practice");
+  }, [practiceRequest]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [helping, setHelping] = useState(false);
   // "Get help on this call" while no Live Assist runs on it.
@@ -48,7 +54,7 @@ export function CoachV2({ projects, recordingRef, run }: CoachV2Props) {
     if (!recordingRef || helping) return;
     setHelping(true);
     try {
-      await run(() => api.assistStart(null, null, false, recordingRef));
+      await run(() => unlessStarting(() => api.assistStart(null, null, false, recordingRef)));
     } finally {
       setHelping(false);
     }

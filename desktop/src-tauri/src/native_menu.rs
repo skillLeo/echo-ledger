@@ -220,10 +220,14 @@ pub fn acts_outside_main(action: &str) -> bool {
 /// recording's, the captions', the pill's, Auto-record, hiding from screen shares (Hide from Screen Shares is its
 /// times' sub-menu), and the person's Hide EchoLedger Windows and Show EchoLedger Windows. The page enables them by
 /// their conditions alone (v2/actions/menuBar.ts CORE_RUNS, the same list).
-pub const CORE_RUNS: [&str; 17] = [
+pub const CORE_RUNS: [&str; 27] = [
     "file.newRecording",
     "file.newVoiceNote",
     "live.startAssist",
+    "live.assistCard",
+    "live.stopAssist",
+    "live.openAssistant",
+    "live.practice",
     "live.stopRecording",
     "live.pauseRecording",
     "live.captureScreen",
@@ -238,6 +242,12 @@ pub const CORE_RUNS: [&str; 17] = [
     "live.hideWindowsNow",
     "live.showWindows",
     "window.pill",
+    "window.assistCard",
+    "live.showInShares",
+    "live.shareMain",
+    "live.sharePill",
+    "live.shareCaptions",
+    "live.shareCard",
 ];
 
 /// Hide from Screen Shares ›, one set in every menu (the menu bar's from actions.json, the same words; the menu bar
@@ -279,8 +289,22 @@ pub enum CoreStep {
     NewRecording,
     /// A voice note into the microphone, or its stop.
     NewVoiceNote,
-    /// The main window on Live, opened quietly (what keeps it off still does), as an in-window command is.
-    OpenLive,
+    /// Start Call Assistant… (the Jump List's Call Assistant): the running session's card, opened up; a start on the call
+    /// being recorded (Get Help on This Call); else the main window on Live, opened quietly (what keeps it off still
+    /// does), as an in-window command is.
+    Assistant,
+    /// The Jump List's Call Assistant: the running session's card, else the window's assistant page. It never starts a
+    /// session (a start from the taskbar would be one click away from a call nobody chose).
+    AssistantPage,
+    /// Practice an Interview…: the window's assistant page with its practice open.
+    Practice,
+    /// Show in Screen Shares › one of the four windows (V23-11, `ca_privacy_v2`): its own switch flipped, the same
+    /// state as the window's toggle, Settings' row and the tray's.
+    ToggleShare(crate::privacy::share::Pinned),
+    /// Show or Hide Assistant Card (`assist::stop::toggle_card`).
+    AssistantCard,
+    /// Stop Call Assistant, End Practice or Stop Waiting (`assist::stop::stop`).
+    StopAssistant,
     StopRecording,
     TogglePause,
     /// Live › Capture screen now: as the pill's Capture screen now and its shortcut (MOM-01).
@@ -304,7 +328,15 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
     Some(match action {
         "file.newRecording" => CoreStep::NewRecording,
         "file.newVoiceNote" => CoreStep::NewVoiceNote,
-        "live.startAssist" => CoreStep::OpenLive,
+        "live.startAssist" => CoreStep::Assistant,
+        "live.openAssistant" => CoreStep::AssistantPage,
+        "live.practice" => CoreStep::Practice,
+        "live.shareMain" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Main),
+        "live.sharePill" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Pill),
+        "live.shareCaptions" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Captions),
+        "live.shareCard" => CoreStep::ToggleShare(crate::privacy::share::Pinned::Card),
+        "live.assistCard" | "window.assistCard" => CoreStep::AssistantCard,
+        "live.stopAssist" => CoreStep::StopAssistant,
         "live.stopRecording" => CoreStep::StopRecording,
         "live.pauseRecording" => CoreStep::TogglePause,
         "live.captureScreen" => CoreStep::CaptureScreen,
@@ -322,6 +354,40 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
     })
 }
 
+/// Show in Screen Shares › one window's action (pure): the menu bar's, the tray's and the pill's pick, one per window.
+pub fn share_action(which: crate::privacy::share::Pinned) -> &'static str {
+    use crate::privacy::share::Pinned;
+    match which {
+        Pinned::Main => "live.shareMain",
+        Pinned::Pill => "live.sharePill",
+        Pinned::Captions => "live.shareCaptions",
+        Pinned::Card => "live.shareCard",
+    }
+}
+
+/// What an assistant command does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantDoes {
+    /// The running session's card comes on the screen, opened up.
+    ShowCard,
+    /// The assistant starts on the call being recorded (Get Help on This Call).
+    StartOnCall,
+    /// The main window opens quietly on the assistant's page, with this part of it ("practice").
+    OpenPage(Option<&'static str>),
+}
+
+/// What [`CoreStep::Assistant`], [`CoreStep::AssistantPage`] and [`CoreStep::Practice`] do (pure): `session`, one runs on
+/// this computer; `call`, a call is being recorded that the assistant may help on. Only Start Call Assistant… (Get Help
+/// on This Call) starts a session; Practice opens its page even while one runs.
+pub fn assistant_does(step: CoreStep, session: bool, call: bool) -> AssistantDoes {
+    match step {
+        CoreStep::Practice => AssistantDoes::OpenPage(Some("practice")),
+        _ if session => AssistantDoes::ShowCard,
+        CoreStep::Assistant if call => AssistantDoes::StartOnCall,
+        _ => AssistantDoes::OpenPage(None),
+    }
+}
+
 /// Runs a core step, as the tray's menu does.
 async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()> {
     let state = app.state::<crate::AppState>();
@@ -333,10 +399,42 @@ async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()
         }
         CoreStep::NewRecording => crate::actions::record_now(app).await,
         CoreStep::NewVoiceNote => crate::actions::toggle_mic_note(app).await,
-        CoreStep::OpenLive => {
-            crate::lifecycle::show_main_quietly(app);
-            let payload = crate::commands::NavigatePayload { view: "live".into(), pending_id: None, rename: false, recording_id: None, link: None, section: None };
-            crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
+        CoreStep::Assistant | CoreStep::AssistantPage | CoreStep::Practice => {
+            let session = state.assist.session_id().is_some();
+            let call = !session && crate::assist::stop::now(app) == crate::assist::stop::Assistant::Call;
+            let done = match assistant_does(step, session, call) {
+                AssistantDoes::ShowCard => {
+                    crate::assist::live::show_card(app);
+                    Ok(())
+                }
+                AssistantDoes::StartOnCall => crate::assist::live::open_for_call(app).await,
+                AssistantDoes::OpenPage(section) => {
+                    crate::lifecycle::show_main_quietly(app);
+                    let payload = crate::commands::NavigatePayload {
+                        view: "coach".into(),
+                        pending_id: None,
+                        rename: false,
+                        recording_id: None,
+                        link: None,
+                        section: section.map(str::to_string),
+                    };
+                    crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
+                    Ok(())
+                }
+            };
+            crate::assist::stop::refresh(app);
+            done
+        }
+        CoreStep::ToggleShare(which) => {
+            let shown = crate::privacy::choice_now(app).shown(which);
+            crate::privacy::set_shown_in_shares(app, which, !shown)
+        }
+        CoreStep::AssistantCard => {
+            crate::assist::stop::toggle_card(app);
+            Ok(())
+        }
+        CoreStep::StopAssistant => {
+            crate::assist::stop::stop(app);
             Ok(())
         }
         CoreStep::StopRecording if state.capture.is_recording() => crate::actions::stop_recording(app, false).await,
@@ -767,10 +865,10 @@ mod tests {
         // No page: an in-window command opens it quietly; one that acts outside it, which the core can't do, is let go
         // (and greyed: app_menu::pageless_look).
         for phase in [Phase::Absent, Phase::Closing] {
-            for action in ["go.library", "file.importAudio", "view.sidebar", "live.practice", "live.pastReports"] {
+            for action in ["go.library", "file.importAudio", "view.sidebar", "live.pastReports"] {
                 assert_eq!(route(action, phase), Route::OpenQuietly, "{action} {phase:?}");
             }
-            for action in ["window.captions", "window.assistCard", "live.translate", "live.dictation"] {
+            for action in ["window.captions", "live.translate", "live.dictation"] {
                 assert_eq!(route(action, phase), Route::Drop, "{action} {phase:?}");
             }
         }
@@ -788,7 +886,7 @@ mod tests {
         assert!(forward.contains("reveal_main(app, true)") && forward.contains("is_minimized()") && forward.contains("is_visible()"));
         // A quiet open keeps the window off while the person hid the windows, and during a whole-screen share.
         use crate::privacy::{Choice, HideReason, Privacy};
-        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, main_hidden: true, show_card: false, show_captions: false };
+        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false };
         for reason in [HideReason::Person, HideReason::Share] {
             let privacy = Privacy::new();
             privacy.set_hidden(reason, true);
@@ -833,9 +931,10 @@ mod tests {
         ] {
             assert!(run.contains(step), "{step}");
         }
-        // Every core command has its step but Hide from Screen Shares, its times' sub-menu.
+        // Every core command has its step but the two sub-menus: Hide from Screen Shares (its times) and Show in Screen
+        // Shares (its windows).
         for action in CORE_RUNS {
-            assert_eq!(core_step(action).is_some(), action != "live.hideFromShares", "{action}");
+            assert_eq!(core_step(action).is_some(), !["live.hideFromShares", "live.showInShares"].contains(&action), "{action}");
         }
         // The tray hands every pick to picked(), and a failure is said as the tray's own are.
         assert!(include_str!("tray.rs").contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
@@ -895,4 +994,62 @@ mod tests {
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
         assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false })"#));
     }
+
+    #[test]
+    fn show_in_screen_shares_items_flip_each_window_s_own_switch_in_the_core() {
+        use crate::privacy::share::Pinned;
+        // The pill's More picks through the core as the menu bar does (a window's own command may only change itself).
+        for which in Pinned::ALL {
+            assert_eq!(core_step(share_action(which)), Some(CoreStep::ToggleShare(which)));
+        }
+        let commands = include_str!("commands.rs");
+        let pill = &commands[commands.find("pub async fn pill_share_window(").unwrap()..];
+        let pill = &pill[..pill.find("\n}\n").unwrap()];
+        assert!(pill.contains("crate::native_menu::picked(&app, &id).await") && pill.contains("crate::native_menu::share_action(which)"));
+        assert!(!pill.contains("set_shown_in_shares"), "never around the core's routing");
+        for (action, which) in [("live.shareMain", Pinned::Main), ("live.sharePill", Pinned::Pill), ("live.shareCaptions", Pinned::Captions), ("live.shareCard", Pinned::Card)] {
+            assert_eq!(core_step(action), Some(CoreStep::ToggleShare(which)));
+            assert_eq!(route(action, crate::lifecycle::Phase::Absent), Route::Core, "{action}: page or not");
+        }
+        let code = include_str!("native_menu.rs");
+        let step = &code[code.find("CoreStep::ToggleShare(which) => {").unwrap()..];
+        assert!(step[..step.find('}').unwrap()].contains("crate::privacy::set_shown_in_shares(app, which, !shown)"));
+        // With no page the menu bar's ticks and greying follow the core.
+        let state = crate::app_menu::CoreState { share: Some([(false, true), (false, false), (true, true), (false, true)]), ..crate::app_menu::CoreState::default() };
+        assert!(state.holds("privacyV2") && !state.holds("notPrivacyV2"));
+        assert!(state.holds("shareShownCaptions") && !state.holds("shareShownMain"));
+        assert!(state.holds("shareOpenMain") && !state.holds("shareOpenPill"));
+        let before = crate::app_menu::CoreState::default();
+        assert!(before.holds("notPrivacyV2") && !before.holds("shareOpenCard"));
+    }
+
+    #[test]
+    fn the_assistant_s_commands_show_the_card_start_on_the_call_or_open_its_page() {
+        use AssistantDoes::*;
+        // Start Call Assistant… / Get Help on This Call.
+        assert_eq!(assistant_does(CoreStep::Assistant, true, true), ShowCard);
+        assert_eq!(assistant_does(CoreStep::Assistant, false, true), StartOnCall);
+        assert_eq!(assistant_does(CoreStep::Assistant, false, false), OpenPage(None));
+        // The Jump List's Call Assistant never starts one.
+        for call in [true, false] {
+            assert_eq!(assistant_does(CoreStep::AssistantPage, false, call), OpenPage(None));
+        }
+        // Practice an Interview… acts: the page opens with its practice, whatever runs.
+        for (session, call) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(assistant_does(CoreStep::Practice, session, call), OpenPage(Some("practice")));
+        }
+        assert_eq!(core_step("live.practice"), Some(CoreStep::Practice));
+        assert_eq!(route("live.practice", crate::lifecycle::Phase::Absent), Route::Core, "it works with the window closed");
+        // Its page hears it: the coach place, its practice open (MainApp's main:navigate).
+        let code = include_str!("native_menu.rs");
+        let open = &code[code.find("AssistantDoes::OpenPage(section) => {").unwrap()..];
+        let open = &open[..open.find("Ok(())").unwrap()];
+        assert!(open.contains("view: \"coach\".into()") && open.contains("section: section.map(str::to_string)") && open.contains("show_main_quietly(app)"));
+        let main = include_str!("../../src/views/main/MainApp.tsx");
+        assert!(main.contains("if (reach === \"coach\" && nav.section === \"practice\") setCoachPractice((n) => n + 1);"));
+        // In the classic shell (no assistant page) it goes to Home, where the start is; Live without Live Assist.
+        assert!(main.contains("if (reach === \"home\") return setTab(\"record\");"));
+        assert!(main.contains("assistantPlace.current = ui.flags[\"ui_v2.shell\"] && ui.flags[\"ui_v2.live\"] ? (assistOffered ? \"coach\" : \"live\") : \"home\";"));
+    }
+
 }

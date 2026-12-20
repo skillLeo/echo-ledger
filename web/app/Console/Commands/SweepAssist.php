@@ -27,8 +27,8 @@ final class SweepAssist extends Command
      */
     public const PENDING_AFTER = [
         'ask' => 60 + 60, 'report' => 420 + 60,
-        'answer' => 60 + 60, 'help_now' => 60 + 60, 'regenerate' => 60 + 60, 'shorter' => 60 + 60, 'formal' => 60 + 60, 'detailed' => 60 + 60, 'humanize' => 60 + 60, 'translate' => 60 + 60,
-        'upgrade' => 60 + 60, 'practice_question' => 60 + 60, 'facts' => 60 + 60, 'summary' => 60 + 60,
+        'answer' => 60 + 60, 'help_now' => 60 + 60, 'regenerate' => 60 + 60, 'shorter' => 60 + 60, 'formal' => 60 + 60, 'detailed' => 60 + 60, 'humanize' => 60 + 60, 'deeper' => 60 + 60, 'simpler' => 60 + 60, 'translate' => 60 + 60,
+        'upgrade' => 60 + 60, 'practice_question' => 60 + 60, 'practice_feedback' => 60 + 60, 'practice_english' => 60 + 60, 'facts' => 60 + 60, 'summary' => 60 + 60,
     ];
 
     public function handle(AssistBudget $budget): int

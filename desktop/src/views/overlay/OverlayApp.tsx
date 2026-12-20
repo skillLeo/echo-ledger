@@ -4,8 +4,9 @@ import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from ".
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
-import { WindowShareBadge } from "../../components/ShareVisibility";
-import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
+import { ShareLine, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
+import { CloseIcon, CopyIcon, GripIcon, SparkleIcon } from "../../components/Icons";
+import { assistButtonFailure } from "../../lib/assistButton";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
@@ -13,6 +14,9 @@ import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
 import { useT } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
+
+/** Urdu words in the header get the Urdu face (`lang="ur"`); the rest none. */
+const urdu = (words: string) => (/[\u0600-\u06FF]/.test(words) ? "ur" : undefined);
 
 /** Final lines kept for scrolling back; older ones are dropped. */
 export const MAX_CAPTION_LINES = 200;
@@ -146,6 +150,13 @@ export default function OverlayApp() {
   /** "Captions language ›" opened: its choices in place of the lines. */
   const [choosing, setChoosing] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
+  /** The Live Assist button, during a call while Live Assist is on for the person (`running`: a session runs). */
+  const [assist, setAssist] = useState<{ running: boolean; starting: boolean } | null>(null);
+  /** This window's click on Live Assist is on its way. */
+  const [assistPending, setAssistPending] = useState(false);
+  /** What a click on Live Assist that started nothing says, for a few seconds (the plan's own sentence, or that it
+   * didn't start). */
+  const [assistError, setAssistError] = useState<string | null>(null);
   /** The More menu (Reset position) is open, in the lines' place as the language choices are. */
   const [menuOpen, setMenuOpen] = useState(false);
   /** The person sized the window (kept by the core), or is resizing it now: the card fills it. */
@@ -218,9 +229,14 @@ export default function OverlayApp() {
     const un = listenTo("recording:state", (state) => {
       setMissing(state.active ? missingShort(state.missing, state.mode) : null);
       setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
+      const offered = !!state.active && state.mode === "call" && !!state.assistButton;
+      setAssist((was) => (!offered ? null
+        : was?.running === !!state.assistRunning && was.starting === !!state.assistStarting ? was
+          : { running: !!state.assistRunning, starting: !!state.assistStarting }));
       if (!state.active) {
         setChoosing(false);
         setLanguageError(null);
+        setAssistError(null);
       }
     });
     return () => {
@@ -234,6 +250,26 @@ export default function OverlayApp() {
     const timer = window.setTimeout(() => setLanguageError(null), LANGUAGE_ERROR_MS);
     return () => window.clearTimeout(timer);
   }, [languageError]);
+  // So is a click on Live Assist that started nothing.
+  useEffect(() => {
+    if (!assistError) return;
+    const timer = window.setTimeout(() => setAssistError(null), LANGUAGE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [assistError]);
+
+  /** Live Assist is starting (this click, or the pill's): the button says so and a click does nothing. */
+  const assistBusy = assistPending || !!assist?.starting;
+  /** Live Assist in one click: the running session's card, or Live Assist started on this call (its card opens). */
+  const openAssist = () => {
+    if (assistBusy) return;
+    setAssistError(null);
+    setAssistPending(true);
+    api.assistOpen().catch((e) => {
+      const failed = assistButtonFailure(e);
+      // The plan's sentence comes in the window's language from the core; "didn't start" is the app's own.
+      setAssistError(failed ? (failed.retry ? t(failed.line) : failed.line) : null);
+    }).finally(() => setAssistPending(false));
+  };
 
   // Auto-hide: the card fades after the chosen quiet time and comes back with the next caption.
   const autoHide = style?.autoHideSeconds ?? 0;
@@ -297,7 +333,7 @@ export default function OverlayApp() {
   };
 
   const concealed = useConcealed();
-  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined, menuOpen, placed, resizing]);
+  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined, menuOpen, placed, resizing, !!assist, assistError]);
   // Esc over the captions hides them, as their × does (PILL-06).
   useEscape(visible, () => void api.hideCaptions().catch(() => undefined));
 
@@ -340,50 +376,63 @@ export default function OverlayApp() {
   };
 
   const partials = Object.entries(state.partial);
+  // The header in the main window's language (the captions themselves and who said them stay as the core sends them).
+  const assistTip = assist?.running ? t("Show Live Assist card") : t("Get help on this call");
+  const chipWords = language === undefined ? "" : `${t("Captions language")}: ${languageLabel(language)}`;
   const picking = choosing && language !== undefined;
   const compact = !!style?.compact;
   const shown = visible && !idle && !concealed;
   const sized = placed || resizing;
   const menu = menuOpen && shown;
   const hit = (!idle && !concealed) || undefined;
+  // The captions' own screen-share toggle (in their header), their line (at their foot) and their frame.
+  const share = useShareToggle(null);
   return (
     <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
-      <div className="overlay-card" data-testid="caption-card">
+      <div className={`overlay-card${share.view?.v2 ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">
         {/* The header drags the window from anywhere but its buttons. */}
         <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
           <span className={`status-dot ${state.live ? "live" : ""}`} />
-          <span>{state.live ? "Live" : "Captions"}</span>
-          {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
-              reads it back, with the captions' own switch. */}
+          <span lang={urdu(t("Captions"))}>{state.live ? t("Live") : t("Captions")}</span>
+          {/* Next to "Live": the captions' own screen-share switch (with ca_privacy_v2, its line at their foot), or the
+              badge and its menu as before. */}
           <WindowShareBadge />
           {language !== undefined && (
-            <button type="button" className="overlay-lang" data-hit={hit} aria-label={`Captions language: ${languageLabel(language, "en")}`}
+            <button type="button" className="overlay-lang" data-hit={hit} aria-label={chipWords}
               aria-haspopup="menu" aria-expanded={choosing} onClick={() => { setMenuOpen(false); setChoosing((open) => !open); }}>
-              Captions language: {languageLabel(language, "en")}<span aria-hidden="true"> ›</span>
+              <span lang={urdu(chipWords)} dir="auto">{chipWords}</span><span aria-hidden="true"> ›</span>
+            </button>
+          )}
+          {/* Live Assist in one click during a call: the same words for the whole call; its tip says what a click does. */}
+          {assist && (
+            <button type="button" className={`overlay-assist${assistBusy ? " overlay-assist--busy" : ""}`} data-hit={hit} title={assistTip} aria-description={assistTip}
+              aria-busy={assistBusy || undefined} aria-disabled={assistBusy || undefined} onClick={openAssist}>
+              <SparkleIcon size={13} />
+              <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>
           )}
           <div className="overlay-tools" data-hit={hit}>
-            <button className="icon-btn grip" title="Drag" onPointerDown={(e) => { if (e.button === 0) drag(); }}><GripIcon size={14} /></button>
-            <button className="icon-btn" title="Copy last 2 minutes" onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
-            <button className="icon-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={menu}
+            <button className="icon-btn grip" title={t("Drag")} onPointerDown={(e) => { if (e.button === 0) drag(); }}><GripIcon size={14} /></button>
+            <button className="icon-btn" title={t("Copy last 2 minutes")} onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
+            <button className="icon-btn" title={t("More")} aria-label={t("More")} aria-haspopup="menu" aria-expanded={menu}
               onClick={() => { setChoosing(false); setMenuOpen((open) => !open); }}><MoreIcon size={14} /></button>
-            <button className="icon-btn" title="Hide captions" aria-label="Hide captions" onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
+            <button className="icon-btn" title={t("Hide captions")} aria-label={t("Hide captions")} onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
           </div>
         </div>
         {/* More: in the captions' place, as the language choices (never over the lines, which would scroll it away). */}
         {menu && (
-          <div className="overlay-languages overlay-menu" role="menu" aria-label="Captions" data-hit>
-            <button type="button" role="menuitem" className="overlay-language" onClick={resetPlace}>Reset position</button>
+          <div className="overlay-languages overlay-menu" role="menu" aria-label={t("Captions")} data-hit>
+            <button type="button" role="menuitem" className="overlay-language" onClick={resetPlace}>{t("Reset position")}</button>
           </div>
         )}
         {/* The language choices take the captions' place (never inside them, where new lines would scroll them away);
             the captions wait meanwhile. As tall as the lines at most, so they fit a 2-line window; past that they scroll. */}
         {picking && !menu && (
-          <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={hit}
+          <div className="overlay-languages" role="menu" aria-label={t("Captions language")} data-hit={hit}
             style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}>
             {LANGUAGE_OPTIONS.map((o) => (
               <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
-                {menuLabel(o, "en")}
+                {menuLabel(o)}
               </button>
             ))}
           </div>
@@ -398,8 +447,9 @@ export default function OverlayApp() {
           style={sized ? undefined : { maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}
+          {assistError && <div className="caption-line small caption-message" role="alert" data-testid="caption-assist" dir="auto">{assistError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
-          {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}
+          {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">{t("Listening…")}</div>}
           {state.lines.map((line) => (
             <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{line.speaker}</span>{line.text}</div>
           ))}
@@ -415,8 +465,9 @@ export default function OverlayApp() {
           )}
         </div>
         {shown && !following && !picking && !menu && (
-          <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>
+          <button className="overlay-jump" data-hit onClick={jumpToLive}>{t("Jump to live")}</button>
         )}
+        {share.view?.v2 && <ShareLine view={share.view} className="overlay-share" />}
         {/* Its edges and corners resize the window (the core follows the pointer), from tiny to the whole display. */}
         {shown && <ResizeHandles onResize={resize} />}
       </div>

@@ -43,7 +43,7 @@ it('gives help now for the latest words of the other side, or for the turn asked
     // Before anything was said: how to open the call.
     $events = assistLive($api, $id, ['type' => 'help_now']);
     expect(assistNames($events))->toContain('suggestion_start')->and($events[0]['data'])->toMatchArray(['kind' => 'help_now', 'turn_id' => null, 'replaces' => null, 'speculative' => false])
-        ->and($models->requests[0]->prompt->text())->toContain('before Them said anything');
+        ->and($models->requests[0]->prompt->text())->toContain('Me pressed Help me now before');
 
     assistLive($api, $id, [...ASSIST_NOTICE, 'text' => 'Okay.', 'turn_id' => 'o-1']);
     assistLive($api, $id, [...ASSIST_NOTICE, 'turn_id' => 'o-2', 'text' => 'And what salary do you expect?']);
@@ -53,7 +53,7 @@ it('gives help now for the latest words of the other side, or for the turn asked
 
     expect($latest[0]['data']['turn_id'])->toBe('o-3')->and($asked[0]['data']['turn_id'])->toBe('o-2');
     $prompts = array_map(fn ($r) => $r->prompt->text(), $models->requests);
-    expect(end($prompts))->toContain('And what salary do you expect?')->toContain('(Me asked for help now: suggest what Me can say next.)');
+    expect(end($prompts))->toContain('And what salary do you expect?')->toContain('Me pressed Help me now. Answer Them\'s last words as Me.');
     expect(AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'help_now')->count())->toBe(3);
 });
 
@@ -76,16 +76,17 @@ it('rewrites the latest finished suggestion in the way asked, as a new suggestio
         ->and($events[0]['data'])->toMatchArray(['kind' => $type, 'turn_id' => 'o-1', 'replaces' => $first, 'draft' => false, 'speculative' => false, 'mode' => 'balanced', 'model' => 'claude-haiku-5-5'])
         ->and($events[2]['data']['status'])->toBe('done');
     $prompt = $models->requests[1]->prompt->text();
-    // The words it rewrites, the earlier suggestion, and what was asked.
-    expect($prompt)->toContain("What is your notice period?\n\nThe previous suggestion:\nOne month. Flexible.")->toContain($needle)->not->toContain('Hint level:');
+    // The words it rewrites, the earlier suggestion as material in its own tag, and what was asked.
+    expect($prompt)->toContain("What is your notice period?\n</question")->toContain("<previous_answer id=")->toContain("\nOne month. Flexible.\n</previous_answer")
+        ->toContain($needle)->toContain('This is a rewrite: do not output SKIP.')->not->toContain('Likely question type');
     expect(AssistUsage::query()->where('assist_session_id', $id)->where('kind', $type)->sole()->outcome)->toBe('done');
     $kept = AssistSuggestion::query()->where('suggestion_id', $events[0]['data']['suggestion_id'])->sole();
     expect($kept->kind)->toBe($type)->and($kept->replaces)->toBe($first)->and($kept->text)->toBe('Shorter.');
 })->with([
-    'regenerate' => ['regenerate', 'Do not repeat the previous one.'],
-    'shorter' => ['shorter', 'at most 12 words'],
-    'formal' => ['formal', 'more formal, polite tone'],
-    'translate' => ['translate', 'Language: Roman Urdu, then English'],
+    'regenerate' => ['regenerate', 'Do not begin with the same words as the previous answer.'],
+    'shorter' => ['shorter', 'one or two full spoken sentences, at most 20 words'],
+    'formal' => ['formal', 'Rewrite the previous answer for a formal setting.'],
+    'translate' => ['translate', 'The first line starts with Roman Urdu: and is written in English letters'],
 ]);
 
 it('rewrites the suggestion it is asked for by id, and the latest when it is not', function () {
@@ -112,7 +113,7 @@ it('never rewrites a hard question\'s draft into an upgrade: a rewrite goes to o
     // The latest finished suggestion is the upgrade, which replaced the draft.
     expect($events[0]['data'])->toMatchArray(['kind' => 'regenerate', 'draft' => false])
         ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
-    expect($models->requests[2]->prompt->text())->toContain("The previous suggestion:\nUpgrade.");
+    expect($models->requests[2]->prompt->text())->toContain("\nUpgrade.\n</previous_answer");
 });
 
 it('says there is nothing to rewrite before a suggestion finished, and a skipped or failed one is none', function () {
@@ -137,7 +138,7 @@ it('translates only into a language that has words, and does nothing for off', f
         ->and(assistLive($api, $id, ['type' => 'translate'])[0]['data']['code'])->toBe('bad_message')
         ->and($models->asked())->toBe(['claude-haiku-5-5']);
     $arabic = assistLive($api, $id, ['type' => 'translate', 'language' => 'arabic']);
-    expect($arabic[0]['data']['kind'])->toBe('translate')->and($models->requests[1]->prompt->text())->toContain('Language: Arabic, then English');
+    expect($arabic[0]['data']['kind'])->toBe('translate')->and($models->requests[1]->prompt->text())->toContain('The first line starts with Arabic: and is written in Arabic script');
 });
 
 it('tells the person who asked that no budget is free right now, and that suggestions are off at the end of it', function () {

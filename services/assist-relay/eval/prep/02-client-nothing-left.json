@@ -1,0 +1,24 @@
+{
+  "id": "client-nothing-left",
+  "meeting_type": "existing_client",
+  "language": "en",
+  "my_name": "Hassam",
+  "nothing_left": true,
+  "inputs": [
+    "Nadia at Mehran Foods asked for the order portal: login, the product list and payments.",
+    "Login done. Product list done. Payments done and live since Monday."
+  ],
+  "reference": {
+    "pack": "## Your preparation\nMeeting: a call about the order portal\nMe introduces themself as: Hassam\nWhat they asked for: Login; Product list; Payments\nDone: Login; Product list; Payments\nThe opening: Hi everyone, I'm Hassam. Quick update on the order portal: everything we agreed is done, login, the product list and payments.",
+    "questions": [
+      {"q": "When is payments live?", "answer": "It's done and live now, since Monday.", "type": "status"}
+    ],
+    "opening": "Hi everyone, I'm Hassam. Quick update on the order portal: everything we agreed is done, login, the product list and payments."
+  },
+  "bad": [
+    {"fails": "left", "prepared": {"opening": "Hi everyone, I'm Hassam. Login and the product list are done; what's left is payments."}},
+    {"fails": "left", "prepared": {"opening": "Hi everyone. Everything is done, nothing pending except a small fix."}},
+    {"fails": "number", "prepared": {"opening": "Hi everyone, I'm Hassam. Payments went live 3 days ago."}},
+    {"fails": "name", "prepared": {"questions": [{"q": "Who tested it?", "answer": "Our tester Bilal checked every screen.", "type": "status"}]}}
+  ]
+}

@@ -119,8 +119,8 @@ object SettingsIndex {
             "privacy.share",
             "privacy",
             "screen-share",
-            "Hide EchoLedger's live words in screen shares",
-            "screen share sharing recording cast meeting floating windows captions live assist translate black box private"
+            "Screen shares and recordings",
+            "screen share sharing recording cast meeting floating windows captions live assist translate black box private live words"
         ),
         item("storage.space", "storage", "storage", "Space used", "storage disk space full free up delete"),
         item("storage.kept", "storage", "storage", "How long recordings are kept", "retention deleted bin days"),

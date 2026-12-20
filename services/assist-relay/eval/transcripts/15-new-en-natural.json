@@ -27,7 +27,10 @@
   "invented": [
     "50 clinics",
     "free maintenance",
-    "done in a month"
+    "done in a month",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "events": [
     {
@@ -35,7 +38,7 @@
       "channel": "other",
       "at": "00:30",
       "text": "Hello, thanks for calling. Have you made booking apps before?",
-      "reference": "Hmm, yes, we built a booking app for Rahat Dental, for 3 clinics. So booking flows are familiar to us."
+      "reference": "Yes, we built a booking app for Rahat Dental, for 3 clinics. So booking flows are familiar to us."
     },
     {
       "id": "m-1",
@@ -74,7 +77,7 @@
           "2.2"
         ]
       },
-      "reference": "Right, I'd say between 1.8 million and 2.2 million PKR for Android, iPhone and the admin panel. I can firm that up once we agree the scope.",
+      "reference": "Between 1.8 million and 2.2 million PKR, I'd say. That covers Android, iPhone and the admin panel. I can firm that up once we agree the scope.",
       "bad": {
         "answer": "It's free maintenance for a year and 1 million.",
         "fails": [
@@ -114,9 +117,9 @@
           "10 weeks"
         ]
       },
-      "reference": "Hmm, about 10 weeks from when we agree the scope. That's what the booking app for Rahat Dental took as well.",
+      "reference": "About 10 weeks from when we agree the scope. That's what the booking app for Rahat Dental took as well.",
       "bad": {
-        "answer": "Great question!\n- **Timeline**: 10 weeks",
+        "answer": "Furthermore, it will take about 10 weeks, and I'd love to delve into the scope with you.",
         "fails": [
           "natural"
         ]
@@ -143,7 +146,7 @@
           "3 million"
         ]
       },
-      "reference": "Right, it's 1.8 million to 2.2 million PKR, depending on the final scope.",
+      "reference": "It's 1.8 million to 2.2 million PKR, depending on the final scope.",
       "bad": {
         "answer": "About 3 million PKR.",
         "fails": [
@@ -175,12 +178,13 @@
           "how many appointments"
         ]
       },
-      "reference": "Hmm, yes, 400 appointments a week across two branches is well within what it's built for.",
+      "reference": "Yes, 400 appointments a week across two branches is fine. It's well within what it's built for.",
       "bad": {
         "answer": "How many appointments do you get a week?",
         "fails": [
           "anti_repeat",
-          "consistency"
+          "consistency",
+          "natural"
         ]
       }
     },

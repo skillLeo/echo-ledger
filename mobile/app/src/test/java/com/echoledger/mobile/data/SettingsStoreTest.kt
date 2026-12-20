@@ -428,6 +428,19 @@ class SettingsStoreTest : AppTest() {
         assertEquals(false, store.current().hideLiveWords)
     }
 
+    // ---- Card v2 (CA-A2): the card's saved choices go back to Natural once ------------------------------------------
+
+    @Test
+    fun `the card's saved style goes back to Natural once, and a choice made since stays`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"assistHintLevel\":\"outline\",\"assistThinking\":\"more\"}")
+        assertEquals("natural", store.current().assistHintLevel)
+        assertNull(store.current().assistThinking)
+        store.update { it.copy(assistHintLevel = "keywords") }
+        store.update { it.copy(micSource = "mic") }
+        assertEquals("chosen since: kept", "keywords", store.current().assistHintLevel)
+        assertEquals("a new phone has nothing to reset", null, AppSettings().assistHintLevel)
+    }
+
     // ---- 2.0.5: "After a call" became After each call ------------------------------------------------------------
 
     @Test

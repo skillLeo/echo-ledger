@@ -193,9 +193,9 @@ a[href] { cursor: pointer; }
 :where(img, svg, a) { -webkit-user-drag: none; }
 :focus:not(:focus-visible) { outline: none; }
 html[data-window="overlay"] body, html[data-window="dictation"] body,
-html[data-window="pill"] body, html[data-window="review"] body, html[data-window="translate"] body, html[data-window="assist"] body,
+html[data-window="pill"] body, html[data-window="review"] body, html[data-window="mic-prompt"] body, html[data-window="translate"] body, html[data-window="assist"] body,
 html[data-window="overlay"], html[data-window="dictation"],
-html[data-window="pill"], html[data-window="review"], html[data-window="translate"], html[data-window="assist"] { background: transparent; }
+html[data-window="pill"], html[data-window="review"], html[data-window="mic-prompt"], html[data-window="translate"], html[data-window="assist"] { background: transparent; }
 /* Window material (C2): the OS paints Mica / vibrancy behind a transparent page. */
 html[data-material] body, html[data-material] { background: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -726,6 +726,18 @@ button.segment.active { background: var(--accent-soft); }
 /* "Captions language: Auto ›": the recording's language, and its choices in place of the lines. */
 .overlay-lang { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 var(--space-1); border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
 .overlay-lang:hover { background: var(--glass-hover, rgba(255, 255, 255, 0.08)); }
+/* Live Assist in the captions' header during a call: a quiet chip, its sparkle in the brand teal, at full strength (the
+   tools beside it fade until the pointer comes). It never shrinks; the language chip gives way first. */
+.overlay-assist { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-full); background: var(--glass-hover); color: var(--glass-text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.overlay-assist:hover { background: var(--glass-press); }
+.overlay-assist--busy { cursor: progress; }
+.overlay-assist--busy > svg { animation: overlay-assist-busy 1.5s ease-in-out infinite; }
+@keyframes overlay-assist-busy { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .overlay-assist--busy > svg { animation: none; } }
+.overlay-assist > svg { flex: none; color: #3fb8af; }
+.overlay-head span:lang(ur) { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; line-height: 22px; }
+.overlay-head .overlay-lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.overlay-assist + .overlay-tools { margin-left: 0; }
 .overlay-body[hidden] { display: none; }
 .overlay-languages { flex: 0 1 auto; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1); padding-block: var(--space-1); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .overlay-language { border: 0; border-radius: var(--radius-full); padding: 2px var(--space-2); background: var(--glass-hover, rgba(255, 255, 255, 0.08)); color: inherit; font-size: var(--text-xs); cursor: pointer; }
@@ -1950,6 +1962,42 @@ span.window-share-badge.hidden { color: var(--success); }
 span.window-share-badge.shown, span.window-share-badge.could_not_hide { color: var(--warning); }
 .window-share-badge:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .window-share-menu { position: absolute; top: 24px; left: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; min-width: 220px; padding: 8px; border-radius: var(--radius-md, 8px); background: rgba(24, 25, 27, 0.96); color: #e8e9eb; font-size: var(--text-xs); }
+/* CA-A4: the four windows' privacy toggle, line and frame: quiet, never a banner. Private: a lock, a dashed border and a
+   green line. Visible: an eye, a solid border and the line in the warning colour. A caution (a Mac not checked, a check
+   that failed, a black box) in the warning colour; a flag that did not hold in red. The main window and Settings take
+   the theme's colours; the floating windows (dark glass) their bright ones; the card follows its own theme. */
+:root { --share-private: var(--success); --share-visible: var(--warning); --share-failed: var(--danger); }
+.overlay-root, .pill-root { --share-private: #3dd68c; --share-visible: #ffca16; --share-failed: #ff8a80; }
+.el-assist-root { --share-private: var(--el-role-success-default, #3dd68c); --share-visible: var(--el-role-warning-default, #ffca16); --share-failed: var(--el-role-danger-default, #ff8a80); }
+.share-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; min-width: 22px; height: 22px; padding: 0 7px; border: 1px solid transparent; border-radius: 999px; background: transparent; font: inherit; font-size: 11px; font-weight: 600; line-height: 1; cursor: pointer; }
+.share-toggle:hover { background: rgba(127, 127, 127, 0.16); }
+.share-toggle:focus-visible { outline: 2px solid var(--accent-strong, #3e63dd); outline-offset: 1px; }
+.share-toggle--private { color: var(--share-private); border-color: color-mix(in srgb, var(--share-private) 45%, transparent); border-style: dashed; }
+.share-toggle--visible { color: var(--share-visible); border-color: color-mix(in srgb, var(--share-visible) 45%, transparent); }
+.share-toggle--compact { width: 24px; padding: 0; }
+.share-toggle svg { flex: none; }
+.share-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.share-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.share-line-reason { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.share-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.share-line--private { color: var(--share-private); }
+.share-line--caution, .share-line--visible { color: var(--share-visible); }
+.share-line--failed { color: var(--share-failed); }
+.share-line-action { flex: none; padding: 0 6px; height: 18px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+/* The frame: on the card, the captions and the pill their own border; the main window an inset line round it all. */
+.el-share-frame--hidden { border-style: dashed !important; border-color: color-mix(in srgb, var(--share-private) 62%, transparent) !important; }
+.el-share-frame--shown { border-style: solid !important; border-color: color-mix(in srgb, var(--share-visible) 58%, transparent) !important; }
+html[data-share-frame] body::after { content: ""; position: fixed; inset: 0; z-index: 2147483000; border: 1px solid transparent; border-radius: var(--window-radius, 10px); pointer-events: none; }
+html[data-share-frame="hidden"] body::after { border-style: dashed; border-color: color-mix(in srgb, var(--share-private) 62%, transparent); }
+html[data-share-frame="shown"] body::after { border-color: color-mix(in srgb, var(--share-visible) 55%, transparent); }
+/* Where each window says it. */
+.overlay-share { flex: none; margin-top: 2px; }
+.el-assist__share { flex: none; margin-top: auto; }
+.rec-share, .el-pill-share { justify-content: center; max-width: 100%; padding: 0 8px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55); }
+/* The main window's line: a quiet footer under the page, in the page's flow, so it never covers anything. */
+.main-share { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 26px; padding: 4px 14px; border-top: 1px solid var(--border, rgba(127, 127, 127, 0.18)); }
+.main-share-toggle { display: inline-flex; align-items: center; gap: 6px; }
+
 .share-hide { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .share-durations { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 180px; padding: 4px; border-radius: var(--radius-md, 8px); background: var(--surface-2, var(--surface-3)); }
 .share-durations .btn { justify-content: flex-start; }

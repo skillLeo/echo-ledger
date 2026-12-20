@@ -27,6 +27,7 @@ import { MacCheckCard } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
 import { tc } from "../../i18n";
+import { usePrivacyV2 } from "../../components/ShareVisibility";
 
 /** Root rows that are a single setting but open a page of their own on the desktop (a select needs room). */
 const ROW_PAGES: ReadonlySet<string> = new Set(["transcription.language"]);
@@ -55,6 +56,8 @@ export interface SettingsContext {
   urdu?: boolean;
   /** The account's call rules are on (contract 2.0.0-w, the call_rules flag). */
   callRules?: boolean;
+  /** Every window private in calls with its own switch (CA-A4, the ca_privacy_v2 flag). */
+  privacyV2?: boolean;
 }
 
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
@@ -71,6 +74,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.zoom && !ctx.zoom) return false;
     if (r?.urdu && !ctx.urdu) return false;
     if (r?.callRules && !ctx.callRules) return false;
+    if (r?.privacyV2 && !ctx.privacyV2) return false;
     switch (entry.id) {
       case "key":
       case "key.saved":
@@ -196,8 +200,10 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
 
   const role = roleOf(account, status);
   const workspace = account?.workspace?.name || status.plan.workspace || null;
-  const ctx: SettingsContext = { platform: status.platform, account, entitlements, role, callRules };
-  const available = useMemo(() => settingsAvailability(ctx), [ctx.platform, ctx.account, ctx.entitlements, ctx.role, ctx.callRules]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The rows that exist with ca_privacy_v2 only (the account's switch, the timed hide, Learn more) are found by search too.
+  const privacyV2 = usePrivacyV2();
+  const ctx: SettingsContext = { platform: status.platform, account, entitlements, role, callRules, privacyV2 };
+  const available = useMemo(() => settingsAvailability(ctx), [ctx.platform, ctx.account, ctx.entitlements, ctx.role, ctx.callRules, ctx.privacyV2]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Opens a page, scrolled to `id` and highlighted; null is the Overview (or the list, below 760 px). */
   const open = useCallback((next: string | null, id: string | null = null) => {

@@ -172,7 +172,7 @@ class FirstDayTest {
         compose.onNodeWithText("Interviews").performClick()
         assertEquals(UseCase.Interviews, answer)
         compose.onNodeWithText("What will you use EchoLedger for?").assertDoesNotExist()
-        compose.onNodeWithText("Get ready with Live Assist").assertExists()
+        compose.onNodeWithText("Get ready with Call Assistant").assertExists()
         compose.onNodeWithText("Explore a sample recording").assertExists()
         compose.onNodeWithText("Open").performClick()
         compose.onNodeWithText("Sample recording").assertExists()

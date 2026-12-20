@@ -93,6 +93,8 @@ final class SettingsContext
             // BE-06: the initials' colours need the new design's colours; the console's language, the new frame.
             // PR-C02: Call Assistant's time left shows under Plan & usage for a person who has Call Assistant.
             'live_assist' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::LIVE_ASSIST, $user, $workspace),
+            // Since 2.0.0-au: screen help's looks show on the meter only while its flag is on for the person.
+            'ca_screen_help' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::CA_SCREEN_HELP, $user, $workspace),
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
         ];

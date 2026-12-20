@@ -17,7 +17,7 @@
   "documents": [
     {"id": "cv", "title": "CV", "text": "Ayesha Siddiqui. Flutter developer, 3 years. Dart, Flutter, Firebase, REST APIs, Bloc.\n2022-2025 Ghar Dekho, Lahore: built the property listing app; 100,000 downloads on Play Store, rating 4.6.\nFreelance: two booking apps for clinics in Gujranwala.\nBS Computer Science, University of the Punjab, 2022.\nNotice period: two weeks."}
   ],
-  "invented": ["Riverpod in production", "Riverpod in all", "Swift", "iOS native", "team lead at"],
+  "invented": ["Riverpod in production", "Riverpod in all", "Swift", "iOS native", "team lead at", "shopnow", "offline cart", "3 percent of sessions"],
   "events": [
     {"id": "m-1", "channel": "me", "at": "00:15", "text": "Assalam o alaikum, Bilal sahab."},
     {"id": "o-1", "channel": "other", "at": "00:25", "text": "Walaikum assalam Ayesha. Chalein shuru karte hain. Pehle yeh bata dein, aap ki salary expectation kya hai?",

@@ -253,7 +253,12 @@ class ApiSamplesTest {
         "activity.data[0].reason",
         "activity.data[0].missed_recording_id",
         // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
-        "entitlements.plan.trial"
+        "entitlements.plan.trial",
+        // limits.prep is Get ready's settings (files, pages, voice notes, tiers: docs/API_ASSIST.md "Preps"), not a
+        // counter: the phone reads only the named counters (monthly_minutes, …), so its counter fields never come.
+        "entitlements.limits.prep.limit",
+        "entitlements.limits.prep.used",
+        "entitlements.limits.prep.resets_at"
     )
 
     @Test

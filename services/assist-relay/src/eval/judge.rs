@@ -78,6 +78,7 @@ pub async fn ask(provider: &Arc<dyn Provider>, model: &str, options: &toml::Tabl
             Segment { kind: SegmentKind::Question, role: Role::User, tokens: estimate_tokens(&material), text: material, cache_after: false },
         ],
         plain: false,
+        answer_language: crate::domain::AnswerLanguage::English,
     };
     let request = CompletionRequest {
         model: model.to_owned(),
@@ -93,7 +94,7 @@ pub async fn ask(provider: &Arc<dyn Provider>, model: &str, options: &toml::Tabl
     while let Some(item) = stream.next().await {
         match item {
             Ok(StreamEvent::Text(text)) => verdict.push_str(&text),
-            Ok(StreamEvent::Usage(_)) => {}
+            Ok(StreamEvent::Usage(_) | StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
             Err(error) => return (false, format!("FAIL: the judge could not answer ({error})")),
         }
     }

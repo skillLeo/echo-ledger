@@ -451,6 +451,26 @@ Captions show what you and the other person say, while you talk.
 
 ### Private notes (since v1.8.1)
 
+**Private in calls (2.1, as it reaches your account).** During a call, a recording or Call Assistant, EchoLedger's windows
+are private: the Call Assistant card, the captions, the recording controls and the main window are left out of screen
+shares, screenshots and recordings. You still see them as usual.
+
+- Each of those windows has its own **Private** switch: in the card's and the captions' header, a small lock on the
+  recording controls, and at the top right of the main window, next to your picture. Turn it off to show that window
+  (it says **Visible**); turn it on again to make it private. Settings › Screen-share privacy has the same switches.
+- A private window has a dashed border and the line "Private · only you can see this" at its foot. A visible one has
+  a solid border and "Visible · others can see this in screen shares and recordings".
+- Your choice lasts until that window closes; a window you made **Visible** is private again when the call ends. Outside calls the
+  main window is visible, as any other app.
+- The after-call card and the dictation box always show.
+- On a Mac, if the Share Check has not run yet the line says "Not checked on this Mac" with **Run Share Check**; if it
+  saw EchoLedger in a capture, the line says "Whole-screen shares may show this · share one window or a tab". When you
+  share your whole screen in a meeting app EchoLedger hasn't confirmed, the private windows step off your screen until
+  the share ends, and EchoLedger's notifications wait until it is over; the Call Assistant card says so when it comes back.
+  During a call that includes the main window: to keep it on your screen while you share your whole screen, make it
+  **Visible** first (or share one window or a tab).
+- On Windows 10 before version 2004 the line says "Others see a black box here".
+
 EchoLedger hides its windows from screen sharing and checks on this computer whether it works. It tells you what the
 last check saw.
 
@@ -533,6 +553,38 @@ answer**.
 
 A Bluetooth headset's microphone gives lower accuracy; EchoLedger says **"Accuracy is lower with Bluetooth mics"** when
 one is in use. Use the phone's or the laptop's own microphone for important calls.
+
+## 6b. Call Assistant: get ready on the web, and leave with a follow-up
+
+The web console can prepare a call too, under **Call Assistant → Preps**. It is the same prep the computer and phone
+apps use.
+
+- **New prep**: pick the kind of call, give it a title, and save. The page that opens has two boxes:
+  - a job interview: **The job (optional)** and **About you**;
+  - a client or boss call: **What did they ask for?** and **What have you done, and what's left?**
+
+  Type or paste into a box and press **Add**, or press **Attach** (or drop a file on the box): PDF, Word, text, Markdown
+  or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
+  A saved CV shows as **Use my saved CV** under About you. Voice notes are added from the apps.
+- Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
+- Check **Your name** (how you introduce yourself) and, on a plan with a choice, **Go deeper and Get ready use**
+  (Light, Standard or Best). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
+- **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
+  again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
+  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Start with this**
+  (the opening), what is done and not done, the likely questions and what to ask. **Edit** puts an answer in your own
+  words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes the preparation, five
+  times per Get ready.
+- Start the call from the computer or phone app; the assistant uses this preparation.
+
+**After the call**, the report (Call Assistant → Sessions, then the call) adds:
+
+- a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
+  you agreed, the next date and what you need from them), with **Copy**, **Open WhatsApp** and **Open email**. Read it
+  before you send it; a line with a number, an amount, a name or a date that was not said in the call is left out;
+- an interview or Practice: **Practice the 3 hardest questions again** (the ones you missed first, then the weak ones);
+- both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
+  words into a new prep for the next interview or call.
 
 ## 7. Bookmarks
 

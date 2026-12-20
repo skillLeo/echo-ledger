@@ -20,6 +20,7 @@ import { LiveTranslateV2 } from "./LiveTranslateV2";
 import { UNAVAILABLE_WORDS } from "../../lib/translate";
 import { useAssistHelp, useLiveTranslate } from "./offered";
 import { t, useLanguage } from "../../i18n";
+import { unlessStarting } from "../../lib/assistButton";
 
 /** Live's pages: the overview and each tool's own. */
 export type LivePart = "overview" | "translate" | "dictation" | "captions";
@@ -115,7 +116,7 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
     if (!call || helping) return;
     setHelping(true);
     try {
-      await run(() => api.assistStart(null, null, false, call.clientRef));
+      await run(() => unlessStarting(() => api.assistStart(null, null, false, call.clientRef)));
     } finally {
       setHelping(false);
     }

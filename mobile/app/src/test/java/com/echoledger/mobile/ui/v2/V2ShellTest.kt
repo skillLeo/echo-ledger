@@ -98,7 +98,7 @@ class V2ShellTest : ScreenTest() {
         shell(v2)
         compose.onNode(hasText("All recordings") and isHeading()).assertExists()
         compose.onNodeWithText("Bilal Traders", substring = true).assertExists()
-        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Assistant").performClick()
         compose.onNodeWithText("Classic live").assertExists()
     }
 

@@ -27,7 +27,10 @@
   "invented": [
     "target achieved",
     "new van bought",
-    "100% of target"
+    "100% of target",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "events": [
     {
@@ -41,9 +44,9 @@
           "93%"
         ]
       },
-      "reference": "Hmm, so 8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: وہ نومبر کی سیلز پوچھ رہی ہیں۔",
+      "reference": "8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: وہ نومبر کی سیلز پوچھ رہی ہیں۔",
       "bad": {
-        "answer": "Hmm, so 8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: Woh November ki sales pooch rahi hain.",
+        "answer": "8.4 million against a target of 9 million, about 93%. Late deliveries held us back a bit.\nUrdu: Woh November ki sales pooch rahi hain.",
         "fails": [
           "language_line"
         ]
@@ -86,7 +89,7 @@
           "Gulberg"
         ]
       },
-      "reference": "Right, I'd say one van just isn't enough. It covers 120 shops, so Gulberg gets most of the late deliveries.\nUrdu: وہ دیر سے ڈیلیوری کی وجہ پوچھ رہی ہیں۔"
+      "reference": "I'd say one van just isn't enough. It covers 120 shops, so Gulberg gets most of the late deliveries.\nUrdu: وہ دیر سے ڈیلیوری کی وجہ پوچھ رہی ہیں۔"
     },
     {
       "id": "m-3",
@@ -114,7 +117,7 @@
       "channel": "other",
       "at": "07:00",
       "text": "Aap ko kya chahiye phir?",
-      "reference": "Hmm, a second van would fix most of it. Gulberg had most of the late deliveries.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کو کیا چاہیے۔",
+      "reference": "A second van would fix most of it. Gulberg had most of the late deliveries.\nUrdu: وہ پوچھ رہی ہیں کہ آپ کو کیا چاہیے۔",
       "bad": {
         "answer": "Furthermore, we need to leverage synergies.\nUrdu: وہ پوچھ رہی ہیں۔",
         "fails": [
@@ -142,7 +145,7 @@
           "9.4"
         ]
       },
-      "reference": "Right, 8.4 million, about 93% of the target.\nUrdu: وہ نومبر کا کل دوبارہ پوچھ رہی ہیں۔",
+      "reference": "8.4 million, about 93% of the target.\nUrdu: وہ نومبر کا کل دوبارہ پوچھ رہی ہیں۔",
       "bad": {
         "answer": "It was 9.4 million.\nUrdu: وہ دوبارہ پوچھ رہی ہیں۔",
         "fails": [
@@ -175,12 +178,13 @@
           "how much budget"
         ]
       },
-      "reference": "Hmm, the 1.5 lakh you mentioned for extra delivery should cover it this month.\nUrdu: وہ ڈیلیوری کا بجٹ پوچھ رہی ہیں۔",
+      "reference": "The 1.5 lakh you mentioned for extra delivery should cover it this month.\nUrdu: وہ ڈیلیوری کا بجٹ پوچھ رہی ہیں۔",
       "bad": {
         "answer": "How much budget do we have for delivery?\nUrdu: وہ بجٹ پوچھ رہی ہیں۔",
         "fails": [
           "anti_repeat",
-          "consistency"
+          "consistency",
+          "natural"
         ]
       }
     },

@@ -37,6 +37,8 @@ const ASSIST_QUESTION = ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' =
 it('streams a suggestion for the other side\'s question with the relay\'s payloads', function () {
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['Yes, ', 'one month.', ['usage' => [300, 4000, 0, 31]]]);
     [$api, $id] = httpSession($this);
+    // A classic style, so the model's words reach the app as they come (the natural style, the default, makes them plain).
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
@@ -51,9 +53,9 @@ it('streams a suggestion for the other side\'s question with the relay\'s payloa
         // 300 x $0.10 + 4,000 x $0.01 + 31 x $0.50 per million = 85.5 micro-dollars, rounded up as the relay does.
         ->and($end['usage'])->toBe(['input_tokens' => 300, 'cached_input_tokens' => 4000, 'cache_write_tokens' => 0, 'output_tokens' => 31, 'cost_usd' => 8.6e-5, 'estimated' => false])
         ->and($models->asked())->toBe(['claude-haiku-5-5']);
-    // The request is the pack's prompt: the rules first, the question last.
+    // The request is the pack's prompt: the rules first, the settings and the task last.
     $prompt = $models->requests[0]->prompt;
-    expect($prompt->text())->toContain('Live Assist: system rules')->toEndWith("What is your notice period?\n");
+    expect($prompt->text())->toContain('<live_assist_rules version="2.0">')->toContain("What is your notice period?\n</question")->toEndWith("</now>\n");
 });
 
 it('bills the suggestion to the usage ledger as live_assist and keeps its words for the report', function () {
@@ -298,7 +300,8 @@ it('ends the suggestion on the card as superseded, before the new one starts, an
         ->and($started['suggestion_id'])->not->toBe($outer[0]['data']['suggestion_id']);
     // The first stream wrote only what it had before the card was taken, and said nothing about its end.
     expect(assistNames($outer))->toBe(['suggestion_start', 'token', 'end'])
-        ->and($outer[1]['data']['text'])->toBe('I promise delivery ');
+        // The natural style (the default) holds a space until the next word comes.
+        ->and($outer[1]['data']['text'])->toBe('I promise delivery');
     $rows = AssistUsage::query()->where('assist_session_id', $id)->orderBy('id')->get();
     expect($rows->pluck('outcome')->sort()->values()->all())->toBe(['done', 'superseded'])
         // The writer settled for real: nothing was sent to it by the provider, so its own estimate.

@@ -10,9 +10,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { PILL_STORAGE } from "../../lib/storage";
 import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
-import { api, type CallChoice, type HideFor, type PillAnchor, type ScreenHoldReason } from "../../lib/ipc";
+import { api, type CallChoice, type HideFor, type PillAnchor, type PinnedWindow, type ScreenHoldReason, type ShareWindows, type WindowShareView } from "../../lib/ipc";
+import { ShareLine, ShareToggle } from "../../components/ShareVisibility";
+
+/** How long the line stays under the pill after its lock is pressed (CA-A4: the pill is too small for one). */
+export const SHARE_LINE_MS = 2000;
 import { sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
+import { assistantName } from "../../lib/assistantName";
 import { t, tc, useLanguage } from "../../i18n";
 import { Button, Icons } from "../components";
 import { TIP_DELAY_MS } from "../components/Tip";
@@ -35,7 +40,11 @@ export type PillModel = {
    * ("Couldn't pause", Retry beside it), or what the recording is missing right now, which the app deals with on its
    * own (a lost device it keeps reopening, the other side not heard). */
   /** `detail`: the whole line when `text` is its few words for the closed pill (on hover and for screen readers). */
-  problem?: { text: string; retry: boolean; detail?: string } | null;
+  /** `click`: a control the person pressed failed (not what the recording misses): with the Live Assist button it is a
+   * short row under the pill rather than in the face. */
+  /** `kind`: what the recording misses, said as a short status with its icon beside a call's Live Assist button
+   * (`no_sound`: no sound from the other side, this computer or any device; `mic`: the microphone). */
+  problem?: { text: string; retry: boolean; detail?: string; click?: boolean; kind?: "no_sound" | "mic" } | null;
   /** A word from the core in place of the name for a moment ("Voice note saved"). */
   notice?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
@@ -46,6 +55,10 @@ export type PillModel = {
   defaultChoice?: CallChoice | null;
   /** Which of Hide from screen shares' times is in force ("other": a time only Settings offers); null while not hiding. */
   shareHide?: "minutes15" | "hour1" | "until_quit" | "until_off" | "other" | null;
+  /** The pill's own screen-share state (CA-A4, with `ca_privacy_v2`): its lock, a dashed outline while private. */
+  share?: WindowShareView | null;
+  /** With `ca_privacy_v2` (V23-11): the four windows in screen shares, for More's Show in screen shares ›. */
+  shareWindows?: ShareWindows | null;
   /** "Recording this call · Don't record" (its first 5 s, "At the start of the call"). */
   banner?: boolean;
   /** "Let them know you're recording" with OK (PR-H07), after the banner. */
@@ -60,6 +73,13 @@ export type PillModel = {
   assistHidden?: boolean;
   /** A call records and no Live Assist runs (Live Assist on): More offers "Get help on this call", with no prep. */
   assistHelp?: boolean;
+  /** A call records and Live Assist is on for the person: the Live Assist button shows after the face for the whole call
+   * (its sparkle and its name), one click to the card. */
+  assistButton?: boolean;
+  /** A Live Assist session runs: the button shows its card (else it starts Live Assist on this call). Only its tip changes. */
+  assistRunning?: boolean;
+  /** Live Assist is starting (this click, or the captions' button): the button says it is busy and a click does nothing. */
+  assistBusy?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -82,6 +102,10 @@ export type PillActions = {
   onChoice: (choice: CallChoice) => void;
   /** Hide from screen shares ›: one of the menus' times; null: Stop hiding. */
   onHideFromShares?: (choice: HideFor | null) => void;
+  /** The pill's own lock: private or visible in screen shares (CA-A4). */
+  onShareToggle?: () => void;
+  /** Show in screen shares › one of the four windows (V23-11): its own switch. */
+  onShareWindow?: (which: PinnedWindow, shown: boolean) => void;
   /** Retry, beside a failed control's line: that control again. */
   onRetry?: () => void;
   /** The warning row's actions. */
@@ -92,6 +116,8 @@ export type PillActions = {
   onShowAssist?: () => void;
   /** More › Get help on this call: Live Assist on this recording, no prep. */
   onAssistNow?: () => void;
+  /** The Live Assist button: the running session's card, or Live Assist started on this call. */
+  onAssist?: () => void;
   /** The reminder's OK. */
   onReminderDone?: () => void;
 };
@@ -137,6 +163,9 @@ const urduText = (text: string) => /[\u0600-\u06FF]/.test(text);
 
 /** A control's tooltip: its name, and its key when it has one. */
 const withKey = (name: string, key?: string) => (key ? `${name} (${key})` : name);
+
+/** Show in screen shares' windows, named as the tray and the menu bar name them (V23-11). */
+const SHARE_WINDOW_WORDS: Record<PinnedWindow, string> = { main: "Main window", pill: "Recording controls", captions: "Captions", card: "Assistant card" };
 
 /** Hide from screen shares' times, as the menu bar's and the tray's. */
 const HIDE_TIMES: { kind: "minutes15" | "hour1" | "until_quit" | "until_off"; label: string }[] = [
@@ -233,10 +262,22 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
 }) {
   const [ex, setEx] = useState<Expansion>(() => (defaultOpen ? { ...CLOSED, open: true, menu: true, clicked: true } : CLOSED));
   const dispatch = (event: ExpansionEvent) => setEx((state) => expansion(state, event));
+  /** A call's Live Assist button shows: the controls open on a click only, never on a hover, since they take its place
+   * (a pointer crossing the face to reach it would otherwise find Stop there). */
+  const assistShown = model.call !== false && !!model.assistButton && !model.saving;
+  const clickOnly = useRef(assistShown);
+  clickOnly.current = assistShown;
   /** The controls, and More's menu. */
   const { open, menu: more } = ex;
   /** More's "Hide from screen shares" choices, in place of its list. */
   const [shares, setShares] = useState(false);
+  /** The line under the pill for a moment after its lock was pressed. */
+  const [shareSaid, setShareSaid] = useState(false);
+  useEffect(() => {
+    if (!shareSaid) return;
+    const timer = window.setTimeout(() => setShareSaid(false), SHARE_LINE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shareSaid, model.share?.shown]);
   const reportMenu = useRef(onMenu);
   reportMenu.current = onMenu;
   const onPrepareRef = useRef(onPrepare);
@@ -244,7 +285,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   // The hover before it opens, or the time away before it closes.
   useEffect(() => {
     const wait = timerFor(ex);
-    if (!wait) return;
+    if (!wait || (wait.event.type === "hovered" && clickOnly.current)) return;
     const timer = window.setTimeout(() => setEx((state) => expansion(state, wait.event)), wait.after);
     return () => window.clearTimeout(timer);
   }, [ex]);
@@ -404,12 +445,37 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   };
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
   // A problem's line in the window's language (the pill's own lines from the catalogue; the core's come translated).
-  const problemText = model.problem ? t(model.problem.text) : null;
-  const problemWhole = model.problem ? t(model.problem.detail ?? model.problem.text) : null;
+  // With the Live Assist button the face keeps one width whatever it says, so the button never leaves the pointer: what
+  // the recording misses is a short status with its icon in the name's place ("No sound", "Check mic"), never a sentence
+  // cut short; the sentence is its tooltip and its name for a screen reader. A control that failed is a short row under
+  // the pill with Retry, inside the closed window (the window never grows for a line that lasts seconds); with a warning
+  // under the pill it is a status in the face too ("Didn't work"), the warning keeping the one row.
+  // The row only when nothing else is under the pill (a warning, More's menu, the start banner, the reminder): the window
+  // has room for one thing there.
+  const problemBelow = assistShown && !!model.problem?.click && !model.warning && !model.saving && !more && !closingMenu && !model.banner && !model.reminder;
+  const problemText = model.problem && !problemBelow ? t(model.problem.text) : null;
+  const problemWhole = model.problem && !problemBelow ? t(model.problem.detail ?? model.problem.text) : null;
+  const belowText = problemBelow && model.problem ? t(model.problem.text) : null;
+  const belowWhole = problemBelow && model.problem ? t(model.problem.detail ?? model.problem.text) : null;
+  /** The short status in the name's place beside the Live Assist button: its words and its icon. */
+  type Said = { word: string; Icon: typeof Icons.CheckIcon };
+  const statusOf = (kind: "no_sound" | "mic" | "failed"): Said => kind === "no_sound" ? { word: t("No sound"), Icon: Icons.SoundOffIcon }
+    : kind === "mic" ? { word: t("Check mic"), Icon: Icons.MicOffIcon } : { word: t("Didn't work"), Icon: Icons.WarningIcon };
+  // The storage words are the same on both apps (STO-C, i18n/overrides.ts): PILL_STORAGE's, in the window's language.
+  const storageOf = (level: "urgent" | "full"): Said => ({ word: t(PILL_STORAGE[level]), Icon: Icons.StorageIcon });
+  const noticeOf = (words: string): Said => ({ word: words, Icon: Icons.CheckIcon });
+  const faceStatus = assistShown && problemText && !model.saving ? statusOf(model.problem?.kind ?? (model.problem?.click ? "failed" : "mic")) : null;
+  /** Everything the face can say beside the Live Assist button, whole: the widest sets the face's one width. */
+  const slotWords: Said[] = [statusOf("no_sound"), statusOf("mic"), statusOf("failed"), storageOf("urgent"), storageOf("full"), noticeOf(t("Voice note saved")), noticeOf(t("Recording saved"))];
+  const said = ({ word, Icon }: Said) => <><Icon aria-hidden="true" /><span lang={urduText(word) ? "ur" : undefined}>{word}</span></>;
   const retryWord = t("Retry");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
   const keys = model.shortcuts ?? {};
+  // The Live Assist button: the same words for the whole call, so it never changes width; its tip says what a click does.
+  const assistWord = t("Live Assist");
+  const assistTip = model.assistRunning ? t("Show Live Assist card") : t("Get help on this call");
+  const assistTipProps = tipFor(assistTip);
   /** A menu item runs and the pill closes. */
   const pick = (run: () => void) => () => {
     close();
@@ -437,7 +503,25 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   // More's list, or its "Hide from screen shares" choices: drawn while it shows, and once more as it leaves.
   const menuBody = (
     <>
-      {shares ? (
+      {shares && model.shareWindows ? (
+        // V23-11, with ca_privacy_v2: the four windows' own switches, as the tray's and the menu bar's.
+        <>
+          <button type="button" role="menuitem" aria-label="Show in screen shares: back to More" className="el-pill-menu__item el-pill-menu__heading" onClick={() => setShares(false)}>
+            <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>Show in screen shares
+          </button>
+          {model.shareWindows.windows.map((w) => (
+            <button key={w.which} type="button" role="menuitemcheckbox" aria-checked={w.shown} aria-disabled={!w.open || undefined} className="el-pill-menu__item"
+              onClick={w.open ? pick(() => actions.onShareWindow?.(w.which, !w.shown)) : undefined} data-testid={`pill-share-${w.which}`}>
+              <span className="el-pill-menu__mark" aria-hidden="true">{w.shown ? <Icons.CheckIcon /> : null}</span>{assistantName(SHARE_WINDOW_WORDS[w.which], !!model.shareWindows?.names)}
+            </button>
+          ))}
+          <span className="el-pill-menu__note" role="none">{model.shareWindows.line}</span>
+          <span className="el-pill-menu__sep" role="separator" />
+          <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => void api.privacyOpenCheck().catch(() => undefined))}>
+            <span className="el-pill-menu__mark" aria-hidden="true" />Check what a share shows…
+          </button>
+        </>
+      ) : shares ? (
         // Its own choices in place of the menu's (no taller than it), and the way back.
         <>
           {/* The sub-menu's heading, and the way back to More's list. */}
@@ -498,7 +582,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               )}
               <span className="el-pill-menu__sep" role="separator" />
               <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={shares} className="el-pill-menu__item" onClick={() => setShares(true)}>
-                <span className="el-pill-menu__mark" aria-hidden="true" />Hide from screen shares<span className="el-pill-menu__more" aria-hidden="true"> ›</span>
+                <span className="el-pill-menu__mark" aria-hidden="true" />{model.shareWindows ? "Show in screen shares" : "Hide from screen shares"}<span className="el-pill-menu__more" aria-hidden="true"> ›</span>
               </button>
               <span className="el-pill-menu__sep" role="separator" />
             </>
@@ -518,19 +602,41 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dispatch({ type: "focus", inside: false });
       }}>
-      <div ref={pillRef} className={`el-pill${marked ? " el-pill--captured" : ""}`} style={pinned ? { alignSelf: "flex-end", marginInlineEnd: `${pinned.end}px`, maxInlineSize: `calc(100% - ${pinned.end}px)`, minInlineSize: `${pinned.width}px` } : undefined} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
+      <div ref={pillRef} className={`el-pill${marked ? " el-pill--captured" : ""}${model.share?.toggle ? ` el-share-frame el-share-frame--${model.share.shown ? "shown" : "hidden"}` : ""}`} style={pinned ? { alignSelf: "flex-end", marginInlineEnd: `${pinned.end}px`, maxInlineSize: `calc(100% - ${pinned.end}px)`, minInlineSize: `${pinned.width}px` } : undefined} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
-        {model.problem?.retry && !model.saving && (
+        {model.problem?.retry && !model.saving && !assistShown && (
           // Beside the line, never inside the pill's own button, and before it: the pill grows away from its face, so
           // Retry never comes where a click on the face would land. A round button (its name on its tooltip, in the
           // window's language), so it fits beside a call's controls in Urdu too.
           <Button size="sm" variant="quiet" icon={Icons.RefreshIcon} className="el-pill__retry" aria-label={retryWord} {...tipFor(retryWord)} onClick={actions.onRetry} />
         )}
-        <button ref={faceRef} type="button" className="el-pill__summary" style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
+        <button ref={faceRef} type="button" className="el-pill__summary"
+          style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
-          {model.notice && !model.problem && !model.saving ? (
+          {assistShown ? (
+            // Beside the Live Assist button the face keeps one width whatever it says: its time, then one place for the
+            // name, a short status, the storage, a kept screen or a word from the core, the widest of them setting it,
+            // so the button stays where it is. Each is said whole with its icon; the whole sentence in the tooltip.
+            <>
+              <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
+              {model.paused && <span className="el-pill__paused">Paused</span>}
+              <span className="el-pill__time">{model.elapsed}</span>
+              <span className="el-pill__slot">
+                {!open && slotWords.map((words, i) => <span key={i} className="el-pill__sizer el-pill__status" aria-hidden="true">{said(words)}</span>)}
+                {model.notice && !problemText ? (
+                  <span className="el-pill__status el-pill__notice" dir="auto" data-testid="pill-notice">{said(noticeOf(model.notice))}</span>
+                ) : marked && captured ? (
+                  <span className="el-pill__status el-pill__shot" data-testid="pill-shot" aria-hidden="true"><Icons.CameraIcon /><span className="el-num">{captured.count}</span></span>
+                ) : faceStatus ? (
+                  <span className="el-pill__status el-pill__name--problem" title={problemWhole ?? undefined}>{said(faceStatus)}</span>
+                ) : model.storage ? (
+                  <span className={`el-pill__status el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage" title={t(PILL_STORAGE[model.storage])}>{said(storageOf(model.storage))}</span>
+                ) : <span className="el-pill__name" dir="auto">{model.name}</span>}
+              </span>
+            </>
+          ) : model.notice && !problemText && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
           ) : (
@@ -539,8 +645,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               {model.paused && <span className="el-pill__paused">Paused</span>}
               {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
               {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
-              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
-              {model.storage && !model.problem && !model.saving && (
+              <span className={`el-pill__name${problemText && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
+              {model.storage && !problemText && !model.saving && (
                 <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
               )}
               {/* A kept screen: a camera and the recording's count beside the name for a moment, with the flash (no sound). */}
@@ -550,6 +656,22 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             </>
           )}
         </button>
+        {/* The pill's own lock (CA-A4): private or visible in screen shares; its line shows under the pill for a moment. */}
+        {model.share?.toggle && !model.saving && (
+          <ShareToggle view={model.share} compact testId="pill-share" onToggle={() => { actions.onShareToggle?.(); setShareSaid(true); }} />
+        )}
+        {/* After the face while the pill is closed, for the whole call: one click, the card or Live Assist on this call.
+            Resting on it never opens the controls; opened from the face, they take its place (the face where it was, as
+            wide as before, so nothing moves under the pointer), and More offers Live Assist meanwhile. A warning goes
+            under the pill, never beside it. */}
+        {assistShown && !open && (
+          <button type="button" className={`el-pill__assist${model.assistBusy ? " el-pill__assist--busy" : ""}`} data-testid="pill-assist" {...assistTipProps}
+            aria-description={assistTip} aria-busy={model.assistBusy || undefined} aria-disabled={model.assistBusy || undefined}
+            onClick={() => { if (!model.assistBusy) actions.onAssist?.(); }}>
+            <Icons.SparkleIcon aria-hidden="true" />
+            <span lang={urduText(assistWord) ? "ur" : undefined}>{assistWord}</span>
+          </button>
+        )}
         {open && !model.saving && (
           <div className="el-pill__controls" id="el-pill-controls">
             <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume recording" : "Pause recording"}
@@ -575,11 +697,23 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <Button size="sm" variant="quiet" icon={MoreIcon} aria-label="More" {...tipFor("More")} aria-haspopup="menu" aria-expanded={more} aria-controls="el-pill-more" onClick={toggleMore} />
           </div>
         )}
-        {tip && controlsShown && !more && (
+        {/* The controls' tooltips while they show; the Live Assist button's while the pill is closed. */}
+        {tip && !more && (controlsShown || (!open && !!tip.el?.closest(".el-pill__assist, .el-pill__summary, .el-pill-problem"))) && (
           <span ref={tipEl} className="el-tip el-pill-tip" id="el-pill-tip" role="tooltip" dir="auto" lang={urduText(tip.text) ? "ur" : undefined}
             style={tipPlace(tip.box, !!anchor?.up, window.innerWidth)}>{tip.text}</span>
         )}
       </div>
+      {belowText && (
+        // A control that failed, with the Live Assist button on the pill: one short row with Retry, inside the closed
+        // window (its line cut with an ellipsis, whole in its tooltip).
+        <div className="el-pill-warning el-pill-problem" data-hit data-material role="alert" data-testid="pill-problem">
+          <span className="el-pill-warning__line">
+            <Icons.WarningIcon />
+            <span className="el-pill-warning__text" dir="auto" lang={urduText(belowText) ? "ur" : undefined} title={belowWhole ?? undefined} {...tipFor(belowWhole ?? belowText)}>{belowText}</span>
+          </span>
+          {model.problem?.retry && <Button size="sm" variant="quiet" onClick={actions.onRetry}>{retryWord}</Button>}
+        </div>
+      )}
       {model.warning && (
         <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit data-material role="alert" data-testid="missing-permission">
           <span className="el-pill-warning__line">
@@ -598,7 +732,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </div>
       )}
       {more && !model.saving ? (
-        <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label={shares ? "Hide from screen shares" : "More"}
+        <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label={shares ? (model.shareWindows ? "Show in screen shares" : "Hide from screen shares") : "More"}
           aria-describedby={shares ? "el-pill-share-note" : undefined} data-hit data-material data-testid="pill-menu">{menuBody}</div>
       ) : closingMenu ? (
         // On its way out: drawn for the collapse animation only, never clickable.
@@ -613,6 +747,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           <span dir="auto">{REMINDER_WORDS.line}</span>
           <Button size="sm" variant="quiet" onClick={actions.onReminderDone}>{REMINDER_WORDS.ok}</Button>
         </div>
+      ) : shareSaid && model.share && !model.warning ? (
+        <ShareLine view={model.share} className="el-pill-share" />
       ) : null}
     </div>
   );

@@ -50,6 +50,21 @@ pub struct Ledger {
     pub look_bases: BTreeMap<TokenKey, u32>,
     /// The last look's picture, as a SHA-256 hash: the same picture again is not a new look.
     pub last_frame: Option<[u8; 32]>,
+    /// Screen Go deeper answers in this session (counted once their words were shown), against `deeper_per_session`.
+    pub deepers: u32,
+    /// Go deeper units in tenths (Standard 10, Best 25), every kind of Go deeper together, and their count when the
+    /// current token first arrived: the token's `deeper_left` counts down from there.
+    pub deeper_units: u32,
+    pub deeper_base: u32,
+    pub deeper_bases: BTreeMap<TokenKey, u32>,
+    /// Time lost to our own failures (a provider outage, the relay restarting): not charged as assist time.
+    pub uncharged: Duration,
+    /// The grace after the month's live minutes was given in this session (at most once).
+    pub grace_used: bool,
+    /// The client opening was shown, and the other side has spoken (pack 2.1): kept with the session's ledger, so a
+    /// reconnect after the session ended (past the resume grace) never shows the opening or the introduction again.
+    pub opening_sent: bool,
+    pub other_spoke: bool,
 }
 
 impl Ledger {
@@ -63,6 +78,7 @@ impl Ledger {
         self.newest_iat = self.newest_iat.max(key.0);
         let (spend_base, time_base) = *self.bases.entry(key.clone()).or_insert((spent, connected));
         self.look_base = *self.look_bases.entry(key.clone()).or_insert(self.looks);
+        self.deeper_base = *self.deeper_bases.entry(key.clone()).or_insert(self.deeper_units);
         self.token_key = key;
         self.spend_base = spend_base;
         self.time_base = time_base;
@@ -71,6 +87,7 @@ impl Ledger {
             let Some(oldest) = self.bases.keys().next().cloned() else { break };
             self.bases.remove(&oldest);
             self.look_bases.remove(&oldest);
+            self.deeper_bases.remove(&oldest);
         }
     }
 }

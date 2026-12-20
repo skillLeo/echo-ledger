@@ -165,6 +165,10 @@ describe('the word for a folder', function () {
             'app/Services/Screens/ClaudeScreenDescriber.php' => '*',
             // Live Assist's practice prompt: who the AI plays is the client a person meets (the meeting types of docs/API_ASSIST.md).
             'app/Services/Assist/Http/Background.php' => '*',
+            // Live Assist's prompt (the relay's task lines and brief labels, word for word): the client a person meets.
+            'app/Services/Assist/Http/Prompt/PromptBuilder.php' => '*',
+            // Get ready's prompt (V23-14): the client a person meets, as the meeting types name it.
+            'app/Services/Assist/AssistPrepBuild.php' => '*',
             // Call Assistant on the website (V23-04, D1): help in calls with the clients a person meets.
             'resources/views/site/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
             'resources/views/site/v2/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],

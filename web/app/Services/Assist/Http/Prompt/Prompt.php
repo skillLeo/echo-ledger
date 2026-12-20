@@ -16,7 +16,7 @@ final class Prompt
      * @param  list<array{kind: string, role: string, text: string, tokens: int, cache: bool}>  $segments
      * @param  bool  $plain  the answer must be one plain paragraph (the natural style, or Humanize): see PlainText
      */
-    public function __construct(public readonly array $segments, public readonly bool $plain = false) {}
+    public function __construct(public readonly array $segments, public readonly bool $plain = false, public readonly string $language = 'English') {}
 
     /** Estimated input tokens. */
     public function tokens(): int

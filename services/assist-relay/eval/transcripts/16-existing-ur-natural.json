@@ -27,7 +27,10 @@
   "invented": [
     "no bugs at all",
     "50 tablets",
-    "free month"
+    "free month",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "events": [
     {
@@ -41,7 +44,7 @@
           "14"
         ]
       },
-      "reference": "Hmm, it's going well. Version 2 is live on 20 tablets, and we fixed 14 bugs this month.\nUrdu: وہ نئے ورژن کا حال پوچھ رہے ہیں۔"
+      "reference": "It's going well. Version 2 is live on 20 tablets, and we fixed 14 bugs this month.\nUrdu: وہ نئے ورژن کا حال پوچھ رہے ہیں۔"
     },
     {
       "id": "m-1",
@@ -79,7 +82,7 @@
           "3"
         ]
       },
-      "reference": "Right, there are 3 open bugs, and none of them are urgent. We'll clear them early next month.\nUrdu: وہ پوچھ رہے ہیں کہ کوئی خرابی باقی ہے یا نہیں۔",
+      "reference": "There are 3 open bugs, and none of them are urgent. We'll clear them early next month.\nUrdu: وہ پوچھ رہے ہیں کہ کوئی خرابی باقی ہے یا نہیں۔",
       "bad": {
         "answer": "No bugs at all now.\nUrdu: وہ خرابیوں کا پوچھ رہے ہیں۔",
         "fails": [
@@ -119,7 +122,7 @@
           "120,000"
         ]
       },
-      "reference": "Hmm, I'd like to keep it at 120,000 a month for next year. It ends on 31 December, so a quick yes would help us plan.\nUrdu: وہ ریٹینر کے بارے میں پوچھ رہے ہیں۔",
+      "reference": "I'd like to keep it at 120,000 a month for next year. It ends on 31 December, so a quick yes would help us plan.\nUrdu: وہ ریٹینر کے بارے میں پوچھ رہے ہیں۔",
       "bad": {
         "answer": "Certainly! Let's delve into the renewal.\nUrdu: وہ ریٹینر کا پوچھ رہے ہیں۔",
         "fails": [
@@ -148,7 +151,7 @@
           "5"
         ]
       },
-      "reference": "Right, still 3, and none are urgent.\nUrdu: وہ دوبارہ کھلی خرابیوں کا پوچھ رہے ہیں۔",
+      "reference": "Still 3, and none are urgent.\nUrdu: وہ دوبارہ کھلی خرابیوں کا پوچھ رہے ہیں۔",
       "bad": {
         "answer": "There are 5 open bugs.\nUrdu: وہ دوبارہ پوچھ رہے ہیں۔",
         "fails": [
@@ -180,12 +183,13 @@
           "how many tablets"
         ]
       },
-      "reference": "Hmm, yes, adding 6 more tablets is a small step. We'll set them up the same way as the 20 tablets you have.\nUrdu: وہ نئے ٹیبلٹس کا پوچھ رہے ہیں۔",
+      "reference": "Yes, adding 6 more tablets is a small step. We'll set them up the same way as the 20 tablets you have.\nUrdu: وہ نئے ٹیبلٹس کا پوچھ رہے ہیں۔",
       "bad": {
         "answer": "How many tablets are you buying?\nUrdu: وہ ٹیبلٹس کا پوچھ رہے ہیں۔",
         "fails": [
           "anti_repeat",
-          "consistency"
+          "consistency",
+          "natural"
         ]
       }
     },

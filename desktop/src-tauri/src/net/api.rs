@@ -151,6 +151,12 @@ impl ApiClient {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok());
         let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        Self::error_of(status, retry_after_secs, &body)
+    }
+
+    /// [`ApiClient::answer_error`] for an answer whose body was read already.
+    fn error_of(status: u16, retry_after_secs: Option<u64>, body: &serde_json::Value) -> AppError {
+        let body = body.clone();
         let code = answer_code(&body);
         // Full storage: what the refusal says of the storage, for the upload that got it (crate::storage).
         if status == 507 || matches!(code.as_deref(), Some("storage_full" | "storage_limit_reached")) {
@@ -775,6 +781,25 @@ impl ApiClient {
         Ok(Some((resp.text().await?, tag)))
     }
 
+    /// `GET /api/config/call-sites` (CA-A6): the web calling sites the "Record?" prompt names, as the server sends them,
+    /// with their `ETag`, as [`Self::share_bars`]; a server without the list answers none.
+    pub async fn call_sites(&self, etag: Option<&str>) -> AppResult<Option<(String, Option<String>)>> {
+        let mut req = self.authed(self.http.get(self.url("config/call-sites")))?;
+        if let Some(tag) = etag {
+            req = req.header("If-None-Match", tag);
+        }
+        let resp = req.send().await?;
+        if resp.status().as_u16() == 304 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            let e = Self::error(resp).await;
+            return if e.is_missing_route() { Ok(None) } else { Err(e) };
+        }
+        let tag = resp.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+        Ok(Some((resp.text().await?, tag)))
+    }
+
     /// `POST /api/diagnostics/share-checks` (since v1.8.1): one Share Check result, sent only when the person allows
     /// diagnostics. No pictures, titles or window contents: only the fields of [`ShareCheckReport`].
     pub async fn share_check_report(&self, report: &ShareCheckReport) -> AppResult<()> {
@@ -803,8 +828,21 @@ impl ApiClient {
 
     /// `POST /api/assist/sessions`, where `409 session_active` (contract 1.9.0-k) comes back as the session that is
     /// active, so the person can end it and start this one.
+    /// A refusal for the plan (`403 feature_not_in_plan`) comes back as that code with the app's sentence (no plan
+    /// named yet), its `feature` and its `lowest_plan` key, so the caller can name the plan as people read it.
     pub async fn assist_start_or_active(&self, request: &AssistStartRequest) -> AppResult<Result<AssistStartAnswer, ActiveAssist>> {
         let resp = self.authed(self.http.post(self.url("assist/sessions")))?.json(request).send().await?;
+        if resp.status().as_u16() == 403 {
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let text = |key: &str| body[key].as_str().map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64).map(str::to_string);
+            let code = body["code"].as_str().unwrap_or_default();
+            if code == "feature_not_in_plan" {
+                let feature = text("feature");
+                let detail = serde_json::json!({"text": crate::plan::assist_refusal(feature.as_deref(), None), "feature": feature, "lowest_plan": text("lowest_plan")});
+                return Err(AppError::coded("feature_not_in_plan", detail));
+            }
+            return Err(Self::error_of(403, None, &body));
+        }
         if resp.status().as_u16() != 409 {
             return Self::parse(resp).await.map(Ok);
         }

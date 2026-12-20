@@ -13,6 +13,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\PrepLimits;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
@@ -320,6 +321,11 @@ final class Entitlements
                 'ai_usd_month' => ['limit' => $limit('ai_usd_month'), 'used' => round($limits->aiSpent($workspaceId), 2)],
                 // Since 2.0.0-ar (PR-H02): the month's live Live Assist time in seconds, its use and when it starts again.
                 'assist_seconds' => $meters['assist_seconds'],
+                // Since CA-A10: screen help's looks this month (pictures sent to the Live Assist model), their use and when
+                // they start again; `limit: null` for the super admin (no limit).
+                'screen_looks' => $meters['screen_looks'],
+                // Since 1.9.0-t (Get ready, V23-14): the prep limits, the same as every prep payload's `limits`.
+                'prep' => app(PrepLimits::class)->for($workspaceId, $user->id),
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
@@ -332,11 +338,12 @@ final class Entitlements
     }
 
     /**
-     * The month's two meters (PR-H02): the plan's minutes and the live Live Assist time, each with its limit (null = no
-     * limit), what is used and when it starts again. GET /api/me/entitlements' `limits.monthly_minutes` and
-     * `limits.assist_seconds`, and the console's meter on Settings › Profile, so both always say the same.
+     * The month's meters (PR-H02): the plan's minutes, the live Live Assist time and (since CA-A10) screen help's looks,
+     * each with its limit (null = no limit), what is used and when it starts again. GET /api/me/entitlements'
+     * `limits.monthly_minutes`, `limits.assist_seconds` and `limits.screen_looks`, and the console's meter on Settings ›
+     * Profile, so both always say the same.
      *
-     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int|null, used: int, resets_at: string}}
+     * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int|null, used: int, resets_at: string}, screen_looks: array{limit: int|null, used: int, resets_at: string}}
      */
     public function meters(User $user, int $workspaceId): array
     {
@@ -346,6 +353,7 @@ final class Entitlements
             'monthly_minutes' => ['limit' => $this->limit($workspaceId, $user->id, 'monthly_minutes'), 'used' => (int) round(app(PlanLimits::class)->minutesUsed($workspaceId)),
                 'resets_at' => self::minutesResetAt()],
             'assist_seconds' => app(AssistPlans::class)->liveMeter($workspaceId, $user->id),
+            'screen_looks' => app(AssistPlans::class)->screenMeter($workspaceId, $user->id),
         ];
     }
 

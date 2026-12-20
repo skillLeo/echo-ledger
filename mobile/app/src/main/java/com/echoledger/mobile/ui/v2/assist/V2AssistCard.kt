@@ -59,6 +59,10 @@ import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSegmented
+import com.echoledger.mobile.ui.v2.components.ShareCapture
+import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
+import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
+import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.LocalEchoV2Colors
@@ -95,7 +99,7 @@ fun modeNote(change: Pair<LiveMode, ModeReason>): String? {
 }
 
 @Composable
-private fun problemWords(state: CardState): String? {
+internal fun problemWords(state: CardState): String? {
     val problem = state.problem ?: return null
     if (problem == AssistProblem.NotSetUp) return state.problemText ?: stringResource(R.string.v2_assist_error_not_set_up)
     return stringResource(
@@ -215,7 +219,12 @@ fun V2AssistCard(
     /** The report opened or closed (its note needs the keyboard). */
     onReporting: (Boolean) -> Unit = {},
     /** Each new count closes an open report (Back, or the card's window losing focus). */
-    closeReport: Int = 0
+    closeReport: Int = 0,
+    /**
+     * Over other apps (the card's own window): its Private or Visible switch in its bar, the line at its bottom and its
+     * border (dashed while Private; CA-A4). None: the card alone, as in a picture of it.
+     */
+    share: ShareCapture? = null
 ) {
     // "shown" once per suggestion, when its first text is drawn (expanded or not: the dot lights then).
     val reported = remember(state.sessionId) { mutableSetOf<String>() }
@@ -228,24 +237,44 @@ fun V2AssistCard(
     }
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         if (!expanded) {
-            AssistDot(state, onExpand, modifier)
+            AssistDot(state, onExpand, modifier, share)
         } else {
-            AssistExpanded(state, onExpand, onSend, onCopyConsent, modifier, onHint, onThinking, onFeedback, onReporting, closeReport)
+            AssistExpanded(
+                state,
+                onExpand,
+                onSend,
+                onCopyConsent,
+                modifier,
+                onHint,
+                onThinking,
+                onFeedback,
+                onReporting,
+                closeReport,
+                share
+            )
         }
     }
 }
 
 @Composable
-private fun AssistDot(state: CardState, onExpand: (Boolean) -> Unit, modifier: Modifier) {
+private fun AssistDot(state: CardState, onExpand: (Boolean) -> Unit, modifier: Modifier, share: ShareCapture?) {
     val c = EchoV2.colors
     val label = if (state.ready) stringResource(R.string.v2_assist_ready_dot) else stringResource(R.string.v2_assist_title)
+    val shareState = share?.let { stringResource(if (it.hidden) R.string.share_private else R.string.share_visible) }
     Surface(
         onClick = { onExpand(true) },
         shape = CircleShape,
         color = c.bgOverlay,
-        border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+        // Over other apps the dot's ring says Private (dashed) or Visible (solid), as the open card's border does.
+        border = if (share == null) BorderStroke(EchoTokens.Border.hairline, c.borderDefault) else null,
         shadowElevation = EchoTokens.Space.s8,
-        modifier = modifier.size(EchoTokens.Layout.controlTouchMin).semantics { contentDescription = label }
+        modifier = modifier
+            .size(EchoTokens.Layout.controlTouchMin)
+            .then(if (share != null) Modifier.shareCaptureBorder(share.hidden, CircleShape) else Modifier)
+            .semantics {
+                contentDescription = label
+                shareState?.let { stateDescription = it }
+            }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Box(
@@ -268,7 +297,8 @@ private fun AssistExpanded(
     onThinking: (ThinkingLevel) -> Unit,
     onFeedback: (suspend (AiFeedback.Report) -> AiFeedback.Outcome)?,
     onReporting: (Boolean) -> Unit,
-    closeReport: Int
+    closeReport: Int,
+    share: ShareCapture?
 ) {
     val c = EchoV2.colors
     var noteSeen by remember(state.sessionId) { mutableStateOf(false) }
@@ -288,13 +318,17 @@ private fun AssistExpanded(
     val s = state.shown
     val parsed = s?.text?.takeIf { it.isNotBlank() }?.let(SuggestionText::parse)
     val question = s?.turnId?.let { state.turns[it] }
+    val cardShape = RoundedCornerShape(EchoTokens.Component.cardRadius)
     Surface(
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = cardShape,
         color = c.bgOverlay,
         contentColor = c.textPrimary,
-        border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+        border = if (share == null) BorderStroke(EchoTokens.Border.hairline, c.borderDefault) else null,
         shadowElevation = EchoTokens.Space.s8,
-        modifier = modifier.widthIn(max = EchoTokens.Space.s64 * 6).fillMaxWidth()
+        modifier = modifier
+            .widthIn(max = EchoTokens.Space.s64 * 6)
+            .fillMaxWidth()
+            .then(if (share != null) Modifier.shareCaptureBorder(share.hidden, cardShape) else Modifier)
     ) {
         Column(Modifier.padding(bottom = EchoTokens.Space.s8)) {
             Row(Modifier.padding(start = EchoTokens.Space.s16), verticalAlignment = Alignment.CenterVertically) {
@@ -318,6 +352,7 @@ private fun AssistExpanded(
                     )
                 }
                 Text(modeWord(state.mode), style = EchoV2.type.caption, color = c.textSecondary)
+                if (share != null) ShareCaptureButton(share, Modifier.testTag(SHARE_TAG), textStyle = EchoV2.type.caption)
                 EchoIconButton(EchoIcons.Expand, stringResource(R.string.v2_assist_collapse), { onExpand(false) }, tint = c.textSecondary)
             }
             if (!noteSeen && state.meetingType != null) {
@@ -505,6 +540,16 @@ private fun AssistExpanded(
                 }
                 state.waits?.let { waits -> ThinkingRow(state.thinking, waits, onThinking) }
             }
+            // CA-A4: the line at the bottom says who can see the card.
+            if (share != null) {
+                ShareCaptureLine(
+                    share.hidden,
+                    Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
+                    style = EchoV2.type.meta,
+                    privateColor = c.success,
+                    visibleColor = c.warning
+                )
+            }
         }
     }
 }
@@ -592,6 +637,9 @@ const val TITLE_TAG = "assist-title"
 
 /** The answer style's button, for tests. */
 const val STYLE_TAG = "assist-style"
+
+/** The Private or Visible switch in the card's bar, for tests. */
+const val SHARE_TAG = "assist-share"
 
 /** The thinking level's choice, for tests. */
 const val THINKING_TAG = "assist-thinking"

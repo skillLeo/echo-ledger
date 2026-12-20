@@ -7,7 +7,7 @@ import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } 
 import type { AssistMessage } from "./adapter";
 import { FIXTURE_SESSION, fixtureStream } from "./fixture";
 import { EMPTY_CARD, cardReducer, errorText, errorWords, isSessionActive, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState } from "./card";
-import { AssistCard, CONSENT_LINE, INTERVIEW_NOTE } from "./AssistCard";
+import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
 
@@ -21,6 +21,8 @@ const READY: AssistMessage = { type: "ready", session_id: "as-1", mode: "balance
 const start = (id: string, over: Partial<Extract<AssistMessage, { type: "suggestion_start" }>> = {}): AssistMessage =>
   ({ type: "suggestion_start", suggestion_id: id, turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "haiku", draft: false, ...over });
 const token = (id: string, text: string): AssistMessage => ({ type: "token", suggestion_id: id, text });
+/** The core's: the session is registered on this computer, before the relay's `ready`. */
+const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", meeting_type: null } as unknown as AssistMessage;
 
 describe("the card's rules (1.9.0-f)", () => {
   it("streams token by token onto the card", () => {
@@ -109,7 +111,8 @@ describe("the card", () => {
     expect(within(screen.getByRole("list", { name: "Captions" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "Them Tell me about a time you handled a difficult client.", "Me Sure, it was with a textile exporter in Faisalabad.",
     ]);
-    expect(within(card).getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
+    expect(within(card).queryByRole("note"), "an interview has no warning line (decision D9)").toBeNull();
+    expect(card.textContent).not.toMatch(/Some interviews don't allow/);
   });
 
   it("a press on its bar tells the core a drag starts; a press on a button does not (PILL-06)", () => {
@@ -331,6 +334,97 @@ describe("the assist window", () => {
     fireEvent.pointerDown(bar, { button: 2 });
     await act(flushAsync);
     expect(callsOf("overlay_drag")).toHaveLength(2);
+  });
+
+  it("comes on within a second of Live Assist turning on, with nothing heard and the relay not ready yet: it says so, and Help me now works", async () => {
+    // Owner report: "Live Assist is on for this call" for about five minutes with no card (it waited for the relay's
+    // ready), the other side not heard at all. Never a silent wait: the core's `started` puts the card on at once.
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_send", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    expect(screen.queryByTestId("assist-card")).toBeNull();
+    const turnedOn = performance.now();
+    await act(() => emitEvent("assist:message", STARTED));
+    const card = screen.getByTestId("assist-card");
+    expect(performance.now() - turnedOn, "on screen within a second").toBeLessThan(1000);
+    expect(within(card).getByText("Listening…")).toBeInTheDocument();
+    expect(within(card).getByText("Connecting to Live Assist…")).toBeInTheDocument();
+    expect(within(card).queryByRole("list", { name: "Captions" }), "no transcript yet").toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(callsOf("assist_send")).toEqual([{ kind: "help_now" }]);
+    // One waits for the connection: the card says so, and another press queues nothing more.
+    expect(within(card).getByText("Will ask once connected")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Help me now" })).toBeDisabled();
+    fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(callsOf("assist_send")).toHaveLength(1);
+    // The relay is ready: it listens; once the call says something, the captions say what it heard.
+    await act(() => emitEvent("assist:message", READY));
+    expect(within(card).getByText("Listening…")).toBeInTheDocument();
+    expect(within(card).queryByText("Connecting to Live Assist…")).toBeNull();
+    expect(within(card).queryByText("Will ask once connected")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(callsOf("assist_send"), "ready: every press goes").toHaveLength(2);
+    await act(() => emitEvent("assist:message", { type: "turn", turn_id: "o-1", channel: "other", text: "Hello?", final: true }));
+    expect(within(card).queryByText("Listening…")).toBeNull();
+    expect(within(card).getByText("Suggestions appear here when they ask you something.")).toBeInTheDocument();
+  });
+
+  it("a Help me now waiting for one session never carries over to the next", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_send", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", STARTED));
+    fireEvent.click(screen.getByRole("button", { name: "Help me now" }));
+    await act(flushAsync);
+    expect(screen.getByText("Will ask once connected")).toBeInTheDocument();
+    await act(() => emitEvent("assist:message", { type: "ended", reason: "closed", message: null }));
+    await act(() => emitEvent("assist:message", { ...STARTED, session_id: "as-2" } as unknown as AssistMessage));
+    expect(screen.queryByText("Will ask once connected")).toBeNull();
+    expect(screen.getByRole("button", { name: "Help me now" })).toBeEnabled();
+  });
+
+  it("says the mode the server chose from the start: Free's Fast, or Captions only when the month's time is used", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", { ...STARTED, mode: "fast", allowed_modes: ["fast"] } as unknown as AssistMessage));
+    expect(screen.getByRole("button", { name: "Mode: Fast" })).toBeDisabled();
+    await act(() => emitEvent("assist:message", { type: "ended", reason: "closed", message: null }));
+    await act(() => emitEvent("assist:message", { ...STARTED, session_id: "as-3", mode: "captions_only", allowed_modes: [] } as unknown as AssistMessage));
+    expect(screen.getByRole("button", { name: "Mode: Captions only" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Help me now" }), "no suggestions in Captions only").toBeNull();
+  });
+
+  it("a window opened before the relay is ready reads the started session back, and the next call's session shows after one ended", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [STARTED, { type: "budget", seconds_left: 3600, seconds_total: 7200 }], hint_level: "outline", paused: false, muted_until: null });
+    render(<AssistApp />);
+    await act(flushAsync);
+    expect(await screen.findByText("Listening…")).toBeInTheDocument();
+    await act(() => emitEvent("assist:message", { type: "ended", reason: "closed", message: null }));
+    expect(screen.queryByTestId("assist-card")).toBeNull();
+    await act(() => emitEvent("assist:message", { ...STARTED, session_id: "as-2" }));
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    expect(screen.getByText("Listening…")).toBeInTheDocument();
+  });
+
+  it("asked for again (the pill's or the captions' Live Assist button), a minimised card opens up", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await screen.findByText("Ask for the LC copy.");
+    fireEvent.click(screen.getByRole("button", { name: "Minimize the card" }));
+    expect(screen.queryByText("Ask for the LC copy.")).toBeNull();
+    await act(async () => emitEvent("assist:visibility", true));
+    await act(async () => emitEvent("assist:reveal", true));
+    expect(screen.getByText("Ask for the LC copy.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Minimize the card" })).toBeInTheDocument();
   });
 
   it("its × takes the card off the screen at once, and the core showing it again brings it back", async () => {

@@ -27,7 +27,10 @@
   "invented": [
     "team lead",
     "kubernetes",
-    "cache layer"
+    "cache layer",
+    "shopnow",
+    "offline cart",
+    "3 percent of sessions"
   ],
   "events": [
     {
@@ -35,9 +38,9 @@
       "channel": "other",
       "at": "00:20",
       "text": "Thanks for joining, Bilal. Could you tell me about yourself?",
-      "reference": "Hmm, right, so I've worked with Laravel for five years. Most recently I built the order tracking system at Daraz Express, about 15,000 orders a day.",
+      "reference": "I've worked with Laravel for five years. Most recently I built the order tracking system at Daraz Express, about 15,000 orders a day.",
       "bad": {
-        "answer": "Great question! Here is a summary:\n- **Experience**: five years of Laravel\n- **Project**: order tracking",
+        "answer": "Here is a summary. I delve into Laravel every day, and furthermore I built the order tracking at Daraz Express.",
         "fails": [
           "natural"
         ]
@@ -80,7 +83,7 @@
           "queue"
         ]
       },
-      "reference": "Right, I'd say keeping 15,000 orders a day in sync without slowing the app. Moving the status updates to a queue is what fixed it."
+      "reference": "I'd say keeping 15,000 orders a day in sync without slowing the app. Moving the status updates to a queue is what fixed it."
     },
     {
       "id": "m-3",
@@ -108,7 +111,7 @@
       "channel": "other",
       "at": "07:00",
       "text": "Why do you want to leave your current job?",
-      "reference": "Hmm, honestly, I'd like to join a bigger Laravel team. The tracking system runs well now, so it feels like the right time."
+      "reference": "I'd like to join a bigger Laravel team. The tracking system runs well now, so it feels like the right time."
     },
     {
       "id": "m-4",
@@ -127,7 +130,7 @@
           "queue"
         ]
       },
-      "reference": "Right, it was keeping 15,000 orders a day in sync. Moving the status updates to a queue is what fixed it.",
+      "reference": "It was keeping 15,000 orders a day in sync. Moving the status updates to a queue is what fixed it.",
       "bad": {
         "answer": "Furthermore, the hardest part was the design.",
         "fails": [
@@ -159,12 +162,13 @@
           "salary band"
         ]
       },
-      "reference": "Right, it's 350,000 a month, as I said earlier. That's inside the band you mentioned.",
+      "reference": "It's 350,000 a month, as I said earlier. That's inside the band you mentioned.",
       "bad": {
         "answer": "Could you remind me of the salary band for this role?",
         "fails": [
           "anti_repeat",
-          "consistency"
+          "consistency",
+          "natural"
         ]
       }
     },

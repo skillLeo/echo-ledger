@@ -28,7 +28,10 @@ final class AssistRecords
     /** Deletes [$prep]: its texts and documents now; the soft-deleted row keeps only what a session started from it points at. */
     public static function erasePrep(AssistPrep $prep): void
     {
-        $prep->forceFill(array_fill_keys(AssistPrep::TEXT_FIELDS, null))->save();
+        // Since 1.9.0-t (Get ready): its bubbles and their originals, the preparation and the pack too.
+        app(AssistPrepWork::class)->eraseItems($prep);
+        $prep->forceFill([...array_fill_keys(AssistPrep::TEXT_FIELDS, null), 'my_name' => null, 'prep_result' => null, 'prep_pack' => null,
+            'prep_input_hash' => null, 'prep_status' => 'none'])->save();
         $prep->documents()->detach();
         $prep->delete();
     }
@@ -68,6 +71,17 @@ final class AssistRecords
         if (is_array($report['summary_translation'] ?? null)) {
             $language = self::LANGUAGE_HELP[$report['summary_translation']['language'] ?? ''] ?? 'Translated';
             $out = [...$out, '## Summary ('.$language.')', '', self::paragraphs((string) ($report['summary_translation']['text'] ?? '')), ''];
+        }
+        // Since V23-30: the follow-up message, the questions to practice again and what came up from the prep.
+        if (is_array($report['follow_up'] ?? null)) {
+            $out = [...$out, '## Follow-up message', '', self::paragraphs((string) ($report['follow_up']['message'] ?? '')), ''];
+        }
+        if (($report['practice_again'] ?? []) !== []) {
+            $out = [...$out, '## Practice again', '', ...array_map(fn (mixed $q): string => '- '.$one(is_array($q) ? ($q['question'] ?? '') : ''), (array) $report['practice_again']), ''];
+        }
+        if (is_array($report['prep_coverage'] ?? null)) {
+            $out = [...$out, '## From my prep', '', sprintf('%d of %d questions came up.', (int) ($report['prep_coverage']['came_up'] ?? 0), (int) ($report['prep_coverage']['total'] ?? 0)),
+                ...array_map(fn (mixed $q): string => '- '.$one($q), (array) ($report['prep_coverage']['questions'] ?? [])), ''];
         }
         if (($report['qa'] ?? []) !== []) {
             $out = [...$out, '## Questions and answers', '', '| # | Question | What I said | Suggested | How it went | A better answer |', '|---|---|---|---|---|---|'];

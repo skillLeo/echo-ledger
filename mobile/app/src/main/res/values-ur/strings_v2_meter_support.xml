@@ -3,8 +3,8 @@
     <string name="v2_meter_free_left">اس مہینے %2$s میں سے %1$s مفت منٹ باقی ہیں</string>
     <string name="v2_meter_left">اس مہینے %2$s میں سے %1$s منٹ باقی ہیں</string>
     <string name="v2_meter_unlimited">لامحدود منٹ · اس مہینے %1$s استعمال ہوئے</string>
-    <string name="v2_meter_assist">لائیو اسسٹ: %2$s میں سے %1$s منٹ باقی ہیں</string>
-    <string name="v2_meter_assist_no_limit">لائیو اسسٹ: وقت کی کوئی حد نہیں</string>
+    <string name="v2_meter_assist">کال اسسٹنٹ: %2$s میں سے %1$s منٹ باقی ہیں</string>
+    <string name="v2_meter_assist_no_limit">کال اسسٹنٹ: وقت کی کوئی حد نہیں</string>
 
     <string name="v2_appfb_row">رائے بھیجیں</string>
     <string name="v2_appfb_row_sub">کوئی خیال، یا کوئی چیز جو ٹھیک کام نہیں کر رہی</string>

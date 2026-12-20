@@ -21,7 +21,8 @@ describe("the action list (actions.json)", () => {
     for (const a of ACTIONS) {
       expect(a.id, a.id).toMatch(/^(app|file|edit|view|go|recording|live|window|help|account|place|label|trash|player|speaker|text|activity|project)\.[a-z][A-Za-z0-9]*$/);
       // Sentence case: a capital first, no Title Case words after it but names the file keeps (EchoLedger, Live Assist…).
-      const rest = list.titleCase.keep.reduce((text, name) => text.split(name).join(""), a.label.slice(1));
+      // A label may start with one ("Call Assistant"): the names come out first, then its first letter.
+      const rest = list.titleCase.keep.reduce((text, name) => text.split(name).join(""), a.label).slice(1);
       expect(a.label[0], a.label).toBe(a.label[0].toLocaleUpperCase());
       expect(rest.match(/\b[A-Z][a-z]+/g) ?? [], a.label).toEqual([]);
     }

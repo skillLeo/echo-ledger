@@ -267,6 +267,16 @@ export / import settings · capture test, test the other side, copy diagnostics.
 | ☐ | 104 | Open the Library with the phone sideways and scroll. | The header scrolls away with the page and the first recording can be reached. | A6.M11 |
 | ☐ | 105 | Turn on airplane mode, keep three recordings, then turn it off. | The uploads continue by themselves with no duplicates. | A-43 |
 
+### Private windows in screen shares (CA-A4, Android 15 and later; the phone slot)
+
+Until both pass on the S25, a Private window on Android 15+ says "Not checked on this phone · Run Share Check" instead
+of "Private · only you can see this". Record only the EchoLedger windows' areas, never the whole screen in a report.
+
+| ☐ | # | Do this | You should see | Ref |
+|---|---|---|---|---|
+| ☐ | M1 | Start a call recording with captions and Live Assist on (all Private). From the phone, share the whole screen in a Google Meet call; watch on a second device. | The pill, the captions and the Live Assist card are left out (or a black box) in the share, and still readable on the phone. Make one Visible from its 🔒 switch: it shows in the share. | CA-A4 M1 |
+| ☐ | M2 | Same windows, record the screen with Samsung's own screen recorder for 10 s, then play it back. | The Private windows are left out (or black) in the video; a Visible one shows. Screenshots (power + volume) still show every window. | CA-A4 M2 |
+
 ---
 
 ## Part 4 — Back in the web console (about 25 minutes)
@@ -865,3 +875,20 @@ Replace `<server>` with the console's address.
 | SEC-8 | As a member, not an owner or admin, with Live Translate's budget used up: press **Continue this month**. | Refused, with a message to ask an owner. An owner can continue, up to twice the budget. |
 | SEC-9 | Fail the console sign-in six times for one email, then enter the right password. | Refused for about 15 minutes, in plain words. |
 | SEC-10 | **Sign out everywhere** with the console open in a second browser. | The second browser goes to the sign-in page on its next click. |
+
+### Desktop: the "Record?" prompt's second look (CA-A6, interface flag `ca_mic_prompt_v2`; Mac and Windows)
+
+With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
+never-record list (Settings › Calls & meetings › Websites), so voice in them is silently never recorded and the prompt
+never shows for them while those switches are on. To see the prompt for an AI site, switch its rule off there.
+
+| # | Check | Expected |
+|---|---|---|
+| MIC-1 | Meet in Chrome, a meeting app not set to record by itself (its switch off) or a new Meet link. | Its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. |
+| MIC-2 | Zoom web in Edge (Windows). | "**Zoom** is using your microphone", "in Microsoft Edge · …": read from the address bar. |
+| MIC-3 | Teams web in Safari (Mac). | "**Microsoft Teams** …", "in Safari · …", or recorded by itself by the built-in Teams rule. |
+| MIC-4 | claude.ai voice with its never-record switch off. | "**claude.ai** …" with **Never for claude.ai** first. |
+| MIC-5 | Any other site with a call (a Jitsi room on your own server). | Its host only, never the path. |
+| MIC-6 | Two browser windows on two other sites, both open. | "A website in Google Chrome is using your microphone"; no Always / Never in ⌄. |
+| MIC-7 | Mac, first time: macOS asks for Automation with "To tell which website is using your mic…"; choose Don't Allow. | The prompt stays while the dialog is open, then says "A website in Google Chrome…". Never asked again. |
+| MIC-8 | Hover the prompt for 30 s, then move away; press Enter or Esc while the pointer is over it (after moving onto it). | It stays while the pointer is over it, then goes after what it had left. Enter is its main button, Esc Not now. Enter typed in another app while it appears answers nothing. |
