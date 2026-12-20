@@ -217,6 +217,60 @@ class PhoneAssistTest {
         assist.end()
     }
 
+    /** V23-10, contract 1.9.0-t: Go deeper only to a relay that lists it; the other explain languages go as asked. */
+    @Test
+    fun `go deeper goes only to a relay whose ready lists it, and each explain language goes as asked`() {
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","rewrites":["shorter","detailed"]}""")
+        val assist = session()
+        assist.start()
+        firstSettings()
+        assist.send(SendKind.Deeper)
+        assist.send(SendKind.TranslateRomanUrdu)
+        val translate = next()
+        assertEquals("Go deeper was not sent: the relay doesn't list it", "translate", translate.s("type"))
+        assertEquals("roman_urdu", translate.s("language"))
+        assist.end()
+
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","rewrites":["shorter","detailed","deeper"]}""")
+        val deeper = session()
+        deeper.start()
+        firstSettings()
+        pumpReady(deeper)
+        deeper.send(SendKind.Deeper)
+        assertEquals("deeper", next().s("type"))
+        deeper.end()
+    }
+
+    /** Card v2 tints key words: a session asks for the marks only from a relay that says it marks them. */
+    @Test
+    fun `card v2 asks a relay that marks key words for the marks, and an older relay never hears the setting`() = runBlocking {
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","key_words":true,"rewrites":["shorter"]}""")
+        val marked =
+            PhoneAssist("s1", RelayGrant(wsUrl, "t1", null, emptyList()), null, Server(), scope, 3600, elapsed = { 0 }, markKeyWords = true)
+        marked.start()
+        assertNull("not before the relay says it marks them", firstSettings()["key_words"])
+        assertEquals("marked", firstSettings().s("key_words"))
+        val ready = marked.snapshot().filterIsInstance<AssistMessage.Ready>().single()
+        assertTrue(ready.keyWords)
+        assertEquals(listOf("shorter"), ready.rewrites)
+        marked.end()
+
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced"}""")
+        val older =
+            PhoneAssist("s1", RelayGrant(wsUrl, "t1", null, emptyList()), null, Server(), scope, 3600, elapsed = { 0 }, markKeyWords = true)
+        older.start()
+        assertNull(firstSettings()["key_words"])
+        older.send(SendKind.HelpNow)
+        assertEquals("no second settings frame", "help_now", next().s("type"))
+        older.end()
+    }
+
+    /** Waits until [assist] has heard its relay's ready. */
+    private fun pumpReady(assist: PhoneAssist) {
+        val until = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < until && runBlocking { assist.snapshot() }.none { it is AssistMessage.Ready }) Thread.sleep(20)
+    }
+
     @Test
     fun `a mono recording starts with automatic suggestions paused, and the card says so`() = runBlocking {
         accept()
@@ -265,11 +319,12 @@ class PhoneAssistTest {
         assertEquals("natural goes as full before the relay says it takes it", "full", first.s("hint_level"))
         assertNull("no thinking level before then", first["thinking"])
         val whole = firstSettings()
-        assertEquals(listOf("natural", "on", "more"), listOf(whole.s("hint_level"), whole.s("assist"), whole.s("thinking")))
+        // V23-10: a thinking level kept from before is ignored (live answers never think): every session starts at less.
+        assertEquals(listOf("natural", "on", "less"), listOf(whole.s("hint_level"), whole.s("assist"), whole.s("thinking")))
         // The card hears the session's style and the level just sent with the ready.
         val ready = assist.snapshot().filterIsInstance<AssistMessage.Ready>().single()
         assertEquals(HintLevel.Natural, ready.hintLevel)
-        assertEquals(ThinkingLevel.More, ready.thinking?.level)
+        assertEquals(ThinkingLevel.Less, ready.thinking?.level)
         assertEquals(3000L, ready.thinking?.firstWordsMs?.more)
 
         assist.send(SendKind.Detailed)
@@ -301,7 +356,8 @@ class PhoneAssistTest {
         firstSettings()
         val before = assist.snapshot().size
         assist.setHintLevel(HintLevel.Natural)
-        assist.setThinking(ThinkingLevel.More)
+        // Every session starts at less (V23-10: a level kept from before is ignored).
+        assist.setThinking(ThinkingLevel.Less)
         assertNull(frames.poll(300, TimeUnit.MILLISECONDS))
         assertTrue(kept.isEmpty())
         assertEquals(before, assist.snapshot().size)
@@ -322,7 +378,7 @@ class PhoneAssistTest {
         assist.send(SendKind.Shorter)
         assertEquals("shorter", next().s("type"))
         // A new thinking level: the relay hears the rest of the settings, as it takes them.
-        assist.setThinking(ThinkingLevel.Less)
+        assist.setThinking(ThinkingLevel.More)
         val chosen = firstSettings()
         assertEquals("full", chosen.s("hint_level"))
         assertNull(chosen["thinking"])
@@ -347,14 +403,14 @@ class PhoneAssistTest {
             val remembered = AssistChoice(HintLevel.Keywords, ThinkingLevel.Medium)
             AssistHub.start(client, pins, scope, remembered = remembered) as AssistHub.Start.Started
             firstSettings()
-            assertEquals(listOf("keywords", "medium"), firstSettings().let { listOf(it.s("hint_level"), it.s("thinking")) })
+            assertEquals(listOf("keywords", "less"), firstSettings().let { listOf(it.s("hint_level"), it.s("thinking")) })
             AssistHub.end()
             assertNull(AssistHub.active.value)
 
             acceptWith(readyWithControls)
             AssistHub.start(client, pins, scope, prepHintLevel = "full", remembered = remembered) as AssistHub.Start.Started
             firstSettings()
-            assertEquals(listOf("full", "medium"), firstSettings().let { listOf(it.s("hint_level"), it.s("thinking")) })
+            assertEquals(listOf("full", "less"), firstSettings().let { listOf(it.s("hint_level"), it.s("thinking")) })
             AssistHub.end()
         } finally {
             api.close()

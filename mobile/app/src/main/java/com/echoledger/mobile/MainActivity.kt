@@ -1080,6 +1080,7 @@ class MainActivity : FragmentActivity() {
                             graph.scope,
                             endOther = endOther,
                             remembered = com.echoledger.mobile.assist.AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
+                            markKeyWords = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2] == true,
                             onChosen = { choice ->
                                 graph.scope.launch {
                                     graph.settings.update {
