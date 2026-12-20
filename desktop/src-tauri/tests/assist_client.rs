@@ -902,7 +902,8 @@ async fn me_speaking_goes_on_and_off_from_the_levels_with_no_words() {
     });
     assert_eq!(features, Some(vec!["me_speaking".to_string()]), "the relay says it takes them");
     // The person talks for 1.5 s with headphones, then stops.
-    let mut feeder = TurnFeeder { me_speaking: true, ..TurnFeeder::default() };
+    let mut feeder = TurnFeeder::default();
+    feeder.me_speaking = true;
     let t0 = std::time::Instant::now();
     for ms in (0..3_000).step_by(50) {
         let mic = if (1_000..2_500).contains(&ms) { 0.04 } else { 0.001 };
