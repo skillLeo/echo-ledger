@@ -253,6 +253,7 @@ class Plans extends Page implements HasTable
                 // Since V23-15: the 7-day Pro trial's own Call Assistant counts, in place of Pro's while it runs.
                 Action::make('trialCounts')->label('Trial')->icon(Heroicon::OutlinedClock)->color('gray')
                     ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
+                    ->modalHeading('Trial counts')->modalSubmitActionLabel('Save')
                     ->modalDescription('Call Assistant during the free Pro trial (7 days): these counts replace Pro\'s while the trial runs. Its live minutes and budgets are Pro\'s.')
                     ->fillForm(fn (): array => AssistPlans::trialCounts(app(SettingsRepository::class)))
                     ->schema([Grid::make(['default' => 3])->schema([
