@@ -259,7 +259,7 @@ export function rememberPracticeFillers(prepId: string | null, fillers: number) 
 
 /** The webview's own voice, when it has one. */
 function synth(): SpeechSynthesis | null {
-  return typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined" ? window.speechSynthesis : null;
+  return typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined" ? window.speechSynthesis : null;
 }
 
 export function canReadAloud(): boolean {

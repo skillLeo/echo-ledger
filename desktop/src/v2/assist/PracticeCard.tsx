@@ -357,7 +357,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
               <p className="el-caption" role="status">{t("Finding a hint…")}</p>
             ) : (
               <>
-                {showing.words.length > 0 && <p className="el-practice__keys" lang="en">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>}
+                {showing.words.length > 0 && <p className="el-practice__keys" lang="en" dir="ltr">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>}
                 {showing.sentence && !showing.answer && <p className="el-practice__answer" lang="en" dir="ltr">{showing.sentence}</p>}
                 {showing.answer && <p className="el-practice__answer" lang="en" dir="ltr">{showing.answer}</p>}
                 {step >= 2 && !tried && <p className="el-caption">{t("The whole answer shows after you've tried.")}</p>}
