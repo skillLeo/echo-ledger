@@ -224,6 +224,18 @@ export default function AssistApp() {
     else if (!privacyNow?.hiddenForShare) wasAway.current = false;
   }, [away, privacyNow?.hiddenForShare]);
   const tip = tipFor !== null && tipFor === state.sessionId && !afterShare;
+  // After Fix it (V23-27), the person comes back from the system's settings: the call's system side is opened again
+  // once, so a permission just given is used without a restart.
+  const retryAudioOnFocus = useRef(false);
+  useEffect(() => {
+    const back = () => {
+      if (!retryAudioOnFocus.current) return;
+      retryAudioOnFocus.current = false;
+      void api.captureRetrySystem().catch(() => undefined);
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
   const shareNote = afterShare ? (
     <div className="el-assist__note" role="status" data-testid="assist-after-share">
       {/* CA-A5: the line the card comes back with after a whole-screen share took it off the screen. */}
@@ -293,8 +305,14 @@ export default function AssistApp() {
           onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
           onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
-          // "I can't hear the other person yet" (V23-27): a Mac's System Audio Recording, Windows's sound output.
-          onFixAudio: () => run(() => api.openPrivacySettings("call_audio")),
+          // "I can't hear the other person yet" (V23-27): a Mac's System Audio Recording, Windows's sound output; the call's
+          // system side is opened again as the card's window comes back (and by its Try again).
+          onFixAudio: () => {
+            retryAudioOnFocus.current = true;
+            run(() => api.openPrivacySettings("call_audio"));
+          },
+          onRetryAudio: () => run(() => api.captureRetrySystem()),
+          onHeadphonesShown: () => void api.assistHeadphonesShown().catch(() => undefined),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
           onEndAndStart: () => {

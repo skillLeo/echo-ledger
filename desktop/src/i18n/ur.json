@@ -3574,8 +3574,6 @@
   "Play any video with sound while the check runs. If you did, choose the speakers or headphones you use for calls as the output.": "جانچ کے دوران آواز والی کوئی بھی ویڈیو چلائیں۔ اگر آپ نے چلائی تھی تو آؤٹ پٹ میں وہ اسپیکرز یا ہیڈ فون منتخب کریں جن پر آپ کالز سنتے ہیں۔",
   "Open sound output": "آواز کا آؤٹ پٹ کھولیں",
   "Play any video with sound while the check runs.": "جانچ کے دوران آواز والی کوئی بھی ویڈیو چلائیں۔",
-  "Your microphone hears your speakers": "آپ کا مائیکروفون آپ کے اسپیکرز سن رہا ہے",
-  "The other person may hear themselves. Headphones stop that.": "دوسرے شخص کو اپنی ہی آواز سنائی دے سکتی ہے۔ ہیڈ فون سے یہ رک جاتا ہے۔",
   "About 20 seconds. Say a few words, then play any video to test the other side. Nothing is recorded and no minutes are used.": "تقریباً 20 سیکنڈ۔ چند الفاظ بولیں، پھر دوسری طرف جانچنے کے لیے کوئی بھی ویڈیو چلائیں۔ کچھ ریکارڈ نہیں ہوتا اور کوئی منٹ استعمال نہیں ہوتے۔",
   "Your microphone's level": "آپ کے مائیکروفون کی سطح",
   "The other side's level": "دوسری طرف کی آواز کی سطح",
@@ -3583,9 +3581,13 @@
   "You're ready. You and the other side are heard.": "آپ تیار ہیں۔ آپ کی اور دوسری طرف کی آواز آ رہی ہے۔",
   "Stopped before the end. Here is what was heard.": "جانچ پوری ہونے سے پہلے رک گئی۔ جو سنا گیا وہ یہ ہے۔",
   "Something needs a fix before your call.": "کال سے پہلے کچھ ٹھیک کرنا ہے۔",
-  "Finish the call or recording first, then check your setup.": "پہلے کال یا ریکارڈنگ ختم کریں، پھر اپنا سیٹ اپ جانچیں۔",
   "The check didn't start. Try again.": "جانچ شروع نہیں ہوئی۔ دوبارہ کوشش کریں۔",
   "Check my setup": "میرا سیٹ اپ جانچیں",
   "Your setup": "آپ کا سیٹ اپ",
-  "About 20 seconds. Makes sure you and the other side are heard. Uses no minutes.": "تقریباً 20 سیکنڈ۔ یقینی بناتا ہے کہ آپ کی اور دوسری طرف کی آواز آ رہی ہے۔ کوئی منٹ استعمال نہیں ہوتے۔"
+  "About 20 seconds. Makes sure you and the other side are heard. Uses no minutes.": "تقریباً 20 سیکنڈ۔ یقینی بناتا ہے کہ آپ کی اور دوسری طرف کی آواز آ رہی ہے۔ کوئی منٹ استعمال نہیں ہوتے۔",
+  "Finish the call, recording, dictation or voice note first, then check your setup.": "پہلے کال، ریکارڈنگ، ڈکٹیشن یا وائس نوٹ ختم کریں، پھر اپنا سیٹ اپ جانچیں۔",
+  "Tip: wear headphones": "ٹپ: ہیڈ فون لگائیں",
+  "Your microphone hears your speakers, so the other person may hear themselves.": "آپ کا مائیکروفون آپ کے اسپیکرز کی آواز سن رہا ہے، اس لیے دوسرے شخص کو اپنی ہی آواز سنائی دے سکتی ہے۔",
+  "I can't hear the other person yet. Once you've allowed it, press Try again.": "مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔ اجازت دینے کے بعد «دوبارہ کوشش کریں» دبائیں۔",
+  "You can check your setup once this call ends.": "یہ کال ختم ہونے کے بعد آپ اپنا سیٹ اپ جانچ سکتے ہیں۔"
 }

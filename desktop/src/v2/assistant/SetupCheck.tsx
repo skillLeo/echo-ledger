@@ -15,8 +15,11 @@ export const SETUP_SECONDS = 20;
 
 export const SETUP_LINE = "About 20 seconds. Say a few words, then play any video to test the other side. Nothing is recorded and no minutes are used.";
 
-/** One line of the result: how it stands, what it found, and the one fix it needs. */
-export type SetupLine = { key: "me" | "them" | "echo"; state: HealthState; title: string; detail: string | null; fix: { label: string; pane: SettingsPane } | null };
+/** Why the check can't start now (the core's `SETUP_BUSY`). */
+export const SETUP_BUSY = "Finish the call, recording, dictation or voice note first, then check your setup.";
+
+/** One line of the result: how it stands, what it found, and the one fix it needs; a tip needs none. */
+export type SetupLine = { key: "me" | "them" | "echo"; state: HealthState; tip?: boolean; title: string; detail: string | null; fix: { label: string; pane: SettingsPane } | null };
 
 /** What the check found, as lines (pure): You, Them, and the speakers heard in the microphone. */
 export function setupLines(r: SetupResult): SetupLine[] {
@@ -46,7 +49,8 @@ export function setupLines(r: SetupResult): SetupLine[] {
     lines.push({ key: "them", state: "limited", title: t("The other side: not heard"), detail: t("Play any video with sound while the check runs."), fix: null });
   }
   if (r.echo && !r.headphones) {
-    lines.push({ key: "echo", state: "limited", title: t("Your microphone hears your speakers"), detail: t("The other person may hear themselves. Headphones stop that."), fix: null });
+    // A tip, not a fix: the call works; the other person may hear themselves.
+    lines.push({ key: "echo", state: "limited", tip: true, title: t("Tip: wear headphones"), detail: t("Your microphone hears your speakers, so the other person may hear themselves."), fix: null });
   }
   return lines;
 }
@@ -117,13 +121,14 @@ function SetupCheckPanel({ onClose }: { onClose: () => void }) {
     : setupPassed(phase.result) ? t("You're ready. You and the other side are heard.")
       : phase.result.stopped ? t("Stopped before the end. Here is what was heard.")
         : t("Something needs a fix before your call.");
-  const failure = phase.kind === "failed" ? (phase.busy ? t("Finish the call or recording first, then check your setup.") : t("The check didn't start. Try again.")) : null;
-  // Stop and Check again share their place, and Done keeps its own: no button moves under the pointer.
+  const failure = phase.kind === "failed" ? (phase.busy ? t(SETUP_BUSY) : t("The check didn't start. Try again.")) : null;
+  // Stop and Check again are one button (focus stays on it as the check ends), and Done keeps its own place: no button
+  // moves under the pointer.
   const actions = (
     <>
-      {running
-        ? <Button variant="secondary" onClick={() => void api.assistSetupCheckStop(current.current).catch(() => undefined)}>{t("Stop")}</Button>
-        : <Button variant="secondary" onClick={() => setAgain((n) => n + 1)}>{t("Check again")}</Button>}
+      <Button variant="secondary" onClick={() => (running ? void api.assistSetupCheckStop(current.current).catch(() => undefined) : setAgain((n) => n + 1))}>
+        {running ? t("Stop") : t("Check again")}
+      </Button>
       <Button variant="primary" onClick={onClose}>{t("Done")}</Button>
     </>
   );
@@ -141,12 +146,13 @@ function SetupCheckPanel({ onClose }: { onClose: () => void }) {
             <Progress label={t("Checking…")} value={elapsed} max={SETUP_SECONDS} valueText={t("Checking…")} />
           </>
         )}
-        {verdict && <p className="el-body-strong" role="status" dir={lineDir(verdict)}>{verdict}</p>}
+        {/* Mounted from the start, so the verdict is announced as it comes. */}
+        <p className="el-body-strong el-setup-check__verdict" role="status" dir={verdict ? lineDir(verdict) : undefined}>{verdict}</p>
         {lines.length > 0 && (
           <ul className="el-setup-check__lines">
             {lines.map((line) => (
               <HealthCheckRow key={line.key} state={line.state} title={line.title} detail={line.detail ?? undefined}
-                stateLabel={line.state === "ok" ? t("OK") : t("Needs a fix")}
+                stateLabel={line.state === "ok" ? t("OK") : line.tip ? t("Tip") : t("Needs a fix")}
                 action={line.fix ? <Button size="sm" onClick={() => void api.openPrivacySettings(line.fix!.pane).catch(() => undefined)}>{line.fix.label}</Button> : undefined} />
             ))}
           </ul>

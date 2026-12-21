@@ -390,7 +390,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
         <div className="el-assist__scroll">
           {shareNote}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
-          <CallLines key={state.sessionId ?? ""} state={state} onFix={actions.onFixAudio} />
+          <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} />
           {sessionActive}
           <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
           {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">

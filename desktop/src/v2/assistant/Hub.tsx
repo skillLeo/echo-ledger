@@ -28,6 +28,8 @@ import "./assistant.css";
 export const HUB_TITLE = "Call Assistant";
 /** The page's Check my setup row (V23-27). */
 export const CHECK_LINE = "About 20 seconds. Makes sure you and the other side are heard. Uses no minutes.";
+/** Check my setup waits for the call: it needs the microphone and the call's sound to itself. */
+export const CHECK_AFTER_CALL = "You can check your setup once this call ends.";
 export const HUB_LINE = "Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share.";
 
 const KIND_ICONS: Record<CallKind, typeof Icons.MicIcon> = {
@@ -163,6 +165,7 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
   const [attempt, setAttempt] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const checkLineId = useId();
   const seq = useRef(0);
   const helpOffered = useAssistHelp(call?.clientRef ?? null);
   const callTime = useCallTime(call?.elapsedMs, !!call?.paused, call?.startedAt ?? null);
@@ -261,9 +264,9 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
         <Card className="el-hub-now el-hub-check">
           <span className="el-hub-check__text">
             <span className="el-body-strong" dir="auto">{t("Check my setup")}</span>
-            <span className="el-secondary" dir="auto">{t(CHECK_LINE)}</span>
+            <span className="el-secondary" id={checkLineId} dir="auto">{call ? t(CHECK_AFTER_CALL) : t(CHECK_LINE)}</span>
           </span>
-          <Button size="sm" variant="secondary" onClick={() => setChecking(true)}>{t("Check")}</Button>
+          <Button size="sm" variant="secondary" disabled={!!call} aria-describedby={checkLineId} onClick={() => setChecking(true)}>{t("Check")}</Button>
         </Card>
       </section>
       <SetupCheck open={checking} onClose={() => setChecking(false)} />

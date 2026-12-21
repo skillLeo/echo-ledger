@@ -87,6 +87,10 @@ export type AssistCardActions = {
   onUnmute?: () => void;
   /** "I can't hear the other person yet" › Fix it (V23-27): a Mac's System Audio Recording, Windows's sound output. */
   onFixAudio?: () => void;
+  /** Its Try again, once Fix it was pressed: the call's system side opened again. */
+  onRetryAudio?: () => void;
+  /** The card drew "Headphones stop that": never suggested again on this computer. */
+  onHeadphonesShown?: () => void;
 };
 
 /** Your notes (V23-27), from the prep held on this computer: the opening or introduction, the stories, the questions to
@@ -119,29 +123,56 @@ function NotesView({ notes }: { notes: YourNotes }) {
 
 /**
  * The card's measured lines under its bar (V23-27), one card or the other:
- * - "I can't hear the other person yet." with Fix it, while a call has recorded a while with nothing from them;
+ * - "I can't hear the other person yet." with Fix it, while a call has recorded a while with nothing from them (not
+ *   while paused); once Fix it was pressed, the same button says Try again (the call's system side opened again);
  * - while the connection is down, that it reconnects, with Your notes when the prep has them (they are on this
  *   computer, so they work offline); notes opened stay until hidden, the line keeping its place meanwhile, so its
  *   button never moves under the pointer;
- * - headphones, suggested once, until OK.
+ * - headphones, suggested once, until OK (saved as shown once drawn).
+ * One live region stays mounted for all of them, so each line is announced as it comes.
  */
-export function CallLines({ state, onFix }: { state: CardState; onFix?: () => void }) {
+export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesShown }: {
+  state: CardState;
+  paused?: boolean;
+  onFix?: () => void;
+  onRetry?: () => void;
+  onHeadphonesShown?: () => void;
+}) {
   const [notesOpen, setNotesOpen] = useState(false);
   const [headphonesSeen, setHeadphonesSeen] = useState(false);
-  if (state.ended || state.practice) return null;
-  const notes = state.notes;
-  const reconnectLine = state.offline || (notesOpen && !!notes);
+  const [fixing, setFixing] = useState(false);
+  const off = state.ended || state.practice;
+  const silent = !off && state.otherSilent && !paused;
+  const headphones = !off && state.headphones && !headphonesSeen;
+  const shownHeadphones = useRef(onHeadphonesShown);
+  shownHeadphones.current = onHeadphonesShown;
+  useEffect(() => {
+    if (headphones) shownHeadphones.current?.();
+  }, [headphones]);
+  const notes = off ? null : state.notes;
+  const reconnectLine = !off && (state.offline || (notesOpen && !!notes));
   const line = state.offline ? (notes ? t("Reconnecting. Your notes work offline.") : t("Reconnecting…")) : t("Connected again.");
+  const silentLine = fixing ? t("I can't hear the other person yet. Once you've allowed it, press Try again.") : t("I can't hear the other person yet.");
+  const headphonesLine = t("Your microphone hears the other person through your speakers. Headphones stop that.");
   return (
     <>
-      {state.otherSilent && (
-        <div className="el-assist__note" role="status" data-testid="assist-other-silent">
-          <span dir="auto">{t("I can't hear the other person yet.")}</span>
-          {onFix && <Button size="sm" variant="quiet" onClick={onFix}>{t("Fix it")}</Button>}
+      <div className="el-visually-hidden" role="status" data-testid="assist-call-lines-said">
+        {silent && <span>{silentLine}</span>}
+        {reconnectLine && <span>{line}</span>}
+        {headphones && <span>{headphonesLine}</span>}
+      </div>
+      {silent && (
+        <div className="el-assist__note" data-testid="assist-other-silent">
+          <span dir="auto">{silentLine}</span>
+          {fixing && onRetry ? (
+            <Button size="sm" variant="quiet" onClick={onRetry}>{t("Try again")}</Button>
+          ) : onFix && (
+            <Button size="sm" variant="quiet" onClick={() => { setFixing(true); onFix(); }}>{t("Fix it")}</Button>
+          )}
         </div>
       )}
       {reconnectLine && (
-        <div className="el-assist__note" role="status" data-testid="assist-offline">
+        <div className="el-assist__note" data-testid="assist-offline">
           <span dir="auto">{line}</span>
           {notes && (
             <Button size="sm" variant="quiet" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>
@@ -151,9 +182,9 @@ export function CallLines({ state, onFix }: { state: CardState; onFix?: () => vo
         </div>
       )}
       {notes && notesOpen && <NotesView notes={notes} />}
-      {state.headphones && !headphonesSeen && (
-        <div className="el-assist__note" role="note" data-testid="assist-headphones">
-          <span dir="auto">{t("Your microphone hears the other person through your speakers. Headphones stop that.")}</span>
+      {headphones && (
+        <div className="el-assist__note" data-testid="assist-headphones">
+          <span dir="auto">{headphonesLine}</span>
           <Button size="sm" variant="quiet" onClick={() => setHeadphonesSeen(true)}>{t("OK")}</Button>
         </div>
       )}
@@ -372,7 +403,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
         </div>
       )}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
-      <CallLines key={state.sessionId ?? ""} state={state} onFix={actions.onFixAudio} />
+      <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} />
       {sessionActive}
       <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
 

@@ -27,12 +27,16 @@ const NOTES: YourNotes = {
 };
 const notes: AssistMessage = { type: "notes", ...NOTES };
 const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(),
-  onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn(), onCopy: vi.fn(), onFixAudio: vi.fn() });
+  onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn(), onCopy: vi.fn(), onFixAudio: vi.fn(), onRetryAudio: vi.fn(),
+  onHeadphonesShown: vi.fn() });
 type Look = "classic" | "v2";
-const draw = (look: Look, state: CardState, a = actions()) =>
+const card = (look: Look, state: CardState, a: ReturnType<typeof actions>, paused = false) =>
   look === "v2"
-    ? render(<AssistCardV2 state={state} hint="natural" muted={false} actions={a} />)
-    : render(<AssistCard state={state} hint="outline" muted={false} actions={a} />);
+    ? <AssistCardV2 state={state} hint="natural" muted={false} paused={paused} actions={a} />
+    : <AssistCard state={state} hint="outline" muted={false} paused={paused} actions={a} />;
+const draw = (look: Look, state: CardState, a = actions()) => render(card(look, state, a));
+/** The card's one live region for these lines. */
+const said = () => screen.getByTestId("assist-call-lines-said");
 
 beforeEach(() => {
   resetTauriMock();
@@ -58,20 +62,40 @@ describe("the card's state for the other side, the connection, the notes and hea
 });
 
 describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) => {
-  it("says it can't hear the other person only while the other side is silent; Fix it opens the call's audio setting", () => {
+  it("says it can't hear the other person only while the other side is silent; Fix it opens the call's audio setting, then Try again", () => {
     const a = actions();
     const { rerender } = draw(look, play([STARTED, READY]), a);
     expect(screen.queryByText("I can't hear the other person yet.")).toBeNull();
+    // The live region is there, empty, before the line comes: the line is announced as it comes.
+    const region = said();
+    expect(region).toHaveAttribute("role", "status");
+    expect(region).toBeEmptyDOMElement();
     const silent = play([STARTED, READY, { type: "other_silent", on: true }]);
-    rerender(look === "v2" ? <AssistCardV2 state={silent} hint="natural" muted={false} actions={a} /> : <AssistCard state={silent} hint="outline" muted={false} actions={a} />);
+    rerender(card(look, silent, a));
+    expect(said()).toBe(region);
+    expect(region).toHaveTextContent("I can't hear the other person yet.");
     const line = screen.getByTestId("assist-other-silent");
     expect(line).toHaveTextContent("I can't hear the other person yet.");
-    expect(line).toHaveAttribute("role", "status");
-    fireEvent.click(within(line).getByRole("button", { name: "Fix it" }));
+    const fix = within(line).getByRole("button", { name: "Fix it" });
+    fireEvent.click(fix);
     expect(a.onFixAudio).toHaveBeenCalledTimes(1);
+    // The same button, in the same place, now opens the call's sound again.
+    expect(line).toHaveTextContent("I can't hear the other person yet. Once you've allowed it, press Try again.");
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(a.onRetryAudio).toHaveBeenCalledTimes(1);
     const heard = play([{ type: "other_silent", on: false }], silent);
-    rerender(look === "v2" ? <AssistCardV2 state={heard} hint="natural" muted={false} actions={a} /> : <AssistCard state={heard} hint="outline" muted={false} actions={a} />);
+    rerender(card(look, heard, a));
     expect(screen.queryByTestId("assist-other-silent")).toBeNull();
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it("hides the line while the card is paused", () => {
+    const a = actions();
+    const silent = play([STARTED, READY, { type: "other_silent", on: true }]);
+    const { rerender } = render(card(look, silent, a, true));
+    expect(screen.queryByTestId("assist-other-silent")).toBeNull();
+    rerender(card(look, silent, a, false));
+    expect(screen.getByTestId("assist-other-silent")).toBeInTheDocument();
   });
 
   it("offers Your notes while offline and shows the prep's opening, stories and questions to ask; opened, they stay once connected", () => {
@@ -96,7 +120,7 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
     expect(callsOf("assist_send")).toEqual([]);
     // Connected again: the line keeps its place (its button does not move) until the notes are hidden.
     const back = play([{ type: "offline", on: false }], offline);
-    rerender(look === "v2" ? <AssistCardV2 state={back} hint="natural" muted={false} actions={a} /> : <AssistCard state={back} hint="outline" muted={false} actions={a} />);
+    rerender(card(look, back, a));
     expect(screen.getByTestId("assist-offline")).toHaveTextContent("Connected again.");
     fireEvent.click(screen.getByRole("button", { name: "Hide your notes" }));
     expect(screen.queryByTestId("assist-notes")).toBeNull();
@@ -114,10 +138,13 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
     expect(screen.queryByRole("heading", { name: "Your stories" })).toBeNull();
   });
 
-  it("suggests headphones once, until OK; a practice shows none of these lines", () => {
-    const { unmount } = draw(look, play([STARTED, READY, { type: "headphones" }]));
+  it("suggests headphones once, announced and saved as shown once drawn, until OK; a practice shows none of these lines", () => {
+    const a = actions();
+    const { unmount } = draw(look, play([STARTED, READY, { type: "headphones" }]), a);
     const tip = screen.getByTestId("assist-headphones");
     expect(tip).toHaveTextContent("Your microphone hears the other person through your speakers. Headphones stop that.");
+    expect(said()).toHaveTextContent("Your microphone hears the other person through your speakers. Headphones stop that.");
+    expect(a.onHeadphonesShown).toHaveBeenCalledTimes(1);
     fireEvent.click(within(tip).getByRole("button", { name: "OK" }));
     expect(screen.queryByTestId("assist-headphones")).toBeNull();
     unmount();
@@ -137,17 +164,41 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
   });
 });
 
-describe("the card window's Fix it", () => {
-  it("opens a Mac's System Audio Recording or Windows's sound output (the core's call_audio)", async () => {
+describe("the card window's Fix it and headphones", () => {
+  beforeEach(() => {
     respond("assist_state", null);
     respond("set_hit_regions", null);
     respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
     respond("open_privacy_settings", null);
+    respond("capture_retry_system", true);
+    respond("assist_headphones_shown", null);
+  });
+
+  it("opens a Mac's System Audio Recording or Windows's sound output (the core's call_audio), and opens the call's sound again once the window is back", async () => {
     render(<AssistApp />);
     await act(flushAsync);
     for (const m of [STARTED, READY, { type: "other_silent", on: true } as AssistMessage]) await act(() => emitEvent("assist:message", m));
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(callsOf("capture_retry_system"), "nothing to retry before Fix it").toEqual([]);
     fireEvent.click(await screen.findByRole("button", { name: "Fix it" }));
     await act(flushAsync);
     expect(callsOf("open_privacy_settings")).toEqual([{ kind: "call_audio" }]);
+    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+    expect(callsOf("capture_retry_system"), "once, as the person comes back").toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("capture_retry_system")).toHaveLength(2);
+  });
+
+  it("saves headphones as shown once the card drew them, never before", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [STARTED, READY]) await act(() => emitEvent("assist:message", m));
+    expect(callsOf("assist_headphones_shown")).toEqual([]);
+    await act(() => emitEvent("assist:message", { type: "headphones" } as AssistMessage));
+    await act(flushAsync);
+    expect(screen.getByTestId("assist-headphones")).toBeInTheDocument();
+    expect(callsOf("assist_headphones_shown")).toHaveLength(1);
   });
 });

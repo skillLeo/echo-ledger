@@ -3034,6 +3034,8 @@ export const api = {
    * number never used before), so its Stop stops only it. */
   assistSetupCheck: (run: number) => invoke<SetupResult>("assist_setup_check", { run }),
   assistSetupCheckStop: (run: number) => invoke<void>("assist_setup_check_stop", { run }),
+  /** The card drew "Headphones stop that" (V23-27): never suggested again on this computer. */
+  assistHeadphonesShown: () => invoke<void>("assist_headphones_shown"),
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),
   /** Starts the recording, the session and the relay while `live_assist` is on; the card hears `assist:message`. */

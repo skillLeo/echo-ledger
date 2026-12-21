@@ -9,7 +9,7 @@ import type { SetupResult } from "../../lib/ipc";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import { Hub } from "./Hub";
-import { SetupCheck, nextRun, setupLines, setupPassed } from "./SetupCheck";
+import { SETUP_BUSY, SetupCheck, nextRun, setupLines, setupPassed } from "./SetupCheck";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -54,8 +54,8 @@ describe("what the check found, as lines (fixtures)", () => {
     expect(setupLines(result({ them: "quiet", platform: "other" }))[1].fix).toBeNull();
   });
 
-  it("the microphone hearing the speakers suggests headphones; never with headphones on", () => {
-    expect(setupLines(result({ echo: true })).at(-1)).toMatchObject({ key: "echo", title: "Your microphone hears your speakers", detail: "The other person may hear themselves. Headphones stop that." });
+  it("the microphone hearing the speakers is a tip for headphones, not a fix; never with headphones on", () => {
+    expect(setupLines(result({ echo: true })).at(-1)).toMatchObject({ key: "echo", tip: true, title: "Tip: wear headphones", detail: "Your microphone hears your speakers, so the other person may hear themselves.", fix: null });
     expect(setupPassed(result({ echo: true })), "both sides are still heard").toBe(true);
     expect(setupLines(result({ echo: true, headphones: true })).some((l) => l.key === "echo")).toBe(false);
   });
@@ -79,8 +79,12 @@ describe("the check's dialog", () => {
     expect(screen.getByRole("meter", { name: "Your microphone's level" })).toHaveAttribute("aria-valuenow", "20");
     expect(screen.getByRole("meter", { name: "The other side's level" })).toHaveAttribute("aria-valuenow", "40");
     expect(callsOf("assist_setup_check")).toHaveLength(1);
+    // Its live region is there, empty, from the start: the verdict is announced as it comes.
+    const said = screen.getByRole("status");
+    expect(said).toBeEmptyDOMElement();
     await check.finish(result({ headphones: true }));
-    expect(screen.getByRole("status")).toHaveTextContent("You're ready. You and the other side are heard.");
+    expect(screen.getByRole("status")).toBe(said);
+    expect(said).toHaveTextContent("You're ready. You and the other side are heard.");
     expect(screen.queryByRole("meter")).toBeNull();
     // Local only: nothing of a session, a recording or the server was asked for.
     for (const command of ["assist_start", "start_recording", "assist_preps_list"]) expect(callsOf(command)).toEqual([]);
@@ -126,11 +130,34 @@ describe("the check's dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("refused during a call or a recording: says so in its own words", async () => {
-    respondWith("assist_setup_check", () => Promise.reject({ code: "setup_check_busy", message: "Finish the call or recording first, then check your setup." }));
+  it("Stop and Check again are one button: focus stays on it as the check ends", async () => {
+    const check = pendingCheck();
     render(<SetupCheck open onClose={vi.fn()} />);
     await act(flushAsync);
-    expect(screen.getByRole("alert")).toHaveTextContent("Finish the call or recording first, then check your setup.");
+    const stop = screen.getByRole("button", { name: "Stop" });
+    stop.focus();
+    await check.finish(result());
+    expect(screen.getByRole("button", { name: "Check again" })).toBe(stop);
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("passed with the speakers heard in the microphone: You're ready, and the echo row is a tip", async () => {
+    const check = pendingCheck();
+    render(<SetupCheck open onClose={vi.fn()} />);
+    await act(flushAsync);
+    await check.finish(result({ echo: true }));
+    expect(screen.getByRole("status")).toHaveTextContent("You're ready. You and the other side are heard.");
+    const tip = screen.getByRole("listitem", { name: "Tip: wear headphones" });
+    expect(tip).toHaveAccessibleDescription(expect.stringContaining("Tip"));
+    expect(tip).not.toHaveAccessibleDescription(expect.stringContaining("Needs a fix"));
+    expect(screen.queryByText("Needs a fix")).toBeNull();
+  });
+
+  it("refused during a call, a recording, a dictation or a voice note: says so in its own words", async () => {
+    respondWith("assist_setup_check", () => Promise.reject({ code: "setup_check_busy", message: SETUP_BUSY }));
+    render(<SetupCheck open onClose={vi.fn()} />);
+    await act(flushAsync);
+    expect(screen.getByRole("alert")).toHaveTextContent("Finish the call, recording, dictation or voice note first, then check your setup.");
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   });
 
@@ -144,7 +171,7 @@ describe("the check's dialog", () => {
     await check.finish(result({ them: "quiet", platform: "windows", echo: true }));
     expect(stripIsolates(screen.getByRole("status").textContent ?? "")).toBe("کال سے پہلے کچھ ٹھیک کرنا ہے۔");
     expect(screen.getByRole("button", { name: "آواز کا آؤٹ پٹ کھولیں" })).toBeInTheDocument();
-    expect(document.body.textContent).toContain("ہیڈ فون سے یہ رک جاتا ہے۔");
+    expect(document.body.textContent).toContain("ٹپ: ہیڈ فون لگائیں");
   });
 });
 
@@ -177,5 +204,15 @@ describe("where it opens from", () => {
     await act(flushAsync);
     expect(screen.getByRole("dialog", { name: "Check my setup" })).toBeInTheDocument();
     expect(screen.getByTestId("how-it-works"), "checking leaves the first-run card as it was").toBeInTheDocument();
+  });
+
+  it("while a call records, Check can't be pressed and says why", async () => {
+    render(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt: new Date().toISOString(), elapsedMs: 60_000 }} run={(fn) => fn()} tiersOn={false} />);
+    await act(flushAsync);
+    const setup = screen.getByRole("region", { name: "Your setup" });
+    const check = within(setup).getByRole("button", { name: "Check" });
+    expect(check).toBeDisabled();
+    expect(check).toHaveAccessibleDescription("You can check your setup once this call ends.");
+    expect(callsOf("assist_setup_check")).toEqual([]);
   });
 });
