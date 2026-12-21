@@ -285,14 +285,29 @@ fn instance_id(device: &wasapi::Device) -> Option<String> {
     id.filter(|id| !id.is_empty())
 }
 
-/// The default output device (V23-25's headphones): its name, and Bluetooth from its bus or name.
+/// The system's default output device (V23-25's headphones; a call app's own speaker choice can differ): its name, what
+/// it is from its form factor, and Bluetooth from its bus or name.
 pub fn output_device() -> Option<super::OutputDevice> {
     let _ = initialize_mta();
     let enumerator = DeviceEnumerator::new().ok()?;
     let device = enumerator.get_default_device_for_role(&Direction::Render, &Role::Console).ok()?;
     let name = device.get_friendlyname().ok()?;
     let bluetooth = super::is_bluetooth_mic(super::bus_of_instance_id(instance_id(&device).as_deref()), &name);
-    Some(super::OutputDevice { name, bluetooth })
+    Some(super::OutputDevice { name, bluetooth, form: super::form_of_endpoint(form_factor(&device)) })
+}
+
+/// An endpoint's form factor (`PKEY_AudioEndpoint_FormFactor`, an `EndpointFormFactor`: headphones, a headset,
+/// speakers…) from its property store; none when it cannot be read.
+fn form_factor(device: &wasapi::Device) -> Option<u32> {
+    use windows::Win32::Media::Audio::PKEY_AudioEndpoint_FormFactor;
+    use windows::Win32::System::Com::STGM_READ;
+    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToUInt32};
+    // The store and the value are released here: PropVariantClear for the value.
+    let store = unsafe { device.as_immdevice().OpenPropertyStore(STGM_READ) }.ok()?;
+    let mut value = unsafe { store.GetValue(&PKEY_AudioEndpoint_FormFactor) }.ok()?;
+    let form = unsafe { PropVariantToUInt32(&value) };
+    let _ = unsafe { PropVariantClear(&mut value) };
+    form.ok()
 }
 
 /// The connected microphones (`input_devices` command).

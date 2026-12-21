@@ -579,10 +579,11 @@ mod tests {
         assert_eq!(crate::lifecycle::card_warm_change(false, true), Some(true));
         assert_eq!(crate::lifecycle::card_warm_change(true, false), Some(false));
         assert_eq!(crate::lifecycle::card_warm_change(true, true), None);
-        // Headphones: the sound plays on a Bluetooth device, or one named a headset or headphones.
+        // Headphones when the system says nothing of the device's type: a Bluetooth device, or one named a headset or
+        // headphones (audio/devices.rs has the type's own cases).
         use crate::audio::devices::headphones_in_use;
-        use crate::audio::platform::OutputDevice;
-        let out = |name: &str, bluetooth: bool| OutputDevice { name: name.into(), bluetooth };
+        use crate::audio::platform::{OutputDevice, OutputForm};
+        let out = |name: &str, bluetooth: bool| OutputDevice { name: name.into(), bluetooth, form: OutputForm::Unknown };
         assert!(headphones_in_use(Some(&out("AirPods Pro", true))));
         assert!(headphones_in_use(Some(&out("Headphones (Realtek USB Audio)", false))));
         assert!(!headphones_in_use(Some(&out("MacBook Pro Speakers", false))));
