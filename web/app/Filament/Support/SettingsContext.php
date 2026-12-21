@@ -91,7 +91,7 @@ final class SettingsContext
             // Their own recordings to change (Free up space): what the API's ownContent allows (no workspace: their own).
             'own_content' => $workspace === 0 || $role?->records() === true,
             // BE-06: the initials' colours need the new design's colours; the console's language, the new frame.
-            // PR-C02: Live Assist's time left shows under Plan & usage for a person who has Live Assist.
+            // PR-C02: Call Assistant's time left shows under Plan & usage for a person who has Call Assistant.
             'live_assist' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::LIVE_ASSIST, $user, $workspace),
             // Since 2.0.0-au: screen help's looks show on the meter only while its flag is on for the person.
             'ca_screen_help' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::CA_SCREEN_HELP, $user, $workspace),

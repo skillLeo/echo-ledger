@@ -20,11 +20,10 @@
         </p>
     </section>
 
-    {{-- Since PR-H01: the interview and meeting coach, right under the opening. --}}
+    {{-- Since PR-H01: Call Assistant (help in interviews and client calls), right under the opening. --}}
     <section class="s-band" aria-labelledby="s-coach" data-home-coach>
-        <h2 id="s-coach" class="s-title">{{ __('Live Assist: your interview and meeting coach') }}</h2>
-        <p class="s-text">{{ __('Prepare for an interview or an important call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
-        <p class="s-note">{{ __("Some interviews don't allow AI help. Check the rules.") }}</p>
+        <h2 id="s-coach" class="s-title">{{ \App\Support\AssistName::site('Call Assistant: help in interviews and client calls') }}</h2>
+        <p class="s-text">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
         <p class="s-note"><a class="s-link" href="{{ route('site.interview-coach') }}">{{ __('See how it works') }}</a></p>
     </section>
 
