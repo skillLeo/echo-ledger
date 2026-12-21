@@ -842,9 +842,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // session yet and be refused by the server as `session_active`, its card offering to end its own session.
     let Some(starting) = STARTS.begin() else { return Err(still_starting()) };
     let state = app.state::<crate::AppState>();
-    // Practice these again (V23-23): only the questions set for this start (taken now, whatever the start comes to).
-    // What this practice asks (V23-23's Practice buttons); any other start drops a plan left from one that never began.
-    // Practice these again (V23-23): its chosen questions only.
+    // Practice these again (V23-23): its chosen questions only (with the start, as where it starts).
     let chosen = from.questions.clone().filter(|_| practice).map(practice_questions).filter(|q| !q.is_empty());
     let running = state.capture.info().map(|i| i.client_ref);
     if !offer_still_current(client_ref.as_deref(), running.as_deref()) {
@@ -2866,7 +2864,7 @@ mod tests {
         assert!(!practice_finished_here(None, 40), "the relay's own practice ends with its practice_done");
         // The questions go as context_update.prep once the relay takes it, before the first question.
         let ready = &live[live.find("let practice_kinds = takes_practice_kinds(ready.features.as_deref());").unwrap()..];
-        let prep = ready.find("if takes_prep(ready.features.as_deref()) && let Some(prepared) = r.prepared.take() {").unwrap();
+        let prep = ready.find("if let Some(prepared) = prepared_on_ready(ready.features.as_deref(), &mut r.prepared) {").unwrap();
         assert!(prep < ready.find("if practice_asks_first(").unwrap());
         // In place of the prepared list, with the preparation kept; without one, the questions alone.
         let pack = super::super::protocol::PrepContext { pack: "## Your preparation".into(), questions: vec![q("Q1", "A1", "intro"), q("Q2", "A2", "likely")], ..Default::default() };
