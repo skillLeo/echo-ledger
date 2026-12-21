@@ -9,7 +9,8 @@ use App\Services\Assist\AssistPlans;
 
 /**
  * The `http` block of a session in HTTP mode (docs/API_ASSIST.md 1.9.0-q): where the app posts its live messages, and
- * the `ready` the relay would have sent first (protocol, mode, allowed modes, practice, limits, thinking).
+ * the `ready` the relay would have sent first (protocol, mode, allowed modes, practice, limits, thinking, and since
+ * 1.10.0 its features and rewrites).
  */
 final class HttpBlock
 {
@@ -17,6 +18,12 @@ final class HttpBlock
 
     /** The same limits as the relay's, but fewer messages a second: each is a request. */
     public const LIMITS = ['max_message_bytes' => 2097152, 'max_turn_chars' => 4000, 'messages_per_second' => 10];
+
+    /** The relay's `ready.features` that HTTP mode has too (not `plan_limits`: the plan claims are the relay's). */
+    public const FEATURES = ['go_deeper', 'me_speaking', 'task_lines_v2', 'prep', 'prepared', 'opening', 'practice_feedback'];
+
+    /** The rewrite messages it takes. */
+    public const REWRITES = ['regenerate', 'shorter', 'detailed', 'deeper', 'formal', 'simpler', 'humanize', 'translate'];
 
     public function __construct(
         private readonly AssistPlans $plans,
@@ -50,6 +57,10 @@ final class HttpBlock
             'practice' => $session->practice,
             'limits' => self::LIMITS,
             'thinking' => $this->engine->thinking($session, $mode),
+            // What this server's HTTP mode does beyond protocol 1, as the relay's `ready.features` (since 1.10.0): the
+            // apps send `go_deeper` and `me_speaking` only where it is listed.
+            'features' => self::FEATURES,
+            'rewrites' => self::REWRITES,
         ];
     }
 

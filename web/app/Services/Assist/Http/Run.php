@@ -19,6 +19,32 @@ final class Run
     /** @var array{input: int, cached: int, written: int, output: int}|null */
     public ?array $usage = null;
 
+    /** @var array{input: int, cached: int, written: int, output: int}|null the input side the provider counted at the stream's start */
+    public ?array $opened = null;
+
+    /** @var list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null each attempt the provider's server-side fallback made */
+    public ?array $attempts = null;
+
+    /** The category of a refusal on the way (the provider's server-side fallback answered, or ours did). */
+    public ?string $refusal = null;
+
+    /**
+     * The route this answer runs on (AssistRoutes::lane): its options, first-token timeout, whether it streams a held
+     * model, and the beta header it needs. Null: the model's own catalog entry (the automatic upgrade).
+     *
+     * @var array{options: array<string, mixed>, first_token_ms: int|null, stream: bool, thinking_tokens: int, beta: string|null, max_output_tokens: int}|null
+     */
+    public ?array $lane = null;
+
+    /** Go deeper's tier (`light`, `standard`, `best`): its units once its first words reach the card. */
+    public ?string $tier = null;
+
+    /**
+     * A fallback's answer written unseen while Me speaks (the broken one ended `superseded`): it comes as `better_ready`
+     * for [$replaces] at its end, never in its place.
+     */
+    public bool $better = false;
+
     public SkipGate $gate;
 
     /** The natural style: the model's words made one plain paragraph before anything else sees them. */
@@ -95,12 +121,17 @@ final class Run
         $this->gate = new SkipGate;
         $this->plain = $this->prompt->plain ? new PlainText($this->prompt->language) : null;
         $this->hold = false;
+        $this->opened = null;
+        $this->attempts = null;
         $this->firstTokenAt = $this->lastTokenAt = null;
+        // Go deeper's Light tier falls back within the answer route: the plain request of that model.
+        $this->lane = $this->lane !== null ? [...$this->lane, 'options' => (array) config("assist.models.{$model}.options", []), 'first_token_ms' => null, 'beta' => null] : null;
     }
 
     /**
-     * The counts of the attempt in hand: the provider's, or when it sent none (cut short) the estimate: the prompt as
-     * input, the words so far as output.
+     * The counts of the attempt in hand: the provider's, or when it sent none (cut short) the estimate: the input side
+     * the provider counted at the start of its stream (a cache read on a warm cache), else the prompt as input, and the
+     * words so far as output.
      *
      * @return array{0: array{input: int, cached: int, written: int, output: int}, 1: bool} the counts and whether they are an estimate
      */
@@ -109,7 +140,32 @@ final class Run
         if ($this->usage !== null) {
             return [$this->usage, false];
         }
+        $output = Pricing::estimateTokens($this->text);
+        if ($this->opened !== null) {
+            return [[...$this->opened, 'output' => max($this->opened['output'], $output)], true];
+        }
 
-        return [['input' => $this->prompt->tokens(), 'cached' => 0, 'written' => 0, 'output' => Pricing::estimateTokens($this->text)], true];
+        return [['input' => $this->prompt->tokens(), 'cached' => 0, 'written' => 0, 'output' => $output], true];
+    }
+
+    /**
+     * What the attempt in hand cost, in micro-dollars: with server-side fallback each attempt at its own model's price
+     * (the first one, which names none, at this run's; one the catalog doesn't know, at the dearest price it knows, so
+     * it is never under-charged).
+     *
+     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     */
+    public function cost(array $tokens): int
+    {
+        if ($this->usage === null || $this->attempts === null) {
+            return Pricing::cost($this->model, $tokens);
+        }
+        $micros = 0;
+        foreach ($this->attempts as $attempt) {
+            $model = $attempt['model'] ?? $this->model;
+            $micros += config("assist.models.{$model}") !== null ? Pricing::cost($model, $attempt['tokens']) : Pricing::dearest($attempt['tokens']);
+        }
+
+        return $micros;
     }
 }

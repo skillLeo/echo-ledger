@@ -60,6 +60,37 @@ class Pricing
     }
 
     /**
+     * What [$tokens] cost at the dearest model the catalog knows (an attempt on a model it doesn't know).
+     *
+     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     */
+    public static function dearest(array $tokens): int
+    {
+        $most = 0;
+        foreach (array_keys((array) config('assist.models', [])) as $model) {
+            $most = max($most, self::cost((string) $model, $tokens));
+        }
+
+        return $most;
+    }
+
+    /**
+     * The worst case of a request on a route with the provider's server-side fallback: [$model]'s own, or the dearest
+     * model's the catalog knows when that is more (a declined answer goes on on another model).
+     */
+    public static function boundWithFallback(string $model, int $contextTokens, int $cacheable, int $output): int
+    {
+        $most = self::bound($model, $contextTokens, $cacheable, $output);
+        foreach (array_keys((array) config('assist.models', [])) as $other) {
+            if ((string) config("assist.models.{$other}.provider", '') === 'anthropic') {
+                $most = max($most, self::bound((string) $other, $contextTokens, $cacheable, $output));
+            }
+        }
+
+        return $most;
+    }
+
+    /**
      * What a call cost, from the provider's counts.
      *
      * @param  array{input: int, cached: int, written: int, output: int}  $tokens

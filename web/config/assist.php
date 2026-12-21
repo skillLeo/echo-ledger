@@ -104,6 +104,11 @@ return [
     // `idle_refresh_secs` of quiet, and Go deeper's (cached an hour) after `deeper_refresh_secs`.
     'route_timing' => ['hedge_after_ms' => 1200, 'deeper_gap_ms' => 5000, 'idle_refresh_secs' => 270, 'deeper_refresh_secs' => 3000],
 
+    // Go deeper on a heavier model per session, the card's and screen help's together (relay.toml [screen_help]
+    // `deeper_per_session`, by the plan's Live Assist tier); past it, `upgrade_hint` `deeper_used_up`. HTTP mode keeps
+    // the same count.
+    'deeper' => ['per_session' => ['free' => 0, 'pro' => 10, 'ultra' => 20]],
+
     'models' => [
         'claude-haiku-5-5' => [
             'provider' => 'anthropic', 'first_token_timeout_ms' => 2500,
@@ -186,8 +191,10 @@ return [
     'context' => ['block_tokens' => 1500, 'recent_turns' => 8, 'max_transcript_tokens' => 40000],
 
     // A question is hard when it has at least this many words or contains one of these phrases: in Balanced it also goes
-    // to the upgrade model.
+    // to the upgrade model, when the automatic upgrade is on (relay.toml [upgrade] `automatic`; off: Go deeper is asked
+    // for instead). Its answer comes as `better_ready` for the draft, never in its place.
     'upgrade' => [
+        'automatic' => false,
         'min_words' => 14,
         'phrases' => [
             'why', 'how would', 'how do you', 'explain', 'describe', 'walk me through', 'tell me about a time',
