@@ -439,6 +439,37 @@ fn the_servers_throttle_on_the_first_start_is_its_busy_minute_starting_never_rec
 }
 
 #[test]
+fn a_long_retry_after_on_the_first_start_never_waits_past_its_busy_minute() {
+    // The server's throttle asks for two minutes; a first start's busy minute is one. The last try is at the minute's
+    // end, then the calm line: never two minutes of "Starting…".
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Assist, t0);
+    plan.throttled(t0, secs(20));
+    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    plan.throttled(t0 + secs(21), secs(120));
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
+    assert!(run_until(&mut plan, t0 + secs(21), t0 + CAPACITY_WINDOW - secs(1)).is_empty());
+    assert_eq!(plan.tick(t0 + CAPACITY_WINDOW), vec![Step::Open], "its last try at the minute, not at 141 s");
+    plan.throttled(t0 + CAPACITY_WINDOW, secs(120));
+    assert_eq!(plan.phase(), Phase::GaveUp);
+    assert_eq!(plan.shown(Feature::Assist), Shown::Unavailable);
+    // A throttle on the very first ask is the minute's start: its wait holds to that minute too.
+    let mut first = StreamPlan::default();
+    first.want(Feature::Captions, t0);
+    first.throttled(t0, secs(300));
+    assert!(run_until(&mut first, t0, t0 + CAPACITY_WINDOW - secs(1)).is_empty());
+    assert_eq!(first.tick(t0 + CAPACITY_WINDOW), vec![Step::Open]);
+    // Once the stream has been live, the throttle's Retry-After is kept in full (a reconnect, not a busy minute).
+    let mut live = StreamPlan::default();
+    live.want(Feature::Assist, t0);
+    live.started(t0 + secs(1));
+    live.throttled(t0 + secs(2), secs(120));
+    assert!(run_until(&mut live, t0 + secs(2), t0 + secs(121)).is_empty());
+    assert_eq!(live.tick(t0 + secs(122)), vec![Step::Open]);
+}
+
+#[test]
 fn a_stream_that_was_live_and_ended_starts_its_next_first_start_afresh() {
     let busy_first_start = |plan: &mut StreamPlan, at: Instant| {
         plan.want(Feature::Captions, at);

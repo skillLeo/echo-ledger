@@ -864,6 +864,7 @@ pub fn run() {
             commands::screen_help_pick,
             commands::screen_help_pick_system,
             commands::screen_help_look,
+            commands::screen_help_drop_look,
             commands::screen_help_default,
             commands::screen_help_default_set,
             commands::screen_help_folder_connect,

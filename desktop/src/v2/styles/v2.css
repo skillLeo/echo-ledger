@@ -1167,6 +1167,8 @@ button.el-step__head { cursor: pointer; }
 /* After Never for …: its one line and Undo, the same card. */
 .el-mic-chip__done { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
 .el-mic-chip__done > .el-mic-chip__title { flex: 1 1 auto; min-inline-size: 0; }
+/* With no Undo beside it ("Couldn't save that. …"), the line takes the chip's whole width instead of two even halves. */
+.el-mic-chip--done[data-kept="false"] .el-mic-chip__title { text-wrap: wrap; text-wrap: pretty; }
 .el-mic-chip__done > .el-button { flex: none; }
 .el-mic-chip__item-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Urdu: Nastaliq at the pill's Urdu size; its lines take Nastaliq's height, so nothing is clipped. */

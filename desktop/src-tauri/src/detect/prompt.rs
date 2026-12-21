@@ -310,24 +310,39 @@ pub fn test_page_patterns(sites: &CallSites) -> Vec<String> {
 #[derive(Clone, Debug, Default)]
 pub struct TabReads {
     kept: std::collections::HashMap<String, (u64, TabRead)>,
+    /// The reads that failed in a row for each browser, and when the last one ran.
+    failed: std::collections::HashMap<String, (u64, u32)>,
 }
+
+/// How many failed reads in a row a browser's tabs get before they wait [`TAB_READ_EVERY_MS`] for the next.
+pub const TAB_READ_TRIES: u32 = 2;
 
 impl TabReads {
     /// `bundle`'s tabs at `now`: read again when none were read in time or they are older than [`TAB_READ_EVERY_MS`]. A
-    /// read that failed (`None`) is never kept: the next look tries again, and nothing is known meanwhile.
+    /// read that failed (`None`: not allowed, or too slow) is never kept, and nothing is known meanwhile: it is tried
+    /// once more at the next look, then every [`TAB_READ_EVERY_MS`] (each try starts a process and may take a second).
     pub fn get(&mut self, bundle: &str, now: u64, read: impl FnOnce() -> Option<TabRead>) -> TabRead {
         if let Some((at, kept)) = self.kept.get(bundle)
             && now.saturating_sub(*at) < TAB_READ_EVERY_MS
         {
             return kept.clone();
         }
+        if let Some((at, tries)) = self.failed.get(bundle)
+            && *tries >= TAB_READ_TRIES
+            && now.saturating_sub(*at) < TAB_READ_EVERY_MS
+        {
+            return TabRead::default();
+        }
         match read() {
             Some(fresh) => {
+                self.failed.remove(bundle);
                 self.kept.insert(bundle.to_string(), (now, fresh.clone()));
                 fresh
             }
             None => {
                 self.kept.remove(bundle);
+                let tries = self.failed.get(bundle).map_or(0, |(_, tries)| *tries);
+                self.failed.insert(bundle.to_string(), (now, tries + 1));
                 TabRead::default()
             }
         }
@@ -336,11 +351,13 @@ impl TabReads {
     /// Forgets the browsers no longer holding the microphone: one that takes it again is read again.
     pub fn keep_only(&mut self, holding: &[&str]) {
         self.kept.retain(|bundle, _| holding.contains(&bundle.as_str()));
+        self.failed.retain(|bundle, _| holding.contains(&bundle.as_str()));
     }
 
     /// Forgets everything (nothing holds the microphone).
     pub fn clear(&mut self) {
         self.kept.clear();
+        self.failed.clear();
     }
 }
 
@@ -580,16 +597,45 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_read_is_not_kept_and_the_next_look_reads_again() {
+    fn a_failed_read_is_tried_once_more_then_waits_15_s_and_a_good_one_starts_afresh() {
+        // Not allowed or too slow (each try is a process and up to a second): tried once more at the next look, then
+        // not again for 15 s, nothing known meanwhile.
         let mut reads = TabReads::default();
-        assert_eq!(reads.get("com.google.Chrome", 0, || None), TabRead::default(), "not allowed or too slow");
+        let mut tries = Vec::new();
+        for second in 0..40u64 {
+            let read = reads.get("com.google.Chrome", second * 1_000, || {
+                tries.push(second);
+                None
+            });
+            assert_eq!(read, TabRead::default());
+        }
+        assert_eq!(tries, [0, 1, 16, 31], "twice, then every 15 s");
+        // A read that answers is kept as before, and a later failure gets its two tries again.
+        let meet = || Some(TabRead { hosts: vec!["meet.google.com".into()], ..TabRead::default() });
+        assert_eq!(reads.get("com.google.Chrome", 46_000, meet).hosts_to_use(), ["meet.google.com"]);
+        let mut again = Vec::new();
+        for second in 61..64u64 {
+            reads.get("com.google.Chrome", second * 1_000, || {
+                again.push(second);
+                None
+            });
+        }
+        assert_eq!(again, [61, 62]);
+        // A browser that lets go and takes the microphone again is read at once.
+        reads.keep_only(&[]);
         let mut asked = false;
-        let read = reads.get("com.google.Chrome", 1_000, || {
+        reads.get("com.google.Chrome", 63_000, || {
             asked = true;
-            Some(TabRead { hosts: vec!["meet.google.com".into()], ..TabRead::default() })
+            meet()
         });
-        assert!(asked, "tried again at once");
-        assert_eq!(read.hosts_to_use(), ["meet.google.com"]);
+        assert!(asked);
+        // Each browser keeps its own tries.
+        let mut safari = false;
+        reads.get("com.apple.Safari", 63_000, || {
+            safari = true;
+            None
+        });
+        assert!(safari);
     }
 
     #[test]

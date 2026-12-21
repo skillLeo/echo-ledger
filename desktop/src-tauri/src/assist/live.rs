@@ -20,7 +20,7 @@ use super::session::{self, AssistStarted};
 use super::turns::TurnFeeder;
 use super::{Running, Taken};
 use crate::error::{AppError, AppResult};
-use crate::net::models::{AssistStartRequest, Prep};
+use crate::net::models::{AssistStartAnswer, AssistStartRequest, Prep};
 
 /// The card window (built like the other floating panels, hidden from screen sharing by the privacy service).
 pub const WINDOW: &str = crate::privacy::ASSIST;
@@ -826,55 +826,59 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     });
     // CA-A9: a server or a speech engine at its limit for new sessions holds the start back for a moment: asked again
     // with growing waits for about a minute while the buttons say it is starting, never a failure meanwhile.
-    let asked_at = Instant::now();
-    let mut tries = 0;
     // The card says "Starting…" from the first busy answer to a start the person asked for, before any session exists.
     let mut card_starting = StartingCard::default();
-    let mut after_network = false;
     let this_device = state.settings().device_id.clone();
-    let first = loop {
-        let answer = api.assist_start_or_active(&request).await;
-        match &answer {
-            // The ask before this one timed out after the server made its session: that session is this start's own,
-            // never one to offer to end. It ends, and the start asks once more.
-            Ok(Err(active)) if own_orphan(active, this_device.as_deref(), practice, after_network) => {
-                after_network = false;
-                if let Err(e) = api.assist_end(&active.session_id).await {
-                    eprintln!("[echoledger] ending this start's own session from a timed-out ask: {}", e.code().unwrap_or("error"));
-                }
-                continue;
+    let (held, api_ref, request_ref, state_ref, asked_for) = (&starting, &api, &request, &state, client_ref.as_deref());
+    let asked = ask_until_answered(
+        // Each ask runs until the start is stopped (Stop, End, Live Assist turned off), even while it is on its way.
+        || Box::pin(ask_unless_stopped(held, api_ref, request_ref)),
+        // This start's own session from an ask whose answer was lost: ended, quietly (the next ask meets it again if not).
+        |id: String| {
+            Box::pin(async move {
+                let _ = api_ref.assist_end(&id).await;
+            })
+        },
+        |pause: Duration| {
+            if by == By::Person {
+                card_starting.show(app);
             }
-            Err(e) => {
-                let Some(wait) = start_again_after(e, tries, asked_at.elapsed()) else { break answer };
-                after_network = matches!(e, AppError::Network(_));
-                tries += 1;
-                if by == By::Person {
-                    card_starting.show(app);
+            Box::pin(async move {
+                if !held.wait(pause).await {
+                    return Waited::Stopped;
                 }
-                let still_wanted = starting.wait(wait).await;
-                // Stopped meanwhile (Stop, End, Live Assist turned off), or the call it was for ended or another took
-                // its place: nothing more to start, nothing to say.
-                let running_now = state.capture.info().map(|i| i.client_ref);
-                let call_gone = gone_meanwhile(client_ref.as_deref(), running_now.as_deref()) || (!practice && !state.capture.is_recording());
-                if !still_wanted || call_gone {
-                    undo(app, &attempt).await;
-                    card_starting.hide(app);
-                    return Err(if still_wanted { AppError::msg(OFFER_GONE) } else { start_stopped() });
-                }
-            }
-            // Started, or another session is active: as below.
-            Ok(_) => break answer,
+                // The call it was for ended or another took its place: nothing more to start, nothing to say.
+                let running_now = state_ref.capture.info().map(|i| i.client_ref);
+                let call_gone = gone_meanwhile(asked_for, running_now.as_deref()) || (!practice && !state_ref.capture.is_recording());
+                if call_gone { Waited::CallGone } else { Waited::Again }
+            })
+        },
+        this_device.as_deref(),
+        practice,
+        Instant::now(),
+    )
+    .await;
+    let first = match asked {
+        Asked::Answer(answer) => answer,
+        Asked::Stopped | Asked::CallGone => {
+            undo(app, &attempt).await;
+            card_starting.hide(app);
+            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });
         }
     };
-    // Refused for good after the busy minute, or another session is active: the "Starting…" card makes way for what is
-    // said next (a session's own card comes with its `started`).
-    if !matches!(first, Ok(Ok(_))) {
+    // Stopped as the answer came (the card's Stop, End, Live Assist turned off): no question comes back, and what it
+    // turned on goes with the card. A session it made after all is ended below.
+    if !matches!(first, Ok(Ok(_))) && starting.cancelled() {
+        undo(app, &attempt).await;
         card_starting.hide(app);
-        // Stopped while the last ask was on its way: nothing to say of how it ended.
-        if starting.cancelled() {
-            undo(app, &attempt).await;
-            return Err(start_stopped());
-        }
+        return Err(start_stopped());
+    }
+    // Another session is active: the "Starting…" card makes way for its question, on the same card. Refused for good
+    // after the busy minute: the card goes (a session's own card comes with its `started`).
+    match &first {
+        Ok(Ok(_)) => {}
+        Ok(Err(_)) => card_starting.make_way(),
+        Err(_) => card_starting.hide(app),
     }
     let answer = match first {
         Ok(Ok(answer)) => answer,
@@ -892,6 +896,9 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             *state.assist.pending() = Some(attempt);
             show_window(app);
             emit(app, &message);
+            // The pill's and the captions' buttons stop saying "Starting…" at once.
+            drop(starting);
+            crate::actions::emit_status(app);
             // With its code: the window that started it (the Prep screen) offers "End it and start this one" too.
             return Err(AppError::coded("session_active", message));
         }
@@ -1060,6 +1067,20 @@ impl Held {
     /// Stopped since it began ([`OneAtATime::cancel`]).
     pub fn cancelled(&self) -> bool {
         self.0.cancels.load(Ordering::SeqCst) != self.1
+    }
+
+    /// Runs `work` until the start is stopped: its output, or none once stopped (`work` is left where it is).
+    pub async fn unless_cancelled<F: std::future::Future + Unpin>(&self, work: &mut F) -> Option<F::Output> {
+        let notified = self.0.cancelled.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.cancelled() {
+            return None;
+        }
+        tokio::select! {
+            out = work => Some(out),
+            _ = &mut notified => None,
+        }
     }
 
     /// Waits `wait`, less when the start is stopped meanwhile: whether it is still wanted.
@@ -1246,10 +1267,96 @@ impl StartingCard {
         reveal_card(app);
     }
 
+    /// No session follows: the card says it is over and its window goes, as a session's end does.
     fn hide(&mut self, app: &AppHandle) {
         if std::mem::take(&mut self.0) {
             STARTING_CARD.store(false, Ordering::SeqCst);
             emit(app, &card::ended_message("closed", None));
+            crate::lifecycle::hide(app, WINDOW, "assist");
+        }
+    }
+
+    /// Another session is active: the card stays for its question ("End it and start this one"), nothing ended.
+    fn make_way(&mut self) {
+        if std::mem::take(&mut self.0) {
+            STARTING_CARD.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+/// What a start's asks came to ([`ask_until_answered`]).
+pub enum Asked<T> {
+    /// The answer the start goes on with: started, another session active, or refused for good.
+    Answer(AppResult<Result<T, crate::net::models::ActiveAssist>>),
+    /// Stopped (Stop, End, Live Assist turned off) while it asked or waited.
+    Stopped,
+    /// The call it was for ended, or another took its place, while it waited.
+    CallGone,
+}
+
+/// One of a start's asks, ends or waits, on its way ([`ask_until_answered`]).
+pub type Boxed<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// What a wait between two asks came to.
+pub enum Waited {
+    Again,
+    Stopped,
+    CallGone,
+}
+
+/// A start's asks (CA-A9; pure but for what it is given). `ask` asks the server (none: stopped meanwhile); a busy or
+/// lost answer is asked again after `wait` ([`start_again_after`]); a `session_active` that is this computer's own
+/// session, made for an ask whose answer was lost on the network ([`own_orphan`]), is ended (`end_own`) and the start
+/// asks once more.
+pub async fn ask_until_answered<'a, T>(
+    mut ask: impl FnMut() -> Boxed<'a, Option<AppResult<Result<T, crate::net::models::ActiveAssist>>>>,
+    mut end_own: impl FnMut(String) -> Boxed<'a, ()>,
+    mut wait: impl FnMut(Duration) -> Boxed<'a, Waited>,
+    this_device: Option<&str>,
+    practice: bool,
+    asked_at: Instant,
+) -> Asked<T> {
+    let mut tries = 0;
+    let mut after_network = false;
+    loop {
+        let Some(answer) = ask().await else { return Asked::Stopped };
+        match &answer {
+            Ok(Err(active)) if own_orphan(active, this_device, practice, after_network) => {
+                after_network = false;
+                end_own(active.session_id.clone()).await;
+            }
+            Err(e) => {
+                let Some(pause) = start_again_after(e, tries, asked_at.elapsed()) else { return Asked::Answer(answer) };
+                after_network = matches!(e, AppError::Network(_));
+                tries += 1;
+                match wait(pause).await {
+                    Waited::Again => {}
+                    Waited::Stopped => return Asked::Stopped,
+                    Waited::CallGone => return Asked::CallGone,
+                }
+            }
+            Ok(_) => return Asked::Answer(answer),
+        }
+    }
+}
+
+/// One ask for a session, raced against the start being stopped: its answer, or none once stopped. The ask goes on by
+/// itself then, and a session the server makes for it after all is ended at once, quietly.
+async fn ask_unless_stopped(starting: &Held, api: &Arc<crate::net::api::ApiClient>, request: &AssistStartRequest) -> Option<AppResult<Result<AssistStartAnswer, crate::net::models::ActiveAssist>>> {
+    let mut ask = {
+        let (api, request) = (api.clone(), request.clone());
+        tauri::async_runtime::spawn(async move { api.assist_start_or_active(&request).await })
+    };
+    match starting.unless_cancelled(&mut ask).await {
+        Some(joined) => Some(joined.unwrap_or_else(|e| Err(AppError::msg(e.to_string())))),
+        None => {
+            let api = api.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(Ok(Ok(made))) = ask.await {
+                    let _ = end_on_server(|| { let (api, id) = (api.clone(), made.session.id.clone()); async move { api.assist_end(&id).await } }, END_AGAIN_AFTER).await;
+                }
+            });
+            None
         }
     }
 }
@@ -2247,6 +2354,68 @@ mod tests {
         assert!(!own_orphan(&active(None, false), None, false, true), "a device unknown is never taken for this one");
     }
 
+    /// A start's asks, scripted: each answer in turn, what was ended and how long each wait was.
+    async fn asks(answers: Vec<AppResult<Result<&'static str, crate::net::models::ActiveAssist>>>, waited: Waited, this_device: Option<&str>) -> (Asked<&'static str>, usize, Vec<String>, Vec<Duration>) {
+        let answers = std::sync::Mutex::new(std::collections::VecDeque::from(answers));
+        let (asked, ended, waits) = (std::sync::Mutex::new(0), std::sync::Mutex::new(Vec::new()), std::sync::Mutex::new(Vec::new()));
+        let waited = std::sync::Mutex::new(Some(waited));
+        let out = ask_until_answered(
+            || {
+                *asked.lock().unwrap() += 1;
+                let answer = answers.lock().unwrap().pop_front();
+                Box::pin(async move { answer })
+            },
+            |id| {
+                ended.lock().unwrap().push(id);
+                Box::pin(async {})
+            },
+            |pause| {
+                waits.lock().unwrap().push(pause);
+                let next = waited.lock().unwrap().take().unwrap_or(Waited::Again);
+                Box::pin(async move { next })
+            },
+            this_device,
+            false,
+            Instant::now(),
+        )
+        .await;
+        (out, asked.into_inner().unwrap(), ended.into_inner().unwrap(), waits.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_s_own_session_is_ended_and_the_start_asks_again_once() {
+        let active = |device: &str| crate::net::models::ActiveAssist { session_id: "as-lost".into(), practice: false, device_id: Some(device.into()) };
+        let lost = || AppError::Network("the connection timed out".into());
+        // The ask's answer is lost on the network; the next meets this computer's own session the server made for it:
+        // that one is ended, quietly, and the start asks again and starts.
+        let (out, asked, ended, waits) = asks(vec![Err(lost()), Ok(Err(active("dev-1"))), Ok(Ok("started"))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Ok("started")))));
+        assert_eq!((asked, ended, waits), (3, vec!["as-lost".to_string()], vec![crate::stt::one_stream::CAPACITY_WAITS[0]]));
+        // Another device's session after the lost answer: the person is asked ("End it and start this one"), nothing ended.
+        let (out, asked, ended, _) = asks(vec![Err(lost()), Ok(Err(active("dev-2")))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Err(ref a))) if a.session_id == "as-lost"));
+        assert_eq!((asked, ended.len()), (2, 0));
+        // This computer's session with no lost answer before it: one already running, offered to end, never ended here.
+        let (out, asked, ended, waits) = asks(vec![Ok(Err(active("dev-1")))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Err(_)))));
+        assert_eq!((asked, ended.len(), waits.len()), (1, 0, 0));
+        // An own session ended once: the ask after it meets it again only as one to offer (no loop of ends).
+        let (out, asked, ended, _) = asks(vec![Err(lost()), Ok(Err(active("dev-1"))), Ok(Err(active("dev-1")))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Err(_)))));
+        assert_eq!((asked, ended.len()), (3, 1));
+        // Stopped, or the call gone, while it waits: no more asks.
+        let (out, asked, _, _) = asks(vec![Err(lost()), Ok(Ok("started"))], Waited::Stopped, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Stopped) && asked == 1);
+        let (out, asked, _, _) = asks(vec![Err(lost()), Ok(Ok("started"))], Waited::CallGone, Some("dev-1")).await;
+        assert!(matches!(out, Asked::CallGone) && asked == 1);
+        // Stopped while an ask is on its way: nothing more.
+        let (out, asked, _, _) = asks(vec![], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Stopped) && asked == 1);
+        // Refused for good: the answer as it came, at once.
+        let (out, asked, _, waits) = asks(vec![Err(AppError::msg("no"))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Err(_))) && asked == 1 && waits.is_empty());
+    }
+
     #[tokio::test]
     async fn stop_ends_a_start_s_wait_at_once_and_it_starts_nothing() {
         static ONE: OneAtATime = OneAtATime::new();
@@ -2280,9 +2449,11 @@ mod tests {
             &live[at..at + live[at..].find("\n}\n").unwrap()]
         };
         let start = body("async fn start_as(app: &AppHandle");
-        assert!(start.contains("let still_wanted = starting.wait(wait).await;") && !start.contains("tokio::time::sleep(wait)"), "the wait races the stop");
-        assert!(start.contains("(!practice && !state.capture.is_recording())"), "a call's start stops with its recording");
-        assert!(start.contains("undo(app, &attempt).await;\n                    card_starting.hide(app);\n                    return Err(if still_wanted { AppError::msg(OFFER_GONE) } else { start_stopped() });"));
+        assert!(start.contains("if !held.wait(pause).await {\n                    return Waited::Stopped;") && !start.contains("tokio::time::sleep("), "the wait races the stop");
+        assert!(start.contains("|| Box::pin(ask_unless_stopped(held, api_ref, request_ref))"), "and so does each ask on its way");
+        assert!(body("async fn ask_unless_stopped(").contains("starting.unless_cancelled(&mut ask).await"));
+        assert!(start.contains("(!practice && !state_ref.capture.is_recording())"), "a call's start stops with its recording");
+        assert!(start.contains("Asked::Stopped | Asked::CallGone => {\n            undo(app, &attempt).await;\n            card_starting.hide(app);\n            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });"));
         assert!(body("pub async fn end(app: &AppHandle)").contains("STARTS.cancel();"), "End and the menus' Stop");
         assert!(body("pub fn stop_unless_enabled(").contains("STARTS.cancel();"), "Live Assist turned off");
         assert!(quiet_for_automatic(&start_stopped()), "nothing to say");
@@ -2311,7 +2482,29 @@ mod tests {
         let show = &show[..show.find("\n    }\n").unwrap()];
         assert!(show.contains("emit(app, &card::starting_message());") && show.contains("reveal_card(app);"), "the card comes, saying it starts");
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
-        assert!(start.contains("if by == By::Person {\n                    card_starting.show(app);"), "only for a start the person asked for");
+        assert!(start.contains("if by == By::Person {\n                card_starting.show(app);"), "only for a start the person asked for");
+    }
+
+    #[test]
+    fn starting_makes_way_for_another_session_s_question_and_otherwise_goes_with_its_window() {
+        let live = include_str!("live.rs");
+        let body = |head: &str| {
+            let at = live.find(head).unwrap_or_else(|| panic!("{head}"));
+            &live[at..at + live[at..].find("\n    }\n").unwrap()]
+        };
+        // No session follows: the card's window goes as a session's end takes it.
+        assert!(body("    fn hide(&mut self, app: &AppHandle) {").contains("crate::lifecycle::hide(app, WINDOW, \"assist\");"));
+        // Another session is active: nothing ended, no window hidden; its question comes on the same card.
+        let make_way = body("    fn make_way(&mut self) {");
+        assert!(!make_way.contains("emit(") && !make_way.contains("lifecycle::hide"));
+        let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("Ok(Err(_)) => card_starting.make_way(),\n        Err(_) => card_starting.hide(app),"));
+        // Stopped as the answer came: the question never comes back after the card's Stop.
+        let stopped = start.find("if !matches!(first, Ok(Ok(_))) && starting.cancelled() {").expect("checked");
+        assert!(stopped < start.find("card_starting.make_way()").unwrap() && stopped < start.find("*state.assist.pending() = Some(attempt);\n            show_window(app);").unwrap());
+        // And the pill and the captions' buttons stop saying "Starting…" with the question.
+        assert!(start.contains("emit(app, &message);\n            // The pill's and the captions' buttons stop saying \"Starting…\" at once.\n            drop(starting);\n            crate::actions::emit_status(app);"));
     }
 
     #[test]

@@ -40,6 +40,8 @@ export interface SettingRequires {
   callRules?: boolean;
   /** Only with ca_privacy_v2 (CA-A4: every window private in calls, each with its own switch). */
   privacyV2?: boolean;
+  /** Only with ca_screen_help (the Call Assistant's screen help, and its keys during calls). */
+  screenHelp?: boolean;
 }
 
 export interface SettingEntry {
@@ -108,7 +110,15 @@ export const SHORTCUT_ACTIONS: readonly (readonly [string, string])[] = [
   ["mark", "Bookmark this moment"],
   ["hide_all", "Hide EchoLedger windows"],
   ["capture_screen", "Capture screen now"],
+  // The Call Assistant's keys: held only during a call with screen help on.
+  ["help_now", "Help me now"],
+  ["look_at_screen", "Look at screen"],
 ];
+
+/** The shortcuts that work during calls only (held while a call's screen help is on), shown with that line. */
+export const DURING_CALLS: ReadonlySet<string> = new Set(["help_now", "look_at_screen"]);
+/** Their line in Settings. */
+export const DURING_CALLS_LINE = "Works during calls only";
 
 /** The questions Help answers (desktop wording). */
 export const HELP_ARTICLES: readonly SettingEntry[] = [
@@ -343,7 +353,10 @@ export const SETTINGS: readonly SettingEntry[] = [
     keywords: ["audio only", "delete audio", "keep transcripts", "everything"], ru: ["sirf audio"], ur: ["کیا حذف ہو", "صرف آڈیو"] },
 
   { id: "shortcuts", title: "Keyboard shortcuts", page: null, root: "App", kind: "page", keywords: ["hotkeys", "keys", "keyboard"] },
-  ...SHORTCUT_ACTIONS.map(([action, title]): SettingEntry => ({ id: `shortcuts.global.${action}`, title, page: "shortcuts", section: "Global shortcuts", kind: "action", resettable: true, keywords: ["shortcut", "hotkey"] })),
+  ...SHORTCUT_ACTIONS.map(([action, title]): SettingEntry => ({
+    id: `shortcuts.global.${action}`, title, page: "shortcuts", section: "Global shortcuts", kind: "action", resettable: true, keywords: ["shortcut", "hotkey"],
+    ...(DURING_CALLS.has(action) ? { description: DURING_CALLS_LINE, requires: { screenHelp: true } } : {}),
+  })),
   { id: "shortcuts.app", title: "In the app", page: "shortcuts", section: "In the app", kind: "list", keywords: ["keys", "search", "play pause", "find"] },
   { id: "app.autostart", title: "Start when I sign in", page: null, root: "App", kind: "switch", resettable: true, keywords: ["launch at login", "startup", "autostart", "open at login"] },
   // FIX-11: the Mac's menu bar icon, its timer, and the Dock icon's number.

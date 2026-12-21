@@ -38,6 +38,12 @@ sealed class ClientMessage(val type: String) {
     class Command(val kind: SendKind, val turnId: String? = null, val suggestionId: String? = null, val language: String? = null) :
         ClientMessage(kind.wire)
 
+    /**
+     * The person is speaking or stopped (V23-26, PROTOCOL.md `me_speaking`): no words, only to a relay whose
+     * `ready.features` lists it. While on, the relay never swaps the card's text; an `on` holds about 4 s unless said again.
+     */
+    data class MeSpeaking(val on: Boolean) : ClientMessage("me_speaking")
+
     class TokenRefresh(val token: String) : ClientMessage("token_refresh")
 
     data object PracticeNext : ClientMessage("practice_next")
@@ -63,6 +69,8 @@ sealed class ClientMessage(val type: String) {
                 suggestionId?.let { put("suggestion_id", it) }
                 language?.let { put("language", it) }
             }
+
+            is MeSpeaking -> put("on", on)
 
             is TokenRefresh -> put("token", token)
 
@@ -112,7 +120,9 @@ sealed interface RelayEvent {
         /** The rewrites this relay takes (1.9.0-t: `shorter`, `detailed`, `deeper`…); null from a relay before it. */
         val rewrites: List<String>? = null,
         /** It marks key words (`⟦ ⟧`) for an app that asks (`settings.key_words = marked`, 1.9.0-t). */
-        val keyWords: Boolean = false
+        val keyWords: Boolean = false,
+        /** What it takes beyond protocol 1 (V23-06: `go_deeper`, `me_speaking`…); null from a relay before it. */
+        val features: List<String>? = null
     ) : RelayEvent
 
     data class TokenRefreshed(val expiresAt: String?) : RelayEvent
@@ -146,7 +156,8 @@ object RelayDecoder {
                 maxMessageBytes = o.obj("limits")?.int("max_message_bytes")?.takeIf { it > 0 } ?: MAX_MESSAGE_BYTES,
                 thinking = o.obj("thinking")?.let(::thinking),
                 rewrites = if (o["rewrites"] is kotlinx.serialization.json.JsonArray) o.list("rewrites") else null,
-                keyWords = o.bool("key_words") ?: false
+                keyWords = o.bool("key_words") ?: false,
+                features = if (o["features"] is kotlinx.serialization.json.JsonArray) o.list("features") else null
             )
 
             "thinking" -> RelayEvent.Card(AssistMessage.Thinking(thinking(o)))
