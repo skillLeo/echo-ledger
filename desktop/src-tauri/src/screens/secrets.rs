@@ -30,43 +30,82 @@ static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
-/// A password given its value on the line (`password=…`, `"password": "…"`, `DB_PASSWORD=…`): the value quoted, or
-/// written out as it is. Groups: the word, then the quoted value (double or single), or the value written out.
+/// A password given its value on the line (`password=…`, `"password": "…"`, `DB_PASSWORD=…`, `Pwd=…;`): the value
+/// quoted, or written out as it is. Groups: the word, the separator, then the quoted value (double or single), or the
+/// value written out (judged by [`unquoted_is_secret`]).
 static PASSWORD: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(password|passwd|pwd)["']?\s*[:=]\s*(?:"([^"\s*•]{4,})"|'([^'\s*•]{4,})'|([^\s"'*•,;]{4,}))"#).ok()
+    Regex::new(r#"(?i)(password|passwd|pwd)["']?\s*([:=])\s*(?:"([^"\s*•]{4,})"|'([^'\s*•]{4,})'|([^\s"'*•,;&]+))"#).ok()
 });
 
-/// What comes before `NAME_PASSWORD=` on an environment file's line: nothing, or `export`, then the name's capitals.
-static ENV_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\s*(?:export\s+)?[A-Z0-9_]*$").ok());
+/// What comes before the key on an environment file's line, as a screenshot shows it: spaces, an editor's line number,
+/// `export`.
+static ENV_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\s*(?:\d+\s+)?(?:export\s+)?$").ok());
 
-/// Whether an unquoted value after `password =` is code (pure): a call, a field or a variable (`$request->input(…)`,
-/// `req.body.password`, `$pass`), a word such as `null`, or a bare name with an optional `)` (`password: string`,
-/// `login(password=password)`, `def f(password: str)`).
-fn reads_a_value(value: &str) -> bool {
-    let name = value.strip_suffix(')').unwrap_or(value);
-    let bare_name = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    bare_name
-        || value.contains(['(', '.', '['])
-        || value.contains("->")
-        || value.starts_with(['$', '@', '&', '{', '<'])
-        || ["null", "none", "true", "false", "undefined", "nil"].contains(&value.to_lowercase().as_str())
+/// A field read (`req.body.password`, `$this->password` aside): names joined by dots.
+static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\$?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$").ok());
+
+/// Types a password is declared with (`password: string`, `def f(password: str)`).
+const TYPES: [&str; 7] = ["str", "&str", "string", "String", "Secret", "SecretString", "CharSequence"];
+
+/// Words that are no value at all.
+const NO_VALUE: [&str; 6] = ["null", "none", "true", "false", "undefined", "nil"];
+
+fn is_name(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Whether `value` is set on an environment file's line (`DB_PASSWORD=…`, `export MYSQL_PWD=…`: the name in capitals,
-/// `=` with no space around it), where a value is never code unless it starts with `$` (pure).
-fn set_on_env_line(text: &str, word: &regex::Match, value: &regex::Match) -> bool {
+/// Whether the unquoted value after a password key is one (pure). Only clear code shapes are not:
+/// - the key word itself (`password=password`, `login(password=password)`);
+/// - a type after `:` (`password: string`, `password: Option<String>`);
+/// - a name closing a parameter list (`check(password=pw)`);
+/// - a call, an index, a method or a field (`getenv(…)`, `os.environ[…]`, `$request->input(…)`, `req.body.password`),
+///   a variable (`$password`, `${SECRET}`) or a word such as `null`.
+///
+/// A connection string's password (`Server=x;Pwd=abc;`, `?user=a&password=b`) and anything on an environment file's
+/// line that isn't a call, an index or a variable are always values, as is every other word, with digits or symbols
+/// or without.
+fn unquoted_is_secret(text: &str, word: &regex::Match, separator: &str, value: &regex::Match) -> bool {
+    let v = value.as_str();
     let line_start = text[..word.start()].rfind('\n').map_or(0, |n| n + 1);
-    word.as_str().chars().all(|c| c.is_ascii_uppercase())
-        && text[word.end()..value.start()] == *"="
-        && !value.as_str().starts_with('$')
-        && ENV_LINE.as_ref().is_some_and(|re| re.is_match(&text[line_start..word.start()]))
+    // The whole key the word ends (`db_password`, `MYSQL_PWD`, `PGPASSWORD`).
+    let key_start = text[line_start..word.start()]
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_'))
+        .map_or(line_start, |(n, c)| line_start + n + c.len_utf8());
+    let before_key = text[line_start..key_start].chars().next_back();
+    let after = text[value.end()..].chars().next();
+    let tight = text[word.end()..value.start()].trim_start_matches(['"', '\'']) == "=";
+    let connection = separator == "=" && (matches!(before_key, Some(';' | '&' | '?')) || (tight && matches!(after, Some(';' | '&'))));
+    if connection {
+        return v.chars().count() >= 3 && !v.starts_with('$');
+    }
+    if v.chars().count() < 4 {
+        return false;
+    }
+    let bare = v.strip_suffix(')').unwrap_or(v);
+    if NO_VALUE.contains(&bare.to_lowercase().as_str()) || bare.eq_ignore_ascii_case(word.as_str()) {
+        return false;
+    }
+    if separator == ":" && (TYPES.contains(&bare) || bare.starts_with("Option<")) {
+        return false;
+    }
+    let in_parameters = text[line_start..word.start()].matches('(').count() > text[line_start..word.start()].matches(')').count();
+    if v.ends_with(')') && in_parameters && is_name(bare) {
+        return false;
+    }
+    if v.contains(['(', '[']) || v.contains("->") || v.starts_with("${") || (v.starts_with('$') && is_name(&v[1..])) {
+        return false;
+    }
+    let env_line = separator == "=" && ENV_LINE.as_ref().is_some_and(|re| re.is_match(&text[line_start..key_start]));
+    env_line || !FIELD.as_ref().is_some_and(|re| re.is_match(v))
 }
 
 fn shows_password(text: &str) -> bool {
     PASSWORD.as_ref().is_some_and(|re| {
         re.captures_iter(text).any(|c| {
-            let Some(word) = c.get(1) else { return false };
-            c.get(2).or_else(|| c.get(3)).is_some() || c.get(4).is_some_and(|v| set_on_env_line(text, &word, &v) || !reads_a_value(v.as_str()))
+            let (Some(word), Some(separator)) = (c.get(1), c.get(2)) else { return false };
+            c.get(3).or_else(|| c.get(4)).is_some() || c.get(5).is_some_and(|v| unquoted_is_secret(text, &word, separator.as_str(), &v))
         })
     })
 }
@@ -97,9 +136,20 @@ mod tests {
             "\"password\": \"s3cret-value\"".to_string(),
             "$password = 'hunter2!';".to_string(),
             "DB_PASSWORD=\"pa.ss(word)\"".to_string(),
-            // An environment file's line holds a value, never code, even one that reads like a word.
+            // An environment file's line holds a value, never code, even one that reads like a word or a field; in a
+            // screenshot its editor's line number and spaces may come first.
             "DB_PASSWORD=supersecret".to_string(),
             "export MYSQL_PWD=supersecret".to_string(),
+            "  12  db_password = s3cret".to_string(),
+            "7 DB_PASSWORD=pass.word".to_string(),
+            // A bare word or one with digits or symbols is a value.
+            "password=hunter".to_string(),
+            "Password=Summer2024".to_string(),
+            "password: hunter".to_string(),
+            // A connection string's password, however short or plain.
+            "Server=x;Pwd=abc;".to_string(),
+            "Data Source=db;User Id=sa;Password=Summer;".to_string(),
+            "postgres://db?user=app&password=letmein&sslmode=require".to_string(),
         ]
     }
 
@@ -132,10 +182,15 @@ mod tests {
             "login(password=password)",
             "def f(password: str)",
             "fn check(password: Secret)",
-            // Code that names a constant after it, or an environment line that reads another value.
+            // Code that reads it from elsewhere, also on an environment line.
             "PASSWORD = os.environ[\"DB_PASSWORD\"]",
-            "PASSWORD = config_value",
             "export PGPASSWORD=$(cat ~/.pgpass)",
+            "DB_PASSWORD=${SECRET}",
+            "password: Option<String>",
+            "password: SecretString,",
+            "password = password",
+            // Text in other scripts before the key never trips the reading of it.
+            "پاس ورڈ password: string",
         ] {
             assert!(!looks_secret(text), "{text}");
         }
