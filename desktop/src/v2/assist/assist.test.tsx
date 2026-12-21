@@ -781,6 +781,23 @@ describe("the shown report", () => {
     // V23-25: the paint's wall-clock moment, for the core's end-to-end time.
     expect(Math.abs((calls[0].paintedAtMs as number) - Date.now())).toBeLessThan(5_000);
   });
+
+  it("a practice's answer held back is reported only once it shows", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    const messages: AssistMessage[] = [
+      { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: null } as unknown as AssistMessage,
+      { ...READY, session_id: "as-p", practice: true } as AssistMessage,
+      { type: "practice_question", question_id: "pq-1", turn_id: "q-1", index: 1, total: 8, text: "Why this role?" },
+      start("h1", { turn_id: "q-1" }), token("h1", "Say what you like about the team."),
+    ];
+    for (const m of messages) await act(() => emitEvent("assist:message", m));
+    await act(flushAsync);
+    expect(callsOf("assist_shown")).toHaveLength(0);
+    await act(() => emitEvent("assist:message", { type: "turn", turn_id: "m-1", channel: "me", text: "I like the team.", final: true }));
+    await act(flushAsync);
+    expect(callsOf("assist_shown").map((c) => c.suggestionId)).toEqual(["h1"]);
+  });
 });
 
 describe("Keep running", () => {
@@ -943,6 +960,64 @@ describe("practice on the card (V23-08)", () => {
       }
     });
   }
+
+  for (const v2 of [false, true]) {
+    const Card = v2 ? AssistCardV2 : AssistCard;
+    it(`${v2 ? "card v2" : "the card"}: Starting… shows beside the hold; a stream that gave up shows the answer and Help me now`, () => {
+      const a = cardActions();
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(2, "Why do you want this role?"), start("h1", { turn_id: "q-2" }), token("h1", "Say what you like about the team."), end("h1")]);
+      const starting = play([{ type: "stream_starting" }], asked);
+      const { rerender } = render(<Card state={starting} hint="full" muted={false} actions={a} />);
+      // Both lines while the speech engine is busy.
+      expect(screen.getByText("Starting…")).toBeInTheDocument();
+      expect(screen.getByText("Answer out loud first. A suggestion shows after you've answered.")).toBeInTheDocument();
+      expect(screen.queryByText("Say what you like about the team.")).toBeNull();
+      // The stream gave up: nothing the person says can arrive, so the answer and Help me now are theirs again, in
+      // practice's own words (never the call, the recording or captions time).
+      const gaveUp = play([{ type: "error", code: "captions_unavailable", message: "", retry: false, suggestion_id: null, in_reply_to: null, fatal: false }], starting);
+      rerender(<Card state={gaveUp} hint="full" muted={false} actions={a} />);
+      expect(screen.getByText("Say what you like about the team.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Help me now" })).toBeEnabled();
+      expect(screen.queryByText("Starting…")).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent("Can't hear you right now. Try again in a moment.");
+      expect(document.body.textContent).not.toMatch(/the call|recording|captions/i);
+    });
+
+    it(`${v2 ? "card v2" : "the card"}: muted or paused, the hold says the microphone is muted and offers Unmute`, () => {
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(2, "Why do you want this role?")]);
+      for (const quiet of [{ muted: true, paused: false }, { muted: false, paused: true }]) {
+        const a = cardActions();
+        render(<Card state={asked} hint="full" {...quiet} actions={{ ...a, onUnmute: vi.fn() }} />);
+        expect(screen.getByText("Your microphone is muted, so practice can't hear you.")).toBeInTheDocument();
+        expect(screen.queryByText("Answer out loud first. A suggestion shows after you've answered.")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+        cleanup();
+      }
+      const onUnmute = vi.fn();
+      render(<Card state={asked} hint="full" muted actions={{ ...cardActions(), onUnmute }} />);
+      fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+      expect(onUnmute).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it("only the person's turn begun after the question reveals its answer", () => {
+    // A sentence of theirs already under way when the question came: its end is not an answer to it.
+    const before = play([PRACTICE_STARTED, PRACTICE_READY, question(1, "Hi?"), { type: "turn", turn_id: "m-1", channel: "me", text: "Thanks", final: true },
+      { type: "turn", turn_id: "m-2", channel: "me", text: "So I", final: false }]);
+    const asked = play([question(2, "Why this role?")], before);
+    expect(asked.practiceSpoke).toBe(false);
+    expect(play([{ type: "turn", turn_id: "m-2", channel: "me", text: "So I was saying.", final: true }], asked).practiceSpoke).toBe(false);
+    // The other side's words or an empty final don't either; a new turn of theirs does.
+    expect(play([{ type: "turn", turn_id: "o-1", channel: "other", text: "Right.", final: true }], asked).practiceSpoke).toBe(false);
+    expect(play([{ type: "turn", turn_id: "m-3", channel: "me", text: " ", final: true }], asked).practiceSpoke).toBe(false);
+    expect(play([{ type: "turn", turn_id: "m-3", channel: "me", text: "I like the team.", final: true }], asked).practiceSpoke).toBe(true);
+    // A practice's stream trouble lines, in Urdu too.
+    for (const code of ["captions_budget", "captions_off", "captions_unavailable"]) {
+      const line = errorWords(code, false, "", undefined, true)!;
+      expect(line).not.toMatch(/the call|recording|captions/i);
+      expect(catalogue[line], line).toBeTruthy();
+    }
+  });
 
   it("the card's Practice done leaves nothing to tune: no mode, hints, mute or minutes", () => {
     const state = play([PRACTICE_STARTED, PRACTICE_READY, { type: "budget", seconds_left: 1200, seconds_total: 1800 }, question(1, "Why?")]);

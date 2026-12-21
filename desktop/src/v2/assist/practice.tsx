@@ -49,3 +49,24 @@ export function PracticeArea({ state, actions }: { state: CardState; actions: Pr
     </div>
   );
 }
+
+/**
+ * What the card says while it holds a practice's answer back (V23-08): that the person answers first; "Starting…" beside
+ * it while the speech engine is busy; and while the card is muted or paused, that the microphone is muted, with Unmute.
+ */
+export function PracticeHold({ starting, muted, onUnmute }: { starting: boolean; muted: boolean; onUnmute?: () => void }) {
+  if (muted) {
+    return (
+      <div className="el-assist__practice-hold" role="status">
+        <p className="el-caption">{t("Your microphone is muted, so practice can't hear you.")}</p>
+        {onUnmute && <Button size="sm" onClick={onUnmute}>{t("Unmute")}</Button>}
+      </div>
+    );
+  }
+  return (
+    <>
+      {starting && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</p>}
+      <p className="el-caption el-assist__practice-hold" role="status">{t("Answer out loud first. A suggestion shows after you've answered.")}</p>
+    </>
+  );
+}

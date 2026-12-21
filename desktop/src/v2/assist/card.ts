@@ -91,6 +91,8 @@ export type CardState = {
    * any answer to it, so they try in their own words first.
    */
   practiceSpoke: boolean;
+  /** The turns already under way when the question came: their end is not an answer to it. */
+  practiceEarlier: string[];
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
 };
@@ -99,7 +101,7 @@ export const EMPTY_CARD: CardState = {
   sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
-  practiceAsking: false, practiceStuck: false, practiceSpoke: false, prepId: null,
+  practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -178,8 +180,16 @@ function previousShown(state: CardState, id: string): string | null {
  * (an unknown message type, a token being renewed). Never the relay's text: its words are not the app's. In the
  * window's language, or in `lang`.
  */
-export function errorWords(code: string, retry: boolean, _message = "", lang?: Lang): string | null {
+export function errorWords(code: string, retry: boolean, _message = "", lang?: Lang, practice = false): string | null {
   const { t } = wordsIn(lang);
+  // A practice has no call, recording or captions: its own words for the microphone it hears on.
+  if (practice) {
+    switch (code) {
+      case "captions_budget": return t("This month's speaking time is used up, so practice can't hear you.");
+      case "captions_off": return t("Speech isn't set up on this server, so practice can't hear you.");
+      case "captions_unavailable": return t("Can't hear you right now. Try again in a moment.");
+    }
+  }
   switch (code) {
     case "budget_exhausted": return retry ? t("Try again in a moment.") : t("Suggestions are off for this call.");
     case "provider_not_configured": return t("Live Assist isn't set up on this server yet.");
@@ -202,6 +212,11 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
 
 /** The codes the core sends when the words of the call can't reach Live Assist (PILL-05). */
 const STREAM_TROUBLE = ["captions_budget", "captions_off", "captions_unavailable"];
+
+/** The card says its words can't reach Live Assist (the stream gave up), so it waits for nothing the person says. */
+export function streamTrouble(state: CardState): boolean {
+  return !!state.error?.code && STREAM_TROUBLE.includes(state.error.code);
+}
 
 export function cardReducer(state: CardState, m: AssistMessage): CardState {
   switch (m.type) {
@@ -296,8 +311,10 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "turn": {
       const turns = m.channel === "other" ? { ...state.turns, [m.turn_id]: m.text } : state.turns;
       const rest = state.captions.filter((c) => c.turnId !== m.turn_id);
-      // The person's own final words after the practice's question: its answer may show now.
-      const spoke = state.practiceSpoke || (state.practice && !!state.practiceQuestion && m.channel === "me" && m.final && m.text.trim() !== "");
+      // The person's own final words, begun after the practice's question: its answer may show now. A turn already under
+      // way when the question came is not an answer to it.
+      const spoke = state.practiceSpoke
+        || (state.practice && !!state.practiceQuestion && m.channel === "me" && m.final && m.text.trim() !== "" && !state.practiceEarlier.includes(m.turn_id));
       return { ...state, starting: false, turns, practiceSpoke: spoke, captions: [...rest, { turnId: m.turn_id, channel: m.channel, text: m.text, final: m.final }].slice(-2) };
     }
     case "budget":
@@ -308,8 +325,8 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "practice_question":
       return {
         ...state, practiceDone: null, practiceAsking: false, practiceStuck: false,
-        // A new question: its answer waits for the person's own first.
-        practiceSpoke: state.practiceQuestion?.id === m.question_id ? state.practiceSpoke : false,
+        // A new question: its answer waits for the person's own first, begun after it.
+        ...(state.practiceQuestion?.id === m.question_id ? {} : { practiceSpoke: false, practiceEarlier: state.captions.filter((c) => !c.final).map((c) => c.turnId) }),
         practiceQuestion: { id: m.question_id, turnId: m.turn_id || null, index: m.index, total: m.total, text: m.text },
         turns: m.turn_id ? { ...state.turns, [m.turn_id]: m.text } : state.turns,
       };
@@ -333,7 +350,8 @@ export function shown(state: CardState): Suggestion | null {
  * suggestion, rewrite or Help me now for it meanwhile.
  */
 export function practiceHolds(state: CardState): boolean {
-  return state.practice && !!state.practiceQuestion && !state.practiceDone && !state.practiceSpoke;
+  // Not when the stream gave up: nothing the person says can arrive, so the answer and Help me now are theirs again.
+  return state.practice && !!state.practiceQuestion && !state.practiceDone && !state.practiceSpoke && !streamTrouble(state);
 }
 
 export type ParsedSuggestion = {
@@ -401,6 +419,6 @@ export function sessionActiveWords(a: SessionActive, lang?: Lang): { text: strin
 }
 
 /** An error's words when the card is drawn: the app's own failure as said then, else the relay's code in the window's language (or `lang`). */
-export function errorText(error: NonNullable<CardState["error"]>, lang?: Lang): string {
-  return error.text ?? errorWords(error.code ?? "", error.retry ?? false, "", lang) ?? "";
+export function errorText(error: NonNullable<CardState["error"]>, lang?: Lang, practice = false): string {
+  return error.text ?? errorWords(error.code ?? "", error.retry ?? false, "", lang, practice) ?? "";
 }
