@@ -41,10 +41,46 @@ pub fn read_picture(picture: &[u8]) -> Option<String> {
     read_lines(picture).and_then(tidy)
 }
 
-/// The whole text on a picture, never cut (screen help's checks before a picture goes): none when the system couldn't
-/// read it, empty when it found nothing to read. Slow: called off the async threads.
-pub fn read_picture_whole(picture: &[u8]) -> Option<String> {
-    read_lines(picture).map(tidy_whole)
+/// Pixels where a capture holds them: `width` x `height` BGRA pixels, each row `stride` bytes after the one above.
+#[derive(Clone, Copy, Debug)]
+pub struct Pixels<'a> {
+    pub bgra: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub stride: usize,
+}
+
+impl<'a> Pixels<'a> {
+    /// The bytes from the first pixel to the last (the last row without what pads it); none when a row is missing.
+    fn rows(&self) -> Option<&'a [u8]> {
+        let row = self.width as usize * 4;
+        if self.width == 0 || self.height == 0 || self.stride < row {
+            return None;
+        }
+        self.bgra.get(..(self.height as usize - 1) * self.stride + row)
+    }
+
+    /// The rows packed one after the other, `width * 4` bytes each (a copy).
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    fn packed(&self) -> Option<Vec<u8>> {
+        let rows = self.rows()?;
+        let row = self.width as usize * 4;
+        Some((0..self.height as usize).flat_map(|y| &rows[y * self.stride..y * self.stride + row]).copied().collect())
+    }
+}
+
+/// The whole text on captured pixels, read where they are (no picture is encoded for it) and never cut: screen help's
+/// checks before a picture goes. None when the system couldn't read it, empty when it found nothing to read. Slow:
+/// called off the async threads.
+pub fn read_pixels_whole(pixels: Pixels) -> Option<String> {
+    pixels.rows()?;
+    #[cfg(target_os = "macos")]
+    let lines = macos::read_pixels(pixels);
+    #[cfg(windows)]
+    let lines = windows::read_pixels(pixels);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let lines: Option<Vec<String>> = None;
+    lines.map(tidy_whole)
 }
 
 #[cfg(target_os = "macos")]
@@ -54,6 +90,8 @@ mod macos {
     use objc2::rc::{Allocated, Retained, autoreleasepool};
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{class, msg_send, sel};
+    use objc2_core_foundation::CFData;
+    use objc2_core_graphics::{CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo};
     use objc2_foundation::NSString;
 
     #[link(name = "Vision", kind = "framework")]
@@ -69,7 +107,6 @@ mod macos {
         }
         // Vision's classes, when the framework loaded (macOS 10.15 and later); without them there is no text.
         let handler_class = AnyClass::get(c"VNImageRequestHandler")?;
-        let request_class = AnyClass::get(c"VNRecognizeTextRequest")?;
         autoreleasepool(|_| unsafe {
             let data: Option<Retained<AnyObject>> = msg_send![class!(NSData), dataWithBytes: picture.as_ptr().cast::<c_void>(), length: picture.len()];
             let data = data?;
@@ -78,6 +115,48 @@ mod macos {
             let handler: Allocated<AnyObject> = msg_send![handler_class, alloc];
             let handler: Option<Retained<AnyObject>> = msg_send![handler, initWithData: &*data, options: &*options];
             let handler = handler?;
+            recognize(&handler)
+        })
+    }
+
+    /// Vision's text recognition on captured BGRA pixels, handed over as a CoreGraphics image (one copy of the
+    /// pixels, nothing encoded): its lines, top to bottom.
+    pub fn read_pixels(pixels: super::Pixels) -> Option<Vec<String>> {
+        let handler_class = AnyClass::get(c"VNImageRequestHandler")?;
+        let packed;
+        let (bytes, stride) = match pixels.bgra.get(..pixels.stride * pixels.height as usize) {
+            Some(bytes) => (bytes, pixels.stride),
+            None => {
+                packed = pixels.packed()?;
+                (&packed[..], pixels.width as usize * 4)
+            }
+        };
+        let data = CFData::from_bytes(bytes);
+        let provider = CGDataProvider::with_cf_data(Some(&data))?;
+        let space = CGColorSpace::new_device_rgb()?;
+        // BGRA in memory: 32-bit little-endian with the (unused) alpha first.
+        let info = CGBitmapInfo(CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::NoneSkipFirst.0);
+        // SAFETY: the provider holds width x height pixels of 4 bytes, rows `stride` apart; no decode array.
+        let image = unsafe {
+            CGImage::new(pixels.width as usize, pixels.height as usize, 8, 32, stride, Some(&space), info, Some(&provider), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault)
+        }?;
+        autoreleasepool(|_| unsafe {
+            let options: Option<Retained<AnyObject>> = msg_send![class!(NSDictionary), dictionary];
+            let options = options?;
+            let handler: Allocated<AnyObject> = msg_send![handler_class, alloc];
+            let handler: Option<Retained<AnyObject>> = msg_send![handler, initWithCGImage: &*image, options: &*options];
+            let handler = handler?;
+            recognize(&handler)
+        })
+    }
+
+    /// The accurate text request run on one image handler: the top candidate of each line.
+    ///
+    /// # Safety
+    /// `handler` is a `VNImageRequestHandler`; called inside an autorelease pool.
+    unsafe fn recognize(handler: &AnyObject) -> Option<Vec<String>> {
+        let request_class = AnyClass::get(c"VNRecognizeTextRequest")?;
+        unsafe {
             let request: Option<Retained<AnyObject>> = msg_send![request_class, new];
             let request = request?;
             let _: () = msg_send![&*request, setRecognitionLevel: ACCURATE];
@@ -89,7 +168,7 @@ mod macos {
             }
             let requests: Option<Retained<AnyObject>> = msg_send![class!(NSArray), arrayWithObject: &*request];
             let requests = requests?;
-            let done: bool = msg_send![&*handler, performRequests: &*requests, error: std::ptr::null_mut::<*mut AnyObject>()];
+            let done: bool = msg_send![handler, performRequests: &*requests, error: std::ptr::null_mut::<*mut AnyObject>()];
             if !done {
                 return None;
             }
@@ -114,7 +193,7 @@ mod macos {
                 }
             }
             Some(lines)
-        })
+        }
     }
 }
 
@@ -127,20 +206,35 @@ mod windows {
     /// Windows OCR in the person's languages on the decoded picture (scaled down to what the engine takes): its lines.
     pub fn read(picture: &[u8]) -> Option<Vec<String>> {
         let (rgba, width, height) = decode(picture)?;
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
-        let most = OcrEngine::MaxImageDimension().ok()?.max(1);
-        let (rgba, width, height) = if width.max(height) > most {
-            let (w, h) = super::super::encode::fit(width, height, most);
-            let image = ::image::RgbaImage::from_raw(width, height, rgba)?;
-            (::image::imageops::resize(&image, w, h, ::image::imageops::FilterType::Triangle).into_raw(), w, h)
-        } else {
-            (rgba, width, height)
-        };
         // RGBA to BGRA, the order SoftwareBitmap takes.
         let mut bgra = rgba;
         for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
+        recognize(bgra, width, height)
+    }
+
+    /// Windows OCR on captured BGRA pixels (their rows packed, nothing encoded, made opaque: the bitmap is read as
+    /// premultiplied): its lines.
+    pub fn read_pixels(pixels: super::Pixels) -> Option<Vec<String>> {
+        let mut bgra = pixels.packed()?;
+        for px in bgra.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
+        recognize(bgra, pixels.width, pixels.height)
+    }
+
+    /// The engine on packed BGRA pixels, scaled down to what it takes (the channel order doesn't matter for that).
+    fn recognize(bgra: Vec<u8>, width: u32, height: u32) -> Option<Vec<String>> {
+        let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
+        let most = OcrEngine::MaxImageDimension().ok()?.max(1);
+        let (bgra, width, height) = if width.max(height) > most {
+            let (w, h) = super::super::encode::fit(width, height, most);
+            let image = ::image::RgbaImage::from_raw(width, height, bgra)?;
+            (::image::imageops::resize(&image, w, h, ::image::imageops::FilterType::Triangle).into_raw(), w, h)
+        } else {
+            (bgra, width, height)
+        };
         let buffer = CryptographicBuffer::CreateFromByteArray(&bgra).ok()?;
         let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, width as i32, height as i32, BitmapAlphaMode::Premultiplied).ok()?;
         let result = engine.RecognizeAsync(&bitmap).ok()?.join().ok()?;
@@ -181,7 +275,12 @@ mod tests {
     fn what_is_not_a_picture_has_no_text() {
         assert_eq!(read_picture(&[]), None);
         assert_eq!(read_picture(b"not a picture at all"), None);
-        assert_eq!(read_picture_whole(&[]), None, "not read: never the same as nothing to read");
+        let none = Pixels { bgra: &[], width: 0, height: 0, stride: 0 };
+        assert_eq!(read_pixels_whole(none), None, "not read: never the same as nothing to read");
+        // Rows that would run past the bytes are never read.
+        let short = Pixels { bgra: &[0; 64], width: 4, height: 4, stride: 16 };
+        assert_eq!(read_pixels_whole(Pixels { height: 5, ..short }), None);
+        assert_eq!(read_pixels_whole(Pixels { stride: 12, ..short }), None);
     }
 
     #[test]
@@ -212,6 +311,33 @@ mod tests {
             assert!(first < second, "{text}");
         } else {
             assert_eq!(text, None);
+        }
+    }
+
+    /// Screen help reads a capture's own pixels: rows padded past the picture's width, and an area that starts inside
+    /// a wider capture (its last row shorter than a full stride), both read with nothing encoded.
+    #[test]
+    fn a_capture_s_pixels_are_read_where_they_are() {
+        let slide = ::image::load_from_memory(&slide_png(&["Monthly report", "Coupon time"])).unwrap().to_rgba8();
+        let (w, h) = slide.dimensions();
+        // A capture 40 px wider than the slide (the slide at x = 40), each row padded by 64 more bytes.
+        let stride = (w as usize + 40) * 4 + 64;
+        let mut bgra = vec![255u8; stride * h as usize];
+        for (x, y, px) in slide.enumerate_pixels() {
+            let at = y as usize * stride + (x as usize + 40) * 4;
+            bgra[at..at + 4].copy_from_slice(&[px[2], px[1], px[0], 255]);
+        }
+        let whole = Pixels { bgra: &bgra, width: w + 40, height: h, stride };
+        let inside = Pixels { bgra: &bgra[40 * 4..], width: w, height: h, stride };
+        for pixels in [whole, inside] {
+            let text = read_pixels_whole(pixels);
+            if cfg!(any(target_os = "macos", windows)) {
+                let folded = text.expect("the slide's text").to_lowercase();
+                assert!(folded.contains("report") || folded.contains("month"), "{folded}");
+                assert!(folded.contains("coupon") || folded.contains("time"), "{folded}");
+            } else {
+                assert_eq!(text, None);
+            }
         }
     }
 

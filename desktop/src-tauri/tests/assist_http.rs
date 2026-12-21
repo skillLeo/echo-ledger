@@ -537,3 +537,111 @@ async fn a_redirect_is_a_refusal_and_the_meeting_s_words_are_posted_nowhere_else
     assert!(!events.all().iter().any(|e| matches!(e, AssistEvent::Ended(_))), "the message was dropped, the session goes on");
     handle.stop();
 }
+
+/// HTTP mode posts every message to the server: screen help sends nothing there, no picture and no question. The card
+/// hears `screen_http_unavailable` at once, and the session goes on.
+#[tokio::test]
+async fn http_mode_never_posts_a_screen_help_picture() {
+    use desktop_lib::assist::protocol::{ScreenFrame, ScreenHelp};
+    let server = SseServer::start(|_, _| Plan::Events { events: vec![], end: true }).await;
+    let events = Events::default();
+    let handle = http::spawn(server.api(), grant(&server), never_refresh(), HttpPolicy::default(), events.sink());
+    assert!(handle.over_http());
+    let frame = ScreenFrame { media_type: "image/jpeg".into(), data: "SECRETPIXELS".into(), width: 1280, height: 800, source: "routes/web.php - Code".into(), screen_of: "me".into() };
+    let look = ScreenHelp { question: Some("What does this route do?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame), project: None, deeper: false };
+    handle.send(ClientMessage::ScreenHelp(Box::new(look)));
+    handle.send(ClientMessage::HelpNow { turn_id: None });
+    wait_for("Help me now's post", || server.posted().len() == 1).await;
+    wait_for("the card hears why", || {
+        events.all().iter().any(|e| matches!(e, AssistEvent::Message(desktop_lib::assist::protocol::ServerMessage::Error(err)) if err.code == "screen_http_unavailable" && !err.fatal))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let posted = server.posted();
+    assert_eq!(posted.len(), 1, "only Help me now");
+    for (_, body, _) in &posted {
+        let text = body.to_string();
+        assert!(!text.contains("SECRETPIXELS") && !text.contains("What does this route do?") && body["type"] != "screen_help", "{text}");
+    }
+    assert!(handle.is_running(), "the session goes on");
+    handle.stop();
+}
+
+/// A screen answer, start to end, as the relay sends it (its Say and code made up for the test).
+fn screen_answer_frames() -> Vec<Value> {
+    vec![
+        json!({"type": "suggestion_start", "suggestion_id": "sh-1", "kind": "screen_help", "mode": "balanced", "model": "m"}),
+        json!({"type": "say_delta", "suggestion_id": "sh-1", "text": "SAYMARK this route lists the orders."}),
+        json!({"type": "screen_answer", "suggestion_id": "sh-1", "intent": "write", "say": "SAYMARK this route lists the orders.", "where": null, "plan": [],
+            "code": [{"language": "sql", "code": "SELECT CODEMARK FROM orders;", "file_hint": null, "note": null}], "open_next": null, "scroll_down": false, "estimate": null, "looks_left": 40}),
+        json!({"type": "suggestion_end", "suggestion_id": "sh-1", "status": "done", "model": "m"}),
+    ]
+}
+
+/// What the app sends on after a screen answer came: a caption turn, Help me now, the settings, and another question.
+fn after_an_answer() -> Vec<ClientMessage> {
+    use desktop_lib::assist::protocol::{ContextUpdate, ScreenHelp, Settings};
+    vec![
+        turn("Can you show me the query?"),
+        ClientMessage::HelpNow { turn_id: None },
+        ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(Settings { mode: Some("fast".into()), ..Settings::default() }), ..ContextUpdate::default() })),
+        ClientMessage::ScreenHelp(Box::new(ScreenHelp { question: Some("And the count?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: None, project: None, deeper: false })),
+    ]
+}
+
+#[tokio::test]
+async fn a_screen_answer_is_never_sent_back_to_the_relay_or_the_server() {
+    let marks = |text: &str| text.contains("SAYMARK") || text.contains("CODEMARK");
+    // The relay: `ready`, a screen answer, then it keeps every frame the app sends.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://127.0.0.1:{}/v1/assist", listener.local_addr().unwrap().port());
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let kept = heard.clone();
+    tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let mut first = ready_json();
+        first["type"] = json!("ready");
+        for (seq, mut frame) in std::iter::once(first).chain(screen_answer_frames()).enumerate() {
+            frame["seq"] = json!(seq + 1);
+            ws.send(Message::Text(frame.to_string().into())).await.unwrap();
+        }
+        while let Some(Ok(message)) = ws.next().await {
+            if let Message::Text(text) = message {
+                kept.lock().unwrap().push(text.to_string());
+            }
+        }
+    });
+    let events = Events::default();
+    let refresh: Refresh = Arc::new(|| Box::pin(async { Err("not in this test".to_string()) }));
+    let relay = client::spawn(RelayGrant { url, token: "t1".into(), expires_at: chrono::Utc::now() + chrono::Duration::minutes(15), pins: vec![] }, refresh, Policy::default(), events.sink());
+    let answered = || events.all().iter().any(|e| matches!(e, AssistEvent::Message(desktop_lib::assist::protocol::ServerMessage::ScreenAnswer(_))));
+    wait_for("the screen answer", answered).await;
+    let (shown, _) = events.card();
+    assert!(shown.iter().any(|m| m["type"] == "screen_answer" && marks(&m.to_string())), "the card has it");
+    for message in after_an_answer() {
+        relay.send(message);
+    }
+    wait_for("what the app sent on", || heard.lock().unwrap().iter().any(|f| f.contains("And the count?"))).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    relay.stop();
+    let frames = heard.lock().unwrap().clone();
+    assert!(frames.len() >= 4, "{}", frames.len());
+    assert!(frames.iter().all(|f| !marks(f)), "a frame carried the answer");
+
+    // HTTP mode: the same answer on Help me now's stream; nothing posted after it carries it either.
+    let server = SseServer::start(|n, _| if n == 0 { Plan::Events { events: screen_answer_frames().into_iter().map(|m| (Duration::from_millis(5), m)).collect(), end: true } } else { Plan::Events { events: vec![], end: true } }).await;
+    let events = Events::default();
+    let handle = http::spawn(server.api(), grant(&server), never_refresh(), HttpPolicy::default(), events.sink());
+    handle.send(ClientMessage::HelpNow { turn_id: None });
+    wait_for("the screen answer over HTTP", || events.all().iter().any(|e| matches!(e, AssistEvent::Message(desktop_lib::assist::protocol::ServerMessage::ScreenAnswer(_))))).await;
+    for message in after_an_answer() {
+        handle.send(message);
+    }
+    wait_for("the posts after it", || server.posted().len() >= 4).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    handle.stop();
+    for (_, body, _) in server.posted() {
+        assert!(!marks(&body.to_string()), "{body}");
+    }
+}

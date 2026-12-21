@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn a_screen_help_request_never_waits_for_a_reconnect() {
-        let look = || ClientMessage::ScreenHelp(Box::new(crate::assist::protocol::ScreenHelp { question: Some("x".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: None, project: None }));
+        let look = || ClientMessage::ScreenHelp(Box::new(crate::assist::protocol::ScreenHelp { question: Some("x".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: None, project: None, deeper: false }));
         let mut outbox = Outbox::default();
         outbox.push(look(), false);
         outbox.push(turn(true, "kept"), false);

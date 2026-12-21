@@ -234,7 +234,12 @@ reports.
 - **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
   minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
   change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
-  **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's.
+  **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's. The speech a
+  practice is heard with (the desktop) comes off Practice's budget too, never the person's transcription minutes, so
+  someone with no minutes left can still practise; Usage lists it as **Practice**, with its cost and no minutes. It
+  counts so only for the computer that started the practice, with the speech token it was given for it, and only for
+  as long as the practice ran; anything beyond that, or once Practice's budget is used up, counts as dictation. The
+  server's monthly limit in US dollars (Settings › Monthly limit) counts it too, and stops it like dictation.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
   to the Assistant in a month when they use Screen help. Defaults: Free 5, Pro 60, Business 200 per person. A look
   counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
