@@ -48,6 +48,11 @@ export type Action = {
    * "Get help on this call", "Call Assistant is listening"), a greyed `line` keeping its sentence case on a Mac too.
    */
   state: { key?: string; on?: string; onIcon?: string; check?: string; named?: string; words?: readonly StateWords[] } | null;
+  /**
+   * While the assistant has its new names (`ca_names`, V23-02): its label and keys then (the Go menu's places follow
+   * the rail: Assistant ⌘3, Tools ⌘5, Activity ⌘6). An action with only `named` keys has none before it.
+   */
+  named: { label?: string; mac?: string; win?: string } | null;
 };
 
 /** One of an action's state words: its label while `key` is on; a `line` says what is happening and keeps its case. */
@@ -59,6 +64,7 @@ export const ACTIONS: readonly Action[] = (list.actions as Raw[]).map((a) => ({
   id: a.id, label: a.label, menu: a.menu ?? null, icon: a.icon ?? null, mac: a.mac ?? null, win: a.win ?? null,
   macAlso: a.macAlso ?? [], winAlso: a.winAlso ?? [], appliesTo: a.appliesTo ?? "none", when: a.when ?? [], destructive: a.destructive ?? false,
   confirm: a.confirm ?? null, native: a.native ?? null, submenu: a.submenu ?? false, global: a.global ?? false, state: a.state ?? null,
+  named: a.named ?? null,
 }));
 const BY_ID = new Map(ACTIONS.map((a) => [a.id, a]));
 
@@ -111,6 +117,9 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   /** `ca_privacy_v2` (V23-11): the Call menu has Show in screen shares › in place of the main window's timed hide. */
   privacyV2: (c) => !!c.state?.privacyV2,
   notPrivacyV2: (c) => !c.state?.privacyV2,
+  /** The assistant's new names (ca_names): the menu bar's state says it, else the window's flag. */
+  assistantNames: (c) => namesIn(c),
+  notAssistantNames: (c) => !namesIn(c),
   /** Each of the four windows is open (a closed one's item is greyed). */
   shareOpenMain: (c) => !!c.state?.shareOpenMain,
   shareOpenPill: (c) => !!c.state?.shareOpenPill,
@@ -200,6 +209,7 @@ export function actionLabel(id: string, ctx: ActionContext, lang: Lang | undefin
   }
   const words = stateWords(a, ctx);
   if (words) return shownWords(a, words.label, ctx.platform, lang, namesIn(ctx), !!words.line);
+  if (a.named?.label && namesIn(ctx)) return shownWords(a, a.named.label, ctx.platform, lang, true);
   return shownWords(a, stateOn(a, ctx) ? a.state!.on! : a.label, ctx.platform, lang, namesIn(ctx));
 }
 
@@ -216,9 +226,14 @@ export function actionIcon(id: string, ctx: ActionContext): IconType | undefined
   return name ? (Icons as unknown as Record<string, IconType>)[name] : undefined;
 }
 
-export function shortcutOf(id: string, platform: Platform): string | null {
-  const a = need(id);
-  return platform === "macos" ? a.mac : a.win;
+/** The keys an action has now (pure): its `named` ones while the assistant has its new names, else its own. */
+export function keysOf(a: Action, platform: Platform, names = assistantNamesOn): string | null {
+  const named = names ? (platform === "macos" ? a.named?.mac : a.named?.win) : undefined;
+  return named ?? (platform === "macos" ? a.mac : a.win);
+}
+
+export function shortcutOf(id: string, platform: Platform, names = assistantNamesOn): string | null {
+  return keysOf(need(id), platform, names);
 }
 
 /**
@@ -277,11 +292,12 @@ export const MAC_SYSTEM: readonly string[] = [
 ];
 
 /** Two commands with one shortcut, on a Mac or on Windows (pure): "mac ⌘N: a, b". */
-export function shortcutClashes(items: readonly { id: string; mac?: string | null; win?: string | null; macAlso?: readonly string[]; winAlso?: readonly string[] }[] = ACTIONS): string[] {
+/** `names`: with the assistant's new names, each action's `named` keys in place of its own. */
+export function shortcutClashes(items: readonly { id: string; mac?: string | null; win?: string | null; macAlso?: readonly string[]; winAlso?: readonly string[]; named?: { mac?: string; win?: string } | null }[] = ACTIONS, names = false): string[] {
   const out: string[] = [];
   for (const [platform, keysOf] of [
-    ["mac", (a: (typeof items)[number]) => [a.mac, ...(a.macAlso ?? [])]],
-    ["windows", (a: (typeof items)[number]) => [a.win, ...(a.winAlso ?? [])]],
+    ["mac", (a: (typeof items)[number]) => [(names && a.named?.mac) || a.mac, ...(a.macAlso ?? [])]],
+    ["windows", (a: (typeof items)[number]) => [(names && a.named?.win) || a.win, ...(a.winAlso ?? [])]],
   ] as const) {
     const owners = new Map<string, string[]>();
     for (const a of items) for (const k of keysOf(a)) if (k) owners.set(k, [...(owners.get(k) ?? []), a.id]);
@@ -396,11 +412,11 @@ export function checkMenu(items: readonly (MenuItem & { action?: string })[], pl
       else {
         const ctx = { platform };
         // The label in the window's language, as menuItems says it.
-        const words = [a.label, a.state?.on].filter((w): w is string => !!w).map((w) => shownWords(a, w, platform))
+        const words = [a.label, a.state?.on, a.named?.label].filter((w): w is string => !!w).map((w) => shownWords(a, w, platform))
           .concat((a.state?.words ?? []).map((w) => shownWords(a, w.label, platform, undefined, undefined, !!w.line)));
         const ok = words.includes(item.label) || (!!a.state?.named && item.label.startsWith(actionLabel(a.id, ctx)));
         if (!ok) out.push(`"${item.label}": ${a.id} is "${words[0]}"`);
-        const keys = [platform === "macos" ? a.mac : a.win, ...(platform === "macos" ? a.macAlso : a.winAlso)];
+        const keys = [platform === "macos" ? a.mac : a.win, platform === "macos" ? a.named?.mac : a.named?.win, ...(platform === "macos" ? a.macAlso : a.winAlso)];
         if (item.shortcut && !keys.includes(item.shortcut)) out.push(`"${item.label}": shortcut ${item.shortcut}, actions.json says ${keys[0] ?? "none"}`);
       }
     }

@@ -87,7 +87,7 @@ Each window with a toggle says one line at its foot (Settings beside its row), f
 | The last Share Check here saw the test window in the capture | "Whole-screen shares may show this · share one window or a tab" | warning |
 | Windows before 10 version 2004 (`WDA_MONITOR`) | "Others see a black box here" | warning |
 | A Remote Desktop session | "Visible in Remote Desktop" | warning |
-| It should be private and its flag did not hold | "Couldn't hide this from screen shares" | red |
+| It should be private and its flag did not hold | "Couldn't keep this window private. It may show in screen shares." | red |
 
 There is no blanket caution by system version: macOS 15 and later is "Private" like any other system until the Share
 Check on that Mac measures otherwise (Reach `NotChecked` / `MeasuredVisible`, from `check::last_check_passed`). The

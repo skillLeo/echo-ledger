@@ -158,7 +158,8 @@ class SuggestionEngine
      */
     public function rewrite(AssistSession $session, string $kind, ?string $suggestionId, ?string $language, EventStream $stream): void
     {
-        $history = AssistSuggestion::query()->where('assist_session_id', $session->id)->orderByDesc('id')->limit(self::HISTORY)->get();
+        // Only a suggestion with its words: `shown` and an action keep rows with none (a card cancelled before it was kept).
+        $history = AssistSuggestion::query()->where('assist_session_id', $session->id)->whereNotNull('text')->orderByDesc('id')->limit(self::HISTORY)->get();
         $target = $suggestionId === null ? $history->first() : $history->firstWhere('suggestion_id', $suggestionId);
         if (! $target instanceof AssistSuggestion) {
             $stream->error('nothing_to_rewrite', 'There is no finished suggestion to change yet.');
