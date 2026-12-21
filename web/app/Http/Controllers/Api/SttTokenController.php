@@ -13,6 +13,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\Assist\PracticeSpeech;
+use App\Services\Assist\PrepKeyTerms;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\BudgetGuard;
@@ -109,6 +110,13 @@ final class SttTokenController extends Controller
             $limits->assertMinutes($device->workspace_id, $device->user_id);
         }
 
+        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) hear the prep's
+        // names and terms, merged with the project's and the server's own, and end a line after at least 128 ms of
+        // silence, so fewer questions are split in two. Plain captions stay as they are. Read only once the captions
+        // are on and within the month's limits.
+        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
+        $keyterms = $assist !== null ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $stt->keytermsFor($client);
+
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
         $language = LanguageChoice::normalize($data['language'] ?? null)
@@ -135,7 +143,8 @@ final class SttTokenController extends Controller
                     channels: $channels,
                     sampleRate: (int) ($data['sample_rate'] ?? 16000),
                     language: $language,
-                    keyterms: $stt->keytermsFor($client),
+                    keyterms: $keyterms,
+                    assist: $assist !== null,
                 ));
             } catch (ProviderNotConfigured $e) {
                 // The apps get a plain sentence for people; which credential is missing (it names the provider) is for
