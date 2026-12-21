@@ -1148,6 +1148,8 @@ export interface AssistStarted {
 export interface PracticeFrom {
   question?: number | null;
   opening?: boolean;
+  /** Practice these again (V23-23): these questions only, in order, with the answers shown after the person's. */
+  questions?: { q: string; answer: string; type: string }[] | null;
 }
 export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   | "deeper" | "translate_roman_urdu" | "translate_arabic"
@@ -3049,6 +3051,13 @@ export const api = {
   /** Ends the running session and stops the recording (nothing runs: nothing happens). */
   assistEnd: () => invoke<void>("assist_end"),
   assistSend: (kind: AssistSendKind) => invoke<void>("assist_send", { kind }),
+  /** A practice card's action (V23-23): `begin` with its `level`, `answered`, `retry` or `in_english` for `questionId`. */
+  assistPractice: (kind: "begin" | "answered" | "retry" | "in_english", questionId: string | null = null, level: string | null = null) =>
+    invoke<void>("assist_practice", { kind, questionId, level }),
+  /** The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile. */
+  assistPracticeVoice: (on: boolean) => invoke<void>("assist_practice_voice", { on }),
+  /** Say it in Urdu first is on or over (V23-23): practice's run listens in Urdu with English meanwhile. */
+  assistPracticeLanguage: (urdu: boolean) => invoke<void>("assist_practice_language", { urdu }),
   assistSet: (settings: AssistCardSettings) => invoke<AssistSnapshot>("assist_set", { settings }),
   assistFeedback: (suggestionId: string, action: "used" | "dismissed") => invoke<void>("assist_feedback", { suggestionId, action }),
   /** The card drew a suggestion's first text `renderMs` after its `suggestion_start` (contract 1.9.0-n "shown"). */

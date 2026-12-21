@@ -85,6 +85,13 @@ pub struct Running {
     /// The `seq` of the practice's `practice_next` still waiting for its question (none once it came, or before it
     /// left): an error that answers it lets the card ask again.
     pub practice_asked: Option<u64>,
+    /// The relay takes the beginner practice (V23-23: its `ready.features` has `prep` and `practice_feedback`): the card
+    /// picks the level and asks the first question, and Me's answers get feedback.
+    pub practice_kinds: bool,
+    /// How many questions this practice asks at most (Practice these again); none: as many as the relay has.
+    pub practice_limit: Option<u32>,
+    /// The new questions asked so far (a Try again is the same question).
+    pub practice_count: u32,
     /// When the session started on this computer: a practice's answers and questions are timed from it, so the report
     /// puts each answer after its question (its run opens a moment later).
     pub started: std::time::Instant,

@@ -14,7 +14,7 @@ import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking, type YourNotes } from "./adapter";
-import { PracticeArea, PracticeHold } from "./practice";
+import { PracticeArea, PracticeHold } from "./PracticeArea";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";

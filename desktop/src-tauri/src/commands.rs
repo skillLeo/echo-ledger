@@ -4246,6 +4246,24 @@ pub fn assist_send(app: AppHandle, kind: String) -> AppResult<()> {
     crate::assist::live::send(&app, &kind)
 }
 
+/// A practice card's action (V23-23): `begin` with its `level`, `answered`, `retry` or `in_english` for `question_id`.
+#[tauri::command]
+pub fn assist_practice(app: AppHandle, kind: String, question_id: Option<String>, level: Option<String>) -> AppResult<()> {
+    crate::assist::live::practice(&app, &kind, question_id, level)
+}
+
+/// The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile.
+#[tauri::command]
+pub fn assist_practice_voice(app: AppHandle, on: bool) {
+    crate::assist::live::practice_voice(&app, on);
+}
+
+/// Say it in Urdu first is on or over (V23-23): practice listens in Urdu with English meanwhile.
+#[tauri::command]
+pub fn assist_practice_language(app: AppHandle, urdu: bool) {
+    crate::assist::live::practice_language(&app, urdu);
+}
+
 /// The card's mode, hint level, pause or mute (`context_update.settings`); the card's state comes back.
 #[tauri::command]
 pub fn assist_set(app: AppHandle, settings: crate::assist::live::CardSettings) -> AppResult<crate::assist::card::Snapshot> {

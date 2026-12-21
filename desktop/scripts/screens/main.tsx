@@ -1121,6 +1121,65 @@ async function render() {
     }, 600);
     return;
   }
+  if (screen === "controls-practice-card") {
+    // V23-23: the practice card, for a relay that takes the beginner practice. "&state=levels": how they should ask;
+    // "question": the question with Explain in Urdu and the hint's key words open (the script presses them);
+    // "listening": listening with its time and the line that a pause is fine; "feedback": Good, Try, the pace and one
+    // English fix, the better answer open; "end": Practice done. The voice here ends at once (no sound in pictures).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    localStorage.removeItem("echoledger-practice-level");
+    localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 9 }));
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: { speak: (u: SpeechSynthesisUtterance) => window.setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30), cancel: () => undefined, getVoices: () => [] },
+    });
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    const state = params.get("state") ?? "question";
+    const q = (n: number, text: string, prepared = false) => ({ type: "practice_question", question_id: `pq-${n}`, turn_id: `q-${n}`, index: n, total: 8, text, prepared, follow_up: false, attempt: 1 });
+    const me = (id: string, text: string) => ({ type: "turn", turn_id: id, channel: "me", text, final: true });
+    const feedback = (n: number, over: Record<string, unknown>) => ({
+      type: "practice_feedback", question_id: `pq-${n}`, attempt: 1, words: 96, wpm: 128, fillers: 2, english_fix: null, prepared_answer: null,
+      good: urdu ? "آپ نے ایک اصل مثال دی اور بات واضح رکھی۔" : "You gave a real example and kept it clear.",
+      tip: urdu ? "آخر میں ایک جملے میں نتیجہ بتائیں۔" : "End with the result in one sentence.",
+      better_answer: "At my last job, payments were charged twice. I traced it to a retry with no idempotency key, added the key, and double charges stopped within a day.", ...over,
+    });
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1",
+            title: "Backend developer interview", source_app: null, started_at: new Date(Date.now() - (state === "end" ? 14 * 60_000 : 245_000)).toISOString() },
+          { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+            features: ["prep", "prepared", "practice_feedback"], rewrites: ["regenerate", "shorter", "detailed", "translate"] },
+        ];
+        const bug = "Tell me about the hardest bug you fixed in your last job. What did you do?";
+        if (state === "question" || state === "listening") {
+          messages.push(q(2, bug),
+            { type: "suggestion_start", suggestion_id: "h2", turn_id: "q-2", kind: "answer", speculative: false, replaces: null, mode: "fast", model: "claude-haiku-5-5", draft: false },
+            { type: "token", suggestion_id: "h2", text: "Payments were charged twice. I found a ⟦retry⟧ with no ⟦idempotency key⟧, added it, and the ⟦double charges⟧ stopped.\nUrdu: وہ پوچھ رہے ہیں کہ پچھلی نوکری میں آپ نے سب سے مشکل خرابی کون سی ٹھیک کی، اور کیسے۔" },
+            { type: "suggestion_end", suggestion_id: "h2", status: "done" });
+        }
+        if (state === "feedback") {
+          messages.push(q(2, bug), me("m-1", "At my last company payments were charged twice…"),
+            feedback(2, { english_fix: urdu ? "\"I am working there since 2024\" → \"I've worked there since 2024\"" : "\"I am working there since 2024\" → \"I've worked there since 2024\"" }));
+        }
+        if (state === "end") {
+          messages.push(
+            q(1, "Tell me about yourself.", true), me("m-1", "I'm Ayesha…"), feedback(1, { good: urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", fillers: 3, words: 90 }),
+            q(2, bug), me("m-2", "Payments were charged twice…"), feedback(2, { good: urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", fillers: 6, words: 70, english_fix: "x" }),
+            q(3, "Why do you want to leave your current job?", true),
+            { type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        }
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
   if (screen === "controls-assist-active") {
     // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
     // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main

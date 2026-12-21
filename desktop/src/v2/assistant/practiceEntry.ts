@@ -1,9 +1,9 @@
-// Practice's one way in from the Assistant page: "Practice first", "Practice this", the Practice choice's Start and
-// "End it and start this one" after another session ran all come here, and only here. The question asked for (or a
-// client meeting's opening) goes to the core, which tells the relay where the practice starts. Beginner practice
-// (V23-23) puts its own start behind these functions; no call is recorded.
+// Practice's one way in: "Practice first", "Practice this", the Practice choice's Start and "End it and start this
+// one" after another session ran on the Assistant page, and the practice card's "Practice these 2 again", all come
+// here, and only here. The question asked for (or a client meeting's opening, or the chosen questions) goes to the
+// core, which tells the relay where the practice starts and what it asks. No call is recorded.
 import { markFirstDay } from "../home/firstDay";
-import { assist, type AssistStarted } from "../assist/adapter";
+import { assist, type AssistStarted, type PracticeQuestionSpec } from "../assist/adapter";
 import type { PracticeFrom } from "../../lib/ipc";
 
 export type PracticeRequest = {
@@ -13,10 +13,13 @@ export type PracticeRequest = {
   question?: number | null;
   /** A client meeting's practice starts with the opening. */
   opening?: boolean;
+  /** "Practice these again": these questions only, in order. */
+  questions?: PracticeQuestionSpec[] | null;
 };
 
 /** Where the request says the practice starts (pure): none from the beginning. */
 export function practiceFrom(request: PracticeRequest): PracticeFrom | null {
+  if (request.questions?.length) return { questions: request.questions };
   if (typeof request.question === "number" && request.question >= 0) return { question: request.question };
   return request.opening ? { opening: true } : null;
 }

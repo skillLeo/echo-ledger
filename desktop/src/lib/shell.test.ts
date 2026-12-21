@@ -120,7 +120,7 @@ describe("small words of the shell", () => {
     expect(initials("Sara Ahmed")).toBe("SA");
     expect(initials("ayesha")).toBe("A");
     // D-251: the first and the last word (lib/personInitials.ts); no name gives none, and the avatar shows a person.
-    expect(initials("Saif Ali Hassam")).toBe("SH");
+    expect(initials("Saif Ali Raza")).toBe("SR");
     expect(initials("  ")).toBe("");
     expect(initials(null)).toBe("");
     expect(paletteKeys("macos")).toBe("⌘K");
