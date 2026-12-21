@@ -1,17 +1,20 @@
 import { useId, type ReactNode } from "react";
-import { Icon } from "./Button";
-import { CheckIcon, ErrorIcon, ReadyIcon, WarningIcon } from "./icons";
+import { Icon, type IconType } from "./Button";
+import { CheckIcon, ErrorIcon, InfoIcon, ReadyIcon, WarningIcon } from "./icons";
 
-export type HealthState = "ok" | "limited" | "problem";
+/** How a check stands; `tip` is advice, not a fault (a neutral mark, never the warning's). */
+export type HealthState = "ok" | "limited" | "problem" | "tip";
 
-const MARK = { ok: ReadyIcon, limited: WarningIcon, problem: ErrorIcon } as const;
+const MARK = { ok: ReadyIcon, limited: WarningIcon, problem: ErrorIcon, tip: InfoIcon } as const;
 
 /**
  * One check of Setup & health: a mark and words that say how it stands (never colour alone), what it found, and the one
  * fix when it needs one.
  */
-export function HealthCheckRow({ state, title, detail, stateLabel, action }: {
+export function HealthCheckRow({ state, mark, title, detail, stateLabel, action }: {
   state: HealthState;
+  /** A mark of its own in the state's colour (a tip's subject, such as headphones); else the state's. */
+  mark?: IconType;
   title: ReactNode;
   detail?: ReactNode;
   /** The state in words, for assistive tools ("OK", "Needs a fix"). */
@@ -21,7 +24,7 @@ export function HealthCheckRow({ state, title, detail, stateLabel, action }: {
   const id = useId();
   return (
     <li className={`el-health el-health--${state}`} aria-labelledby={`${id}-title`} aria-describedby={`${id}-state${detail ? ` ${id}-detail` : ""}`}>
-      <span className="el-health__mark"><Icon icon={MARK[state]} size="md" /></span>
+      <span className="el-health__mark"><Icon icon={mark ?? MARK[state]} size="md" /></span>
       <span className="el-health__main">
         <span className="el-health__title" id={`${id}-title`}>{title}</span>
         <span className="el-visually-hidden" id={`${id}-state`}>{stateLabel}</span>

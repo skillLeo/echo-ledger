@@ -8,7 +8,7 @@ import { api, listenTo, type SettingsPane, type SetupResult } from "../../lib/ip
 import { meterLevel } from "../../lib/controls";
 import { fillWidth } from "../../lib/motion";
 import { lineDir, t } from "../../i18n";
-import { Button, HealthCheckRow, Progress, Sheet, type HealthState } from "../components";
+import { Button, HealthCheckRow, Icons, Progress, Sheet, type HealthState } from "../components";
 
 /** The check's longest run (the core's `setup_check::LONGEST`), for its progress. */
 export const SETUP_SECONDS = 20;
@@ -18,8 +18,8 @@ export const SETUP_LINE = "About 20 seconds. Say a few words, then play any vide
 /** Why the check can't start now (the core's `SETUP_BUSY`). */
 export const SETUP_BUSY = "Finish the call, recording, dictation or voice note first, then check your setup.";
 
-/** One line of the result: how it stands, what it found, and the one fix it needs; a tip needs none. */
-export type SetupLine = { key: "me" | "them" | "echo"; state: HealthState; tip?: boolean; title: string; detail: string | null; fix: { label: string; pane: SettingsPane } | null };
+/** One line of the result: how it stands, what it found, and the one fix it needs; a tip (state `tip`) needs none. */
+export type SetupLine = { key: "me" | "them" | "echo"; state: HealthState; title: string; detail: string | null; fix: { label: string; pane: SettingsPane } | null };
 
 /** What the check found, as lines (pure): You, Them, and the speakers heard in the microphone. */
 export function setupLines(r: SetupResult): SetupLine[] {
@@ -49,8 +49,8 @@ export function setupLines(r: SetupResult): SetupLine[] {
     lines.push({ key: "them", state: "limited", title: t("The other side: not heard"), detail: t("Play any video with sound while the check runs."), fix: null });
   }
   if (r.echo && !r.headphones) {
-    // A tip, not a fix: the call works; the other person may hear themselves.
-    lines.push({ key: "echo", state: "limited", tip: true, title: t("Tip: wear headphones"), detail: t("Your microphone hears your speakers, so the other person may hear themselves."), fix: null });
+    // A tip, not a fix: the call works; the other person may hear themselves. A neutral headphones mark, not a warning.
+    lines.push({ key: "echo", state: "tip", title: t("Tip: wear headphones"), detail: t("Your microphone hears your speakers, so the other person may hear themselves."), fix: null });
   }
   return lines;
 }
@@ -70,12 +70,8 @@ function Meter({ label, level }: { label: string; level: number }) {
 
 type Phase = { kind: "running"; since: number } | { kind: "done"; result: SetupResult } | { kind: "failed"; busy: boolean };
 
-/** Each check's name for the core: a number this window never used before, so a Stop only ever stops its own check. */
-let lastRun = 0;
-export function nextRun(): number {
-  lastRun = Math.max(lastRun + 1, Date.now());
-  return lastRun;
-}
+/** One check: the core's number for it (from its own counter; 0 until given), and whether Stop came before that. */
+type Run = { run: number; stop: boolean };
 
 /** The check in a sheet: it runs as it opens; closing it stops a check that still runs. */
 export function SetupCheck({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -88,26 +84,37 @@ function SetupCheckPanel({ onClose }: { onClose: () => void }) {
   const [levels, setLevels] = useState<[number, number]>([0, 0]);
   const [now, setNow] = useState(Date.now());
   const [again, setAgain] = useState(0);
-  const current = useRef(0);
-  // One check a run (Check again starts the next): its levels, its answer; closed or run again while it runs, the core
-  // stops it at once (and answers with what it heard, which nothing reads any more).
+  const current = useRef<Run>({ run: 0, stop: false });
+  // One check a run (Check again starts the next), named by the core's own number: its levels, its answer. Closed, run
+  // again or stopped while it runs, the core stops it at once (and answers with what it heard); before its number came,
+  // it is stopped before it begins.
   useEffect(() => {
     let live = true;
-    const run = nextRun();
-    current.current = run;
+    const mine: Run = { run: 0, stop: false };
+    current.current = mine;
     setPhase({ kind: "running", since: Date.now() });
     setLevels([0, 0]);
     const un = listenTo("assist:setup_level", (l) => live && setLevels(l));
-    api.assistSetupCheck(run).then(
-      (result) => live && setPhase({ kind: "done", result }),
-      (e) => live && setPhase({ kind: "failed", busy: (e as { code?: string } | null)?.code === "setup_check_busy" }),
-    );
+    const stop = (run: number) => api.assistSetupCheckStop(run).catch(() => undefined);
+    void (async () => {
+      const run = await api.assistSetupCheckStart();
+      mine.run = run;
+      if (!live) return void stop(run);
+      if (mine.stop) await stop(run);
+      const result = await api.assistSetupCheck(run);
+      if (live) setPhase({ kind: "done", result });
+    })().catch((e) => live && setPhase({ kind: "failed", busy: (e as { code?: string } | null)?.code === "setup_check_busy" }));
     return () => {
       live = false;
       un.then((f) => f()).catch(() => undefined);
-      void api.assistSetupCheckStop(run).catch(() => undefined);
+      if (mine.run) void stop(mine.run);
     };
   }, [again]);
+  const stopNow = () => {
+    const mine = current.current;
+    mine.stop = true;
+    if (mine.run) void api.assistSetupCheckStop(mine.run).catch(() => undefined);
+  };
   const running = phase.kind === "running";
   useEffect(() => {
     if (!running) return;
@@ -126,7 +133,7 @@ function SetupCheckPanel({ onClose }: { onClose: () => void }) {
   // moves under the pointer.
   const actions = (
     <>
-      <Button variant="secondary" onClick={() => (running ? void api.assistSetupCheckStop(current.current).catch(() => undefined) : setAgain((n) => n + 1))}>
+      <Button variant="secondary" onClick={() => (running ? stopNow() : setAgain((n) => n + 1))}>
         {running ? t("Stop") : t("Check again")}
       </Button>
       <Button variant="primary" onClick={onClose}>{t("Done")}</Button>
@@ -151,8 +158,8 @@ function SetupCheckPanel({ onClose }: { onClose: () => void }) {
         {lines.length > 0 && (
           <ul className="el-setup-check__lines">
             {lines.map((line) => (
-              <HealthCheckRow key={line.key} state={line.state} title={line.title} detail={line.detail ?? undefined}
-                stateLabel={line.state === "ok" ? t("OK") : line.tip ? t("Tip") : t("Needs a fix")}
+              <HealthCheckRow key={line.key} state={line.state} mark={line.key === "echo" ? Icons.HeadsetIcon : undefined} title={line.title} detail={line.detail ?? undefined}
+                stateLabel={line.state === "ok" ? t("OK") : line.state === "tip" ? t("Tip") : t("Needs a fix")}
                 action={line.fix ? <Button size="sm" onClick={() => void api.openPrivacySettings(line.fix!.pane).catch(() => undefined)}>{line.fix.label}</Button> : undefined} />
             ))}
           </ul>

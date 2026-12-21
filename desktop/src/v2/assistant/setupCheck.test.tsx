@@ -2,14 +2,14 @@
 // core's local levels, stops only its own run, uses no minutes, and opens from the Assistant page and its first-run card.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, emitEvent, flushAsync, invoke, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeSettings } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import type { SetupResult } from "../../lib/ipc";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import { Hub } from "./Hub";
-import { SETUP_BUSY, SetupCheck, nextRun, setupLines, setupPassed } from "./SetupCheck";
+import { SETUP_BUSY, SetupCheck, setupLines, setupPassed } from "./SetupCheck";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -23,9 +23,14 @@ function pendingCheck() {
   return { finish: (r: SetupResult) => act(async () => { finish(r); await flushAsync(); }) };
 }
 
+/** The core's own run counter (`assist_setup_check_start`), as it gives them: 41, 42, … */
+let issued = 40;
+
 beforeEach(() => {
   resetTauriMock();
   resetLanguageForTests();
+  issued = 40;
+  respondWith("assist_setup_check_start", () => ++issued);
   respond("assist_setup_check_stop", null);
   respond("open_privacy_settings", null);
 });
@@ -55,15 +60,9 @@ describe("what the check found, as lines (fixtures)", () => {
   });
 
   it("the microphone hearing the speakers is a tip for headphones, not a fix; never with headphones on", () => {
-    expect(setupLines(result({ echo: true })).at(-1)).toMatchObject({ key: "echo", tip: true, title: "Tip: wear headphones", detail: "Your microphone hears your speakers, so the other person may hear themselves.", fix: null });
+    expect(setupLines(result({ echo: true })).at(-1)).toMatchObject({ key: "echo", state: "tip", title: "Tip: wear headphones", detail: "Your microphone hears your speakers, so the other person may hear themselves.", fix: null });
     expect(setupPassed(result({ echo: true })), "both sides are still heard").toBe(true);
     expect(setupLines(result({ echo: true, headphones: true })).some((l) => l.key === "echo")).toBe(false);
-  });
-
-  it("each run has a name never used before", () => {
-    const a = nextRun();
-    const b = nextRun();
-    expect(b).toBeGreaterThan(a);
   });
 });
 
@@ -108,7 +107,7 @@ describe("the check's dialog", () => {
     const view = render(<SetupCheck open onClose={onClose} />);
     await act(flushAsync);
     const [{ run }] = callsOf("assist_setup_check") as { run: number }[];
-    expect(run).toBeGreaterThan(0);
+    expect(run, "the core's number from its start call, not the clock").toBe(41);
     const stop = screen.getByRole("button", { name: "Stop" });
     fireEvent.click(stop);
     await act(flushAsync);
@@ -122,8 +121,8 @@ describe("the check's dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await act(flushAsync);
     const runs = (callsOf("assist_setup_check") as { run: number }[]).map((c) => c.run);
-    expect(runs).toHaveLength(2);
-    expect(runs[1]).toBeGreaterThan(runs[0]);
+    expect(runs).toEqual([41, 42]);
+    expect(callsOf("assist_setup_check_start")).toHaveLength(2);
     view.unmount();
     await act(flushAsync);
     expect((callsOf("assist_setup_check_stop") as { run: number }[]).map((c) => c.run)).toContain(runs[1]);
@@ -151,6 +150,33 @@ describe("the check's dialog", () => {
     expect(tip).toHaveAccessibleDescription(expect.stringContaining("Tip"));
     expect(tip).not.toHaveAccessibleDescription(expect.stringContaining("Needs a fix"));
     expect(screen.queryByText("Needs a fix")).toBeNull();
+    // A neutral mark (the tip's own colour), never the warning's amber.
+    expect(tip).toHaveClass("el-health--tip");
+    expect(tip).not.toHaveClass("el-health--limited");
+  });
+
+  it("names each run by the core's own number: a Stop or close before the number came stops that run before it begins", async () => {
+    let give: (n: number) => void = () => undefined;
+    respondWith("assist_setup_check_start", () => new Promise<number>((done) => { give = done; }));
+    const check = pendingCheck();
+    const view = render(<SetupCheck open onClose={vi.fn()} />);
+    await act(flushAsync);
+    expect(callsOf("assist_setup_check"), "nothing runs before the core names it").toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await act(async () => { give(7); await flushAsync(); });
+    expect(callsOf("assist_setup_check_stop")).toEqual([{ run: 7 }]);
+    expect(callsOf("assist_setup_check")).toEqual([{ run: 7 }]);
+    const order = invoke.mock.calls.map(([name]) => name).filter((n) => n === "assist_setup_check_stop" || n === "assist_setup_check");
+    expect(order, "stopped before it begins").toEqual(["assist_setup_check_stop", "assist_setup_check"]);
+    await check.finish(result({ me: "quiet", them: "quiet", stopped: true }));
+    expect(screen.getByRole("status")).toHaveTextContent("Stopped before the end. Here is what was heard.");
+    // Closed while its number is on the way: stopped, and never run.
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await act(flushAsync);
+    view.unmount();
+    await act(async () => { give(8); await flushAsync(); });
+    expect(callsOf("assist_setup_check_stop").at(-1)).toEqual({ run: 8 });
+    expect(callsOf("assist_setup_check")).toEqual([{ run: 7 }]);
   });
 
   it("refused during a call, a recording, a dictation or a voice note: says so in its own words", async () => {
