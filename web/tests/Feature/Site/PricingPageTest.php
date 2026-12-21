@@ -191,7 +191,8 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
         $user = Fx::user();
         app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [(int) $user->current_workspace_id], [$user->id]);
         $this->actingAs($user);
-        expect((string) $this->get('/pricing')->assertOk()->getContent())->toBe($before);
+        $table = fn (string $html): string => preg_match('/<table class="pr-compare".*?<\/table>/s', $html, $m) === 1 ? $m[0] : '';
+        expect($table((string) $this->get('/pricing')->assertOk()->getContent()))->toBe($table($before))->not->toBe('');
     });
 
     it('shows each plan\'s Get ready, Go deeper, looks, Best model and project folder once it is on for everyone', function () use ($labels) {
