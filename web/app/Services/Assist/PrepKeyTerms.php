@@ -24,9 +24,11 @@ use Illuminate\Support\Facades\Cache;
  * how Me introduces themself) and the terms its files and the preparation use (React, Laravel, Node.js, AWS, Karachi),
  * merged with the project's and the server's own key terms: at most [MAX] terms, each at most 50 characters and 5 words.
  * Never a sentence or any other words of the person's files: only single names and terms go to the speech provider.
- * From the files (and the preparation built from them) only tool words and single names of places and products: a
- * person's name there (a referee or a colleague on a CV) goes only when the person typed it in the prep too. No word
- * with a digit (a password, a key, a postcode) but a short tool form (S3, EC2, Vue3), and no word over 20 characters.
+ * From the files (and the preparation built from them) only tool words and words alone on a line or in a list (a
+ * skills list, "Karachi, Pakistan"): any other name there, of one word or several (a referee or a colleague on a CV,
+ * "I worked with Bilal"), goes only when the person typed it in the prep too. In the files no word with a digit (a
+ * password, a key, a postcode) but a short tool form (S3, EC2, Vue3, Java17), and no word over 20 characters; the
+ * names the person typed keep theirs ("10Pearls", "i2c Inc", "Zong 4G").
  */
 final class PrepKeyTerms
 {
@@ -104,12 +106,23 @@ final class PrepKeyTerms
      */
     public function scan(AssistPrep $prep): array
     {
+        /** @var array{names: list<string>, terms: list<string>} */
+        return Cache::remember(self::scanKey($prep), self::SCAN_TTL_SECONDS, fn (): array => ['names' => $this->names($prep), 'terms' => $this->terms($prep)]);
+    }
+
+    /** Forgets [$prep]'s kept scan (AssistRecords::erasePrep, before its fields and items go). */
+    public static function forget(AssistPrep $prep): void
+    {
+        Cache::forget(self::scanKey($prep));
+    }
+
+    /** The cache key of [$prep]'s scan: the prep's last change, and its items' count and last change. */
+    public static function scanKey(AssistPrep $prep): string
+    {
         $items = AssistPrepItem::query()->withoutGlobalScopes()->where('assist_prep_id', $prep->id)->toBase()
             ->selectRaw('COUNT(*) AS n, MAX(updated_at) AS at')->first();
-        $key = implode(':', ['assist_prep_keyterms', 'v2', $prep->id, (string) $prep->updated_at?->getTimestamp(), (int) ($items->n ?? 0), (string) ($items->at ?? '')]);
 
-        /** @var array{names: list<string>, terms: list<string>} */
-        return Cache::remember($key, self::SCAN_TTL_SECONDS, fn (): array => ['names' => $this->names($prep), 'terms' => $this->terms($prep)]);
+        return implode(':', ['assist_prep_keyterms', 'v3', $prep->id, (string) $prep->updated_at?->getTimestamp(), (int) ($items->n ?? 0), (string) ($items->at ?? '')]);
     }
 
     /**
@@ -185,7 +198,8 @@ final class PrepKeyTerms
             $field = is_string($field) ? $field : '';
             foreach ($people ? (preg_split('/\s*(?:,|;|\/|&|\band\b|\bor\b|\+)\s*/u', $field) ?: []) : [$field] as $name) {
                 $name = self::edges($name);
-                if (self::isTerm($name)) {
+                // Typed on purpose: a digit or a long word stays ("10Pearls", "i2c Inc", "Zong 4G", "Channel 4").
+                if (self::isTerm($name, typed: true)) {
                     $out[] = $name;
                 }
             }
@@ -213,9 +227,9 @@ final class PrepKeyTerms
     /**
      * The terms the prep's typed fields, its preparation and its files use, most used first: tool and product words
      * (Node.js, C#, .NET, JavaScript, iOS), short capitals (AWS, SQL) and capitalised words inside a sentence, alone on
-     * a line or in a list (Laravel, Karachi). Words that start a sentence, and common words, are left out. Names of a
-     * few words together (Sara Khan) come from the files only when the person typed them in the prep too, and their
-     * words never go alone: a referee or a colleague on a CV stays out.
+     * a line or in a list (Laravel, Karachi). Words that start a sentence, and common words, are left out. Other names
+     * in the files, of one word or a few (Bilal, Sara Khan), only when the person typed them in the prep too: a referee
+     * or a colleague on a CV stays out.
      *
      * @return list<string>
      */
@@ -233,26 +247,26 @@ final class PrepKeyTerms
                 $texts[] = [mb_substr((string) ($item->digest ?: $item->text), 0, self::ITEM_CHARS), false];
             });
 
-        $counts = [];
-        $withheld = [];
+        // A file's tool words and the words alone on a line or in a list go; any other name there (one word or several,
+        // perhaps a person) only when the person typed it in the prep, or it goes some other way above.
+        $found = [];
+        $allowed = [];
         foreach ($texts as [$text, $own]) {
-            foreach (self::candidates(is_string($text) ? $text : '') as $term) {
+            foreach (self::found(is_string($text) ? $text : '') as [$term, $kind]) {
                 $key = mb_strtolower($term);
-                // Several words together from a file may be a person: only when the person typed them as well.
-                if (! $own && str_contains($term, ' ') && preg_match('/(?<!\p{L})'.preg_quote($key, '/').'(?!\p{L})/u', $typed) !== 1) {
-                    foreach (explode(' ', $key) as $word) {
-                        $withheld[$word] = true;
-                    }
-
-                    continue;
+                $found[] = [$key, $term];
+                if ($own || $kind === 'tool' || $kind === 'alone' || preg_match('/(?<!\p{L})'.preg_quote($key, '/').'(?!\p{L})/u', $typed) === 1) {
+                    $allowed[$key] = true;
                 }
+            }
+        }
+        $counts = [];
+        foreach ($found as [$key, $term]) {
+            if (isset($allowed[$key])) {
                 $counts[$key] ??= ['term' => $term, 'count' => 0, 'order' => count($counts)];
                 $counts[$key]['count']++;
             }
         }
-        // A word of a name left out never goes alone ("Sara" of "Sara Khan"), unless typed.
-        $counts = array_filter($counts, fn (array $c, string $key): bool => ! isset($withheld[$key])
-            || preg_match('/(?<!\p{L})'.preg_quote($key, '/').'(?!\p{L})/u', $typed) === 1, ARRAY_FILTER_USE_BOTH);
         uasort($counts, fn (array $a, array $b): int => [$b['count'], $a['order']] <=> [$a['count'], $b['order']]);
 
         return array_values(array_map(fn (array $c): string => $c['term'], $counts));
@@ -264,6 +278,17 @@ final class PrepKeyTerms
      * @return list<string>
      */
     public static function candidates(string $text): array
+    {
+        return array_column(self::found($text), 0);
+    }
+
+    /**
+     * The name and term candidates of one text, in order, each with how it stood: `tool` (a tool word), `alone` (a word
+     * alone on its line or an item of a list), `word` (a single name inside a sentence) or `run` (a few words together).
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private static function found(string $text): array
     {
         $out = [];
         // Sentences and lines, then their words: a capitalised word that starts a sentence is no name by itself ("Tell",
@@ -288,7 +313,7 @@ final class PrepKeyTerms
      * The candidates of one sentence or list item [$part] into [$out]. [$item]: an item of a list, whose words are a
      * name or a term wherever they stand.
      *
-     * @param  list<string>  $out
+     * @param  list<array{0: string, 1: string}>  $out
      */
     private static function partCandidates(string $part, bool $item, array &$out): void
     {
@@ -303,27 +328,28 @@ final class PrepKeyTerms
             $tool = preg_match('/^(?:[A-Za-z][A-Za-z0-9]*(?:\.(?:js|ts|io|NET|net))|\.NET|C#|C\+\+|F#|[A-Z][a-z]*[A-Z][A-Za-z0-9]*|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9]{1,5}s?)$/u', $word) === 1;
             $proper = preg_match('/^\p{Lu}[\p{Ll}\p{Lu}0-9]+$/u', $word) === 1;
             if ($word === '' || ! self::wordFits($word) || ! ($tool || $proper) || self::common($word)) {
-                self::flush($run, $out, $fromStart && ! $alone);
+                self::flush($run, $out, $fromStart, $alone);
             } elseif ($tool) {
                 // A tool word stands alone; proper words may run together into one name (at most 3).
-                self::flush($run, $out, $fromStart && ! $alone);
-                $out[] = $word;
+                self::flush($run, $out, $fromStart, $alone);
+                $out[] = [$word, 'tool'];
             } else {
                 if ($run === []) {
                     $fromStart = $i === 0;
                 }
                 $run[] = $word;
                 if (count($run) === 3 || $comma) {
-                    self::flush($run, $out, $fromStart && ! $alone);
+                    self::flush($run, $out, $fromStart, $alone);
                 }
             }
         }
-        self::flush($run, $out, $fromStart && ! $alone);
+        self::flush($run, $out, $fromStart, $alone);
     }
 
     /**
-     * Whether [$word] may be (part of) a name or a term: at most [WORD_CHARS] characters, and a digit only in a short
-     * tool form (S3, EC2, ES6, Vue3, Web3, HTML5), never in a password, a key or a postcode (Passw0rd, SW1A).
+     * Whether [$word] of a file may be (part of) a name or a term: at most [WORD_CHARS] characters, and a digit only in
+     * a short tool form of at most 2 digits (S3, EC2, ES6, Vue3, Web3, HTML5, Java17, Win10), never in a password, a
+     * key, a postcode or a handle (Passw0rd, SW1A, Ali786).
      */
     private static function wordFits(string $word): bool
     {
@@ -331,7 +357,7 @@ final class PrepKeyTerms
             return false;
         }
 
-        return preg_match('/\d/u', $word) !== 1 || (mb_strlen($word) <= 6 && preg_match('/^\p{L}+\d+$/u', $word) === 1);
+        return preg_match('/\d/u', $word) !== 1 || (mb_strlen($word) <= 6 && preg_match('/^\p{L}+\d{1,2}$/u', $word) === 1);
     }
 
     /** Whether [$word] is a common word, not a name or a term (case aside). */
@@ -344,28 +370,36 @@ final class PrepKeyTerms
     }
 
     /**
-     * The proper words gathered in [$run] as one name, when it is one; a single word that started its sentence is not.
-     * [$run] starts again.
+     * The proper words gathered in [$run] as one name, when it is one; a single word that started its sentence is not,
+     * unless it is [$alone] on its line or in a list. [$run] starts again.
      *
      * @param  list<string>  $run
-     * @param  list<string>  $out
+     * @param  list<array{0: string, 1: string}>  $out
      */
-    private static function flush(array &$run, array &$out, bool $fromStart): void
+    private static function flush(array &$run, array &$out, bool $fromStart, bool $alone): void
     {
-        if ($run !== [] && ! ($fromStart && count($run) === 1) && self::isTerm($term = implode(' ', $run))) {
-            $out[] = $term;
+        $single = count($run) === 1;
+        if ($run !== [] && ! ($fromStart && $single && ! $alone) && self::isTerm($term = implode(' ', $run))) {
+            $out[] = [$term, match (true) {
+                ! $single => 'run',
+                $alone => 'alone',
+                default => 'word',
+            }];
         }
         $run = [];
     }
 
-    /** A single name or term the speech engine can take: 2 to 50 characters, at most 5 words that fit, no sentence. */
-    private static function isTerm(string $term): bool
+    /**
+     * A single name or term the speech engine can take: 2 to 50 characters, at most 5 words, no sentence, address or
+     * link. The words of a file's also fit wordFits(); a name the person [$typed] keeps its digits and long words.
+     */
+    private static function isTerm(string $term, bool $typed = false): bool
     {
         $term = trim($term);
         $words = preg_split('/\s+/u', $term) ?: [];
 
         return mb_strlen($term) >= 2 && mb_strlen($term) <= KeytermPolicy::MAX_CHARS && count($words) <= KeytermPolicy::MAX_WORDS
-            && array_filter($words, fn (string $w): bool => ! self::wordFits(self::edges($w))) === []
+            && ($typed || array_filter($words, fn (string $w): bool => ! self::wordFits(self::edges($w))) === [])
             && preg_match('/[.!?]\s|[.!?]$|https?:|@|\d{4,}/u', $term) !== 1
             && ! self::common($term)
             && preg_match('/\p{L}/u', $term) === 1;

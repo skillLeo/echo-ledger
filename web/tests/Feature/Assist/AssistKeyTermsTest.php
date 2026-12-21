@@ -8,9 +8,11 @@ use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -64,6 +66,7 @@ function keytermRecording(Device $device, array $extra = []): CaptureSession
 const KEYTERM_CV = "Ayesha Malik. Karachi, Pakistan. ayesha@example.com, 0300 1234567.\n"
     .'Experience: I built the order portal at Systems Limited in Karachi with Laravel and React on AWS. I moved our jobs to Node.js and C# services, '
     ."and I worked with Sara Khan on the PostgreSQL reports. The team used Jira and GitHub every day.\n"
+    ."Skills: Laravel, React, Node.js, AWS, Jira\n"
     .'Education: BS Computer Science, FAST NUCES, 2021.';
 
 describe('the prep\'s key terms', function () {
@@ -74,11 +77,12 @@ describe('the prep\'s key terms', function () {
 
         $terms = app(PrepKeyTerms::class)->forPrep($prep);
 
-        // Its names first, as the prep gives them; then the terms of the preparation and the files: tool words and
-        // places, and names of several words only when typed (an employer on the CV is not).
+        // Its names first, as the prep gives them; then the terms of the preparation and the files: tool words and the
+        // words of a list or alone on a line; any other name there only when typed (an employer on the CV, a city
+        // named only inside a sentence of the preparation, are not).
         expect(array_slice($terms, 0, 4))->toBe(['Mehran Foods', 'Sara Khan', 'Ali Raza', 'Ayesha Malik'])
-            ->and($terms)->toContain('Laravel', 'React', 'AWS', 'Node.js', 'C#', 'Karachi', 'Pakistan', 'PostgreSQL', 'Jira', 'GitHub', 'SAP', 'Faisalabad', 'FAST', 'NUCES')
-            ->and($terms)->not->toContain('Systems Limited', 'Computer Science', 'Sales Executive');
+            ->and($terms)->toContain('Laravel', 'React', 'AWS', 'Node.js', 'C#', 'Karachi', 'Pakistan', 'PostgreSQL', 'Jira', 'GitHub', 'SAP', 'FAST', 'NUCES')
+            ->and($terms)->not->toContain('Systems Limited', 'Computer Science', 'Sales Executive', 'Faisalabad');
         foreach ($terms as $term) {
             // A name or a term: at most 50 characters and 5 words, no sentence, no address, number or common word.
             expect(mb_strlen($term))->toBeLessThanOrEqual(50)->and(count(explode(' ', $term)))->toBeLessThanOrEqual(5)
@@ -115,13 +119,14 @@ describe('the prep\'s key terms', function () {
 
     it('never takes a word with a digit but a short tool form, nor a word over 20 characters: no password, key or postcode', function () {
         $device = assistPerson('pro');
-        $prep = keytermPrep($device, [], [], ["We deploy on AWS with S3 and EC2 and build with ES6, Vue3 and Web3 at our office in London SW1A 1AA.\n"
+        $prep = keytermPrep($device, [], [], ["We deploy on AWS with S3 and EC2 at our office in London SW1A 1AA.\n"
+            ."Skills: ES6, Vue3, Web3, HTML5, Java17, Win10\nHandles: Ali786, Pak123\n"
             .'The key is AKIAIOSFODNN7EXAMPLE and the password is Passw0rdX for AyeshaMalik92 on Supercalifragilisticexpialidocious.']);
 
         $terms = app(PrepKeyTerms::class)->forPrep($prep);
 
-        expect($terms)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'London')
-            ->and($terms)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Supercalifragilisticexpialidocious');
+        expect($terms)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'HTML5', 'Java17', 'Win10')
+            ->and($terms)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Ali786', 'Pak123', 'Supercalifragilisticexpialidocious');
         foreach ($terms as $term) {
             expect($term)->not->toMatch('/\p{L}*\d\p{L}+\d*|\S{21,}/u');
         }
@@ -137,12 +142,22 @@ describe('the prep\'s key terms', function () {
         // Typed in a field of the prep (here what to discuss), the name goes.
         $typed = keytermPrep($device, ['to_discuss' => 'Ask Sara Khan about the reports'], [], [KEYTERM_CV]);
         expect(app(PrepKeyTerms::class)->forPrep($typed))->toContain('Sara Khan')->not->toContain('Ayesha Malik');
+
+        // One name alone inside a file's sentence is a person as much: only when typed.
+        $bilal = "I worked with Bilal on the payments API.\nSkills: Laravel";
+        expect(app(PrepKeyTerms::class)->forPrep(keytermPrep($device, [], [], [$bilal])))->toBe(['Laravel']);
+        expect(app(PrepKeyTerms::class)->forPrep(keytermPrep($device, ['goals' => 'Thank Bilal for the intro'], [], [$bilal])))->toContain('Bilal', 'Laravel');
     });
 
     it('splits only the people, never a company: Procter & Gamble, AT&T, Marks and Spencer and an Urdu name stay whole', function () {
         $device = assistPerson('pro');
         $names = fn (array $fields, array $result = []): array => app(PrepKeyTerms::class)->forPrep(keytermPrep($device, $fields, $result));
 
+        // A typed name keeps its digits and long words: big employers' names have them.
+        expect($names(['company' => '10Pearls', 'counterpart' => 'Sara Khan']))->toBe(['10Pearls', 'Sara Khan'])
+            ->and($names(['company' => 'i2c Inc']))->toBe(['i2c Inc'])
+            ->and($names(['company' => 'Zong 4G', 'counterpart' => 'Nadia']))->toBe(['Zong 4G', 'Nadia'])
+            ->and($names(['company' => 'Channel 4']))->toBe(['Channel 4']);
         expect($names(['company' => 'Procter & Gamble', 'counterpart' => 'Sara Khan & Ali Raza']))->toBe(['Procter & Gamble', 'Sara Khan', 'Ali Raza'])
             ->and($names(['company' => 'AT&T', 'counterpart' => 'Nadia or Bilal']))->toBe(['AT&T', 'Nadia', 'Bilal'])
             ->and($names(['company' => '(Marks and Spencer)'], ['company' => 'Marks and Spencer', 'counterpart' => 'Farah and Omar']))->toBe(['Marks and Spencer', 'Farah', 'Omar'])
@@ -151,12 +166,14 @@ describe('the prep\'s key terms', function () {
 
     it('keeps a word alone on its line or in a list, and drops headings', function () {
         $device = assistPerson('pro');
-        $prep = keytermPrep($device, [], [], ["Skills: Laravel, React, and Docker\nKubernetes\nTerraform\nKey Achievements\nMeanwhile, the team grew.\nCut costs by a third."]);
+        $prep = keytermPrep($device, [], [], ["Skills: Laravel, React, and Docker\nKubernetes\nTerraform\nKey Achievements\nMeanwhile, the team grew.\nCut costs by a third.\n"
+            ."I built React Native apps for Karachi Port Trust.\nKarachi, Pakistan"]);
 
         $terms = app(PrepKeyTerms::class)->forPrep($prep);
 
-        expect($terms)->toContain('Laravel', 'React', 'Docker', 'Kubernetes', 'Terraform')
-            ->and($terms)->not->toContain('Skills', 'Key Achievements', 'Key', 'Achievements', 'Meanwhile', 'Cut');
+        // React and Karachi go as the list has them, though a longer name of theirs (perhaps a person's) does not.
+        expect($terms)->toContain('Laravel', 'React', 'Docker', 'Kubernetes', 'Terraform', 'Karachi', 'Pakistan')
+            ->and($terms)->not->toContain('Skills', 'Key Achievements', 'Key', 'Achievements', 'Meanwhile', 'Cut', 'React Native', 'Native', 'Karachi Port Trust');
     });
 
     it('finds names that start a sentence, never a lone first word', function () {
@@ -165,16 +182,28 @@ describe('the prep\'s key terms', function () {
 
     it('reads the prep again once it or its files change', function () {
         $device = assistPerson('pro');
-        $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], ['We use Laravel daily.']);
-        expect(app(PrepKeyTerms::class)->forPrep($prep))->toBe(['Mehran Foods', 'Laravel']);
+        $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], ['We use GitHub daily.']);
+        expect(app(PrepKeyTerms::class)->forPrep($prep))->toBe(['Mehran Foods', 'GitHub']);
 
         AssistPrepItem::query()->create(['assist_prep_id' => $prep->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
-            'section' => 'about_me', 'kind' => 'text', 'text' => 'We moved to Kubernetes.', 'status' => 'ready', 'position' => 1]);
-        expect(app(PrepKeyTerms::class)->forPrep($prep))->toBe(['Mehran Foods', 'Laravel', 'Kubernetes']);
+            'section' => 'about_me', 'kind' => 'text', 'text' => 'We moved to PostgreSQL.', 'status' => 'ready', 'position' => 1]);
+        expect(app(PrepKeyTerms::class)->forPrep($prep))->toBe(['Mehran Foods', 'GitHub', 'PostgreSQL']);
 
         $this->travel(1)->seconds();
         $prep->forceFill(['company' => 'Indus Motors'])->save();
         expect(app(PrepKeyTerms::class)->forPrep($prep->fresh())[0])->toBe('Indus Motors');
+    });
+
+    it('forgets what it kept of a prep when the prep is deleted', function () {
+        $device = assistPerson('pro');
+        $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], [KEYTERM_CV]);
+        app(PrepKeyTerms::class)->forPrep($prep);
+        $key = PrepKeyTerms::scanKey($prep);
+        expect(Cache::has($key))->toBeTrue();
+
+        AssistRecords::erasePrep($prep);
+
+        expect(Cache::has($key))->toBeFalse();
     });
 });
 

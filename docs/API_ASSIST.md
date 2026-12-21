@@ -405,11 +405,13 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   stays whole), then its project's and the server's own key terms, then the names and terms its typed fields,
   preparation and files use most (Laravel, React, AWS, Node.js, Karachi), each once (case aside), each at most 50
   characters and 5 words. Never a sentence or any other words of the person's files: from the files only tool words
-  and single names (a word alone on its line or in a list counts); a name of several words there (a referee or a
-  colleague on a CV) only when the person typed it in the prep too. No word with a digit but a short tool form (S3,
-  EC2, Vue3), and no word over 20 characters. `stt.keyterms` carries them for the session's own captions (pass them to
-  the provider's key terms where it takes them; without a prep, the server's own key terms only). A live session
-  beside a recording gets `captions` (else `null`; Practice is always `null`):
+  and the words alone on a line or in a list (a skills list, "Karachi, Pakistan"); any other name there, of one word
+  or several (a referee or a colleague on a CV, "I worked with Bilal"), only when the person typed it in the prep too.
+  In the files' text no word with a digit but a short tool form of at most 2 digits (S3, EC2, Vue3, Java17), and no
+  word over 20 characters; the names the person typed keep theirs ("10Pearls", "i2c Inc", "Zong 4G"). `stt.keyterms`
+  carries them for the session's own captions (pass them to the provider's key terms where it takes them; without a
+  prep, the server's own key terms only). A live session beside a recording gets `captions` (else `null`; Practice is
+  always `null`):
   ```json
   "captions": {"keyterms": ["Mehran Foods", "Sara Khan", "Acme Holdings", "Laravel"],
                "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "…"], "min_turn_silence": 128},
