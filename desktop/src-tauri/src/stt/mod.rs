@@ -114,11 +114,28 @@ struct Live {
 pub type Senders = Vec<(Channel, UnboundedSender<Vec<u8>>)>;
 
 /// What a run of the one stream (PILL-05) adds to its sockets: its number, so a late end or Begin of an older run is
-/// ignored, and its audio gate.
+/// ignored, its audio gate, and what its usage is reported as when that isn't its token's use case.
 #[derive(Clone)]
 pub struct RunHooks {
     pub generation: u64,
     pub audio: Arc<std::sync::atomic::AtomicBool>,
+    pub usage: Option<UsageAs>,
+}
+
+/// What a run's usage report says it was (a practice: `practice` and its Live Assist session, so the server counts it
+/// against the practice minutes, never as dictation).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageAs {
+    pub use_case: String,
+    pub session_id: Option<String>,
+}
+
+/// The use case and session a run's usage report names (pure): `usage`'s when given, else the token's.
+pub fn reported_as(use_case: &str, session_id: Option<String>, usage: Option<&UsageAs>) -> (String, Option<String>) {
+    match usage {
+        Some(usage) => (usage.use_case.clone(), usage.session_id.clone()),
+        None => (use_case.to_string(), session_id),
+    }
 }
 
 /// A token's grants for the channels asked for, and the provider (the part of a start before any socket opens).
@@ -271,10 +288,11 @@ impl LiveCaptions {
         session_id: Option<String>,
         hooks: Option<RunHooks>,
     ) -> (Senders, Vec<watch::Sender<bool>>, Arc<RunOpen>) {
+        let (reported_use_case, reported_session) = reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()));
         let run = Arc::new(Mutex::new(RunUsage {
-            use_case: use_case.to_string(),
+            use_case: reported_use_case,
             provider: granted.provider.clone().unwrap_or_default(),
-            session_id,
+            session_id: reported_session,
             expected: granted.grants.len(),
             done: Vec::new(),
         }));

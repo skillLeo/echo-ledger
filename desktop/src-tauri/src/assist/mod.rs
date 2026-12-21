@@ -79,6 +79,9 @@ pub struct Running {
     /// Practice asked the relay for its first question (`practice_next` after the first `ready`, V23-08): a resumed
     /// connection never asks again.
     pub practice_begun: bool,
+    /// The `seq` of the practice's `practice_next` still waiting for its question (none once it came, or before it
+    /// left): an error that answers it lets the card ask again.
+    pub practice_asked: Option<u64>,
     /// When the session started on this computer: a practice's answers and questions are timed from it, so the report
     /// puts each answer after its question (its run opens a moment later).
     pub started: std::time::Instant,
@@ -94,6 +97,8 @@ pub struct Taken {
     pub rows: Vec<card::TurnRow>,
     pub started_recording: Option<String>,
     pub captions_were_on: bool,
+    /// It was a practice: its end leaves recordings and captions alone (one that started meanwhile is the person's).
+    pub practice: bool,
 }
 
 /// What one caption line gives the app: the card's message, and whether a batch of turns should go now.
@@ -187,7 +192,7 @@ impl Registry {
             while !running.batch.is_empty() {
                 rows.extend(running.batch.take(std::time::Instant::now()));
             }
-            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on }
+            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on, practice: running.practice }
         })
     }
 

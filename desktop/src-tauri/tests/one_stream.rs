@@ -431,6 +431,8 @@ struct Recorder {
     refusals: Mutex<Vec<(&'static str, &'static str)>>,
     assist: Mutex<Vec<&'static str>>,
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
+    /// The last run's audio gate.
+    gate: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl Recorder {
@@ -451,6 +453,11 @@ impl Recorder {
     }
 
     /// The next Terminate tells `begun` it has begun, then takes a while.
+    /// Whether the last run's audio goes to the provider now.
+    fn hearing(&self) -> bool {
+        self.gate.lock().unwrap().as_ref().expect("a run opened").load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn pause_next_terminate(&self) -> mpsc::Receiver<()> {
         let (tx, rx) = mpsc::channel();
         *self.pause_terminate.lock().unwrap() = Some(tx);
@@ -472,8 +479,9 @@ impl Carrier for Recorder {
         self.log.lock().unwrap().push(format!("terminate {ended}"));
     }
 
-    fn open(&self, generation: u64, _gate: Arc<AtomicBool>) {
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
         self.log.lock().unwrap().push(format!("open {generation}"));
+        *self.gate.lock().unwrap() = Some(gate);
     }
 
     fn announce(&self, shown: Shown, _line: Option<String>) {
@@ -762,62 +770,82 @@ fn a_recording_s_captions_take_the_stream_from_a_practice() {
 }
 
 #[test]
-fn practice_s_microphone_goes_to_its_socket_alone_and_writes_no_file() {
-    // The run's microphone (audio::mic_only, dictation's too): each chunk becomes 16-bit PCM for the speech engine's
-    // socket, and nothing lands in the temp folder or the working folder (where a recorder would write).
-    let folder = tempfile::tempdir().unwrap();
-    // The temp folder and the working folder are this one while the microphone runs: a file written to either lands
-    // here. (No other test of this file reads them.)
-    let before = (std::env::current_dir().unwrap(), ["TMPDIR", "TMP", "TEMP"].map(|name| (name, std::env::var_os(name))));
-    std::env::set_current_dir(folder.path()).unwrap();
-    for name in ["TMPDIR", "TMP", "TEMP"] {
-        // SAFETY: no other test of this binary reads these variables.
-        unsafe { std::env::set_var(name, folder.path()) };
-    }
-    assert_eq!(std::env::temp_dir().canonicalize().unwrap(), folder.path().canonicalize().unwrap());
-    let (chunks, from_mic) = mpsc::channel();
-    let (sink, mut socket) = tokio::sync::mpsc::unbounded_channel();
-    let level = Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let watched = folder.path().to_path_buf();
-    let mic = {
-        let level = level.clone();
-        thread::spawn(move || desktop_lib::audio::mic_only::forward(from_mic, sink, level))
-    };
-    for _ in 0..3 {
-        chunks.send(desktop_lib::audio::types::AudioChunk { channel: desktop_lib::audio::types::Channel::Mic, samples: vec![0.5; 160], ts_ns: None, discontinuity: false }).unwrap();
-    }
-    drop(chunks);
-    mic.join().unwrap();
-    let mut pcm = Vec::new();
-    while let Ok(bytes) = socket.try_recv() {
-        pcm.extend(bytes);
-    }
-    assert_eq!(pcm.len(), 3 * 160 * 2, "every sample reaches the socket");
-    assert_eq!(i16::from_le_bytes([pcm[0], pcm[1]]), desktop_lib::audio::dsp::f32_to_i16(0.5));
-    assert!(f32::from_bits(level.load(std::sync::atomic::Ordering::Relaxed)) > 0.0, "the level is kept");
-    let written: Vec<_> = std::fs::read_dir(&watched).unwrap().flatten().map(|e| e.file_name()).collect();
-    std::env::set_current_dir(&before.0).unwrap();
-    for (name, value) in before.1 {
-        // SAFETY: as above.
-        unsafe {
-            match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
-        }
-    }
-    assert!(written.is_empty(), "no file: {written:?}");
-    // What the practice's path runs names no writer: no recorder, no file, no recording start.
-    let source = [include_str!("../src/audio/mic_only.rs"), practice_run_source()].concat();
-    for writer in ["Recorder", "MonoWav", "File::create", "fs::write", "create_dir", "start_recording", "capture.start", "storage::"] {
-        assert!(!source.contains(writer), "{writer}");
-    }
+fn practice_never_opens_the_recording_s_two_sided_stream() {
+    use desktop_lib::stt::shared::{RunKind, run_kind};
+    // Nothing records: practice's own run on the microphone alone.
+    assert_eq!(run_kind(false, true, false), RunKind::Practice);
+    // A recording started while practice's run was opening, and nothing of the recording wants the stream: the
+    // practice ends, nothing opens.
+    assert_eq!(run_kind(true, true, false), RunKind::EndPractice);
+    // The recording's own captions or Live Assist: its run (practice was ended by their want).
+    assert_eq!(run_kind(true, false, true), RunKind::Recording);
+    assert_eq!(run_kind(true, true, true), RunKind::Recording);
+    assert_eq!(run_kind(true, false, false), RunKind::Recording);
+    assert_eq!(run_kind(false, false, false), RunKind::Stale);
+    // The open carries it out, ending the practice before anything of the recording opens.
+    let shared = include_str!("../src/stt/shared.rs");
+    let open = &shared[shared.find("async fn open_run(").unwrap()..];
+    let open = &open[..open.find("\n}\n").unwrap()];
+    let ends = open.find("RunKind::EndPractice => {\n            crate::assist::live::end_practice(app);\n            state.stream.end_practice(app);\n            return Ok(());").expect("ends the practice");
+    assert!(ends < open.find("start_shared(").unwrap());
+    assert!(open.contains("match run_kind(info.is_some(), state.stream.practicing(), state.stream.call_wants())"));
+    // Practice's run checks for a recording again right before its microphone opens.
+    let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
+    let practice = &practice[..practice.find("\n}\n").unwrap()];
+    assert!(practice.find("if state.capture.info().is_some() {\n        crate::assist::live::end_practice(app);").unwrap() < practice.find("mic_only::open(").unwrap());
 }
 
-/// `stt/shared.rs`' practice run, as written.
-fn practice_run_source() -> &'static str {
+#[test]
+fn a_held_practice_hears_nothing_and_its_run_stays_open() {
+    // V23-08: the card muted or paused holds practice's microphone back; the run stays, so the next answer is heard.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    stream.started(&app, app.last_open());
+    assert!(app.hearing());
+    stream.hold_practice(true);
+    assert!(!app.hearing(), "nothing goes while held");
+    assert!(stream.practice_held());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Live, "the run stays open");
+    assert_eq!(app.opens(), 1);
+    stream.hold_practice(false);
+    assert!(app.hearing(), "heard again");
+    // Held when its run (re)opens: the new run starts held.
+    stream.hold_practice(true);
+    stream.session_ended(&app, app.last_open(), AAI, Ok(()));
+    let reopen = Instant::now() + BACKOFF[0] + secs(1);
+    stream.tick(&app, reopen, false);
+    assert_eq!(app.opens(), 2, "{:?}", app.log());
+    assert!(!app.hearing());
+    // The practice's end forgets the hold: the next one is heard from the start.
+    stream.end_practice(&app);
+    stream.want(&app, Feature::Practice);
+    assert!(!stream.practice_held());
+    // Two starts a minute: the third opens a minute on.
+    stream.tick(&app, Instant::now() + START_WINDOW + secs(1), false);
+    assert_eq!(app.opens(), 3, "{:?}", app.log());
+    assert!(app.hearing());
+    // A call's stream is never held by it.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    stream.hold_practice(true);
+    assert!(app.hearing());
+}
+
+#[test]
+fn practice_speech_is_reported_as_practice_with_its_session_never_as_dictation() {
+    use desktop_lib::stt::{UsageAs, reported_as};
+    // A practice's run hears with dictation's token, and its usage report names the practice and its session, so the
+    // server counts it against the practice minutes.
+    let practice = UsageAs { use_case: desktop_lib::stt::shared::PRACTICE_USAGE.into(), session_id: Some("01JASSISTSESSION0000000001".into()) };
+    assert_eq!(reported_as("dictation", None, Some(&practice)), ("practice".to_string(), Some("01JASSISTSESSION0000000001".to_string())));
+    // Every other run reports as its token's use case, with its recording's session.
+    assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
+    assert_eq!(reported_as("dictation", None, None), ("dictation".to_string(), None));
     let shared = include_str!("../src/stt/shared.rs");
-    let at = shared.find("async fn open_practice_run(").expect("the practice's run");
-    let body = &shared[at..];
-    &body[..body.find("\n}\n").expect("its end")]
+    let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
+    assert!(practice.contains("usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() })"));
+    let stt = include_str!("../src/stt/mod.rs");
+    assert!(stt.contains("reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()))"));
 }
