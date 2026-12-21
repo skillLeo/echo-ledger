@@ -121,7 +121,9 @@ impl Tally {
     }
 }
 
-/// The run that holds the one check's place (0: none). Each run is named by the window (a number it never used before).
+/// The last run number given out ([`next_run`]): runs are numbered here, only ever growing, never by a window's clock.
+static ISSUED: AtomicU64 = AtomicU64::new(0);
+/// The run that holds the one check's place (0: none).
 static CURRENT: AtomicU64 = AtomicU64::new(0);
 /// The newest run asked to stop: it and every run before it (runs only grow) are stopped. One asked before it began
 /// never begins, one running ends at its next look.
@@ -138,9 +140,20 @@ pub enum Begin {
     Busy,
 }
 
-/// Takes the one check's place for `run` (never 0).
+/// A new check's run number: one more than the last given out (the page asks for it first, so a Stop always names a
+/// run of the core's).
+pub fn next_run() -> u64 {
+    ISSUED.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Whether `run` is a number [`next_run`] gave out.
+pub fn issued(run: u64) -> bool {
+    run != 0 && run <= ISSUED.load(Ordering::SeqCst)
+}
+
+/// Takes the one check's place for `run`. A number never given out never begins (as if stopped).
 pub fn begin(run: u64) -> Begin {
-    if stopped(run) {
+    if !issued(run) || stopped(run) {
         return Begin::Stopped;
     }
     match CURRENT.compare_exchange(0, run, Ordering::SeqCst, Ordering::SeqCst) {
@@ -169,9 +182,10 @@ pub const STOPPING_WAIT: Duration = Duration::from_secs(2);
 
 /// Run `run` stops now, or never begins (its page closed, Stop, or run again), and so does every run before it. None:
 /// whichever runs (the main window went or was hidden). A stop for an older run never lets a newer one go on.
+/// A number never given out stops nothing (it could otherwise stop every run to come).
 pub fn stop(run: Option<u64>) {
     let run = run.unwrap_or_else(|| CURRENT.load(Ordering::SeqCst));
-    if run != 0 {
+    if issued(run) {
         STOPPED.fetch_max(run, Ordering::SeqCst);
     }
 }
@@ -303,35 +317,44 @@ mod tests {
 
     #[tokio::test]
     async fn one_check_at_a_time_a_stop_before_it_begins_wins_and_a_stopping_one_is_waited_for() {
-        // One test owns the place's statics (the others never touch them).
-        assert_eq!(begin(0x5e70_0001), Begin::Started);
+        // One test owns the place's statics (the others never touch them). Run numbers are the core's own.
+        let runs: Vec<u64> = (0..8).map(|_| next_run()).collect();
+        assert!(runs.windows(2).all(|w| w[1] == w[0] + 1), "numbered by the core, only growing");
+        let [r1, r2, r3, r4, r5, r6, r7, _] = runs[..] else { unreachable!() };
+        // A number never given out never begins, and its stop stops nothing to come.
+        let unknown = r7 + 1_000;
+        assert_eq!(begin(unknown), Begin::Stopped);
+        stop(Some(unknown));
+        assert!(!stopped(r1));
+        assert_eq!(begin(0), Begin::Stopped);
+        assert_eq!(begin(r1), Begin::Started);
         assert!(running());
-        assert_eq!(begin(0x5e70_0002), Begin::Busy, "a second waits for the first");
+        assert_eq!(begin(r2), Begin::Busy, "a second waits for the first");
         // Not stopping: a new run doesn't wait.
-        assert_eq!(begin_after_stop(0x5e70_0002, Duration::from_millis(200)).await, Begin::Busy);
+        assert_eq!(begin_after_stop(r2, Duration::from_millis(200)).await, Begin::Busy);
         // Stopping: the new run waits for its end (the run's own end gives the place back).
         stop(None);
-        assert!(stopped(0x5e70_0001) && !stopped(0x5e70_0002));
+        assert!(stopped(r1) && !stopped(r2));
         let ended = tokio::spawn(async {
             tokio::time::sleep(Duration::from_millis(60)).await;
             CURRENT.store(0, Ordering::SeqCst);
         });
-        assert_eq!(begin_after_stop(0x5e70_0002, STOPPING_WAIT).await, Begin::Started);
+        assert_eq!(begin_after_stop(r2, STOPPING_WAIT).await, Begin::Started);
         ended.await.unwrap();
-        assert!(!stopped(0x5e70_0002), "the new run is not the stopped one");
+        assert!(!stopped(r2), "the new run is not the stopped one");
         CURRENT.store(0, Ordering::SeqCst);
         // A stop that came before its run began: that run never begins; the next one does.
-        stop(Some(0x5e70_0003));
-        assert_eq!(begin(0x5e70_0003), Begin::Stopped);
+        stop(Some(r3));
+        assert_eq!(begin(r3), Begin::Stopped);
         assert!(!running());
-        assert_eq!(begin(0x5e70_0004), Begin::Started);
+        assert_eq!(begin(r4), Begin::Started);
         CURRENT.store(0, Ordering::SeqCst);
         // Two pages' stops in any order: the newest stopped run holds, an older one never lets it go on.
-        stop(Some(0x5e70_0006));
-        stop(Some(0x5e70_0005));
-        assert!(stopped(0x5e70_0006) && stopped(0x5e70_0005) && !stopped(0x5e70_0007));
-        assert_eq!(begin(0x5e70_0006), Begin::Stopped);
-        assert_eq!(begin(0x5e70_0007), Begin::Started);
+        stop(Some(r6));
+        stop(Some(r5));
+        assert!(stopped(r6) && stopped(r5) && !stopped(r7));
+        assert_eq!(begin(r6), Begin::Stopped);
+        assert_eq!(begin(r7), Begin::Started);
         CURRENT.store(0, Ordering::SeqCst);
         let nothing = not_run();
         assert!(nothing.stopped && nothing.me == Side::Nothing);

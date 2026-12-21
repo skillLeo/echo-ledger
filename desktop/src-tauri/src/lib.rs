@@ -845,6 +845,7 @@ pub fn run() {
             commands::assist_answer_language_set,
             commands::voice_note_start,
             commands::assist_setup_check,
+            commands::assist_setup_check_start,
             commands::assist_setup_check_stop,
             commands::assist_headphones_shown,
             commands::voice_note_send,

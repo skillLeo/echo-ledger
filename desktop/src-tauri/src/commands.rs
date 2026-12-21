@@ -4125,7 +4125,7 @@ pub fn assist_answer_language_set(app: AppHandle, prep_id: String, language: Opt
 
 /// "Check my setup" (V23-27): about 20 s of both sides' levels for the meters (`assist:setup_level`, to the main window
 /// only), then what was heard. Local only: nothing is recorded or sent, and no minutes are used. `run` names this check
-/// (a number the window never used before), so its Stop never stops another. Refused (`setup_check_busy`) while a
+/// (the core's own number, from [`assist_setup_check_start`]), so its Stop never stops another. Refused (`setup_check_busy`) while a
 /// recording, a dictation, a voice note, a Call Assistant session, a test recording or another check runs.
 #[tauri::command]
 pub async fn assist_setup_check(app: AppHandle, run: u64) -> AppResult<crate::assist::setup_check::SetupResult> {
@@ -4151,7 +4151,7 @@ pub async fn assist_setup_check(app: AppHandle, run: u64) -> AppResult<crate::as
             // The main window hidden (minimised, put away, or EchoLedger hidden) stops the check, as closing it does; one
             // only covered by another window (the video playing) does not.
             looks.set(looks.get() + 1);
-            if looks.get().is_multiple_of(SETUP_HIDDEN_LOOKS) && main_hidden(&emitter) {
+            if looks.get().is_multiple_of(SETUP_HIDDEN_LOOKS) && main_put_away(&emitter) {
                 check::stop(Some(run));
             }
         })
@@ -4172,9 +4172,17 @@ pub const SETUP_BUSY: &str = "Finish the call, recording, dictation or voice not
 /// Every this many of the check's level looks (100 ms each), whether the main window is still shown.
 const SETUP_HIDDEN_LOOKS: u32 = 5;
 
-/// The main window is gone, hidden or minimised.
-fn main_hidden(app: &AppHandle) -> bool {
+/// The main window is gone, hidden or minimised: put away by the person (not `privacy::share::main_hidden`, the share
+/// hiding).
+fn main_put_away(app: &AppHandle) -> bool {
     app.get_webview_window(crate::lifecycle::MAIN).is_none_or(|w| w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(true))
+}
+
+/// A new "Check my setup" run's number, from the core's own counter: the page names its check by it, runs it with
+/// [`assist_setup_check`] and stops it with [`assist_setup_check_stop`].
+#[tauri::command]
+pub fn assist_setup_check_start() -> u64 {
+    crate::assist::setup_check::next_run()
 }
 
 /// Stops "Check my setup" run `run` now (its page closed, Stop, or run again), or keeps it from beginning: it answers

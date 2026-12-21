@@ -137,10 +137,15 @@ pub fn hearing_message() -> Value {
     json!({"type": "hearing"})
 }
 
+/// Whether the call's system side can be opened again in place after the person allowed it (`audio`'s
+/// `retry_system`: a Mac's System Audio Recording; Windows has nothing to allow, its output is chosen instead).
+pub const CAN_RETRY_SYSTEM: bool = cfg!(target_os = "macos");
+
 /// V23-27: the call has listened a while and nothing came from the other side (`on`), or now something did: the card
-/// says "I can't hear the other person yet." with Fix it.
+/// says "I can't hear the other person yet." with Fix it, and Try again after it where the system side can be opened
+/// again ([`CAN_RETRY_SYSTEM`], `can_retry`).
 pub fn other_silent_message(on: bool) -> Value {
-    json!({"type": "other_silent", "on": on})
+    json!({"type": "other_silent", "on": on, "can_retry": CAN_RETRY_SYSTEM})
 }
 
 /// V23-27: the relay's connection has been down a while (`on`), or is back: the card offers Your notes meanwhile.
@@ -799,7 +804,7 @@ mod tests {
 
     #[test]
     fn the_card_hears_the_other_side_unheard_the_connection_down_and_headphones_in_words_of_its_own() {
-        assert_eq!(other_silent_message(true), json!({"type": "other_silent", "on": true}));
+        assert_eq!(other_silent_message(true), json!({"type": "other_silent", "on": true, "can_retry": cfg!(target_os = "macos")}));
         assert_eq!(offline_message(false), json!({"type": "offline", "on": false}));
         assert_eq!(headphones_message(), json!({"type": "headphones"}));
     }

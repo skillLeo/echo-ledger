@@ -3034,6 +3034,8 @@ export const api = {
   /** Check my setup (V23-27): about 20 s of both sides' levels (`assist:setup_level`), then what was heard; refused
    * with code `setup_check_busy` during a call, a recording, a dictation or a voice note. `run` names the check (a
    * number never used before), so its Stop stops only it. */
+  /** A new "Check my setup" run's number, from the core's own counter (V23-27). */
+  assistSetupCheckStart: () => invoke<number>("assist_setup_check_start"),
   assistSetupCheck: (run: number) => invoke<SetupResult>("assist_setup_check", { run }),
   assistSetupCheckStop: (run: number) => invoke<void>("assist_setup_check_stop", { run }),
   /** The card drew "Headphones stop that" (V23-27): never suggested again on this computer. */
