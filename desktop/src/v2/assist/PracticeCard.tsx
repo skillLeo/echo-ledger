@@ -13,7 +13,7 @@ import type { ResizeEdge } from "../../lib/ipc";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, RadioGroup, Segmented } from "../components";
 import type { PracticeLevel, PracticeQuestionSpec } from "./adapter";
-import { errorText, parseSuggestion, practiceHint, streamTrouble, type CardState } from "./card";
+import { errorText, parseSuggestion, practiceHint, practiceStoppedWords, streamTrouble, type CardState } from "./card";
 import { scriptLang } from "./AssistCardV2";
 import {
   PAUSE_LINE_MS, PRACTICE_LEVELS, SILENCE_AFTER_SPEECH_MS, SLOWER_RATE, againQuestions, askerWords, canReadAloud, endFillerWords,
@@ -268,9 +268,11 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
       </>
     );
     const again = practiceSummary(state.practiceLog, minutes ?? 0, null).again;
+    // This month's Practice time used up (API 2.0.0-ax): nothing to practise again until next month.
+    const outOfTime = state.practiceDone.stopped === "budget";
     foot = (
       <div className="el-assist__actions el-practice__foot">
-        {again.length > 0 ? (
+        {outOfTime ? null : again.length > 0 ? (
           <Button size="sm" variant="primary" onClick={() => actions.onPracticeAgain(againQuestions(again))}>
             {again.length === 1 ? t("Practice this one again") : t("Practice these :count again", { count: again.length })}
           </Button>
@@ -498,7 +500,8 @@ function PracticeEnd({ state, minutes }: { state: CardState; minutes: number | n
   const fillers = endFillerWords(summary.fillerRate, summary.lastFillerRate);
   return (
     <div className="el-practice__done" data-testid="practice-done" role="status">
-      <p className="el-assist__practice-title">{t("Practice done")}</p>
+      <p className="el-assist__practice-title">{state.practiceDone?.stopped ? t("Practice stopped") : t("Practice done")}</p>
+      {state.practiceDone?.stopped && <p dir="auto" data-testid="practice-stopped">{practiceStoppedWords(state.practiceDone.stopped)}</p>}
       <p className="el-caption">{head}</p>
       {summary.wentWell.length > 0 && (
         <div>
