@@ -42,6 +42,10 @@ export const UI_FLAG_NAMES = [
   "ca_card_v2",
   // CA-A1: the assistant's new name, "Call Assistant" (the menus first: the menu bar's Call menu, actions.json's words).
   "ca_names",
+  // CA-B1/CA-B2 (V23-22): the Assistant page with three equal choices, the composer's two boxes and Get ready's result.
+  "ca_prep_v2",
+  // CA-A10 (V23-15/V23-22): Light, Standard and Best, and Call Assistant's rows on the plan sheet.
+  "ca_tiers",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

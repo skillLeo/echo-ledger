@@ -397,8 +397,12 @@ mod tests {
             practice: false,
             practice_begun: false,
             practice_asked: None,
+            practice_kinds: false,
+            practice_limit: None,
+            practice_count: 0,
             started: std::time::Instant::now(),
             settings: Default::default(),
+            prepared: None,
         });
         registry.armed().push(armed("prep-stop-kept"));
         assert_eq!(stop_in(&registry, false), Stopping::Session);

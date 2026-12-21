@@ -20,7 +20,7 @@ function firstLetter(word: string): string | null {
   return null;
 }
 
-/** "FK" for Farah Khan, "SH" for Saif Ali Hassam, "" for no name (the person icon). */
+/** "FK" for Farah Khan, "SR" for Saif Ali Raza, "" for no name (the person icon). */
 export function personInitials(name: string | null | undefined): string {
   // Any kind of space between words, a no-break space and a tab too (the web's `\s+`).
   const letters = (name ?? "").split(/[\s\p{Zs}]+/u).filter(Boolean).map(firstLetter).filter((l): l is string => l !== null);
