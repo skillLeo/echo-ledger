@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Devices
@@ -64,7 +63,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
@@ -973,9 +971,8 @@ private fun ClassicShareAccount(vm: MainViewModel, settings: AppSettings, on: Bo
                     modifier = Modifier.weight(1f)
                 )
                 val close = words(com.echoledger.mobile.R.string.v2_close)
-                IconButton(onClick = { vm.updateSettings { it.copy(privateCallsNotice = false) } }) {
-                    Icon(Icons.Outlined.Close, contentDescription = close)
-                }
+                val putAway: () -> Unit = { vm.updateSettings { it.copy(privateCallsNotice = false) } }
+                com.echoledger.mobile.ui.design.BarIcon(Icons.Rounded.Close, close, putAway)
             }
         }
     }
