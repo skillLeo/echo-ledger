@@ -60,12 +60,41 @@ async fn a_session_starts_refreshes_its_tokens_and_ends() {
     // The connection's refresh hands the plan on: the card's time left counts from there.
     let heard: Arc<std::sync::Mutex<Vec<Option<u64>>>> = Arc::default();
     let log = heard.clone();
-    let refresh = session::refresh(Arc::new(client(&server)), ID.into(), vec!["sha256/AAAA".into()], Arc::new(move |plan| log.lock().unwrap().push(plan.seconds_left)));
+    let refresh = session::refresh(Arc::new(client(&server)), ID.into(), vec!["sha256/AAAA".into()], Arc::new(move |plan| log.lock().unwrap().push(plan.seconds_left)), Arc::new(|_| {}));
     let next = refresh().await.unwrap();
     assert_eq!((next.token.as_str(), next.pins.len()), ("relay-token-2", 1));
     assert_eq!(*heard.lock().unwrap(), [Some(30_600)]);
     api.assist_end(ID).await.unwrap();
     assert_eq!(server.requests_to("POST", &format!("/api/assist/sessions/{ID}/end")).len(), 1);
+}
+
+#[tokio::test]
+async fn the_start_and_each_refresh_bring_the_session_s_names_for_the_recording_s_captions() {
+    // 1.9.0-w (V23-32): `captions` beside a recording; a server before it sends none, which reads as none.
+    let names = |words: &[&str]| json!({"keyterms": words,
+        "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": words, "min_turn_silence": 128},
+                       "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}});
+    let mut start = fixture("assist_session_start.json");
+    start["captions"] = names(&["Mehran Foods"]);
+    let mut token = fixture("assist_session_token.json");
+    token["captions"] = names(&["Mehran Foods", "Laravel"]);
+    let server = MockServer::start(
+        Router::new()
+            .fixed("POST", "/api/assist/sessions", Reply::json(201, start))
+            .fixed("POST", &format!("/api/assist/sessions/{ID}/token"), Reply::json(200, token)),
+    );
+    let answer = client(&server).assist_start(&request()).await.unwrap();
+    assert_eq!(answer.captions.as_ref().unwrap()["assemblyai"]["update"]["keyterms_prompt"], json!(["Mehran Foods"]));
+    let older: serde_json::Value = fixture("assist_session_start.json");
+    assert!(serde_json::from_value::<desktop_lib::net::models::AssistStartAnswer>(older).unwrap().captions.is_none());
+    let heard: Arc<std::sync::Mutex<Vec<Option<serde_json::Value>>>> = Arc::default();
+    let log = heard.clone();
+    let on_captions: session::OnCaptions = Arc::new(move |captions| log.lock().unwrap().push(captions.cloned()));
+    let refresh = session::refresh(Arc::new(client(&server)), ID.into(), vec![], Arc::new(|_| {}), on_captions);
+    refresh().await.unwrap();
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].as_ref().unwrap()["assemblyai"]["update"]["keyterms_prompt"], json!(["Mehran Foods", "Laravel"]));
 }
 
 #[tokio::test]
@@ -134,7 +163,7 @@ async fn a_refusal_for_the_plan_keeps_what_it_names_so_the_plan_can_be_named_as_
 async fn nothing_reaches_the_server_while_live_assist_is_off() {
     let server = MockServer::start(Router::new().fixed("POST", "/api/assist/sessions", Reply::json(201, fixture("assist_session_start.json"))));
     let off = UiFlags::read(Some(&json!({"live_assist": false})), false);
-    let refused = session::start(Arc::new(client(&server)), &off, vec![], request(), Arc::new(|_| {}), |_| {}).await.unwrap_err();
+    let refused = session::start(Arc::new(client(&server)), &off, vec![], request(), Arc::new(|_| {}), Arc::new(|_| {}), |_| {}).await.unwrap_err();
     assert_eq!(refused.to_string(), "Live Assist isn't on for you yet.");
     assert!(server.requests_to("POST", "/api/assist/sessions").is_empty());
 }
@@ -146,7 +175,7 @@ async fn a_started_session_connects_to_the_relay_it_was_given() {
     let on = UiFlags::read(Some(&json!({"live_assist": true})), false);
     let events: Arc<std::sync::Mutex<Vec<AssistEvent>>> = Arc::default();
     let sink = events.clone();
-    let (answer, _handle) = session::start(Arc::new(client(&server)), &on, vec![], request(), Arc::new(|_| {}), move |event| sink.lock().unwrap().push(event)).await.unwrap();
+    let (answer, _handle) = session::start(Arc::new(client(&server)), &on, vec![], request(), Arc::new(|_| {}), Arc::new(|_| {}), move |event| sink.lock().unwrap().push(event)).await.unwrap();
     assert_eq!(answer.session.id, ID);
     for _ in 0..200 {
         if !events.lock().unwrap().is_empty() {

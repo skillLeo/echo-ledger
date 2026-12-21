@@ -71,16 +71,20 @@ pub fn end_sentence(reason: &EndReason) -> Option<&'static str> {
 /// Hears the assist time left that a token refresh brings.
 pub type OnPlan = Arc<dyn Fn(crate::net::models::AssistPlanDto) + Send + Sync>;
 
+/// Hears the `captions` block a token refresh brings (1.9.0-w): the session's names for the recording's captions.
+pub type OnCaptions = Arc<dyn Fn(Option<&serde_json::Value>) + Send + Sync>;
+
 /// The relay connection's token refresh for session `id`: `POST …/token`, its relay grant pinned with `pins`; the plan
-/// it may carry goes to `on_plan`.
-pub fn refresh(api: Arc<crate::net::api::ApiClient>, id: String, pins: Vec<String>, on_plan: OnPlan) -> super::client::Refresh {
+/// it may carry goes to `on_plan`, its captions block to `on_captions`.
+pub fn refresh(api: Arc<crate::net::api::ApiClient>, id: String, pins: Vec<String>, on_plan: OnPlan, on_captions: OnCaptions) -> super::client::Refresh {
     Arc::new(move || {
-        let (api, id, pins, on_plan) = (api.clone(), id.clone(), pins.clone(), on_plan.clone());
+        let (api, id, pins, on_plan, on_captions) = (api.clone(), id.clone(), pins.clone(), on_plan.clone(), on_captions.clone());
         Box::pin(async move {
             let answer = api.assist_token(&id).await.map_err(|e| e.to_string())?;
             if let Some(plan) = answer.plan.clone() {
                 on_plan(plan);
             }
+            on_captions(answer.captions.as_ref());
             let relay = answer.relay.as_ref().ok_or_else(|| "The server sent no relay address.".to_string())?;
             Ok(grant(relay, &pins))
         })
@@ -88,34 +92,36 @@ pub fn refresh(api: Arc<crate::net::api::ApiClient>, id: String, pins: Vec<Strin
 }
 
 /// Starts a session: the server first, then the relay, only while `live_assist` is on. What the relay connection
-/// hears goes to `on_event`, the plan each token refresh brings to `on_plan`; the answer comes back for the plan and
-/// the session's settings.
+/// hears goes to `on_event`, the plan each token refresh brings to `on_plan` and its captions block to `on_captions`;
+/// the answer comes back for the plan and the session's settings.
 pub async fn start(
     api: Arc<crate::net::api::ApiClient>,
     flags: &crate::ui_flags::UiFlags,
     pins: Vec<String>,
     request: crate::net::models::AssistStartRequest,
     on_plan: OnPlan,
+    on_captions: OnCaptions,
     on_event: impl Fn(AssistEvent) + Send + Sync + 'static,
 ) -> crate::error::AppResult<(AssistStartAnswer, super::client::AssistHandle)> {
     if !super::enabled(flags) {
         return Err(crate::error::AppError::msg("Live Assist isn't on for you yet."));
     }
     let answer = api.assist_start(&request).await?;
-    let handle = connect(api, &answer, pins, on_plan, on_event);
+    let handle = connect(api, &answer, pins, on_plan, on_captions, on_event);
     Ok((answer, handle))
 }
 
 /// HTTP mode's token refresh for session `id` (contract 1.9.0-q): `POST …/token` keeps the session on and brings a
-/// fresh `http` block; the plan it may carry goes to `on_plan`.
-pub fn http_refresh(api: Arc<crate::net::api::ApiClient>, id: String, on_plan: OnPlan) -> super::http::HttpRefresh {
+/// fresh `http` block; the plan it may carry goes to `on_plan`, its captions block to `on_captions`.
+pub fn http_refresh(api: Arc<crate::net::api::ApiClient>, id: String, on_plan: OnPlan, on_captions: OnCaptions) -> super::http::HttpRefresh {
     Arc::new(move || {
-        let (api, id, on_plan) = (api.clone(), id.clone(), on_plan.clone());
+        let (api, id, on_plan, on_captions) = (api.clone(), id.clone(), on_plan.clone(), on_captions.clone());
         Box::pin(async move {
             let answer = api.assist_token(&id).await.map_err(|e| e.to_string())?;
             if let Some(plan) = answer.plan.clone() {
                 on_plan(plan);
             }
+            on_captions(answer.captions.as_ref());
             let http = answer.http.ok_or_else(|| "The server sent no Live Assist address.".to_string())?;
             Ok(super::http::HttpGrant { live_url: http.live_url, ready: http.ready })
         })
@@ -129,22 +135,24 @@ pub fn uses_http(answer: &AssistStartAnswer) -> bool {
 }
 
 /// The live connection of a session the server started, on the transport the server chose: HTTP mode, or the relay
-/// pinned with `pins`; its tokens refreshed from the server either way.
+/// pinned with `pins`; its tokens refreshed from the server either way (what each refresh brings to `on_plan` and
+/// `on_captions`).
 pub fn connect(
     api: Arc<crate::net::api::ApiClient>,
     answer: &AssistStartAnswer,
     pins: Vec<String>,
     on_plan: OnPlan,
+    on_captions: OnCaptions,
     on_event: impl Fn(AssistEvent) + Send + Sync + 'static,
 ) -> super::client::AssistHandle {
     if uses_http(answer)
         && let Some(http) = &answer.http
     {
-        let refresh = http_refresh(api.clone(), answer.session.id.clone(), on_plan);
+        let refresh = http_refresh(api.clone(), answer.session.id.clone(), on_plan, on_captions);
         let grant = super::http::HttpGrant { live_url: http.live_url.clone(), ready: http.ready.clone() };
         return super::http::spawn(api, grant, refresh, super::http::HttpPolicy::default(), on_event);
     }
-    let refresh = refresh(api, answer.session.id.clone(), pins.clone(), on_plan);
+    let refresh = refresh(api, answer.session.id.clone(), pins.clone(), on_plan, on_captions);
     match &answer.relay {
         Some(relay) => super::client::spawn(grant(relay, &pins), refresh, super::client::Policy::default(), on_event),
         // Neither block: nothing to connect to; the session ends in plain words.

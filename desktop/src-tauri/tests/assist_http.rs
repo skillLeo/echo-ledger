@@ -438,7 +438,7 @@ async fn a_session_the_server_put_on_http_mode_connects_through_it() {
     assert!(session::uses_http(&answer));
     let events = Events::default();
     let on_plan: session::OnPlan = Arc::new(|_| {});
-    let handle = session::connect(server.api(), &answer, vec![], on_plan, events.sink());
+    let handle = session::connect(server.api(), &answer, vec![], on_plan, Arc::new(|_| {}), events.sink());
     handle.send(ClientMessage::HelpNow { turn_id: None });
     wait_for("the stream", || events.messages() == 1 + sequence().len()).await;
     assert_eq!(server.posted()[0].0, "/api/assist/sessions/01JCASSIST0SESSION00000001/live");
